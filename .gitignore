@@ -1,0 +1,14 @@
+# environnements Python
+.venv/
+.venv-pypy/
+
+# caches Python
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# dépôt séparé : takalaya a son propre .git
+takalaya/
+
+# données volumineuses (~45 Go : corpus, analyse, graph) — régénérables par le pipeline
+poc/data/
