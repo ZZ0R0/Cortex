@@ -62,6 +62,11 @@ C'est la règle la plus souvent ratée. Elle prime sur la concision.
 
 `docs/SPEC-ARCHITECTURE.md` est le document de référence du projet.
 
+Côté **takalaya** (la base de données, dépôt séparé), la forme des objets — nœud, arête,
+duet/triplet/nœud-événement — est figée dans `takalaya/MODELE.md`, et le plan de
+construction, brique par brique, dans `takalaya/roadmap/` (lu dans l'ordre `00` → `10`,
+`B0` d'abord).
+
 **Format imposé** : hiérarchique. Un `#` par grande partie, puis on découpe, et on
 redécoupe, jusqu'à descendre au niveau de l'algorithme. On part du gros, on va vers le
 petit.
