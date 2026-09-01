@@ -156,6 +156,11 @@ guitare → ampli     0,52
 guitare → bois      0,31
 ```
 
+*(Précision du 01/09, D38 takalaya : les `0,81` sont la lecture pondérée — le PMI,
+recalculé par sommeil ; ce qui est stocké par lien est un **compte** entier de
+co-occurrences. L'humain peut lire et éditer les deux — le compte directement, le
+PMI via le compte.)*
+
 Une centaine de lignes. Un humain les lit et peut en corriger une. ~800 octets par
 notion. Sur 500 000 notions : **~400 Mo pour tout le graphe.**
 
@@ -1972,11 +1977,11 @@ d'une **conductance**) :
 Cas concret, sur les valeurs du test T1.8 de takalaya :
 
 ```
-math → {science 2,0 ; calcul 3,0}     physique → {science 4,0 ; calcul 1,0}
+math → {science 2 ; calcul 3}     physique → {science 4 ; calcul 1}     (des comptes, D38)
 
-via science :  1 / (1/2,0 + 1/4,0) = 1,33
-via calcul  :  1 / (1/3,0 + 1/1,0) = 0,75
-score(math, physique) = 1,33 + 0,75 = 2,08          (le produit donnait 11,0 — une autre unité)
+via science :  1 / (1/2 + 1/4) = 1,33
+via calcul  :  1 / (1/3 + 1/1) = 0,75
+score(math, physique) = 1,33 + 0,75 = 2,08          (le produit donnait 11 — une autre unité)
 ```
 
 C'est la **conductance effective** entre deux nœuds (Doyle & Snell, *Random Walks and
@@ -2120,8 +2125,12 @@ les tableaux entiers. Deux mondes possibles pour la suite :
 stocke les **comptes bruts** (`u32` — le négatif et NaN deviennent impossibles par le
 type, et l'ingestion est incrémentale) ; la transformation compte → PMI est une
 **lecture** côté takalaya (`pmi(a, b) -> f32`, avec ses marges maintenues à
-l'écriture — étape 10). Pas de double stockage : un PMI par arête serait périmé à
-chaque écriture (il dépend du total global et des marges).
+l'écriture — étape 10), doublée d'un **cache par sommeil** (D38.5) :
+`Edge.pmi`, un `f32` rangé **dans l'arête, à côté du compte** — même ligne de cache,
+un seul accès — recalculé à chaque consolidation et rempli à l'écriture pour les
+arêtes du jour (marges vivantes). La dérive entre deux sommeils est de l'ordre de
+10⁻³ (tout passe par des logarithmes de sommes énormes). Le cache voyage dans le
+fichier jetable, jamais dans le canonique (comptes purs, déterministes).
 
 ### 5.10.3 — Ce que takalaya rend à Cortex
 
