@@ -123,3 +123,19 @@ sans entraînement : la **réalisation de surface par grammaire**, qui part d'un
 
 `🔸` À vérifier au moment du « comment ». Noté ici parce que ça rend l'objectif de ce
 jalon atteignable sans entraînement — donc l'écartement du LLM tenable, et non un vœu.
+
+
+---
+
+# Ajout du 31 août 2026 — le « comment », première passe
+
+Le mécanisme est cadré dans `SPEC-ARCHITECTURE.md` **3.6.5** (les cinq pas : ordre par
+gabarit de langue, mots par étiquette, flexion par histogramme majoritaire, mots outils
+par traits, accord par le calque de surface) et **3.6.6** (le nœud sans mot dans la
+langue de sortie : emprunt → paraphrase par genre et différence → le dire).
+
+Ce que ce jalon doit encore produire (`⬜`, point ouvert n°26 de la SPEC) : les
+**gabarits** par langue (l'ordre des rôles), les **tables de flexion**, et la liste des
+**mots outils** par trait — avec leur source (règles écrites à la main d'abord ; le
+corpus peut fournir les tables de flexion comme il a fourni la lemmatisation, SPEC-POC
+3.2.4).

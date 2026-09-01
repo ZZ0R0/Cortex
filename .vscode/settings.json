@@ -1,0 +1,5 @@
+{
+  // Le Cargo.toml n'est pas à la racine du dossier ouvert : on dit à rust-analyzer où il est.
+  "rust-analyzer.linkedProjects": ["takalaya/code/Cargo.toml"],
+  "rust-analyzer.check.command": "clippy"
+}

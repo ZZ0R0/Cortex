@@ -139,7 +139,7 @@ retirer à la machine.
 
 ### 2.2.3 — Points ouverts
 
-`⬜` **D'où viennent les poids de liens ?** Voir 5.6 — les sources sont détaillées là.
+`✅` **D'où viennent les poids de liens ?** Les sources sont en 5.6.3 ; la **formule** (poids dirigé, score de chemin par combinaison harmonique) est en **5.6.9**.
 
 `⬜` **Où passe le seuil du « lien fort » ?** C'est lui qui décide de la taille de
 l'espace.
@@ -483,6 +483,34 @@ Ce sont exactement cette structure de données, déjà construites :
 nœud ?** Les ressources ci-dessus le fournissent pour le vocabulaire courant ; rien ne le
 fournit pour un vocabulaire de domaine.
 
+### 2.6.5 — Le multilingue en mémoire, concrètement
+
+`✅` **Cadrage du 31 août 2026.** Une fois le graphe en mémoire :
+
+```
+nœud 8812 :  liens → { sentiment 0,7 ; voyage 0,5 ; étranger 0,6 }
+étiquettes : FR → "dépaysement"        EN → (rien)
+nœud 4471 :  liens → { légume 0,8 ; cuisine 0,6 ; champ 0,4 }
+étiquettes : FR → "pomme de terre"     EN → "potato"
+```
+
+- **Le rapport 3↔1 ne coûte rien** : l'étiquette est une chaîne, un ou trois mots ; la
+  table de lexicalisation de l'ingestion la reconnaît et rend l'id.
+- **Le rapport 1↔0 ne gêne ni la lecture ni le raisonnement** : une question anglaise
+  peut *atteindre* le nœud 8812 par ses liens (proximité, marche) sans qu'aucun mot
+  anglais ne le désigne. Le nœud manque d'étiquette, pas d'existence. Le manque ne se
+  paie qu'à la **sortie** — traité en 3.6.6 (chaîne de replis).
+- **La structure inversée entre langues** (*swam across* / *traversé à la nage*) est
+  absorbée par les rôles : même chemin stocké, la répartition verbe/complément est une
+  affaire de réalisation de surface (3.6.5), par langue.
+
+**Conséquence** (le schéma 2.6.2, redit) : un savoir ingéré depuis un corpus anglais est
+directement interrogeable en français dès que les étiquettes françaises existent — même
+graphe, autre table en entrée, autres règles en sortie. Aucune traduction pivot.
+
+**Côté takalaya (V3, rendu gratuit par D8)** : la table de symboles passe de `id → nom`
+à `(id, langue) → nom`. Rien d'autre ne bouge.
+
 ## 2.7 — La décomposition phonétique parallèle
 
 `🔸` **Proposé — reformulé par l'assistant à partir de la discussion ; à corriger si
@@ -545,121 +573,105 @@ côté ?
 prononciation, ou modèle graphème→phonème. Détail d'ingestion, côté Cortex, anglais
 d'abord (le corpus est anglais).
 
-## 2.8 — Les calques : hauteur d'abstraction et aspects parallèles
+## 2.8 — L'abstraction : lue, pas construite
 
-`🔸` **Proposé — issu de la discussion de cadrage. C'est la réponse à « comment le savoir
-devient intelligent sans cesser d'être auditable ».**
+`✅` **Décidé le 30 août 2026, en remplacement de l'hypothèse précédente** (« calques de
+hauteur d'abstraction »). Cette section garde la trace de l'hypothèse abandonnée, dit
+pourquoi, puis pose ce qui la remplace.
 
-### 2.8.1 — Le problème
+### 2.8.1 — L'hypothèse abandonnée
 
-Les poids d'un LLM sont **intelligents** (ils généralisent) mais **pas auditables**. Le
-graphe de chemins (2.4) est **auditable** mais, seul, **pas intelligent** : il ne stocke
-que des instances ; le parcourir revient à suivre le poids le plus fort (bête) ou à y
-ajouter du hasard (chaotique). Il manque **la profondeur** — ce qui, dans un transformer,
-vient de l'empilement de couches de plus en plus abstraites.
+Elle disait : le graphe d'instances (`cat →eat→ mouse`, vu 100 000 fois) est auditable
+mais « bête » ; pour réfléchir, on **dérive au-dessus** des nœuds abstraits — des
+**schémas** `[animal] →eat→ [food]` (hauteur 2) — reliés aux instances par un lien
+`couvre`, et les notions à leurs types par `is-a` (`cat →is-a→ animal`). Raisonner =
+monter vers le schéma, l'appliquer (`lynx` est un animal, donc `lynx →eat→ [food]`),
+redescendre. Justification donnée : « c'est la profondeur du transformer, rendue
+explicite ».
 
-> **Ce qui n'est PAS le manque : l'information.** Levy & Goldberg (5.6.3) ont montré que
-> les plongements ≈ une factorisation de la matrice de co-occurrences — que le graphe
-> possède déjà (ses poids). La matière première du premier niveau est là. Ce qui manque
-> est **au-dessus**.
+**Pourquoi c'est abandonné — trois raisons :**
 
-### 2.8.2 — La réponse : des schémas dérivés qui pointent vers le bas
+1. **L'analogie avec les couches d'un transformer ne tient pas.** Ce qu'on sait des
+   couches (interprétabilité, superposition de features) : elles ne forment pas une
+   taxonomie `chat → animal → être vivant`. Chaque couche *contextualise* davantage ;
+   l'abstraction y est distribuée et mélangée, pas rangée en niveaux nommés. L'analogie
+   justifiait plusieurs **passes de calcul**, pas une hiérarchie `is-a`.
+2. **C'est l'IA symbolique des années 1980–2000, dont la limite est connue.** Cyc,
+   WordNet, ConceptNet, les règles minées (AMIE, AnyBURL) généralisent de façon
+   **cassante**. Cas concret : `[bird] →fly→` couvre 10 000 instances ;
+   `penguin →is-a→ bird` ; le schéma prédit que les pingouins volent. Il faut alors des
+   exceptions, des règles d'exceptions… et l'inventaire ne finit pas. Le point dur —
+   **quels schémas induire** — était justement laissé `⬜` (ancien 2.8.7). Tout le
+   mécanisme reposait sur sa partie non résolue.
+3. **La généralisation existe déjà, sans rien ajouter.** Les nœuds sont des vecteurs
+   creux : la similarité entre deux notions se calcule **même sans lien entre elles**
+   (3.5.7.3). Voir 2.8.2, point 2.
 
-`✅` **On garde la base** (les instances = la vérité auditable) et **on dérive au-dessus**
-des nœuds plus abstraits — des **schémas** — induits de la masse des instances, **qui
-pointent vers les instances qu'ils résument**.
+### 2.8.2 — Où est l'abstraction maintenant : trois endroits, tous lisibles
 
-> **Schéma** : un nœud abstrait qui généralise plusieurs chemins concrets et garde le
-> lien vers eux. Il porte l'**idée** derrière la donnée, là où un chemin isolé ne porte
-> qu'un cas.
+**1. Les schémas sont dans le corpus. On les lit, on ne les induit pas.**
 
-Cas concret. Instances (hauteur 0), pondérées :
+Comment sait-on qu'un combat se décide au poids, aux griffes, à la vitesse ? On l'a
+**lu** : « in a fight, the heavier animal usually wins », « claws and teeth are an
+animal's weapons ». Ce savoir est du texte comme le reste ; l'ingestion le stocke
+comme n'importe quelle phrase :
 
 ```
-cat  →agent→ eat →patient→ mouse    100 000
-dog  →agent→ eat →patient→ bone      40 000
-wolf →agent→ eat →patient→ deer       8 000
+fight#3  →decided_by→ weight     (poids 1 200)
+fight#3  →decided_by→ strength   (poids 900)
+fight#3  →decided_by→ speed      (poids 400)
+claw     →is_a→ weapon           weapon →gives→ advantage    advantage →in→ fight
 ```
 
-Schéma dérivé (hauteur 2) :
+`fight →decided_by→ weight` **est** le schéma « un combat se décide au poids » — un lien
+ordinaire, avec un poids, une provenance, corrigeable. Rien à induire. Et le `is_a` qui
+reste est celui que produit la **copule** (*« a lynx is a feline »*, catalogue A4) : un
+rôle parmi les autres, pas un lien inter-hauteur.
+
+Conséquence assumée : **si le corpus n'a jamais expliqué comment un combat se décide, le
+système ne peut pas répondre.** Comme un humain qui n'en aurait jamais entendu parler.
+Un LLM est dans le même cas ; il a simplement lu davantage, et on ne voit pas quoi.
+
+**2. L'analogie est un curseur continu, pas un étage.**
 
 ```
-[animal] →eat→ [food]     couvre { les chemins ci-dessus }
+lynx → {forest 3.0, prey 2.0, fur 4.0, claw 2.0}     ← jamais vu avec "eat"
+cat  → {fur 5.0, claw 3.0, mouse 4.0, eat 6.0}
+wolf → {forest 4.0, prey 5.0, pack 3.0, eat 5.0}
+closest(lynx, k=2) = [cat, wolf]                       ← voisins communs : fur, claw, forest, prey
 ```
 
-Ce nœud unique **garde l'idée** (« les animaux mangent »), **assemble** les triplets en
-une unité réutilisable, **généralise** (`lynx` étant un animal, il prédit `lynx →eat→
-[food]` jamais vu — le saut à la LLM, mais **c'est une règle lisible et vérifiable**), et
-**reste auditable** (on liste ses instances et on juge, mesure 5.6.6).
+« Que fait un lynx ? » → rien sur `lynx` → on regarde ce que font ses plus proches →
+`eat` ressort chez les deux. `lynx →eat→ [food]`, sans schéma, sans `is-a`. Et la trace
+le dit : « lynx ≈ cat (26,0), lynx ≈ wolf (22,0), tous deux →eat ». Le **niveau
+d'abstraction** est le curseur `k` : `k = 0`, on ne regarde que `lynx` ; `k = 3`, ce qui
+lui ressemble ; `k = 50`, très abstrait, très flou. Continu, réglable, sans taxonomie.
+(Levy & Goldberg, 5.6.3 : le graphe PMI contient déjà ce qu'un plongement apprend.)
 
-`✅` **C'est la profondeur du transformer, rendue explicite.** 3.5.2 : une couche =
-agréger sur un graphe + consulter une mémoire, répété N fois. Les N couches SONT les
-niveaux d'abstraction, opaques. Ici chaque niveau est un **nœud lisible**.
+**3. Les règles générales sont une table de motifs de chemin** — définie en 3.5.11.5.
+« Ce qui ressemble à un chasseur chasse » n'est pas un schéma stocké ; c'est la
+confiance accordée au motif `(≈, agent)`.
 
-### 2.8.3 — Un seul graphe poreux, pas des étages étanches
+### 2.8.3 — Ce qu'on garde de l'ancien 2.8 : les calques d'aspect
 
-`✅` **Décidé.** Pas de couches séparées. Un seul graphe ; chaque nœud porte une
-**hauteur d'abstraction** — un nombre : 0 = instance concrète, plus haut = plus abstrait.
-**Les liens traversent les hauteurs librement** : `cat` (h0) pointe directement vers
-`animal` (h1, lien `is-a`) et est atteint par le schéma `[animal] →eat→ [food]` (h2).
+`✅` Un seul axe de calques reste, l'**aspect** : le sens (2.4), le **son** (2.7), la
+**quantité** (nombres, unités, dates). Chacun est une lecture parallèle du même corpus,
+portée par une étiquette sur les nœuds/liens — même machinerie.
 
-> **Hauteur d'abstraction** : le degré de généralité d'un nœud. Pas un étage clos — une
-> étiquette sur le nœud, comme la portée (5.2).
+`✅` **La quantité remonte en priorité.** La forme de raisonnement « comparaison »
+(3.5.11.6) lit des quantités (`lynx →weight→ 20 kg`, `cheetah →weight→ 50 kg`). Elle est
+nécessaire dès le raisonneur, pas en fin de roadmap. Côté stockage : une colonne creuse
+`(source, rôle) → (valeur, unité)` sur l'arête.
 
-### 2.8.4 — Une même notion vit à plusieurs hauteurs
+### 2.8.4 — Ce que ça retire, et ce que ça laisse ouvert
 
-`✅` **Décidé.** Un nœud n'est pas dupliqué par niveau. `eat` est le **même nœud** dans le
-chemin concret `cat →eat→ mouse` (h0) et dans le schéma `[animal] →eat→ [food]` (h2) : il
-est **référencé aux deux hauteurs**.
-
-**Le « sauf si ».** Quand une notion abstraite est de toute façon déjà présente en bas
-(comme `eat`), on ne crée **aucun lien vers elle-même** : c'est un seul nœud. Seuls des
-nœuds **distincts** à des hauteurs différentes sont reliés — `cat` (h0) `is-a` `animal`
-(h1). Ce qui s'abstrait, ce sont les **arguments** (`cat` → `animal`), pas forcément le
-prédicat.
-
-### 2.8.5 — Deux axes de calques, orthogonaux
-
-Le mot « calque » recouvre deux choses ; il faut les distinguer :
-
-- **Calque de hauteur** — même aspect, généralité croissante : instance → type → schéma
-  (2.8.2).
-- **Calque d'aspect** — même hauteur, dimension différente de la même entrée : le sens
-  (2.4), le **son** (décomposition phonétique, 2.7), la **quantité** (nombres, unités,
-  dates)… Chacun est une lecture parallèle du même corpus.
-
-`🔸` **Le patron se généralise** : ajouter un aspect ou une hauteur ne change pas la
-machinerie — toujours des nœuds, des liens typés, et deux étiquettes (hauteur, aspect).
-La phonétique n'est plus un cas spécial : c'est le premier calque d'aspect.
-
-### 2.8.6 — Le raisonnement = naviguer entre hauteurs et aspects
-
-`✅` Le parcours (3.5) ne reste plus à plat : il **monte** (généraliser vers un schéma),
-**applique** le schéma (une règle lisible), **descend** (spécialiser vers des instances),
-et **change d'aspect** quand le sujet l'exige.
-
-`✅` **Le « sélecteur de calques » est une forme d'intelligence** (3.5.5) : selon le
-sujet, il lit la bonne hauteur et le bon aspect, pour n'utiliser que l'essentiel. Les
-cinq curseurs de 3.5.5 s'étendent — ils sélectionnent aussi hauteur et aspect.
-
-`✅` **L'LLM se réduit à l'expression de surface** (3.6) : mettre en mots le chemin que la
-navigation a décidé. **Il ne pense pas.** L'objection « un pseudo-LLM perd l'information
-et n'est pas auditable » tombe : l'essence n'est plus extraite par une boîte noire, elle
-est **matérialisée** dans les calques.
-
-### 2.8.7 — Le point ouvert central
-
-`⬜` **Comment induire les bons schémas — « intelligemment ».** Le grand problème restant.
-Des méthodes **proposent** des règles lisibles depuis un graphe : **AMIE**, **AnyBURL**
-(mining de règles sur graphes de connaissances), la **programmation logique inductive**.
-Mais **classer les utiles** (ni triviales, ni fausses) reste à concevoir. Voisin
-conceptuel : les **frames / scripts** (Schank & Abelson ; FrameNet, partie 9).
-
-### 2.8.8 — Le prix, assumé
-
-`✅` **Le volume.** Instances + tous les calques = beaucoup plus qu'un LLM, car **non
-compressé** — sacrifice explicite (7.3) contre l'auditabilité et la précision. `⬜` À
-décider : quels calques matérialiser, lesquels calculer à la demande.
+- **Retiré** : la colonne `hauteur`, les liens `couvre`, l'induction des schémas, la
+  navigation monter/descendre (ex-2.8.6), l'étape 6 de la roadmap takalaya.
+- **Une porte reste ouverte, sans coûter un type** : si une généralisation revient
+  souvent et qu'un humain la valide (« oui, les félins chassent »), elle peut être
+  **matérialisée** comme un nœud ordinaire avec ses liens — c'est la densification à
+  l'usage de 5.4. Un schéma devient un *cache de généralisations validées*, jamais un
+  prérequis du raisonnement.
 
 ---
 
@@ -1105,6 +1117,263 @@ continu peut porter plusieurs pas alternatifs en même temps.
 | Ce qui fait passer du régime diffusion au régime dirigé | 3.5.4.1 | ⏸ après POC |
 | L'écriture dans le graphe pendant la pensée | 3.5.8 | ⏸ après POC |
 | Chemins parallèles | 3.5.9 | ⏸ après POC |
+| Le mécanisme complet (chemins partiels, six formes, table des motifs) | **3.5.11** | ✅ cadré le 30/08/2026 |
+
+### 3.5.11 — Le mécanisme complet : comment ça réfléchit
+
+`✅` **Cadrage du 30 août 2026.** Cette section descend jusqu'à l'algorithme. Elle
+remplace ce que 2.8 promettait (l'abstraction) par ce qui existe réellement : une
+recherche sur des chemins, guidée par une table lisible.
+
+#### 3.5.11.1 — Une question est un chemin à trou
+
+Le raisonneur ne reçoit pas du texte mais un chemin (3.1) avec un ou plusieurs nœuds
+**inconnus**. Trois questions, trois formes :
+
+```
+« Who ate the mouse ? »        →  (?, agent, eat)  (mouse, patient, eat)
+« What does a lynx hunt ? »    →  (lynx, agent, hunt)  (?, patient, hunt)
+« Is Paris in Europe ? »       →  (paris, ?, europe)          ← le trou est sur la relation
+```
+
+Réfléchir = **remplir le trou avec un nœud, et pouvoir dire pourquoi.**
+
+#### 3.5.11.2 — Le cas stocké : une lecture, pas une réflexion
+
+`(?, agent, eat)` + `(mouse, patient, eat)` : les événements où `mouse` est patient →
+`eat#1`, `chase#3` ; on garde ceux dont le verbe est `eat` ; on lit leur agent → `cat`
+(100 000). Trace : `mouse →patient→ eat#1 ←agent← cat`. C'est une **requête** — mais
+c'est la brique : une opération transforme un chemin partiel en chemin plus complet.
+
+#### 3.5.11.3 — L'état : des chemins partiels scorés
+
+> **Chemin partiel** : un nœud atteint depuis le départ, avec la **profondeur** (nombre
+> de pas), le **score** (5.6.9.2, combinaison harmonique des poids traversés) et **d'où
+> l'on vient** (pour remonter la trace). En code : `{ node, depth, score, from }`.
+
+L'état de la recherche est un ensemble de chemins partiels. Au départ, un seul :
+`[lynx]`, profondeur 0, score ∞ (aucune arête traversée).
+
+#### 3.5.11.4 — Opération, étape, curseurs, politique
+
+> **Opération** : une lecture de la mémoire qui, appliquée à un chemin partiel, produit
+> des chemins partiels plus longs. Elle ne **choisit** rien.
+
+| Opération | Ce qu'elle fait au chemin partiel | Ce qui la justifie |
+|---|---|---|
+| `Follow(rôle)` | prolonge par un lien de ce rôle (tous rôles si `*`) | un fait lu |
+| `Closest(k)` | remplace le nœud courant par un des `k` nœuds qui lui ressemblent | une analogie |
+| `Diffuse` | ajoute ce qui s'allume autour (3.5.3.2) | une association |
+| `Compare(dimension)` | ordonne deux nœuds sur une dimension (quantité ou ordre stocké) | une comparaison |
+
+> **Curseurs** : les réglages d'une recherche (3.5.5) — `largeur` (chemins partiels
+> gardés à chaque pas), `profondeur` maximale, `seuil` de score, `k` de l'analogie.
+>
+> **Étape** : une opération **et** ses curseurs. `Étape { Diffuse, largeur 8, profondeur 4 }`
+> = associer largement ; `Étape { Follow(*), largeur 3, profondeur 12 }` = déduire en chaîne.
+>
+> **Politique** = une suite d'étapes. **Une forme d'intelligence est une politique** —
+> c'est 3.5.5 rendu concret. Changer de forme d'intelligence ne charge rien : on change
+> la suite d'étapes.
+
+#### 3.5.11.5 — Un pas de recherche, déroulé
+
+`(lynx, agent, hunt)`, `(?, patient, hunt)` — rien de stocké sur `lynx` et `hunt`.
+Largeur 2. Un pas = prendre les meilleurs chemins partiels, leur appliquer chaque
+opération de l'étape, scorer, garder les `largeur` meilleurs.
+
+```
+pas 0 :  [lynx]                                                    —
+
+pas 1 :  Follow(*)   lynx →assoc→ forest                           3,0
+         Follow(*)   lynx →assoc→ prey                             2,0
+         Closest(2)  lynx ≈ cat                                    2,6
+         Closest(2)  lynx ≈ wolf                                   2,2
+         → gardés : [lynx→forest] 3,0   [lynx≈cat] 2,6
+
+pas 2 :  depuis [lynx→forest] : forest →assoc→ tree        1/(1/3,0 + 1/4,0) = 1,71   ← s'éloigne de la cible
+         depuis [lynx≈cat]    : cat →agent→ hunt#7 ←patient← mouse   1/(1/2,6 + 1/6,0) = 1,81   ← touche la cible
+         → gardés : [lynx≈cat→hunt#7←mouse] 1,81   [lynx→forest→tree] 1,71
+
+arrêt :  un chemin bouche le trou — `mouse` remplit (?, patient, hunt).
+```
+
+**Réponse : `mouse`. Trace : `lynx ≈ cat (2,6) ; cat →agent→ hunt#7 ←patient← mouse (6,0)`.**
+Un humain lit et sait ce qui a été fait : une analogie, puis un fait. S'il juge
+l'analogie mauvaise, il baisse un poids dans `lynx` ou `cat`, et la réponse change.
+
+En régime dirigé (3.5.4.1), le score d'un chemin partiel est multiplié par sa
+**proximité à la région cible** (`hunt` + `patient`) : `forest → tree` est plausible mais
+s'éloigne, `cat → hunt#7` touche. C'est un best-first (A*) sur des chemins — le
+**Path Ranking Algorithm** (Lao & Cohen, 2010) ; MINERVA fait la même chose avec une
+politique apprise.
+
+#### 3.5.11.6 — La table des motifs : ce qui fait la différence entre chercher et réfléchir
+
+Avec les seuls poids, le classement est naïf : `lynx →assoc→ forest →assoc→ hunter
+→agent→ hunt#9 ←patient← deer` a de bons poids partout et répond `deer`. Rien ne dit
+que `assoc, assoc, agent` est une chaîne **moins fiable** que `≈, agent`.
+
+> **Motif de chemin** : la suite des rôles traversés, sans les nœuds. `(≈, agent)`,
+> `(identité, identité)`, `(assoc, assoc, agent)`.
+
+`✅` Un objet de plus, petit et lisible — **la table des motifs** :
+
+```
+(≈, agent)                  0,80   ← analogie puis fait : fiable
+(identité, identité)        0,90   ← A est un B, B est un C : transitif
+(possession, possession)    0,70   ← la capitale de la France, le pays de …
+(decided_by, attribut)      0,85   ← la dimension d'un pivot, puis la valeur (comparaison)
+(assoc, assoc, agent)       0,15   ← trois associations : presque du hasard
+```
+
+Score d'un chemin partiel = score harmonique × **confiance du motif**. Le chemin
+`assoc, assoc, agent` tombe, `≈, agent` monte. C'est **une politique de parcours écrite
+en clair** — une trentaine de lignes qu'un humain lit et corrige, comme le graphe.
+
+`🔸` **Elle s'apprend à l'usage** : une réponse validée renforce le motif de son chemin,
+une réponse refusée l'affaiblit. C'est la famille 3 (renforcement, 3.5.4.3) réduite à
+une table éditable au lieu d'un réseau. PRA l'apprend par régression sur des milliers de
+motifs ; à notre échelle, des motifs de longueur ≤ 3, posés à la main puis ajustés,
+suffisent pour commencer.
+
+#### 3.5.11.7 — Les six formes de raisonnement
+
+> **Forme de raisonnement** : une procédure générique, écrite une fois, en clair, qui
+> enchaîne des étapes selon la **forme de la question**. La question la sélectionne.
+
+| Forme | Forme de la question | Étapes | Exemple |
+|---|---|---|---|
+| **lecture** | le trou est stocké | `Follow` × 1 | qui a mangé la souris |
+| **composition** | deux faits bout à bout | `Follow` × n, table des motifs | Paris en Europe, via `capital-of` puis `in` |
+| **analogie** | rien de stocké sur le sujet | `Closest` puis `Follow` | que chasse un lynx |
+| **comparaison** | « qui gagne / lequel est plus » | pivot, projection, `Compare`, agrégation (ci-dessous) | lynx contre guépard |
+| **cause** | pourquoi / que se passe-t-il ensuite | `Follow(cause)`, `Follow(sequence)` (E4) | pourquoi le match est annulé |
+| **procédure** | comment faire / fais-moi | `Follow(requires)`, `Follow(sequence)` en arbre, puis réalisation (3.6.1) | écrire un VPN TAP |
+
+**La comparaison, déroulée** — parce que c'est celle qui montre d'où vient
+l'« intelligence » :
+
+```
+question :  fight#? ←agent← lynx, ←agent← cheetah, →winner→ ?
+
+pas 1 — trouver sur quoi ça se décide :  Follow(decided_by) depuis fight
+        → weight (1 200), strength (900), speed (400), weapon (700)
+pas 2 — projeter chaque adversaire sur chaque dimension :  Follow(attribut)
+        lynx →weight→ 20 kg      cheetah →weight→ 50 kg
+        lynx →speed→ 80 km/h     cheetah →speed→ 110 km/h
+        lynx →has→ claw, tooth   cheetah →has→ claw, tooth
+        lynx →strength→ (rien)   cheetah →strength→ (rien)           ← inconnu, on le dit
+pas 3 — comparer :  Compare
+        weight   50 > 20     → cheetah  (× 1 200)
+        speed    110 > 80    → cheetah  (× 400)
+        weapon   claw = claw → égalité  (× 700)
+        strength inconnu
+pas 4 — agréger :  cheetah 1 600 · lynx 0 · égalité 700 · inconnu 900
+```
+
+**Réponse : le guépard, sur le poids et la vitesse ; égalité sur les armes ; force
+inconnue.** Dix lignes, chacune contestable : « le poids compte moins que
+l'agressivité » → on baisse `fight →decided_by→ weight`, on ajoute `aggressiveness`, et la
+réponse change.
+
+**« Rien en commun » n'est pas un obstacle** — lynx contre Terminator : à aucun moment
+on n'a comparé les adversaires entre eux. On les a **projetés sur les dimensions du
+pivot** `fight`. `terminator →weight→ 180 kg`, `→has→ gun, metal skeleton`,
+`→attribut→ indestructible`. Sur `weapon`, `gun` contre `claw` ne sont pas des nombres :
+`Compare` cherche un **ordre stocké** (catalogue C7, *« X is deadlier than Y »*) par un
+chemin borné — `gun →deadlier_than→ knife`, `claw →is_a→ blade ≈ knife` → `gun > claw`.
+Si personne n'a jamais écrit qu'une arme à feu bat une lame, la dimension reste
+**inconnue et la réponse le dit**. Le système **dégrade en « je ne sais pas »**, pas en
+aplomb. C'est ce qui le sépare d'un LLM.
+
+**Les modificateurs d'instance** `🔸` (cadrage du 31 août 2026) — « un Terminator
+**endommagé** ». Le modificateur est un **détour** (2.4.4) porté par le chemin de la
+question, pas par le savoir : le graphe garde le Terminator général, la question
+construit une instance locale `terminator#q →attribut→ damaged`. La forme comparaison
+gagne un pas, entre la projection et la comparaison :
+
+```
+pas 3 — modificateurs : pour chaque détour de l'instance (damaged),
+        Follow depuis `damaged` :  damage →decreases→ function (840), strength (410)
+        → les dimensions strength, durability, speed passent à « réduite, ampleur inconnue »
+pas 4 — comparer :  weight 180 > 20 → terminator ; weapon gun > claw → terminator ;
+                    durability : indestructible mais RÉDUIT → inconnu ; speed : RÉDUIT → inconnu
+```
+
+Réponse : « le Terminator sur le poids et l'armement ; robustesse et vitesse réduites
+par les dommages, sans mesure — si la mobilité est touchée, l'avantage vitesse passe au
+lynx. » Trois propriétés : l'effet du modificateur est **lu** (`damage →decreases→ …`
+vient du corpus, comme `decided_by`) ; la réduction est **qualitative** (le corpus ne
+chiffre pas « endommagé ») ; un modificateur que le corpus n'a jamais relié à rien est
+**vu mais inutilisé, et la trace le dit**.
+
+#### 3.5.11.8 — D'où vient l'intelligence : trois endroits, tous lisibles
+
+| Ce qu'il faut | Où c'est | Qui l'a mis là |
+|---|---|---|
+| **sur quoi** se décide un combat | le graphe (`fight →decided_by→ …`) | le corpus — des humains l'ont écrit |
+| les **valeurs** de chaque adversaire | le graphe (attributs, quantités, ordres C7) | le corpus |
+| la **procédure** « dimensions, projection, comparaison, agrégation » | une forme de raisonnement, code Cortex | nous, une fois |
+| la **confiance** dans un enchaînement | la table des motifs | nous, puis l'usage |
+
+**Ce qui est de la réflexion** dans 3.5.11.5 : la **composition** (un fait nouveau sort de
+faits anciens), le **choix** (plusieurs suites possibles, une préférée sur un critère
+réglable), la **trace** (le chemin retenu est le raisonnement, pas sa reconstruction).
+**Ce qui n'en est pas** : le système ne *sait* pas que « ce qui ressemble à un chasseur
+chasse ». Il a trouvé un chemin et l'a classé. C'est de l'inférence par la structure,
+pas par la règle — à peu de choses près ce qu'un transformer fait, sauf qu'ici le motif
+est visible.
+
+#### 3.5.11.9 — Les limites, énoncées
+
+`✅` Assumé :
+- **Les formes de raisonnement sont finies et écrites à la main.** Une question qui
+  demande une forme absente (un contrefactuel : « qui aurait gagné si le lynx avait été
+  plus lourd ») n'a rien. Un LLM a, dans ses poids, des milliers de formes implicites ;
+  ici six, explicites, vérifiables. Faire **émerger** des formes nouvelles est la famille
+  3–5 avec entraînement, et aucune version auditable n'en existe. C'est le prix de la
+  thèse, pas un défaut corrigeable.
+- **Pas de déduction longue fiable** (5 sauts et plus) avec une table de motifs. Elle
+  fait, lisiblement, ce que V0 ne fait pas : composer deux ou trois faits et justifier
+  le choix.
+- **Rien sans corpus** : le savoir de *comment on raisonne sur un sujet* est du texte à
+  ingérer, comme le reste.
+
+#### 3.5.11.10 — Le test qui valide, avant d'écrire du code
+
+`🔸` Sur la base V0 (289 441 notions, Python) : tirer 100 notions, masquer pour chacune
+son lien le plus fort, demander à `Closest` + `Follow` de le **prédire** ; un humain lit
+les 100 prédictions. **≥ 60 % de sensées** → la généralisation par proximité tient sur
+du réel. Une après-midi de Python (`poc/cortex/marche.py` a déjà `_proximite`), un
+chiffre au lieu d'une hypothèse.
+
+#### 3.5.11.11 — Quand la question manque de précision
+
+`🔸` **Cadrage du 31 août 2026.** Deux cas, deux détections — mécaniques, parce que
+« inconnu » est ici une **valeur explicite**, pas un blanc que le modèle comble :
+
+- **Le pivot est ambigu.** « Qui gagne entre un lynx et un guépard ? » — gagne à quoi ?
+  Le pivot (`fight` ? `race` ?) est choisi par diffusion depuis les notions de la
+  question ; deux pivots à scores proches (`fight` 0,61, `race` 0,58) = ambiguïté
+  **détectée par un chiffre**.
+- **Une dimension décisive est inconnue.** `durability` pèse 900 dans `decided_by` et
+  vaut « inconnu » (cas du Terminator endommagé). Règle : si le poids cumulé des
+  dimensions inconnues dépasse celui des dimensions tranchées, pas de réponse ferme.
+
+Dans les deux cas, deux conduites — **un curseur, pas un mécanisme nouveau** :
+
+1. **Répondre conditionnellement**, en montrant le trou : « en supposant un combat : … ;
+   à la course, le guépard sans débat ».
+2. **Poser une question en retour** — et elle est gratuite : le trou est déjà un chemin
+   à trou (`terminator#q →attribut→ damaged →decreases→ ?`), exactement la forme que le
+   décodeur (3.6) sait verbaliser. Poser une question = décoder un trou au lieu de le
+   remplir.
+
+Un LLM tranche l'imprécision en devinant, sans signaler qu'il a deviné. Ici la détection
+est un seuil sur des valeurs visibles, et le choix conditionnel/question est une
+politique réglable. `⬜` Les seuils (écart de pivots, part d'inconnu tolérée) se règlent
+au test.
 
 ## 3.6 — Décodeur verbal (vecteurs → texte)
 
@@ -1127,10 +1396,153 @@ phrase ; rien d'équivalent n'existe au niveau mot / notion.
 
 `🔸` **Plan de repli buildable :** un **petit LLM conditionné sur le chemin de notions**
 sert de décodeur — les notions et leurs rôles sont l'entrée, il émet le texte fluide. Il
-fait **l'expression, jamais la pensée** (2.8.6). Ça découple raisonnement déterministe
+fait **l'expression, jamais la pensée** (3.5.11). Ça découple raisonnement déterministe
 (vecteurs) et expression variable (le petit modèle) — ce que 3.6 veut déjà — et dé-risque
 le plus gros ⬜ avec de l'existant. Le décodeur n'a pas besoin d'être auditable : ce qu'il
 met en mots l'est déjà (le chemin).
+
+### 3.6.1 — Générer = la forme « procédure », puis une réalisation de surface
+
+`✅` **Cadrage du 30 août 2026.** Prémisse à corriger d'abord : la comparaison
+lynx/guépard (3.5.11.7) n'était pas non plus « contenue dans la base ». Le nœud
+« guépard gagne » n'existait nulle part ; il a été **assemblé**. Générer, c'est le même
+assemblage — plus long, et avec une étape de plus à la fin : mettre le résultat en
+surface (une phrase, ou du code).
+
+**Ce qu'un LLM fait quand il « crée ».** Un VPN TAP sous Linux : il a lu la doc du noyau
+(`/dev/net/tun`, `TUNSETIFF`), des tutoriels, OpenVPN, mille dépôts. Il **recombine** des
+fragments vus, dans un ordre appris, avec une colle syntaxique apprise. La création est
+une recombinaison à grande échelle, non traçable. La question n'est donc pas « comment
+créer ? » mais **« comment recombiner de façon lisible ? »**
+
+**Le déroulé — « écris-moi un VPN TAP sous Linux ».** Le corpus a lu la doc et des
+tutoriels ; l'ingestion a stocké des **procédures** — famille E4 du catalogue
+(`sequence`, `requires`, `condition`, `cause`) :
+
+```
+create#41 (tap_interface) →requires→ open#12 (/dev/net/tun)
+create#41 →sequence→ ioctl#7 (TUNSETIFF, IFF_TAP)  →sequence→ bring_up#3 (tap0)
+vpn#9     →requires→ tunnel      vpn#9 →requires→ encryption
+tunnel#5  →sequence→ read#22 (frame, fd) →sequence→ send#8 (udp, peer)
+```
+
+*Pas 1 — le plan.* La forme « procédure » part du but `vpn(tap, linux)`, suit `requires`
+puis `sequence` jusqu'aux événements sans sous-étapes, et produit un **arbre ordonné** :
+
+```
+vpn(tap)
+├── create tap_interface
+│   ├── open /dev/net/tun
+│   ├── ioctl TUNSETIFF IFF_TAP
+│   └── bring up tap0
+├── tunnel
+│   ├── boucle : read frame from fd
+│   ├── send frame over udp to peer
+│   └── receive from udp → write to fd
+└── encryption   (Closest : chacha20, aes-gcm ; choix par poids)
+```
+
+Un chemin dans le graphe. Lisible, contestable (« tu as oublié le MTU » → on ajoute
+`create#41 →sequence→ set_mtu`).
+
+*Pas 2 — la réalisation.* Chaque feuille est un événement qui, dans le corpus, était
+accompagné de **code**. Le POC garde déjà le texte de surface sur les nœuds
+(`SPEC-POC.md` 1.2). Pour un événement de code, la surface est son **fragment** :
+
+```
+open#12  →surface→ « fd = open("/dev/net/tun", O_RDWR); »                          provenance : tuntap.txt
+ioctl#7  →surface→ « ifr.ifr_flags = IFF_TAP | IFF_NO_PI; ioctl(fd, TUNSETIFF, &ifr); »  provenance : idem
+```
+
+Le décodeur colle les fragments dans l'ordre de l'arbre en **unifiant les variables**
+(le `fd` ouvert au pas 1 est celui lu au pas 4). Chaque ligne du résultat porte **d'où
+elle vient** (5.9) — ce qu'aucun LLM ne peut dire, et qui compte pour du code (licence,
+confiance).
+
+*Pas 3 — la vérification.* On compile, on lance. Une erreur (`IFF_NO_PI undeclared`)
+redevient une **question** (« que faut-il pour IFF_NO_PI ? » → `include <linux/if_tun.h>`,
+chemin `requires`), et on boucle. Le chemin qui a compilé se renforce (5.7).
+
+### 3.6.2 — La vraie difficulté : la colle
+
+Le plan et les fragments sont des lectures de graphe. Ce qui est **dur** : faire que dix
+fragments écrits par dix personnes forment un programme cohérent — mêmes noms, mêmes
+types, gestion d'erreurs partout ou nulle part. Un LLM fait ça sans effort parce qu'il
+a appris la colle sur des millions de programmes entiers. Ici la colle est
+**procédurale** : des fragments à trous (`open(?path, ?flags)`), une unification des
+trous par les rôles (`?fd` du `open` = `?fd` du `read`), une vérification externe (le
+compilateur). C'est la synthèse de programmes par récupération : ça marche sur du court
+et structuré, ça se dégrade sur du long.
+
+`✅` Dit honnêtement : **le code sortira raide, pas fluide.** Correct si les fragments le
+sont, traçable ligne par ligne, sans le style. Le repli `🔸` ci-dessus (un petit LLM
+conditionné sur le chemin) est exactement pour ça : le plan et les fragments restent
+auditables ; la mise en forme est déléguée à un modèle qui **n'a pas le droit de
+décider**, seulement de polir.
+
+### 3.6.3 — Ce que ça peut créer, et ce que ça ne peut pas
+
+- **Peut** : toute recombinaison de procédures et de fragments **lus**. Un VPN TAP, si la
+  doc et deux tutoriels sont dans le corpus. Un VPN TAP *avec* une contrainte jamais vue
+  ensemble (« et loggue en JSON ») : une branche de plus dans l'arbre, prise ailleurs.
+  C'est là que la recombinaison produit du **jamais vu** — même mécanisme qu'un LLM.
+- **Ne peut pas** : inventer une notion absente du graphe (un nouveau protocole
+  cryptographique). Un LLM non plus, en pratique.
+- **Ne peut pas** : inventer une nouvelle *forme* de raisonnement (3.5.11.9). La forme
+  « procédure » est écrite par nous, une fois ; elle est générique — code, recette,
+  montage : tout ce qui a des `sequence`/`requires`.
+
+### 3.6.4 — Ce que ça demande au stockage — peu
+
+| Besoin | Où | État |
+|---|---|---|
+| liens `sequence`, `requires`, `condition`, `cause` | rôles ordinaires (E4) | au catalogue ; **remonter** leur extraction côté extracteur |
+| la surface d'un événement (texte, code) | une colonne creuse `événement → chaîne` | à ajouter à takalaya, même machinerie que les histogrammes |
+| la provenance par fragment | 5.9 | prévue |
+| le parcours en arbre (`requires`/`sequence` jusqu'aux feuilles) | primitive de parcours | à ajouter |
+| l'unification, la réalisation, la vérification | **Cortex** | très long terme |
+
+### 3.6.5 — La réalisation d'une phrase : cinq pas mécaniques
+
+`🔸` **Cadrage du 31 août 2026** — le « comment » du principe déjà posé (« la table des
+rôles de l'extracteur, lue à l'envers », ROADMAP) : l'extracteur consomme flexion, mots
+outils et ordre pour produire des rôles ; le décodeur consomme des rôles pour reproduire
+flexion, mots outils et ordre. Déroulé sur une trace de réponse :
+
+```
+la trace  :  (chat, agent) → (manger#3, prédicat) → (souris, patient)
+les traits (histogrammes famille H) :  temps {passé: 82 %}, défini_agent {oui}, défini_patient {oui}
+
+pas 1 — l'ordre     : le gabarit de la langue. FR/EN = sujet-verbe-objet → agent, prédicat, patient.
+pas 2 — les mots    : l'étiquette de chaque nœud dans la langue de sortie (2.6.5).
+pas 3 — la flexion  : le trait majoritaire → FR « a mangé » / EN « ate » (table de flexion).
+pas 4 — les mots outils : défini → FR « le/la », EN « the ».
+pas 5 — l'accord    : le calque de surface/phonétique porte qui s'accorde avec quoi.
+
+FR : « le chat a mangé la souris »        EN : « the cat ate the mouse »
+```
+
+Aucune génération libre : cinq pas, chacun lisant une donnée stockée (rôles, étiquettes,
+histogrammes). **C'est la raison d'être de la famille H et du zéro-perte** : tout ce que
+le décodeur restitue a été conservé quelque part, sinon il n'aurait rien à dire. Les
+détours se rendent en épithètes ou relatives (`mouse : blue` → « la souris bleue ») ; un
+événement enchâssé en complétive (« … croient **que** la terre se réchauffe ») — la
+structure de la trace **est** le plan de la phrase. Détail du jalon :
+`docs/jalons/JALON-V2-DECODEUR-VERBAL.md`.
+
+### 3.6.6 — Le nœud sans mot dans la langue de sortie
+
+`🔸` Le cas `dépaysement` → anglais (2.6.5, rapport 1↔0). Chaîne de replis, dans
+l'ordre, chacun lisible :
+
+1. **Emprunter** l'étiquette d'une autre langue : « a feeling of *dépaysement* » — ce que
+   l'anglais fait réellement avec ce mot ;
+2. **Paraphraser par les liens** — le sens du nœud *est* sa liste de liens : son `is_a`
+   le plus fort donne le **genre**, ses liens distinctifs la **différence** :
+   `8812 is_a feeling` + `{abroad, scenery-change}` → « the feeling of being somewhere
+   unfamiliar ». Une définition par genre et différence, lue dans le graphe, auditable ;
+3. Ni étiquette ni liens exploitables : **le dire** — « [notion 8812, sans nom anglais] ».
+   Visible, jamais masqué.
 
 ## 3.7 — Auto-modification de l'intellect
 
@@ -1335,9 +1747,10 @@ troisième voie se rouvre et la qualité d'adressage augmente nettement.
 
 ## 4.6 — Calque par chat
 
-`🔸` **Proposé, non cadré.** La mémoire longue durée porte un calque **par projet**
-(l'archive de contexte, 5.2). La mémoire courte pourrait porter un calque **par chat**,
-sur le même principe : même espace, étiquette de portée différente.
+`✅` **Mécanisme cadré le 01/09/2026 — voir 5.11** (le calque ouvert d'une
+conversation est exactement ceci). La mémoire longue durée porte un calque **par
+projet** ; la mémoire courte porte un calque **par chat** — même espace, chaque
+portée étant un calque de la pile.
 
 Usage envisagé : c'est là que le raisonneur écrirait ce qu'il produit en marchant (3.5.8)
 — du transitoire, propre à une conversation, qui n'a pas à entrer dans le savoir.
@@ -1369,6 +1782,11 @@ espace : ce sont des points supplémentaires dans le même espace, distingués p
   étiquette, pas une architecture.
 - `✅` **L'étiquette est obligatoire.** Sans elle, le contenu du projet contamine la base
   de savoir, et on perd la capacité d'auditer ou d'éditer l'un sans l'autre.
+
+`✅` **Réalisation (01/09/2026, takalaya D39/D40)** : l'étiquette n'est pas une colonne
+posée sur chaque nœud/lien — elle est **réifiée** : chaque portée est un **calque**
+(5.11), et appartenir à la portée, c'est être dans ce calque. Jeter la portée = jeter
+le calque, en un geste.
 
 ## 5.3 — Ce que porte chaque point
 
@@ -1513,6 +1931,69 @@ affiner ensuite.
 
 `⬜` Choix non arrêté.
 
+### 5.6.9 — La formule du poids, et le score d'un chemin
+
+`✅` **Cadrage du 30 août 2026.** Deux objets distincts, à ne pas confondre : le **poids
+d'une arête** (ce que l'ingestion écrit) et le **score d'un chemin** (ce que le
+raisonneur calcule quand deux nœuds ne sont pas voisins directs).
+
+#### 5.6.9.1 — Le poids d'une arête est dirigé
+
+`✅` `w(a→b) ≠ w(b→a)`. Implémenté dans `poc/cortex/comptage.py::calculer_poids` :
+
+```
+w(a→b) = log c(a,b) + log Z − log m(a) − α·log m(b)        α = 0,75
+```
+
+où `c(a,b)` est le compte de co-occurrences, `m(·)` la marge (fréquence totale), `Z` la
+normalisation, et `α` un lissage appliqué **à la marge du contexte seulement** (comme
+SGNS/word2vec). D'où `w(a→b) − w(b→a) = (1−α)·(log m(b) − log m(a))`.
+
+Cas concret : `guitare` (10 000 occurrences), `musique` (500 000) →
+`w(guitare→musique)` dépasse `w(musique→guitare)` de `0,25 × log 50 ≈ 0,98`. Le lien va
+plus fort **du rare vers le fréquent** : « guitare implique musique » plus que l'inverse.
+takalaya le stocke tel quel (décision D11, lien dirigé). Seuls les poids `> 0` sont
+gardés (le PMI négatif ou nul n'est pas un lien).
+
+#### 5.6.9.2 — Le score d'un chemin est une combinaison harmonique
+
+Quand `a` et `b` ne sont pas voisins, leur lien réel s'estime par les **chemins** qui
+les relient. Deux règles, empruntées aux réseaux électriques (le poids joue le rôle
+d'une **conductance**) :
+
+- **En série** — un chemin `a → x → b` a pour score
+  `1 / (1/w(a→x) + 1/w(x→b))`. Propriétés : dominé par le **maillon le plus faible** ;
+  **décroît** avec la longueur ; un chemin de longueur 1 a pour score son poids
+  (cohérent) ; reste **dans l'unité du PMI** quelle que soit la profondeur — là où un
+  produit de poids change d'échelle à chaque saut.
+- **En parallèle** — plusieurs chemins de `a` vers `b` **s'additionnent**. Deux chemins
+  indépendants renforcent.
+
+Cas concret, sur les valeurs du test T1.8 de takalaya :
+
+```
+math → {science 2,0 ; calcul 3,0}     physique → {science 4,0 ; calcul 1,0}
+
+via science :  1 / (1/2,0 + 1/4,0) = 1,33
+via calcul  :  1 / (1/3,0 + 1/1,0) = 0,75
+score(math, physique) = 1,33 + 0,75 = 2,08          (le produit donnait 11,0 — une autre unité)
+```
+
+C'est la **conductance effective** entre deux nœuds (Doyle & Snell, *Random Walks and
+Electric Networks* ; « resistance distance », Klein & Randić 1993). La forme exacte
+compte tous les chemins (résolution d'un laplacien) ; la forme utilisée ici — somme sur
+les chemins **énumérés** jusqu'à une profondeur bornée (curseur) — est l'approximation
+standard, suffisante et calculable pendant la recherche : le chemin partiel de 3.5.11.3
+porte ce score et le met à jour à chaque pas.
+
+`✅` Conséquence pour takalaya : `closest` (proximité par voisins communs) devient le
+cas **profondeur 2** de cette formule, avec l'harmonique à la place du produit. Les
+tests T1.8/T1.9 sont à réécrire dans ce sens (décision à prendre côté takalaya).
+
+`⬜` Ouvert : le score d'un chemin en régime dirigé multiplie ce score par la proximité
+à la région cible (3.5.11.5) et par la confiance du motif (3.5.11.6) — la forme exacte
+de la multiplication (produit simple, ou pondérée) se règle au test.
+
 ## 5.7 — La consolidation court → long (passe nocturne)
 
 Comment le contenu de la mémoire courte (contexte, chat) devient du savoir permanent.
@@ -1597,6 +2078,180 @@ identifiant de document. Ça sert deux fois : l'audit (remonter au texte d'origi
 révision de croyance (5.8 : la fiabilité de source pèse dans l'arbitrage). Lié au point
 ouvert #12 (le texte brut a-t-il droit au disque).
 
+## 5.10 — La frontière Cortex ↔ takalaya
+
+> **takalaya** = la base de données qui réalise cette partie 5 (dépôt séparé,
+> `takalaya/`). **Cortex** = tout le reste : l'ingestion (`poc/ingerer.py`,
+> `poc/cortex/comptage.py`), le raisonneur (`poc/penser.py`), le décodeur.
+> Cette section dit **qui fait quoi** des deux côtés de la frontière, pour qu'aucune
+> opération ne soit faite deux fois, ni aucune fois.
+
+### 5.10.1 — Ce que Cortex envoie à takalaya
+
+`✅` Des liens à plat `(source, cible, poids)`, où source et cible sont des **chaînes
+déjà normalisées**. Exemple concret, tiré de l'ingestion actuelle : la phrase *« The
+Cats eat mice »* donne à takalaya `("cat", "eat", 1.0)` et `("mouse", "eat", 1.0)` —
+pas `("Cats", …)`, pas `("mice", …)`.
+
+`✅` **Toute la normalisation est côté Cortex, avant l'envoi** (décision takalaya
+D16) : minuscules, lemmatisation (`cats` → `cat`), filtrage des ~150 mots outils
+(5.6.4). takalaya stocke `"Math"` et `"math"` comme deux notions distinctes ; si
+Cortex laisse passer les deux, c'est un bug d'ingestion, pas de stockage.
+
+### 5.10.2 — Ce que takalaya fait du poids
+
+`✅` takalaya **additionne** ce qu'il reçoit (`accumulate`) et **remplace** sur ordre
+humain (`replace`). Il ne transforme pas le poids.
+
+`🔸` **Le passage compte → PMI reste côté Cortex** jusqu'à l'étape 10 de takalaya.
+Aujourd'hui `comptage.py::calculer_poids` calcule l'information mutuelle locale
+(`log(compte) + log Z − log marge(a) − log marge(b)^α`) **après** avoir compté, sur
+les tableaux entiers. Deux mondes possibles pour la suite :
+
+- Cortex compte en Python, calcule le PMI, et envoie à takalaya les poids **finaux**
+  (`accumulate` reçoit un PMI, pas un compte). Simple ; mais chaque nouveau document
+  oblige à recalculer tout le PMI avant d'écrire.
+- takalaya reçoit les **comptes bruts** (`accumulate(…, 1.0)` par co-occurrence) et
+  offre une **lecture PMI** calculée à la demande depuis les comptes et les marges.
+  L'accumulation devient incrémentale (un document de plus = quelques `accumulate`),
+  et le compte brut reste lisible à côté du PMI.
+
+`✅` **Tranché le 1ᵉʳ septembre 2026 (takalaya D38) : le second monde.** takalaya
+stocke les **comptes bruts** (`u32` — le négatif et NaN deviennent impossibles par le
+type, et l'ingestion est incrémentale) ; la transformation compte → PMI est une
+**lecture** côté takalaya (`pmi(a, b) -> f32`, avec ses marges maintenues à
+l'écriture — étape 10). Pas de double stockage : un PMI par arête serait périmé à
+chaque écriture (il dépend du total global et des marges).
+
+### 5.10.3 — Ce que takalaya rend à Cortex
+
+`✅` Les opérations de SPECS-GLOBALES §4, avec des **chaînes** en entrée et en sortie
+(les entiers internes ne sortent jamais) : le poids d'un lien, les liens d'une notion
+triés, les notions proches, les comptes, le texte lisible. Le raisonneur (3.5) ne
+voit que ça.
+
+### 5.10.4 — Ce qui remplace quoi, à l'étape 10
+
+| Aujourd'hui (Cortex, Python) | Demain (takalaya, Rust) |
+|---|---|
+| `graphe.npz` (CSR numpy : `debuts`, `cibles`, `poids`) + `vocab` | un fichier `.rkyv` (D18) |
+| `graphe.txt` (forme lisible) | `to_text()` |
+| `Graphe.lire(forme)` | `links(source)` |
+| `Graphe.modifier(forme, cible, poids)` | `replace(source, target, weight)` |
+| pas d'équivalent | `closest(notion, k)` |
+
+## 5.11 — Les calques : la mémoire courte est une surcouche de la longue
+
+`✅` **Cadrage du 1ᵉʳ septembre 2026** (takalaya D39/D40). Cette section fixe la
+relation physique entre les magasins de 5.1 : la mémoire courte n'est pas un espace à
+part — c'est un empilement de **calques** posés sur la mémoire longue.
+
+### 5.11.1 — La règle d'inscriptibilité : une position, pas un attribut
+
+`✅` On ne configure pas un calque en « lisible » ou « inscriptible ». La règle :
+**dans chaque contexte de travail (une conversation, l'ingestion d'un document), il
+existe au plus UN calque ouvert — le sommet de sa pile — et lui seul reçoit des
+écritures. Tout le reste est gelé, définitivement.** Écrire « dans » un calque gelé
+n'existe pas ; on écrit par-dessus, dans son propre calque ouvert.
+
+C'est la règle de git (les commits sont immuables, seule la copie de travail s'écrit)
+et d'overlayfs (N couches basses en lecture seule, une couche haute en écriture).
+Côté takalaya, la règle est tenue **par les types**, pas par un drapeau vérifié à
+l'exécution : un calque gelé est partagé (`Arc`), et le partage rend l'écriture
+inobtenable ; geler **consomme** le calque ouvert (D40).
+
+### 5.11.2 — La forme d'un calque : deux tables de deltas
+
+`✅` Un calque porte deux tables, toutes deux de la même forme que la mémoire
+elle-même (la machinerie unique) :
+
+- **les ajouts** (`adds`) — des comptes qui s'**additionnent** à ce qu'il y a dessous ;
+- **les écrasements** (`sets`) — des comptes qui **masquent** ce qu'il y a dessous.
+
+**Pourquoi deux, et pas une.** Les comptes stockés sont des entiers non signés (D38) :
+un delta purement additif ne peut jamais **baisser** une valeur du dessous. Cas
+concret : la base dit `guitare → corde 12 400` ; « couper ce lien » (le mettre à 0)
+exigerait d'ajouter −12 400 — impossible en entier non signé. L'écrasement est donc
+une table à part : `sets { guitare → corde = 0 }`.
+
+### 5.11.3 — La lecture est un pli, du haut vers le bas
+
+`✅` Lire une valeur à travers une pile de calques : on descend du sommet vers la
+base en **sommant les ajouts** ; au premier **écrasement** rencontré, on s'arrête —
+sa valeur, plus les ajouts déjà accumulés au-dessus de lui. Si on atteint la base
+sans écrasement : la base plus tous les ajouts.
+
+```
+base           :  guitare → corde 12 400
+calque v1 gelé :  adds { corde +3, luthier +2 }
+calque v2 gelé :  sets { luthier = 0 }
+calque v3 OUVERT: adds { micro +1 }
+
+vue : corde 12 403 · luthier 0 (le sets de v2 masque le +2 de v1) · micro 1
+```
+
+### 5.11.4 — Les chaînes de versions
+
+`✅` Un document est une **chaîne** de calques : chaque version est un calque gelé
+posé sur la précédente, la version courante est le calque ouvert.
+
+- **nouvelle version** = geler le calque courant, en ouvrir un neuf par-dessus ;
+- **rembobiner** (4.4) = jeter le calque ouvert — retour instantané à la version
+  précédente, la base n'a jamais bougé ;
+- **auditer** = lire une vue arrêtée à v1 — l'historique complet reste lisible ;
+- **tasser** une chaîne devenue longue = la consolidation (5.11.6) rejoue v1..vN en
+  un seul calque gelé équivalent.
+
+Chaque version ne stocke que son delta — c'est le gain de place de l'analogie git.
+
+### 5.11.5 — Les agrégats sont des vues, pas des stockages
+
+`✅` Un « calque global » (un projet, la vue centrale) n'existe pas physiquement :
+c'est une **vue** — une liste ordonnée de calques gelés à plier, plus au plus un
+calque ouvert à soi.
+
+```
+vue doc#7    = [base, doc7v1, doc7v2] + v3 ouvert
+vue projet A = [base, doc7v1, doc7v2, doc9v1]        ← une liste, rien de stocké
+vue centrale = [base, tous les calques gelés retenus]
+```
+
+- **La synergie multi-fils** : chaque raisonneur (chaque fil d'exécution) tient sa
+  vue et lit à travers ; tout le gelé est partagé par référence comptée — zéro
+  copie, zéro verrou. Deux conversations incluent les mêmes calques gelés sans se
+  voir : leurs calques ouverts sont à elles.
+- **Le prix** : une lecture de vue coûte autant d'accès que la pile est profonde.
+  Quand le pli devient trop profond, on **matérialise** : la consolidation fusionne
+  la liste en un calque gelé unique, qui remplace ses sources dans les vues.
+
+### 5.11.6 — La consolidation est la même mécanique à tous les étages
+
+`✅` Un seul mouvement, du haut vers le bas de l'arbre : **ouvert → gelé → fusionné
+par étage → base**. Rejouer les deltas d'une liste de calques dans un calque (ou une
+base) neuf, c'est la même fonction partout — tasser une chaîne de versions, matérialiser
+un projet, et la **passe nocturne** (5.7) qui verse le retenu dans la mémoire longue.
+La nuit, la nouvelle base est construite **à côté** pendant que les lecteurs lisent
+l'ancienne, puis le pointeur **bascule atomiquement** — aucun lecteur bloqué, jamais.
+(C'est la structure d'un arbre LSM, cours takalaya 3 §5, appliquée aux calques.)
+
+### 5.11.7 — Le seul point d'écriture partagée restant : la table de symboles
+
+`✅` Les calques isolent les liens, mais la table chaîne ↔ entier reste **commune**
+(les ids doivent être les mêmes dans tous les calques, sinon les deltas ne parlent
+pas des mêmes nœuds). Deux conversations qui rencontrent des mots nouveaux écrivent
+donc dans la même table. Elle est petite et en ajout seul : un verrou
+lecteurs-multiples/écrivain-unique suffit, pris seulement à l'apparition d'un mot
+**nouveau** — rare en régime établi.
+
+### 5.11.8 — Ouvert
+
+`🔸` **Conflit d'écrasements entre calques frères** d'une même vue (deux documents
+qui écrasent la même arête) : l'ordre de la liste décide (le dernier gagne), et la
+consolidation le signale. Les ajouts, eux, sont commutatifs — aucun conflit possible.
+
+`🔸` **Profondeur d'empilement au POC** : deux niveaux (base + document + chat)
+suffisent ; la généralisation en arbre est la même mécanique.
+
 ---
 
 # 6. Ce qui est donné par le choix du modèle
@@ -1673,7 +2328,7 @@ Ce n'est pas un choix à trancher : c'est la phase 1 et la phase 2.
 | 1 | **La partie 4 en variante substrat A** (marcheur pur) — écrite seulement pour le substrat B | 3.5.4.6 | la moitié de la mémoire courte |
 | 2 | Le détecteur de notions, sur vecteurs — les outils existants travaillent sur du texte | 3.2 | toute la représentation |
 | 3 | L'extracteur de rôles — composant à construire | 3.3 | l'indépendance à la langue |
-| 4 | D'où viennent les poids de liens entre notions | 2.2.3 | la construction de l'espace |
+| 4 | ~~D'où viennent les poids de liens~~ — **tranché** : poids dirigé, score de chemin harmonique | 5.6.9 | — |
 | 5 | Seuil du « lien fort » | 2.2.3 | la taille de l'espace |
 | 6 | Quel mécanisme identifie deux lexicalisations au même nœud | 2.6.4 | le vocabulaire de domaine |
 | 7 | La règle de création des groupes (répétition ?) — à valider | 2.3.3 | l'agrégateur |
@@ -1686,9 +2341,16 @@ Ce n'est pas un choix à trancher : c'est la phase 1 et la phase 2.
 | 14 | Mécanismes d'auto-modification (intellect et mémoire longue) | 3.7, 5.5 | deux features |
 | 15 | Rapport de la décomposition phonétique avec les traits de surface ; d'où vient la forme phonétique | 2.7.4 | l'accord et le lien phonétique |
 | 16 | Politique de sélection de la consolidation nocturne — quoi promouvoir | 5.7.3 | l'apprentissage par l'usage |
-| 17 | Comment induire les bons schémas d'abstraction, et lesquels matérialiser | 2.8.7, 2.8.8 | l'intelligence du savoir |
+| 17 | ~~Induction des schémas d'abstraction~~ — **supprimé** : les schémas sont lus dans le corpus, l'abstraction est un curseur + une table de motifs | 2.8 | — |
 | 18 | Règle de révision de croyance — récence, supplantation, timecode | 5.8 | la vérité dans le temps |
 | 19 | Forme de la provenance sur un lien | 5.9 | l'auditabilité complète |
+| 20 | ~~Le passage compte → PMI~~ — **tranché** : comptes bruts `u32` stockés, PMI en lecture (takalaya D38) | 5.10.2 | — |
+| 21 | La forme exacte du score dirigé : harmonique × proximité à la cible × confiance du motif | 5.6.9.2, 3.5.11.6 | le classement des chemins |
+| 22 | L'extraction des liens de procédure (`sequence`, `requires`, `condition`, `cause`, E4) par l'extracteur — nécessaire à la forme « procédure » et à la génération | 3.6.1 | la génération |
+| 23 | La table des motifs : valeurs initiales, et la règle d'ajustement à l'usage | 3.5.11.6 | la qualité du raisonnement |
+| 24 | Le test de prédiction masquée sur V0 (≥ 60 %) — à exécuter | 3.5.11.10 | la validation de l'analogie |
+| 25 | Les seuils d'imprécision (écart de pivots, part d'inconnu tolérée) et le curseur conditionnel/question | 3.5.11.11 | le comportement face au flou |
+| 26 | Les gabarits et tables de flexion par langue du décodeur (source : règles ? corpus ?) | 3.6.5 | la réalisation |
 
 ## 8.2 — Volontairement reportés après le POC
 
@@ -1699,7 +2361,7 @@ Ce n'est pas un choix à trancher : c'est la phase 1 et la phase 2.
 | Ce qui fait passer du régime diffusion au régime dirigé | 3.5.4.1 |
 | L'écriture dans le graphe pendant la pensée | 3.5.8 |
 | Chemins parallèles | 3.5.9 |
-| Le calque par chat en mémoire courte | 4.6 |
+| ~~Le calque par chat en mémoire courte~~ — mécanisme cadré (5.11) ; reste l'usage exact | 4.6, 5.11 |
 | Vitesse de décroissance du poids et son auto-adaptation | 4.2.3 |
 | Visualisateur de graphes — audit du savoir + trace de raisonnement | à cadrer |
 

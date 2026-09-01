@@ -58,14 +58,34 @@ C'est la règle la plus souvent ratée. Elle prime sur la concision.
   comme exemple de notion composée crée une confusion avec le composant qui porte ce
   nom. Prendre un exemple neutre.
 
+## Qui code quoi
+
+**L'utilisateur code tout lui-même.** L'assistant ne livre jamais l'implémentation :
+il transforme le concept en **marche à suivre** (signature, algorithme en prose, idiome
+Rust pour le piège prévisible), et il écrit les **tests** qui définissent le contrat.
+Un pas est fini quand ses tests sont verts. La marche à suivre courante :
+`takalaya/roadmap/01-noyau.md` ; le contrat : `takalaya/code/tests/takalaya.rs`.
+
+Le code takalaya tient en trois fichiers : `code/src/symbols.rs` (chaîne ↔ entier, fait),
+`code/src/memory.rs` (le graphe, en entiers uniquement), et `code/src/lib.rs` qui porte
+la struct **`Takalaya`** — la fusion des deux, **mince** : elle traduit chaîne ↔ id à
+chaque appel, délègue et présente ; chaque couche porte ses propres invariants et son
+enum d'erreur, fusionnés par `#[from]` dans `TakalayaError` (D33, D37). Tout ce qui revient plus tard (CSR, mmap, PyO3,
+parcours) revient **à son étape** (`takalaya/roadmap/00-index.md` §3), pas avant.
+
+**Après chaque pas vert : `git add -A && git commit && git push`** — dans les deux
+dépôts (`Cortex/` et `takalaya/`). Le projet a déjà été perdu une fois faute de push.
+
 ## Le document de spec
 
 `docs/SPEC-ARCHITECTURE.md` est le document de référence du projet.
 
 Côté **takalaya** (la base de données, dépôt séparé), la forme des objets — nœud, arête,
 duet/triplet/nœud-événement — est figée dans `takalaya/MODELE.md`, et le plan de
-construction, brique par brique, dans `takalaya/roadmap/` (lu dans l'ordre `00` → `10`,
-`B0` d'abord).
+construction, brique par brique, dans `takalaya/roadmap/` (lu dans l'ordre `00` → `10`).
+Les décisions basiques du noyau (lien dirigé, rejets, tri, persistance, noms de l'API)
+sont dans `takalaya/SPECS-A-CADRER.md` partie 6 (D11–D20) ; les décisions
+d'architecture récentes (couches, comptes u32, calques) en parties 7+ (D33–D40).
 
 **Format imposé** : hiérarchique. Un `#` par grande partie, puis on découpe, et on
 redécoupe, jusqu'à descendre au niveau de l'algorithme. On part du gros, on va vers le
