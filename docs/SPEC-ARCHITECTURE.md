@@ -1254,7 +1254,7 @@ suffisent pour commencer.
 | **analogie** | rien de stocké sur le sujet | `Closest` puis `Follow` | que chasse un lynx |
 | **comparaison** | « qui gagne / lequel est plus » | pivot, projection, `Compare`, agrégation (ci-dessous) | lynx contre guépard |
 | **cause** | pourquoi / que se passe-t-il ensuite | `Follow(cause)`, `Follow(sequence)` (E4) | pourquoi le match est annulé |
-| **procédure** | comment faire / fais-moi | `Follow(requires)`, `Follow(sequence)` en arbre, puis réalisation (3.6.1) | écrire un VPN TAP |
+| **procédure** | comment faire / fais-moi | `Follow(requires)`, `Follow(sequence)` en arbre, puis réalisation (3.6.1) | la moyenne d'une colonne CSV |
 
 **La comparaison, déroulée** — parce que c'est celle qui montre d'où vient
 l'« intelligence » :
@@ -1414,58 +1414,57 @@ lynx/guépard (3.5.11.7) n'était pas non plus « contenue dans la base ». Le n
 assemblage — plus long, et avec une étape de plus à la fin : mettre le résultat en
 surface (une phrase, ou du code).
 
-**Ce qu'un LLM fait quand il « crée ».** Un VPN TAP sous Linux : il a lu la doc du noyau
-(`/dev/net/tun`, `TUNSETIFF`), des tutoriels, OpenVPN, mille dépôts. Il **recombine** des
-fragments vus, dans un ordre appris, avec une colle syntaxique apprise. La création est
-une recombinaison à grande échelle, non traçable. La question n'est donc pas « comment
-créer ? » mais **« comment recombiner de façon lisible ? »**
+**Ce qu'un LLM fait quand il « crée ».** Écrire une fonction qui lit un CSV et rend la
+moyenne d'une colonne : il a lu la doc du langage, des tutoriels, mille dépôts. Il
+**recombine** des fragments vus, dans un ordre appris, avec une colle syntaxique
+apprise. La création est une recombinaison à grande échelle, non traçable. La question
+n'est donc pas « comment créer ? » mais **« comment recombiner de façon lisible ? »**
 
-**Le déroulé — « écris-moi un VPN TAP sous Linux ».** Le corpus a lu la doc et des
-tutoriels ; l'ingestion a stocké des **procédures** — famille E4 du catalogue
+**Le déroulé — « écris-moi la moyenne d'une colonne d'un CSV ».** Le corpus a lu la doc
+et des tutoriels ; l'ingestion a stocké des **procédures** — famille E4 du catalogue
 (`sequence`, `requires`, `condition`, `cause`) :
 
 ```
-create#41 (tap_interface) →requires→ open#12 (/dev/net/tun)
-create#41 →sequence→ ioctl#7 (TUNSETIFF, IFF_TAP)  →sequence→ bring_up#3 (tap0)
-vpn#9     →requires→ tunnel      vpn#9 →requires→ encryption
-tunnel#5  →sequence→ read#22 (frame, fd) →sequence→ send#8 (udp, peer)
+mean_col#3 →requires→ read_rows#12 (fichier)
+read_rows#12 →sequence→ parse_field#7 (ligne, colonne) →sequence→ to_number#5
+mean#9 →requires→ sum      mean#9 →requires→ count
+sum#5 →sequence→ add#22 (valeur, accu) →sequence→ divide#8 (accu, count)
 ```
 
-*Pas 1 — le plan.* La forme « procédure » part du but `vpn(tap, linux)`, suit `requires`
-puis `sequence` jusqu'aux événements sans sous-étapes, et produit un **arbre ordonné** :
+*Pas 1 — le plan.* La forme « procédure » part du but `mean_col(fichier, colonne)`, suit
+`requires` puis `sequence` jusqu'aux événements sans sous-étapes, et produit un **arbre
+ordonné** :
 
 ```
-vpn(tap)
-├── create tap_interface
-│   ├── open /dev/net/tun
-│   ├── ioctl TUNSETIFF IFF_TAP
-│   └── bring up tap0
-├── tunnel
-│   ├── boucle : read frame from fd
-│   ├── send frame over udp to peer
-│   └── receive from udp → write to fd
-└── encryption   (Closest : chacha20, aes-gcm ; choix par poids)
+mean_col(fichier, colonne)
+├── read_rows
+│   ├── open fichier
+│   ├── boucle : lire une ligne
+│   └── parse_field (ligne, colonne) → to_number
+├── sum
+│   └── boucle : add (valeur, accu)
+└── divide (accu, count)
 ```
 
-Un chemin dans le graphe. Lisible, contestable (« tu as oublié le MTU » → on ajoute
-`create#41 →sequence→ set_mtu`).
+Un chemin dans le graphe. Lisible, contestable (« tu as oublié l'en-tête » → on ajoute
+`read_rows#12 →sequence→ skip_header`).
 
 *Pas 2 — la réalisation.* Chaque feuille est un événement qui, dans le corpus, était
 accompagné de **code**. Le POC garde déjà le texte de surface sur les nœuds
 (`SPEC-POC.md` 1.2). Pour un événement de code, la surface est son **fragment** :
 
 ```
-open#12  →surface→ « fd = open("/dev/net/tun", O_RDWR); »                          provenance : tuntap.txt
-ioctl#7  →surface→ « ifr.ifr_flags = IFF_TAP | IFF_NO_PI; ioctl(fd, TUNSETIFF, &ifr); »  provenance : idem
+open#12       →surface→ « let f = File::open(path)?; »                     provenance : doc std
+parse_field#7 →surface→ « let champ = ligne.split(',').nth(colonne)?; »    provenance : tuto csv
 ```
 
 Le décodeur colle les fragments dans l'ordre de l'arbre en **unifiant les variables**
-(le `fd` ouvert au pas 1 est celui lu au pas 4). Chaque ligne du résultat porte **d'où
-elle vient** (5.9) — ce qu'aucun LLM ne peut dire, et qui compte pour du code (licence,
-confiance).
+(le `f` ouvert au pas 1 est celui lu dans la boucle). Chaque ligne du résultat porte
+**d'où elle vient** (5.9) — ce qu'aucun LLM ne peut dire, et qui compte pour du code
+(licence, confiance).
 
-*Pas 3 — la vérification.* On compile, on lance. Une erreur (`IFF_NO_PI undeclared`)
-redevient une **question** (« que faut-il pour IFF_NO_PI ? » → `include <linux/if_tun.h>`,
+*Pas 3 — la vérification.* On compile, on lance. Une erreur (`type mismatch : &str vs
+f64`) redevient une **question** (« que faut-il pour convertir ? » → `champ.parse::<f64>()`,
 chemin `requires`), et on boucle. Le chemin qui a compilé se renforce (5.7).
 
 ### 3.6.2 — La vraie difficulté : la colle
@@ -1487,8 +1486,8 @@ décider**, seulement de polir.
 
 ### 3.6.3 — Ce que ça peut créer, et ce que ça ne peut pas
 
-- **Peut** : toute recombinaison de procédures et de fragments **lus**. Un VPN TAP, si la
-  doc et deux tutoriels sont dans le corpus. Un VPN TAP *avec* une contrainte jamais vue
+- **Peut** : toute recombinaison de procédures et de fragments **lus**. La moyenne CSV,
+  si la doc et deux tutoriels sont dans le corpus. La même fonction *avec* une contrainte jamais vue
   ensemble (« et loggue en JSON ») : une branche de plus dans l'arbre, prise ailleurs.
   C'est là que la recombinaison produit du **jamais vu** — même mécanisme qu'un LLM.
 - **Ne peut pas** : inventer une notion absente du graphe (un nouveau protocole
