@@ -429,7 +429,7 @@ d'une duplication du nœud.
 `✅` Conséquence : l'index des notions reste petit — un seul `mémoire` — pendant que le
 sens se démultiplie par les chemins.
 
-`🔸` **Amendement du 4 septembre 2026 — ⚠️ touche la lettre de 2.5, pas son esprit.**
+`✅` **Amendement du 4 septembre 2026 (D49) — ⚠️ touche la lettre de 2.5, pas son esprit.**
 « Un mot = une notion » tient **dans une langue** : les deux sens de `souris` (animal,
 périphérique) sont séparés par le chemin (`chat + court` / `clavier + cliquer`). Il casse
 **entre langues** : `avocat` (fr) se dit `lawyer` **ou** `avocado` (en). Si `avocat` est
@@ -530,10 +530,10 @@ graphe, autre table en entrée, autres règles en sortie. Aucune traduction pivo
 **Côté takalaya (V3, rendu gratuit par D8)** : la table de symboles passe de `id → nom`
 à `(id, langue) → nom`. Rien d'autre ne bouge.
 
-### 2.6.6 — Le symbole final : notions, étiquettes, langues, grammaires `🔸`
+### 2.6.6 — Le symbole final : notions, étiquettes, langues, grammaires `✅`
 
-`🔸` **Cadrage du 4 septembre 2026** — extrapolation demandée par l'utilisateur : « symbole
-multilangue et multigrammaire, poussé au maximum ». Tout est proposé, rien n'est codé.
+`✅` **Cadrage du 4 septembre 2026**, consigné le soir même (D48, D49 ; réalisation :
+`takalaya/REALISATION-FINALE.md` §3). Le **monde B** ci-dessous est retenu.
 
 **La même phrase dans quatre langues, et ce qui est stocké.**
 
@@ -805,13 +805,13 @@ nécessaire dès le raisonneur, pas en fin de roadmap. Côté stockage : une col
 
 ---
 
-### 2.8.5 — L'abstraction dérivée : combler les trous `🔸`
+### 2.8.5 — L'abstraction dérivée : combler les trous `✅`
 
-`🔸` **Cadrage du 4 septembre 2026** — extrapolation demandée : « chat → mange → souris ;
-le renard peut-il manger la souris ? un ratio de Levenshtein de takalaya pour trouver la
-réponse sans l'avoir ». **⚠️ Amende 2.8.4** (les généralisations matérialisées seulement
-« si un humain les valide ») : ici elles sont **dérivées automatiquement la nuit**, dans
-un calque jetable, avec leur provenance. À valider.
+`✅` **Cadrage du 4 septembre 2026**, consigné le soir même (D50 ; réalisation :
+`takalaya/REALISATION-FINALE.md` §4–5 — algorithmes, seuils, mesures M1–M3).
+**⚠️ Amende 2.8.4** (généralisations matérialisées seulement « si un humain les valide ») :
+elles sont **dérivées automatiquement la nuit**, dans un calque jetable, avec leur
+provenance ; un schéma de niveau 0 et une phrase générique lue sont le même nœud.
 
 **Le cas, avec des valeurs.**
 
@@ -2382,6 +2382,26 @@ voit que ça.
 | `Graphe.modifier(forme, cible, poids)` | `replace(source, target, weight)` |
 | pas d'équivalent | `closest(notion, k)` |
 
+### 5.10.5 — L'API de la forme finale (4 septembre 2026, D42–D50)
+
+Ce que Cortex appelle, en plus de l'étape 1 (`accumulate`, `weight`, `links`, `closests`,
+`to_text`, `save`/`load`) — tout en ids pour les composés, jamais une chaîne :
+
+| appel | ce qu'il fait | où |
+|---|---|---|
+| `accumulate_role(s, rôle, t, n)`, `weight_role`, `links_role` | le profil typé | étape 2 |
+| `compound(tête, [(rôle, partie)], n)` = `event` = `group` | hash-consing : `(id, créé)` | étape 2 |
+| `matching(tête?, parties, interdites)` | la subsomption : les composés qui contiennent la question | étape 2 |
+| `occurrences_of(notion, rôle)`, `participants(id)`, `is_top_level(id)`, `depth(id)` | lire la structure | étapes 2–3 |
+| `number(texte)`, `quantity(unité, valeur, cmp?)`, `mean_quantity(s, rôle)` | les nombres | étape 4 |
+| `set_surface(id, langue, texte)`, `surface(id, langue)`, `add_trait`, `compound_at/from` | colonnes creuses | étape 4 |
+| `candidates(langue, texte)` | les notions qu'une chaîne dénote — Cortex désambiguïse | étape 7 |
+| `resolve(id)` | l'alias du jour | étape 8 |
+| `open_layer`, `freeze`, `consolidate`, les calques de nuit | D40, D50 | étape 8 |
+
+La politique reste à Cortex : quand poser `assoc` entre co-participants, quand ancrer un
+individu (`contexte`), quelle lecture d'une ambiguïté stocker, quel candidat choisir.
+
 ## 5.11 — Les calques : la mémoire courte est une surcouche de la longue
 
 `✅` **Cadrage du 1ᵉʳ septembre 2026** (takalaya D39/D40). Cette section fixe la
@@ -2593,6 +2613,11 @@ Ce n'est pas un choix à trancher : c'est la phase 1 et la phase 2.
 | 24 | Le test de prédiction masquée sur V0 (≥ 60 %) — à exécuter | 3.5.11.10 | la validation de l'analogie |
 | 25 | Les seuils d'imprécision (écart de pivots, part d'inconnu tolérée) et le curseur conditionnel/question | 3.5.11.11 | le comportement face au flou |
 | 26 | Les gabarits et tables de flexion par langue du décodeur (source : règles ? corpus ?) | 3.6.5 | la réalisation |
+
+- **27.** (04/09) Les seuils de la nuit — `is_a` PMI ≥ 1,0 et 3 parents, support ≥ 3,
+  chaîne ≤ 3, fusion à 0,9, scission à 0,1, masquage à 60 % — sont des **premières
+  valeurs** ; M1–M3 (`REALISATION-FINALE.md` §4) les ajustent sur le vrai corpus.
+- **28.** (04/09) L'index ordonné sur `numeric` pour les intervalles (`Compare`, étape 5).
 
 ## 8.2 — Volontairement reportés après le POC
 

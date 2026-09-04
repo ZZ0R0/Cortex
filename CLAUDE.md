@@ -80,8 +80,9 @@ dépôts (`Cortex/` et `takalaya/`). Le projet a déjà été perdu une fois fau
 
 `docs/SPEC-ARCHITECTURE.md` est le document de référence du projet.
 
-Côté **takalaya** (la base de données, dépôt séparé), la forme des objets — nœud, arête,
-duet/triplet/nœud-événement — est figée dans `takalaya/MODELE.md`, et le plan de
+Côté **takalaya** (la base de données, dépôt séparé), la forme finale — composé hash-consé,
+profil, occurrences, symboles, calques de nuit — est fixée dans **`takalaya/REALISATION-FINALE.md`**
+(la référence, D42–D50) ; la forme des objets est résumée dans `takalaya/MODELE.md`, et le plan de
 construction, brique par brique, dans `takalaya/roadmap/` (lu dans l'ordre `00` → `10`).
 Les décisions basiques du noyau (lien dirigé, rejets, tri, persistance, noms de l'API)
 sont dans `takalaya/SPECS-A-CADRER.md` partie 6 (D11–D20) ; les décisions
