@@ -429,6 +429,20 @@ d'une duplication du nœud.
 `✅` Conséquence : l'index des notions reste petit — un seul `mémoire` — pendant que le
 sens se démultiplie par les chemins.
 
+`🔸` **Amendement du 4 septembre 2026 — ⚠️ touche la lettre de 2.5, pas son esprit.**
+« Un mot = une notion » tient **dans une langue** : les deux sens de `souris` (animal,
+périphérique) sont séparés par le chemin (`chat + court` / `clavier + cliquer`). Il casse
+**entre langues** : `avocat` (fr) se dit `lawyer` **ou** `avocado` (en). Si `avocat` est
+un seul id, alors `lawyer` et `avocado` dénotent le même id — un corpus anglais fondrait
+« tribunal, loi, plaider » et « fruit, vert, guacamole » dans un seul nœud. Proposition
+(2.6.6) : une notion se **scinde** quand ses étiquettes dans une autre langue, ou ses
+propres voisins, partitionnent son voisinage en amas disjoints. L'étiquette `(fr, "avocat")`
+dénote alors **deux** ids, et la lecture française choisit par le chemin — le sens vient
+toujours du mouvement (esprit de 2.5), mais il y a deux ids (lettre amendée). La scission
+est une opération de nuit, tracée : « avocat scindé en avocat/1 {tribunal, loi} et
+avocat/2 {fruit, guacamole}, preuve : anglais ». Son inverse, la **fusion** (`voiture`
+et `auto` ont le même voisinage → même notion), est la même opération à l'envers.
+
 ## 2.6 — L'indépendance de la langue
 
 `✅` **Le nœud est indépendant de la langue.** `pomme de terre` et `potato` sont **un
@@ -515,6 +529,117 @@ graphe, autre table en entrée, autres règles en sortie. Aucune traduction pivo
 
 **Côté takalaya (V3, rendu gratuit par D8)** : la table de symboles passe de `id → nom`
 à `(id, langue) → nom`. Rien d'autre ne bouge.
+
+### 2.6.6 — Le symbole final : notions, étiquettes, langues, grammaires `🔸`
+
+`🔸` **Cadrage du 4 septembre 2026** — extrapolation demandée par l'utilisateur : « symbole
+multilangue et multigrammaire, poussé au maximum ». Tout est proposé, rien n'est codé.
+
+**La même phrase dans quatre langues, et ce qui est stocké.**
+
+```
+fr  « le chat bleu court après la souris verte »
+en  "the blue cat runs after the green mouse"
+de  „die blaue Katze läuft der grünen Maus hinterher"
+ja  「青い猫が緑のネズミを追いかけている」          (SOV, particules が/を pour les rôles, pas d'article,
+                                                     pas de nombre, ている = en cours)
+```
+
+Stocké : **un** nœud, `courir#1 { agent : chat bleu#1, après : souris verte#1 }`, compte
+4 — le squelette est fait d'ids de notions, pas de mots, donc les quatre phrases se
+dédupliquent (D1bis) sur le même événement. Ce qui diffère par langue :
+
+- les **étiquettes** (2.6.5) ;
+- les **traits de surface** (B4.2) : fr/en/de marquent le défini, de marque le cas (datif),
+  ja ne marque ni l'article ni le nombre → l'histogramme japonais est simplement vide ;
+- la **surface** (B4.6) : le texte, par langue → `surface[(courir#1, fr)]`, `[(courir#1, ja)]` ;
+- les **colonnes de portée** (B4.1) sont remplies par des marqueurs différents pour la
+  même valeur : aspect « en cours » vient de « depuis » (fr), de « is running » (en), de
+  「ている」 (ja). Valeur stockée identique.
+
+**La thèse qui rend le « multigrammaire » gratuit** (Jakobson : les langues diffèrent par
+ce qu'elles *obligent* à marquer, non par ce qu'elles *peuvent* dire). Les colonnes
+creuses de l'étape 4 — négation, temps, aspect, modalité, quantification, définitude,
+nombre, cas, registre, évidentialité — sont l'**inventaire des significations
+grammaticales**. Chaque langue en remplit un sous-ensemble : le turc marque
+l'évidentialité (-mış = « on dit que ») → colonne modalité/rapport ; le russe marque
+l'aspect perfectif → colonne aspect ; le japonais marque le registre (honorifique) →
+colonne registre ; le chinois ne marque rien de tout ça → colonnes vides. **L'extracteur
+(3.3) d'une langue est la seule chose qui connaît sa grammaire** ; takalaya ne voit
+jamais une grammaire. Multigrammaire = N extracteurs, un stockage.
+
+**Les trois étages du symbole.**
+
+| étage | clé | exemple | ce qu'il porte |
+|---|---|---|---|
+| **notion** | id (u32), **sans texte** (D8) | 4711 | les liens, les colonnes |
+| **lemme** | (langue, chaîne canonique) | (fr, "chat") → 4711 ; (en, "cat") → 4711 ; (ja, "猫") → 4711 ; **(en, "chat") → 9034** | le compte (fois où la chaîne a dénoté l'id), un registre |
+| **forme** | (langue, chaîne fléchie) | (fr, "chats") →forme{pluriel}→ (fr, "chat") ; (fr, "court") →forme{3ᵉ pers., présent}→ (fr, "courir") ; (de, "der grünen Maus") →forme{datif, fém.}→ (de, "Maus") | les traits de flexion |
+
+L'homonymie **entre** langues est séparée par la clé : (fr, "chat") et (en, "chat") sont
+deux étiquettes. Les synonymes sont des étiquettes de la même notion avec des comptes :
+(fr, "voiture") → 4802 : 12 400 ; (fr, "bagnole") → 4802 : 310 {registre : familier}.
+
+**Deux mondes pour ranger les étiquettes.**
+
+*Monde A — la table (2.6.5 tel quel, étendu).* `Symbols` devient `(langue, chaîne) →
+Vec<id>` plus une table de formes par langue `(langue, forme) → (lemme, traits)`. Sur le
+disque : deux tables plates par langue. Simple ; mais flexion, traduction, synonymie sont
+des **relations** recodées à la main hors du graphe, avec leurs propres index.
+
+*Monde B — le calque lexical (proposé).* Une étiquette est un **nœud** (id 88 012 pour
+(fr, "chat")) dans un **calque par langue** (`fr`, `en`, `ja`, `rust`…), relié par des
+arêtes ordinaires :
+
+```
+(fr,"chat")#88012  →dénote→  4711            12 400
+(fr,"chats")#88013 →forme{pluriel}→ #88012     3 100
+(fr,"chat")#88012  →traduit→ (en,"cat")#91004  9 800     ← compte = fois vus alignés
+(fr,"bagnole")     →dénote→  4802               310      registre : familier
+```
+
+Sur le disque : un fichier de calque par langue (`fr.rkyv`, `rust.rkyv`), mappable,
+chargeable et déchargeable indépendamment ; le graphe des notions ne contient **aucune
+chaîne**. Une seule machinerie : `closests` entre étiquettes (deux mots qui dénotent les
+mêmes notions sont synonymes — mesuré, pas déclaré) ; **Levenshtein de chaînes** sur les
+formes pour un mot inconnu (« chattes » est à une édition de « chats » → lemme candidat
+`chat`) ; `to_text` en langue L = suivre `dénote` à rebours dans le calque L, prendre le
+compte maximal. Coût : les étiquettes et les notions partagent l'espace `u32` — 100
+langues × 1 M de formes = 100 M, sur 4 milliards. **Recommandation : B.** D8 est respecté
+à la lettre : la notion n'a jamais de texte, seule l'étiquette en a.
+
+**Lire et écrire, dans le monde B.** *Lire* : forme → lemme → notions candidates (une ou
+plusieurs, cf. 2.5 amendé) → désambiguïsation par conductance avec le contexte de la
+phrase (« souris » avec {chat, court} → 5120, avec {clavier, cliquer} → 5121). *Écrire* :
+notion → lemme de L au compte maximal → forme choisie par les traits de l'événement
+(B4.2 : nombre, temps) en suivant `forme` à rebours → si aucune étiquette en L : la
+chaîne de replis 3.6.6.
+
+**Les langues qui ne sont pas des langues.** Rust, Python, SQL, la notation
+mathématique, une formule chimique : chacune a une grammaire (un extracteur) et un calque
+lexical ; **les notions sont communes**. `open#12` a une surface en `rust`
+(`let f = File::open(path)?;`), une en `python` (`f = open(path)`), une en `fr` (« on
+ouvre le fichier »). La génération 3.6.1 en langue cible = décoder dans le calque cible.
+Une surface manquante en `python` se comble par analogie depuis `rust` (2.8.5) : **porter
+du code, c'est combler un trou**. La colonne surface est donc indexée par (événement,
+langue).
+
+**L'alignement entre langues, sans dictionnaire.** Deux corpus, deux langues, aucun texte
+parallèle : au départ, deux graphes (fr-`chat` ≠ en-`cat`). Ancres gratuites : nombres,
+dates, noms propres, identifiants de code, formules, emprunts, et les **liens interlangues
+de Wikipédia** (des millions de paires). Puis propagation : deux notions non alignées
+dont les voisins *déjà alignés* coïncident (le ratio de 2.8.5) sont fusionnées ; on itère.
+C'est l'hypothèse d'isomorphisme des espaces lexicaux (Conneau et al. 2018), sur un
+graphe lisible : chaque fusion garde ses ancres comme preuve. Opération de nuit → calque
+`alignement`, jetable, reconstructible.
+
+**Ce que ça impose au noyau** — rien de nouveau *dans* `Memory` (ids, arêtes typées,
+colonnes creuses), mais : (1) les ids d'étiquettes dans le même espace que les notions ;
+(2) un calque par langue — D39/D40 le donnent ; (3) l'opération **alias/fusion** (id → id,
+résolue à la lecture, matérialisée la nuit) et son inverse la **scission** ; (4) la surface
+et les traits de surface indexés par (cible, langue) ; (5) `Symbols` devient le calque
+lexical — la table `id → nom` de l'étape 1 est le cas particulier « une langue, lemmes
+seulement ».
 
 ## 2.7 — La décomposition phonétique parallèle
 
@@ -679,6 +804,115 @@ nécessaire dès le raisonneur, pas en fin de roadmap. Côté stockage : une col
   prérequis du raisonnement.
 
 ---
+
+### 2.8.5 — L'abstraction dérivée : combler les trous `🔸`
+
+`🔸` **Cadrage du 4 septembre 2026** — extrapolation demandée : « chat → mange → souris ;
+le renard peut-il manger la souris ? un ratio de Levenshtein de takalaya pour trouver la
+réponse sans l'avoir ». **⚠️ Amende 2.8.4** (les généralisations matérialisées seulement
+« si un humain les valide ») : ici elles sont **dérivées automatiquement la nuit**, dans
+un calque jetable, avec leur provenance. À valider.
+
+**Le cas, avec des valeurs.**
+
+```
+manger#1 { agent chat,      patient souris }   340
+manger#7 { agent renard,    patient lapin  }    80
+manger#9 { agent carnivore, patient rongeur }   25     ← « les carnivores mangent des rongeurs », lu
+chat →is_a→ félin 900        félin →is_a→ carnivore 300
+renard →is_a→ canidé 400     canidé →is_a→ carnivore 280
+souris →is_a→ rongeur 200
+```
+
+Question : « le renard mange-t-il la souris ? » = chemin à trou
+`manger#? { agent renard, patient souris }`. Absent.
+
+**Quatre façons de combler — une seule unité, la conductance (D21).**
+
+1. *Lecture* : exact → rien.
+2. *Latérale* — **le ratio** : `closests(renard)` = chat 0,71 (voisins communs :
+   carnivore, chasse, queue, nuit, poil…), loup 0,64, chien 0,52. Substituer renard par
+   chat : le chemin `renard ≈0,71 chat → manger#1 ← souris` — série (harmonique) de la
+   similarité et du compte 340.
+3. *Montée* : `renard →is_a→ canidé →is_a→ carnivore → manger#9 ← rongeur ←is_a← souris` —
+   un chemin de longueur 5, chaque arête avec son compte → conductance série, faible mais
+   non nulle.
+4. *Schéma dérivé* (fabriqué la nuit) : les 12 événements `manger{X, Y}` avec X is_a
+   carnivore et Y is_a rongeur (chat/souris, chouette/mulot, belette/campagnol…) alignés
+   → un nœud `manger{[carnivore], [rongeur]}` de compte 12, avec ses 12 instances en
+   provenance → à la montée, un coup direct au lieu du chemin 3.
+
+Les chemins 2, 3, 4 sont **en parallèle** : leurs conductances s'additionnent. Puis la
+vérification négative : existe-t-il `¬manger{renard, souris}` ou `¬manger{canidé,
+rongeur}` ? Non → rien ne coupe. Réponse : « oui, probablement », **avec la trace** —
+« renard ≈ chat (0,71), qui mange des souris (340) ; renard est un carnivore, les
+carnivores mangent des rongeurs (25), la souris est un rongeur ; 12 cas semblables ».
+
+**Le ratio, défini.**
+
+- *Entre deux notions* : `s(a, b) = 2 · closest(a, b) / m_out(a)` — le score harmonique
+  de D21 normalisé par le score de `a` avec lui-même (`Σ c/2 = m_out(a)/2`), donc dans
+  [0, 1] ; `d = 1 − s`. Exemple : closest(renard, chat) = 380, m_out(renard) = 1 070 →
+  s = 0,71. Asymétrique, comme les liens.
+- *Entre deux squelettes* (événements ou groupes) : **Levenshtein généralisé** — aligner
+  les (rôle, participant) rôle à rôle ; coût de substitution d'un participant = `d` ;
+  rôle sans vis-à-vis = 1. `courir{agent chat bleu, après souris verte}` contre
+  `courir{agent loup, après lapin}` : d(chat bleu, loup) 0,35 + d(souris verte, lapin)
+  0,30 = 0,65 sur 2 rôles → ressemblance 0,675.
+- *L'abstraction de deux squelettes* = pour chaque rôle, le plus proche ancêtre `is_a`
+  commun s'il existe (chat, loup → carnivore ; souris, lapin → petit mammifère), sinon
+  l'amas {chat, loup} lui-même. **C'est le schéma.** Son *niveau* = le nombre de pas
+  `is_a` montés (chat → félin → carnivore : 2). Le niveau n'est jamais stocké : il se lit.
+
+**Où vivent les abstractions.** La nuit fabrique des **calques dérivés** — `pmi`
+(D38.5), `schémas`, `alignement` (2.6.6), `alias`, `exceptions` — jamais dans la base,
+toujours reconstructibles, chaque entrée portant ses instances : corriger une instance
+corrige le schéma à la nuit suivante. **Le jour lit, la base ne contient que du lu.**
+C'est 2.8.2 (« on ne les induit pas ») rendu compatible avec l'induction : elle existe,
+mais elle est jetable et auditable.
+
+**Spécifique bat général.** `voler{[oiseau]}` (schéma, 5 000) ; `¬voler{pingouin}` (40).
+« Le pingouin vole-t-il ? » : un événement **nié** à un niveau plus spécifique (distance
+`is_a` plus courte au sujet) **coupe** les chemins qui passent par le niveau général ;
+à niveau égal, ratio oui/non des comptes. La nuit calcule les exceptions et les pose :
+`pingouin →exception→ voler{[oiseau]}` — le jour, c'est une lecture, pas une recherche.
+
+**Quelle abstraction est fiable — la table des motifs, apprise.** Toutes les relations
+n'héritent pas : `mange` se transfère par `is_a` (≈ 0,9) ; `habite` (≈ 0,4) ;
+`s'appelle` (0). La table des motifs (D24, 3.5.11.5) porte, par (relation, motif), une
+confiance — **apprise par prédiction masquée** : on cache 1 000 arêtes connues
+`X →r→ Y`, on tente de les re-deviner par chaque motif, on compte les réussites ; la
+précision au premier rang par (r, motif) est la confiance. C'est le test #24 généralisé,
+et **la mesure de tout le système d'abstraction** : « 1 000 arêtes `mange` masquées ;
+en dessous de 60 % retrouvées au premier rang, l'abstraction ne marche pas ». La nuit
+apprend, le jour lit.
+
+**D'autres trous, même mécanique.**
+- *abduction* — « qu'est-ce qui mange des souris ? » : le trou est l'agent ;
+- *proportion* — « chat : souris :: renard : ? » : x tel que `manger{renard, x}` aligne
+  au mieux `manger{chat, souris}` → lapin, poule (les patients réels de renard, triés par
+  ressemblance à souris) — le `roi − homme + femme` des plongements, mais lisible ;
+- *séquence* — « et après ? » : `attraper →sequence→ manger` chez les événements voisins ;
+- *trous en chaîne* : deux substitutions en série multiplient les conductances → la
+  confiance chute vite, ce qui est correct ;
+- *surface* — porter du code d'un calque à l'autre (2.6.6) ;
+- *inter-langue* — un trou posé en français comblé par une preuve lue en japonais : même
+  nœud, ou notions alignées ;
+- *instance jamais vue* — « chat bleu » : les effets lus de `bleu` sont projetés ; s'il n'y
+  en a pas, l'attribut est vu mais inutilisé, et la trace le dit (3.5.11.7).
+
+**Le calque de question.** Les substitutions (`renard ≈ chat`) et hypothèses sont des
+arêtes **virtuelles** : la question **ouvre un calque** (D40) — `adds { renard →≈→ chat }`
+avec la similarité ramenée à l'échelle des comptes —, raisonne en lisant la vue, jette le
+calque à la fin. Aucune structure spéciale pour « les arêtes de la question » : c'est le
+même calque qui sert au chat (4.6). L'échelle exacte de la similarité en compte `u32` est
+un détail d'étape 5.
+
+**Ce que ça impose au noyau** — rien de structurel. Des opérations : `alias` (2.6.6) ;
+les événements niés comme **coupures** (colonne B4.1, lue par le parcours) ; les nœuds
+de schéma = des squelettes composés dont les participants sont des classes — le même
+`compound()` que les événements et les groupes (MODELE §7) ; la table des motifs (étape
+5) ; le banc de prédiction masquée (#24) ; les travaux de nuit comme calques (étape 8).
 
 # 3. L'intellect
 
