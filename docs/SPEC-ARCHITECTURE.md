@@ -533,7 +533,12 @@ graphe, autre table en entrée, autres règles en sortie. Aucune traduction pivo
 ### 2.6.6 — Le symbole final : notions, étiquettes, langues, grammaires `✅`
 
 `✅` **Cadrage du 4 septembre 2026**, consigné le soir même (D48, D49 ; réalisation :
-`takalaya/REALISATION-FINALE.md` §3). Le **monde B** ci-dessous est retenu.
+`takalaya/REALISATION-FINALE.md` §3). **Retenu : le monde B, amendé** — les étiquettes
+sont des entrées de `Symbols` (par langue, avec leur liste `dénote`), **pas des nœuds
+du graphe** ; « un calque lexical par langue » = un fichier de `Symbols` par langue.
+Raison (D48 amendée) : garder le graphe purement sémantique et le contrat de l'étape 1
+intact. Tout le reste de B (synonymie = partage, Levenshtein sur les formes, `to_text`
+par langue) tient tel quel.
 
 **La même phrase dans quatre langues, et ce qui est stocké.**
 
