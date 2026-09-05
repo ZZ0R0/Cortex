@@ -859,11 +859,12 @@ carnivores mangent des rongeurs (25), la souris est un rongeur ; 12 cas semblabl
   de D21 normalisé par le score de `a` avec lui-même (`Σ c/2 = m_out(a)/2`), donc dans
   [0, 1] ; `d = 1 − s`. Exemple : closest(renard, chat) = 380, m_out(renard) = 1 070 →
   s = 0,71. Asymétrique, comme les liens.
-- *Entre deux squelettes* (événements ou groupes) : **Levenshtein généralisé** — aligner
-  les (rôle, participant) rôle à rôle ; coût de substitution d'un participant = `d` ;
-  rôle sans vis-à-vis = 1. `courir{agent chat bleu, après souris verte}` contre
-  `courir{agent loup, après lapin}` : d(chat bleu, loup) 0,35 + d(souris verte, lapin)
-  0,30 = 0,65 sur 2 rôles → ressemblance 0,675.
+- *Entre deux squelettes* (événements ou groupes) : **le même `closests`, sur la famille
+  STRUCTURE** (D51, 05/09 : il n'y a plus d'algorithme dédié). Deux composés sont proches
+  s'ils partagent des parties dans le même rôle — l'harmonique de D21 sur
+  `courir{agent chat bleu, après souris verte}` et `courir{agent loup, après lapin}` passe
+  par les substitutions `chat bleu ≈ loup`, `souris verte ≈ lapin` lues dans la famille
+  DERIVE (`≈`) : c'est une conductance à deux pas, pas une distance d'édition.
 - *L'abstraction de deux squelettes* = pour chaque rôle, le plus proche ancêtre `is_a`
   commun s'il existe (chat, loup → carnivore ; souris, lapin → petit mammifère), sinon
   l'amas {chat, loup} lui-même. **C'est le schéma.** Son *niveau* = le nombre de pas
