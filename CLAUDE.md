@@ -66,9 +66,10 @@ Rust pour le piège prévisible), et il écrit les **tests** qui définissent le
 Un pas est fini quand ses tests sont verts. La marche à suivre courante :
 `takalaya/roadmap/01-noyau.md` ; le contrat : `takalaya/code/tests/takalaya.rs`.
 
-Le code takalaya tient en trois fichiers : `code/src/symbols.rs` (chaîne ↔ entier, fait),
-`code/src/memory.rs` (le graphe, en entiers uniquement), et `code/src/lib.rs` qui porte
-la struct **`Takalaya`** — la fusion des deux, **mince** : elle traduit chaîne ↔ id à
+Le code takalaya : `code/src/ids.rs` (`IdSpace`, le compteur), `code/src/symbols.rs`
+(chaîne ↔ entier, par langue), `code/src/memory/` (le graphe, en entiers uniquement, un
+fichier par famille — dès l'étape 2 ; `memory.rs` à l'étape 1), et `code/src/lib.rs` qui
+porte la struct **`Takalaya`** — la fusion, **mince**, et le tampon d'unification : elle traduit chaîne ↔ id à
 chaque appel, délègue et présente ; chaque couche porte ses propres invariants et son
 enum d'erreur, fusionnés par `#[from]` dans `TakalayaError` (D33, D37). Tout ce qui revient plus tard (CSR, mmap, PyO3,
 parcours) revient **à son étape** (`takalaya/roadmap/00-index.md` §3), pas avant.
