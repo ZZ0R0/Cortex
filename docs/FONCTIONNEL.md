@@ -1,239 +1,259 @@
-# Ce que le système fait, une fois fini
+# Le système comme machine générale : ce qu'il est, ce qu'il permet, où il s'applique
 
-Ce document décrit le système **achevé** (takalaya + Cortex), fonction par fonction : ce
-que chaque capacité fait, ce qu'elle permet techniquement, ce qu'elle ne permet pas. Il
-ne parle ni de l'état d'avancement, ni de l'usage pour lequel le projet a été conçu.
-Son but : pouvoir juger si ces capacités servent ailleurs.
-
-Le fil rouge des exemples : un corpus de rapports de maintenance industrielle (des
-milliers de phrases du type « la pompe P12 a surchauffé après le remplacement du joint »).
-Rien du projet d'origine n'y apparaît.
+Ce document décrit le système achevé **en oubliant le langage**. Le texte n'est qu'une
+source d'événements parmi d'autres ; ce qui est construit est une machine qui range des
+événements structurés, les compte, les indexe dans tous les sens, en dérive des
+régularités, et répond à des questions sur ce qu'elle n'a jamais vu, en montrant son
+calcul. La question du document : quand on remplace « phrase » par autre chose, qu'est-ce
+que la machine fait, à quel coût, et qu'est-ce qu'elle rate.
 
 ---
 
-## 1. Un graphe de faits construit par comptage, sans entraînement
+## 1. L'objet : cinq briques, décrites sans référence au langage
 
-**Ce que ça fait.** On lui donne du texte. Il en sort des *notions* (pompe, joint,
-surchauffe), des *rôles* (agent, patient, cause, lieu, instrument…) et des *faits* : une
-phrase devient un nœud composé, « surchauffer{agent: pompe P12, après: remplacement{patient:
-joint}} ». Deux phrases de même structure deviennent **le même nœud**, dont le compte
-monte. Chaque notion garde en plus son *profil* : combien de fois elle a tenu chaque rôle
-vis-à-vis de chaque autre notion (« pompe a été agent de surchauffer 340 fois »).
+### 1.1 — Le nœud : un entier, deux tables
 
-**Ce que ça permet.**
-- Répondre à « combien de fois a-t-on lu exactement ceci ? » et « dans quelles phrases la
-  pompe est-elle l'agent ? » par des lectures directes, pas par une recherche.
-- Une mesure d'écart au hasard sur chaque lien (le PMI : « joint » et « fuite » apparaissent
-  ensemble 12 fois plus que ce que leurs fréquences prédiraient), donc un tri des liens
-  qui écarte les mots fréquents sans liste noire.
-- Une similarité entre notions **par leurs voisins dans les mêmes rôles**, sans vecteur
-  appris : deux pompes qui subissent les mêmes pannes après les mêmes interventions sont
-  proches, et on peut lire *pourquoi* (les voisins communs sont listés).
-- Une base de 10⁸ faits tient en ~12 Go, s'ouvre en moins d'une milliseconde sans être
-  chargée en mémoire, et se sauvegarde sous une forme identique octet à octet d'une
-  machine à l'autre (donc comparable par un simple diff).
+Tout ce qui existe est un entier, attribué par un compteur unique à partir de 1. Un nœud
+n'a ni type, ni nom, ni champ : il a **deux tables**, ce qui en sort et ce qui y entre.
+Chaque écriture remplit les deux tables (l'arête et son miroir), de sorte qu'on lit un
+lien depuis l'une ou l'autre extrémité sans parcourir quoi que ce soit.
 
-**Ce que ça ne permet pas, à regarder en face.**
-- La qualité du graphe est celle de l'extracteur de rôles en amont. Sur du texte propre
-  et répétitif (rapports, logs, notices, code), l'analyse grammaticale suffit ; sur de
-  la prose libre, ironique ou elliptique, les rôles seront faux une fois sur cinq et le
-  graphe l'apprendra sans broncher. Il n'y a aucun mécanisme qui doute d'une lecture.
-- Le comptage ne capture que ce qui est **dit**. Ce qui est implicite pour tout lecteur
-  humain (« une pompe qui surchauffe s'arrête ») n'existe pas tant que personne ne l'a
-  écrit. Un modèle de langue entraîné le sait ; ce système ne le sait pas.
-- Deux notions différentes qui portent la même chaîne dans la même langue sont
-  confondues à l'entrée ; la séparation (polysémie) repose sur des comptes par sens qui
-  ne se remplissent que si quelque chose en amont a déjà distingué les sens.
+Concrètement, le nœud 58 est un tableau trié de lignes `(famille, rôle, cible) → compte`
+et un second tableau `(famille, rôle, source) → compte`. C'est tout. Un nœud qui
+représente une pièce mécanique, un compte bancaire, une protéine ou un coup d'échecs a la
+même forme.
 
----
+### 1.2 — L'arête : une clé à trois champs et un compte
 
-## 2. Un même savoir sous plusieurs langues, sans traduction pivot
+Une arête dit « depuis ce nœud, dans cette famille, par ce rôle, vers ce nœud, tant de
+fois ». Le **rôle est lui-même un nœud** : il n'y a pas de liste fermée de types de
+relations. Créer un rôle, c'est créer un entier. Le vocabulaire des relations est ouvert,
+et un rôle a lui-même un profil (on peut demander « quels nœuds ont été agent de quoi »).
 
-**Ce que ça fait.** Le graphe ne contient aucun mot. Les mots vivent à côté, par langue,
-chacun pointant vers les notions qu'il désigne avec un compte. « pump » en anglais et
-« pompe » en français peuvent désigner la même notion ; « souris » en français désigne
-deux notions (l'animal 940 fois, le périphérique 140 fois). Le son est traité comme une
-langue de plus : « /vɛʁ/ » désigne ver, verre, vert.
+Le compte est un entier ; à côté vit un flottant, l'écart au hasard (PMI) : « ces deux
+nœuds sont reliés 12 fois plus souvent que leurs fréquences ne le prédiraient ». Le PMI se
+recalcule en une passe sur toute la base, ou se maintient en direct à chaque écriture par
+différence.
 
-**Ce que ça permet.**
-- Interroger en anglais un savoir lu en français, dès qu'un dictionnaire ou un alignement
-  a lié les mots aux mêmes notions. Pas de traduction : la question et le savoir
-  touchent les mêmes nœuds.
-- Obtenir, pour un mot, la liste de ses sens possibles avec leur fréquence, et laisser
-  l'appelant choisir par le contexte.
-- Retrouver un mot mal orthographié ou inconnu par distance d'édition parmi les mots de
-  longueur voisine (« chattes » → « chatte » à une lettre), et passer d'une forme fléchie à
-  sa forme de base et inversement.
-- Ajouter un vocabulaire « langue » qui n'en est pas une : des codes d'erreur, des
-  références de pièces, des identifiants de tickets, tous reliés aux mêmes notions que
-  les mots.
+### 1.3 — Les familles : quatre tranches d'un même tableau
 
-**Limite.** L'alignement entre langues n'est pas automatique : il vient d'un dictionnaire
-fourni, ou d'une fusion nocturne de notions qui ont exactement le même profil, ce qui
-exige des profils riches (dix voisins au moins). Sur un petit corpus bilingue, les deux
-langues restent deux graphes disjoints.
+Les arêtes d'un nœud sont triées par (famille, rôle, cible). Une famille est donc une
+**plage contiguë** du tableau ; un (famille, rôle) une sous-plage ; lire « tout ce qui
+sort de 58 par le rôle 7 dans la famille 1 » coûte deux recherches binaires et rend une
+tranche. Il y a quatre familles, et c'est la seule typologie du système :
 
----
+- **structure** : de quoi ce nœud est fait (voir 1.4). Immuable une fois écrite.
+- **profil** : ce que ce nœud a fait, compté. Le nœud 58 a été « agent » de 91 trois
+  cent quarante fois, « patient » de 12 vingt fois. C'est la famille qu'on lit pour la
+  similarité et la prédiction.
+- **nature** : ce que ce nœud est déclaré être (« 58 est une pompe », « 7 est un rôle »).
+  Une déclaration, monotone : rien ne la retire.
+- **dérivé** : ce que la passe de nuit a calculé (similaire, instance, exception).
+  Jetable, recalculable, séparé du lu.
 
-## 3. Des phrases dans des phrases : la portée, la négation, l'enchâssement
+Le miroir entrant donne les index inverses **gratuitement** : la table entrante du nœud
+« pompe » dans la famille structure, c'est la liste de tous les événements dont une
+pompe est partie, classés par rôle ; la table entrante de la nature « pompe », c'est la
+liste de toutes les pompes.
 
-**Ce que ça fait.** Un fait peut être partie d'un autre fait : « le technicien croit que
-[la pompe a surchauffé] ». La négation, la modalité, le temps, la quantification sont
-des parties du fait, pas des attributs de la notion : « aucune pompe n'a surchauffé » est
-un fait distinct de « la pompe a surchauffé », et le système sait lequel est nié. Les
-nombres sont des nœuds avec une valeur ; « 20 bars » est un fait « bar{valeur: 20} ».
+### 1.4 — Le composé : un événement est un nœud, unique par sa structure
 
-**Ce que ça permet.**
-- Ne pas apprendre le contraire de ce qu'on lit : « X n'a pas provoqué Y » ne renforce
-  pas « X provoque Y ».
-- Distinguer un fait affirmé d'un fait rapporté (« le rapport dit que… ») : la profondeur
-  d'enchâssement se lit, et une question ne prend par défaut que les faits de premier plan.
-- Comparer des quantités (« quelle pompe a la pression la plus haute ? ») et faire des
-  moyennes pondérées par le nombre de lectures.
-- Dater chaque fait (premier et dernier jour de lecture) sans horloge dans la base, donc
-  pondérer par la récence : 50 000 lectures anciennes peuvent peser moins que 200
-  récentes.
+Un événement structuré (« la pompe 12 a surchauffé après le remplacement du joint 4 ») est
+un nœud dont la famille structure contient une arête de tête (`kind → surchauffer`) et
+une arête par participant (`agent → pompe12`, `après → événement 71`). L'ensemble de ces
+arêtes, trié, est le **squelette** ; une empreinte du squelette, vérifiée, retrouve le
+nœud. Conséquence : deux événements de même squelette sont **le même nœud**, et son
+compte de tête est le nombre de fois où l'événement a été vu. Un participant peut être
+un composé (l'événement 71 est lui-même « remplacer{patient: joint 4} ») ; la profondeur
+d'imbrication n'a pas de borne et se lit.
 
-**Limite.** La portée est lue par l'extracteur en amont ; si celui-ci rate un « ne… pas »,
-le système apprend le contraire, avec le même aplomb. La conversion d'unités n'existe
-pas : « 20 bars » et « 2 MPa » sont incomparables.
+À chaque écriture d'un composé, une **projection** écrit dans le profil de chaque
+participant, et de chaque tête de sa chaîne : pompe12 →agent→ surchauffer +1. Un
+participant apprend donc ce qui lui arrive, sans qu'on ait à parcourir les événements.
+
+Une **requête par sous-structure** (subsomption) prend un squelette partiel (« tête
+surchauffer, agent pompe12, sans partie polarité: non ») et rend tous les composés qui le
+contiennent, par intersection des tranches entrantes des participants : un tri fusion sur
+des listes déjà triées, pas un parcours.
+
+### 1.5 — Les étiquettes, à part : n'importe quel système de nommage
+
+Le graphe ne contient aucune chaîne. À côté, des tables par « langue » : une chaîne d'une
+langue désigne une liste de nœuds avec un compte chacun ; un nœud a des étiquettes dans
+plusieurs langues. « Langue » est un mot du projet d'origine ; techniquement c'est
+**n'importe quel espace de noms** : le français, l'anglais, une nomenclature de pièces,
+des codes d'erreur, des identifiants de capteurs, des hachés de commits, une notation
+d'échecs, un alphabet phonétique. Un même nœud peut porter un nom dans chacun ; une
+requête par chaîne inconnue peut chercher les chaînes proches par distance d'édition
+dans un espace de noms donné.
 
 ---
 
-## 4. Répondre à ce qui n'a jamais été lu, en montrant le chemin
+## 2. Les opérations, et ce qu'elles coûtent
 
-**Ce que ça fait.** Pour une question dont la forme exacte n'est pas dans la base
-(« la pompe P7 va-t-elle surchauffer après un remplacement de joint ? », alors qu'on n'a
-lu que P12), le système cherche par trois voies : la lecture exacte, le **latéral**
-(P7 ressemble à P12 par ses voisins : ce qui vaut pour P12 vaut peut-être pour P7), la
-**montée** (P7 est une pompe centrifuge, et « les pompes centrifuges surchauffent après
-un remplacement de joint » a été lu ou déduit). Il additionne les chemins pour, soustrait
-les chemins contre (les négations, les exceptions), et rend un verdict oui / non /
-inconnu **avec la liste des chemins**, chacun avec son score.
+Mesuré en mode optimisé, un cœur sauf mention :
 
-**Ce que ça permet.**
-- Une réponse dont l'explication est le calcul lui-même, pas un texte produit après coup.
-  Chaque pas est une arête que quelqu'un a écrite ou que la nuit a dérivée, et on peut
-  la lire, la contester, la supprimer.
-- Régler la façon de raisonner par des curseurs (largeur, profondeur, seuil, rôles
-  suivis) plutôt que par des poids : un réglage large et court fait de l'association,
-  un réglage étroit et long fait de la déduction, sans rien recharger.
-- Un plan en arbre le long de rôles choisis (« pour faire X il faut Y, pour Y il faut Z »),
-  une comparaison sur un axe par héritage (« les pompes centrifuges sont plus bruyantes
-  que les pompes à membrane » s'applique à toute pompe de ces classes).
-
-**Ce que ça ne permet pas.**
-- Le raisonnement n'est pas plus profond que trois niveaux de généralisation et un pas
-  de similarité ; il ne fait pas d'inférence en chaîne longue (« si A alors B, si B alors
-  C, donc C ») au-delà de ce que les curseurs autorisent, et le coût monte en produit des
-  chaînes.
-- Le seuil de verdict est une constante calibrée sur un jeu de tests ; il n'y a pas de
-  probabilité au sens statistique, seulement un rapport de scores.
-- C'est un moteur de réponse fermée. La génération de texte libre repose sur un
-  composant séparé (un petit modèle de langue conditionné sur le chemin), qui n'a pas la
-  garantie d'auditabilité du reste.
+- **Écrire un événement** (interner ses participants, trouver ou créer le composé,
+  projeter) : 100 000 événements à 2 ou 3 participants en 0,21 s.
+- **Lire un compte** (« combien de fois 58 →rôle 7→ 91 ») : deux recherches binaires,
+  quelques dizaines de nanosecondes.
+- **Lire une tranche** (« toutes les cibles de 58 par le rôle 7 ») : deux recherches
+  binaires puis une lecture séquentielle.
+- **Requête par sous-structure** sur 100 000 événements : 350 µs.
+- **Similarité** d'un nœud (voisins communs dans les mêmes rôles, harmonique) : le
+  produit des degrés des voisins ; instantané sur des degrés de quelques dizaines, lent
+  sur un hub à un million d'arêtes (il faut alors passer par le PMI ou par la couche
+  dérivée qui matérialise les 50 plus proches).
+- **Un pas de parcours** (allonger une frontière de chemins d'un lien, agréger, tronquer)
+  : 20 µs.
+- **La passe de nuit complète** (fusions, PMI, similaires, schémas, exceptions, mesure
+  des motifs) : 2,2 s pour 100 000 événements sur 16 cœurs. Non mesurée à 10⁸.
+- **Ouvrir une base** mappée en mémoire, sans la charger : moins d'une milliseconde ;
+  lire dedans ne demande aucune reconstruction. Une base de 10⁸ événements à cinq
+  participants : environ 12 Go.
+- **Sauvegarder** : une forme déterministe, identique octet à octet d'une machine à
+  l'autre, donc comparable par un simple diff ; et une forme plate réimportable.
 
 ---
 
-## 5. L'abstraction comme des faits dérivés, avec leurs preuves
+## 3. Les propriétés qui découlent de la forme, et ce qu'elles permettent
 
-**Ce que ça fait.** Chaque nuit, le système relit la base et écrit dans une couche à
-part : les notions indistinguables (mêmes voisins, mêmes rôles) sont fusionnées ; les
-50 plus proches de chaque notion sont matérialisés ; des **schémas** sont déduits par
-généralisation des faits (de 12 rapports « surchauffer{pompe Pn, après: remplacement
-{joint}} », le fait « surchauffer{pompe centrifuge, après: remplacement{joint}} », avec
-son support, sa couverture et ses huit instances en preuve) ; les faits niés qui
-contredisent un schéma deviennent des **exceptions** ; et la fiabilité de chaque façon de
-raisonner est mesurée en cachant une partie de faits connus et en la re-devinant.
+**L'identité par la structure rend les événements comptables.** Une base d'événements
+classique stocke chaque occurrence ; ici une occurrence de plus est un `+1` sur un nœud
+qui existe déjà. Ce que ça permet : les statistiques d'événements complexes (« combien
+de fois exactement cette configuration à quatre participants ») sont des lectures, et
+la mémoire croît avec le nombre d'événements *distincts*, pas avec le nombre
+d'occurrences.
 
-**Ce que ça permet.**
-- Une abstraction lisible : un schéma est un nœud comme un autre, avec ses instances ;
-  on peut le lire, le refuser, le supprimer, et la base repart sans lui.
-- Une séparation nette entre le lu et le déduit : la couche dérivée est jetable et se
-  recalcule ; effacer une nuit ne touche à rien de ce qui a été lu.
-- Des confiances **mesurées** sur le corpus lui-même (« la lecture directe prédit la
-  bonne pièce 71 % du temps pour ce verbe »), qui pondèrent les réponses de la section 4.
-- La détection de doublons et de fautes de frappe par le profil, pas par la chaîne :
-  deux références de pièce écrites différemment mais toujours dans les mêmes phrases
-  finissent fusionnées.
+**Le rôle comme nœud rend le schéma ouvert.** Pas de migration quand un nouveau type de
+relation apparaît : c'est un entier de plus. Et les rôles se comptent, se comparent, ont
+des voisins.
 
-**Limites.**
-- La généralisation ne monte que le long de « est un » lu dans le corpus ; sans
-  taxonomie (lue ou fournie), pas de schéma.
-- La fusion par profil est une heuristique à seuil ; elle fusionnera un jour deux
-  choses distinctes aux usages identiques, et rien ne la contredira sauf un humain.
-- Le coût : une nuit complète sur 10⁵ faits prend quelques secondes sur 16 cœurs ; à
-  10⁸ faits, elle se compte en heures et n'a pas été mesurée.
+**Les tranches sont des index inverses sans index.** Chaque nœud porte ses propres index
+(par famille, par rôle, dans les deux sens). Ajouter un événement met à jour trois ou
+quatre tableaux triés ; rien n'est reconstruit.
 
----
+**Les étiquettes à part rendent le graphe agnostique.** Le même graphe peut être nommé
+dans dix systèmes de nommage, et un nœud peut ne pas avoir de nom du tout (un composé
+n'en a pas : on le rend par sa structure).
 
-## 6. Des couches d'écriture indépendantes et jetables
+**Les couches rendent l'écriture isolée et l'oubli exact.** Une couche est un jeu de
+différences (ajouts, remplacements) sur une base gelée ; une vue est une pile de couches
+lue par pliage. Deux écrivains n'ont pas besoin de verrou ; un contexte se jette en un
+geste ; une hypothèse s'ouvre et se referme ; la base ne bouge jamais pendant qu'on la
+lit, et une nouvelle base se construit à côté avant d'être échangée.
 
-**Ce que ça fait.** La base est gelée. Tout ce qu'un contexte écrit (une session, un
-document, un utilisateur) va dans une **couche** de différences posée dessus ; lire à
-travers une pile de couches donne la vue de ce contexte. Plusieurs couches coexistent
-sans se voir. Une couche se gèle, se jette, ou se verse dans la base ; au versement, les
-faits identiques nés dans des couches différentes fusionnent.
+**La couche dérivée rend l'abstraction lisible et jetable.** Les fusions de nœuds
+indistinguables, les similarités, les schémas (généralisation d'événements le long de
+« est un », avec support, couverture et instances), les exceptions (événements niés qui
+contredisent un schéma), et la fiabilité mesurée de chaque façon de prédire (masquer un
+participant d'un événement connu, le re-deviner, compter) sont des arêtes ordinaires dans
+une couche à part. On les lit, on les conteste, on les efface, on les recalcule.
 
-**Ce que ça permet.**
-- Oublier exactement : jeter un document, une session, un utilisateur = jeter sa couche,
-  en un geste, sans recalcul.
-- Plusieurs écrivains simultanés sans verrou sur la base ; des lecteurs qui ne
-  s'arrêtent jamais pendant qu'une nouvelle base se construit à côté.
-- Des hypothèses : ouvrir une couche, y écrire « et si… », interroger, jeter.
-- Un historique par version (chaque gel est une version) et la détection des conflits
-  quand deux couches ont remplacé la même valeur.
-
-**Limite.** Le pli coûte : lire à travers trois couches vaut 2,6 lectures simples. Une
-pile profonde (des centaines de couches non consolidées) dégrade toutes les lectures.
+**Le comblement rend la question ouverte répondable avec sa trace.** Pour un squelette
+jamais vu, trois voies : la lecture exacte, le latéral (remplacer un participant par un
+similaire), la montée (remplacer un participant par sa classe et chercher un schéma) ;
+les négations et les exceptions coupent ; les chemins s'additionnent ; le résultat est
+oui / non / inconnu **avec la liste des chemins et leurs scores**. Et le parcours est
+paramétré par des curseurs (largeur, profondeur, seuil, rôles suivis), pas par des
+poids : changer la façon de raisonner est instantané.
 
 ---
 
-## 7. Ce qui est réellement neuf, et ce qui ne l'est pas
+## 4. Le même objet, dans d'autres champs
 
-Pour ne pas se raconter d'histoires :
+Le test pour savoir si un champ convient : peut-on découper la donnée en **événements à
+participants typés** (un prédicat, deux à cinq rôles, des participants qui reviennent) ?
+Si oui, tout ce qui précède s'applique tel quel. Ce qui change, c'est ce qu'on met dans
+les rôles et les têtes.
 
-- **Pas neuf** : le comptage de co-occurrences et le PMI (années 1990), la similarité par
-  voisins communs, l'idée du graphe de connaissances, la propagation d'activation, les
-  couches de différences (copy-on-write). Chaque brique a une littérature.
-- **Neuf dans l'assemblage** : les faits comme nœuds uniques par structure (donc
-  comptables), la portée comme partie du fait, les rôles comme nœuds ordinaires, le
-  raisonnement comme suite de primitives paramétrées sur ce graphe, et l'abstraction
-  comme couche dérivée avec preuves. L'ensemble donne une chaîne **lisible de bout en
-  bout** que ni un modèle de langue ni une base de graphe classique ne donnent.
-- **Non démontré** : que la qualité des réponses sur du texte réel non répétitif soit
-  utilisable. Tout ce qui précède a été vérifié sur des corpus construits ; le point de
-  bascule est l'extracteur de rôles, et il n'existe pas encore de mesure sur un corpus
-  ouvert.
+**Corrélation d'incidents et d'événements machine.** Une ligne de log est un événement
+(`échec{service: paiement, cause: délai, après: déploiement 4711}`). Le compte de tête
+dit combien de fois cette configuration exacte est survenue ; le profil de « déploiement
+4711 » dit tout ce qui l'a suivi ; la nuit dérive « échec{service: paiement, après:
+déploiement de la classe X} » avec ses instances ; la requête par sous-structure trouve
+tous les échecs après un déploiement sans polarité négative ; le PMI isole les paires
+(cause, service) anormalement fréquentes. Chaque alerte sort avec son chemin.
+
+**Télémétrie et maintenance.** Un relevé est un événement à quantités
+(`mesure{capteur: T12, valeur: bar{42}, après: intervention 9}`) ; les nombres sont des
+nœuds à valeur, les quantités des composés comparables ; la moyenne pondérée par le
+nombre de relevés est une lecture ; la comparaison sur un axe hérite le long des classes
+(« les pompes centrifuges sont plus bruyantes que les pompes à membrane » s'applique à
+toute pompe de ces classes). La datation par premier et dernier jour, sans horloge,
+permet de faire peser 200 relevés récents plus que 50 000 anciens.
+
+**Transactions, fraude, conformité.** Une transaction est `virer{source: compte A, cible:
+compte B, montant: euro{1 200}, canal: mobile}`. Le composé unique compte les motifs
+répétés ; la similarité par profil trouve les comptes qui se comportent comme un compte
+déjà signalé, en listant pourquoi ; les couches isolent les hypothèses d'un enquêteur ;
+la trace de chaque verdict est lisible par un auditeur, ce qu'un modèle entraîné ne
+donne pas.
+
+**Biologie des interactions.** Une interaction est `lier{ligand: protéine P, récepteur:
+R, condition: pH 5}` ; les rôles sont les sites ; « est un » vient d'une ontologie
+fournie ; les schémas dérivés sont des régularités par famille de protéines, avec leurs
+instances ; les exceptions sont les cas négatifs publiés. Le multi-nommage relie un même
+nœud à ses identifiants dans trois bases externes.
+
+**Code et architecture logicielle.** Un appel, une dépendance, une exception levée sont
+des événements (`appeler{appelant: f, appelé: g, après: verrouiller{ressource: L}}`) ; les
+« langues » sont les langages et les dépôts ; « quelles fonctions appellent g après avoir
+pris le verrou L » est une requête par sous-structure ; la nuit fusionne les fonctions
+de profil identique (les doublons), et le plan en arbre le long du rôle « dépend de »
+donne l'ordre de construction.
+
+**Jeux et stratégie.** Un coup est `jouer{pièce: cavalier, de: g1, vers: f3, après: coup
+précédent}` ; une ouverture est un schéma dérivé avec son support ; « ce coup a-t-il déjà
+gagné dans cette configuration » est une requête par sous-structure ; la prédiction
+masquée mesure la fiabilité de chaque façon de deviner le coup suivant.
+
+**Recommandation et comportement.** Un usage est `consulter{utilisateur: u, objet: o,
+contexte: soir}` ; le profil de u est ce qu'il a fait par rôle ; la similarité par
+voisins communs dans les mêmes rôles est une recommandation collaborative qui **liste
+ses raisons** ; les couches donnent un profil par session, jetable.
+
+**Textes réglementaires, contrats, jurisprudence.** Un article est un schéma lu
+(`interdire{action: X, sauf: condition Y}`) ; un cas est une instance ; « ce cas est-il
+couvert, par quel article, avec quelle exception » est le comblement, avec les chemins
+comme motivation.
+
+Dans tous ces champs, deux choses sont fournies par le champ, pas par la machine : le
+**découpeur** qui transforme la donnée brute en événements à rôles (l'analyseur de logs,
+le parseur de code, l'ontologie), et la **politique** (quelles primitives enchaîner,
+avec quels curseurs, quand s'arrêter, quoi promouvoir la nuit).
 
 ---
 
-## 8. Où ces capacités servent, ailleurs
+## 5. Ce qui ne transpose pas, et ce qui n'est pas prouvé
 
-Le système est bon quand le texte est **répétitif, structuré, factuel, et qu'on veut
-pouvoir contester chaque réponse**. Il est mauvais quand le sens est implicite, ironique
-ou culturel.
+- **Il faut un découpeur.** La machine ne lit rien : elle reçoit des événements déjà
+  structurés. La qualité de tout le reste est celle du découpeur, et la machine ne doute
+  jamais d'un événement reçu. Sur du texte libre, c'est le point faible ; sur des logs,
+  du code ou des transactions, le découpeur existe déjà et est exact.
+- **Des comptes, pas des probabilités.** Le verdict du comblement est un rapport de
+  scores avec un seuil calibré sur des jeux de tests ; il n'y a ni intervalle de
+  confiance ni modèle statistique. Pour de la décision réglementée, la trace est
+  l'argument, pas le score.
+- **La généralisation suit « est un ».** Sans taxonomie lue ou fournie, la nuit ne
+  dérive pas de schéma. Et elle ne monte que de trois niveaux.
+- **Le raisonnement est court.** Un pas de similarité, trois niveaux de montée, un
+  produit de chaînes borné à 256. Ce n'est pas un prouveur de théorèmes ; c'est un
+  moteur de rappel structuré avec généralisation.
+- **La fusion par profil est une heuristique.** Deux nœuds aux usages identiques finiront
+  fusionnés même s'ils sont distincts ; seule une correction humaine (un `+1` sur une
+  différence) les sépare.
+- **Les hubs coûtent.** La similarité sur un nœud à un million de voisins n'est pas
+  instantanée ; la couche dérivée et le PMI la rendent praticable, au prix d'une nuit.
+- **L'échelle au-delà de 10⁵ événements est calculée, pas mesurée.** Les 12 Go à 10⁸ et
+  la nuit à 10⁸ sont des extrapolations.
+- **Ce n'est pas une base vectorielle.** Il n'y a pas de plongement appris ; la
+  proximité est celle des voisins partagés. Deux nœuds qui n'ont jamais partagé un
+  voisin sont infiniment loin, quoi que leur nom suggère à un humain.
 
-- **Maintenance industrielle, retours d'expérience, tickets d'incident.** Des milliers de
-  phrases de même forme ; les schémas (« telle panne après telle intervention ») sont
-  exactement ce qu'on cherche, avec leurs instances comme preuve, et les exceptions
-  comptent autant que les règles.
-- **Analyse de logs et de traces.** Un log est une phrase à rôles fixes (quoi, où, quand,
-  après quoi) ; le composé unique par structure compte les motifs récurrents, la nuit
-  déduit les enchaînements, le PMI isole les corrélations anormales.
-- **Dossiers médicaux ou pharmacovigilance** : « le patient a présenté X après Y » est la
-  forme native ; la négation et la modalité y sont vitales (« pas de fièvre », « suspicion
-  de »), et l'exigence d'auditabilité y est réglementaire.
-- **Analyse de code et d'architecture** : un appel, une dépendance, une exception levée
-  sont des faits à rôles ; « quelles fonctions appellent X après avoir verrouillé Y ? »
-  est une lecture de tranche ; les langues deviennent les langages.
-- **Veille juridique ou normative** : les textes sont répétitifs et la question « ce cas
-  est-il couvert, par quel article, avec quelle exception ? » est la forme exacte de la
-  section 4.
-- **Base de connaissances d'entreprise éditable** : là où un moteur vectoriel rend des
-  passages qu'il faut relire, celui-ci rend un chemin de faits qu'un humain peut corriger
-  d'un geste, et la correction est prise en compte immédiatement, sans réentraînement.
-
-Ce qu'il ne remplace pas : un modèle de langue pour comprendre du texte libre, pour
-rédiger, ou pour savoir ce que tout le monde sait sans l'avoir lu. Il s'y adosse : le
-modèle lit et rédige, le système retient, compte, déduit et prouve.
+Ce que la machine apporte de propre, et qui justifie de la sortir de son champ
+d'origine : des événements complexes **comptés** et non stockés, des index inverses
+**gratuits** dans les deux sens, une abstraction **dérivée avec preuves et jetable**, un
+oubli **exact** par couche, et une réponse aux questions jamais vues **avec son calcul
+lisible**. Là où ces cinq propriétés valent plus qu'une compréhension du texte libre,
+elle a sa place.
