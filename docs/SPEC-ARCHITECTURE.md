@@ -2344,7 +2344,7 @@ Cortex laisse passer les deux, c'est un bug d'ingestion, pas de stockage.
 
 ### 5.10.2 — Ce que takalaya fait du poids
 
-`✅` takalaya **additionne** ce qu'il reçoit (`accumulate`) et **remplace** sur ordre
+`✅` takalaya **additionne** ce qu'il reçoit (`link`, D56 ; ex-`accumulate`) et **remplace** sur ordre
 humain (`replace`). Il ne transforme pas le poids.
 
 `🔸` **Le passage compte → PMI reste côté Cortex** jusqu'à l'étape 10 de takalaya.
@@ -2373,10 +2373,15 @@ fichier jetable, jamais dans le canonique (comptes purs, déterministes).
 
 ### 5.10.3 — Ce que takalaya rend à Cortex
 
-`✅` Les opérations de SPECS-GLOBALES §4, avec des **chaînes** en entrée et en sortie
-(les entiers internes ne sortent jamais) : le poids d'un lien, les liens d'une notion
-triés, les notions proches, les comptes, le texte lisible. Le raisonneur (3.5) ne
-voit que ça.
+`✅` *(Amendé le 5 octobre 2026, takalaya D56.)* Cortex **résout** chaque mot en notion
+(`intern(texte)`, `id(texte)`, `candidates(langue, texte)` quand une chaîne en désigne
+plusieurs, `role(nom)`, `vocabulary_id(nom)`), puis **écrit et lit par ids**, le rôle
+toujours explicite : le poids d'un lien `weight(s, rôle, c)` ou tous rôles `weight_all(s, c)`,
+les liens `links(s, rôle)` / `links_all(s)`, les notions proches `closests(s)`, les comptes.
+Les entiers sortent donc de takalaya : ce sont les notions désambiguïsées. La chaîne ne revient
+qu'à l'affichage (`name(id)`, `render(id)`, `to_text()`). *(Ancienne rédaction : « des chaînes
+en entrée et en sortie, les entiers ne sortent jamais » — elle contredisait 5.10.5 et
+`candidates`.)*
 
 ### 5.10.4 — Ce qui remplace quoi, à l'étape 10
 
@@ -2390,16 +2395,16 @@ voit que ça.
 
 ### 5.10.5 — L'API de la forme finale (4 septembre 2026, D42–D50)
 
-Ce que Cortex appelle, en plus de l'étape 1 (`accumulate`, `weight`, `links`, `closests`,
-`to_text`, `save`/`load`) — tout en ids pour les composés, jamais une chaîne :
+Ce que Cortex appelle — **résoudre**, puis tout par ids (takalaya D56) :
 
 | appel | ce qu'il fait | où |
 |---|---|---|
-| `accumulate_role(s, rôle, t, n)`, `weight_role`, `links_role` | le profil typé | étape 2 |
-| `compound(tête, [(rôle, partie)], n)` = `event` = `group` | hash-consing : `(id, créé)` | étape 2 |
-| `matching(tête?, parties, interdites)` | la subsomption : les composés qui contiennent la question | étape 2 |
-| `occurrences_of(notion, rôle)`, `participants(id)`, `is_top_level(id)`, `depth(id)` | lire la structure | étapes 2–3 |
-| `number(texte)`, `quantity(unité, valeur, cmp?)`, `mean_quantity(s, rôle)` | les nombres | étape 4 |
+| `intern(texte)`, `id(texte)`, `role(nom)`, `vocabulary_id(nom)` | résoudre une chaîne en notion (la seule entrée des chaînes) | étape 2 |
+| `link(s, rôle, c, n)`, `replace`, `weight(s, rôle, c)`, `weight_all(s, c)`, `links(s, rôle)`, `links_all(s)`, `closests(s)`, `pmi(s, rôle, c)` | le profil, rôle explicite | étape 2 |
+| `compound(tête, [(rôle, partie)], n)`, `event(verbe, parties)`, `group(nom, parties)` | hash-consing ; un fait lu dans une phrase passe par `event` | étape 2 |
+| `matching(tête?, parties, interdites, natures)` | la subsomption : les composés qui contiennent la question | étape 2 |
+| `occurrences(notion, rôle)`, `parts(id)`, `is_top_level(id)`, `depth(id)` | lire la structure | étapes 2–3 |
+| `number(texte)`, `quantity(unité, nombre, cmp?)`, `mean_quantity(s, rôle)` | les nombres | étape 4 |
 | `set_surface(id, langue, texte)`, `surface(id, langue)`, `add_trait`, `compound_at/from` | colonnes creuses | étape 4 |
 | `candidates(langue, texte)` | les notions qu'une chaîne dénote — Cortex désambiguïse | étape 7 |
 | `resolve(id)` | l'alias du jour | étape 8 |
