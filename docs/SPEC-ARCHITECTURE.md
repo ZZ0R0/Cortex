@@ -2344,7 +2344,7 @@ Cortex laisse passer les deux, c'est un bug d'ingestion, pas de stockage.
 
 ### 5.10.2 — Ce que takalaya fait du poids
 
-`✅` takalaya **additionne** ce qu'il reçoit (`link`, D56 ; ex-`accumulate`) et **remplace** sur ordre
+`✅` takalaya **additionne** ce qu'il reçoit (`accumulate(s, rôle, c, n)`, D56 : le rôle est un argument) et **remplace** sur ordre
 humain (`replace`). Il ne transforme pas le poids.
 
 `🔸` **Le passage compte → PMI reste côté Cortex** jusqu'à l'étape 10 de takalaya.
@@ -2400,7 +2400,7 @@ Ce que Cortex appelle — **résoudre**, puis tout par ids (takalaya D56) :
 | appel | ce qu'il fait | où |
 |---|---|---|
 | `intern(texte)`, `id(texte)`, `role(nom)`, `vocabulary_id(nom)` | résoudre une chaîne en notion (la seule entrée des chaînes) | étape 2 |
-| `link(s, rôle, c, n)`, `replace`, `weight(s, rôle, c)`, `weight_all(s, c)`, `links(s, rôle)`, `links_all(s)`, `closests(s)`, `pmi(s, rôle, c)` | le profil, rôle explicite | étape 2 |
+| `accumulate(s, rôle, c, n)`, `replace`, `weight(s, rôle, c)`, `weight_all(s, c)`, `links(s, rôle)`, `links_all(s)`, `closests(s)`, `pmi(s, rôle, c)` | le profil, rôle explicite | étape 2 |
 | `compound(tête, [(rôle, partie)], n)`, `event(verbe, parties)`, `group(nom, parties)` | hash-consing ; un fait lu dans une phrase passe par `event` | étape 2 |
 | `matching(tête?, parties, interdites, natures)` | la subsomption : les composés qui contiennent la question | étape 2 |
 | `occurrences(notion, rôle)`, `parts(id)`, `is_top_level(id)`, `depth(id)` | lire la structure | étapes 2–3 |
