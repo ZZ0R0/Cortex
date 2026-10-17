@@ -860,11 +860,11 @@ carnivores mangent des rongeurs (25), la souris est un rongeur ; 12 cas semblabl
   [0, 1] ; `d = 1 − s`. Exemple : closest(renard, chat) = 380, m_out(renard) = 1 070 →
   s = 0,71. Asymétrique, comme les liens.
 - *Entre deux squelettes* (événements ou groupes) : **le même `closests`, sur la famille
-  STRUCTURE** (D51, 05/09 : il n'y a plus d'algorithme dédié). Deux composés sont proches
+  des structures** (D51, 05/09 : il n'y a plus d'algorithme dédié). Deux composés sont proches
   s'ils partagent des parties dans le même rôle — l'harmonique de D21 sur
   `courir{agent chat bleu, après souris verte}` et `courir{agent loup, après lapin}` passe
   par les substitutions `chat bleu ≈ loup`, `souris verte ≈ lapin` lues dans la famille
-  DERIVE (`≈`) : c'est une conductance à deux pas, pas une distance d'édition.
+  dérivée (`≈`) : c'est une conductance à deux pas, pas une distance d'édition.
 - *L'abstraction de deux squelettes* = pour chaque rôle, le plus proche ancêtre `is_a`
   commun s'il existe (chat, loup → carnivore ; souris, lapin → petit mammifère), sinon
   l'amas {chat, loup} lui-même. **C'est le schéma.** Son *niveau* = le nombre de pas
@@ -2370,6 +2370,17 @@ un seul accès — recalculé à chaque consolidation et rempli à l'écriture p
 arêtes du jour (marges vivantes). La dérive entre deux sommeils est de l'ordre de
 10⁻³ (tout passe par des logarithmes de sommes énormes). Le cache voyage dans le
 fichier jetable, jamais dans le canonique (comptes purs, déterministes).
+
+`✅` *(17 octobre 2026, takalaya D58.)* **Cortex crée sa base, et choisit ses familles.** Une
+arête de takalaya est rangée sous un octet de famille. takalaya sert quatre fonctions de famille :
+les parties d'un composé, les occurrences comptées (marge, PMI, `closests`), les natures
+(« est un verbe »), les déductions de la nuit. Quel octet porte chacune, c'est Cortex qui le
+décide, une fois, à la création : `Takalaya("fr", structure=0, stats=1, nature=2, derived=3)`.
+Les quatre numéros sont sauvés dans la base, et takalaya les y relit ; aucun n'est écrit dans son
+code. Pour les quatre fonctions, Cortex n'écrit jamais un numéro de famille : `accumulate`,
+`event`, `weight` choisissent la leur. Les autres octets sont des familles libres, que Cortex peut
+inventer (une provenance en 4 : `accumulate_in_family(document, 4, cite, mot, 1)`) et que
+takalaya range sans les interpréter : ni marge, ni PMI.
 
 ### 5.10.3 — Ce que takalaya rend à Cortex
 
