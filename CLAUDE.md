@@ -118,21 +118,22 @@ petit.
 `takalaya/` manque à nouveau, le recloner à cet endroit. L'identité git des deux dépôts est locale (`ZYX <zyx@3X1F.home>`,
 comme les commits précédents) ; il n'y a pas d'identité globale sur cette machine.
 
-**takalaya.** Les étapes 1 à 5, 7, 8, et le pont Python (étape 10 pas 3, avancé par D59) sont codés et verts : `cargo test --lib` 18,
+**takalaya.** Les étapes 1 à 5, 7, 8, 9, et le pont Python (étape 10 pas 3, avancé par D59) sont codés et verts : `cargo test --lib` 18,
 `--test takalaya` 20, `--test roles` 10, `--test compounds` 12, `--test reification` 7, `--test scope` 14, `--test walk` 15
 (+ T5.7 en release : 46 µs), `--test languages` 6, `--test layers` 11 (+ T8.7), `--test night` 4 (+ T8.19 : 1,8 s), `--test archived` 2,
-`--doc` 1, `cargo clippy` 0 avec et sans `--features python` ; `python3 code/tests/python/test_takalaya.py` 6/6
+`--test export` 5, `--doc` 1, `cargo clippy` 0 avec et sans `--features python` ; `python3 code/tests/python/test_takalaya.py` 6/6
 (module construit par `cargo build --release --features python` puis `cp target/release/libtakalaya.so tests/python/takalaya.so`,
-sans maturin ; Python 3.13). `cargo test` sans argument ne compile pas, et c'est normal : les fichiers de `code/tests/` des étapes
-9 et 10 appellent des fonctions qui n'existent pas encore. On lance les tests fichier par fichier. Décisions D1 à D59 dans
+sans maturin ; Python 3.13). `cargo test` sans argument ne compile pas, et c'est normal : les fichiers de `code/tests/` de l'étape 10
+(`pmi.rs`, `families.rs`) appellent des fonctions qui n'existent pas encore. On lance les tests fichier par fichier. Décisions D1 à D59 dans
 `takalaya/SPECS-A-CADRER.md` (D23, D24, D25 amendées et D59 marquée faite le 25 octobre 2026).
 
 **Fait le 25 octobre 2026** : étape 4 (`lib.rs`, `memory/columns.rs`), étape 5 (`layer.rs` : le trait `Read` ; `walk.rs` : step,
 trace, proximity, motifs, compare, plan, fill), pont Python (`python.rs`, derrière la feature `python`), étape 7 (`symbols.rs`, `lib.rs` : langues, formes, son), étape 8 (`layer.rs` : calques, vue, pli, consolidation ; `night.rs` : la
-nuit ; `archive.rs` : l'archive mmap). **L'étape 9 est la suivante** : `takalaya/roadmap/09-export.md`, contrat
-`code/tests/export.rs` ; puis les pas 1, 2, 4 de la 10.
+nuit ; `archive.rs` : l'archive mmap), étape 9 (`export.rs`). **Il reste l'étape 10** : `takalaya/roadmap/10-integration-cortex.md`,
+pas 1 (PMI vivant, contrat `code/tests/pmi.rs`), pas 2 (familles libres, `code/tests/families.rs`), pas 4 (la bascule du POC,
+côté Cortex).
 
-**Ordre des travaux de l'assistant : 1. finir takalaya** — étape 9 et le reste de la 10
+**Ordre des travaux de l'assistant : 1. finir takalaya** — le reste de l'étape 10
 (pas 1 PMI vivant, pas 2 familles libres, pas 4 bascule du POC) —
 chaque pas vert, commité et poussé ; **2. seulement ensuite Cortex**, par la phase 0 de
 `docs/PLAN-INTELLECT.md` §7 (licences, `poc/jeux/telecharger.py`, environnement). Les
