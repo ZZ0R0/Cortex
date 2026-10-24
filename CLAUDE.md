@@ -60,13 +60,15 @@ C'est la règle la plus souvent ratée. Elle prime sur la concision.
 
 ## Qui code quoi
 
-**L'utilisateur code takalaya lui-même.** L'assistant ne livre pas l'implémentation de
-`takalaya/code/src` : il transforme le concept en **marche à suivre** (signature,
-algorithme en prose, idiome Rust pour le piège prévisible), il écrit les **tests** qui
-définissent le contrat, et il **corrige le code de l'utilisateur à sa demande** (« corrige
-mon pas 4 »), en expliquant chaque correction. Un pas est fini quand ses tests sont verts.
-La marche à suivre courante : `takalaya/roadmap/04-portee-traces.md` ; le contrat :
-`takalaya/code/tests/scope.rs`.
+**Depuis le 25 octobre 2026, l'assistant finit takalaya lui-même** (étapes 4 à 10 de
+`takalaya/roadmap/`), **avant tout autre travail, donc avant de commencer Cortex.**
+Décision de l'utilisateur : « il faut que tu finisses takalaya pour moi avant de faire
+quoi que ce soit d'autre ». Les règles qui restent : un pas est fini quand ses tests sont
+verts ; l'assistant suit la roadmap et la référence (`takalaya/cours/reference/`), garde
+le style du code de l'utilisateur (noms longs, un commentaire « À quoi ça sert / Exemple /
+Ce qu'elle fait » par fonction), et explique ce qu'il a écrit à chaque pas, pour que
+l'utilisateur puisse relire. Jusqu'à l'étape 3, l'utilisateur a codé lui-même et
+l'assistant corrigeait à la demande ; ce code reste le sien.
 
 **L'assistant code l'outillage Cortex** (validé le 24 octobre 2026) : dans `poc/`, le
 téléchargement des jeux de données, l'ingestion dans takalaya, les mesures, le générateur
@@ -116,14 +118,24 @@ petit.
 `cargo clippy` 0. `cargo test` sans argument ne compile pas, et c'est normal : les fichiers
 de `code/tests/` des étapes 4 à 10 appellent des fonctions qui n'existent pas encore. On
 lance les tests fichier par fichier. Décisions D1 à D59 dans `takalaya/SPECS-A-CADRER.md`.
-**Prochain pas de l'utilisateur : l'étape 4** (`roadmap/04-portee-traces.md`), puis la 5,
-puis le pont Python (D59 : avant les étapes 7, 8 et 9).
 
-**Cortex.** Le plan validé est `docs/PLAN-INTELLECT.md` §7. **Prochain pas de
-l'assistant : la phase 0** (vérifier les licences, écrire `poc/jeux/telecharger.py` et
-`verifier.py`, monter l'environnement). Les entraînements se font sur le serveur
-(ML350, RTX 5070 Ti), pas sur le portable. Le POC existant (`poc/`, spaCy
-`en_core_web_lg`, parts reprises) est le point de départ de l'ingestion.
+**L'étape 4 est en cours, dans `code/src/lib.rs` et `code/src/memory/columns.rs`.** État
+exact au 25 octobre : pas 1 (lecteurs de portée) et pas 2 (nombres, `quantity`, `numeric`,
+`quantities`) écrits ; `mean_quantity` encore à `todo!()` ; dans `number`, il manque le
+`?` après `self.declare(node_id, NOMBRE)` ; les pas 3 (traits), 4 (`mark_seen`, `seen`,
+`weight_recent`, `add_provenance`, `provenance`) et 5 (`set_surface`, `surface`, `lang`)
+ne sont pas commencés. Tant qu'ils manquent, `cargo test --test scope` ne compile pas
+(le binaire de test appelle ces fonctions) : la roadmap 04 doit recevoir, au pas 1, un
+bloc de signatures provisoires à `todo!()`, comme le `matching` provisoire de la
+roadmap 02 pas 7. `cargo build` passe.
+
+**Ordre des travaux de l'assistant : 1. finir takalaya** — étape 4, étape 5
+(`roadmap/05-parcours.md`), pont Python (D59), puis étapes 7, 8, 9 et le reste de la 10 —
+chaque pas vert, commité et poussé ; **2. seulement ensuite Cortex**, par la phase 0 de
+`docs/PLAN-INTELLECT.md` §7 (licences, `poc/jeux/telecharger.py`, environnement). Les
+entraînements se font sur le serveur (ML350, RTX 5070 Ti), pas sur le portable. Le POC
+existant (`poc/`, spaCy `en_core_web_lg`, parts reprises) est le point de départ de
+l'ingestion.
 
 **Les machines.** Le portable n'a pas de carte NVIDIA. L'accès SSH au serveur est à
 confirmer au début de la phase 0.

@@ -309,7 +309,7 @@ déclarés par calque. `🔸` Position : **après** l'intégration, et seulement
 
 | Partie | Qui code | Qui écrit les tests et la marche à suivre |
 |---|---|---|
-| takalaya (`takalaya/code/src`) | l'utilisateur, comme avant | l'assistant |
+| takalaya (`takalaya/code/src`), étapes 4 à 10 | **l'assistant** (décision du 25 octobre 2026 : « il faut que tu finisses takalaya pour moi avant de faire quoi que ce soit d'autre ») ; l'utilisateur relit | l'assistant |
 | l'outillage Cortex : téléchargement des jeux, ingestion dans takalaya, mesures, générateur de questions, scripts d'entraînement (`poc/`) | **l'assistant** | l'assistant, avec un test par script |
 | l'intellect (le modèle) | l'assistant écrit les scripts ; les lancements longs se font sur le serveur | — |
 
@@ -330,18 +330,19 @@ déclarés par calque. `🔸` Position : **après** l'intégration, et seulement
 **Fini quand :** `telecharger.py 2wiki wikipedia-simple` termine, et `verifier.py` affiche 192 606 questions pour 2Wiki et
 ~250 000 articles pour Wikipédia simplifié.
 
-### Phase 1 — takalaya étapes 4 et 5 (2 à 4 semaines)
+### Phase 1 — finir takalaya : étapes 4 et 5 d'abord (1 à 2 semaines), avant tout travail Cortex
 
-**L'utilisateur** code la portée (étape 4 : `is_negated`, `tense`, les quantités, les colonnes) puis le parcours (étape 5 :
-`step`, `trace`, `compare`, `plan`, `fill`), avec les roadmaps 04 et 05. **L'assistant** corrige à la demande, comme pour les
-étapes 2 et 3, et tient les roadmaps à jour.
+**L'assistant** code la portée (étape 4 : `is_negated`, `tense`, les quantités, les colonnes) puis le parcours (étape 5 :
+`step`, `trace`, `compare`, `plan`, `fill`), avec les roadmaps 04 et 05 et la référence, dans le style du code existant, un
+pas à la fois, chaque pas vert commité et poussé. **Rien de Cortex ne commence avant** (décision du 25 octobre 2026). Les
+étapes 7, 8, 9 et le reste de la 10 suivent le pont Python, par l'assistant aussi.
 
 **Fini quand :** `cargo test --test scope` 14/14, `cargo test --test walk` 16/16, et T5.7 en release (un `step` en ~20 µs).
 
 ### Phase 2 — Le pont Python, avancé (1 semaine) — `⬜` à valider : change l'ordre de la roadmap de takalaya
 
-**L'utilisateur** code `python.rs` (étape 10, pas 3) ; **l'assistant** fournit la marche à suivre pour `maturin` et le test
-`test_takalaya.py` (déjà écrit).
+**L'assistant** code `python.rs` (étape 10, pas 3), adapte la roadmap 10 pas 3 aux fonctions qui existent alors, et construit
+le module avec `maturin` ; le test `test_takalaya.py` est déjà écrit.
 
 **Pourquoi avant les étapes 7 à 9 :** sans le pont, Cortex (en Python) ne peut pas écrire dans takalaya, et rien de la suite ne
 peut commencer. Les étapes 7 (langues), 8 (calques, nuit) et 9 (export) ne sont pas nécessaires au premier banc d'essai ; elles
@@ -414,7 +415,7 @@ passe à 95 sur 100.
 | Phase | Durée estimée | Décision à prendre avant |
 |---|---|---|
 | 0 — préparer | 1 semaine | le §7.1 ; l'accès au serveur |
-| 1 — takalaya 4 et 5 | 2 à 4 semaines | — |
+| 1 — finir takalaya (4 et 5 d'abord) | 1 à 2 semaines | — (l'assistant code, l'utilisateur relit) |
 | 2 — pont Python | 1 semaine | avancer l'étape 10 pas 3 avant 7, 8, 9 |
 | 3 — ingestion | 2 semaines | — |
 | 4 — mesure de couverture | 1 semaine | — |
@@ -423,5 +424,5 @@ passe à 95 sur 100.
 | 7 — banc d'essai | 4 à 6 semaines | — |
 | 8 — 500 M | 3 à 4 semaines | selon le résultat du banc |
 
-Soit environ cinq mois jusqu'au test final, si les phases s'enchaînent. Les phases 0 et 1 commencent tout de suite ; les
-étapes 7, 8 et 9 de takalaya se font pendant les phases 6 et 7.
+Soit environ cinq mois jusqu'au test final, si les phases s'enchaînent. **La phase 1 commence tout de suite et passe avant
+la phase 0** ; les étapes 7, 8 et 9 de takalaya se font pendant les phases 6 et 7.
