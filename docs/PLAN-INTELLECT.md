@@ -284,15 +284,141 @@ déclarés par calque. `🔸` Position : **après** l'intégration, et seulement
 - **Le test qui décide** : lire un fichier Python en composés, puis poser « où `x` est-il modifié ? » par `matching`. Si les
   composés suffisent, la V3 n'a pas lieu d'être. S'ils échouent, l'échec dit précisément quoi ajouter.
 
-# 7. L'ordre des travaux
+# 7. Le plan d'action
 
-1. **takalaya étapes 4 et 5** (en cours) : la portée et les primitives `step` et `fill`. Les questions ne peuvent pas s'écrire
-   sans elles.
-2. **Avancer le pont Python** (étape 10, pas 3) juste après l'étape 5, pour que le POC de Cortex puisse écrire dans takalaya.
-   `⬜` À valider : c'est une modification de l'ordre de la roadmap de takalaya.
-3. **Ingérer Wikipédia simplifié dans takalaya**, puis Wikipédia anglais.
-4. **Mesurer la couverture** (§4.1) avec 2WikiMultihopQA. Pas de modèle de langage à cette étape.
-5. **Écrire le générateur de questions** depuis takalaya (§1.1).
-6. **Préentraîner un 30 M**, puis un 125 M, sur FineWeb-Edu.
-7. **Banc d'essai** : C2, puis C3, puis C1 (§2.2), mesurés selon le §4.
-8. **Monter le concept retenu à 500 M**, et passer le test d'éditabilité.
+> Rédigé le 24 octobre 2026. Chaque phase dit **ce que fait l'assistant**, **ce que fait l'utilisateur**, et **le test qui dit
+> que la phase est finie**. Les durées sont des estimations, à corriger après la première phase.
+
+## 7.0 — Ce qu'il faut savoir sur les machines
+
+- **Le portable** (cette machine) n'a pas de carte NVIDIA : un processeur graphique AMD intégré, 1,6 To de disque libre. Il
+  sert au développement, aux tests et aux petites ingestions.
+- **Le serveur** (ML350 Gen10, 40 cœurs, 64 Go de RAM, RTX 5070 Ti 16 Go) porte l'ingestion complète de Wikipédia, les mesures
+  à l'échelle et tout l'entraînement. `⬜` À confirmer : il est accessible par SSH depuis le portable.
+- **Le POC actuel** (`poc/`) analyse le texte avec spaCy `en_core_web_lg`, par parts reprises en cas d'arrêt, et construit un
+  graphe de 289 441 notions d'un seul mot. Son extracteur est le point de départ de l'ingestion dans takalaya : les décisions
+  du `JALON-EXTRACTEUR.md` (les rôles viennent de la grammaire, les groupes de la grammaire et de la récurrence, les poids du
+  comptage, rien à entraîner) sont exactement l'« ingestion déterministe » du §1.1.
+
+## 7.1 — Qui fait quoi
+
+`🔸` Proposé, à valider :
+
+| Partie | Qui code | Qui écrit les tests et la marche à suivre |
+|---|---|---|
+| takalaya (`takalaya/code/src`) | l'utilisateur, comme avant | l'assistant |
+| l'outillage Cortex : téléchargement des jeux, ingestion dans takalaya, mesures, générateur de questions, scripts d'entraînement (`poc/`) | **l'assistant** | l'assistant, avec un test par script |
+| l'intellect (le modèle) | l'assistant écrit les scripts ; les lancements longs se font sur le serveur | — |
+
+## 7.2 — Les phases
+
+### Phase 0 — Préparer (1 semaine, en parallèle de la phase 1)
+
+**L'assistant :**
+1. vérifie sur les pages officielles chaque licence marquée *à vérifier* aux §3.1 à §3.4, et corrige le document ;
+2. écrit `poc/jeux/telecharger.py` : télécharge un jeu par son nom (`2wiki`, `wikipedia-simple`, `fineweb-edu-10bt`…) dans
+   `poc/data/jeux/<nom>/`, écrit un `MANIFEST.json` (source, version, licence, taille, somme de contrôle), reprend un
+   téléchargement interrompu ;
+3. écrit `poc/jeux/verifier.py` : relit chaque manifeste et compte les exemples ;
+4. met en place l'environnement (`.venv`, `requirements.txt` ; spaCy et son modèle, `datasets`, puis `torch` sur le serveur).
+
+**L'utilisateur :** confirme l'accès au serveur et le §7.1.
+
+**Fini quand :** `telecharger.py 2wiki wikipedia-simple` termine, et `verifier.py` affiche 192 606 questions pour 2Wiki et
+~250 000 articles pour Wikipédia simplifié.
+
+### Phase 1 — takalaya étapes 4 et 5 (2 à 4 semaines)
+
+**L'utilisateur** code la portée (étape 4 : `is_negated`, `tense`, les quantités, les colonnes) puis le parcours (étape 5 :
+`step`, `trace`, `compare`, `plan`, `fill`), avec les roadmaps 04 et 05. **L'assistant** corrige à la demande, comme pour les
+étapes 2 et 3, et tient les roadmaps à jour.
+
+**Fini quand :** `cargo test --test scope` 14/14, `cargo test --test walk` 16/16, et T5.7 en release (un `step` en ~20 µs).
+
+### Phase 2 — Le pont Python, avancé (1 semaine) — `⬜` à valider : change l'ordre de la roadmap de takalaya
+
+**L'utilisateur** code `python.rs` (étape 10, pas 3) ; **l'assistant** fournit la marche à suivre pour `maturin` et le test
+`test_takalaya.py` (déjà écrit).
+
+**Pourquoi avant les étapes 7 à 9 :** sans le pont, Cortex (en Python) ne peut pas écrire dans takalaya, et rien de la suite ne
+peut commencer. Les étapes 7 (langues), 8 (calques, nuit) et 9 (export) ne sont pas nécessaires au premier banc d'essai ; elles
+se font ensuite, en parallèle des entraînements.
+
+**Fini quand :** `python test_takalaya.py` passe 4/4 avec un module construit par `maturin`.
+
+### Phase 3 — Ingérer Wikipédia dans takalaya (2 semaines)
+
+**L'assistant** écrit `poc/ingestion/vers_takalaya.py` : relit les parts analysées par spaCy (le format du POC), et pour chaque
+phrase appelle le pont : `intern` pour les mots, `role` pour les rôles, `event(verbe, [(agent, x), (patient, y)])` pour la phrase,
+`group` pour les groupes nominaux, les parties de portée pour la négation et la modalité. D'abord sur Wikipédia simplifié, sur
+le portable ; puis Wikipédia anglais, sur le serveur.
+
+**Fini quand :** la base de Wikipédia simplifié est sauvée, `to_text` est lisible, et on a mesuré trois nombres : le temps
+d'ingestion, le nombre de composés, la taille du fichier. Puis la même chose pour Wikipédia anglais.
+
+### Phase 4 — Mesurer, sans aucun modèle de langage (1 semaine)
+
+**L'assistant** écrit `poc/mesures/couverture.py` : pour chaque question de 2WikiMultihopQA, prend ses triplets de preuve,
+résout les deux entités par `candidates`, le prédicat par un rôle, et vérifie que l'arête ou un chemin court existe dans takalaya.
+Il écrit aussi la mesure des **ancres** (§2.3) : la réponse est-elle sur un chemin court entre les entités de la question ?
+
+**Fini quand :** on a deux pourcentages, et la liste des 100 triplets manqués les plus fréquents, classés par cause (entité
+absente, rôle absent, phrase mal analysée). **C'est ce résultat qui décide de la suite** : si la couverture est basse, le travail
+porte sur l'extracteur avant l'intellect.
+
+### Phase 5 — Le générateur de questions, et la réponse sans modèle (2 semaines)
+
+**L'assistant** écrit :
+1. `poc/jeux/generer.py` : depuis la base, des questions à réponse connue. Pour chaque composé lu au moins n fois, on masque
+   une partie : `build{agent: ?, patient: dam}` → question, réponse `army`, chemin `fill`. Avec, pour chaque question, sa forme en
+   anglais produite par une règle par rôle (« Who built the dam? ») ;
+2. `poc/intellect/sans_modele.py` : la question est analysée par le même extracteur que le corpus (la couche de lecture **est**
+   l'extracteur, `ROADMAP.md`), ce qui donne directement une requête `fill`, et la réponse est rendue par `render`.
+
+**Fini quand :** le répondeur sans modèle rend la bonne réponse sur les questions générées (proche de 100 %, c'est une
+vérification de la chaîne), et on a son score sur le jeu de développement de 2Wiki. **Ce score est la référence** que tout
+modèle devra battre.
+
+### Phase 6 — Le petit modèle de langage (3 semaines, sur le serveur)
+
+**L'assistant** écrit `poc/intellect/preentrainer.py` (un transformeur décodeur standard, en PyTorch) et le lance : 30 M de
+paramètres sur TinyStories pour vérifier la chaîne en une heure, puis 125 M sur 2,5 milliards de tokens de FineWeb-Edu.
+
+**Fini quand :** le 125 M a une perplexité et un score HellaSwag comparables à ceux publiés pour cette taille (SmolLM-135M sert
+de repère).
+
+### Phase 7 — Le banc d'essai (4 à 6 semaines)
+
+Sur le même 125 M, les configurations du §2.2 et §2.3, dans l'ordre :
+1. **C2** : apprentissage par instructions sur les questions générées (phase 5), LC-QuAD 2.0 converti en requêtes takalaya,
+   2Wiki et MuSiQue ; le modèle apprend à écrire `fill`/`step`, lit les triplets rendus, rédige ;
+2. **les ancres** : le modèle n'émet que les notions clés, takalaya rend le sous-graphe, le score harmonique classe ;
+3. **C3** puis **C1** comme encodages du retour.
+
+Chaque configuration est mesurée sur la justesse (§4.2), le coût (§4.4) et, dès qu'une dépasse le répondeur sans modèle, sur
+l'éditabilité (§4.3).
+
+**Fini quand :** un tableau configurations × mesures, et une configuration retenue.
+
+### Phase 8 — Monter à 500 M, et le test final (3 à 4 semaines)
+
+La configuration retenue, sur un modèle de 500 M préentraîné sur 10 milliards de tokens. Le test final est celui de la cible de
+`ROADMAP.md` : on pose une question, on ouvre la mémoire, on corrige un fait, la réponse change ; et le test d'éditabilité
+passe à 95 sur 100.
+
+## 7.3 — Le calendrier, et les points de décision
+
+| Phase | Durée estimée | Décision à prendre avant |
+|---|---|---|
+| 0 — préparer | 1 semaine | le §7.1 ; l'accès au serveur |
+| 1 — takalaya 4 et 5 | 2 à 4 semaines | — |
+| 2 — pont Python | 1 semaine | avancer l'étape 10 pas 3 avant 7, 8, 9 |
+| 3 — ingestion | 2 semaines | — |
+| 4 — mesure de couverture | 1 semaine | — |
+| 5 — générateur et répondeur sans modèle | 2 semaines | — |
+| 6 — petit modèle | 3 semaines | — |
+| 7 — banc d'essai | 4 à 6 semaines | — |
+| 8 — 500 M | 3 à 4 semaines | selon le résultat du banc |
+
+Soit environ cinq mois jusqu'au test final, si les phases s'enchaînent. Les phases 0 et 1 commencent tout de suite ; les
+étapes 7, 8 et 9 de takalaya se font pendant les phases 6 et 7.
