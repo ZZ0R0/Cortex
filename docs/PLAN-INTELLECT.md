@@ -75,6 +75,29 @@ L'ordre, du moins cher au plus cher :
 
 ---
 
+## 2.3 — Une troisième façon de demander : les ancres (idée de l'utilisateur, 24 octobre 2026)
+
+`🔸` La question A (comment le modèle demande) a une troisième réponse, proposée par l'utilisateur :
+
+1. le modèle extrait de la question ses **ancres**, c'est-à-dire les notions clés, résolues en ids ;
+2. takalaya construit le **sous-graphe qui relie ces ancres** : les chemins courts entre elles, élagués par les curseurs de
+   l'étape 5 (largeur, seuil) ;
+3. un **raisonneur de graphe** classe ces chemins et en tire la réponse. Ce raisonneur peut être les primitives de takalaya
+   seules (score harmonique, `trace`) ou un petit réseau de graphe (C1) ;
+4. le modèle met le résultat en phrase.
+
+Exemple : « pourquoi le lynx chasse-t-il le lièvre ? » donne les ancres lynx, lièvre, chasser. takalaya rend les chemins qui les
+relient, par exemple `lynx ≈ cat →agent→ hunt ←patient← hare`, avec leur score, et le meilleur chemin est la réponse et sa
+justification.
+
+**Ce que ça apporte** : le raisonnement se fait dans le graphe, sur un objet lisible ; le modèle n'a pas à apprendre une syntaxe
+de requête. **Ce que ça ne couvre pas** : une question qui demande une opération, comme une comparaison (« le lynx est-il plus
+lourd que le chat ? »), un comptage ou une négation, n'est pas un chemin entre ancres. Il faut alors une requête (C2). **Le risque** :
+à deux sauts, le sous-graphe de trois ancres peut compter des dizaines de milliers de nœuds ; l'élagage est indispensable.
+
+Le banc du §2.2 devient une grille de 2 × 3 : la demande (requêtes ou ancres) croisée avec le retour (texte, réseau de graphe,
+vecteurs symboliques). Les ancres se testent juste après C2.
+
 # 3. Les jeux de données
 
 Critères, repris de `SPEC-ARCHITECTURE.md` §5.6.8 : anglais d'abord, licence ouverte, format texte exploitable sans traitement
@@ -124,6 +147,81 @@ L'intellect doit apprendre trois choses, et chacune a sa source.
 l'entraînement de modèles concurrents.
 
 ---
+
+## 3.4 — Les jeux d'entraînement de modèle de langage, par phase
+
+Le §3.3 donne le minimum. Voici l'inventaire complet, par phase d'entraînement d'un modèle de langage. Les licences sont celles
+que je connais ; **chaque licence est à revérifier sur la fiche officielle avant téléchargement**.
+
+### 3.4.1 — Préentraînement : apprendre la langue
+
+| Jeu | Taille | Licence | Ce qu'il apporte |
+|---|---|---|---|
+| FineWeb-Edu | ~1 300 milliards de tokens | ODC-BY | le web filtré sur la valeur éducative ; le premier choix |
+| FineWeb | ~15 000 milliards de tokens | ODC-BY | le web complet, si FineWeb-Edu manque de variété |
+| DCLM-baseline | ~4 000 milliards de tokens | CC BY 4.0 | un autre filtrage du web, pour comparer |
+| Cosmopedia v2 | ~28 milliards de tokens | ODC-BY | manuels et récits synthétiques |
+| FineMath / OpenWebMath | ~15 à 50 milliards de tokens | ODC-BY | les mathématiques, que le web général couvre mal |
+| Python-Edu, The Stack v2 | de 4 milliards à plusieurs milliers de milliards | ODC-BY / par dépôt | le code |
+| Project Gutenberg (PG-19) | ~3 milliards de tokens | domaine public | des textes longs : la cohérence sur la durée |
+| FineWeb-2, partie française | plusieurs dizaines de milliards de tokens | ODC-BY | le français |
+| TinyStories | ~0,5 milliard de tokens | *à vérifier* | vérifier la chaîne sur un modèle de 30 M |
+
+Écartés : The Pile (sa partie Books3 a été retirée pour violation de droits d'auteur), et les corpus sans licence claire.
+
+### 3.4.2 — Instructions : apprendre à répondre à une demande
+
+| Jeu | Taille | Licence | Ce qu'il apporte |
+|---|---|---|---|
+| smoltalk (Hugging Face) | ~1 M conversations | Apache-2.0 | le mélange utilisé pour les petits modèles SmolLM2 |
+| Tülu 3 SFT mixture (AI2) | ~900 000 exemples | ODC-BY | un mélange documenté, dont chaque source est listée |
+| OpenAssistant (OASST1/2) | ~10 000 conversations en arbre | Apache-2.0 | écrites par des humains, en plusieurs langues dont le français |
+| Dolly 15k | 15 000 instructions | CC BY-SA 3.0 | écrites par des humains |
+| FLAN | des millions d'exemples | Apache-2.0 | des tâches classiques reformulées en instructions |
+
+### 3.4.3 — Raisonnement pas à pas
+
+| Jeu | Taille | Licence | Ce qu'il apporte |
+|---|---|---|---|
+| GSM8K | ~8 500 problèmes | MIT | arithmétique en plusieurs étapes, solutions rédigées |
+| MATH | ~12 500 problèmes | MIT | mathématiques de compétition |
+| OpenMathInstruct-2 (NVIDIA) | ~14 M solutions | CC BY 4.0 | des solutions en quantité |
+| StrategyQA | ~2 800 questions | MIT, *à vérifier* | questions dont les étapes sont implicites (« Aristote a-t-il utilisé un ordinateur ? ») |
+
+### 3.4.4 — Interroger une base : le cœur de notre cas
+
+Ce sont les jeux les plus utiles, parce qu'ils apprennent exactement ce que fait C2 : transformer une question en requête sur une
+base de faits.
+
+| Jeu | Taille | Base | Ce qu'il apporte |
+|---|---|---|---|
+| **LC-QuAD 2.0** | ~30 000 questions | Wikidata | chaque question est accompagnée de sa requête SPARQL : une traduction question → requête, à convertir en requêtes takalaya |
+| **SimpleQuestions** | ~100 000 questions | Freebase | une question, un triplet : le cas d'un seul pas |
+| **WebQuestionsSP / ComplexWebQuestions** | ~4 700 / ~35 000 | Freebase | questions avec leurs requêtes, dont des compositions et des comparaisons |
+| **KILT** | 11 tâches | un seul instantané de Wikipédia | questions, vérification de faits, liaison d'entités, toutes sur la même version de Wikipédia : cohérent avec notre ingestion |
+| **Natural Questions** | ~300 000 questions | Wikipédia | de vraies questions posées à un moteur de recherche |
+| **2WikiMultihopQA, HotpotQA, MuSiQue** | voir §3.3 | Wikipédia | les questions en plusieurs pas |
+
+Licences : *à vérifier* pour chacun ; Natural Questions est en CC BY-SA 3.0. Les jeux sur Freebase demandent de convertir les
+entités Freebase en entités Wikidata (une table de correspondance publiée par Google existe).
+
+### 3.4.5 — Appeler un outil
+
+| Jeu | Taille | Licence | Ce qu'il apporte |
+|---|---|---|---|
+| xLAM function-calling 60k (Salesforce) | 60 000 exemples | CC BY 4.0, *à vérifier* | des appels de fonctions vérifiés : le format « je m'arrête, j'appelle, je reprends » |
+| Glaive function-calling v2 | ~110 000 exemples | Apache-2.0, *à vérifier* | conversations avec appels d'outils |
+
+### 3.4.6 — Préférences et renforcement
+
+Pour l'apprentissage par renforcement, **la récompense vient de takalaya elle-même** : sur une question générée depuis la base, la
+bonne réponse est connue, donc aucun jeu de préférences humaines n'est nécessaire pour cette partie. Pour la qualité de la
+rédaction, HelpSteer2 (NVIDIA, ~21 000 réponses notées, CC BY 4.0) est l'option ouverte.
+
+### 3.4.7 — Mesurer la langue du petit modèle
+
+HellaSwag, ARC, PIQA, Winogrande, MMLU : les bancs habituels des petits modèles, pour vérifier que l'intellect sait lire et
+rédiger, indépendamment de takalaya.
 
 # 4. Ce qu'on mesure
 
@@ -175,7 +273,18 @@ retenu.
 
 ---
 
-# 6. L'ordre des travaux
+# 6. La « V3 » de takalaya : après l'intégration, et seulement ce que les mesures demandent
+
+La discussion proposait une V3 : un arbre de calques (`parent_layer_id`), des composés qui pointent vers un calque, des rôles
+déclarés par calque. `🔸` Position : **après** l'intégration, et seulement les pièces dont une mesure montre le besoin.
+
+- **Deux de ses trois motifs n'existent pas.** Les rôles sont déjà créés à la volée (`role("parameter")`). Une portée de programme
+  s'écrit déjà en composés (`variable{nom: b, portée: fonction{nom: calcul}}`, §1.2).
+- **La base n'est pas à 75 %** : 3 étapes sur 9 sont codées (1 à 3). Les calques eux-mêmes sont l'étape 8.
+- **Le test qui décide** : lire un fichier Python en composés, puis poser « où `x` est-il modifié ? » par `matching`. Si les
+  composés suffisent, la V3 n'a pas lieu d'être. S'ils échouent, l'échec dit précisément quoi ajouter.
+
+# 7. L'ordre des travaux
 
 1. **takalaya étapes 4 et 5** (en cours) : la portée et les primitives `step` et `fill`. Les questions ne peuvent pas s'écrire
    sans elles.
