@@ -2642,7 +2642,8 @@ Ce n'est pas un choix à trancher : c'est la phase 1 et la phase 2.
   chaîne ≤ 3, fusion à 0,9, scission à 0,1, masquage à 60 % — sont des **premières
   valeurs** ; M1–M3 (`REALISATION-FINALE.md` §4) les ajustent sur le vrai corpus.
 - **28.** (04/09) L'index ordonné sur `numeric` pour les intervalles (`Compare`, étape 5).
-| 99 | **Comment l'intellect interroge takalaya** : quatre façons comparées sur un même banc (requêtes symboliques, réseau de graphe, vecteurs symboliques, attention branchée), et les jeux de données | `PLAN-INTELLECT.md` | l'intellect entier |
+- **29.** (24/10) Comment l'intellect interroge takalaya : quatre façons comparées sur un même banc (requêtes symboliques,
+  réseau de graphe, vecteurs symboliques, attention branchée), et les jeux de données — `PLAN-INTELLECT.md`, proposé.
 
 ## 8.2 — Volontairement reportés après le POC
 
