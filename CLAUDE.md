@@ -111,25 +111,23 @@ petit.
   précision à mesure qu'on avance.
 - Chaque point porte son état : décidé, proposé, ou ouvert.
 
-## Reprise — état au 24 octobre 2026
+## Reprise — état au 25 octobre 2026
 
-**takalaya.** Les étapes 1, 2 et 3 sont codées et vertes : `cargo test --lib` 18,
-`--test takalaya` 20, `--test roles` 10, `--test compounds` 12, `--test reification` 7,
-`cargo clippy` 0. `cargo test` sans argument ne compile pas, et c'est normal : les fichiers
-de `code/tests/` des étapes 4 à 10 appellent des fonctions qui n'existent pas encore. On
-lance les tests fichier par fichier. Décisions D1 à D59 dans `takalaya/SPECS-A-CADRER.md`.
+**Où est le code.** Les deux dépôts sont côte à côte : `/home/zyx/Documents/Cortex/` et `/home/zyx/Documents/takalaya/`
+(cloné depuis `git@github.com:ZZ0R0/takalaya.git` le 25 octobre 2026 ; la copie locale manquait sur cette machine). Si
+`takalaya/` manque à nouveau, le recloner à cet endroit. L'identité git des deux dépôts est locale (`ZYX <zyx@3X1F.home>`,
+comme les commits précédents) ; il n'y a pas d'identité globale sur cette machine.
 
-**L'étape 4 est en cours, dans `code/src/lib.rs` et `code/src/memory/columns.rs`.** État
-exact au 25 octobre : pas 1 (lecteurs de portée) et pas 2 (nombres, `quantity`, `numeric`,
-`quantities`) écrits ; `mean_quantity` encore à `todo!()` ; dans `number`, il manque le
-`?` après `self.declare(node_id, NOMBRE)` ; les pas 3 (traits), 4 (`mark_seen`, `seen`,
-`weight_recent`, `add_provenance`, `provenance`) et 5 (`set_surface`, `surface`, `lang`)
-ne sont pas commencés. Tant qu'ils manquent, `cargo test --test scope` ne compile pas
-(le binaire de test appelle ces fonctions) : la roadmap 04 doit recevoir, au pas 1, un
-bloc de signatures provisoires à `todo!()`, comme le `matching` provisoire de la
-roadmap 02 pas 7. `cargo build` passe.
+**takalaya.** Les étapes 1, 2, 3 **et 4** sont codées et vertes : `cargo test --lib` 18, `--test takalaya` 20, `--test roles` 10,
+`--test compounds` 12, `--test reification` 7, `--test scope` 14, `cargo clippy` 0. `cargo test` sans argument ne compile pas,
+et c'est normal : les fichiers de `code/tests/` des étapes 5 à 10 appellent des fonctions qui n'existent pas encore. On lance
+les tests fichier par fichier. Décisions D1 à D59 dans `takalaya/SPECS-A-CADRER.md` (D23 et D25 amendées le 25 octobre 2026).
 
-**Ordre des travaux de l'assistant : 1. finir takalaya** — étape 4, étape 5
+**L'étape 4 est finie le 25 octobre 2026** : lecteurs de portée, nombres et quantités, traits de surface, timecode et
+provenance par composé, surface par langue, dans `code/src/lib.rs` et `code/src/memory/columns.rs`. **L'étape 5 est la
+suivante** : `takalaya/roadmap/05-parcours.md`, contrat `code/tests/walk.rs`.
+
+**Ordre des travaux de l'assistant : 1. finir takalaya** — étape 5
 (`roadmap/05-parcours.md`), pont Python (D59), puis étapes 7, 8, 9 et le reste de la 10 —
 chaque pas vert, commité et poussé ; **2. seulement ensuite Cortex**, par la phase 0 de
 `docs/PLAN-INTELLECT.md` §7 (licences, `poc/jeux/telecharger.py`, environnement). Les
