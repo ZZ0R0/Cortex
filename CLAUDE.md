@@ -118,24 +118,28 @@ petit.
 `takalaya/` manque à nouveau, le recloner à cet endroit. L'identité git des deux dépôts est locale (`ZYX <zyx@3X1F.home>`,
 comme les commits précédents) ; il n'y a pas d'identité globale sur cette machine.
 
-**takalaya.** Les étapes 1 à 5, 7, 8, 9, et le pont Python (étape 10 pas 3, avancé par D59) sont codés et verts : `cargo test --lib` 18,
-`--test takalaya` 20, `--test roles` 10, `--test compounds` 12, `--test reification` 7, `--test scope` 14, `--test walk` 15
-(+ T5.7 en release : 46 µs), `--test languages` 6, `--test layers` 11 (+ T8.7), `--test night` 4 (+ T8.19 : 1,8 s), `--test archived` 2,
-`--test export` 5, `--doc` 1, `cargo clippy` 0 avec et sans `--features python` ; `python3 code/tests/python/test_takalaya.py` 6/6
-(module construit par `cargo build --release --features python` puis `cp target/release/libtakalaya.so tests/python/takalaya.so`,
-sans maturin ; Python 3.13). `cargo test` sans argument ne compile pas, et c'est normal : les fichiers de `code/tests/` de l'étape 10
-(`pmi.rs`, `families.rs`) appellent des fonctions qui n'existent pas encore. On lance les tests fichier par fichier. Décisions D1 à D59 dans
-`takalaya/SPECS-A-CADRER.md` (D23, D24, D25 amendées et D59 marquée faite le 25 octobre 2026).
+**takalaya est codé en entier côté Rust, le 25 octobre 2026**, sauf le pas 4 de l'étape 10 (la bascule du POC, côté Cortex, voir
+ci-dessous). `cargo test` (sans argument) compile et passe : 130 tests, 0 échec, 9 ignorés — les 9 ignorés sont les tests de
+performance, lancés par `cargo test --release --test <fichier> -- --ignored --nocapture` et verts (T5.7 46 µs ; T8.7 pli 3,5 ms contre
+1,3 ms ; T8.19 nuit sur 100 000 événements 1,8 s ; T8.12 ouverture mmap 0,3 ms ; T10.9 400 000 liens 0,16 s). `cargo clippy` 0 avec et
+sans `--features python`. Le pont Python : `cargo build --release --features python && cp target/release/libtakalaya.so
+tests/python/takalaya.so && python3 tests/python/test_takalaya.py` → 6/6 (Python 3.13, sans maturin). Décisions D1 à D59 dans
+`takalaya/SPECS-A-CADRER.md` ; l'état par étape dans `takalaya/SPECS-GLOBALES.md` §4 et `takalaya/roadmap/00-index.md` §3.
 
-**Fait le 25 octobre 2026** : étape 4 (`lib.rs`, `memory/columns.rs`), étape 5 (`layer.rs` : le trait `Read` ; `walk.rs` : step,
-trace, proximity, motifs, compare, plan, fill), pont Python (`python.rs`, derrière la feature `python`), étape 7 (`symbols.rs`, `lib.rs` : langues, formes, son), étape 8 (`layer.rs` : calques, vue, pli, consolidation ; `night.rs` : la
-nuit ; `archive.rs` : l'archive mmap), étape 9 (`export.rs`). **Il reste l'étape 10** : `takalaya/roadmap/10-integration-cortex.md`,
-pas 1 (PMI vivant, contrat `code/tests/pmi.rs`), pas 2 (familles libres, `code/tests/families.rs`), pas 4 (la bascule du POC,
-côté Cortex).
+**Ce qui a été codé le 25 octobre 2026** (par l'assistant, décision de l'utilisateur) : étape 4 (`lib.rs`, `memory/columns.rs`),
+étape 5 (`layer.rs` : le trait `Read` ; `walk.rs` : step, trace, proximity, motifs, compare, plan, fill), pont Python (`python.rs`,
+derrière la feature `python`, D59), étape 7 (`symbols.rs`, `lib.rs` : langues, formes, son), étape 8 (`layer.rs` : calques, vue, pli,
+consolidation ; `night.rs` : la nuit ; `archive.rs` : l'archive mmap), étape 9 (`export.rs`), étape 10 pas 1 et 2 (PMI vivant,
+familles libres).
 
-**Ordre des travaux de l'assistant : 1. finir takalaya** — le reste de l'étape 10
-(pas 1 PMI vivant, pas 2 familles libres, pas 4 bascule du POC) —
-chaque pas vert, commité et poussé ; **2. seulement ensuite Cortex**, par la phase 0 de
+**Ce qui reste : le pas 4 de l'étape 10, côté Cortex** (`takalaya/roadmap/10-integration-cortex.md`, « Pas 4 ») : faire pointer
+`poc/cortex/graph.py` et `poc/cortex/comptage.py` sur le module `takalaya`, puis T10.4 (les quatre démonstrations de `penser.py`
+donnent les mêmes sorties qu'avec `graphe.npz`), T10.5, T10.6, et retirer le `.npz`. **Bloqué sur ce portable** : `poc/data/` (la
+base V0, `graphe.npz`, 289 441 notions) n'y est pas et spaCy n'est pas installé. Ce pas se fait avec la phase 0 du plan
+(`docs/PLAN-INTELLECT.md` §7 : environnement, serveur).
+
+**Ordre des travaux de l'assistant : 1. takalaya est fini côté Rust** (il reste le pas 4 de l'étape 10, qui attend
+l'environnement Cortex) ; **2. Cortex**, par la phase 0 de
 `docs/PLAN-INTELLECT.md` §7 (licences, `poc/jeux/telecharger.py`, environnement). Les
 entraînements se font sur le serveur (ML350, RTX 5070 Ti), pas sur le portable. Le POC
 existant (`poc/`, spaCy `en_core_web_lg`, parts reprises) est le point de départ de
