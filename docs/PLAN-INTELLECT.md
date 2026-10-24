@@ -4,8 +4,11 @@
 > Ce document choisit les jeux de données et fixe comment comparer les façons de brancher un modèle de langage sur takalaya.
 > Il complète `SPEC-ARCHITECTURE.md` §3 (l'intellect), §5.6.8 (le corpus) et §5.10 (la frontière).
 
-`✅` décidé · `🔸` proposé · `⬜` ouvert. Tout ce document est **proposé** tant que l'utilisateur ne l'a pas validé point par
-point.
+`✅` décidé · `🔸` proposé · `⬜` ouvert.
+
+**Validé en bloc par l'utilisateur le 24 octobre 2026** (« ok tout me va ») : la répartition du §7.1, le plan en phases du
+§7.2, les jeux de données des §3.1 à §3.4, le pont Python avancé (takalaya D59). Restent ouverts : le choix entre les façons
+de brancher l'intellect (§2), tranché par le banc d'essai (phase 7) ; les licences marquées *à vérifier* (phase 0).
 
 ---
 

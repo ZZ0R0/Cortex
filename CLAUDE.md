@@ -60,11 +60,18 @@ C'est la règle la plus souvent ratée. Elle prime sur la concision.
 
 ## Qui code quoi
 
-**L'utilisateur code tout lui-même.** L'assistant ne livre jamais l'implémentation :
-il transforme le concept en **marche à suivre** (signature, algorithme en prose, idiome
-Rust pour le piège prévisible), et il écrit les **tests** qui définissent le contrat.
-Un pas est fini quand ses tests sont verts. La marche à suivre courante :
-`takalaya/roadmap/01-noyau.md` ; le contrat : `takalaya/code/tests/takalaya.rs`.
+**L'utilisateur code takalaya lui-même.** L'assistant ne livre pas l'implémentation de
+`takalaya/code/src` : il transforme le concept en **marche à suivre** (signature,
+algorithme en prose, idiome Rust pour le piège prévisible), il écrit les **tests** qui
+définissent le contrat, et il **corrige le code de l'utilisateur à sa demande** (« corrige
+mon pas 4 »), en expliquant chaque correction. Un pas est fini quand ses tests sont verts.
+La marche à suivre courante : `takalaya/roadmap/04-portee-traces.md` ; le contrat :
+`takalaya/code/tests/scope.rs`.
+
+**L'assistant code l'outillage Cortex** (validé le 24 octobre 2026) : dans `poc/`, le
+téléchargement des jeux de données, l'ingestion dans takalaya, les mesures, le générateur
+de questions et les scripts d'entraînement, avec un test par script. Le plan, phase par
+phase, avec qui fait quoi et le test de fin de chaque phase : `docs/PLAN-INTELLECT.md` §7.
 
 Le code takalaya : `code/src/ids.rs` (`IdSpace`, le compteur), `code/src/symbols.rs`
 (chaîne ↔ entier, par langue), `code/src/memory/` (le graphe, en entiers uniquement, un
@@ -101,3 +108,22 @@ petit.
 - Le document ne se réécrit pas de zéro à chaque fois : **il se creuse**. On descend en
   précision à mesure qu'on avance.
 - Chaque point porte son état : décidé, proposé, ou ouvert.
+
+## Reprise — état au 24 octobre 2026
+
+**takalaya.** Les étapes 1, 2 et 3 sont codées et vertes : `cargo test --lib` 18,
+`--test takalaya` 20, `--test roles` 10, `--test compounds` 12, `--test reification` 7,
+`cargo clippy` 0. `cargo test` sans argument ne compile pas, et c'est normal : les fichiers
+de `code/tests/` des étapes 4 à 10 appellent des fonctions qui n'existent pas encore. On
+lance les tests fichier par fichier. Décisions D1 à D59 dans `takalaya/SPECS-A-CADRER.md`.
+**Prochain pas de l'utilisateur : l'étape 4** (`roadmap/04-portee-traces.md`), puis la 5,
+puis le pont Python (D59 : avant les étapes 7, 8 et 9).
+
+**Cortex.** Le plan validé est `docs/PLAN-INTELLECT.md` §7. **Prochain pas de
+l'assistant : la phase 0** (vérifier les licences, écrire `poc/jeux/telecharger.py` et
+`verifier.py`, monter l'environnement). Les entraînements se font sur le serveur
+(ML350, RTX 5070 Ti), pas sur le portable. Le POC existant (`poc/`, spaCy
+`en_core_web_lg`, parts reprises) est le point de départ de l'ingestion.
+
+**Les machines.** Le portable n'a pas de carte NVIDIA. L'accès SSH au serveur est à
+confirmer au début de la phase 0.

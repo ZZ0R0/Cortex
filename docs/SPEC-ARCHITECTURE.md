@@ -2173,9 +2173,9 @@ disque — elle peut être résidente, ce qui supprime la latence d'accès disqu
 format texte exploitable, sans traitement au cas par cas · le plus gros possible, à
 affiner ensuite.
 
-`🔸` **Proposé le 24 octobre 2026** (`docs/PLAN-INTELLECT.md` §3.1) : Wikipédia anglais simplifié pour le rodage,
+`✅` **Validé le 24 octobre 2026** (`docs/PLAN-INTELLECT.md` §3.1) : Wikipédia anglais simplifié pour le rodage,
 Wikipédia anglais comme corpus principal, Wikidata (triplets « truthy ») comme vérité de référence pour mesurer l'extracteur,
-WordNet et ConceptNet pour les catégories et le sens commun, FineWeb-Edu pour le passage à l'échelle. En attente de validation.
+WordNet et ConceptNet pour les catégories et le sens commun, FineWeb-Edu pour le passage à l'échelle. Les licences marquées *à vérifier* dans le plan sont confirmées en phase 0.
 
 ### 5.6.9 — La formule du poids, et le score d'un chemin
 
@@ -2643,7 +2643,8 @@ Ce n'est pas un choix à trancher : c'est la phase 1 et la phase 2.
   valeurs** ; M1–M3 (`REALISATION-FINALE.md` §4) les ajustent sur le vrai corpus.
 - **28.** (04/09) L'index ordonné sur `numeric` pour les intervalles (`Compare`, étape 5).
 - **29.** (24/10) Comment l'intellect interroge takalaya : quatre façons comparées sur un même banc (requêtes symboliques,
-  réseau de graphe, vecteurs symboliques, attention branchée), et les jeux de données — `PLAN-INTELLECT.md`, proposé.
+  réseau de graphe, vecteurs symboliques, attention branchée), et les jeux de données — `PLAN-INTELLECT.md`. Le plan et
+  les jeux sont validés (24/10) ; le choix entre les façons reste ouvert, tranché par le banc d'essai (phase 7).
 
 ## 8.2 — Volontairement reportés après le POC
 
