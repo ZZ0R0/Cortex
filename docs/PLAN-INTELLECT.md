@@ -332,6 +332,9 @@ déclarés par calque. `🔸` Position : **après** l'intégration, et seulement
 
 ### Phase 1 — finir takalaya : étapes 4 et 5 d'abord (1 à 2 semaines), avant tout travail Cortex
 
+> **Faite le 25 octobre 2026** : `scope` 14/14, `walk` 15/15 + T5.7 (46 µs en release). Les étapes 7, 8, 9 et les pas 1 et 2 de la 10
+> ont suivi le même jour : `cargo test` complet 130/130, 9 tests de performance verts, `cargo clippy` 0.
+
 **L'assistant** code la portée (étape 4 : `is_negated`, `tense`, les quantités, les colonnes) puis le parcours (étape 5 :
 `step`, `trace`, `compare`, `plan`, `fill`), avec les roadmaps 04 et 05 et la référence, dans le style du code existant, un
 pas à la fois, chaque pas vert commité et poussé. **Rien de Cortex ne commence avant** (décision du 25 octobre 2026). Les
@@ -339,7 +342,12 @@ pas à la fois, chaque pas vert commité et poussé. **Rien de Cortex ne commenc
 
 **Fini quand :** `cargo test --test scope` 14/14, `cargo test --test walk` 16/16, et T5.7 en release (un `step` en ~20 µs).
 
-### Phase 2 — Le pont Python, avancé (1 semaine) — `⬜` à valider : change l'ordre de la roadmap de takalaya
+### Phase 2 — Le pont Python, avancé (1 semaine) — `✅` validé (D59) et fait le 25 octobre 2026
+
+> **Fait** : `python.rs` derrière la feature `python`, construit sans maturin (`cargo build --release --features python`, puis le `.so`
+> copié en `tests/python/takalaya.so`), `test_takalaya.py` 6/6 avec Python 3.13. Il expose toute la façade, y compris le parcours
+> (`Frontier`, `step`, `fill`, `compare`, `plan`), la nuit et l'export. Reste côté Cortex le pas 4 de l'étape 10 (la bascule du POC),
+> qui attend `poc/data` et spaCy : phase 0.
 
 **L'assistant** code `python.rs` (étape 10, pas 3), adapte la roadmap 10 pas 3 aux fonctions qui existent alors, et construit
 le module avec `maturin` ; le test `test_takalaya.py` est déjà écrit.
