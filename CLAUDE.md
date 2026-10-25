@@ -150,9 +150,13 @@ règles d'entités de `poc/ingestion/entites.py`), `poc/mesures/couverture.py` (
 `poc/jeux/generer.py`, `poc/intellect/sans_modele.py`, `poc/intellect/ancres.py` ; `poc/penser.py` tourne sur takalaya
 (`cortex/graph_takalaya.py` : la bascule, étape 10 pas 4 de takalaya). Les bases : `poc/data/takalaya/simple.rkyv` (Wikipédia
 simplifié) et `2wiki-contextes.rkyv` ; les parts d'analyse spaCy dans `poc/data/analyse/` (jamais à refaire). **Le résultat qui
-décide** : 5,1 % des triplets de preuve de 2Wiki sont couverts (`docs/PLAN-INTELLECT.md` §4.1 et §7.4) : **le travail porte sur
-l'extracteur avant l'intellect** — les trois corrections à faire, par ordre de poids, sont listées en §7.4, chacune se mesure en
-10 min (`couverture.py` sur `2wiki-contextes.rkyv`, réingestion en 35 s).
+décide** (`docs/PLAN-INTELLECT.md` §4.1 et §7.4) : la couverture stricte des triplets de 2Wiki est passée de 5,1 % à **30,0 %** le
+25 octobre 2026 par trois corrections de l'extracteur côté ingestion (`poc/ingestion/dates.py`, `entites.py`) ; le répondeur composé
+(`poc/intellect/compose.py`) fait **4,2 %** sur les 12 576 questions de 2Wiki (premier score non nul) ; la politique à pointeur
+(`poc/intellect/politique.py`, `entrainer_politique.py`) bat la règle sur les questions générées (95,5 % contre 89,9 %). Ce qui reste à
+l'extracteur, par ordre de poids : la parenté (father 6 %, mother 2 %), les lieux (place of birth 12 %), la nationalité, les dates mal
+découpées. La boucle de mesure : réingestion des contextes de 2Wiki en 50 s, `couverture.py` en 10 min, `compose.py --jeu dev.json`
+en 30 s.
 
 **Le monde A est validé (25 octobre 2026, `docs/PLAN-INTELLECT.md` §2.4)** : pas de modèle de langue entraîné de zéro ; un lecteur
 déterministe (spaCy + extracteur, k lectures), des plongements de notions calculés depuis les PMI de takalaya, une politique à pointeur

@@ -545,6 +545,8 @@ pour qu'on voie l'effet de chaque réglage :
 | Wikipédia simplifié (v1) | extracteur du POC seul | stricte | 2 | 1,8 % | 53,0 % |
 | Wikipédia simplifié (v3) | les trois règles d'entités | stricte | 2 | 2,8 % | 33,2 % |
 | paragraphes de 2Wiki, v4 | + les dates en quantités (naissance, mort, publication, temps) | stricte | 2 | **17,8 %** | 43,2 % |
+| paragraphes de 2Wiki, v5 | + le titre de l'article comme notion, le sujet propagé aux relatives | stricte (forme écrite d'abord) | 2 | 27,9 % | 45,6 % |
+| paragraphes de 2Wiki, v6 | + l'année d'une œuvre quand le nom est un groupe fusionné | stricte | 2 | **30,0 %** | 45,6 % |
 
 Lecture : avec la résolution souple, « Del Norte, Colorado » se rabat sur le mot commun « colorado », et avec trois sauts à travers
 des mots très connectés (« film », « director »), presque toute paire de mots est reliée : d'où un 52 % identique sur deux bases qui
@@ -585,6 +587,19 @@ candidats) est 97,2 %. Confirmé sur 17 377 traces (14 858 avec candidats ; 2 99
 la politique récupère presque tout ce qui est récupérable par le classement. C'est le « fini quand » (3) du §2.4, première moitié : la
 politique dépasse la règle là où la règle a des candidats. Reste : choisir entre plusieurs lectures (les ~15 % de questions sans
 candidat, où spaCy a mal lu la question), et 2Wiki.
+
+**Deuxième et troisième corrections, le même soir** (`entites.py` : `fusionner_titre`, `propager_sujet_relatives` ; `dates.py` : l'œuvre
+en fin de groupe) : la couverture stricte monte à **30,0 %** ; par relation : director 2 → 38 %, publication date 5 → 37 %, date of
+birth 56 %, date of death 45 %. Ce qui reste : « sans chemin » 15 732 (la parenté : father 6 %, mother 2 % — « son of actress Y »
+passe par une notion `son` partagée par tout le corpus ; les lieux : place of birth 12 % ; la nationalité : « was an American
+director » est un adjectif), « entité absente » 4 193, « valeur numérique » 1 852 (les dates sans année ou mal découpées).
+
+**Le premier score sur 2Wiki : le répondeur composé (`intellect/compose.py`)**, sans modèle : les questions de 2Wiki sont engendrées par
+une grammaire de gabarits ; un lecteur déterministe les décompose en sauts takalaya (director, naissance, mort, publication, lieu,
+comparaison de deux dates). Sur les 12 576 questions du dev : **4,2 %** de réponses exactes (comparison 14 %, bridge_comparison
+2,8 %, compositional 0,5 %, inference 0) ; 72 % des questions sont reconnues par un gabarit ; les échecs : une date de publication
+manquante dans une comparaison (3 651), un gabarit non couvert (3 523), une entité absente (2 368), la parenté (1 345). C'est la suite
+d'actions que la politique du §2.4 devra apprendre ; chaque point de couverture gagné par l'extracteur se retrouve ici.
 
 **Ce que ça décide.** La phase suivante n'est pas la phase 6 (le modèle) mais **l'extracteur** : les trois corrections ci-dessus,
 chacune mesurée par la couverture stricte sur la base des paragraphes de 2Wiki (ingestion en 35 s, mesure en 10 min : la boucle est
