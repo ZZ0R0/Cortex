@@ -29,7 +29,7 @@ def test_evenements_negation_et_liens(phrases):
     for n, mots in enumerate(phrases):
         ing.document(mots, f"doc{n}")
     agent, patient, polarite, non = (t.vocabulary_id(r) for r in ("agent", "patient", "polarité", "non"))
-    army, build, dam = t.id("army"), t.id("build"), t.id("dam")
+    army, build, dam = t.id("united states army"), t.id("build"), t.id("dam")      # la suite de noms propres est une notion
     e = t.find(build, [(agent, army), (patient, dam)])
     assert e is not None and t.compound_count(e) == 2                      # lue deux fois : hash-consée, compte 2
     assert t.weight(army, agent, build) == 2                               # la projection
@@ -63,3 +63,20 @@ def test_exporter_corpus(tmp_path):
     assert n == 2
     assert [l.split() for l in (tmp_path / "c.txt").read_text().splitlines()] == [["un", "deux"], ["trois"]]
     assert (tmp_path / "t.txt").read_text().splitlines() == ["A", "B"]
+
+
+def test_entites_noms_propres_et_pronoms():
+    from ingestion.entites import forme_du_titre, fusionner_noms_propres, ramener_pronoms
+    assert forme_du_titre("Charles Saunders (director)") == "charles saunders"
+    docs = list(analyser(["Xawery Żuławski is a Polish film director. He is the son of actress Małgorzata Braunek."]))
+    mots = ramener_pronoms(fusionner_noms_propres(docs[0]), "Xawery Żuławski")
+    bases = [m.base for m in mots]
+    assert "xawery żuławski" in bases and "małgorzata braunek" in bases
+    assert bases.count("xawery żuławski") == 2 and "he" not in bases          # le pronom est devenu le sujet de l'article
+    t = takalaya.Takalaya("en", **FAMILLES)
+    ing = Ingestion(t)
+    ing.document(docs[0], "Xawery Żuławski")
+    zul, son, braunek = t.id("xawery żuławski"), t.id("son"), t.id("małgorzata braunek")
+    assert zul and son and braunek
+    assert t.weight(zul, t.vocabulary_id("identite"), son) == 1                   # xawery żuławski →identite→ son
+    assert t.weight(braunek, t.vocabulary_id("possession"), son) == 1             # małgorzata braunek →possession→ son (« son of »)

@@ -68,12 +68,11 @@ class GrapheTakalaya:
         return np.array([c for c, _ in liens], dtype=np.int32), np.array([float(n) for _, n in liens], dtype=np.float32)
 
     def lire(self, forme: str, limite: int = 20) -> list[tuple[str, float]]:
-        """Les liens d'une notion, en clair : le poids LMI, et entre parenthèses le compte brut, pour que l'humain voie les deux."""
+        """Les liens d'une notion, en clair, par poids LMI décroissant (le compte brut : `base.weight_all`)."""
         identifiant = self.base.id(forme)
         if identifiant is None:
             return []
-        comptes = dict(self.base.links_all(identifiant))
-        return [(f"{self.base.render(c)} (×{comptes.get(c, 0)})", float(n)) for c, n in (self.base.links_lmi(identifiant) or self.base.links_all(identifiant))[:limite]]
+        return [(self.base.render(c), float(n)) for c, n in (self.base.links_lmi(identifiant) or self.base.links_all(identifiant))[:limite]]
 
     def degre(self, identifiant: int) -> int:
         return len(self.base.links_all(identifiant))

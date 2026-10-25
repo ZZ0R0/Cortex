@@ -18,7 +18,9 @@ Trois temps, chacun repris là où il s'est arrêté :
      fois compte 2), avec la partie `polarité: non` si le verbe est nié ; la projection de takalaya écrit `mot →rôle→ verbe`
      dans le profil ;
    - pour un autre gouverneur (nom, adjectif) : un lien de profil `accumulate(mot, rôle, gouverneur, 1)` ;
-   - le document d'origine comme **provenance** de chaque événement (le titre est une notion de la langue « doc »).
+   - le document d'origine comme **provenance** de chaque événement (le titre est une notion de la langue « doc ») ;
+   - avant tout : les suites de noms propres deviennent une notion (« xawery żuławski »), et « he / she / it » renvoie au titre
+     de l'article (`ingestion/entites.py`).
 
 Exemple : « The United States Army built the dam. » donne, si « united states army » est un groupe connu,
 `build{agent: united states army, patient: dam}` ; « Cats do not eat vegetables. » donne `eat{agent: cat, patient: vegetable,
@@ -45,6 +47,7 @@ from cortex import analyse, parallele  # noqa: E402
 from cortex.comptage import forme_utile  # noqa: E402
 from cortex.corpus import nettoyer_balisage  # noqa: E402
 from cortex.extraction import Mot, fusionner_groupes, groupes, index_groupes, triplets  # noqa: E402
+from ingestion.entites import fusionner_noms_propres, ramener_pronoms  # noqa: E402
 
 DONNEES = RACINE_POC / "data"
 FAMILLES = dict(structure=0, stats=1, nature=2, derived=3)   # le choix de Cortex, une fois pour toutes (D58)
@@ -188,6 +191,7 @@ class Ingestion:
         gouverneur est un verbe (un événement par verbe et par polarité) ; écrit les autres en liens de profil ; chaque
         événement reçoit la provenance du document.
         """
+        mots = ramener_pronoms(fusionner_noms_propres(mots), titre)       # les entités (ingestion/entites.py)
         if self.groupes_connus:
             mots = fusionner_groupes(mots, self.groupes_connus, self.index)
         # un événement par VERBE DE LA PHRASE (sa position), pas par lemme : deux phrases du même article qui emploient
