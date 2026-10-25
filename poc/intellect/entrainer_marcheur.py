@@ -339,8 +339,8 @@ def editabilite(marcheur: Marcheur, prepares_test: list[dict], nombre: int = 20)
     """Prend `nombre` questions à une entité répondues juste, change le fait final dans la base en mémoire, refait marcher.
 
     Le fait final : la dernière sortie de la marche. Un lien `source →rôle→ cible` : `replace(source, rôle, cible, 0)` puis
-    `accumulate(source, rôle, nouvelle, 1)`. Un événement : `compound(tête, parties avec la partie remplacée, compte_max + 1)` (la façade ne
-    baisse pas le compte d'un composé : l'ancien reste derrière). La nouvelle cible : pour une date, la même + 10 ans (une quantité créée
+    `accumulate(source, rôle, nouvelle, 1)`. Un événement : `set_compound_count(ancien, 0)` (il ne pèse plus rien, il n'est plus une
+    sortie) puis `compound(tête, parties avec la partie remplacée, compte de l'ancien)`. La nouvelle cible : pour une date, la même + 10 ans (une quantité créée
     par `quantity`) ; pour une notion, la réponse d'une autre question du même rôle (un autre lieu, une autre personne). Suit = le
     marcheur répond maintenant le texte de la nouvelle cible. Chaque modification est défaite avant la suivante.
     """
@@ -385,9 +385,11 @@ def editabilite(marcheur: Marcheur, prepares_test: list[dict], nombre: int = 20)
             parties = b.parts(s.evenement)
             tete = b.head(s.evenement)
             parties_nouvelles = [(ro, nouveau if (ro == s.role and pa == s.cible) else pa) for ro, pa in parties]
-            compte_max = max((b.compound_count(ev) or 0) for ev in b.occurrences_all(source) if b.head(ev) == tete)
-            b.compound(tete, parties_nouvelles, compte_max + 1)
-            inverses = [(b.compound, (tete, parties, compte_max + 2))]
+            compte = b.compound_count(s.evenement) or 1
+            b.set_compound_count(s.evenement, 0)
+            ev_nouveau, _ = b.compound(tete, parties_nouvelles, compte)
+            compte_avant = (b.compound_count(ev_nouveau) or 0) - compte          # ce que le nouvel événement pesait déjà (0 s'il est créé)
+            inverses = [(b.set_compound_count, (s.evenement, compte)), (b.set_compound_count, (ev_nouveau, compte_avant))]
         for n in (source, nouveau, s.cible):
             g.oublier(n)
         with torch.no_grad():
@@ -401,7 +403,7 @@ def editabilite(marcheur: Marcheur, prepares_test: list[dict], nombre: int = 20)
         else:
             cas = "autres"
         resultats[cas] += 1
-        if len(resultats["exemples"]) < 20:
+        if len(resultats["exemples"]) < nombre:
             resultats["exemples"].append({"question": p["question"], "avant": r.texte, "nouveau": attendu, "apres": r2.texte, "cas": cas,
                                           "fait": f"{s.genre} {g.texte(source)} {nom_de_sortie(g, s)} {g.texte(s.cible)}"})
         for fonction, arguments in inverses:
@@ -425,6 +427,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--lot", type=int, default=128)
     p.add_argument("--limite", type=int, default=None)
     p.add_argument("--editabilite", type=int, default=20)
+    p.add_argument("--modele", type=Path, default=None, help="un .pt sauvé : rejoue l'évaluation et l'éditabilité sans réentraîner (avec --epoques 0)")
     p.add_argument("--etiquette", default="")
     p.add_argument("--graine", type=int, default=0)
     args = p.parse_args(argv)
@@ -450,7 +453,7 @@ def main(argv: list[str] | None = None) -> None:
         print(f"  {t:<18} ≤2 {c['borne_2']:.1%} · ≤4 {c['borne_4']:.1%}  longueurs {c['longueurs']}  entité absente {c.get('entite_absente', 0)}  hors K {c.get('hors_k', 0)}  sans chemin {c.get('sans_chemin', 0)}")
         for chemin, nb in c["chemins_frequents"][:4]:
             print(f"      {nb:>5}  {chemin}")
-    base, graphe, enc, marcheur = charger(args.base)
+    base, graphe, enc, marcheur = charger(args.base, args.modele)
     appareil = marcheur.appareil
     carte = torch.cuda.get_device_name(0) if appareil == "cuda" else "cpu"
     train = [p_ for p_ in prepares if not au_test(p_["question"])]
@@ -493,7 +496,8 @@ def main(argv: list[str] | None = None) -> None:
                "exemples_imitation": len(exemples), "apprentissage": len(train), "test_questions": len(test), "k": K, "h": H,
                "parametres": sum(x.numel() for x in marcheur.reseau.parameters()), "carte": carte,
                "duree_apprentissage_s": round(duree_app), "duree_s": round(time.time() - t0)}
-    torch.save({"etat": marcheur.reseau.state_dict(), "roles": enc.noms_roles, "forme": {}}, Path(f"{args.jeu}.marcheur{args.etiquette}.pt"))
+    if args.modele is None:
+        torch.save({"etat": marcheur.reseau.state_dict(), "roles": enc.noms_roles, "forme": {}}, Path(f"{args.jeu}.marcheur{args.etiquette}.pt"))
     Path(f"{args.jeu}.marcheur{args.etiquette}.json").write_text(json.dumps(rapport, indent=2, ensure_ascii=False), encoding="utf-8")
     print(json.dumps({k: v for k, v in ev.items() if k != "par_type"}, ensure_ascii=False))
     for t, c in ev["par_type"].items():

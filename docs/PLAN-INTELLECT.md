@@ -764,8 +764,8 @@ naissance (« born X ») pris pour un lieu ou pour une autre personne.
 pièce 3 du §2.4 sous sa forme décidée : le cortex parcourt takalaya, aucun chemin n'est écrit.** Ce qui reste déterministe : le départ (les
 titres du contexte de 2Wiki présents dans le texte de la question, résolus en notions par le `Resolveur` de `couverture.py` : 95,8 % des
 12 576 questions ont toutes leurs entités) et les plongements (`2wiki-marcheur.plongements.npz` : 89 708 notions à ≥ 3 liens, 5 s sur la
-carte). Les actions offertes à un nœud, sans règle : chaque lien de profil `→rôle→ cible` (51 rôles — la façade n'énumère pas les rôles,
-ils sont lus une fois dans `to_text()`) et chaque événement où le nœud est **partie** (pas seulement la tête : depuis le verbe `conjoint`
+carte). Les actions offertes à un nœud, sans règle : chaque lien de profil `→rôle→ cible` (`links_typed`, 71 rôles par `roles()`) et
+chaque événement où le nœud est **partie** (pas seulement la tête : depuis le verbe `conjoint`
 on atteindrait n'importe quel époux de la base) → chacune des autres parties avec son rôle ; triées par compte, coupées à K = 64 ; plus
 « répondre ici » ; pour une question à deux entités, une marche par entité puis un pas de décision à quatre actions (`entite_1`,
 `entite_2`, `oui`, `non`) dont les traits sont le signe de la différence des deux valeurs et l'égalité des deux noms (`meme_pays`). H = 4
@@ -802,24 +802,32 @@ cause** : pas de chemin dans la base 624 (43 %), pas de chemin court — seuleme
 190 (13 %), **mauvais pas 145 (10 %)**, entité absente 110 (8 %), décision fausse 35, arrêt trop tôt 5, arrêt trop tard 4. Les deux tiers
 des échecs sont la base, 13 % la coupure à K, 13 % le marcheur lui-même.
 
-**L'éditabilité du marcheur** (20 questions justes du test ; le fait final — la dernière sortie de la marche — changé en mémoire avec les
-gestes de `mesures/editabilite.py` : un lien par `replace` à 0 + `accumulate`, un événement par `compound` à compte_max + 1 ; une date
-devient la même + 10 ans, une notion devient la réponse d'une autre question du même rôle ; le marcheur est rejoué, puis la base remise) :
-**14 suivent, 6 restent, 0 autres**. Les 12 liens suivent tous (`óskar jónasson →naissance→ 1963-06-30` → 1973-06-30 ; `michael thornhill
-→lieu_naissance→ sydney australia` → grosvenor square london) sauf `bono →nationalite→ ireland`, où le lien jumeau `→nationalite→ irish`
-porte encore la réponse ; les 8 événements : 3 suivent (`homi wadia epoux→epoux(conjoint) fearless nadia` → margaret ravensberg,
-`adalbert ii enfant→pere(parent)`), 4 restent **parce que la façade ne baisse pas le compte d'un composé** : l'ancien événement reste une
-sortie à côté du nouveau (compte 1 contre 2) et le réseau, qui ne lit pas que le compte, choisit encore l'ancien (`jake scott
-enfant→pere(parent) ridley scott`) ; 1 est un chemin de coïncidence (`united kingdom lieu→lieu(work) united states`).
+**L'éditabilité du marcheur** (des questions justes du test ; le fait final — la dernière sortie de la marche — changé en mémoire : un
+lien par `replace` à 0 + `accumulate` ; un événement par `set_compound_count(ancien, 0)` — la méthode ajoutée à la façade ce soir-là, il ne
+pèse plus rien et n'est plus une sortie — puis `compound(parties avec la partie remplacée)` ; une date devient la même + 10 ans, une notion
+devient la réponse d'une autre question du même rôle ; le marcheur est rejoué avec le modèle sauvé, puis la base remise). Première mesure,
+avant `set_compound_count`, l'ancien événement restant à côté du nouveau (compte 1 contre 2) : **14 suivent, 6 restent, 0 autres** sur 20 ;
+avec `set_compound_count`, les mêmes 20 : **18 suivent, 2 restent, 0 autres** ; sur **100** : **79 suivent, 14 restent, 7 autres** (liens
+56 / 10 / 4, événements 23 / 4 / 3). Ce qui suit : `óskar jónasson →naissance→ 1963-06-30` → 1973-06-30, `michael thornhill
+→lieu_naissance→ sydney australia` → grosvenor square london, `homi wadia epoux→epoux(conjoint) fearless nadia` → margaret ravensberg, `jake
+scott enfant→pere(parent) ridley scott` → un autre père. Ce qui reste, 12 fois sur 14, est **un fait jumeau que l'édition n'a pas touché** :
+la base écrit le même fait sous plusieurs graphies et l'édition n'en change qu'une — `bono →nationalite→ ireland` et `→nationalite→ irish`,
+`tim sullivan →lieu_naissance→ plainfield new jersey` et `plainfield`, `diego lerman →nationalite→ argentine` et `argentina`, `gerhard vi
+epoux→epoux(conjoint) margaret ravensberg` et `margaret of ravensberg` ; les 2 autres sont des chemins de coïncidence (`united kingdom
+lieu→lieu(work) united states`). Les 7 « autres » : le marcheur, privé du fait, va sur un autre fait de la même personne (`albert s. rogell
+→lieu_naissance→ oklahoma city` retiré → `los angeles california`, son lieu de mort ; `jacques reclus →lieu_naissance→ le fleix` → `dordogne`).
 
 **Ce que ça décide.** La thèse tient sur ce banc : le chemin n'est plus écrit par nous, le marcheur l'apprend depuis la base et fait jeu
-égal avec le programme à la main sur la mesure stricte (26,6 contre 27,6 %), mieux sur l'exact (41,3 contre 27,6 %), et 14 réponses sur 20
-suivent un fait changé sans réentraînement. Ce qui le borne est la base (66 % des échecs), puis la coupure à K (13 %), puis lui (13 %). La
-suite du marcheur : (1) la coupure — laisser voir 128 sorties ou trier autrement que par compte ; (2) trois méthodes manquent à la façade
-takalaya, contournées ici : énumérer les rôles (lus dans `to_text()`, 64 Mo), l'id d'un document par son titre (`provenance` rend des ids
-de documents, rien ne résout « Polish-Russian War (film) » → 273 ; remplacé par l'article le plus fréquent dans la provenance des
-événements du nœud), baisser le compte d'un composé (les 4 éditions qui restent) ; (3) la décision des comparaisons (35 fausses) et le
-sens « first / later » appris par la table de mots. La base est figée dans `2wiki-marcheur.rkyv` (copie de la v10 : une réingestion
+égal avec le programme à la main sur la mesure stricte (26,6 contre 27,6 %), mieux sur l'exact (41,3 contre 27,6 %), et 79 réponses sur
+100 suivent un fait changé sans réentraînement (18 sur 20 ; les restantes tiennent à des faits jumeaux dans la base, pas au marcheur). Ce qui le borne est la base (66 % des échecs), puis la coupure à K (13 %), puis lui (13 %). La
+suite du marcheur : (1) la coupure — laisser voir 128 sorties ou trier autrement que par compte ; (2) les méthodes qui manquaient à la
+façade takalaya ont été ajoutées le soir même et le marcheur les emploie : `roles()` (les ids des rôles ; avant : lus par regex dans
+`to_text()`, 64 Mo), `links_typed(n)` → [(rôle, cible, compte)] (avant : un `links(n, r)` par rôle ; vérifié identique sur 3 004 nœuds,
+20 934 liens, et le score du modèle sauvé inchangé à la décimale : 41,31 % / 26,56 %), `set_compound_count(ev, 0)` (l'éditabilité ci-dessus)
+; il manque encore l'id d'un document par son titre (`provenance` rend des ids de documents, rien ne résout « Polish-Russian War (film) »
+→ 273 ; remplacé par l'article le plus fréquent dans la provenance des événements du nœud) ; (3) la décision des comparaisons (35 fausses)
+et le sens « first / later » appris par la table de mots ; (4) côté ingestion, les faits jumeaux (adjectif et pays, ville et « ville,
+état ») qui font qu'une édition n'en change qu'une copie. La base est figée dans `2wiki-marcheur.rkyv` (copie de la v10 : une réingestion
 concurrente déplacerait les ids sous les plongements). Fichiers écrits : `dev.json.marcheur.pt`, `.marcheur.json`, `.marcheur.test.jsonl`.
 Tests : `tests/test_marcheur.py`, 5 verts (sorties, départ, recherche en largeur, apprentissage + marche, décision), 80 verts sur `poc/tests`.
 

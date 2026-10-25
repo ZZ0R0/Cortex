@@ -56,6 +56,14 @@ def test_sorties_et_texte():
     date = next(s.cible for s in g.sorties(realisateur) if nom_de_sortie(g, s) == "→naissance→")
     assert g.est_date(date) and g.valeur(date) == 19711222.0 and g.texte(date) == "1971-12-22"
     assert g.doc_principal(film) is not None
+    # un événement mis à 0 par `set_compound_count` n'est plus une sortie ; remis à 1, il revient
+    ev = next(s.evenement for s in sorties if s.genre == "evenement")
+    t.set_compound_count(ev, 0)
+    g.oublier(film)
+    assert all(s.genre == "lien" for s in g.sorties(film))
+    t.set_compound_count(ev, 1)
+    g.oublier(film)
+    assert any(s.evenement == ev for s in g.sorties(film))
     # la coupure à K : un graphe à k = 1 ne garde que la sortie la plus comptée
     assert len(Graphe(t, k=1).sorties(realisateur)) == 1 and len(g.toutes_les_sorties(realisateur)) > 1
 

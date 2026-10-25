@@ -102,10 +102,10 @@ class Graphe:
 
     À quoi ça sert : le marcheur et la recherche en largeur voient le même ensemble d'actions, sans aucune règle : tout ce que la base
     offre depuis un nœud, trié par compte décroissant.
-    Exemple : `Graphe(base).sorties(base.id("polish russian war"))` → 9 sorties (6 liens par rôle, les 3 autres parties des 2 événements).
-    Ce qu'il fait : `links(n, r)` pour chacun des rôles de la base (la façade n'énumère pas les rôles : on les lit une fois dans
-    `to_text()`, les « --rôle--> ») ; `occurrences_all(n)` puis `parts(e)` pour les événements ; deux sorties de même (genre, rôle,
-    rôle source, verbe, cible) s'additionnent.
+    Exemple : `Graphe(base).sorties(base.id("polish russian war"))` → 8 sorties (7 liens par rôle, l'autre partie de l'événement `direct`).
+    Ce qu'il fait : `links_typed(n)` donne les liens avec leur rôle ; `occurrences_all(n)` puis `parts(e)` pour les événements (un
+    événement dont le compte est 0 — `set_compound_count(e, 0)` — n'est plus une sortie) ; deux sorties de même (genre, rôle, rôle
+    source, verbe, cible) s'additionnent. Les rôles : `roles()`.
     """
 
     def __init__(self, base, k: int = K) -> None:
@@ -113,22 +113,13 @@ class Graphe:
         self.k = k
         self.id_date = base.id("date")
         self.role_valeur = base.vocabulary_id("valeur")
-        self.noms_roles = self._noms_des_roles()
-        self.roles = {nom: base.vocabulary_id(nom) for nom in self.noms_roles}
-        self.ids_roles = sorted(r for r in self.roles.values() if r is not None)
-        self.nom_du_role = {r: n for n, r in self.roles.items() if r is not None}
+        self.ids_roles = sorted(base.roles())
+        self.nom_du_role = {r: base.name(r) or str(r) for r in self.ids_roles}
+        self.noms_roles = sorted(self.nom_du_role.values())
+        self.roles = {n: r for r, n in self.nom_du_role.items()}
         self._sorties: dict[int, list[Sortie]] = {}
         self._texte: dict[int, str | None] = {}
         self._doc: dict[int, int | None] = {}
-
-    def _noms_des_roles(self) -> list[str]:
-        """Les noms des rôles de la base : les rôles des liens lus dans `to_text()` (« --rôle--> ») et les parties des premiers
-        événements (la façade n'a pas de méthode qui énumère les rôles — à ajouter côté takalaya)."""
-        noms = set(re.findall(r"--(\S+)-->", self.base.to_text()))
-        for ev in range(1, min(self.base.allocated(), 20000)):
-            if self.base.is_compound(ev):
-                noms.update(n for n in (self.base.name(r) for r, _ in self.base.parts(ev)) if n)
-        return sorted(noms)
 
     def oublier(self, noeud: int) -> None:
         """Vide le cache d'un nœud (après une modification de la base en mémoire : le test d'éditabilité)."""
@@ -143,15 +134,16 @@ class Graphe:
             return s
         b = self.base
         fusion: dict[tuple, list] = {}
-        for r in self.ids_roles:
-            for cible, compte in b.links(noeud, r):
-                if compte <= 0 or cible == noeud:
-                    continue
-                d = fusion.setdefault(("lien", r, None, None, cible), [0, None, set()])
-                d[0] += compte
+        for r, cible, compte in b.links_typed(noeud):
+            if compte <= 0 or cible == noeud:
+                continue
+            d = fusion.setdefault(("lien", r, None, None, cible), [0, None, set()])
+            d[0] += compte
         for ev in b.occurrences_all(noeud):
+            compte = b.compound_count(ev) or 0
+            if compte <= 0:
+                continue                                       # un événement mis à 0 (`set_compound_count`) ne pèse plus rien
             parties = b.parts(ev)
-            compte = b.compound_count(ev) or 1
             tete = b.head(ev)
             roles_du_noeud = [r for r, p in parties if p == noeud]
             if not roles_du_noeud:
