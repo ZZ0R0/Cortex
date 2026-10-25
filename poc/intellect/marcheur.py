@@ -1589,7 +1589,16 @@ def charger(chemin_base: Path, chemin_modele: Path | None = None, k: int = K, mo
         graphe = Graphe(base, k=k, mode=forme.get("mode", mode), sauts=forme.get("sauts", sauts))
         enc = Encodeur(graphe, pl, sauve["roles"], decision=forme.get("decision", decision))
         reseau = ReseauMarcheur(enc.n_roles, d=forme.get("d", 256), couches=forme.get("couches", 2)).to(appareil)
-        reseau.load_state_dict(sauve["etat"], strict=False)                 # un modèle d'avant le vérificateur n'a pas sa tête
+        etat_sauve = dict(sauve["etat"])
+        # un modèle sauvé avec moins de traits d'action (avant `via_alias`, par exemple) : les colonnes nouvelles reçoivent un poids nul,
+        # le trait est neutre jusqu'au prochain entraînement
+        for nom, tenseur in list(etat_sauve.items()):
+            courant = reseau.state_dict().get(nom)
+            if courant is not None and tenseur.dim() == 2 and tenseur.shape[0] == courant.shape[0] and tenseur.shape[1] < courant.shape[1]:
+                complete = torch.zeros_like(courant)
+                complete[:, :tenseur.shape[1]] = tenseur
+                etat_sauve[nom] = complete
+        reseau.load_state_dict(etat_sauve, strict=False)                    # un modèle d'avant le vérificateur n'a pas sa tête
         reseau.verif_entraine = bool(forme.get("verif_entraine", False))
     else:
         graphe = Graphe(base, k=k, mode=mode, sauts=sauts)
