@@ -205,7 +205,7 @@ def analyser(documents: Iterable[str], lot: int = LOT) -> Iterator[list[Mot]]:
 # --- Le cache ----------------------------------------------------------
 
 def _encoder(mots: list[Mot]) -> str:
-    """Un document en une ligne, six champs par mot.
+    """Un document en une ligne, sept champs par mot (six avant le 25 octobre 2026 : les anciennes parts se relisent).
 
     **Les traits sont réécrits avec une virgule.** L'analyseur les sépare par
     « | » — le même caractère que nos champs. Sans substitution, un mot fléchi
@@ -221,6 +221,9 @@ def _encoder(mots: list[Mot]) -> str:
             str(m.gouverneur),
             m.prefixe,
             m.traits.replace(SEPARATEUR_CHAMP, ","),
+            # septième champ (25 octobre 2026) : la forme écrite en minuscules, vide quand elle est égale à la base. Sans elle,
+            # « Destinies » relu du cache est « destiny », et le titre « Tangled Destinies » n'est jamais retrouvé dans la phrase.
+            "" if m.forme.lower() == m.base else m.forme.lower().replace(SEPARATEUR_CHAMP, "").replace(SEPARATEUR_MOT, ""),
         ))
         for m in mots
     )
@@ -238,14 +241,15 @@ def _decoder(ligne: str) -> list[Mot]:
             continue
         # maxsplit : un trait resté avec un « | » ne casse plus le découpage,
         # il finit simplement dans le dernier champ.
-        champs = brut.split(SEPARATEUR_CHAMP, 5)
-        if len(champs) != 6:
+        champs = brut.split(SEPARATEUR_CHAMP, 6)
+        if len(champs) not in (6, 7):
             mots.append(Mot(forme="", base="", categorie="X",
                             relation="dep", gouverneur=-1))
             continue
-        base, categorie, relation, gouverneur, prefixe, traits = champs
+        base, categorie, relation, gouverneur, prefixe, traits = champs[:6]
+        forme = champs[6] if len(champs) == 7 and champs[6] else base   # les parts d'avant le septième champ : la forme est la base
         mots.append(Mot(
-            forme=base, base=base, categorie=categorie, relation=relation,
+            forme=forme, base=base, categorie=categorie, relation=relation,
             gouverneur=int(gouverneur), prefixe=prefixe, traits=traits,
         ))
     return mots

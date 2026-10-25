@@ -83,7 +83,11 @@ class Resolveur:
     def resoudre(self, texte: str) -> tuple[list[int], str]:
         if texte in self.cache:
             return self.cache[texte]
-        if CHIFFRES.search(texte):
+        titre = self.base.id(forme_du_titre(texte)) if texte else None
+        if titre is not None and CHIFFRES.search(texte):
+            # « 45 Fathers », « Blanche of Portugal (1259–1321) », « Red 2 (film) » : un nom qui contient un chiffre mais qui est une notion
+            resultat = ([titre], "")
+        elif CHIFFRES.search(texte):
             # une date : sa quantité `date{valeur: AAAAMMJJ}` si l'ingestion l'a posée (dates.py) ; sinon la cause reste « valeur numérique »
             quantite = self.quantite_date(texte)
             resultat: tuple[list[int], str] = ([quantite], "") if quantite is not None else ([], "valeur numérique")

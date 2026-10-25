@@ -111,3 +111,17 @@ def test_titre_et_relatives():
     ing.document(docs[0], "The Mask of Fu Manchu")
     direct, agent, patient = t.id("direct"), t.vocabulary_id("agent"), t.vocabulary_id("patient")
     assert t.find(direct, [(agent, t.id("charles brabin")), (patient, t.id("the mask of fu manchu"))]) is not None
+
+
+def test_cache_garde_la_forme_ecrite(tmp_path):
+    """Le cache d'analyse (analyse.ecrire_analyse / lire_analyse) garde la forme écrite : « Destinies » relu n'est pas « destiny »."""
+    from cortex.analyse import ecrire_analyse, lire_analyse
+    chemin = tmp_path / "part.gz"
+    assert ecrire_analyse(["Tangled Destinies is a 1932 American film directed by Frank R. Strayer."], chemin) == 1
+    mots = next(lire_analyse(chemin))
+    assert (mots[1].forme, mots[1].base) == ("destinies", "destiny")
+    assert mots[0].forme == mots[0].base == "tangled"
+    # une ligne à six champs (les parts d'avant) se relit : la forme est la base
+    from cortex.analyse import _decoder
+    anciens = _decoder("destiny|NOUN|nsubj|2||Number=Plur be|AUX|ROOT|-1||")
+    assert (anciens[0].forme, anciens[0].base, anciens[1].gouverneur) == ("destiny", "destiny", -1)
