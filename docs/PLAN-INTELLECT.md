@@ -707,6 +707,59 @@ refaire** avant toute mesure sur `simple.rkyv`. La suite de l'extracteur : les 6
 sur director (2 037) et father (1 060). La suite du monde A : la politique entraînée sur les traces de `compose.py` (les sauts
 takalaya) plutôt que sur celles du répondeur à un événement.
 
+**La précision du répondeur composé (le soir du 25 octobre 2026) : les 691 réponses fausses lues une par une.** Une réponse fausse
+est une question où `compose.py` rend un nom, une date ou « yes » / « no » que `meme_reponse` juge différent de la réponse de 2Wiki.
+Les 691 de la base v10 (`dev.json.compose.2wiki-contextes.v10.jsonl`), par cause, le compte étant celui que donne le répondeur corrigé
+sur la même base (la cause est lue dans les sauts et dans le paragraphe source ; pour les 376 qui restent fausses, le classement est
+fait par le dernier saut et par les mots communs entre l'obtenu et l'attendu — une lecture humaine en changerait quelques-uns) :
+
+- **(a) la base contient un fait faux, lu de travers par l'extracteur : 290.** Dates 35 (« George Andreadis (1936 – December 30, 2015) » :
+  la parenthèse « année seule – date complète » donne naissance 1936-08-17 et mort 2015, le jour de la mort collé à la naissance ; Paul
+  Leder a deux dates de mort, la parenthèse et « died … on April 8, 1996 »). Lieux 76 + 26 valeurs qui ne sont pas des lieux (« died at
+  home » → `lieu_mort: home`, « died in a road accident », « died at age 70 », « born in the Grand Duchy of Finland » → `grand duchy`,
+  « Willi Forst (born Wilhelm Anton Frohs) » → le nom de naissance en `lieu_naissance`, « Weston-super-Mare » → `mare somerset`,
+  « Asnières-sur-Seine » → `sur seine`, « died in the same city » → `same city`). Pays 52 + 35 questions oui/non (le pays d'un autre
+  homonyme, ou un seul des deux pays d'une personne naturalisée). Personnes 66 : **le nom coupé à la virgule** (« son of John II, Prince
+  of Anhalt-Zerbst » → `pere: john ii`, et `john ii` est le carrefour de tous les Jean II : la base lui donne trois pères et une date de
+  mort de 1480 pour une question dont la réponse est 1382 ; de même `henry ii`, `george ii`, `alexander ii`, `albert iv`), la mère
+  écrite comme père (« son of Constantine I of Greece and Sophia of Prussia » → `pere: sophia of prussia`), l'agent qui est la tête du
+  groupe et non le nom (« directed by his older brother N. T. Rama Rao » → `agent: old brother` ; « directed by his son Ravi Chopra » →
+  `agent: son` ; « directed and produced by David A. Prior » → `agent: david` ; « the son of the Archbishop of Dublin and Lord
+  Chancellor of Ireland, Thomas Jones » → `pere: lord chancellor ireland`), le nom de naissance comme autre notion (« Mapy Cortés (born
+  María del Pilar Cordero) » : le conjoint est `maría del pilar cordero`, la question attend Mapy Cortés, rien ne relie les deux), un
+  conjoint manquant (Paul Bern : Dorothy Millette dans la base, Jean Harlow attendue), le lieu de l'agent pris pour la partie
+  (« Agnes … daughter of William VIII and his third wife Hildegarde of Burgundy » → `conjoint{agnes, hildegarde}`).
+- **(b) la base a plusieurs valeurs et le répondeur prenait la mauvaise : 214.** Le tri par compte, à compte égal, suivait l'ordre des
+  ids : « michigan » (une notion ancienne) passait devant « saginaw michigan ». Corrigé dans `compose.py` : la chaîne entière des lieux
+  (le lien dont les mots contiennent ceux des autres) d'abord ; « même pays » vrai dès qu'un pays est commun aux deux listes de pays
+  (une personne naturalisée en a deux) ; un pays n'est jamais un lieu de naissance quelconque (« connecticut » répondait à « which
+  country ») : un État connu donne son pays (`REGION_VERS_PAYS`), sinon rien ; un agent qui n'est pas un nom (« son », « old brother » :
+  `est_nom_commun`) est passé ; un père dont la base donne deux noms incompatibles est **ambigu** (`AMBIGU`, 53 cas) plutôt que choisi ;
+  deux graphies compatibles (« john cecil », « john cecil 5th earl of exeter ») : la plus longue pour la réponse, la mieux documentée
+  (`richesse`) pour un saut intermédiaire ; deux dates de précisions différentes dans la même année ne se comparent pas (« dates
+  imprécises ») ; un prénom seul (« eleanor ») n'est pas une réponse (« nom incomplet », 12 cas : 24 de ces réponses sur 27 étaient
+  fausses). Résultat sur les 214 : 157 justes, 57 sans réponse.
+- **(c) la réponse est juste mais écrite autrement : 187.** 101 sont acceptées maintenant par `meme_reponse`, qui compare sans tiret
+  (« yuen siu tien » / « Yuen Siu-tien »), un lieu avec ou sans ses englobants (« saginaw michigan » / « Saginaw, Michigan »,
+  « hollywood california » / « Hollywood », « los angeles » / « Los Angeles, California »), une personne sans ses titres ni ses
+  particules (« king talal jordan » / « Talal of Jordan » ; pas « sir thomas lawley » pour « Sir Thomas Lawley, 1st Baronet » : le 2nd
+  porte le même nom), une nation du Royaume-Uni pour « British ». 86 restent refusées parce que l'une des graphies ajoute ou retire un
+  mot qui change la personne ou le lieu (« king charles » / « Charles I of Naples », « davao city » / « Davao », « fougères ille » /
+  « Fougères ») : les accepter accepterait aussi des homonymes.
+- **(d) le gabarit est mal lu : 0 trouvé.** Les questions dont la chaîne de sauts ne suit pas les preuves de 2Wiki (« Who is the child of
+  Graziano Rossi? » attend Luca Marini, par child puis sibling ; « Who is the husband of Teresa Pàmies? » par child puis father) sont des
+  défauts du jeu, pas du lecteur.
+
+Score sur dev.json, même base v10 : **25,3 % → 27,6 %** (3 182 → 3 468 justes sur 12 576), réponses fausses **691 → 418** ; les
+questions oui/non 541 → 581 justes, 92 → 40 fausses. 27 questions justes avant ne le sont plus : 12 par un changement concurrent de
+`entites.forme_du_titre` (le « ! » retiré du titre : « Ride, Vaquero! » ne résout plus sur la notion de la base v10, ce qui se résorbe à
+la prochaine ingestion), 15 par les règles ci-dessus (un carrefour qui donnait la bonne réponse par chance : « Chris Martin » a les deux
+pays). Essais mesurés et rejetés : préférer la date la plus précise (« Lucrèce Borgia » a « 1953 » et « 2009-05-26 », la précise est la
+fausse) ; le mieux documenté partout (3 460 justes, 412 fausses) ou le plus long partout (3 443, 379) pour les graphies compatibles.
+**Pour l'extracteur**, par ordre de poids : le nom coupé à la virgule (les carrefours `john ii`), la tête des groupes « his son X »,
+« his older brother X », la parenthèse « année – date », la mère écrite en `pere`, les non-lieux après « died at/in », le nom de
+naissance (« born X ») pris pour un lieu ou pour une autre personne.
+
 ## 7.3 — Le calendrier, et les points de décision
 
 | Phase | Durée estimée | Décision à prendre avant |

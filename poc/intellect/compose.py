@@ -40,6 +40,11 @@ from ingestion.dates import analyser_date_texte, valeur_de_date  # noqa: E402
 from intellect.sans_modele import normaliser  # noqa: E402
 from mesures.couverture import Resolveur  # noqa: E402
 
+try:   # les pays et les régions connus de la règle des lieux (« panama », « california », « bavaria »…) ; la règle peut bouger : on s'en passe
+    from ingestion.regles.lieux import PAYS as PAYS_DE_L_INGESTION, REGIONS as REGIONS_DE_L_INGESTION  # noqa: E402
+except Exception:  # pragma: no cover
+    PAYS_DE_L_INGESTION = REGIONS_DE_L_INGESTION = frozenset()
+
 OEUVRE = r"(?:film|movie|album|song|magazine|book|novel|single|game|play|musical|series|short)"
 ENTITE = r"(.+?)"
 
@@ -65,6 +70,8 @@ GENTILES = {
     "cypriot": "cyprus", "georgian": "georgia", "armenian": "armenia", "azerbaijani": "azerbaijan", "kazakh": "kazakhstan",
     "mongolian": "mongolia", "kenyan": "kenya", "ghanaian": "ghana", "ethiopian": "ethiopia", "prussian": "prussia",
     "yugoslav": "yugoslavia", "czechoslovak": "czechoslovakia", "roman": "roman empire", "austro-hungarian": "austria-hungary",
+    "west german": "germany", "east german": "germany", "burmese": "myanmar", "afghan": "afghanistan",
+    "trinidadian": "trinidad and tobago", "puerto rican": "puerto rico",
 }
 ALIAS_PAYS = {
     "america": "united states", "usa": "united states", "us": "united states", "u.s.": "united states", "u.s.a.": "united states",
@@ -80,10 +87,53 @@ ALIAS_PAYS = {
 }
 PAYS_CONNUS = set(GENTILES.values()) | set(ALIAS_PAYS.values()) | {
     "united states", "united kingdom", "hong kong", "new zealand", "polish-lithuanian commonwealth", "austria-hungary",
-    "holy roman empire", "byzantine empire", "ottoman empire", "roman empire", "kingdom of hungary", "kingdom of bohemia",
-}
+    "holy roman empire", "byzantine empire", "ottoman empire", "roman empire", "kingdom of hungary", "kingdom of bohemia", "myanmar",
+} | set(PAYS_DE_L_INGESTION)
 # pour « même pays » : les nations du Royaume-Uni se replient sur lui (« English » et « British » → même pays)
 NATION_VERS_ETAT = {"england": "united kingdom", "scotland": "united kingdom", "wales": "united kingdom", "northern ireland": "united kingdom"}
+
+# Les régions qui désignent un pays sans le nommer : un lieu de naissance « Hartford, Connecticut » répond « United States » à « which
+# country is X from » (sur dev.json, 2Wiki attend « American » / « United States » quand la base n'a qu'un État des États-Unis).
+ETATS_UNIS = ("alabama", "alaska", "arizona", "arkansas", "california", "colorado", "connecticut", "delaware", "florida", "georgia",
+              "hawaii", "idaho", "illinois", "indiana", "iowa", "kansas", "kentucky", "louisiana", "maine", "maryland", "massachusetts",
+              "michigan", "minnesota", "mississippi", "missouri", "montana", "nebraska", "nevada", "new hampshire", "new jersey",
+              "new mexico", "new york", "north carolina", "north dakota", "ohio", "oklahoma", "oregon", "pennsylvania", "rhode island",
+              "south carolina", "south dakota", "tennessee", "texas", "utah", "vermont", "virginia", "washington", "west virginia",
+              "wisconsin", "wyoming", "washington d.c.", "washington, d.c.", "district of columbia", "puerto rico")
+REGION_VERS_PAYS = {**{e: "united states" for e in ETATS_UNIS},
+                    **{p: "canada" for p in ("ontario", "quebec", "british columbia", "alberta", "manitoba", "saskatchewan", "nova scotia",
+                                             "new brunswick", "newfoundland", "newfoundland and labrador", "prince edward island")},
+                    **{e: "australia" for e in ("new south wales", "victoria", "queensland", "western australia", "south australia",
+                                                "tasmania", "australian capital territory", "northern territory")}}
+# tout ce qui, en queue d'un nom de lieu, n'est qu'un englobant : « saginaw michigan » → « saginaw » ; « naples florida united states » → « naples »
+LIEUX_ENGLOBANTS = PAYS_CONNUS | set(REGION_VERS_PAYS) | set(REGIONS_DE_L_INGESTION) | {"u.s.", "usa", "uk"}
+LONGUEUR_MAX_ENGLOBANT = 4
+
+# Les titres et les particules qui s'ajoutent ou se retirent d'un nom de personne sans changer la personne : « King Talal of Jordan » et
+# « Talal of Jordan », « Princess Margriet of the Netherlands » et « princess margriet netherlands » (la fusion des noms propres de
+# l'analyse perd « of » et « the »).
+TITRES_DE_PERSONNE = frozenset({"king", "queen", "prince", "princess", "emperor", "empress", "sir", "lord", "lady", "duke", "duchess",
+                                "count", "countess", "grand", "margrave", "landgrave", "archduke", "archduchess", "infanta", "infante",
+                                "dom", "saint", "st", "the", "of", "de", "von", "van", "and"})
+
+# Un agent qui n'est pas un nom : « directed by his older brother N. T. Rama Rao » donne `direct{agent: old brother}` quand la tête du groupe
+# fusionné est le nom commun ; « son », « husband », « earl » de même. Ces mots ne désignent jamais la réponse : on passe à l'événement suivant.
+MOTS_DE_PARENTE = frozenset({"son", "daughter", "brother", "sister", "husband", "wife", "father", "mother", "parent", "uncle", "aunt",
+                             "nephew", "niece", "cousin", "friend", "partner", "child", "children", "grandson", "granddaughter",
+                             "grandfather", "grandmother", "widow", "widower", "fiancé", "fiancée", "stepson", "stepdaughter",
+                             "earl", "duke", "count", "prince", "princess", "king", "queen", "lord", "lady", "baron", "baroness",
+                             "marquess", "emperor", "bishop", "archbishop", "chancellor", "general", "director", "producer", "actor",
+                             "actress", "writer", "age", "home", "battle", "accident", "crash", "war"})
+ADJECTIFS_DE_PARENTE = frozenset({"old", "older", "elder", "eldest", "younger", "youngest", "late", "second", "first", "third", "half",
+                                  "twin", "his", "her", "their", "former", "future", "then", "same", "own", "in", "law", "road", "car"})
+
+
+def est_nom_commun(nom: str | None) -> bool:
+    """« old brother », « son », « husband », « earl », « road accident » → vrai ; « n. t. rama rao », « david » → faux."""
+    if not nom:
+        return False
+    mots = nom.replace("-", " ").split()
+    return all(m in MOTS_DE_PARENTE or m in ADJECTIFS_DE_PARENTE for m in mots) and any(m in MOTS_DE_PARENTE for m in mots)
 
 
 def pays_canonique(texte: str | None) -> str | None:
@@ -100,6 +150,13 @@ def pays_canonique(texte: str | None) -> str | None:
     return t if t in PAYS_CONNUS else None
 
 
+def pays_de_la_region(texte: str | None) -> str | None:
+    """« Connecticut » → « united states », « Ontario » → « canada », « Paris » → rien."""
+    if not texte:
+        return None
+    return REGION_VERS_PAYS.get(re.sub(r"\s+", " ", texte.lower()).strip(" ."))
+
+
 def meme_pays(a: str | None, b: str | None) -> bool | None:
     """« English » et « British » → vrai ; « France » et « French » → vrai ; « France » et « Italy » → faux ; un côté vide → rien."""
     if not a or not b:
@@ -108,6 +165,53 @@ def meme_pays(a: str | None, b: str | None) -> bool | None:
     if ca is None or cb is None:   # des lieux inconnus de la table : on compare le texte
         return normaliser(a) == normaliser(b)
     return NATION_VERS_ETAT.get(ca, ca) == NATION_VERS_ETAT.get(cb, cb)
+
+
+def normaliser_nom(texte: str | None) -> str:
+    """Comme `normaliser`, le tiret en plus traité comme un espace : « Yuen Siu-tien » → « yuen siu tien », pas « yuen siutien » (la base
+    écrit les noms sans tiret, `normaliser` le supprime)."""
+    return normaliser(re.sub(r"[-–—]", " ", texte or ""))
+
+
+def formes_sans_englobants(mots: list[str]) -> list[list[str]]:
+    """Le nom, puis le nom privé un à un de ses lieux englobants connus, par la fin : [« naples », « florida », « united », « states »] →
+    lui-même, [« naples », « florida »], [« naples »] ; [« germany »] → lui seul (jamais vide)."""
+    mots = list(mots)
+    formes = [mots]
+    retire = True
+    while retire and len(mots) > 1:
+        retire = False
+        for taille in range(min(LONGUEUR_MAX_ENGLOBANT, len(mots) - 1), 0, -1):
+            if " ".join(mots[-taille:]) in LIEUX_ENGLOBANTS:
+                mots = mots[:-taille]
+                formes.append(mots)
+                retire = True
+                break
+    return formes
+
+
+def sans_titres(mots: list[str]) -> list[str]:
+    """[« king », « talal », « of », « jordan »] → [« talal », « jordan »]."""
+    return [m for m in mots if m not in TITRES_DE_PERSONNE]
+
+
+def meme_lieu(obtenu: str, attendu: str) -> bool:
+    """Deux lieux se valent sans leurs englobants : « saginaw michigan » et « Saginaw, Michigan » ; « hollywood california » et
+    « Hollywood » ; « los angeles » et « Los Angeles, California » ; « naples florida united states » et « Florida » (un lieu obtenu plus
+    fin que l'attendu est accepté, comme « del norte colorado » pour « Colorado ») ; « istanbul turkey » et « Constantinople » non."""
+    for mo in formes_sans_englobants(normaliser_nom(obtenu).split()):
+        for ma in formes_sans_englobants(normaliser_nom(attendu).split()):
+            if mo == ma or (len(mo) > len(ma) and len(" ".join(ma)) >= 4 and mo[-len(ma):] == ma):
+                return True
+    return False
+
+
+def meme_personne(obtenu: str, attendu: str) -> bool:
+    """Deux noms se valent sans leurs titres ni leurs particules : « king talal jordan » et « Talal of Jordan » ; « margrave philibert of
+    baden baden » et « Philibert, Margrave of Baden-Baden » ; « sir thomas lawley » et « Sir Thomas Lawley, 1st Baronet » non (le 2nd
+    baronet porte le même nom)."""
+    mo, ma = sans_titres(normaliser_nom(obtenu).split()), sans_titres(normaliser_nom(attendu).split())
+    return bool(mo) and len(mo) >= 2 and mo == ma
 
 
 # ── les relations dérivées → la suite de sauts élémentaires ──
@@ -124,6 +228,8 @@ RELATIONS = {
     "stepmother": ["stepparent"], "stepfather": ["stepparent"],
 }
 MOTIF_RELATION = "|".join(sorted(RELATIONS, key=len, reverse=True))
+SAUTS_VERS_UNE_PERSONNE = frozenset({"director", "performer", "composer", "father", "mother", "parent", "spouse", "child", "sibling",
+                                     "sibling-in-law", "uncle", "stepparent"})
 
 # les gabarits reconnus dont la relation finale n'a pas de lecteur : (motif → le sujet, le nom de la relation manquante)
 SANS_LECTEUR = (
@@ -133,6 +239,16 @@ SANS_LECTEUR = (
     (r"^what (?:is|was) the cause of death of (.+)$", "cause_mort"),
     (r"^why did (.+?) die$", "cause_mort"),
 )
+
+
+class _Ambigu:
+    """Le résultat d'un saut unique (père, mère) dont la base donne plusieurs valeurs incompatibles : ni une réponse, ni un saut vide."""
+
+    def __repr__(self) -> str:
+        return "AMBIGU"
+
+
+AMBIGU = _Ambigu()
 
 
 class RepondeurCompose:
@@ -170,12 +286,19 @@ class RepondeurCompose:
         return [c for c, _ in cibles]
 
     def agent(self, e: int, verbe: str) -> int | None:
-        """L'agent de l'événement `verbe` dont l'entité est une partie : `direct{agent: ?, patient: X}` → le réalisateur."""
+        """L'agent de l'événement `verbe` dont l'entité est une partie : `direct{agent: ?, patient: X}` → le réalisateur. Un agent qui
+        n'est pas un nom (« son », « old brother », « husband » : la tête du groupe « his older brother N. T. Rama Rao » mal choisie) est
+        passé — sans lui, un saut vide ; avec lui, une réponse fausse."""
         for ev in self.evenements(e, verbe):
-            a = self.base.part(ev, self.roles["agent"])
-            if a is not None and a != e and not self.base.is_compound(a):
+            for a in self._agents(ev, e):
                 return a
         return None
+
+    def _agents(self, ev: int, e: int) -> list[int]:
+        """Les parties `agent` d'un événement qui sont des noms, sans l'entité elle-même : `direct{agent: producer, agent: julian amyes,
+        patient: a hill in korea}` → [julian amyes]."""
+        return [a for r, a in self.base.parts(ev) if r == self.roles["agent"] and a != e and not self.base.is_compound(a)
+                and not est_nom_commun(self.base.name(a))]
 
     def director(self, e: int) -> int | None:
         return self.agent(e, "direct")
@@ -184,15 +307,15 @@ class RepondeurCompose:
         """Tous les réalisateurs distincts d'une œuvre (« which film has more directors »)."""
         vus: list[int] = []
         for ev in self.evenements(e, "direct"):
-            a = self.base.part(ev, self.roles["agent"])
-            if a is not None and a != e and not self.base.is_compound(a) and a not in vus:
-                vus.append(a)
+            vus += [a for a in self._agents(ev, e) if a not in vus]
         return vus
 
     def date(self, e: int, role: str) -> float | None:
         """La valeur AAAAMMJJ de la date d'une entité pour un rôle (`naissance`, `mort`, `publication`) : le lien explicite, sinon
-        l'événement (`bear`, `die`, `release`) où elle est partie avec une partie `temps`."""
-        for q, _ in self.base.links(e, self.roles[role]):
+        l'événement (`bear`, `die`, `release`) où elle est partie avec une partie `temps`. Entre plusieurs liens, le plus compté, à compte
+        égal le premier (préférer la date la plus précise a été essayé : « Lucrèce Borgia » a « 1953 » et « 2009-05-26 », la précise
+        est la fausse)."""
+        for q, _ in sorted(self.base.links(e, self.roles[role]), key=lambda c: -c[1]):
             v = self.valeur_date(q)
             if v is not None:
                 return v
@@ -224,45 +347,104 @@ class RepondeurCompose:
         n = self.base.part(quantite, self.roles["valeur"])
         return None if n is None else self.base.numeric(n)
 
-    def lieu(self, e: int, verbe: str, large: bool = False) -> int | None:
-        """Le lieu de naissance (`bear`) ou de mort (`die`) : le lien `lieu_naissance` / `lieu_mort` d'abord (plusieurs lieux possibles :
-        le premier, ou le plus large — un pays — si `large`), sinon la partie `lieu` de l'événement."""
+    @staticmethod
+    def comparables(va: float, vb: float) -> bool:
+        """Deux dates se comparent si leur partie commune les sépare : « 2015-03-18 » et « 2015-00-00 » ne se comparent pas (George Andreadis
+        est mort le 30 décembre 2015, la base n'a gardé que l'année) ; « 2015-03-18 » et « 2016-00-00 » si."""
+        sa, sb = f"{int(va):08d}", f"{int(vb):08d}"
+        for coupe in (4, 6):   # l'année, puis l'année et le mois
+            if (sa[coupe:] == "0" * (8 - coupe) or sb[coupe:] == "0" * (8 - coupe)):
+                return sa[:coupe] != sb[:coupe]
+        return True
+
+    def lieu(self, e: int, verbe: str) -> int | None:
+        """Le lieu de naissance (`bear`) ou de mort (`die`) : le lien `lieu_naissance` / `lieu_mort` d'abord, sinon la partie `lieu` de
+        l'événement. La règle des lieux écrit chaque maillon de « born in Saginaw, Michigan » (« saginaw », « michigan ») ET la chaîne
+        entière (« saginaw michigan »), tous au même compte ; le tri par compte départageait alors par l'ordre des ids, et « michigan »
+        (une notion ancienne) passait devant. La chaîne entière — le lien dont les mots contiennent ceux de tous les autres — est la
+        réponse complète : elle passe en premier."""
         lieux = self.liens(e, {"bear": "lieu_naissance", "die": "lieu_mort"}[verbe])
-        if large:
-            pays = [l for l in lieux if pays_canonique(self.base.name(l))]
-            if pays:
-                return pays[0]
+        lieux = [l for l in lieux if not est_nom_commun(self.base.name(l))]   # « died at home », « died in a road accident »
         if lieux:
-            return lieux[0]
+            mots = {l: set(self.base.name(l).split()) for l in lieux}
+            chaines = [l for l in lieux if all(mots[autre] <= mots[l] for autre in lieux)]
+            return chaines[0] if chaines else lieux[0]
         for ev in self.evenements(e, verbe):
             l = self.base.part(ev, self.roles["lieu"])
-            if l is not None and not self.base.is_compound(l):
+            if l is not None and not self.base.is_compound(l) and not est_nom_commun(self.base.name(l)):
                 return l
         return None
 
-    def pays(self, e: int) -> int | None:
-        """Le pays d'une personne (lien `nationalite`) ou d'une œuvre (lien `pays`), sinon un lieu de naissance qui est un pays."""
+    def pays_tous(self, e: int) -> list[str]:
+        """Tous les pays d'une entité, en nom canonique, les plus pesés d'abord : les liens `nationalite` (une personne) et `pays` (une
+        œuvre) qui sont des pays — « german », « germany » → [« germany »] ; une personne naturalisée en a deux ; sinon un lieu de naissance
+        qui est un pays ou une région connue (« hartford connecticut » → « united states »). Un lien qui n'est ni l'un ni l'autre
+        (« mihály kertész », le nom de naissance pris pour un lieu) ne compte pas."""
+        pays: list[str] = []
         for role in ("nationalite", "pays"):
-            cibles = self.liens(e, role)
-            if cibles:
-                return cibles[0]
-        return self.lieu(e, "bear", large=True) if self.liens(e, "lieu_naissance") else None
+            for c in self.liens(e, role):
+                nom = self.base.name(c)
+                # la règle des lieux n'écrit ces liens que pour un adjectif de nationalité ou un pays : un nom hors de nos tables
+                # (« panamanian », « kyrgyz republic ») reste un pays, pris tel quel
+                p = pays_canonique(nom) or nom
+                if p not in pays:
+                    pays.append(p)
+        # « scottish » et « british » sont écrits ensemble (la règle des lieux ajoute l'État à la nation) : la nation, plus précise, d'abord
+        pays.sort(key=lambda p: p not in NATION_VERS_ETAT)
+        if not pays:
+            for c in self.liens(e, "lieu_naissance"):
+                nom = self.base.name(c)
+                p = pays_canonique(nom) or pays_de_la_region(nom) or pays_de_la_region(" ".join(nom.split()[-2:])) or pays_de_la_region(nom.split()[-1])
+                if p is not None and p not in pays:
+                    pays.append(p)
+        return pays
 
-    def parent(self, e: int, lequel: str) -> int | None:
+    def pays(self, e: int) -> str | None:
+        """Le pays d'une entité, le plus pesé (`pays_tous`) ; rien si la base n'en connaît aucun."""
+        return (self.pays_tous(e) or [None])[0]
+
+    def parent(self, e: int, lequel: str, dernier: bool = False):
         """Le père (`father`), la mère (`mother`) ou un parent de genre inconnu (`parent`) : l'événement `parent{enfant: E, pere: ?}` /
         `{…, mere: ?}` / `{…, parent: ?}`, rien sinon. L'ancien repli par les notions de parenté du corpus (« his father Y » donne
         `x →possession→ father` et `y →identite→ father`) rendait n'importe quel Y portant l'identité « father » : la base n'enregistre
-        pas la provenance (`base.provenance` est vide), donc rien ne relie Y à E ; un saut vide vaut mieux qu'une réponse fausse."""
+        pas la provenance (`base.provenance` est vide), donc rien ne relie Y à E ; un saut vide vaut mieux qu'une réponse fausse.
+
+        Un père est unique : quand la base en donne plusieurs, de noms incompatibles (« henry ii » a pour pères Geoffrey Plantagenet,
+        Waleran I et William Marshal — la notion est partagée par tous les Henri II, le titre après la virgule ayant été perdu), on
+        ne choisit pas : `AMBIGU`. Deux noms sont compatibles quand les mots de l'un sont dans l'autre (« john cecil » et « john cecil
+        5th earl of exeter ») : le plus long est rendu (`_unique`), sauf si un saut suit (`dernier` faux) et que la base ne sait rien
+        de lui."""
         role = {"father": "pere", "mother": "mere", "parent": "parent"}[lequel]
         roles = [role] if lequel != "parent" else ["parent", "pere", "mere"]
+        candidats: list[int] = []
         for ev in self.evenements(e, "parent"):
             if self.base.part(ev, self.roles["enfant"]) != e:
                 continue
             for r in roles:
                 p = self.base.part(ev, self.roles[r]) if self.roles.get(r) is not None else None
-                if p is not None and p != e:
-                    return p
-        return None
+                if p is not None and p != e and p not in candidats and not est_nom_commun(self.base.name(p)):
+                    candidats.append(p)
+        return self._unique(candidats, dernier)
+
+    def _unique(self, candidats: list[int], dernier: bool):
+        """Un seul candidat, ou des candidats compatibles → le plus long ; des candidats incompatibles → `AMBIGU` ; aucun → rien.
+        Le plus long d'abord : « bona » seul est un carrefour (toutes les Bona), « bona of savoy » une personne. Quand un saut suit
+        (`dernier` faux), le plus long de ceux dont la base sait quelque chose (`richesse` > 0) : « john hay williams 2nd » (rien d'autre
+        que l'événement `parent`) cède à « john hay williams » (dates de naissance et de mort), que le saut suivant peut lire. Mesuré sur
+        dev.json : le plus long partout, 3 443 justes et 379 fausses ; le mieux documenté partout, 3 460 et 412 ; l'un pour la réponse et
+        l'autre pour les sauts intermédiaires garde les deux gains."""
+        if not candidats:
+            return None
+        mots = {c: set(self.base.name(c).split()) for c in candidats}
+        plus_long = max(candidats, key=lambda c: len(mots[c]))
+        if all(mots[c] <= mots[plus_long] for c in candidats):
+            return plus_long if dernier else max(candidats, key=lambda c: (self.richesse(c) > 0, len(mots[c])))
+        return AMBIGU
+
+    def richesse(self, e: int) -> int:
+        """Le nombre de rôles biographiques que la base connaît de l'entité : naissance, mort, lieu de naissance, lieu de mort, nationalité,
+        et `enfant` (elle est l'enfant d'un événement `parent` : elle a un père ou une mère)."""
+        return sum(1 for r in ("naissance", "mort", "lieu_naissance", "lieu_mort", "nationalite", "enfant") if self.liens(e, r))
 
     def parents(self, e: int) -> list[int]:
         """Les deux parents, tous rôles confondus (pour « uncle », « grandfather » sans côté)."""
@@ -350,8 +532,11 @@ class RepondeurCompose:
         reponse, raison = r
         return {"question": question, "reponse": reponse, "raison": raison, "sauts": sauts}
 
-    def _nom(self, e: int | None) -> str | None:
-        return None if e is None else self.base.name(e)
+    def _nom(self, e) -> str | None:
+        """Le nom d'un id ; une chaîne (un pays canonique rendu par `pays`) est rendue telle quelle."""
+        if e is None or e is AMBIGU:
+            return None
+        return e if isinstance(e, str) else self.base.name(e)
 
     def _date_texte(self, v: float | None) -> str | None:
         if v is None:
@@ -359,14 +544,15 @@ class RepondeurCompose:
         s = f"{int(v):08d}"
         return f"{s[:4]}-{s[4:6]}-{s[6:]}"
 
-    def _saut(self, courant: int, s: str):
-        """Un saut élémentaire appliqué à une entité : rend un id, une valeur de date, ou rien."""
+    def _saut(self, courant: int, s: str, dernier: bool = False):
+        """Un saut élémentaire appliqué à une entité : rend un id, une valeur de date, ou rien. `dernier` : c'est le saut dont le résultat
+        est la réponse (le choix entre plusieurs noms d'une même personne en dépend : `_unique`)."""
         if s == "director":
             return self.director(courant)
         if s in ("performer", "composer"):
             return self.agent(courant, {"performer": "perform", "composer": "compose"}[s])
         if s in ("father", "mother", "parent"):
-            return self.parent(courant, s)
+            return self.parent(courant, s, dernier)
         if s == "child":
             return (self.enfants(courant) or [None])[0]
         if s == "spouse":
@@ -393,10 +579,12 @@ class RepondeurCompose:
         sauts.append({"saut": "entite", "texte": texte_entite, "id": e, "nom": self._nom(e)})
         if e is None:
             return None, "entité absente"
-        courant: int | float | None = e
-        for s in chaine:
-            courant = self._saut(courant, s)
+        courant = e
+        for i, s in enumerate(chaine):
+            courant = self._saut(courant, s, dernier=(i == len(chaine) - 1))
             sauts.append({"saut": s, "resultat": courant if isinstance(courant, float) else self._nom(courant)})
+            if courant is AMBIGU:
+                return None, f"ambigu : {s}"
             if courant is None:
                 return None, f"saut vide : {s}"
         return courant, ""
@@ -436,8 +624,21 @@ class RepondeurCompose:
         pb, rb = self._chaine(b, chaine + ["pays"], sauts)
         if pa is None or pb is None:
             return None, (ra or rb)
-        meme = meme_pays(self._nom(pa), self._nom(pb))
-        return ("yes" if meme else "no"), ""
+        # une personne a souvent deux pays (« German-born American ») : « yes » dès qu'un pays est commun aux deux listes, les nations du
+        # Royaume-Uni repliées sur lui ; `pays_tous` relit l'entité au bout de la chaîne (le réalisateur, ou l'entité elle-même)
+        ea, eb = self._bout(a, chaine), self._bout(b, chaine)
+        tous_a = {NATION_VERS_ETAT.get(p, p) for p in (self.pays_tous(ea) if ea is not None else [pa])}
+        tous_b = {NATION_VERS_ETAT.get(p, p) for p in (self.pays_tous(eb) if eb is not None else [pb])}
+        return ("yes" if tous_a & tous_b else "no"), ""
+
+    def _bout(self, texte_entite: str, chaine: list[str]) -> int | None:
+        """L'id au bout d'une chaîne de sauts entre entités (sans le dernier saut vers une valeur), sans rien noter dans `sauts`."""
+        courant = self.entite(texte_entite)
+        for s in chaine:
+            if courant is None or courant is AMBIGU:
+                return None
+            courant = self._saut(courant, s)
+        return None if courant is AMBIGU else courant
 
     @staticmethod
     def _sans_cadre(mots: list[str], debut: bool) -> tuple[str, str]:
@@ -501,6 +702,8 @@ class RepondeurCompose:
             return None, "saut vide : comparaison"
         if va == vb:
             return None, "égalité"
+        if "lived longer" not in tete and not self.comparables(va, vb):
+            return None, "dates imprécises"   # « 2015-03-18 » contre « 2015-00-00 » : la base ne permet pas de trancher
         gagnant = a if ((va < vb) == (sens == "min")) else b
         return gagnant.strip(), ""
 
@@ -582,8 +785,16 @@ class RepondeurCompose:
         return resolu, s
 
     def _fin(self, texte: str, chaine: list[str], sauts: list[dict], nom: bool):
+        """La réponse nommée au bout de la chaîne. Une personne désignée par un seul mot (« eleanor » pour « Eleanor of Arborea »,
+        « anna » pour « Anna of Hesse ») n'est pas identifiée : sur dev.json, 24 de ces réponses sur 27 étaient fausses, la notion d'un
+        prénom seul est le carrefour de toutes ses porteuses. On rend la raison « nom incomplet » plutôt qu'un nom."""
         v, r = self._chaine(texte, chaine, sauts)
-        return (self._nom(v) if nom else v, r) if v is not None else (None, r)
+        if v is None:
+            return None, r
+        reponse = self._nom(v) if nom else v
+        if nom and chaine and chaine[-1] in SAUTS_VERS_UNE_PERSONNE and isinstance(reponse, str) and len(reponse.split()) == 1:
+            return None, f"nom incomplet : {chaine[-1]}"
+        return reponse, r
 
     def _duree(self, texte: str, sauts: list[dict]) -> float | None:
         n, _ = self._chaine(texte, ["naissance"], sauts)
@@ -602,10 +813,13 @@ def meme_reponse(obtenu: str | None, attendu: str) -> bool:
         return valeur_de_date(da)[:4] == valeur_de_date(do)[:4] and (valeur_de_date(da) == valeur_de_date(do) or "00" in valeur_de_date(da)[4:] or "00" in valeur_de_date(do)[4:])
     pa, po = pays_canonique(attendu), pays_canonique(obtenu)
     if pa is not None and po is not None:
-        return pa == po
-    no, na = normaliser(obtenu), normaliser(attendu)
-    # un lieu écrit plus finement que la réponse attendue : « new york new york » pour « New York », « del norte colorado » pour « Colorado »
-    return no == na or (len(na) >= 4 and no.endswith(" " + na))
+        # « wales » pour « British » : la nation désigne la même nationalité, plus finement (pas l'inverse : « british » pour « Welsh » non)
+        return pa == po or NATION_VERS_ETAT.get(po) == pa
+    if normaliser_nom(obtenu) == normaliser_nom(attendu):   # « yuen siu tien » pour « Yuen Siu-tien »
+        return True
+    # un lieu écrit avec ou sans ses englobants : « saginaw michigan » pour « Saginaw, Michigan », « hollywood california » pour « Hollywood »,
+    # « los angeles » pour « Los Angeles, California », « del norte colorado » pour « Colorado » (plus fin que l'attendu)
+    return meme_lieu(obtenu, attendu) or meme_personne(obtenu, attendu)
 
 
 def main(argv: list[str] | None = None) -> None:

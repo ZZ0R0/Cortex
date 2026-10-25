@@ -7,7 +7,7 @@ import takalaya
 
 from cortex.analyse import analyser
 from ingestion.vers_takalaya import FAMILLES, Ingestion
-from intellect.compose import RepondeurCompose, meme_reponse
+from intellect.compose import AMBIGU, RepondeurCompose, est_nom_commun, meme_reponse
 
 
 def base_test():
@@ -136,3 +136,89 @@ def test_durees_et_formes_ajoutees():
     assert rep2.repondre("Where was the place of birth of Peter Brabin's father?")["reponse"] == "liverpool"
     assert rep2.repondre("Where was the place of death of Charles Brabin?")["raison"] == "saut vide : lieu_die"
     assert rep2.repondre("Which film has more directors, Blind Shaft or The Mask of Fu Manchu?")["raison"] == "égalité"
+
+
+def test_meme_reponse_lieux_personnes_pays():
+    """La précision (§7.4) : une réponse qui désigne la même entité, écrite autrement, est juste ; une autre entité ne l'est pas."""
+    # le tiret : la base écrit les noms sans tiret
+    assert meme_reponse("yuen siu tien", "Yuen Siu-tien") and meme_reponse("le plessis bouchard", "Le Plessis-Bouchard")
+    # un lieu avec ou sans ses englobants (État, pays), dans les deux sens ; plus fin que l'attendu accepté
+    assert meme_reponse("saginaw michigan", "Saginaw, Michigan") and meme_reponse("hollywood california", "Hollywood")
+    assert meme_reponse("los angeles", "Los Angeles, California") and meme_reponse("naples florida united states", "Florida")
+    assert meme_reponse("valparaíso chile", "Valparaíso") and meme_reponse("del norte colorado", "Colorado")
+    assert not meme_reponse("germany", "Hamburg, Germany") and not meme_reponse("tennessee", "Memphis, Tennessee")
+    assert not meme_reponse("istanbul turkey", "Constantinople") and not meme_reponse("new york city", "New York")
+    # une personne avec ou sans ses titres et ses particules ; un nom plus court ou plus long n'est pas la même personne
+    assert meme_reponse("king talal jordan", "Talal of Jordan") and meme_reponse("margrave philibert of baden baden", "Philibert, Margrave of Baden-Baden")
+    assert meme_reponse("princess margriet netherlands", "Princess Margriet of the Netherlands")
+    assert not meme_reponse("sir thomas lawley", "Sir Thomas Lawley, 1st Baronet") and not meme_reponse("eleanor", "Eleanor of Arborea")
+    # une nation du Royaume-Uni désigne la nationalité britannique, plus finement ; pas l'inverse
+    assert meme_reponse("wales", "British") and not meme_reponse("british", "Welsh")
+    # un agent qui n'est pas un nom
+    assert est_nom_commun("old brother") and est_nom_commun("son") and est_nom_commun("road accident")
+    assert not est_nom_commun("n. t. rama rao") and not est_nom_commun("david") and not est_nom_commun("general sherman")
+
+
+def base_precision():
+    """Les cas de la précision, au format fixé par l'ingestion : un réalisateur écrit « son » puis par son nom ; une personne à deux
+    nationalités ; un lieu de naissance écrit par maillons et en chaîne ; un père carrefour (deux pères incompatibles) ; une mère à deux
+    graphies compatibles dont une seule a des dates ; un lieu de naissance qui n'est qu'un État."""
+    t = base_parente()
+    mazdoor, ravi, fils = t.intern("mazdoor"), t.intern("ravi chopra"), t.intern("son")
+    agent, patient, enfant, pere, mere = (t.role(r) for r in ("agent", "patient", "enfant", "pere", "mere"))
+    direct, parent = t.intern("direct"), t.intern("parent")
+    t.event(direct, [(agent, fils), (patient, mazdoor)])
+    t.event(direct, [(agent, fils), (patient, mazdoor)])          # le plus compté : « son »
+    t.event(direct, [(agent, ravi), (patient, mazdoor)])
+    nationalite, lieu_naissance = t.role("nationalite"), t.role("lieu_naissance")
+    t.accumulate(ravi, nationalite, t.intern("indian"), 1)
+    t.accumulate(ravi, nationalite, t.intern("american"), 1)        # naturalisé : deux pays
+    henry_ii = t.intern("henry ii")
+    t.event(parent, [(enfant, henry_ii), (pere, t.intern("geoffrey plantagenet"))])
+    t.event(parent, [(enfant, henry_ii), (pere, t.intern("william marshal"))])
+    t.event(parent, [(enfant, t.intern("richard i")), (pere, henry_ii)])
+    verney, williams, williams_2nd = t.intern("margaret verney"), t.intern("john hay williams"), t.intern("john hay williams 2nd")
+    t.event(parent, [(enfant, verney), (pere, williams)])
+    t.event(parent, [(enfant, verney), (pere, williams_2nd)])
+    t.accumulate(williams, nationalite, t.intern("english"), 1)   # la graphie courte est la seule documentée
+    t.event(parent, [(enfant, t.intern("marianus v"), ), (mere, t.intern("eleanor"))])
+    bona, bona_savoy, bianca = t.intern("bona"), t.intern("bona of savoy"), t.intern("bianca maria sforza")
+    t.event(parent, [(enfant, bianca), (mere, bona)])
+    t.event(parent, [(enfant, bianca), (mere, bona_savoy)])
+    t.accumulate(bona, nationalite, t.intern("italian"), 1)       # le carrefour « bona » est le mieux documenté
+    clemens = t.intern("william clemens")
+    t.accumulate(clemens, lieu_naissance, t.intern("michigan"), 2)
+    t.accumulate(clemens, lieu_naissance, t.intern("saginaw"), 1)
+    t.accumulate(clemens, lieu_naissance, t.intern("saginaw michigan"), 1)
+    palmer = t.intern("richard n. palmer")
+    t.accumulate(palmer, lieu_naissance, t.intern("hartford"), 1)
+    t.accumulate(palmer, lieu_naissance, t.intern("connecticut"), 1)
+    return t
+
+
+def test_precision_du_repondeur():
+    rep = RepondeurCompose(base_precision())
+    # « son » n'est pas un nom : le réalisateur est le nom qui suit, même moins compté
+    assert rep.repondre("Who directed the film Mazdoor?")["reponse"] == "ravi chopra"
+    # deux nationalités : « même pays » dès qu'un pays est commun
+    assert rep.repondre("Does Ravi Chopra have the same nationality as Charles Brabin?")["reponse"] == "no"
+    assert rep.repondre("Does Ravi Chopra have the same nationality as Theda Bara?")["reponse"] == "yes"   # américaine par son lieu de naissance
+    # un lieu de naissance qui n'est qu'un État : le pays qu'il désigne
+    assert rep.repondre("Which country is Richard N. Palmer from?")["reponse"] == "united states"
+    # la chaîne entière passe devant le maillon le plus compté
+    assert rep.repondre("Where was William Clemens born?")["reponse"] == "saginaw michigan"
+    # un père carrefour : deux pères incompatibles → ambigu, pas une réponse
+    r = rep.repondre("Who is the paternal grandfather of Richard I?")
+    assert r["reponse"] is None and r["raison"] == "ambigu : father"
+    assert rep.parent(rep.entite("Henry II"), "father") is AMBIGU
+    # deux graphies compatibles : la plus longue pour la réponse, la mieux documentée pour un saut intermédiaire
+    assert rep.repondre("Who is the mother of Bianca Maria Sforza?")["reponse"] == "bona of savoy"
+    assert rep.parent(rep.entite("Bianca Maria Sforza"), "mother", dernier=False) == rep.entite("bona")
+    assert rep.repondre("Who is Margaret Verney's father?")["reponse"] == "john hay williams 2nd"
+    assert rep.parent(rep.entite("Margaret Verney"), "father", dernier=False) == rep.entite("john hay williams")
+    # un prénom seul n'identifie pas une personne
+    r = rep.repondre("Who is the mother of Marianus V?")
+    assert r["reponse"] is None and r["raison"] == "nom incomplet : mother"
+    # des dates de précisions différentes dans la même année ne se comparent pas
+    assert RepondeurCompose.comparables(20150318.0, 20160000.0) and not RepondeurCompose.comparables(20150318.0, 20150000.0)
+    assert not RepondeurCompose.comparables(20150318.0, 20150300.0) and RepondeurCompose.comparables(20150318.0, 20150319.0)
