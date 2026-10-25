@@ -171,8 +171,17 @@ def inscrire_regle(regle) -> None:
 
 
 def charger_regles() -> None:
-    """Importe les modules de `poc/ingestion/regles/`, qui s'inscrivent eux-mêmes. Appelée par `Ingestion.__init__`."""
+    """Importe les modules de `poc/ingestion/regles/`, qui s'inscrivent eux-mêmes. Appelée par `Ingestion.__init__`.
+
+    Lancé par son chemin (`python poc/ingestion/vers_takalaya.py`), ce fichier vit sous le nom `__main__`, et les modules de règles,
+    qui font `from ingestion.vers_takalaya import inscrire_regle`, s'inscrivent dans une SECONDE copie du module : la boucle de
+    `Ingestion.document`, qui lit la liste de `__main__`, ne les voyait pas (constaté le 25 octobre 2026 : aucun rôle `nationalite`
+    dans la base). D'où la recopie : après l'import, les règles de la copie importée sont ajoutées à la liste d'ici.
+    """
     import ingestion.regles  # noqa: F401  (l'import déclenche les inscriptions)
+    import ingestion.vers_takalaya as module_importe
+    for regle in module_importe.REGLES_RELATIONS:
+        inscrire_regle(regle)
 
 
 class Ingestion:

@@ -1,0 +1,125 @@
+"""Vérifie la parenté (ingestion/regles/parente.py) : les événements `parent`, `conjoint`, `frere_soeur` sur des phrases réelles de 2Wiki,
+puis leur écriture dans takalaya (un chemin de deux sauts entre l'enfant et le parent, ce que la mesure de couverture cherche)."""
+from __future__ import annotations
+
+import takalaya
+
+from cortex.analyse import analyser
+from ingestion.dates import detecter_dates
+from ingestion.entites import fusionner_noms_propres, fusionner_titre, propager_sujet_relatives, ramener_pronoms
+from ingestion.regles.parente import designations, regle
+from ingestion.vers_takalaya import FAMILLES, Ingestion
+from mesures.couverture import Chemins, Resolveur
+
+
+def preparer(mots, titre):
+    """Le même prétraitement que `Ingestion.document`, sans les groupes nominaux : dates, noms propres, titre, pronoms, relatives."""
+    mots = ramener_pronoms(fusionner_titre(fusionner_noms_propres(detecter_dates(mots)), titre), titre)
+    return propager_sujet_relatives(mots)
+
+
+CAS = [
+    # 1. « X is the son of Y and Z » : le sexe par le titre devant le nom
+    ("Xawery Żuławski", "He is the son of actress Małgorzata Braunek and director Andrzej Żuławski.",
+     {("parent", "enfant", "xawery żuławski", "mere", "małgorzata braunek"),
+      ("parent", "enfant", "xawery żuławski", "pere", "andrzej żuławski")}),
+    # « son of Y and his wife Z » : Z est la mère, Y le père, et ils sont mariés
+    ("Şehzade Yusuf Izzeddin", "Şehzade Yusuf Izzeddin (29 September 1857 – 1 February 1916) was an Ottoman prince, the son of Sultan Abdülaziz and his first wife Dürrünev Kadın.",
+     {("parent", "enfant", "şehzade yusuf izzeddin", "pere", "abdülaziz"),
+      ("parent", "enfant", "şehzade yusuf izzeddin", "mere", "dürrünev kadın"),
+      ("conjoint", "epoux", "abdülaziz", "epoux", "dürrünev kadın")}),
+    # la copule sans sujet direct (l'analyse l'a donné à « born ») ; le nom avec « of » ; le second parent coordonné au lieu du titre
+    ("Richard of Shrewsbury, Duke of York", "Richard of Shrewsbury, Duke of York KG (born 17 August 1473), was the sixth child and second son of King Edward IV of England and Elizabeth Woodville, born in Shrewsbury.",
+     {("parent", "enfant", "richard of shrewsbury duke of york", "pere", "edward iv of england"),
+      ("parent", "enfant", "richard of shrewsbury duke of york", "mere", "elizabeth woodville")}),
+    # « by his wife Z » accroché à la copule ; la désignation « Leopold I, Prince of Anhalt-Dessau » sous sa forme lemmes
+    ("Anna Wilhelmine of Anhalt-Dessau", "She was the third (but second surviving) daughter of Leopold I, Prince of Anhalt-Dessau, by his morganatic wife Anna Louise Föhse.",
+     {("parent", "enfant", "anna wilhelmine of anhalt dessau", "pere", "leopold i prince anhalt dessau"),
+      ("parent", "enfant", "anna wilhelmine of anhalt dessau", "mere", "anna louise föhse")}),
+    # le sujet est un morceau du titre (« Yuen ») ; le parent est décrit par une apposition avec déterminant (pas un titre)
+    ("Yuen Woo-ping", "Yuen is also a son of Yuen Siu-tien, a renowned martial arts film actor.",
+     {("parent", "enfant", "yuen woo ping", "parent", "yuen siu tien")}),
+    # apposé à un lieu : le sujet de « born » ; le titre qui suit le nom (« 2nd Earl of Clancarty ») et la personne coordonnée à sa chaîne
+    ("William Trench, 3rd Earl of Clancarty", "Trench was born in Castleton, County Kildare, Ireland the son of Richard Trench, 2nd Earl of Clancarty and Henrietta Margaret Staples.",
+     {("parent", "enfant", "william trench 3rd earl of clancarty", "parent", "richard trench 2nd earl clancarty"),
+      ("parent", "enfant", "william trench 3rd earl of clancarty", "parent", "henrietta margaret staples")}),
+    # 2. « His father was Y » ; « his mother Mary » (un prénom seul suffit)
+    ("Charles Eugène Gabriel de Sombreuil", "His father was Charles François de Virot de Sombreuil.",
+     {("parent", "enfant", "charles eugène gabriel de sombreuil", "pere", "charles françois de virot de sombreuil")}),
+    ("Woody Guthrie", "Guthrie was brought up by middle-class parents in Okemah, Oklahoma, until he was 14, when his mother Mary was hospitalized.",
+     {("parent", "enfant", "woody guthrie", "mere", "mary")}),
+    ("Aaron Naparstek", "In 1999 he collaborated with his mother, Belleruth Naparstek, the noted social worker.",
+     {("parent", "enfant", "aaron naparstek", "mere", "belleruth naparstek")}),
+    # 3. « X is the father of Y » : la relation inverse
+    ("Howard Bretherton", "Howard Bretherton was an American film director, film editor, and the father of film editor David Bretherton.",
+     {("parent", "enfant", "david bretherton", "pere", "howard bretherton")}),
+    # 4. « His parent Y and Z »
+    ("Eduardo Notari", "His parent Elvira Notari and Nicola Notari ran the Dora Film studio.",
+     {("parent", "enfant", "eduardo notari", "parent", "elvira notari"), ("parent", "enfant", "eduardo notari", "parent", "nicola notari")}),
+    # 5. le mariage : verbe, « married to », « wife of », « his wife Y »
+    ("James Franklin Perry", "James married Emily Austin Perry, operated Peach Point Plantation, and was involved in Texas land distribution.",
+     {("conjoint", "epoux", "james franklin perry", "epoux", "emily austin perry")}),
+    ("Sissel Lange-Nielsen", "She was married to barrister and judge Trygve Lange-Nielsen (1921–2014).",
+     {("conjoint", "epoux", "sissel lange nielsen", "epoux", "trygve lange nielsen")}),
+    ("Saskia van Uylenburgh", "Saskia van Uylenburgh (2 August 1612 – 14 June 1642) was the wife of painter Rembrandt van Rijn.",
+     {("conjoint", "epoux", "saskia van uylenburgh", "epoux", "rembrandt van rijn")}),
+    ("John Farrow", "He had seven children by his wife, actress Maureen O'Sullivan, including actress Mia Farrow.",
+     {("conjoint", "epoux", "john farrow", "epoux", "maureen o'sullivan")}),
+    ("Anna Maria of Hungary", "In January 1221 she married Tsar Ivan Asen II of Bulgaria as his second wife.",
+     {("conjoint", "epoux", "anna maria of hungary", "epoux", "ivan asen ii of bulgaria")}),
+    # 6. frère et sœur : « a brother of Y » (copule coordonnée à « born », nom avec initiale), « Y's younger brother »
+    ("John Francis Dillon (director)", "He was born in New York, New York, was a brother of Robert A. Dillon, and died in Los Angeles, California from a heart attack.",
+     {("frere_soeur", "membre", "john francis dillon", "membre", "robert a. dillon")}),
+    ("Uskhal Khan Tögüs Temür", "Tögüs Temür was Biligtü Khan's younger brother and son of Toghon Temür, the last Yuan emperor in China.",
+     {("frere_soeur", "membre", "biligtü khan", "membre", "uskhal khan tögüs temür"),
+      ("parent", "enfant", "uskhal khan tögüs temür", "parent", "toghon temür")}),
+]
+
+# ce qui ne doit RIEN donner : des parents sans nom, une belle-fille
+SANS_EVENEMENT = [
+    ("Reinhold Schünzel", "The son of a German father and a Jewish mother, he was born in St. Pauli, the poorest part of Hamburg."),
+    ("Tarabai", "She was the queen of Chhatrapati Rajaram Bhosale, daughter-in-law of the empire's founder Shivaji."),
+]
+
+
+def _aplatir(evenements):
+    return {(verbe, parties[0][0], parties[0][1], parties[1][0], parties[1][1]) for verbe, parties, _ in evenements}
+
+
+def test_formes_sur_phrases_reelles():
+    phrases = [p for _, p, _ in CAS]
+    for (titre, phrase, attendu), mots in zip(CAS, analyser(phrases)):
+        evenements, liens = regle(preparer(mots, titre), titre)
+        assert liens == []
+        assert all(not nie for _, _, nie in evenements)
+        assert _aplatir(evenements) >= attendu, (phrase, sorted(_aplatir(evenements)))
+
+
+def test_rien_sans_personne_nommee():
+    for (titre, phrase), mots in zip(SANS_EVENEMENT, analyser([p for _, p in SANS_EVENEMENT])):
+        evenements, _ = regle(preparer(mots, titre), titre)
+        assert evenements == [], (phrase, evenements)
+
+
+def test_designations():
+    """« King Edward IV of England » s'écrit sous six formes : avec et sans « of », avec et sans le titre de tête, et le nom fusionné seul
+    (« king edward iv ») — une question peut nommer le père « Edward IV »."""
+    mots = preparer(next(analyser(["Richard was the son of King Edward IV of England and Elizabeth Woodville."])), "Richard")
+    p = next(i for i, m in enumerate(mots) if m.base.endswith("edward iv"))
+    formes, coordonnes, _ = designations(mots, p)
+    assert formes == ["king edward iv of england", "edward iv of england", "king edward iv england", "edward iv england", "king edward iv", "edward iv"]
+    assert [mots[c].base for c in coordonnes] == ["elizabeth woodville"]
+
+
+def test_ingestion_et_chemin():
+    """Dans takalaya, l'enfant et le parent sont à deux sauts (enfant → événement → parent) : ce que la couverture mesure."""
+    t = takalaya.Takalaya("en", **FAMILLES)
+    ing = Ingestion(t)
+    for mots in analyser(["He is the son of actress Małgorzata Braunek and director Andrzej Żuławski."]):
+        ing.document(mots, "Xawery Żuławski")
+    enfant, mere, pere = t.vocabulary_id("enfant"), t.vocabulary_id("mere"), t.vocabulary_id("pere")
+    e = t.find(t.id("parent"), [(enfant, t.id("xawery żuławski")), (mere, t.id("małgorzata braunek"))])
+    assert e is not None and t.compound_count(e) == 1
+    assert t.find(t.id("parent"), [(enfant, t.id("xawery żuławski")), (pere, t.id("andrzej żuławski"))]) is not None
+    r = Resolveur(t)
+    assert Chemins(t, 50).relies(r.resoudre("Xawery Żuławski")[0], r.resoudre("Małgorzata Braunek")[0], 2) == 2

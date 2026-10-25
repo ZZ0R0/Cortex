@@ -167,8 +167,13 @@ def fichier(chemin, part: tuple[int, int] | None = None) -> Iterator[str]:
 
     with open(chemin, "rb") as f:
         if debut:
-            f.seek(debut)
-            f.readline()          # appartient au lot précédent
+            # la ligne coupée par la frontière appartient au lot précédent — mais si la frontière tombe exactement sur un début de
+            # ligne (l'octet d'avant est un saut de ligne), rien n'est coupé : jeter une ligne ici la perdait pour tout le monde, et
+            # tous les titres du cache d'analyse (`titres[n]`) étaient décalés d'un document à partir de là (constaté le 25 octobre 2026
+            # sur les contextes de 2Wiki : 59 % des documents avec le titre de l'article précédent)
+            f.seek(debut - 1)
+            if f.read(1) != b"\n":
+                f.readline()
         while f.tell() < fin:
             ligne = f.readline()
             if not ligne:

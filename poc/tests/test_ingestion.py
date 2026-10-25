@@ -125,3 +125,14 @@ def test_cache_garde_la_forme_ecrite(tmp_path):
     from cortex.analyse import _decoder
     anciens = _decoder("destiny|NOUN|nsubj|2||Number=Plur be|AUX|ROOT|-1||")
     assert (anciens[0].forme, anciens[0].base, anciens[1].gouverneur) == ("destiny", "destiny", -1)
+
+
+def test_decoupage_en_parts_ne_perd_aucune_ligne(tmp_path):
+    """corpus.fichier : les parts mises bout à bout redonnent toutes les lignes, quelle que soit la frontière d'octets."""
+    from cortex.corpus import fichier
+    chemin = tmp_path / "corpus.txt"
+    lignes = [f"document {i} " + "x" * (i % 7) + "\n" for i in range(200)]
+    chemin.write_text("".join(lignes), encoding="utf-8")
+    for parts in (1, 2, 3, 7, 13, 50, 199):
+        lues = [l for k in range(parts) for l in fichier(chemin, (k, parts))]
+        assert lues == lignes, parts

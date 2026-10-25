@@ -150,11 +150,15 @@ def fusionner_groupes_contigus(mots: list[Mot], connus: set[str], lg_max: int | 
         if trouve is None:
             i += 1
             continue
-        tete = trouve[-1]
-        for p in range(trouve[0], tete + 1):
+        # la tête : le membre dont le gouverneur est hors du groupe (comme `fusionner_titre`), sinon le dernier. Avec le dernier mot
+        # toujours, « Prince Wilhelm of Prussia » avait pour tête « prussia », gouverné par « of » dans le groupe : le mot fusionné se
+        # gouvernait lui-même et sortait de la phrase (constaté le 25 octobre 2026 sur tous les noms nobles « X of Y »)
+        fin = trouve[-1]
+        tete = next((p for p in trouve if not (trouve[0] <= mots[p].gouverneur <= fin)), fin)
+        for p in range(trouve[0], fin + 1):
             pris[p] = tete
         formes[tete] = " ".join(mots[p].base for p in trouve)
-        i = tete + 1
+        i = fin + 1
     if not formes:
         return mots
     return _refaire_indices(mots, pris, formes)
@@ -167,6 +171,7 @@ def forme_du_titre(titre: str) -> str:
     """
     titre = re.sub(r"\s*\([^)]*\)\s*$", "", titre)
     titre = titre.replace("-", " ")  # « Polish-Russian » : l'analyse sépare les mots sur le tiret, la forme fusionnée est « polish russian »
+    titre = titre.replace(",", " ")  # « Siemowit III, Duke of Masovia » : la virgule n'est pas un mot de l'analyse
     return re.sub(r"\s+", " ", titre).strip().strip(".,;:").lower()
 
 
