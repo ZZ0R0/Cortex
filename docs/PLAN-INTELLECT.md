@@ -1022,6 +1022,20 @@ budget, donc les 280 parts déjà analysées restent valables. `processus_pour_a
 d'analyse** sur la machine libre (41 Go au pire si les 24 pics coïncident, 31 Go en régime à 1,3 Go) ; **24 processus d'ingestion** (au-delà,
 l'écrivain borne). La reprise de Wikipédia (232 parts d'analyse restantes, ~2 h à 24 processus — 20 en faisaient 100 par heure —, puis les
 deux passes) : `.venv/bin/python poc/ingestion/vers_takalaya.py --source wikipedia --processus 24 --processus-ingestion 24`.
+**Ingérer par étapes (25 octobre 2026, même fichier)** : `--analyse-seulement` s'arrête après les parts (rien n'est ingéré) ; `--parts-max N`
+fait lire aux deux passes les N premières parts seulement — les parts sont des plages d'octets consécutives du corpus, donc les N premières
+parts sont les premiers documents et leurs titres les premières lignes du fichier de titres (`parts_a_lire`) ; `--sortie` nomme la base.
+Vérifié sur les contextes de 2Wiki, `--parts-max 100` (10 833 documents sur 54 957, 5 s à 6 processus) : les titres de la langue « doc »
+dans la base sont exactement les 10 833 premiers titres du corpus (10 833 présents, les 2 000 suivants absents), 61 129 événements,
+215 192 liens, 96 656 notions, 165 418 ids, 38 Mo sur disque ; `couverture.py` tourne dessus : 21,0 % (6 542 / 31 120) avec un cinquième des documents (76,8 % avec tous), ancres 69,2 %. Quand toutes les parts sont là, le bassin spaCy
+n'est plus ouvert (chaque ouvrier chargeait le modèle, 1,2 Go et 10 s, pour rien). **La mémoire du principal** est dans le rapport JSON
+(`memoire_principal_pic_mo` = `ru_maxrss`, `memoire_principal_fin_mo` = VmRSS) : contextes de 2Wiki, 100 parts 176 Mo au pic (base de
+38 Mo sur disque), 512 parts 650 Mo (170 Mo) ; au chargement (`Takalaya.load`), la base résidente fait 2,0 fois le fichier (simplifié :
+950 Mo sur disque → 1 917 Mo, pic 3 728 Mo pendant le chargement ; contextes : 170 → 348 Mo, pic 671). **Estimation par part de Wikipédia
+anglais** (37,9 Mo de texte par part) : le principal coûte 3,8 fois la taille du fichier pendant l'ingestion, et le fichier fait 3,6 Mo par
+Mo de texte dans le simplifié (950 / 262) ou 7,2 dans les contextes (170 / 23,6) — soit **0,5 à 1,0 Go de mémoire du principal par part**
+(linéaire, donc pessimiste : les notions saturent, les liens non) ; avec 45 Go pour le principal, 45 à 90 parts par base, c'est-à-dire
+Wikipédia anglais en 6 à 12 bases de `--parts-max`. À caler sur la mesure réelle : lancer `--parts-max 20` et lire `memoire_principal_pic_mo`.
 
 ## 7.3 — Le calendrier, et les points de décision
 

@@ -137,9 +137,20 @@ def exporter_contextes_2wiki(fichier_json: Path, corpus_texte: Path, titres: Pat
 
 # ─────────────────────────────── 3. ingérer ────────────────────────────────
 
-def documents_analyses(dossier_parts: Path) -> Iterator[list[Mot]]:
-    """Relit les documents analysés, part après part, dans l'ordre du corpus."""
-    for part in parallele.parts_analysees(dossier_parts):
+def parts_a_lire(dossier_parts: Path, parts_max: int | None = None) -> list[Path]:
+    """Les parts d'analyse à ingérer, dans l'ordre du corpus : toutes, ou les `parts_max` premières (`--parts-max`).
+
+    Exemple : `parts_a_lire(data/analyse/wikipedia, 100)` rend `part0000.gz` … `part0099.gz`. Les parts sont des plages d'octets
+    consécutives du corpus (`cortex/corpus.fichier`), donc les N premières parts sont les premiers documents du corpus et leurs titres
+    sont les premières lignes du fichier de titres : `titres[0 : n_0 + … + n_{N-1}]`.
+    """
+    parts = parallele.parts_analysees(dossier_parts)
+    return parts[:parts_max] if parts_max is not None else parts
+
+
+def documents_analyses(dossier_parts: Path, parts_max: int | None = None) -> Iterator[list[Mot]]:
+    """Relit les documents analysés, part après part, dans l'ordre du corpus (les `parts_max` premières parts seulement si donné)."""
+    for part in parts_a_lire(dossier_parts, parts_max):
         yield from analyse.lire_analyse(part)
 
 
@@ -379,11 +390,12 @@ class Ingestion:
 def ingerer(base, documents: Iterable[list[Mot]], titres: list[str] | None, groupes_connus: set[str]) -> dict:
     """Passe 2 : tous les documents dans la base. Rend le rapport de l'ingestion."""
     ing = Ingestion(base, groupes_connus)
+    n = -1
     for n, mots in enumerate(documents):
         ing.document(mots, titres[n] if titres and n < len(titres) else None)
         if n % 20_000 == 0 and n:
             print(f"      {n:,} documents, {ing.compteurs['evenements']:,} événements", file=sys.stderr)
-    return ing.rapport()
+    return {**ing.rapport(), "documents": n + 1}
 
 
 # ─────────────────── 3 bis. les deux passes sur plusieurs cœurs ───────────────────
@@ -406,6 +418,17 @@ def _memoire_pic_mo() -> float:
     try:
         for ligne in open("/proc/self/status"):
             if ligne.startswith("VmHWM:"):
+                return int(ligne.split()[1]) / 1024
+    except OSError:
+        pass
+    return 0.0
+
+
+def _memoire_residente_mo() -> float:
+    """La mémoire résidente du processus courant à l'instant (VmRSS de /proc/self/status), en mégaoctets ; 0 si indisponible."""
+    try:
+        for ligne in open("/proc/self/status"):
+            if ligne.startswith("VmRSS:"):
                 return int(ligne.split()[1]) / 1024
     except OSError:
         pass
@@ -444,7 +467,8 @@ def _travail_groupes(part: str) -> tuple[int, Counter, float]:
     return n, compteur, _memoire_pic_mo()
 
 
-def compter_groupes_parallele(dossier_parts: Path, seuil: int, processus: int) -> tuple[set[str], list[int], float]:
+def compter_groupes_parallele(dossier_parts: Path, seuil: int, processus: int,
+                              parts_max: int | None = None) -> tuple[set[str], list[int], float]:
     """Passe 1 sur plusieurs cœurs : les groupes retenus, le nombre de documents de chaque part, le pic mémoire d'un ouvrier (Mo).
 
     Exemple : sur les 512 parts des contextes de 2Wiki, 6 processus, rend les mêmes 64 750 groupes que `compter_groupes`, et
@@ -454,7 +478,7 @@ def compter_groupes_parallele(dossier_parts: Path, seuil: int, processus: int) -
     de 300 parts compte 300).
     """
     import multiprocessing as mp
-    parts = parallele.parts_analysees(dossier_parts)
+    parts = parts_a_lire(dossier_parts, parts_max)
     compteur: Counter[str] = Counter()
     documents_par_part: list[int] = []
     pic = 0.0
@@ -486,7 +510,7 @@ def _travail_operations(tache: tuple[str, list[str | None]]) -> tuple[list[list[
 
 
 def ingerer_parallele(base, dossier_parts: Path, titres: list[str] | None, groupes_connus: set[str], documents_par_part: list[int],
-                      processus: int) -> dict:
+                      processus: int, parts_max: int | None = None) -> dict:
     """Passe 2 sur plusieurs cœurs : les ouvriers calculent les opérations, le principal les écrit. Rend le rapport (+ `memoire_ouvrier_mo`).
 
     Exemple : `ingerer_parallele(base, data/analyse/2wiki-contextes, titres, groupes, [107, 108, …], 6)` donne la même base que
@@ -497,11 +521,11 @@ def ingerer_parallele(base, dossier_parts: Path, titres: list[str] | None, group
     `Ingestion.appliquer` écrit chaque document dans l'ordre. Avec un seul processus demandé, la version séquentielle est appelée.
     """
     import multiprocessing as mp
-    parts = parallele.parts_analysees(dossier_parts)
+    parts = parts_a_lire(dossier_parts, parts_max)
     if len(documents_par_part) != len(parts):
         raise ValueError(f"{len(documents_par_part)} comptes de documents pour {len(parts)} parts")
     if processus <= 1:
-        return ingerer(base, documents_analyses(dossier_parts), titres, groupes_connus)
+        return ingerer(base, documents_analyses(dossier_parts, parts_max), titres, groupes_connus)
     ing = Ingestion(base, groupes_connus)
     taches = []
     debut = 0
@@ -521,6 +545,7 @@ def ingerer_parallele(base, dossier_parts: Path, titres: list[str] | None, group
                 if ecrits % 20_000 == 0:
                     print(f"      {ecrits:,} documents, {ing.compteurs['evenements']:,} événements", file=sys.stderr)
     rapport = ing.rapport()
+    rapport["documents"] = ecrits
     rapport["memoire_ouvrier_mo"] = round(pic)
     return rapport
 
@@ -569,6 +594,9 @@ def main(argv: list[str] | None = None) -> None:
                    help="processus ouvriers pour les deux passes d'ingestion (défaut : selon les cœurs et la mémoire ; 1 = séquentiel)")
     p.add_argument("--seuil-groupe", type=int, default=None, help="récurrence minimale d'un groupe nominal (défaut : selon la source)")
     p.add_argument("--sortie", type=Path, default=None, help="le fichier .rkyv (défaut : data/takalaya/<source>.rkyv)")
+    p.add_argument("--analyse-seulement", action="store_true", help="s'arrêter après les parts d'analyse, sans rien ingérer")
+    p.add_argument("--parts-max", type=int, default=None,
+                   help="n'ingérer que les N premières parts d'analyse (= les premiers documents du corpus) ; avec --sortie pour nommer la base")
     args = p.parse_args(argv)
 
     import takalaya
@@ -598,27 +626,38 @@ def main(argv: list[str] | None = None) -> None:
     t0 = time.time()
     processus = parallele.processus_pour_analyse(args.processus)
     deja = len(parallele.parts_analysees(dossier_parts))
-    print(f"│  analyse    {processus} processus ; {deja} parts déjà là" if deja else f"│  analyse    {processus} processus")
-    parallele.analyser_corpus(corpus_texte, dossier_parts, processus, barre=False)
+    if deja >= parallele.PARTS_ANALYSE:
+        # tout est là : ne pas ouvrir un bassin d'ouvriers (chacun chargerait spaCy, 1,2 Go et 10 s) pour ne rien faire
+        print(f"│  analyse    {deja} parts déjà là, rien à analyser")
+    else:
+        print(f"│  analyse    {processus} processus ; {deja} parts déjà là" if deja else f"│  analyse    {processus} processus")
+        parallele.analyser_corpus(corpus_texte, dossier_parts, processus, barre=False)
     duree_analyse = time.time() - t0
     print(f"│  analyse    {len(parallele.parts_analysees(dossier_parts))} parts en {duree_analyse:.0f} s")
-    # 3. ingérer
+    if args.analyse_seulement:
+        print(f"╰─ --analyse-seulement : rien n'est ingéré · total {time.time() - debut_total:.0f} s\n")
+        return
+    # 3. ingérer (les `--parts-max` premières parts seulement si demandé : les premiers documents du corpus, titres alignés)
     t0 = time.time()
+    parts_max = args.parts_max
     processus_ingestion = processus_pour_ingestion(args.processus_ingestion)
     if processus_ingestion > 1:
-        groupes_connus, documents_par_part, memoire_groupes = compter_groupes_parallele(dossier_parts, seuil_groupe, processus_ingestion)
+        groupes_connus, documents_par_part, memoire_groupes = compter_groupes_parallele(dossier_parts, seuil_groupe, processus_ingestion,
+                                                                                        parts_max)
     else:
-        groupes_connus, documents_par_part, memoire_groupes = compter_groupes(documents_analyses(dossier_parts), seuil_groupe), [], 0.0
+        groupes_connus, documents_par_part, memoire_groupes = (compter_groupes(documents_analyses(dossier_parts, parts_max), seuil_groupe),
+                                                               [], 0.0)
     duree_groupes = time.time() - t0
     print(f"│  groupes    {len(groupes_connus):,} groupes nominaux retenus (seuil {seuil_groupe}) en {duree_groupes:.0f} s "
-          f"({processus_ingestion} processus)")
+          f"({processus_ingestion} processus ; {len(parts_a_lire(dossier_parts, parts_max))} parts"
+          + (f", {sum(documents_par_part):,} documents" if documents_par_part else "") + ")")
     titres = titres_fichier.read_text(encoding="utf-8").split("\n")
     t0 = time.time()
     base = takalaya.Takalaya(LANGUE_TEXTES, **FAMILLES)
     if processus_ingestion > 1:
-        rapport = ingerer_parallele(base, dossier_parts, titres, groupes_connus, documents_par_part, processus_ingestion)
+        rapport = ingerer_parallele(base, dossier_parts, titres, groupes_connus, documents_par_part, processus_ingestion, parts_max)
     else:
-        rapport = ingerer(base, documents_analyses(dossier_parts), titres, groupes_connus)
+        rapport = ingerer(base, documents_analyses(dossier_parts, parts_max), titres, groupes_connus)
     duree_ingestion = time.time() - t0
     print(f"│  ingestion  {rapport['evenements']:,} événements ({rapport['evenements_distincts']:,} distincts), "
           f"{rapport['liens']:,} liens, {rapport['notions_internees']:,} notions, en {duree_ingestion:.0f} s "
@@ -633,10 +672,16 @@ def main(argv: list[str] | None = None) -> None:
     print(f"│  sauvée     {taille / 1e6:,.0f} Mo en {time.time() - t0:.0f} s → {sortie}")
     exemple = echantillon_lisible(base, ["cat", "water", "france", "build", "eat", "paris", "einstein"])
     sortie.with_suffix(".txt").write_text(exemple, encoding="utf-8")
+    import resource
     rapport.update({
         "source": nom, "articles": len([t for t in titres if t]), "seuil_groupe": seuil_groupe,
+        "parts_lues": len(parts_a_lire(dossier_parts, parts_max)), "parts_max": parts_max,
         "groupes_retenus": len(groupes_connus), "notion_count": base.notion_count(),
         "liens_profil": base.global_links_count(), "ids_alloues": base.allocated(),
+        # la mémoire du processus principal (celui qui porte la base) : le pic (ru_maxrss) et la résidente à la fin (VmRSS),
+        # pour mesurer le coût mémoire par part et décider combien de parts de Wikipédia tiennent dans 62 Go
+        "memoire_principal_pic_mo": round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024),
+        "memoire_principal_fin_mo": round(_memoire_residente_mo()),
         "processus_ingestion": processus_ingestion, "duree_groupes_s": round(duree_groupes),
         "duree_analyse_s": round(duree_analyse), "duree_ingestion_s": round(duree_ingestion),
         "duree_totale_s": round(time.time() - debut_total), "taille_octets": taille,

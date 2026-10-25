@@ -166,3 +166,29 @@ def test_ingestion_parallele_donne_la_meme_base(tmp_path):
     sequentielle.save(str(tmp_path / "s.rkyv"))
     parallele.save(str(tmp_path / "p.rkyv"))
     assert (tmp_path / "s.rkyv").read_bytes() == (tmp_path / "p.rkyv").read_bytes()   # mêmes ids, dans le même ordre
+
+
+def test_parts_max_lit_les_premieres_parts(tmp_path):
+    """`--parts-max N` : les deux passes ne lisent que les N premières parts, et les titres restent ceux des premiers documents."""
+    from cortex.analyse import ecrire_analyse
+    from ingestion.vers_takalaya import (LANGUE_DOCUMENTS, compter_groupes_parallele, documents_analyses, ingerer, ingerer_parallele,
+                                         parts_a_lire)
+    dossier = tmp_path / "analyse"
+    dossier.mkdir()
+    ecrire_analyse(["The Mask of Fu Manchu is a 1932 adventure film directed by Charles Brabin.", "Cats do not eat vegetables."],
+                   dossier / "part0000.gz")
+    ecrire_analyse(["Xawery Żuławski is a Polish film director. He is the son of actress Małgorzata Braunek."], dossier / "part0001.gz")
+    titres = ["The Mask of Fu Manchu", "Cat", "Xawery Żuławski"]
+    assert [p.name for p in parts_a_lire(dossier, 1)] == ["part0000.gz"] and len(parts_a_lire(dossier)) == 2
+    assert len(list(documents_analyses(dossier, parts_max=1))) == 2
+    groupes, documents_par_part, _ = compter_groupes_parallele(dossier, 2, 2, parts_max=1)
+    assert documents_par_part == [2]
+    base = takalaya.Takalaya("en", **FAMILLES)
+    rapport = ingerer_parallele(base, dossier, titres, groupes, documents_par_part, 2, parts_max=1)
+    assert rapport["documents"] == 2
+    titres_dans_la_base = {base.name_in(i, LANGUE_DOCUMENTS) for i in range(base.allocated())} - {None}
+    assert titres_dans_la_base == {"The Mask of Fu Manchu", "Cat"} and base.id("xawery żuławski") is None   # la part 1 n'est pas lue
+    sequentielle = takalaya.Takalaya("en", **FAMILLES)
+    assert ingerer(sequentielle, documents_analyses(dossier, parts_max=1), titres, groupes) == {k: v for k, v in rapport.items()
+                                                                                              if k != "memoire_ouvrier_mo"}
+    assert (sequentielle.notion_count(), sequentielle.allocated()) == (base.notion_count(), base.allocated())
