@@ -1107,6 +1107,14 @@ sont dedans, et les 330 000 du train ajoutent des chemins) ; questions entièrem
 (8 662 / 11 969 — le dénominateur monte de 10 375 à 11 969 : plus d'entités de questions sont présentes, la part à portée baisse de
 81,2 %) ; `couverture.py` 480 s (130 s sur la base du dev : base cinq fois plus grosse et plus connectée) ; **compose 35,2 % (4 429 justes)**
 contre 4 424 (`dev.json.compose.2wiki-tout.jsonl`), 101 s. Test : `test_exporter_contextes_2wiki_plusieurs_fichiers` ; 95 verts.
+**Reconstruite avec les règles commitées en `2d1f9f8`** (alias plausibles, nom de naissance ≠ lieu, formes propres de parenté ; la
+première construction avait pu lire des règles non commitées) : analyse gardée, 135 s (passe 1 15 s, passe 2 110 s à 12 processus),
+écrite en `2wiki-tout.v2.rkyv` puis déplacée par `mv` sur `2wiki-tout.rkyv` (un lecteur voit l'ancienne ou la nouvelle, jamais un
+fichier à moitié écrit). Avant → après : événements 1 940 805 → 1 940 348, liens 6 268 316 → 6 240 563 (−27 753 : les alias filtrés),
+notions 1 879 555 → 1 868 862, liens de profil 8 146 974 → 8 119 520, 2 486 liens refusés (réflexifs), 908 → 905 Mo, principal au pic
+3 351 → 3 324 Mo ; sur le dev : couverture 77,8 % → **77,2 % (24 031 / 31 120)** (moins d'alias = moins de sauts gratuits ; toujours
+au-dessus des 76,8 % de la base du dev seul), questions entièrement couvertes 55,4 → 54,3 %, ancres 72,4 → 71,8 % (8 574 / 11 945),
+compose 4 429 → **4 432 justes** (35,2 %). `2wiki-tout.rkyv` est depuis cette version celle des règles commitées.
 
 ## 7.3 — Le calendrier, et les points de décision
 
