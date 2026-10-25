@@ -126,7 +126,9 @@ déjà entraîné (SmolLM2-360M, Qwen2.5-0.5B) réglé pour mettre en phrase, ja
    (`poc/intellect/traces.py`, des centaines de milliers d'exemples) ; renforcement ensuite : récompense 1 / 0 depuis takalaya (la
    réponse d'une question générée est connue par construction ; 2Wiki pour les compositions), petit coût par action. Heures, pas jours.
    Fichier : `poc/intellect/entrainer_politique.py`.
-5. **La sortie, non générative d'abord** : la notion ou le composé rendu par `render` et des gabarits par rôle (`generer.py` à l'envers),
+5. **La sortie — l'« interface générative » (nom décidé par l'utilisateur le 25 octobre 2026 : ce que les documents appelaient « le
+   petit modèle de langue » ou « le LLM » s'appelle désormais l'interface générative ; ce n'est pas un modèle qui sait, c'est la couche
+   qui met en phrase ce que takalaya et la politique ont trouvé) — non générative d'abord** : la notion ou le composé rendu par `render` et des gabarits par rôle (`generer.py` à l'envers),
    la justification est le chemin. Plus tard, au choix : un décodeur minuscule entraîné sur nos seuls chemins → phrases, ou un petit
    modèle ouvert en peau de langue (LoRA), soumis au test d'éditabilité (§4.3).
 

@@ -168,6 +168,11 @@ la session) ; compter plusieurs heures d'analyse puis l'ingestion à un seul cœ
 double : vérifier `ps aux | grep vers_takalaya` ; **ne jamais `pkill -f` avec un motif qui apparaît dans sa propre ligne de
 commande** (ça a tué le shell de l'assistant une fois).
 
+**Vocabulaire décidé par l'utilisateur le 25 octobre 2026 : « interface générative »** = la couche qui met en phrase la réponse
+(ce que les documents appelaient « le petit modèle de langue », « le micro-LLM », « le LLM ») ; elle ne sait rien, elle verbalise ce
+que takalaya et la politique ont trouvé. Employer ce nom partout désormais (PLAN §2.4, pièce 5). État : pas encore codée ; la sortie
+actuelle est `render` + gabarits (non générative).
+
 **Le monde A est validé (25 octobre 2026, `docs/PLAN-INTELLECT.md` §2.4)** : pas de modèle de langue entraîné de zéro ; un lecteur
 déterministe (spaCy + extracteur, k lectures), des plongements de notions calculés depuis les PMI de takalaya, une politique à pointeur
 (~10 M de paramètres) qui choisit des actions takalaya et désigne la réponse, entraînée par imitation puis renforcement (récompense
