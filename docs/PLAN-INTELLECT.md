@@ -132,6 +132,20 @@ déjà entraîné (SmolLM2-360M, Qwen2.5-0.5B) réglé pour mettre en phrase, ja
    la justification est le chemin. Plus tard, au choix : un décodeur minuscule entraîné sur nos seuls chemins → phrases, ou un petit
    modèle ouvert en peau de langue (LoRA), soumis au test d'éditabilité (§4.3).
 
+**Rappel de la thèse, posé par l'utilisateur le 25 octobre 2026 au soir, après la deuxième campagne (§7.4)** : c'est le cortex
+(l'interface générative, la partie apprise) qui doit **apprendre à parcourir takalaya**, pas takalaya qui doit donner la réponse par un
+programme écrit à la main. Le répondeur composé (`compose.py`) et le répondeur à un événement (`sans_modele.py`) sont des programmes
+où le chemin est écrit par nous (« director puis mother ») : ils servent à deux choses seulement — mesurer que les faits sont dans la
+base (couverture) et donner le plafond d'un parcours parfait sur ce que la base contient (25,3 % sur 2Wiki) — et ne démontrent rien de
+la thèse. La politique à pointeur actuelle choisit parmi des candidats que la règle est allée chercher : la règle marche, la
+politique montre du doigt. **Décidé** : la pièce 3 se code maintenant comme un **marcheur appris** — état = la question en vecteurs
++ le nœud courant ; actions = les sorties que takalaya offre depuis ce nœud (chaque lien de profil par rôle, chaque événement où le
+nœud est partie et ses autres parties) + « répondre ici » ; apprentissage sans règle : le plus court chemin dans la base entre
+l'entité de la question et la réponse connue (recherche en largeur sur takalaya) sert de démonstration, puis renforcement avec la
+récompense 1/0 ; mesure : réponses exactes sur 2Wiki contre les 25,3 % du programme à la main (la borne à atteindre, puis à
+dépasser), et le test d'éditabilité. Reste déterministe : la reconnaissance des entités de départ dans la question, les plongements.
+Fichiers : `poc/intellect/marcheur.py`, `entrainer_marcheur.py`.
+
 **Ce que ça unifie** : les ancres (§2.3) et les requêtes (C2) sont deux actions de la même politique ; le « raisonneur de graphe » du
 §2.3 est le réseau à pointeur ; C1 devient l'encodage de la frontière. **Ce qui est à nous** : une base de comptes modifiables dont
 dépendent les faits, les plongements et la récompense — changer un fait change tout, sans réentraînement.

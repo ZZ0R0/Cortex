@@ -173,6 +173,12 @@ commande** (ça a tué le shell de l'assistant une fois).
 que takalaya et la politique ont trouvé. Employer ce nom partout désormais (PLAN §2.4, pièce 5). État : pas encore codée ; la sortie
 actuelle est `render` + gabarits (non générative).
 
+**La thèse, rappelée par l'utilisateur le 25 octobre au soir : c'est le cortex qui apprend à parcourir takalaya**, pas takalaya
+qui répond par un programme écrit à la main. `compose.py` et `sans_modele.py` sont des programmes à chemin écrit par nous : ils
+mesurent (couverture, plafond 25,3 % sur 2Wiki), ils ne démontrent rien. La pièce apprise se code en **marcheur** (`poc/intellect/
+marcheur.py` : depuis le nœud de départ, choisir parmi les sorties que takalaya offre, s'arrêter sur la réponse ; démonstrations = plus
+courts chemins trouvés dans la base, puis renforcement) — PLAN §2.4.
+
 **Le monde A est validé (25 octobre 2026, `docs/PLAN-INTELLECT.md` §2.4)** : pas de modèle de langue entraîné de zéro ; un lecteur
 déterministe (spaCy + extracteur, k lectures), des plongements de notions calculés depuis les PMI de takalaya, une politique à pointeur
 (~10 M de paramètres) qui choisit des actions takalaya et désigne la réponse, entraînée par imitation puis renforcement (récompense
