@@ -235,6 +235,18 @@ def ramener_sujet_au_titre(mots: list[Mot], titre: str | None) -> tuple[list[Mot
     return sortie, m.base
 
 
+def _forme_ecrite(m: Mot) -> list[str]:
+    """Les mots de la forme écrite d'un `Mot`, en minuscules, sans ponctuation, le tiret comme un espace — pour comparer au titre.
+
+    Exemple : `Destinies` → ["destinies"] ; `Mothiram(` → ["mothiram"] ; un mot déjà fusionné (`frank r. strayer`, dont la forme
+    écrite n'est que celle de sa tête) → les mots de sa base.
+    """
+    if " " in m.base:
+        return m.base.split(" ")
+    texte = re.sub(r"[^\w\s'.]", " ", m.forme.lower().replace("-", " "))
+    return texte.split() or [m.base]
+
+
 def fusionner_titre(mots: list[Mot], titre: str | None) -> list[Mot]:
     """Le titre de l'article, écrit tel quel dans la phrase, devient une seule notion — même s'il n'est pas une suite de noms propres.
 
@@ -242,7 +254,8 @@ def fusionner_titre(mots: list[Mot], titre: str | None) -> list[Mot]:
     be, a, film] ; « The Mask of Fu Manchu » → [`the mask of fu manchu`, be, …] (après la fusion des noms propres, « fu manchu » est déjà
     un mot : la comparaison se fait sur la suite des bases jointes par des espaces).
     Ce qu'elle fait : la forme du titre (`forme_du_titre`) ; pour chaque position, la suite des bases des mots suivants jointes par des
-    espaces ; dès qu'elle égale la forme du titre, la plage est fusionnée (tête : le mot dont le gouverneur est hors de la plage, sinon
+    espaces, et la suite de leurs formes écrites en minuscules (« Tangled Destinies » a pour bases « tangled destiny » : sans la forme
+    écrite, le titre n'est jamais retrouvé et l'article n'a pas de notion) ; dès que l'une égale la forme du titre, la plage est fusionnée (tête : le mot dont le gouverneur est hors de la plage, sinon
     le dernier), catégorie PROPN ; puis `_refaire_indices`.
     """
     if not titre:
@@ -257,15 +270,17 @@ def fusionner_titre(mots: list[Mot], titre: str | None) -> list[Mot]:
     categorie: dict[int, str] = {}
     i = 0
     while i < n:
-        morceaux: list[str] = []
+        morceaux: list[str] = []          # la suite des bases (« tangle destiny »)
+        ecrits: list[str] = []            # la suite des formes écrites (« tangled destinies ») : le titre garde son pluriel et son participe
         j = i
         trouve = None
-        while j < n and len(morceaux) < len(cible):
+        while j < n and len(morceaux) < len(cible) and len(ecrits) < len(cible):
             morceaux.extend(mots[j].base.split(" "))
-            if morceaux == cible:
+            ecrits.extend(_forme_ecrite(mots[j]))
+            if morceaux == cible or ecrits == cible:
                 trouve = j
                 break
-            if morceaux != cible[: len(morceaux)]:
+            if morceaux != cible[: len(morceaux)] and ecrits != cible[: len(ecrits)]:
                 break
             j += 1
         if trouve is None:
@@ -309,8 +324,36 @@ def propager_sujet_relatives(mots: list[Mot]) -> list[Mot]:
             x = nom.gouverneur
         if x is None:
             continue
-        passif = any(m.gouverneur == v and m.relation in ("agent", "auxpass") for m in mots)
+        # « directed and written by Luis Saslavsky » : le « by » n'est que sur le second verbe ; le premier est un participe passé
+        # (VerbForm=Part, Tense=Past), ce qui suffit en anglais pour un passif ; et l'agent du coordonné vaut pour lui
+        coordonnes = [c for c, m in enumerate(mots) if m.relation == "conj" and m.gouverneur == v and m.categorie == "VERB"]
+        participe = "VerbForm=Part" in verbe.traits and "Tense=Past" in verbe.traits
+        passif = participe or any(m.gouverneur in (v, *coordonnes) and m.relation in ("agent", "auxpass") for m in mots)
         sujet = mots[x]
         ajouts.append(Mot(forme=sujet.forme, base=sujet.base, categorie=sujet.categorie, relation="nsubjpass" if passif else "nsubj",
                           gouverneur=v, traits=sujet.traits))
+        for c in coordonnes:
+            ajouts.append(Mot(forme=sujet.forme, base=sujet.base, categorie=sujet.categorie, relation="nsubjpass" if passif else "nsubj",
+                              gouverneur=c, traits=sujet.traits))
+            ajouts += _agents_partages(mots, de=c, vers=v) + _agents_partages(mots, de=v, vers=c)
     return mots + ajouts if ajouts else mots
+
+
+def _agents_partages(mots: list[Mot], de: int, vers: int) -> list[Mot]:
+    """Le complément d'agent (« by Y ») du verbe `de`, recopié sur le verbe `vers`, s'il n'en a pas déjà un.
+
+    Exemple : [direct(acl), and, write(conj→direct), by(agent→write), luis saslavsky(pobj→by, préfixe agent)] → un mot
+    `luis saslavsky` de relation `pobj`, préfixe agent, gouverné par `direct` : l'extracteur en fait `direct{agent: luis saslavsky}`.
+    Ce qu'elle fait : si `vers` a déjà un dépendant `agent`, rien ; sinon, pour chaque `by` (relation `agent`) de `de`, chaque
+    objet (`pobj`) de ce `by` est recopié, gouverné directement par `vers`, avec le préfixe `\x00agent` que `extraction.role` lit.
+    """
+    if any(m.gouverneur == vers and m.relation == "agent" for m in mots):
+        return []
+    copies: list[Mot] = []
+    for b, m in enumerate(mots):
+        if m.gouverneur == de and m.relation == "agent":
+            for o in mots:
+                if o.gouverneur == b and o.relation == "pobj" and o.est_notion():
+                    copies.append(Mot(forme=o.forme, base=o.base, categorie=o.categorie, relation="pobj", gouverneur=vers,
+                                      traits=o.traits, prefixe="\x00agent"))
+    return copies

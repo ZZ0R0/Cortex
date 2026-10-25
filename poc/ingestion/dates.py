@@ -153,6 +153,83 @@ def detecter_dates(mots: list[Mot]) -> list[Mot]:
     return final
 
 
+ROLE_LIEU_NAISSANCE, ROLE_LIEU_MORT, ROLE_ALIAS = "lieu_naissance", "lieu_mort", "alias"
+VERBES_PARENTHESE = {"bear", "know", "name", "christen", "call", "die", "baptize"}   # les seuls verbes tolérés dans la parenthèse
+
+
+def parenthese_du_sujet(mots: list[Mot]) -> tuple[int, int | None, int | None, list[int], list[int], int | None] | None:
+    """La parenthèse biographique qui suit le sujet de la phrase, lue par la position des mots : (sujet, naissance, mort, lieux de
+    naissance, lieux de mort, nom de naissance), en positions dans `mots`, ou `None`.
+
+    À quoi ça sert : « Michael Doeberl( 15 January 1861, Waldsassen – 24 March 1928, Partenkirchen) was a German historian » ou
+    « Cornel Wilde( born Kornél Lajos Weisz; October 13, 1912 – October 16, 1989) was … » : spaCy accroche ces dates et ces lieux
+    n'importe où (appos de la date précédente, du lieu…), et la règle 1 par dépendances les manque ; sur le dev de 2Wiki, c'est la
+    première cause des dates de naissance absentes après la règle du titre.
+    Exemple : sur la phrase de Doeberl, après `detecter_dates` et la fusion des noms : (0, 1, 3, [2], [4], None) — le sujet
+    `michael doeberl`, la naissance `d:1861-01-15`, la mort `d:1928-03-24`, le lieu de naissance `waldsassen`, le lieu de mort
+    `partenkirchen`.
+    Ce qu'elle fait : la racine est le premier mot de gouverneur -1 ; le sujet est son premier `nsubj` / `nsubjpass`, un nom propre
+    (PROPN) placé avant elle ; la fenêtre est ce qui sépare le sujet de la racine, au plus 16 mots, sans autre verbe que ceux de
+    `VERBES_PARENTHESE` (sinon c'est une relative, pas une parenthèse) ; la première date de la fenêtre est la naissance, la deuxième la
+    mort — s'il n'y a qu'une date, elle est la naissance seulement si « bear » la précède dans la fenêtre, la mort si « die » la
+    précède ; les noms propres entre la naissance et la mort sont les lieux de naissance, ceux après la mort les lieux de mort ; un
+    nom propre qui suit « bear » avant la première date est le nom de naissance.
+    """
+    racine = next((i for i, m in enumerate(mots) if m.gouverneur == -1), None)
+    if racine is None:
+        return None
+    sujet = next((i for i, m in enumerate(mots) if m.gouverneur == racine and m.relation in ("nsubj", "nsubjpass")), None)
+    if sujet is None or sujet >= racine or mots[sujet].categorie != "PROPN" or racine - sujet > 17:
+        return None
+    fenetre = list(range(sujet + 1, racine))
+    if any(mots[k].categorie == "VERB" and mots[k].base not in VERBES_PARENTHESE for k in fenetre):
+        return None
+    dates = [k for k in fenetre if est_date(mots[k].base)]
+    if not dates:
+        return None
+    naissance: int | None = None
+    mort: int | None = None
+    if len(dates) >= 2:
+        naissance, mort = dates[0], dates[1]
+    else:
+        avant = {mots[k].base for k in fenetre if k < dates[0] and mots[k].categorie == "VERB"}
+        if "bear" in avant:
+            naissance = dates[0]
+        elif "die" in avant:
+            mort = dates[0]
+        else:
+            return None
+    nom_de_naissance = None
+    premiere = dates[0]
+    if "bear" in {mots[k].base for k in fenetre if k < premiere}:
+        nom_de_naissance = next((k for k in fenetre if k < premiere and mots[k].categorie == "PROPN"
+                                 and any(mots[j].base == "bear" for j in fenetre if j < k)), None)
+    lieux_naissance = [k for k in fenetre if naissance is not None and k > naissance and (mort is None or k < mort)
+                       and mots[k].categorie == "PROPN"]
+    lieux_mort = [k for k in fenetre if mort is not None and k > mort and mots[k].categorie == "PROPN"]
+    return sujet, naissance, mort, lieux_naissance, lieux_mort, nom_de_naissance
+
+
+def liens_de_la_parenthese(mots: list[Mot]) -> list[tuple[str, str, str]]:
+    """Les liens (porteur, rôle, cible) que la parenthèse du sujet apporte en plus des dates : lieux de naissance et de mort, nom de
+    naissance.
+
+    Exemple : sur « Michael Doeberl( 15 January 1861, Waldsassen – 24 March 1928, Partenkirchen) was … » :
+    [("michael doeberl", "lieu_naissance", "waldsassen"), ("michael doeberl", "lieu_mort", "partenkirchen")] ; sur « Cornel Wilde( born
+    Kornél Lajos Weisz; October 13, 1912 – …) » : [("cornel wilde", "alias", "kornél lajos weisz")].
+    """
+    paren = parenthese_du_sujet(mots)
+    if paren is None:
+        return []
+    sujet, _, _, lieux_naissance, lieux_mort, nom = paren
+    porteur = mots[sujet].base
+    sortie = [(porteur, ROLE_LIEU_NAISSANCE, mots[k].base) for k in lieux_naissance]
+    sortie += [(porteur, ROLE_LIEU_MORT, mots[k].base) for k in lieux_mort]
+    if nom is not None and mots[nom].base != porteur:
+        sortie.append((porteur, ROLE_ALIAS, mots[nom].base))
+    return sortie
+
+
 def _sujet(mots: list[Mot], verbe: int) -> int | None:
     """Le sujet d'un verbe : son nsubj / nsubjpass, sinon le nom qu'il qualifie (relative `acl` / `relcl`)."""
     for k, m in enumerate(mots):
@@ -184,6 +261,16 @@ def regles_dates(mots: list[Mot]) -> list[tuple[str, str, str]]:
     sortie: list[tuple[str, str, str]] = []
     positions = [i for i, m in enumerate(mots) if est_date(m.base)]
     attribuees: set[int] = set()
+    # 0. la parenthèse du sujet de la phrase, lue par la position et non par les dépendances
+    paren = parenthese_du_sujet(mots)
+    if paren is not None:
+        sujet, naissance, mort, _, _, _ = paren
+        if naissance is not None:
+            sortie.append((mots[naissance].base, ROLE_NAISSANCE, mots[sujet].base))
+            attribuees.add(naissance)
+        if mort is not None:
+            sortie.append((mots[mort].base, ROLE_MORT, mots[sujet].base))
+            attribuees.add(mort)
     # 1. la paire entre parenthèses après un nom propre
     for a, b in zip(positions, positions[1:]):
         if b - a > 2 or a in attribuees:

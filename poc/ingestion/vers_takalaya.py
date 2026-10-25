@@ -47,7 +47,7 @@ from cortex import analyse, parallele  # noqa: E402
 from cortex.comptage import forme_utile  # noqa: E402
 from cortex.corpus import nettoyer_balisage  # noqa: E402
 from cortex.extraction import Mot, fusionner_groupes, groupes, index_groupes, triplets  # noqa: E402
-from ingestion.dates import ROLE_TEMPS, detecter_dates, est_date, regles_dates, valeur_de_date  # noqa: E402
+from ingestion.dates import ROLE_TEMPS, detecter_dates, est_date, liens_de_la_parenthese, regles_dates, valeur_de_date  # noqa: E402
 from ingestion.entites import (fusionner_groupes_contigus, fusionner_noms_propres, fusionner_titre, forme_du_titre,  # noqa: E402
                                propager_sujet_relatives, ramener_pronoms, ramener_sujet_au_titre)
 
@@ -246,6 +246,9 @@ class Ingestion:
         for date, role, porteur in regles_dates(mots):
             if forme_utile(porteur) or est_date(porteur):
                 self.lien_date(porteur, role, date)
+        for source, role, cible in liens_de_la_parenthese(mots):              # « ( 15 January 1861, Waldsassen – … ) » : les lieux, le nom de naissance
+            if forme_utile(source) and forme_utile(cible) and source != cible:
+                self.lien(source, role, cible)
         # les règles d'extraction par relation (REGLES_RELATIONS, ci-dessous) : chacune rend des événements et des liens à écrire
         doc_node = self.base.intern_in(LANGUE_DOCUMENTS, titre) if titre else None
         for regle in REGLES_RELATIONS:

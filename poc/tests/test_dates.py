@@ -80,3 +80,44 @@ def test_sujet_au_titre():
     assert t.id("charles joel saunders") in [c for c, _ in t.links(t.id("charles saunders"), t.role("alias"))]
     mort, _ = r.resoudre("May 25, 1914")
     assert t.weight(t.id("madame pasca"), t.vocabulary_id("mort"), mort[0]) == 1
+
+
+def test_parenthese_du_sujet():
+    """La parenthèse biographique lue par la position (dates.parenthese_du_sujet) : lieux et nom de naissance dedans."""
+    from ingestion.dates import liens_de_la_parenthese
+    phrases = ["Michael Doeberl( 15 January 1861, Waldsassen – 24 March 1928, Partenkirchen) was a German historian who specialized in Bavarian history.",
+               "Cornel Wilde( born Kornél Lajos Weisz; October 13, 1912 – October 16, 1989) was a Hungarian- American actor and film director.",
+               "Jim Wynorski (born August 14, 1950 in Glen Cove, Long Island, New York) is an American screenwriter, director, and producer."]
+    titres = ["Michael Doeberl", "Cornel Wilde", "Jim Wynorski"]
+    dates_attendues = [{("d:1861-01-15", "naissance", "michael doeberl"), ("d:1928-03-24", "mort", "michael doeberl")},
+                       {("d:1912-10-13", "naissance", "cornel wilde"), ("d:1989-10-16", "mort", "cornel wilde")},
+                       {("d:1950-08-14", "naissance", "jim wynorski")}]
+    liens_attendus = [{("michael doeberl", "lieu_naissance", "waldsassen"), ("michael doeberl", "lieu_mort", "partenkirchen")},
+                      {("cornel wilde", "alias", "kornél lajos weisz")}, set()]
+    for phrase, titre, dates, liens, mots in zip(phrases, titres, dates_attendues, liens_attendus, analyser(phrases)):
+        mots = ramener_pronoms(fusionner_titre(fusionner_noms_propres(detecter_dates(mots)), titre), titre)
+        assert set(regles_dates(mots)) >= dates, (phrase, regles_dates(mots))
+        assert set(liens_de_la_parenthese(mots)) >= liens, (phrase, liens_de_la_parenthese(mots))
+
+
+def test_titre_forme_ecrite_et_participe_coordonne():
+    """« Tangled Destinies » (bases « tangled destiny ») est fusionné sur la forme écrite ; « directed and written by Y » donne Y agent
+    des deux verbes et le titre patient."""
+    from ingestion.entites import propager_sujet_relatives
+    phrases = ["Tangled Destinies is a 1932 American film directed by Frank R. Strayer.",
+               "Crimen a las tres is a Argentine crime film directed and written by Luis Saslavsky.",
+               "Heroes of the Street is a 1922 American silent crime drama film directed by William Beaudine."]
+    titres = ["Tangled Destinies", "Crimen a las tres", "Heroes of the Street"]
+    t = takalaya.Takalaya("en", **FAMILLES)
+    ing = Ingestion(t)
+    for phrase, titre, mots in zip(phrases, titres, analyser(phrases)):
+        m = ramener_pronoms(fusionner_titre(fusionner_noms_propres(detecter_dates(mots)), titre), titre)
+        assert m[0].base == titre.lower() and m[0].categorie == "PROPN", (phrase, [x.base for x in m[:3]])
+        ing.document(mots, titre)
+    rendus = {t.render(e) for n in ("tangled destinies", "crimen a las tres", "heroes of the street") for e in t.occurrences_all(t.id(n))}
+    assert "direct{agent: frank r. strayer, patient: tangled destinies}" in rendus, rendus
+    assert "write{agent: luis saslavsky, patient: crimen a las tres}" in rendus, rendus
+    assert any(r.startswith("direct{") and "agent: luis saslavsky" in r and "patient: crimen a las tres" in r for r in rendus), rendus
+    assert "direct{agent: william beaudine, patient: heroes of the street}" in rendus, rendus
+    annee, _ = Resolveur(t).resoudre("1922")
+    assert t.weight(t.id("heroes of the street"), t.vocabulary_id("publication"), annee[0]) == 1
