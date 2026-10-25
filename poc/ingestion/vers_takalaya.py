@@ -184,6 +184,72 @@ def charger_regles() -> None:
         inscrire_regle(regle)
 
 
+def operations_du_document(mots: list[Mot], titre: str | None, groupes_connus: set[str], lg_max: int = 0) -> list[tuple]:
+    """Tout ce qu'un document analysé donne à écrire dans la base, calculé SANS la base : des tuples sérialisables.
+
+    À quoi ça sert : c'est la moitié coûteuse de l'ingestion (les règles d'entités, les dates, les règles par relation, l'extracteur),
+    la seule qui ait besoin de plusieurs cœurs. Comme elle ne touche pas la base, elle tourne dans des processus ouvriers
+    (`ingerer_parallele`) ; le processus principal n'a plus qu'à écrire (`Ingestion.appliquer`).
+    Exemple : « Cats do not eat vegetables. » sous le titre « Cat » donne `[("document",), ("evenement", "eat",
+    [("agent", "cat"), ("patient", "vegetable")], True)]` ; « The black cat » donne `[("document",), ("lien", "black", "attribut", "cat")]`.
+    Ce qu'elle fait : fusionne les dates, les noms propres, le titre, les pronoms, les groupes connus (contigus) ; propage le sujet
+    aux relatives ; émet l'alias du titre, les liens de dates (naissance, mort, publication, temps), les liens de la parenthèse
+    biographique, puis la marque « document » (la provenance), les événements et liens de chaque règle de `REGLES_RELATIONS`, et
+    enfin les triplets de l'extracteur : un événement par verbe de la phrase (sa position) et par polarité, un lien de profil pour
+    les gouverneurs non verbaux, un compteur « ecartes » pour les triplets sans forme utile. L'ordre des tuples est l'ordre des
+    écritures de l'ancienne méthode `Ingestion.document`.
+    """
+    operations: list[tuple] = []
+    mots = detecter_dates(mots)                                        # les dates d'abord (ingestion/dates.py) : « may » d'une date
+    mots = ramener_pronoms(fusionner_titre(fusionner_noms_propres(mots), titre), titre)  # puis les entités (entites.py)
+    mots, alias = ramener_sujet_au_titre(mots, titre)                  # le sujet de la première phrase est l'article
+    if groupes_connus:
+        mots = fusionner_groupes_contigus(mots, groupes_connus, lg_max)
+    mots = propager_sujet_relatives(mots)                              # « X is a film directed by Y » : X est le patient de direct
+    if alias and titre and forme_utile(alias):
+        operations.append(("lien", forme_du_titre(titre), ROLE_ALIAS, alias))   # « charles saunders →alias→ charles joel saunders »
+    # les dates : des liens explicites (naissance, mort, publication, temps) vers leur porteur, en quantités
+    for date, role, porteur in regles_dates(mots):
+        if forme_utile(porteur) or est_date(porteur):
+            operations.append(("lien_date", porteur, role, date))
+    for source, role, cible in liens_de_la_parenthese(mots):              # « ( 15 January 1861, Waldsassen – … ) » : les lieux, le nom de naissance
+        if forme_utile(source) and forme_utile(cible) and source != cible:
+            operations.append(("lien", source, role, cible))
+    # les règles d'extraction par relation (REGLES_RELATIONS) : chacune rend des événements et des liens à écrire
+    operations.append(("document",))
+    for regle in REGLES_RELATIONS:
+        evenements_regle, liens_regle = regle(mots, titre)
+        for verbe, parties, nie in evenements_regle:
+            operations.append(("evenement", verbe, list(parties), bool(nie)))
+        for source, role, cible in liens_regle:
+            if est_date(cible):
+                operations.append(("lien_date", source, role, cible))
+            elif forme_utile(source) and forme_utile(cible) and source != cible:
+                operations.append(("lien", source, role, cible))
+    # un événement par VERBE DE LA PHRASE (sa position), pas par lemme : deux phrases du même article qui emploient
+    # « build » font deux événements
+    evenements: dict[tuple[int, bool], tuple[str, list[tuple[str, str]]]] = {}
+    ecartes = 0
+    for t in triplets(mots):
+        if est_date(t.source):
+            # une date dans un événement : la partie `temps`, en quantité (la préposition ne dit rien : « in 1995 » n'est pas un lieu)
+            if 0 <= t.position < len(mots) and mots[t.position].categorie == "VERB" and forme_utile(t.cible):
+                evenements.setdefault((t.position, t.negation), (t.cible, []))[1].append((ROLE_TEMPS, t.source))
+            continue
+        if t.source == t.cible or not forme_utile(t.source) or not forme_utile(t.cible):
+            ecartes += 1
+            continue
+        if 0 <= t.position < len(mots) and mots[t.position].categorie == "VERB":
+            evenements.setdefault((t.position, t.negation), (t.cible, []))[1].append((t.role, t.source))
+        else:
+            operations.append(("lien", t.source, t.role, t.cible))
+    if ecartes:
+        operations.append(("ecartes", ecartes))
+    for (_, nie), (verbe, parties) in evenements.items():
+        operations.append(("evenement", verbe, parties, nie))
+    return operations
+
+
 class Ingestion:
     """L'écriture dans takalaya, avec ses caches (un mot → son id, un rôle → son id) et ses compteurs.
 
@@ -239,54 +305,37 @@ class Ingestion:
     def document(self, mots: list[Mot], titre: str | None = None) -> None:
         """Un document analysé → ses événements et ses liens dans la base.
 
-        Ce qu'elle fait : fusionne les groupes connus ; extrait les triplets ; regroupe par gouverneur verbe ceux dont le
-        gouverneur est un verbe (un événement par verbe et par polarité) ; écrit les autres en liens de profil ; chaque
-        événement reçoit la provenance du document.
+        Ce qu'elle fait : calcule les opérations du document (`operations_du_document`, sans la base), puis les écrit
+        (`appliquer`). Les deux moitiés sont séparées pour que la première tourne dans des processus ouvriers (`ingerer_parallele`).
         """
-        mots = detecter_dates(mots)                                        # les dates d'abord (ingestion/dates.py) : « may » d'une date
-        mots = ramener_pronoms(fusionner_titre(fusionner_noms_propres(mots), titre), titre)  # puis les entités (entites.py)
-        mots, alias = ramener_sujet_au_titre(mots, titre)                  # le sujet de la première phrase est l'article
-        if self.groupes_connus:
-            mots = fusionner_groupes_contigus(mots, self.groupes_connus, self.lg_max)
-        mots = propager_sujet_relatives(mots)                              # « X is a film directed by Y » : X est le patient de direct
-        if alias and titre and forme_utile(alias):
-            self.lien(forme_du_titre(titre), ROLE_ALIAS, alias)                 # « charles saunders →alias→ charles joel saunders »
-        # les dates : des liens explicites (naissance, mort, publication, temps) vers leur porteur, en quantités
-        for date, role, porteur in regles_dates(mots):
-            if forme_utile(porteur) or est_date(porteur):
-                self.lien_date(porteur, role, date)
-        for source, role, cible in liens_de_la_parenthese(mots):              # « ( 15 January 1861, Waldsassen – … ) » : les lieux, le nom de naissance
-            if forme_utile(source) and forme_utile(cible) and source != cible:
-                self.lien(source, role, cible)
-        # les règles d'extraction par relation (REGLES_RELATIONS, ci-dessous) : chacune rend des événements et des liens à écrire
-        doc_node = self.base.intern_in(LANGUE_DOCUMENTS, titre) if titre else None
-        for regle in REGLES_RELATIONS:
-            evenements_regle, liens_regle = regle(mots, titre)
-            for verbe, parties, nie in evenements_regle:
-                self.evenement(verbe, parties, nie, doc_node)
-            for source, role, cible in liens_regle:
-                if est_date(cible):
-                    self.lien_date(source, role, cible)
-                elif forme_utile(source) and forme_utile(cible) and source != cible:
-                    self.lien(source, role, cible)
-        # un événement par VERBE DE LA PHRASE (sa position), pas par lemme : deux phrases du même article qui emploient
-        # « build » font deux événements
-        evenements: dict[tuple[int, bool], tuple[str, list[tuple[str, str]]]] = {}
-        for t in triplets(mots):
-            if est_date(t.source):
-                # une date dans un événement : la partie `temps`, en quantité (la préposition ne dit rien : « in 1995 » n'est pas un lieu)
-                if 0 <= t.position < len(mots) and mots[t.position].categorie == "VERB" and forme_utile(t.cible):
-                    evenements.setdefault((t.position, t.negation), (t.cible, []))[1].append((ROLE_TEMPS, t.source))
-                continue
-            if t.source == t.cible or not forme_utile(t.source) or not forme_utile(t.cible):
-                self.compteurs["triplets_ecartes"] += 1
-                continue
-            if 0 <= t.position < len(mots) and mots[t.position].categorie == "VERB":
-                evenements.setdefault((t.position, t.negation), (t.cible, []))[1].append((t.role, t.source))
+        self.appliquer(operations_du_document(mots, titre, self.groupes_connus, self.lg_max), titre)
+
+    def appliquer(self, operations: list[tuple], titre: str | None = None) -> None:
+        """Écrit dans la base les opérations d'un document, dans leur ordre.
+
+        Exemple : `appliquer([("lien", "charles saunders", "alias", "charles joel saunders"), ("document",),
+        ("evenement", "direct", [("agent", "charles brabin"), ("patient", "the mask of fu manchu")], False)], "The Mask of Fu Manchu")`
+        écrit un lien de profil, interne le titre dans la langue « doc », puis un événement avec ce titre pour provenance.
+        Ce qu'elle fait : une opération est un tuple dont le premier élément dit quoi écrire — « lien » (`accumulate`), « lien_date »
+        (`accumulate` vers une quantité date), « document » (`intern_in` du titre : la provenance des événements qui suivent),
+        « evenement » (`event` + `add_provenance`), « ecartes » (compteur `triplets_ecartes`, rien n'est écrit). L'ordre des appels à la
+        base est exactement celui de l'ancienne méthode `document`, pour que les ids attribués soient les mêmes.
+        """
+        doc_node = None
+        for operation in operations:
+            genre = operation[0]
+            if genre == "lien":
+                self.lien(operation[1], operation[2], operation[3])
+            elif genre == "lien_date":
+                self.lien_date(operation[1], operation[2], operation[3])
+            elif genre == "document":
+                doc_node = self.base.intern_in(LANGUE_DOCUMENTS, titre) if titre else None
+            elif genre == "evenement":
+                self.evenement(operation[1], operation[2], operation[3], doc_node)
+            elif genre == "ecartes":
+                self.compteurs["triplets_ecartes"] += operation[1]
             else:
-                self.lien(t.source, t.role, t.cible)
-        for (_, nie), (verbe, parties) in evenements.items():
-            self.evenement(verbe, parties, nie, doc_node)
+                raise ValueError(f"opération inconnue : {genre!r}")
 
     def lien(self, source: str, role: str, cible: str) -> None:
         """Un lien de profil `source →rôle→ cible`, +1."""
@@ -337,6 +386,161 @@ def ingerer(base, documents: Iterable[list[Mot]], titres: list[str] | None, grou
     return ing.rapport()
 
 
+# ─────────────────── 3 bis. les deux passes sur plusieurs cœurs ───────────────────
+#
+# L'ingestion séquentielle tient sur UN cœur Python : 10 min pour Wikipédia simplifié, ~5 h estimées pour Wikipédia anglais, alors que
+# la machine en a 80. Le coût est dans le calcul des opérations (`operations_du_document`), pas dans l'écriture takalaya (en Rust).
+# Donc : N processus ouvriers lisent chacun des parts d'analyse ENTIÈRES (une part = un lot : les titres `titres[n]` restent alignés,
+# le nombre de documents de chaque part étant compté à la passe 1) et rendent, par document, la liste de ses opérations ; le
+# processus principal, seul, les écrit dans l'ordre des parts et des documents — exactement l'ordre de la version séquentielle,
+# donc les mêmes ids. Les tâches sont soumises par fenêtre (`TACHES_EN_VOL_PAR_PROCESSUS` par ouvrier) : sans fenêtre, `Pool.imap`
+# laisse les ouvriers prendre de l'avance sans limite et les opérations de toutes les parts s'empilent dans la mémoire du principal
+# quand l'écrivain est plus lent qu'eux.
+
+TACHES_EN_VOL_PAR_PROCESSUS = 2
+_CONTEXTE_INGESTION: dict = {}
+
+
+def _memoire_pic_mo() -> float:
+    """Le pic de mémoire résidente du processus courant (VmHWM de /proc/self/status), en mégaoctets ; 0 si indisponible."""
+    try:
+        for ligne in open("/proc/self/status"):
+            if ligne.startswith("VmHWM:"):
+                return int(ligne.split()[1]) / 1024
+    except OSError:
+        pass
+    return 0.0
+
+
+def _resultats_en_ordre(pool, fonction, taches: list, en_vol: int) -> Iterator:
+    """Exécute `fonction` sur chaque tâche dans le bassin et rend les résultats DANS L'ORDRE des tâches, au plus `en_vol` soumises d'avance.
+
+    Exemple : 512 parts, 6 processus, `en_vol` 12 : les tâches 0 à 11 sont soumises ; dès que le résultat de la part 0 est rendu, la
+    part 12 est soumise ; le principal ne détient jamais plus de 12 résultats ou tâches en attente.
+    Ce qu'elle fait : une file d'`AsyncResult` ; on attend le plus ancien, on soumet le suivant, on rend. `Pool.imap` ferait la même
+    chose dans l'ordre mais sans borne : il alimente tous les ouvriers d'avance et garde tous les résultats non consommés.
+    """
+    from collections import deque
+    attente: deque = deque()
+    suivant = 0
+    while suivant < len(taches) and len(attente) < en_vol:
+        attente.append(pool.apply_async(fonction, (taches[suivant],)))
+        suivant += 1
+    while attente:
+        resultat = attente.popleft().get()
+        if suivant < len(taches):
+            attente.append(pool.apply_async(fonction, (taches[suivant],)))
+            suivant += 1
+        yield resultat
+
+
+def _travail_groupes(part: str) -> tuple[int, Counter, float]:
+    """Passe 1 d'une part, dans un ouvrier : le nombre de documents, le compteur des groupes candidats, le pic mémoire (Mo)."""
+    compteur: Counter[str] = Counter()
+    n = 0
+    for mots in analyse.lire_analyse(Path(part)):
+        compteur.update(g.forme() for g in groupes(mots))
+        n += 1
+    return n, compteur, _memoire_pic_mo()
+
+
+def compter_groupes_parallele(dossier_parts: Path, seuil: int, processus: int) -> tuple[set[str], list[int], float]:
+    """Passe 1 sur plusieurs cœurs : les groupes retenus, le nombre de documents de chaque part, le pic mémoire d'un ouvrier (Mo).
+
+    Exemple : sur les 512 parts des contextes de 2Wiki, 6 processus, rend les mêmes 64 750 groupes que `compter_groupes`, et
+    `[107, 108, …]` : la part 0 a 107 documents — c'est ce qui permet à la passe 2 de donner à chaque part ses titres.
+    Ce qu'elle fait : un compteur par part dans les ouvriers (`_travail_groupes`), sommés dans le principal — la somme ne dépend pas
+    de l'ordre ; le seuil et `forme_utile` s'appliquent sur la somme, comme dans `compter_groupes` (un groupe vu une fois dans chacune
+    de 300 parts compte 300).
+    """
+    import multiprocessing as mp
+    parts = parallele.parts_analysees(dossier_parts)
+    compteur: Counter[str] = Counter()
+    documents_par_part: list[int] = []
+    pic = 0.0
+    with mp.Pool(processus) as pool:
+        for n, partiel, memoire in _resultats_en_ordre(pool, _travail_groupes, [str(p) for p in parts],
+                                                       TACHES_EN_VOL_PAR_PROCESSUS * processus):
+            documents_par_part.append(n)
+            compteur.update(partiel)
+            pic = max(pic, memoire)
+    return {forme for forme, n in compteur.items() if n >= seuil and forme_utile(forme)}, documents_par_part, pic
+
+
+def _init_operations(groupes_connus: set[str]) -> None:
+    """Prépare un ouvrier de la passe 2 : les règles inscrites, l'index des groupes connus — une fois par processus, pas par part."""
+    charger_regles()
+    connus, index = index_groupes(groupes_connus)
+    _CONTEXTE_INGESTION.update(groupes_connus=connus, lg_max=index["lg_max"])
+
+
+def _travail_operations(tache: tuple[str, list[str | None]]) -> tuple[list[list[tuple]], float]:
+    """Passe 2 d'une part, dans un ouvrier : les opérations de chacun de ses documents (dans l'ordre), le pic mémoire (Mo)."""
+    part, titres_part = tache
+    c = _CONTEXTE_INGESTION
+    resultats: list[list[tuple]] = []
+    for n, mots in enumerate(analyse.lire_analyse(Path(part))):
+        titre = titres_part[n] if n < len(titres_part) else None
+        resultats.append(operations_du_document(mots, titre, c["groupes_connus"], c["lg_max"]))
+    return resultats, _memoire_pic_mo()
+
+
+def ingerer_parallele(base, dossier_parts: Path, titres: list[str] | None, groupes_connus: set[str], documents_par_part: list[int],
+                      processus: int) -> dict:
+    """Passe 2 sur plusieurs cœurs : les ouvriers calculent les opérations, le principal les écrit. Rend le rapport (+ `memoire_ouvrier_mo`).
+
+    Exemple : `ingerer_parallele(base, data/analyse/2wiki-contextes, titres, groupes, [107, 108, …], 6)` donne la même base que
+    `ingerer(base, documents_analyses(...), titres, groupes)` — mêmes comptes et mêmes ids, le fichier `.rkyv` sauvé est identique octet
+    pour octet.
+    Ce qu'elle fait : la part k reçoit les titres `titres[d_k : d_k + n_k]` où `d_k` est la somme des documents des parts précédentes
+    (`documents_par_part`, compté à la passe 1) ; les résultats reviennent dans l'ordre des parts (`_resultats_en_ordre`) et
+    `Ingestion.appliquer` écrit chaque document dans l'ordre. Avec un seul processus demandé, la version séquentielle est appelée.
+    """
+    import multiprocessing as mp
+    parts = parallele.parts_analysees(dossier_parts)
+    if len(documents_par_part) != len(parts):
+        raise ValueError(f"{len(documents_par_part)} comptes de documents pour {len(parts)} parts")
+    if processus <= 1:
+        return ingerer(base, documents_analyses(dossier_parts), titres, groupes_connus)
+    ing = Ingestion(base, groupes_connus)
+    taches = []
+    debut = 0
+    for part, n in zip(parts, documents_par_part):
+        titres_part = titres[debut:debut + n] if titres else []
+        taches.append((str(part), titres_part))
+        debut += n
+    pic = 0.0
+    ecrits = 0
+    with mp.Pool(processus, initializer=_init_operations, initargs=(groupes_connus,)) as pool:
+        for (operations_part, memoire), (_, titres_part) in zip(
+                _resultats_en_ordre(pool, _travail_operations, taches, TACHES_EN_VOL_PAR_PROCESSUS * processus), taches):
+            pic = max(pic, memoire)
+            for n, operations in enumerate(operations_part):
+                ing.appliquer(operations, titres_part[n] if n < len(titres_part) else None)
+                ecrits += 1
+                if ecrits % 20_000 == 0:
+                    print(f"      {ecrits:,} documents, {ing.compteurs['evenements']:,} événements", file=sys.stderr)
+    rapport = ing.rapport()
+    rapport["memoire_ouvrier_mo"] = round(pic)
+    return rapport
+
+
+def processus_pour_ingestion(demande: int | None = None, cout_go: float = 0.6, marge_go: float = 14.0) -> int:
+    """Combien de processus ouvriers pour l'ingestion : les cœurs moins quatre, plafonnés par la mémoire disponible.
+
+    Exemple : 80 fils et 24 Go disponibles → min(76, (24 − 14) / 0,6 = 16) = 16 processus.
+    Ce qu'elle fait : même garde-fou que `parallele.processus_pour_analyse`, avec le coût d'un ouvrier d'ingestion (`cout_go`, mesuré
+    sur les contextes de 2Wiki : voir PLAN-INTELLECT §7.4, « L'ingestion parallèle ») ; le processus principal garde la base, dont la
+    mémoire croît avec le corpus, d'où la marge.
+    """
+    import os
+    if demande is not None:
+        return max(1, demande)
+    plafond_cpu = max(1, (os.cpu_count() or 2) - 4)
+    libre = max(0.0, parallele.memoire_libre_go() - marge_go)
+    return max(1, min(plafond_cpu, int(libre / cout_go)))
+
+
 def echantillon_lisible(base, mots: list[str], limite: int = 15) -> str:
     """Quelques notions avec leurs liens les plus forts et leurs composés, en clair : le « to_text est lisible » de la phase 3."""
     lignes = []
@@ -361,6 +565,8 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--source", choices=list(SOURCES), default="simple")
     p.add_argument("--limite", type=int, default=None, help="n'exporter que les N premiers articles (essai)")
     p.add_argument("--processus", type=int, default=None, help="processus spaCy (défaut : selon la mémoire)")
+    p.add_argument("--processus-ingestion", type=int, default=None,
+                   help="processus ouvriers pour les deux passes d'ingestion (défaut : selon les cœurs et la mémoire ; 1 = séquentiel)")
     p.add_argument("--seuil-groupe", type=int, default=None, help="récurrence minimale d'un groupe nominal (défaut : selon la source)")
     p.add_argument("--sortie", type=Path, default=None, help="le fichier .rkyv (défaut : data/takalaya/<source>.rkyv)")
     args = p.parse_args(argv)
@@ -398,15 +604,25 @@ def main(argv: list[str] | None = None) -> None:
     print(f"│  analyse    {len(parallele.parts_analysees(dossier_parts))} parts en {duree_analyse:.0f} s")
     # 3. ingérer
     t0 = time.time()
-    groupes_connus = compter_groupes(documents_analyses(dossier_parts), seuil_groupe)
-    print(f"│  groupes    {len(groupes_connus):,} groupes nominaux retenus (seuil {seuil_groupe}) en {time.time() - t0:.0f} s")
+    processus_ingestion = processus_pour_ingestion(args.processus_ingestion)
+    if processus_ingestion > 1:
+        groupes_connus, documents_par_part, memoire_groupes = compter_groupes_parallele(dossier_parts, seuil_groupe, processus_ingestion)
+    else:
+        groupes_connus, documents_par_part, memoire_groupes = compter_groupes(documents_analyses(dossier_parts), seuil_groupe), [], 0.0
+    duree_groupes = time.time() - t0
+    print(f"│  groupes    {len(groupes_connus):,} groupes nominaux retenus (seuil {seuil_groupe}) en {duree_groupes:.0f} s "
+          f"({processus_ingestion} processus)")
     titres = titres_fichier.read_text(encoding="utf-8").split("\n")
     t0 = time.time()
     base = takalaya.Takalaya(LANGUE_TEXTES, **FAMILLES)
-    rapport = ingerer(base, documents_analyses(dossier_parts), titres, groupes_connus)
+    if processus_ingestion > 1:
+        rapport = ingerer_parallele(base, dossier_parts, titres, groupes_connus, documents_par_part, processus_ingestion)
+    else:
+        rapport = ingerer(base, documents_analyses(dossier_parts), titres, groupes_connus)
     duree_ingestion = time.time() - t0
     print(f"│  ingestion  {rapport['evenements']:,} événements ({rapport['evenements_distincts']:,} distincts), "
-          f"{rapport['liens']:,} liens, {rapport['notions_internees']:,} notions, en {duree_ingestion:.0f} s")
+          f"{rapport['liens']:,} liens, {rapport['notions_internees']:,} notions, en {duree_ingestion:.0f} s "
+          f"({processus_ingestion} processus ; ouvrier au plus {max(memoire_groupes, rapport.get('memoire_ouvrier_mo', 0)):.0f} Mo)")
     t0 = time.time()
     base.sleep()
     print(f"│  sommeil    PMI calculés en {time.time() - t0:.0f} s")
@@ -421,6 +637,7 @@ def main(argv: list[str] | None = None) -> None:
         "source": nom, "articles": len([t for t in titres if t]), "seuil_groupe": seuil_groupe,
         "groupes_retenus": len(groupes_connus), "notion_count": base.notion_count(),
         "liens_profil": base.global_links_count(), "ids_alloues": base.allocated(),
+        "processus_ingestion": processus_ingestion, "duree_groupes_s": round(duree_groupes),
         "duree_analyse_s": round(duree_analyse), "duree_ingestion_s": round(duree_ingestion),
         "duree_totale_s": round(time.time() - debut_total), "taille_octets": taille,
     })

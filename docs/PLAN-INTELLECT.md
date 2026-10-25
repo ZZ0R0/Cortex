@@ -979,6 +979,50 @@ une notion fausse par les lemmes du résolveur, deux fois). À brancher dans le 
 `entites_de_la_question(question, base, resolveur)` — même type de sortie. Rapports : `dev.json.depart.{casse,base,spacy,combinee}.json` ;
 `tests/test_depart.py` (3 tests : la casse sur les phrases pièges, base et combinaison sur une base minuscule, la mesure) ; 89 verts.
 
+**L'ingestion parallèle (25 octobre 2026, `poc/ingestion/vers_takalaya.py`, option `--processus-ingestion`).** L'ingestion (passe 1
+`compter_groupes`, passe 2 `ingerer`) tournait sur un seul cœur Python. **Le profil**, sur les contextes de 2Wiki (54 957 paragraphes,
+23,6 Mo de texte, 512 parts d'analyse), mesuré pendant que l'entraînement du marcheur occupait 27 cœurs (charge 41) : séquentiel 141,9 s
+(groupes 17,6 s + ingestion 122,3 s), dont **(a) la relecture des parts gzip 18,0 s (13 %)**, **(b) les règles et l'extraction 107,2 s
+(79 %)** — `operations_du_document` : dates, noms propres, titre, pronoms, groupes, règles par relation, triplets ; les points chauds
+sont `entites._refaire_indices` (21,6 s de temps propre sous cProfile), `fusionner_titre`, `fusionner_groupes_contigus`, `_decoder` —, et
+**(c) les écritures takalaya 10,3 s (8 %)** pour 1 547 601 opérations (150 000 par seconde : `accumulate`, `event`, `intern`, en Rust).
+**Le découpage** : `Ingestion.document` est séparé en `operations_du_document(mots, titre, groupes, lg_max)` — une fonction sans la base,
+qui rend des tuples sérialisables `("lien", source, rôle, cible)`, `("lien_date", porteur, rôle, date)`, `("document",)` (la provenance :
+`intern_in` du titre), `("evenement", verbe, [(rôle, mot), …], nié)`, `("ecartes", n)` — et `Ingestion.appliquer(operations, titre)`, qui
+les écrit dans le même ordre d'appels à la base que l'ancienne méthode. N ouvriers (`mp.Pool`, fork) lisent chacun des parts entières
+(`_travail_operations`) ; la part k reçoit ses titres `titres[d_k : d_k + n_k]`, `n_k` étant compté à la passe 1 (`compter_groupes_parallele`
+rend aussi le nombre de documents par part) ; le processus principal écrit les résultats dans l'ordre des parts et des documents
+(`_resultats_en_ordre` : au plus 2 tâches par ouvrier soumises d'avance, sinon `Pool.imap` laisse les ouvriers prendre toute l'avance et les
+opérations de toutes les parts s'empilent dans la mémoire du principal). **La base est identique** : pour 3, 6, 12 et 24 processus, le
+fichier `.rkyv` sauvé est le même octet pour octet que le séquentiel (`cmp`) — mêmes ids dans le même ordre —, donc même rapport
+(314 152 événements, 1 035 285 liens, 123 350 liens de dates, 380 752 notions, 1 522 716 liens de profil, 715 198 ids), couverture stricte
+76,8 % (23 915 / 31 120) et ancres 81,2 % sur les deux bases, compose 35,2 % (4 424 justes) sur les deux. **Le gain** (groupes + ingestion) :
+1 processus 141,9 s ; 3 : 52,0 s ; 6 : 32,2 s (×4,4) ; 12 : 14,2 s (×10) ; 24 : 11,7 s (×12) — à 24 la passe 2 fait 9,4 s, c'est le temps de
+l'écrivain seul : **la nouvelle limite est le processus unique qui écrit, ~150 000 opérations par seconde.** Mémoire : un ouvrier 73 Mo au
+pic (passe 2), 29 Mo (passe 1) ; le principal 650 Mo (la base). **Extrapolation à Wikipédia anglais** (19,4 Go de texte, 822 fois les
+contextes de 2Wiki ; les estimations précédentes comptaient en articles, or un article de Wikipédia anglais fait 3,0 Ko contre 1,1 Ko dans le
+simplifié) : séquentiel 12 h (à la densité d'opérations de Wikipédia simplifié, 44 000 par Mo) à 32 h (à celle des contextes de 2Wiki,
+65 000 par Mo, mesurée sous charge) ; parallèle, temps ≈ max((a + b) / N, écrivain) soit **6 processus 3,3 à 4,8 h ; 20 processus 1,5 à
+2,4 h ; 40 processus pareil** (l'écrivain : 0,40 à 0,44 s par Mo). Au-delà de ~20 ouvriers, le temps ne baisse plus. **Le risque qui reste**
+: la mémoire du principal — la base des contextes (170 Mo sur disque) occupe 650 Mo ; celle du simplifié fait 950 Mo sur disque ;
+Wikipédia anglais en fait 74 fois le texte, la base ne tiendra probablement pas dans 62 Go : à vérifier sur les 100 premières parts avant
+d'ingérer tout, et à traiter (seuil de groupe, `--limite`, ou la base sur disque côté takalaya). Test : `tests/test_ingestion.py::
+test_ingestion_parallele_donne_la_meme_base` (2 parts, 2 processus, fichiers identiques) ; 92 verts.
+**La mémoire des ouvriers spaCy** (`cortex/analyse.py`) : les ouvriers de l'analyse de Wikipédia passaient de 1,3 Go à 2,5 Go (un à 3,4 Go)
+en une heure. Ce n'est pas le vocabulaire : sur 20 000 articles du simplifié, `nlp.vocab.strings` passe de 709 118 à 923 167 chaînes et la
+mémoire résidente ne bouge pas (1 145 → 1 066 Mo) ; `nlp.memory_zone()` (spaCy 3.8) ramène les chaînes à 709 118 et ne change rien à la
+mémoire (1 133 Mo). **C'est le lot soumis à `nlp.pipe`** : 16 morceaux de 40 000 caractères au plus (`LONGUEUR_MAX`), donc jusqu'à 640 000
+caractères analysés ensemble, et la mémoire du parseur est proportionnelle à cette taille. Mesuré sur les 200 articles les plus longs des
+20 000 premiers de Wikipédia anglais (82 000 caractères en moyenne) : pic de mémoire résidente **3 329 Mo** avec 16 morceaux par lot,
+1 950 Mo avec 4, et glibc ne rend pas toujours la mémoire ensuite — un ouvrier garde le pic du plus gros lot qu'il a rencontré, d'où la
+croissance avec le temps. **La parade** : un budget de caractères par lot, `CARACTERES_PAR_LOT` = 100 000 (`_lots` : au plus 16 morceaux
+ET 100 000 caractères) — pic **1 668 Mo** sur les mêmes 200 articles (1 934 Mo avec 160 000), vitesse −11 % sur ces articles extrêmes et
+inchangée sur les courts (16 par lot comme avant) ; l'analyse des 1 500 premiers articles est identique octet pour octet avec et sans le
+budget, donc les 280 parts déjà analysées restent valables. `processus_pour_analyse` compte 1,8 Go par ouvrier (2,4 avant) : **24 processus
+d'analyse** sur la machine libre (41 Go au pire si les 24 pics coïncident, 31 Go en régime à 1,3 Go) ; **24 processus d'ingestion** (au-delà,
+l'écrivain borne). La reprise de Wikipédia (232 parts d'analyse restantes, ~2 h à 24 processus — 20 en faisaient 100 par heure —, puis les
+deux passes) : `.venv/bin/python poc/ingestion/vers_takalaya.py --source wikipedia --processus 24 --processus-ingestion 24`.
+
 ## 7.3 — Le calendrier, et les points de décision
 
 | Phase | Durée estimée | Décision à prendre avant |

@@ -146,7 +146,8 @@ def analyser_corpus(
         initargs=(str(corpus_texte), str(dossier)),
         maxtasksperchild=8,     # recycle les processus : la mémoire de spaCy
                                 # ne redescend jamais complètement après un gros
-                                # document
+                                # document. La cause et la borne (le budget de
+                                # caractères par lot) : analyse.CARACTERES_PAR_LOT.
     ) as pool:
         for _, n in _barre(
             pool.imap_unordered(_travail_analyse, [(i, lots) for i in range(lots)]),
@@ -326,9 +327,13 @@ def memoire_libre_go() -> float:
 
 
 def processus_pour_analyse(
-    demande: int | None = None, cout_go: float = 2.4, marge_go: float = 14.0,
+    demande: int | None = None, cout_go: float = 1.8, marge_go: float = 14.0,
 ) -> int:
     """Combien de processus d'analyse lancer, selon la mémoire disponible.
+
+    `cout_go` = 1,8 Go depuis le 25 octobre 2026 : le pic mesuré d'un ouvrier avec le lot borné à 100 000 caractères
+    (`analyse.CARACTERES_PAR_LOT`) est de 1,6 Go sur les 200 articles les plus longs de Wikipédia anglais (3,3 Go sans la borne,
+    d'où l'ancien 2,4 Go, qui était d'ailleurs trop bas pour ces articles-là). Sur 62 Go avec 14 Go de marge : 26 processus.
 
     **Compter les cœurs ne suffit pas.** Un processus de comptage est léger ; un
     processus d'analyse charge le modèle grammatical (0,73 Go mesuré) et alloue

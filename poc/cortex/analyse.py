@@ -148,6 +148,16 @@ LONGUEUR_MAX = 40_000
 # la somme de ses documents, et un lot de 64 gros articles suffit à saturer.
 LOT = 16
 
+# Budget de caractères d'un lot, en plus du nombre de morceaux. **C'est lui qui borne la mémoire d'un ouvrier.** Mesuré le
+# 25 octobre 2026 sur les 200 articles les plus longs des 20 000 premiers de Wikipédia anglais (82 000 caractères en moyenne,
+# donc des morceaux de 40 000) : avec 16 morceaux par lot (640 000 caractères), le pic de mémoire résidente d'un ouvrier monte à
+# 3 040 Mo contre 1 260 Mo après le chargement du modèle ; avec 4 morceaux (160 000 caractères), 1 800 Mo ; la vitesse est la même
+# (39 s contre 38 s pour 25 articles). Le vocabulaire (`nlp.vocab.strings`, qui garde chaque chaîne vue) ne pèse rien en
+# comparaison : +214 000 chaînes et +0 Mo de RSS après 20 000 articles de Wikipédia simplifié. Un ouvrier qui a traité un lot de
+# 16 longs morceaux garde ce pic (glibc ne rend pas toujours la mémoire) : c'est la croissance 1,3 → 2,5 Go observée après une heure.
+# Avec ce budget, un lot de courts documents compte toujours jusqu'à `LOT` morceaux, et un lot de longs morceaux s'arrête avant.
+CARACTERES_PAR_LOT = 100_000
+
 
 def _morceaux(texte: str, maximum: int = LONGUEUR_MAX) -> Iterator[str]:
     """Découpe un document trop long, sur des frontières de phrase."""
@@ -169,7 +179,28 @@ def _morceaux(texte: str, maximum: int = LONGUEUR_MAX) -> Iterator[str]:
         debut = fin
 
 
-def analyser(documents: Iterable[str], lot: int = LOT) -> Iterator[list[Mot]]:
+def _lots(documents: Iterable[str], lot: int, caracteres_par_lot: int) -> Iterator[list[tuple[str, int]]]:
+    """Les morceaux à analyser, groupés en lots d'au plus `lot` morceaux et `caracteres_par_lot` caractères.
+
+    Exemple : avec `lot` 16 et 100 000 caractères, seize articles de 2 000 caractères font un lot ; trois morceaux de 40 000 font un
+    lot de deux (80 000) puis un lot d'un seul. Un morceau plus long que le budget part seul dans son lot.
+    Ce qu'elle fait : parcourt les documents dans l'ordre, découpe les trop longs (`_morceaux`), accumule `(morceau, numéro du
+    document)` et rend le lot courant dès que le morceau suivant dépasserait l'un des deux plafonds.
+    """
+    lot_courant: list[tuple[str, int]] = []
+    taille = 0
+    for n, texte in enumerate(documents):
+        for morceau in _morceaux(texte):
+            if lot_courant and (len(lot_courant) >= lot or taille + len(morceau) > caracteres_par_lot):
+                yield lot_courant
+                lot_courant, taille = [], 0
+            lot_courant.append((morceau, n))
+            taille += len(morceau)
+    if lot_courant:
+        yield lot_courant
+
+
+def analyser(documents: Iterable[str], lot: int = LOT, caracteres_par_lot: int = CARACTERES_PAR_LOT) -> Iterator[list[Mot]]:
     """Analyse une suite de documents. Rend une liste de `Mot` par document.
 
     Un document trop long est découpé, analysé par morceaux, puis recollé : la
@@ -177,27 +208,26 @@ def analyser(documents: Iterable[str], lot: int = LOT) -> Iterator[list[Mot]]:
     gouverneur sont décalés à la jonction pour rester cohérents, et les mots à
     cheval sur une frontière deviennent des racines — c'est le comportement
     correct, ils n'ont plus de gouverneur dans leur morceau.
+
+    Les morceaux sont soumis à l'analyseur par lots bornés en nombre (`lot`) ET en caractères (`caracteres_par_lot`, voir
+    `CARACTERES_PAR_LOT`) : la mémoire d'un lot est proportionnelle à ses caractères, pas à son nombre de documents.
     """
     nlp = analyseur()
 
-    def flux():
-        for n, texte in enumerate(documents):
-            for morceau in _morceaux(texte):
-                yield morceau, n
-
     courant, mots = None, []
-    for doc, n in nlp.pipe(flux(), batch_size=lot, n_process=1, as_tuples=True):
-        if courant is not None and n != courant:
-            yield mots
-            mots = []
-        courant = n
-        decalage = len(mots)
-        for m in _convertir(doc):
-            mots.append(m if m.gouverneur < 0 else Mot(
-                forme=m.forme, base=m.base, categorie=m.categorie,
-                relation=m.relation, gouverneur=m.gouverneur + decalage,
-                traits=m.traits, prefixe=m.prefixe,
-            ))
+    for lot_morceaux in _lots(documents, lot, caracteres_par_lot):
+        for doc, n in nlp.pipe(lot_morceaux, batch_size=len(lot_morceaux), n_process=1, as_tuples=True):
+            if courant is not None and n != courant:
+                yield mots
+                mots = []
+            courant = n
+            decalage = len(mots)
+            for m in _convertir(doc):
+                mots.append(m if m.gouverneur < 0 else Mot(
+                    forme=m.forme, base=m.base, categorie=m.categorie,
+                    relation=m.relation, gouverneur=m.gouverneur + decalage,
+                    traits=m.traits, prefixe=m.prefixe,
+                ))
     if courant is not None:
         yield mots
 

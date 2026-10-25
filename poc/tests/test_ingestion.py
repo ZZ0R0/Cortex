@@ -136,3 +136,33 @@ def test_decoupage_en_parts_ne_perd_aucune_ligne(tmp_path):
     for parts in (1, 2, 3, 7, 13, 50, 199):
         lues = [l for k in range(parts) for l in fichier(chemin, (k, parts))]
         assert lues == lignes, parts
+
+
+def test_ingestion_parallele_donne_la_meme_base(tmp_path):
+    """`ingerer_parallele` (2 processus, 2 parts) donne la même base que `ingerer` : mêmes groupes, même rapport, même fichier sauvé."""
+    from cortex.analyse import ecrire_analyse
+    from ingestion.vers_takalaya import compter_groupes_parallele, documents_analyses, ingerer, ingerer_parallele
+    dossier = tmp_path / "analyse"
+    dossier.mkdir()
+    textes = ["The United States Army built the dam. The United States Army built the dam.", "Cats do not eat vegetables.",
+              "The black cat quickly ate the small mouse in the kitchen.",
+              "Xawery Żuławski (born 22 December 1971 in Warsaw) is a Polish film director. He is the son of actress Małgorzata Braunek.",
+              "The Mask of Fu Manchu is a 1932 adventure film directed by Charles Brabin."]
+    assert ecrire_analyse(textes[:3], dossier / "part0000.gz") == 3 and ecrire_analyse(textes[3:], dossier / "part0001.gz") == 2
+    titres = ["Dam", "Cat", "Kitchen", "Xawery Żuławski", "The Mask of Fu Manchu"]
+    groupes, documents_par_part, _ = compter_groupes_parallele(dossier, 2, 2)
+    assert documents_par_part == [3, 2]                                            # la part 0 a trois documents : ses titres sont les trois premiers
+    assert groupes == compter_groupes(documents_analyses(dossier), 2) and "united states army" in groupes
+    sequentielle = takalaya.Takalaya("en", **FAMILLES)
+    rapport_seq = ingerer(sequentielle, documents_analyses(dossier), titres, groupes)
+    parallele = takalaya.Takalaya("en", **FAMILLES)
+    rapport_par = ingerer_parallele(parallele, dossier, titres, groupes, documents_par_part, 2)
+    assert rapport_par.pop("memoire_ouvrier_mo") > 0
+    assert rapport_seq == rapport_par and rapport_seq["evenements"] >= 6
+    assert (sequentielle.notion_count(), sequentielle.global_links_count(), sequentielle.allocated()) == \
+           (parallele.notion_count(), parallele.global_links_count(), parallele.allocated())
+    zul = parallele.id("xawery żuławski")
+    assert zul is not None and parallele.weight(zul, parallele.vocabulary_id("identite"), parallele.id("son")) == 1   # le titre de la part 1 est bien tombé sur son document
+    sequentielle.save(str(tmp_path / "s.rkyv"))
+    parallele.save(str(tmp_path / "p.rkyv"))
+    assert (tmp_path / "s.rkyv").read_bytes() == (tmp_path / "p.rkyv").read_bytes()   # mêmes ids, dans le même ordre
