@@ -179,6 +179,20 @@ mesurent (couverture, plafond 25,3 % sur 2Wiki), ils ne démontrent rien. La pi�
 marcheur.py` : depuis le nœud de départ, choisir parmi les sorties que takalaya offre, s'arrêter sur la réponse ; démonstrations = plus
 courts chemins trouvés dans la base, puis renforcement) — PLAN §2.4.
 
+**Le marcheur appris existe (25 octobre 2026 au soir, `poc/intellect/marcheur.py`, `entrainer_marcheur.py`, PLAN §7.4 « Le
+marcheur appris »)** : 6,2 M de paramètres ; actions = les sorties de takalaya depuis le nœud courant (`links_typed`, événements où
+le nœud est partie), K = 64, H = 4, plus « répondre ici » et une décision à 4 actions pour les comparaisons ; démonstrations = plus
+courts chemins (≤ 2 pas) trouvés dans la base par recherche en largeur ; imitation puis REINFORCE, 325 s sur la carte. **Sur 2 474
+questions de test de 2Wiki : 41,3 % de réponses exactes contre 27,6 % pour le programme à la main (`compose.py`) ; 26,6 % en mesure
+stricte (juste ET arrêté sur le bon nœud).** Échecs : la base (pas de chemin) 66 %, la coupure K 13 %, le marcheur 13 %.
+Éditabilité 14 / 20 au premier passage (limite de la façade, levée depuis : `set_compound_count`). Base figée pour les plongements :
+`poc/data/takalaya/2wiki-marcheur.rkyv` (copie de la v10). Les commandes sont dans l'en-tête des deux modules.
+
+**takalaya, façade enrichie le 25 octobre au soir** (commit `ed5b6af`) : `set_compound_count(ev, n)` (fixer le compte d'un
+composé ; 0 = il ne pèse plus rien), `links_typed(n)` → [(rôle, cible, compte)], `roles()`. Après toute modification Rust :
+`cargo build --release --features python`, puis copier `target/release/libtakalaya.so` vers `.venv/lib/python3.13/site-packages/
+takalaya.so` **par un fichier temporaire et `mv`** (jamais `cp` direct : un processus qui tourne plante).
+
 **Le monde A est validé (25 octobre 2026, `docs/PLAN-INTELLECT.md` §2.4)** : pas de modèle de langue entraîné de zéro ; un lecteur
 déterministe (spaCy + extracteur, k lectures), des plongements de notions calculés depuis les PMI de takalaya, une politique à pointeur
 (~10 M de paramètres) qui choisit des actions takalaya et désigne la réponse, entraînée par imitation puis renforcement (récompense
