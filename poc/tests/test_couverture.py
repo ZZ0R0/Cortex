@@ -24,7 +24,7 @@ def test_resolution_et_chemins():
     t = base_test()
     r = Resolveur(t)
     ids, cause = r.resoudre("Xawery Żuławski")
-    assert ids and cause == "" and t.name(ids[0]) == "żuławski"                 # le mot de tête
+    assert ids and cause == "" and t.name(ids[0]) == "xawery żuławski"         # la suite de noms propres, une notion depuis entites.py
     assert r.resoudre("28 August 1921") == ([], "valeur numérique")
     assert r.resoudre("Quetzalcoatlus Northropi") == ([], "entité absente")
     ch = Chemins(t, largeur=50)
