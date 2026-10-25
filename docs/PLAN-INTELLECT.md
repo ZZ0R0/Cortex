@@ -921,6 +921,37 @@ deuxième date de mort, plus de nationalité à deux valeurs) ; director saut vi
 quand Wikipédia écrit « Philip II of Spain ») — la bonne règle demande la liste des titres que Wikipédia garde (« Prince », « Sir »,
 « Archduke ») et de ceux qu'il retire (« King », « Emperor », « Pope »).
 
+**Les entités de départ sans le contexte (25 octobre 2026, `poc/intellect/depart.py`).** Le marcheur partait d'une béquille : sa classe
+`Depart` (`marcheur.py`) cherche dans la question les **titres des paragraphes de contexte** que 2Wiki livre avec chaque question — une
+question posée à la main n'a pas cette liste. `depart.entites_de_la_question(question, base, resolveur)` rend les entités depuis le texte
+seul, `[(texte tel qu'écrit, id de la notion ou None)]` dans l'ordre : « Who is the mother of the director of film Polish-Russian War
+(Film)? » → `[("Polish-Russian War (Film)", 283)]` ; « Which film came out first, Aanaval Mothiram or Heroes Of The Street? » →
+`[("Aanaval Mothiram", 10381), ("Heroes Of The Street", 10392)]` ; « Who is Blanche Of Portugal (1259–1321)'s paternal grandmother? » →
+`[("Blanche Of Portugal (1259–1321)", 9384)]`. Trois pistes, mesurées chacune contre la méthode par titres sur les 12 576 questions du dev
+(base `2wiki-contextes.rkyv`, accord = mêmes ids dans le même ordre) : **(a) la casse de titre** — 2Wiki écrit chaque mot d'une entité avec
+une majuscule (« Heroes Of The Street », « Adam'S Rib », « 3Rd Prince Of Wagram ») et les mots du gabarit en minuscules ; le possessif ajouté
+par le gabarit est « 's » (s minuscule : « Lothair Ii's mother ») alors qu'un « 'S » majuscule est dans le titre ; une suite de mots à
+majuscule initiale (un signe seul la continue : « Ingrid – Die Geschichte Eines Fotomodells », « Plunkett & Macleane » ; un mot qui commence
+par un signe aussi : « $1,000,000 », « '56 », « 'Arkansaw' », « ʻAhomeʻE ») s'arrête sur un mot en minuscule ou un « 's » final ; chaque suite
+est résolue par le `Resolveur` de `couverture.py` comme dans `Depart`, avec un second essai « Couldn't » pour « Couldn'T » : **99,8 % d'accord
+exact** (12 547 / 12 576 ; par type : compositional 99,9, inference 99,9, bridge_comparison 99,8, comparison 99,4 ; 0,1 % avec une entité en
+trop, 0,2 % avec une manquante), 6,7 ms par question (la méthode par titres : 7,6 ms ; le temps est dans le résolveur, pas dans le
+découpage). **(b) la base seule** — la plus longue fenêtre de 1 à 8 mots dont `base.id(forme_du_titre(fenêtre))` existe, sans la casse, en
+refusant les fenêtres qui commencent ou finissent par un mot du gabarit (« film », « director », « mother » sont des notions) : 87,8 %
+(bridge_comparison 78,3 % : « The Last Coupon » → « Last » + « Coupon » quand le titre entier n'est pas une notion). **(c) spaCy** —
+les noms propres fusionnés par `fusionner_noms_propres` : 34,0 % (« Heroes Of The Street » → « heroes » + « street » ; « Polish-Russian War »
+→ « war film »). La combinaison retenue : la casse ; sans aucune suite en casse de titre (question écrite en minuscules), spaCy puis la base
+(« who directed polish-russian war? » → `polish russian war`). Redécouper par la base une suite que le résolveur ne trouve pas a été mesuré
+et retiré : 98,8 → 96,2 % (« Red 2 (Film) », absent de la base, devenait « Red » ; la méthode par titres garde l'entité avec None, ce qui vaut
+mieux qu'un faux départ). **Les 29 désaccords restants** : 22 sont des erreurs de la méthode par titres — un titre court du contexte trouvé
+comme sous-chaîne de la question : « Movie (disambiguation) » dans « movies » (14), « LE », « IL », « TO », « Me » dans d'autres mots (6),
+« The Child » dans « the child of Mutnofret », « Hi (song) » dans « child » ; 1 où la casse trouve une entité de plus et juste (« Listen...
+Tanks! » et « Snow Patrol ») ; 2 où elle en trouve de trop sur des questions longues (« … who joined the band in 2006 » → « 2006 ») ;
+4 où elle est moins bonne (« Railroadin' » perd son apostrophe finale ; « La Tour, Prends Garde ! » non résolu ; « I'Ll Be Yours » résolu à
+une notion fausse par les lemmes du résolveur, deux fois). À brancher dans le marcheur : remplacer `Depart.entites(question, contexte)` par
+`entites_de_la_question(question, base, resolveur)` — même type de sortie. Rapports : `dev.json.depart.{casse,base,spacy,combinee}.json` ;
+`tests/test_depart.py` (3 tests : la casse sur les phrases pièges, base et combinaison sur une base minuscule, la mesure) ; 89 verts.
+
 ## 7.3 — Le calendrier, et les points de décision
 
 | Phase | Durée estimée | Décision à prendre avant |
