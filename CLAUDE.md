@@ -184,8 +184,11 @@ courts chemins trouvés dans la base, puis renforcement) — PLAN §2.4.
 marcheur appris »)** : 6,2 M de paramètres ; actions = les sorties de takalaya depuis le nœud courant (`links_typed`, événements où
 le nœud est partie), K = 64, H = 4, plus « répondre ici » et une décision à 4 actions pour les comparaisons ; démonstrations = plus
 courts chemins (≤ 2 pas) trouvés dans la base par recherche en largeur ; imitation puis REINFORCE, 325 s sur la carte. **Sur 2 474
-questions de test de 2Wiki : 41,3 % de réponses exactes contre 27,6 % pour le programme à la main (`compose.py`) ; 26,6 % en mesure
-stricte (juste ET arrêté sur le bon nœud).** Échecs : la base (pas de chemin) 66 %, la coupure K 13 %, le marcheur 13 %.
+questions de test de 2Wiki, base finale du 25 octobre : 46,0 % de réponses exactes contre 34,7 % pour le programme à la main
+(`compose.py`) sur les mêmes questions ; 32,5 % en mesure stricte (juste ET arrêté sur le bon nœud) ; borne (un chemin ≤ 2 pas
+existe) 47,8 %.** Échecs : la base (pas de chemin) 55 %, la coupure K 19 %, le marcheur 20 %. Éditabilité 84 / 100 (les 11 qui
+restent : faits jumeaux). En cours : le monde 1 complété (actions `matching` à deux niveaux, `closest`, `step`, décision apprise
+sans logique de compose, départ sur la question seule par `poc/intellect/depart.py`).
 Éditabilité, avec `set_compound_count` : 18 / 20, et **79 / 100 suivent** (14 restent, 7 autres) ; les 14 qui restent sont des
 **faits jumeaux** écrits par l'ingestion sous deux graphies (`bono →nationalite→ ireland` ET `→nationalite→ irish`) dont l'édition
 n'a touché qu'une : à traiter à l'ingestion (une graphie canonique + alias), pas dans le marcheur. Base figée pour les plongements :
