@@ -171,16 +171,20 @@ class Politique(nn.Module):
         return scores.masked_fill(torch.cat([1 - masque, zeros], dim=1).bool(), -1e9)
 
 
-def charger_traces(chemin: Path, encodeur: Encodeur, limite: int | None = None) -> list[Exemple]:
+def charger_traces(chemin: Path, encodeur: Encodeur, limite: int | None = None) -> tuple[list[Exemple], int]:
+    """Les exemples encodés, et le nombre total de traces lues (celles sans aucun candidat n'ont pas d'exemple : ni la règle ni la
+    politique ne peuvent y répondre ; elles comptent comme fausses dans le taux global)."""
     exemples = []
+    total = 0
     with open(chemin, encoding="utf-8") as f:
         for n, ligne in enumerate(f):
             if limite and n >= limite:
                 break
+            total += 1
             ex = encodeur.encoder(json.loads(ligne))
             if ex is not None:
                 exemples.append(ex)
-    return exemples
+    return exemples, total
 
 
 def lots(exemples: list[Exemple], taille: int, appareil: str):

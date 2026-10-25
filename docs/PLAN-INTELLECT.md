@@ -583,10 +583,14 @@ la phase 6, et aucune ne sera meilleure que la couverture.
 **Premier résultat du monde A (§2.4), le même soir** : la politique à pointeur (`politique.py`, 0,56 M de paramètres), entraînée 21 s
 par imitation sur 3 185 traces, choisit la bonne réponse parmi les candidats de takalaya dans **95,8 %** des 710 questions générées
 tenues à l'écart, contre **90,4 %** pour la règle (le vote par les comptes) ; la borne haute (la bonne réponse est parmi les
-candidats) est 97,2 %. Confirmé sur 17 377 traces (14 858 avec candidats ; 2 995 au test) : **95,5 % contre 89,9 %**, borne 95,7 % —
-la politique récupère presque tout ce qui est récupérable par le classement. C'est le « fini quand » (3) du §2.4, première moitié : la
-politique dépasse la règle là où la règle a des candidats. Reste : choisir entre plusieurs lectures (les ~15 % de questions sans
-candidat, où spaCy a mal lu la question), et 2Wiki.
+candidats) est 97,2 %. **Correction du même soir** : ces deux chiffres comptaient comme juste le refus (« aucune ») quand aucun candidat
+n'était bon ; en ne comptant que les bonnes réponses désignées, sur 17 377 traces à **k lectures** (15 025 avec candidats, 2 938 au
+test) : **politique 91,5 % contre règle 89,6 %** sur les questions qui ont des candidats (borne 95,4 % ; la politique refuse 4,6 % des
+fois), et **79,1 % contre 77,5 %** sur toutes les questions (celles sans aucun candidat comptées fausses ; borne 82,5 %) ; entraînée sans
+la case « aucune » (`--sans-refus`) : 92,2 % et 79,7 %. Le gain est
+réel mais modeste : la plus grosse perte reste en amont, les questions que spaCy lit de travers et pour lesquelles aucune lecture ne
+donne de candidat (17 %). C'est le « fini quand » (3) du §2.4, première moitié, acquis de justesse ; la suite est le renforcement
+(récompense takalaya) et de meilleures lectures.
 
 **Deuxième et troisième corrections, le même soir** (`entites.py` : `fusionner_titre`, `propager_sujet_relatives` ; `dates.py` : l'œuvre
 en fin de groupe) : la couverture stricte monte à **30,0 %** ; par relation : director 2 → 38 %, publication date 5 → 37 %, date of

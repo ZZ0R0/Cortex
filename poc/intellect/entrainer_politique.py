@@ -32,18 +32,25 @@ from intellect.plongements import Plongements  # noqa: E402
 from intellect.politique import CANDIDATS_MAX, Encodeur, Politique, charger_traces, lots  # noqa: E402
 
 
-def evaluer(modele: Politique, exemples, appareil: str) -> dict:
+def evaluer(modele: Politique, exemples, appareil: str, sans_candidat: int = 0) -> dict:
+    """Les taux de bonnes réponses sur les exemples : la règle, la politique, la borne haute (la bonne réponse est parmi les
+    candidats). Une bonne réponse est un candidat désigné qui est la réponse attendue ; dire « aucune » n'est jamais une bonne réponse
+    (c'est un refus, compté à part). `sans_candidat` : les traces sans exemple, comptées fausses dans le taux global."""
     modele.eval()
-    justes_politique = justes_regle = bornes = total = 0
+    justes_politique = justes_regle = bornes = total = refus = 0
     with torch.no_grad():
         for q, r, ml, c, ld, m, cible, regle in lots(exemples, 256, appareil):
             choix = modele(q, r, ml, c, ld, m).argmax(dim=1)
-            justes_politique += int((choix == cible).sum())
-            justes_regle += int((regle == cible).sum())
-            bornes += int((cible < CANDIDATS_MAX).sum())
+            reponse_possible = cible < CANDIDATS_MAX
+            justes_politique += int(((choix == cible) & reponse_possible).sum())
+            justes_regle += int(((regle == cible) & reponse_possible).sum())
+            refus += int((choix == CANDIDATS_MAX).sum())
+            bornes += int(reponse_possible.sum())
             total += len(cible)
+    tout = total + sans_candidat
     return {"questions": total, "regle": round(justes_regle / total, 4), "politique": round(justes_politique / total, 4),
-            "borne_haute": round(bornes / total, 4)}
+            "borne_haute": round(bornes / total, 4), "refus_politique": refus,
+            "global": {"questions": tout, "regle": round(justes_regle / tout, 4), "politique": round(justes_politique / tout, 4), "borne_haute": round(bornes / tout, 4)}}
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -53,16 +60,18 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--epoques", type=int, default=8)
     p.add_argument("--lot", type=int, default=128)
     p.add_argument("--limite", type=int, default=None)
+    p.add_argument("--sans-refus", action="store_true", help="n'apprend pas sur les exemples sans bonne réponse parmi les candidats (la politique ne dit alors jamais « aucune »)")
     args = p.parse_args(argv)
 
     t0 = time.time()
     pl = Plongements.charger(args.base.with_suffix(".plongements.npz"))
     enc = Encodeur(pl)
-    exemples = charger_traces(args.traces, enc, args.limite)
+    exemples, total_traces = charger_traces(args.traces, enc, args.limite)
     def au_test(e) -> bool:
         return zlib.crc32((" ".join(e.noms) + str(e.cible)).encode()) % 5 == 0
     test = [e for e in exemples if au_test(e)]
-    train = [e for e in exemples if not au_test(e)]
+    train = [e for e in exemples if not au_test(e) and (not args.sans_refus or e.cible < CANDIDATS_MAX)]
+    sans_candidat_test = round((total_traces - len(exemples)) * len(test) / max(1, len(exemples)))   # la même proportion au test
     appareil = "cuda" if torch.cuda.is_available() else "cpu"
     print(f"{len(exemples):,} exemples ({len(train):,} apprentissage, {len(test):,} test), {len(enc.roles)} rôles, {appareil}, encodage {time.time() - t0:.0f} s")
     modele = Politique(n_roles=max(64, len(enc.roles) + 8)).to(appareil)
@@ -80,9 +89,10 @@ def main(argv: list[str] | None = None) -> None:
             l.backward()
             optimiseur.step()
             total += float(l) * len(cible)
-        ev = evaluer(modele, test, appareil)
-        print(f"époque {epoque + 1}: perte {total / len(train):.3f} · test : règle {ev['regle']:.1%} · politique {ev['politique']:.1%} · borne {ev['borne_haute']:.1%}")
-    ev = evaluer(modele, test, appareil)
+        ev = evaluer(modele, test, appareil, sans_candidat_test)
+        print(f"époque {epoque + 1}: perte {total / len(train):.3f} · test : règle {ev['regle']:.1%} · politique {ev['politique']:.1%} · borne {ev['borne_haute']:.1%}"
+              f" · global (questions sans candidat comptées fausses) : règle {ev['global']['regle']:.1%} · politique {ev['global']['politique']:.1%}")
+    ev = evaluer(modele, test, appareil, sans_candidat_test)
     ev.update({"exemples": len(exemples), "apprentissage": len(train), "epoques": args.epoques, "duree_s": round(time.time() - t0)})
     torch.save({"etat": modele.state_dict(), "roles": enc.roles}, Path(str(args.traces) + ".politique.pt"))
     Path(str(args.traces) + ".politique.json").write_text(json.dumps(ev, indent=2), encoding="utf-8")
