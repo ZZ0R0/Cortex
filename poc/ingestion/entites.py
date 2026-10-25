@@ -592,6 +592,13 @@ def propager_sujet_relatives(mots: list[Mot]) -> list[Mot]:
             x = next((k for k, m in enumerate(mots) if m.gouverneur == nom.gouverneur and m.relation in ("nsubj", "nsubjpass") and m.est_notion()), None)
         elif nom.relation == "appos" and nom.gouverneur >= 0 and mots[nom.gouverneur].est_notion():
             x = nom.gouverneur
+        elif nom.relation == "pobj" and nom.gouverneur >= 0 and any(m.gouverneur == v and m.relation == "agent" for m in mots):
+            # « Sweet Lies is a 1988 film from Island Pictures, directed by Nathalie Delon » : l'analyse accroche le participe au complément
+            # de « from » ; un participe à complément d'agent qualifie l'attribut (le film), pas le distributeur
+            prep = mots[nom.gouverneur]
+            attr = prep.gouverneur
+            if attr >= 0 and mots[attr].categorie == "NOUN" and mots[attr].relation in ("attr", "appos") and mots[attr].gouverneur >= 0:
+                x = next((k for k, m in enumerate(mots) if m.gouverneur == mots[attr].gouverneur and m.relation in ("nsubj", "nsubjpass") and m.est_notion()), None)
         if x is None:
             continue
         # « directed and written by Luis Saslavsky » : le « by » n'est que sur le second verbe ; le premier est un participe passé

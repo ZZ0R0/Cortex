@@ -101,26 +101,59 @@ CAS = [
     # la personne apposée au nom de parenté après un nom commun qui n'est pas une personne (« singer »)
     ("Brooklyn Sudano", "She is the daughter of superstar singer Donna Summer and songwriter Bruce Sudano.",
      {("parent", "enfant", "brooklyn sudano", "parent", "donna summer"), ("parent", "enfant", "brooklyn sudano", "parent", "bruce sudano")}),
+    # ── la quatrième campagne ──
+    # un fragment sans verbe : « son » apposé à « d. », apposé au nom qui ouvre le document (= l'article) ; « his wife » est l'épouse du père
+    ("Hugh, Count of Soissons", "Hugh of Nesle (d. after October 1305), son of John IV, Count of Soissons, and his wife Marguerite of Rumigny.",
+     {("parent", "enfant", "hugh count of soissons", "pere", "john iv count of soissons"), ("parent", "enfant", "hugh count of soissons", "mere", "marguerite of rumigny"),
+      ("conjoint", "epoux", "john iv count of soissons", "epoux", "marguerite of rumigny")}),
+    # le « of » pend au modifieur coordonné (« heir- apparent of ») ; la forme courte « Philip II » est un alias de la longue
+    ("Carlos, Prince of Asturias", "Carlos, Prince of Asturias, also known as Don Carlos( 8 July 1545 – 24 July 1568), was the eldest son and heir- apparent of King Philip II of Spain.",
+     {("parent", "enfant", "carlos prince of asturias", "pere", "king philip ii of spain"), ("parent", "enfant", "carlos prince of asturias", "pere", "philip ii of spain"),
+      ("parent", "enfant", "carlos prince of asturias", "pere", "philip ii")}),
+    # « Peter I » (la forme courte, carrefour) n'est qu'un alias de « peter i duke of bourbon »
+    ("Bonne of Bourbon", "Bonne of Bourbon (1341 – 19 January 1402) was a daughter of Peter I, Duke of Bourbon, and Isabella of Valois.",
+     {("parent", "enfant", "bonne of bourbon", "pere", "peter i duke of bourbon"), ("parent", "enfant", "bonne of bourbon", "pere", "peter i"),
+      ("parent", "enfant", "bonne of bourbon", "mere", "isabella of valois")}),
 ]
 
 # ce qui ne doit RIEN donner : des parents sans nom, une belle-fille
 SANS_EVENEMENT = [
+    # « Her father was the son of John I » : John I est le père du père, pas celui de l'article (la base écrivait `parent{isabella, pere: john i}`)
+    ("Isabella of Bourbon", "Her father was the son of John I, Duke of Bourbon and Marie, Duchess of Auvergne."),
     ("Reinhold Schünzel", "The son of a German father and a Jewish mother, he was born in St. Pauli, the poorest part of Hamburg."),
     ("Tarabai", "She was the queen of Chhatrapati Rajaram Bhosale, daughter-in-law of the empire's founder Shivaji."),
 ]
 
 
-def _aplatir(evenements):
-    return {(verbe, parties[0][0], parties[0][1], parties[1][0], parties[1][1]) for verbe, parties, _ in evenements}
+def _aplatir(evenements, liens=()):
+    """Les événements à plat, et leurs variantes par les alias : un événement `parent{enfant: X, pere: edward iv of england}` avec le lien
+    `edward iv of england →alias→ edward iv` vaut aussi pour « edward iv » (quatrième campagne : une graphie canonique par fait, les autres
+    graphies en alias — plus de faits jumeaux)."""
+    alias: dict[str, set[str]] = {}
+    for source, role, cible in liens:
+        if role == "alias":
+            alias.setdefault(source, set()).add(cible)
+    plat = set()
+    for verbe, parties, _ in evenements:
+        (rx, x), (ry, y) = parties[0], parties[1]
+        for vx in {x} | alias.get(x, set()):
+            for vy in {y} | alias.get(y, set()):
+                plat.add((verbe, rx, vx, ry, vy))
+    return plat
 
 
 def test_formes_sur_phrases_reelles():
     phrases = [p for _, p, _ in CAS]
     for (titre, phrase, attendu), mots in zip(CAS, analyser(phrases)):
         evenements, liens = regle(preparer(mots, titre), titre)
-        assert liens == []
+        assert all(r == "alias" for _, r, _ in liens)                   # les seuls liens de la règle : les alias des graphies
         assert all(not nie for _, _, nie in evenements)
-        assert _aplatir(evenements) >= attendu, (phrase, sorted(_aplatir(evenements)))
+        assert _aplatir(evenements, liens) >= attendu, (phrase, sorted(_aplatir(evenements, liens)))
+        # un seul événement par fait : jamais deux événements de même verbe et même rôles qui ne diffèrent que par la graphie d'une partie
+        for v, parties, _ in evenements:
+            jumeaux = [e for e in evenements if e[0] == v and e[1][0] == parties[0] and e[1][1][0] == parties[1][0] and e[1][1][1] != parties[1][1]
+                       and (parties[1][1] in e[1][1][1] or e[1][1][1] in parties[1][1])]
+            assert not jumeaux, (phrase, v, parties, jumeaux)
 
 
 def test_rien_sans_personne_nommee():
@@ -130,13 +163,15 @@ def test_rien_sans_personne_nommee():
 
 
 def test_designations():
-    """« King Edward IV of England » s'écrit sous quatre formes : avec et sans « of », avec et sans le titre de tête. Le nom fusionné seul
-    (« king edward iv », « edward iv ») n'en est plus une depuis la troisième campagne : « john ii », « henry ii » étaient des carrefours
-    (trois pères pour « henry ii » dans la base) — la tête seule n'est gardée que pour un nom de deux mots sans numéral (« richard trench »)."""
+    """« King Edward IV of England » s'écrit sous six formes : avec et sans « of », avec et sans le titre de tête, et le nom fusionné seul
+    (« king edward iv », « edward iv »). La canonique est la plus longue (`canonique`) ; les autres sont écrites en `alias`, jamais en
+    événements jumeaux (« john ii », « henry ii » étaient des carrefours : trois pères pour « henry ii » dans la base)."""
+    from ingestion.regles.parente import canonique
     mots = preparer(next(analyser(["Richard was the son of King Edward IV of England and Elizabeth Woodville."])), "Richard")
     p = next(i for i, m in enumerate(mots) if m.base.endswith("edward iv"))
     formes, coordonnes, _ = designations(mots, p)
-    assert formes == ["king edward iv of england", "edward iv of england", "king edward iv england", "edward iv england"]
+    assert formes == ["king edward iv of england", "edward iv of england", "king edward iv england", "edward iv england", "king edward iv", "edward iv"]
+    assert canonique(formes) == "king edward iv of england"
     assert [mots[c].base for c in coordonnes] == ["elizabeth woodville"]
 
 

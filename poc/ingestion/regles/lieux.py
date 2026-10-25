@@ -59,17 +59,19 @@ import os
 import sys
 
 from cortex.extraction import Mot
-from ingestion.dates import OEUVRES, VERBES_MORT, VERBES_NAISSANCE, est_date, parenthese_du_sujet
+from ingestion.dates import OEUVRES, ROLE_ALIAS, VERBES_MORT, VERBES_NAISSANCE, est_date, parenthese_du_sujet
 from ingestion.entites import forme_du_titre
 from ingestion.vers_takalaya import inscrire_regle
 
 ROLE_LIEU_NAISSANCE, ROLE_LIEU_MORT, ROLE_NATIONALITE, ROLE_PAYS = "lieu_naissance", "lieu_mort", "nationalite", "pays"
+# « plainfield new jersey →dans→ new jersey » : le lieu qui englobe un lieu (ce n'est pas un alias : New Jersey n'est pas Plainfield)
+ROLE_DANS = "dans"
 
 # L'adjectif de nationalité (tel que 2Wiki l'écrit dans ses preuves : « American », « French », « Canadian ») → le nom du pays.
 # Les 2 146 preuves « country of citizenship » de dev.json : American 594, French 163, British 153, Italian 104, German 102, Canadian 92,
 # puis America 65, United States 62, Indian 39, France 39, Australian 35, India 34, English 24, Spanish 22, Austrian 21…
 PAYS_DE_L_ADJECTIF: dict[str, str] = {
-    "american": "united states", "french": "france", "british": "united kingdom", "english": "england", "scottish": "scotland",
+    "american": "united states", "u.s.": "united states", "usa": "united states", "french": "france", "british": "united kingdom", "english": "england", "scottish": "scotland",
     "welsh": "wales", "irish": "ireland", "italian": "italy", "german": "germany", "canadian": "canada", "indian": "india",
     "australian": "australia", "spanish": "spain", "austrian": "austria", "swedish": "sweden", "hungarian": "hungary",
     "norwegian": "norway", "chinese": "china", "argentine": "argentina", "argentinian": "argentina", "argentinean": "argentina",
@@ -531,31 +533,39 @@ class _Contexte:
 
 
 def _liens_lieu(porteurs: list[str], role: str, base_lieu: str, liens: list[tuple[str, str, str]]) -> None:
-    """Pour chaque porteur : un lien vers chaque maillon de la chaîne, et vers la chaîne entière si elle a plusieurs maillons."""
+    """Pour chaque porteur : UN lien vers la graphie canonique du lieu — la chaîne entière si elle a plusieurs maillons (« plainfield new
+    jersey »), le maillon sinon ; puis, depuis cette notion canonique : `alias` vers le premier maillon (« plainfield », la même ville écrite
+    court) et vers la forme sans tirets, `dans` vers chaque maillon englobant (« new jersey »).
+
+    Avant (troisième campagne) chaque maillon recevait son propre lien `lieu_naissance` : trois faits jumeaux pour un lieu, et le test
+    d'éditabilité ratait (on changeait « plainfield new jersey », « plainfield » répondait encore).
+    """
     maillons = decouper_chaine(base_lieu)
     if not maillons:
         return
-    cibles = list(maillons)
-    if len(maillons) > 1 and base_lieu not in cibles:
-        cibles.append(base_lieu)
-    # « weston-super-mare » : la mesure (`Resolveur.lemmes`) remplace les tirets par des espaces ; la forme sans tirets est écrite aussi
-    for cible in list(cibles):
-        if "-" in cible and cible.replace("-", " ") not in cibles:
-            cibles.append(cible.replace("-", " "))
+    canon = base_lieu if len(maillons) > 1 else maillons[0]
     for porteur in porteurs:
-        for cible in cibles:
-            if cible != porteur:
-                liens.append((porteur, role, cible))
+        if canon != porteur:
+            liens.append((porteur, role, canon))
+    if len(maillons) > 1:
+        liens.append((canon, ROLE_ALIAS, maillons[0]))
+        for m in maillons[1:]:
+            liens.append((canon, ROLE_DANS, m))
+    # « weston-super-mare » : la mesure (`Resolveur.lemmes`) remplace les tirets par des espaces ; la forme sans tirets est un alias
+    for cible in [canon] + maillons:
+        if "-" in cible:
+            liens.append((cible, ROLE_ALIAS, cible.replace("-", " ")))
 
 
 def _liens_pays(porteurs: list[str], role: str, adjectif: str, liens: list[tuple[str, str, str]]) -> None:
-    """Pour chaque porteur : l'adjectif (« canadian »), le pays (« canada »), et ses autres noms (« america », « u.s. »)."""
+    """Pour chaque porteur : UN lien vers le nom du pays (« canada ») ; l'adjectif (« canadian ») et les autres noms du pays (« america »,
+    « u.s. ») sont des `alias` du pays. Avant, chacun recevait son propre lien `nationalite` (jusqu'à quatre faits jumeaux pour un pays)."""
     pays = PAYS_DE_L_ADJECTIF[adjectif]
-    cibles = [adjectif] + ([pays] if pays != adjectif else []) + list(AUTRES_NOMS_DU_PAYS.get(pays, ()))
     for porteur in porteurs:
-        for cible in cibles:
-            if cible != porteur:
-                liens.append((porteur, role, cible))
+        if pays != porteur:
+            liens.append((porteur, role, pays))
+    for autre in ([adjectif] if adjectif != pays else []) + list(AUTRES_NOMS_DU_PAYS.get(pays, ())):
+        liens.append((pays, ROLE_ALIAS, autre))
 
 
 def _naissance_et_mort_par_le_verbe(mots: list[Mot], ctx: _Contexte, liens: list) -> None:

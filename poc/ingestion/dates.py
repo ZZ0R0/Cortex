@@ -318,6 +318,9 @@ def regles_dates(mots: list[Mot]) -> list[tuple[str, str, str]]:
 
     Exemple : sur « James Searle Dawley (May 13, 1877 – March 30, 1949) was an American producer », après `detecter_dates` et la fusion
     du nom : [("d:1877-05-13", "naissance", "james searle dawley"), ("d:1949-03-30", "mort", "james searle dawley")].
+    Une seule naissance et une seule mort par personne dans un même document : « (March 25, 1926 – April 9, 1996) » puis « died … on April
+    8, 1996 » donnait deux dates de mort à compte 1, et le répondeur lisait l'une ou l'autre ; la parenthèse biographique (règles 0 et 1)
+    l'emporte sur le verbe (règle 2), et à règle égale la première date trouvée.
     """
     sortie: list[tuple[str, str, str]] = []
     positions = [i for i, m in enumerate(mots) if est_date(m.base)]
@@ -384,4 +387,18 @@ def regles_dates(mots: list[Mot]) -> list[tuple[str, str, str]]:
                 continue
         # 4. tout autre date : le temps de ce qu'elle date
         sortie.append((mots[i].base, ROLE_TEMPS, mots[g].base))
-    return sortie
+    return _une_seule_par_personne(sortie, len(attribuees))
+
+
+def _une_seule_par_personne(sortie: list[tuple[str, str, str]], n_parenthese: int) -> list[tuple[str, str, str]]:
+    """Garde une seule date de naissance et une seule de mort par porteur : les `n_parenthese` premiers triplets viennent de la parenthèse
+    biographique et passent devant ; ensuite la première trouvée. Les autres rôles (publication, moment) ne sont pas touchés."""
+    vues: set[tuple[str, str]] = set()
+    garde: list[tuple[str, str, str]] = []
+    for date, role, porteur in sortie:
+        if role in (ROLE_NAISSANCE, ROLE_MORT):
+            if (role, porteur) in vues:
+                continue
+            vues.add((role, porteur))
+        garde.append((date, role, porteur))
+    return garde

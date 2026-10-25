@@ -44,7 +44,7 @@ import re
 import sys
 
 from cortex.extraction import Mot
-from ingestion.dates import OEUVRES, est_date
+from ingestion.dates import OEUVRES, ROLE_ALIAS, est_date
 from ingestion.entites import PROFESSIONS, forme_du_titre
 from ingestion.vers_takalaya import inscrire_regle
 
@@ -69,6 +69,7 @@ TITRES = TITRES_SEXUES | {"saint", "st.", "st", "dr", "dr.", "general", "captain
 QUANTIFIEURS = {"one", "two", "three", "eldest", "youngest", "elder", "younger", "first", "second", "third", "last", "oldest", "many", "several"}
 PREPOSITIONS_LIEU = {"in", "at", "from", "near"}
 PARTICULES = {"de", "von", "van", "da", "di", "du", "del", "della", "der", "den", "la", "le", "af", "zu", "y", "e"}
+ABREVIATIONS_DE_DATE = {"d.", "b.", "c.", "ca.", "fl.", "bapt.", "d", "b"}   # « (d. after October 1305) », « (b. 1920) »
 TITRE = -1   # la « position » conventionnelle du sujet de l'article quand la phrase ne le nomme pas (`_sujet_de`, `_nom_x`)
 ORDINAUX = ("1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th", "9th", "10th", "11th", "12th", "13th", "14th", "15th", "16th", "17th",
             "18th", "19th", "20th")
@@ -194,6 +195,8 @@ def _morceau_du_titre(mots: list[Mot], x: int, titre: str | None) -> bool:
     morceaux = _normaliser(mots[x].base).split(" ")
     if not any(w not in TITRES and not w.startswith(ORDINAUX) for w in morceaux):   # « lord » seul (« the 11th Lord's son ») ne vaut pas
         return False
+    if x == 0 and forme and mots[0].categorie == "PROPN" and morceaux[0] == forme.split(" ")[0] and morceaux[0] not in TITRES:
+        return True   # « Hugh of Nesle (d. after 1305), son of … » dans l'article « Hugh, Count of Soissons » : le nom qui ouvre le document
     return bool(forme) and set(morceaux) <= set(forme.replace(",", "").split(" "))
 
 
@@ -256,6 +259,9 @@ def _porteur(mots: list[Mot], k: int) -> int | None:
             return _sujet_de(mots, gov)
         if m.relation == "appos":
             G = mots[gov]
+            if G.categorie == "PROPN" and G.base in ABREVIATIONS_DE_DATE and G.gouverneur >= 0:
+                g = gov      # « Hugh of Nesle (d. after 1305), son of … » : « son » est apposé à « d. », lui-même apposé au nom
+                continue
             if G.categorie == "PROPN" and not est_date(G.base):
                 racine_conj = gov
                 while mots[racine_conj].relation == "conj" and mots[racine_conj].gouverneur >= 0:
@@ -325,7 +331,9 @@ def _personne_nommee(mots: list[Mot], k: int, exclus: set[int]) -> list[int]:
         for a in _enfants(mots, gov, ("attr",)):
             if _nom_propre(mots, a) and a not in exclus:
                 trouves.append(a)
-            else:
+            elif _parente(mots[a].base) is None:
+                # pas quand l'attribut est lui-même un nom de parenté : « Her father was the son of John I » — John I est le père du père,
+                # pas celui de la personne (la base écrivait `parent{enfant: isabella of bourbon, pere: john i}`)
                 trouves += [x for x in _sous_arbre(mots, a) if _est_personne(mots, x) and x not in exclus][:1]
     elif gov >= 0 and mots[k].relation == "attr":
         s = _sujet_de(mots, gov)
@@ -408,7 +416,12 @@ def _absorber(mots: list[Mot], n: int, pris: set[int], personnes: list[int], exc
     e = _epithete(mots, n)
     if e is not None and e not in exclus:
         pris.update({n + 1, e})       # la même épithète, accrochée ailleurs par l'analyse : « Edward the Elder and his third wife »
-    for prep in _enfants(mots, n, ("prep",)):
+    preps = _enfants(mots, n, ("prep",))
+    gov = mots[n].gouverneur
+    if mots[n].relation == "appos" and gov >= 0 and mots[gov].categorie == "NOUN":
+        # « his wife Marguerite of Rumigny » : l'analyse accroche « of Rumigny » à « wife » ; placé juste après le nom, il est à lui
+        preps += [q for q in _enfants(mots, gov, ("prep",)) if mots[q].base == "of" and q == n + 1 and q not in preps]
+    for prep in preps:
         if mots[prep].base != "of":
             continue
         for q in _pobj_de(mots, prep):
@@ -432,12 +445,30 @@ def _absorber(mots: list[Mot], n: int, pris: set[int], personnes: list[int], exc
             for c in _conjoints_de(mots, q):
                 if c in exclus:
                     continue
-                if _est_personne(mots, c):
+                if _est_personne(mots, c) or (mots[c].categorie == "PROPN" and not est_date(mots[c].base) and not _est_lieu_connu(mots[c].base)):
+                    # « Duke of Bourbon and Marie » : Marie est la mère, pas la suite du duché ; « King of France and Navarre » : Navarre est un royaume
                     personnes.append(c)
                     break
                 if mots[c].categorie == "PROPN" and not est_date(mots[c].base):
                     pris.update(_enfants(mots, q, ("cc",)))
                     _absorber(mots, c, pris, personnes, exclus)
+
+
+# les royaumes et provinces des désignations nobles qu'une coordination peut suivre : « King of France and Navarre », « Castile and León »
+ROYAUMES = {"navarre", "castile", "león", "leon", "aragon", "burgundy", "lorraine", "brittany", "normandy", "anjou", "provence", "savoy",
+            "bavaria", "saxony", "bohemia", "hungary", "poland", "lithuania", "prussia", "flanders", "holland", "brabant", "luxembourg",
+            "tuscany", "sicily", "naples", "sardinia", "portugal", "england", "scotland", "ireland", "wales", "france", "spain", "sweden",
+            "norway", "denmark", "austria", "styria", "carinthia", "tyrol", "swabia", "franconia", "thuringia", "hesse", "nassau", "orange",
+            "jerusalem", "cyprus", "croatia", "dalmatia", "galicia", "pomerania", "silesia", "masovia", "lusatia", "moravia", "cleves",
+            "jülich", "berg", "mark", "guelders", "zeeland", "frisia", "friesland", "artois", "champagne", "blois", "toulouse", "foix",
+            "armagnac", "bourbon", "valois", "aquitaine", "gascony", "poitou", "maine", "touraine", "auvergne", "nevers", "boulogne", "vermandois",
+            "hainaut", "namur", "limburg", "lippe", "waldeck", "anhalt", "brunswick", "lüneburg", "oldenburg", "holstein", "schleswig", "mecklenburg"}
+
+
+def _est_lieu_connu(base: str) -> bool:
+    """Un pays, une région (`lieux.LIEUX_CONNUS`) ou un royaume historique (`ROYAUMES`) : la suite d'une désignation, pas une personne."""
+    from ingestion.regles.lieux import LIEUX_CONNUS   # import tardif : lieux.py importe les mêmes modules
+    return base in LIEUX_CONNUS or base in ROYAUMES
 
 
 def _titre_suivant(mots: list[Mot], p: int, fin: int, exclus: set[int]) -> int | None:
@@ -486,17 +517,19 @@ def _formes_de(mots: list[Mot], p: int, pris: set[int], personnes: list[int], ex
     # « robert de ferrers » : le résolveur de la mesure lemmatise le nom isolé et perd la particule → « robert ferrers »
     sans_particule = " ".join(w for w in notions.split(" ") if w not in PARTICULES)
     formes: list[str] = []
-    tete_seule = _sans_titre_final(_normaliser(mots[p].base))
-    # « John II, Prince of Anhalt-Zerbst » : « john ii » seul n'est pas un alias, c'est un carrefour (henry ii avait trois pères dans la base) ;
-    # la tête seule n'est gardée que si elle est un nom de deux mots au moins qui ne finit pas par un numéral (« richard trench »)
-    if tete_seule != ecrite and _nom_ambigu(tete_seule):
-        tete_seule = ""
+    tete_seule = _sans_titre_final(_normaliser(mots[p].base))   # « john ii » pour « John II, Prince of Anhalt-Zerbst » : un alias (voir `canonique`)
     for forme in (ecrite, notions, sans_particule, tete_seule):
         for variante in (forme, _sans_titre(forme)):
             variante = variante.replace(" 's", "").strip()
             if variante and variante not in formes and len(variante) >= 3:
                 formes.append(variante)
     return formes
+
+
+def canonique(formes: list[str]) -> str:
+    """La graphie canonique d'une personne parmi ses désignations : la plus longue (en mots, puis en caractères) — « john ii prince of
+    anhalt zerbst » plutôt que « john ii » ; « king edward iv of england » plutôt que « edward iv ». Les autres formes sont ses alias."""
+    return max((f for f in formes if f), key=lambda f: (len(f.split(" ")), len(f)), default="")
 
 
 def _nom_ambigu(forme: str) -> bool:
@@ -531,9 +564,7 @@ def designations(mots: list[Mot], p: int, exclus: set[int] | None = None) -> tup
     if titre is not None:
         etendu = set(pris)
         _absorber(mots, titre, etendu, personnes, exclus)
-        longues = [f for f in _formes_de(mots, p, etendu, personnes, exclus) if f not in formes]
-        if longues:
-            formes = [f for f in formes if not _nom_ambigu(f)] + longues   # « john ii » devant « john ii prince of anhalt zerbst » : retiré
+        formes += [f for f in _formes_de(mots, p, etendu, personnes, exclus) if f not in formes]
     return formes, personnes, (mots[titre].base.split(" ")[0] if titre is not None else None)
 
 
@@ -611,7 +642,14 @@ def _parents_de(mots: list[Mot], k: int, consommes: set[int], candidats_donnes: 
     dont un seul connu, l'autre est de l'autre sexe.
     """
     candidats: list[int] = list(candidats_donnes or [])   # donnés : « born to Y and Z » (les compléments de « to »)
-    for prep in _enfants(mots, k, ("prep",)) if candidats_donnes is None else []:
+    tetes = [k]
+    if candidats_donnes is None and not any(mots[p].base == "of" for p in _enfants(mots, k, ("prep",))):
+        # « the eldest son and heir-apparent of King Philip II » : le « of » pend au nom coordonné (« heir »), pas à « son »
+        tetes += [c for c in _conjoints_de(mots, k) if mots[c].categorie in ("NOUN", "ADJ")]
+        tetes += [c for c in _enfants(mots, k, ("amod", "compound")) if mots[c].categorie in ("NOUN", "ADJ")]   # « heir- apparent of »
+        if mots[k].relation == "conj" and mots[k].gouverneur >= 0 and mots[mots[k].gouverneur].categorie == "NOUN":
+            tetes.append(mots[k].gouverneur)
+    for prep in [p for t in tetes for p in _enfants(mots, t, ("prep",))] if candidats_donnes is None else []:
         if mots[prep].base != "of":
             continue
         for prep_bis in [prep] + [c for c in _conjoints_de(mots, prep) if mots[c].base == "of"]:   # « son of Y and OF Z »
@@ -635,6 +673,10 @@ def _parents_de(mots: list[Mot], k: int, consommes: set[int], candidats_donnes: 
                 candidats += [c for c in _enfants(mots, v, ("conj",)) if c > k and mots[c].categorie in ("NOUN", "PROPN")]
     # « son of Charles I and IV, the last Emperor of Austria and King of Hungary, and his wife, Zita » : le « his wife » est enfoui
     candidats += [c for c in _sous_arbre(mots, k) if c != k and _parente(mots[c].base) in CONJOINTS and _possesseur(mots, c) is not None]
+    if candidats_donnes is None and mots[k].relation == "appos" and mots[k].gouverneur >= 0:
+        # « Hugh of Nesle (d. 1305), son of John IV, Count of Soissons, and his wife Marguerite » : le « his wife » est coordonné à ce à quoi
+        # « son » est apposé — c'est l'épouse du père, pas celle de l'article
+        candidats += [c for c in _enfants(mots, mots[k].gouverneur, ("conj",)) if c > k and _parente(mots[c].base) in CONJOINTS and _possesseur(mots, c) is not None]
     # « by his wife Z » accroché à la copule dont le nom est l'attribut
     g = k
     for _ in range(3):
@@ -711,22 +753,34 @@ def regle(mots: list[Mot], titre: str | None) -> tuple[list[Evenement], list[tup
     """
     mots = _corriger_numeraux(mots)
     evenements: list[Evenement] = []
+    liens: list[tuple[str, str, str]] = []
     consommes: set[int] = set()
     vus: set[tuple] = set()
 
-    def emettre(verbe: str, role_x: str, x: str, role_y: str, formes_y: list[str]) -> None:
-        for y in formes_y:
-            if not x or not y or x == y:
-                continue
-            cle = (verbe, role_x, x, role_y, y)
-            if cle not in vus:
-                vus.add(cle)
-                evenements.append((verbe, [(role_x, x), (role_y, y)], False))
+    def emettre(verbe: str, role_x: str, formes_x: list[str] | str, role_y: str, formes_y: list[str] | str) -> None:
+        """UN événement, entre les graphies canoniques des deux personnes (`canonique`) ; chaque autre graphie est un lien `alias` de la
+        canonique (« edward iv of england →alias→ edward iv »), jamais un second événement : deux événements pour le même fait sont des
+        jumeaux — on en modifie un, l'autre répond encore (le test d'éditabilité du marcheur ratait 14 / 100 pour cela)."""
+        formes_x = [formes_x] if isinstance(formes_x, str) else formes_x
+        formes_y = [formes_y] if isinstance(formes_y, str) else formes_y
+        x, y = canonique(formes_x), canonique(formes_y)
+        if not x or not y or x == y:
+            return
+        cle = (verbe, role_x, x, role_y, y)
+        if cle not in vus:
+            vus.add(cle)
+            evenements.append((verbe, [(role_x, x), (role_y, y)], False))
+        for canon, autres in ((x, formes_x), (y, formes_y)):
+            for a in autres:
+                if a and a != canon and (canon, ROLE_ALIAS, a) not in liens:
+                    liens.append((canon, ROLE_ALIAS, a))
 
     def formes(p: int, exclus: set[int]) -> list[str]:
         """Les désignations de `p` ; le titre de l'article d'abord si `p` en est un morceau (« Tögüs Temür » → « uskhal khan tögüs temür »)."""
         f, _, _ = designations(mots, p, exclus)
-        if _morceau_du_titre(mots, p, titre):
+        # un morceau de plusieurs mots seulement : « Dillon » dans « John Francis Dillon » est un frère qui porte le même nom, pas l'article
+        # (avec le titre en tête, la graphie canonique du frère devenait celle de l'article, et le fait disparaissait)
+        if " " in mots[p].base and _morceau_du_titre(mots, p, titre):
             f = [forme_du_titre(titre)] + [x for x in f if x != forme_du_titre(titre)]
         return f
 
@@ -750,8 +804,7 @@ def regle(mots: list[Mot], titre: str | None) -> tuple[list[Evenement], list[tup
         epoux = [p for p, _, w in parents if w is None]
         conjoints = [p for p, _, w in parents if w is not None]
         if len(epoux) == 1 and len(conjoints) == 1:
-            for fy in formes(epoux[0], exclus - {epoux[0]}):
-                emettre("conjoint", "epoux", fy, "epoux", formes(conjoints[0], exclus - {conjoints[0]}))
+            emettre("conjoint", "epoux", formes(epoux[0], exclus - {epoux[0]}), "epoux", formes(conjoints[0], exclus - {conjoints[0]}))
 
     # 7. « X was born in L to Y and Z » : les parents sont les compléments de « to » du verbe « bear »
     for k, m in enumerate(mots):
@@ -824,8 +877,7 @@ def regle(mots: list[Mot], titre: str | None) -> tuple[list[Evenement], list[tup
                 if mot in PARENTS:
                     emettre("parent", "enfant", nom_p, PARENTS[mot], fy)
                 elif mot in ENFANTS:
-                    for f in fy:
-                        emettre("parent", "enfant", f, role_p, [nom_p])
+                    emettre("parent", "enfant", fy, role_p, [nom_p])
                 elif mot in CONJOINTS:
                     emettre("conjoint", "epoux", nom_p, "epoux", fy)
                 elif mot in FRATRIE:
@@ -851,8 +903,7 @@ def regle(mots: list[Mot], titre: str | None) -> tuple[list[Evenement], list[tup
         for y in cibles:
             fy = formes(y, {k, x} | set(cibles) - {y})
             if mot in PARENTS:
-                for f in fy:
-                    emettre("parent", "enfant", f, PARENTS[mot], [nom_x])
+                emettre("parent", "enfant", fy, PARENTS[mot], [nom_x])
             elif mot in CONJOINTS:
                 emettre("conjoint", "epoux", nom_x, "epoux", fy)
             elif mot in FRATRIE:
@@ -860,7 +911,7 @@ def regle(mots: list[Mot], titre: str | None) -> tuple[list[Evenement], list[tup
     if titre and _titre_est_une_oeuvre(mots, titre):
         forme = forme_du_titre(titre)
         evenements = [e for e in evenements if all(valeur != forme for _, valeur in e[1])]
-    return evenements, []
+    return evenements, liens
 
 
 if os.environ.get("CORTEX_SANS_PARENTE"):

@@ -51,6 +51,15 @@ def test_titre_mal_accroche_devient_le_sujet():
             assert alias == "la noche y el alba"      # « Spanish » est un qualificatif, hors du nom
 
 
+def test_participe_accroche_au_distributeur():
+    """« Sweet Lies is a 1988 film from Island Pictures, directed by Nathalie Delon » : le participe pend au complément de « from » ; le film
+    est son patient (quatrième campagne)."""
+    for mots in analyser(["Sweet Lies is a 1988 film from Island Pictures, directed by Nathalie Delon and starring Treat Williams."]):
+        prepares, _ = preparer(mots, "Sweet Lies (film)")
+        direct = next(i for i, m in enumerate(prepares) if m.base == "direct")
+        assert any(m.gouverneur == direct and m.relation == "nsubjpass" and m.base == "sweet lies" for m in prepares)
+
+
 def test_noms_propres_coordonnes_restent_distincts():
     phrases = ["Visions of Light is a 1992 documentary film directed by Arnold Glassman, Todd McCarthy and Stuart Samuels.",
                "He was born in Del Norte, Colorado, and died in Hollywood, California."]
@@ -186,6 +195,7 @@ def test_nom_a_tirets_et_non_lieux():
         liens = set(regle_lieux(prepares, titre)[1])
         lieux_mort = {c for s, r, c in liens if r == "lieu_mort"}
         if titre.startswith("Henry"):
-            assert {("henry edwards", "lieu_naissance", "weston super mare"), ("henry edwards", "lieu_naissance", "somerset")} <= liens, liens
+            assert {("henry edwards", "lieu_naissance", "weston super mare somerset"), ("weston super mare somerset", "alias", "weston super mare"),
+                    ("weston super mare somerset", "dans", "somerset")} <= liens, liens
         else:
-            assert "branson" in lieux_mort and not lieux_mort & {"home", "road accident", "accident", "age"}, liens
+            assert any(l.startswith("branson") for l in lieux_mort) and not lieux_mort & {"home", "road accident", "accident", "age"}, liens

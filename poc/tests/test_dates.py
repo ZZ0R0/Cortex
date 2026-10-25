@@ -121,3 +121,17 @@ def test_titre_forme_ecrite_et_participe_coordonne():
     assert "direct{agent: william beaudine, patient: heroes of the street}" in rendus, rendus
     annee, _ = Resolveur(t).resoudre("1922")
     assert t.weight(t.id("heroes of the street"), t.vocabulary_id("publication"), annee[0]) == 1
+
+
+def test_une_seule_date_de_mort_par_personne():
+    """« (March 25, 1926 – April 9, 1996) … He died of cancer on April 8, 1996. » : la parenthèse biographique l'emporte, une seule mort
+    (quatrième campagne : deux dates de mort à compte 1 faisaient répondre l'une ou l'autre)."""
+    from ingestion.entites import ramener_sujet_au_titre
+    titre = "Paul Leder"
+    for mots in analyser(["Paul Leder (March 25, 1926 – April 9, 1996) was an American film director. He died of cancer on April 8, 1996."]):
+        mots = ramener_pronoms(fusionner_titre(fusionner_noms_propres(detecter_dates(mots)), titre), titre)
+        mots, _ = ramener_sujet_au_titre(mots, titre)
+        dates = regles_dates(mots)
+        morts = [(d, p) for d, r, p in dates if r == "mort"]
+        assert morts == [("d:1996-04-09", "paul leder")], dates
+        assert [(d, p) for d, r, p in dates if r == "naissance"] == [("d:1926-03-25", "paul leder")]

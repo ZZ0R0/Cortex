@@ -865,6 +865,62 @@ ingestion, les faits jumeaux (adjectif et pays, ville et « ville, état », « 
 copie. Fichiers : `dev.json.marcheur.pt`, `.marcheur.json`, `.marcheur.test.jsonl` (base finale) ; les mêmes en `.v10` (ancienne base).
 Tests : `tests/test_marcheur.py`, 5 verts (sorties, départ, recherche en largeur, apprentissage + marche, décision), 83 verts sur `poc/tests`.
 
+**La quatrième campagne de l'extracteur (la nuit du 25 au 26 octobre 2026) : une graphie par fait, les autres en `alias`.** Point de
+départ : la base canonique de la troisième campagne (couverture stricte 72,9 %, compose 35,0 % — 4 399 — avec 548 réponses fausses, lecteurs
+passés à « moment »). Le mal : l'ingestion écrivait le même fait sous plusieurs graphies — `bono →nationalite→ ireland` ET `→nationalite→
+irish` (et `america`, `u.s.` pour les États-Unis) ; `tim sullivan →lieu_naissance→ plainfield new jersey` ET `→ plainfield` ET `→ new
+jersey` ; un parent sous six graphies (« king edward iv of england », « edward iv », …) en six événements `parent`. Le test d'éditabilité du
+marcheur ratait 11 / 100 pour cela (on modifie un jumeau, l'autre répond encore). Décidé et fait :
+- **le pays en nom de pays** (`lieux._liens_pays`) : `X →nationalite→ ireland`, et `ireland →alias→ irish` ; pour les États-Unis
+  `united states →alias→ american | america | u.s.` ; « u.s. » et « usa » sont des pays ;
+- **le lieu le plus précis en chaîne entière** (`lieux._liens_lieu`) : `X →lieu_naissance→ plainfield new jersey`, `plainfield new jersey
+  →alias→ plainfield` (la même ville écrite court), `plainfield new jersey →dans→ new jersey` (l'englobant : un nouveau rôle, pas un alias — New
+  Jersey n'est pas Plainfield) ; la forme sans tirets en alias ;
+- **le parent sous sa forme la plus longue** (`parente.canonique`, `emettre`) : un seul événement `parent{enfant: X, pere: king edward iv of
+  england}`, et `king edward iv of england →alias→ edward iv of england | king edward iv england | edward iv england | king edward iv |
+  edward iv` ; la forme courte « Peter I » (retirée des événements à la troisième campagne : un carrefour) revient comme alias ;
+- **une seule date de naissance et une seule de mort par personne** dans un document (`dates._une_seule_par_personne`) : « (March 25, 1926 –
+  April 9, 1996) » puis « died … on April 8, 1996 » ne donnent plus que la parenthèse (−470 liens `mort`, −123 `naissance`).
+
+Comptés dans la base (liens distincts par rôle, `allocated()` × `links`) : alias 15 032 → **31 914** (+16 882), `dans` 1 997 (nouveau) ;
+nationalite 59 464 → 21 422 (−38 042), pays 36 124 → 13 749 (−22 375), lieu_naissance 14 941 → 9 742 (−5 199), lieu_mort 6 024 → 4 663
+(−1 361), mort 15 364 → 14 894 ; événements écrits 335 188 → 314 152 (−21 036 événements `parent` / `conjoint` / `frere_soeur` jumeaux).
+**88 000 faits jumeaux retirés, 18 900 liens `alias` / `dans` écrits à leur place.**
+
+Dans la même campagne (la suite de la troisième) : « Sweet Lies is a 1988 film from Island Pictures, directed by Nathalie Delon » (le
+participe pend au complément de « from » : le film est le patient — `entites.propager_sujet_relatives`) ; « Hugh of Nesle (d. after 1305),
+son of John IV, Count of Soissons, and his wife Marguerite of Rumigny » (un fragment sans verbe : « son » apposé à « d. », apposé au nom qui
+ouvre le document — c'est l'article ; « his wife » est l'épouse du père, le « of Rumigny » accroché à « wife » est à Marguerite) ; « the
+eldest son and heir- apparent of King Philip II » (le « of » pend au modifieur coordonné) ; « Duke of Bourbon and Marie » (un coordonné d'un
+mot qui n'est pas un lieu connu ni un royaume — `ROYAUMES` — est une personne, pas la suite du duché) ; « Her father was the son of John I »
+n'écrit plus `parent{isabella, pere: john i}` (l'attribut qui est lui-même un nom de parenté n'est pas fouillé : John I est le père du père).
+
+| | canonique (3e campagne) | `2wiki-contextes.extracteur2.rkyv` | la même, si le résolveur suivait `alias` et `dans` |
+|---|---|---|---|
+| couverture stricte des 31 120 triplets | 72,9 % (22 687) | 71,6 % (22 278) | **76,2 %** (23 722) |
+| director | 80 % (6 091) | 80 % (6 100) | 81 % |
+| father / mother / spouse | 53 % / 54 % / 52 % | 45 % / 48 % / 47 % | **60 % / 63 % / 63 %** |
+| country of citizenship | 84 % | 83 % | 87 % |
+| place of birth / death | 57 % / 46 % | 57 % / 46 % | 70 % / 58 % |
+| publication date / date of death | 83 % / 87 % | 83 % / 87 % | 83 % / 87 % |
+| compose (même code) | 35,0 % (4 399), 548 fausses | 34,9 % (4 383), **493 fausses** | — |
+
+**Ce que la baisse dit, et la proposition.** Father, mother et spouse baissent de 7 à 8 points parce que la preuve de 2Wiki nomme le parent
+sous une graphie qui est maintenant un alias (« Edward IV of England » quand la phrase dit « King Edward IV of England », « Peter I » pour
+« Peter I, Duke of Bourbon ») : le chemin enfant → événement → graphie canonique → alias fait trois sauts, et la mesure s'arrête à deux. Le
+fait est dans la base, une fois, sous une graphie, avec ses alias : c'est ce qui était décidé. La mesure avec les alias et les englobants
+suivis gratuitement (`CheminsAlias`, dans le scratchpad : les notions reliées par `alias` dans les deux sens ou par `dans` comptent pour une
+seule) donne 76,2 % — 3,3 points de plus que la base à jumeaux. **Proposition** : le `Resolveur` de `couverture.py` résout une entité en sa
+notion canonique en suivant `alias` à rebours (« irish » → « ireland », « edward iv » → « king edward iv of england »), ou `Chemins.voisins`
+compte `alias` et `dans` pour zéro saut ; la couverture mesurée redevient alors ce que la base contient. Compose à code égal : −16 justes
+(father saut vide 1 343 → 1 410 : il lit une graphie que l'alias porte maintenant), +55 réponses fausses en moins (548 → 493 : plus de
+deuxième date de mort, plus de nationalité à deux valeurs) ; director saut vide 482 → 462. Tests : `test_lieux.py`, `test_parente.py`,
+`test_oeuvres.py`, `test_dates.py` adaptés (les alias développés par `_aplatir` ; aucun événement jumeau toléré) ; 89 verts sur `poc/tests`.
+**Reste** : les 1 189 réalisateurs sans chemin (analyses cassées par « black- and- white », titres à chiffres refusés par `comptage.forme_utile`
+— hors de l'extracteur) ; father 1 268 dont 258 sans paragraphe ; la graphie canonique des nobles à titre de tête (« king philip ii of spain »
+quand Wikipédia écrit « Philip II of Spain ») — la bonne règle demande la liste des titres que Wikipédia garde (« Prince », « Sir »,
+« Archduke ») et de ceux qu'il retire (« King », « Emperor », « Pope »).
+
 ## 7.3 — Le calendrier, et les points de décision
 
 | Phase | Durée estimée | Décision à prendre avant |
