@@ -5,7 +5,7 @@ import takalaya
 
 from cortex.analyse import analyser
 from ingestion.dates import analyser_date_texte, detecter_dates, regles_dates
-from ingestion.entites import fusionner_noms_propres, ramener_pronoms
+from ingestion.entites import fusionner_noms_propres, fusionner_titre, ramener_pronoms
 from ingestion.vers_takalaya import FAMILLES, Ingestion
 from mesures.couverture import Resolveur
 
@@ -52,3 +52,31 @@ def test_ingestion_et_resolution():
     assert r.resoudre("1 January 1700") == ([], "valeur numérique")        # une date que la base n'a pas
     annee, _ = r.resoudre("2003")
     assert t.weight(t.id("blind shaft"), t.vocabulary_id("publication"), annee[0]) == 1
+
+
+def test_sujet_au_titre():
+    """Le sujet de la première phrase prend la forme du titre ; les dates et l'alias suivent (entites.ramener_sujet_au_titre)."""
+    from ingestion.entites import ramener_sujet_au_titre
+    phrases = ["Charles Joel Saunders (8 April 1904 – April 1997) was an English film director and brother of Red Saunders.",
+               "Alice Marie Angèle Pasquier (November 16, 1833 – May 25, 1914), better known by her stage name Madame Pasca, was a French stage actress.",
+               "The film was released on 12 June 1980."]
+    titres = ["Charles Saunders (director)", "Madame Pasca", "Blind Shaft"]
+    attendus = [("charles saunders", "charles joel saunders"), ("madame pasca", "alice marie angèle pasquier"), (None, None)]
+    for phrase, titre, (forme, alias), mots in zip(phrases, titres, attendus, analyser(phrases)):
+        mots = ramener_pronoms(fusionner_titre(fusionner_noms_propres(detecter_dates(mots)), titre), titre)
+        mots, obtenu = ramener_sujet_au_titre(mots, titre)
+        assert obtenu == alias, (phrase, obtenu)
+        if forme:
+            assert mots[0].base == forme and mots[0].relation == "nsubj"
+            assert (next(d for d, r, _ in regles_dates(mots) if r == "naissance"), "naissance", forme) in regles_dates(mots)
+    # dans la base : la naissance au titre, et l'alias
+    t = takalaya.Takalaya("en", **FAMILLES)
+    ing = Ingestion(t)
+    for n, mots in enumerate(analyser(phrases[:2])):
+        ing.document(mots, titres[n])
+    r = Resolveur(t)
+    naissance, _ = r.resoudre("8 April 1904")
+    assert t.weight(t.id("charles saunders"), t.vocabulary_id("naissance"), naissance[0]) == 1
+    assert t.id("charles joel saunders") in [c for c, _ in t.links(t.id("charles saunders"), t.role("alias"))]
+    mort, _ = r.resoudre("May 25, 1914")
+    assert t.weight(t.id("madame pasca"), t.vocabulary_id("mort"), mort[0]) == 1

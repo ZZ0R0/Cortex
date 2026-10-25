@@ -194,6 +194,47 @@ def ramener_pronoms(mots: list[Mot], titre: str | None) -> list[Mot]:
     return sortie
 
 
+def ramener_sujet_au_titre(mots: list[Mot], titre: str | None) -> tuple[list[Mot], str | None]:
+    """Le sujet de la première phrase est le sujet de l'article : il prend la forme du titre, et son nom long devient un alias.
+
+    Sans cette règle, « Charles Joel Saunders (8 April 1904 – April 1997) was an English film director » (article « Charles Saunders
+    (director) ») donne la naissance à `charles joel saunders`, et la question « When was Charles Saunders born? » ne trouve rien : sur
+    le dev de 2Wiki, c'est la première cause des comparaisons de dates sans réponse (nom long avec deuxième prénom, « Major John Beach »,
+    nom de scène « Alice Marie Angèle Pasquier … better known as Madame Pasca », « Aanaval Mothiram( Malayalam: …) » fusionné avec la
+    parenthèse).
+    Exemple : titre « Charles Saunders (director) », [charles joel saunders(PROPN, nsubj→be), d:1904-04-08(appos), …] →
+    ([`charles saunders`(PROPN, nsubj→be), d:1904-04-08, …], "charles joel saunders").
+    Ce qu'elle fait : rien sans titre ; le sujet est le premier mot de relation `nsubj` ou `nsubjpass` dont le gouverneur est la
+    première racine (`gouverneur == -1`) ; il est ramené au titre s'il est un nom propre (PROPN), différent de la forme du titre, et
+    qu'il partage un mot avec le titre ou qu'il est suivi d'une date (la parenthèse de naissance) — un sujet sans rapport avec le titre
+    (« The film was released… ») est laissé tel quel. Rend les mots (le sujet remplacé, même relation, même gouverneur) et l'ancienne
+    base du sujet (l'alias), ou `None` si rien n'a changé.
+    """
+    if not titre:
+        return mots, None
+    forme = forme_du_titre(titre)
+    if not forme or len(forme) < 3:
+        return mots, None
+    racine = next((i for i, m in enumerate(mots) if m.gouverneur == -1), None)
+    if racine is None:
+        return mots, None
+    sujet = next((i for i, m in enumerate(mots) if m.gouverneur == racine and m.relation in ("nsubj", "nsubjpass")), None)
+    if sujet is None:
+        return mots, None
+    m = mots[sujet]
+    if m.categorie != "PROPN" or m.base == forme:
+        return mots, None
+    mots_titre = set(forme.split(" "))
+    partage = bool(mots_titre & set(m.base.split(" ")))
+    suivi_date = sujet + 1 < len(mots) and mots[sujet + 1].base.startswith("d:")
+    if not (partage or suivi_date):
+        return mots, None
+    sortie = list(mots)
+    sortie[sujet] = Mot(forme=m.forme, base=forme, categorie="PROPN", relation=m.relation, gouverneur=m.gouverneur,
+                        traits=m.traits, prefixe=m.prefixe)
+    return sortie, m.base
+
+
 def fusionner_titre(mots: list[Mot], titre: str | None) -> list[Mot]:
     """Le titre de l'article, écrit tel quel dans la phrase, devient une seule notion — même s'il n'est pas une suite de noms propres.
 

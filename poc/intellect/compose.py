@@ -144,6 +144,7 @@ class RepondeurCompose:
                                                         "lieu_naissance", "lieu_mort", "nationalite", "pays")}
         self.verbes = {v: base.id(v) for v in ("direct", "bear", "die", "release", "write", "produce", "perform", "compose",
                                                "parent", "conjoint", "frere_soeur")}
+        self.verbes_sortie = {base.id(v) for v in ("release", "premiere", "air", "publish", "broadcast", "debut", "open") if base.id(v) is not None}
 
     # ── les sauts ──
     def entite(self, texte: str) -> int | None:
@@ -202,6 +203,19 @@ class RepondeurCompose:
                 v = self.valeur_date(q)
                 if v is not None:
                     return v
+        if role == "publication":
+            # « Blind Shaft (2003) », « the 2003 film Blind Shaft » : la date est rattachée au titre par le rôle `temps` (dates.py, règle 4) ;
+            # pour une œuvre, c'est sa date de sortie. Un événement de sortie (`premiere`, `air`…) où l'œuvre est partie vaut aussi.
+            for q, _ in self.base.links(e, self.roles["temps"]):
+                v = self.valeur_date(q)
+                if v is not None:
+                    return v
+            for ev in self.base.occurrences_all(e)[:20]:
+                q = self.base.part(ev, self.roles["temps"])
+                if q is not None and self.base.head(ev) in self.verbes_sortie:
+                    v = self.valeur_date(q)
+                    if v is not None:
+                        return v
         return None
 
     def valeur_date(self, quantite: int) -> float | None:
