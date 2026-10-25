@@ -153,9 +153,11 @@ règles d'entités dans `poc/ingestion/entites.py`, les dates dans `dates.py`, l
 `poc/data/takalaya/2wiki-contextes.rkyv` (= la v10 du 25 octobre au soir ; les `.vN.rkyv` sont les étapes intermédiaires) et
 `simple.rkyv` (Wikipédia simplifié — **à refaire** : ses parts d'analyse sont de l'ancien format, sans forme écrite et avec les
 titres décalés, voir ci-dessous). **Le résultat qui décide** (`docs/PLAN-INTELLECT.md` §4.1 et §7.4) : la couverture stricte des
-triplets de 2Wiki est passée de 5,1 % à **72,9 %** le 25 octobre 2026 (base canonique = la troisième campagne de l'extracteur ;
+triplets de 2Wiki est passée de 5,1 % à **76,8 %** le 25 octobre 2026 (base canonique = la quatrième campagne de l'extracteur :
+une graphie canonique par fait + liens `alias`, rôle `dans` pour l'englobant d'un lieu ; `alias` et `dans` comptent pour zéro saut
+dans `couverture.py` ;
 le rôle « temps » était un mot réservé de takalaya, renommé **« moment »** : tout lecteur doit employer ce nom) ; le programme à la
-main `compose.py` fait **35,0 %** sur les 12 576 questions de 2Wiki — ce n'est PAS la mesure du modèle, c'est la borne de la base ; la politique à pointeur bat la règle de 2,6 points sur les questions générées (92,2 % contre
+main `compose.py` fait **35,2 %** sur les 12 576 questions de 2Wiki — ce n'est PAS la mesure du modèle, c'est la borne de la base ; la politique à pointeur bat la règle de 2,6 points sur les questions générées (92,2 % contre
 89,6 %), et l'objectif par récompense n'apporte rien de plus (92,1 %). **Deux défauts de chaîne, corrigés le 25 au soir, valaient plus
 que toutes les règles** : (1) `cortex/corpus.py::fichier` perdait une ligne quand la frontière d'une part tombait sur un début de
 ligne, donc 59 % des documents recevaient le titre de l'article précédent ; (2) le cache d'analyse ne gardait pas la forme écrite
