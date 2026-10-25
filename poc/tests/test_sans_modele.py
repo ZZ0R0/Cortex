@@ -41,3 +41,15 @@ def test_generer_puis_repondre():
     assert rep.repondre("Who can fly?")["reponse"] is None
     score = evaluer(rep, questions, "question", "reponse")
     assert score["exact_match"] == 1.0, score
+
+
+def test_traces():
+    from intellect.traces import tracer
+    t = base_test()
+    rep = Repondeur(t)
+    tr = tracer(rep, "Who can build the dam?", "army")
+    assert tr["lecture"]["verbe"]["nom"] == "build" and tr["lecture"]["attendu"]["role"] == "agent"
+    assert tr["actions"][0]["action"] == "matching" and tr["actions"][0]["resultats"] == 2
+    assert {c["partie"]["nom"] for c in tr["candidats"]} == {"army", "beaver"}
+    assert tr["choix"]["nom"] == "army" and tr["juste"]
+    assert tracer(rep, "Who can fly?", "nobody")["juste"] is False

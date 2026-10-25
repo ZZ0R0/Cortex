@@ -39,12 +39,19 @@ OEUVRES = {"film", "movie", "album", "novel", "book", "song", "series", "game", 
 ROLE_NAISSANCE, ROLE_MORT, ROLE_PUBLICATION, ROLE_TEMPS = "naissance", "mort", "publication", "temps"
 
 
+def _entier(texte: str) -> int | None:
+    """Un entier écrit en chiffres ASCII, sinon rien : `str.isdigit()` accepte « ፩ » (un chiffre éthiopien) que `int()` refuse."""
+    return int(texte) if texte.isascii() and texte.isdigit() else None
+
+
 def est_annee(texte: str) -> bool:
-    return texte.isdigit() and 1000 <= int(texte) <= 2100
+    n = _entier(texte)
+    return n is not None and 1000 <= n <= 2100
 
 
 def est_jour(texte: str) -> bool:
-    return texte.isdigit() and 1 <= int(texte) <= 31
+    n = _entier(texte)
+    return n is not None and 1 <= n <= 31
 
 
 def base_date(annee: int, mois: int = 0, jour: int = 0) -> str:
@@ -72,7 +79,7 @@ def analyser_date_texte(texte: str) -> str | None:
     for m in mots:
         if m in MOIS and not mois:
             mois = MOIS[m]
-        elif m.isdigit():
+        elif _entier(m) is not None:
             if est_annee(m) and not annee:
                 annee = int(m)
             elif est_jour(m) and not jour:

@@ -16,6 +16,8 @@ def test_analyse_texte():
     assert analyser_date_texte("June 1980") == "d:1980-06-00"
     assert analyser_date_texte("2003") == "d:2003-00-00"
     assert analyser_date_texte("Christopher Nolan") is None
+    from ingestion.dates import est_annee
+    assert not est_annee("፩፱፱፱") and not est_annee("1899x") and est_annee("1899")   # chiffres ASCII seulement
 
 
 def test_regles_sur_phrases():
