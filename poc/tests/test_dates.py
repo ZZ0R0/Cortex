@@ -15,6 +15,7 @@ def test_analyse_texte():
     assert analyser_date_texte("28 August 1921") == "d:1921-08-28"
     assert analyser_date_texte("June 1980") == "d:1980-06-00"
     assert analyser_date_texte("2003") == "d:2003-00-00"
+    assert analyser_date_texte("1882-04-17") == "d:1882-04-17"
     assert analyser_date_texte("Christopher Nolan") is None
     from ingestion.dates import est_annee
     assert not est_annee("፩፱፱፱") and not est_annee("1899x") and est_annee("1899")   # chiffres ASCII seulement

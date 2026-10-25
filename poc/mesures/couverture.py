@@ -44,6 +44,7 @@ sys.path.insert(0, str(RACINE_POC))
 from cortex.analyse import analyseur  # noqa: E402
 from cortex.extraction import CATEGORIES_NOTION  # noqa: E402
 from ingestion.dates import analyser_date_texte, valeur_de_date  # noqa: E402
+from ingestion.entites import forme_du_titre  # noqa: E402
 
 CHIFFRES = re.compile(r"\d")
 
@@ -89,9 +90,12 @@ class Resolveur:
         else:
             lemmes = self.lemmes(texte)
             trouves: list[int] = []
-            entier = self.base.id(" ".join(lemmes)) if lemmes else None
-            if entier is not None:                               # la notion entière : « xawery żuławski », ou un mot seul
-                trouves.append(entier)
+            # la forme écrite d'abord (c'est elle que `fusionner_titre` et la fusion des noms propres ont posée : « tangled destinies »),
+            # puis la suite des lemmes (« tangle destiny » serait un autre mot)
+            for forme in (forme_du_titre(texte), " ".join(lemmes)):
+                entier = self.base.id(forme) if forme else None
+                if entier is not None and entier not in trouves:
+                    trouves.append(entier)
             if self.souple and len(lemmes) > 1:
                 for taille in range(len(lemmes) - 1, 1, -1):       # ses suffixes, puis le mot de tête
                     node_id = self.base.id(" ".join(lemmes[-taille:]))

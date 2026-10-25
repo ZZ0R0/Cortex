@@ -74,6 +74,9 @@ def analyser_date_texte(texte: str) -> str | None:
     Exemple : « 17 September 1900 » → « d:1900-09-17 » ; « June 1980 » → « d:1980-06-00 » ; « 2003 » → « d:2003-00-00 » ;
     « Christopher Nolan » → rien.
     """
+    iso = re.fullmatch(r"\s*(\d{4})-(\d{2})-(\d{2})\s*", texte)      # la forme que `compose.py` rend : AAAA-MM-JJ
+    if iso:
+        return base_date(int(iso.group(1)), int(iso.group(2)), int(iso.group(3)))
     mots = re.findall(r"[A-Za-z]+|\d+", texte.lower())
     mois = jour = annee = 0
     for m in mots:
@@ -210,7 +213,9 @@ def regles_dates(mots: list[Mot]) -> list[tuple[str, str, str]]:
             if sujet is not None:
                 sortie.append((mots[i].base, ROLE_PUBLICATION, mots[sujet].base))
                 continue
-        if mots[g].categorie == "NOUN" and mots[g].base in OEUVRES and mots[g].relation in ("attr", "appos"):
+        # « a 1932 pre-Code adventure film » : le gouverneur peut être un groupe fusionné (« pre code adventure film ») ; c'est son dernier
+        # mot, la tête du groupe nominal anglais, qui dit si c'est une œuvre
+        if mots[g].categorie == "NOUN" and mots[g].base.split(" ")[-1] in OEUVRES and mots[g].relation in ("attr", "appos"):
             sujet = _sujet(mots, mots[g].gouverneur) if mots[g].gouverneur >= 0 else None
             if sujet is not None:
                 sortie.append((mots[i].base, ROLE_PUBLICATION, mots[sujet].base))
