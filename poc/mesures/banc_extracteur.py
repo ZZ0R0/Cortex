@@ -1,0 +1,575 @@
+#!/usr/bin/env python3
+"""Le banc de l'extracteur, fait par fait, phrase par phrase (PLAN-INTELLECT §8.1.1 et §8.1.2).
+
+    .venv/bin/python poc/mesures/banc_extracteur.py --base poc/data/takalaya/2wiki-contextes.rkyv
+
+À quoi ça sert : la couverture (`couverture.py`) dit si deux entités sont RELIÉES dans la base, par n'importe quel chemin de deux sauts.
+Elle ne dit pas si le fait est écrit avec le bon rôle, ni pourquoi il manque. Ce banc prend chaque fait de preuve de 2Wiki — un triplet
+`(sujet, relation, objet)`, par exemple `(Blind Shaft, director, Li Yang)` — retrouve la phrase du paragraphe qui le porte, et rend un
+verdict parmi quatre :
+
+- **écrit juste** : la base a un lien ou un événement qui relie les deux entités avec le rôle attendu pour cette relation (la table
+  `RELATIONS_TAKALAYA` : `director` → l'événement `direct{patient: film, agent: X}` ; `date of birth` → le lien `naissance` ; `father` →
+  `parent{enfant: S, pere: X}`…). Une date écrite avec moins de précision que la preuve (« 1932 » pour « 15 January 1932 ») compte juste
+  et est comptée à part (« imprécis ») ;
+- **écrit faux** : la base a un fait de ce rôle pour le sujet, mais vers un autre objet, et pas le bon (`S →mort→ 1949-03-31` quand la
+  preuve dit 1949-03-30) ;
+- **non écrit** : une phrase du contexte porte le fait, et la base n'a rien de ce rôle pour le sujet. La sous-cause dit pourquoi : le sujet
+  ou l'objet n'est pas une notion, la date n'est pas dans la base, les deux notions sont reliées par un autre rôle (`star` au lieu de
+  `direct`), ou rien ne les relie ;
+- **absent des paragraphes** : aucune phrase ne porte les deux noms (ni dans l'article du sujet, ni ailleurs). C'est le plafond du jeu
+  lui-même : l'extracteur ne peut pas lire ce qui n'est pas écrit.
+
+L'alignement avec la phrase : d'abord le paragraphe dont le titre est le sujet (le sujet y est souvent implicite — « He was born… »), une
+phrase qui contient l'objet ; sinon toute phrase qui contient les deux noms ; sinon le paragraphe de l'objet avec une phrase qui contient le
+sujet. Tolérance : minuscules, sans la parenthèse finale, la partie avant la virgule (« Ernest I » pour « Ernest I, Prince of Anhalt-
+Dessau »), le dernier mot d'un nom de personne ; une date est reconnue par son année et le nom de son mois (« March 20, 1995 », « 20 March
+1995 », « 1995-03-20 »).
+
+La deuxième mesure (§8.1.2) : les questions du test du marcheur (`intellect.marcheur.au_test`) pour lesquelles la recherche guidée n'a
+trouvé aucun chemin (`demos` à `null` dans le fichier `--demos`), classées par le verdict de leurs faits : « plafond du jeu » si un fait est
+absent des paragraphes, « extracteur » sinon (non écrit, écrit faux), et « tous écrits juste » quand la base a tout (graphie différente de
+celle que le marcheur a atteinte, ou base différente de celle des démonstrations).
+
+Ce qu'il écrit : `poc/data/mesures/banc_extracteur.json` (tout) et `.txt` (le lisible) : une table par relation (les quatre verdicts en
+nombre et en %), le total, et pour chaque relation cinq exemples de « non écrit » et cinq de « écrit faux » avec la phrase et ce que la
+base contient.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+import time
+from collections import Counter, defaultdict
+from pathlib import Path
+
+RACINE_POC = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(RACINE_POC))
+
+from ingestion.dates import MOIS, analyser_date_texte  # noqa: E402
+from ingestion.entites import forme_du_titre  # noqa: E402
+from mesures.couverture import Chemins, Resolveur  # noqa: E402
+
+VERDICTS = ("écrit juste", "écrit faux", "non écrit", "absent des paragraphes")
+CHIFFRES = re.compile(r"\d")
+VALEUR_DATE = re.compile(r"date\{valeur: (\d+)\}")
+PARENTHESE_FINALE = re.compile(r"\s*\([^)]*\)\s*$")
+MOTS_COURANTS = frozenset({"the", "of", "and", "film", "band", "king", "prince", "duke", "count", "lord", "lady", "sir", "jr", "sr", "von", "de",
+                           "la", "le", "da", "di", "del", "van", "der", "den", "ii", "iii", "iv", "vi", "vii", "viii", "ix", "xi", "xii"})
+
+# ── la table relation 2Wiki → ce que l'ingestion écrit dans takalaya ──
+# `liens` : les rôles de profil `sujet →rôle→ objet` ; `evenements` : (tête, rôles où le sujet est une partie, rôles où l'objet est une partie).
+# `stricts` (facultatif) : les rôles de l'objet qui décident « écrit faux » quand l'objet trouvé n'est pas le bon ; par défaut tous. Pour
+# « mother », un `parent{enfant: S, parent: X}` (sexe inconnu) vers quelqu'un d'autre n'est pas une mère fausse : seul `mere` le serait.
+# Construite en lisant la base (26 octobre 2026, 4 000 questions du dev) : pour chaque relation, les rôles qui relient effectivement les deux
+# entités d'un fait de preuve, les plus fréquents retenus quand ils portent bien la relation (`star{patient: film, agent: X}` relie souvent
+# le film à son réalisateur-acteur, mais ce n'est pas le fait « director » : on ne le compte pas).
+RELATIONS_TAKALAYA: dict[str, dict] = {
+    "director": dict(liens=[], evenements=[("direct", {"patient"}, {"agent"})]),
+    "date of birth": dict(liens=["naissance"], evenements=[("bear", {"agent", "patient"}, {"moment"})], date=True),
+    "date of death": dict(liens=["mort"], evenements=[("die", {"agent", "patient"}, {"moment"})], date=True),
+    "publication date": dict(liens=["publication", "moment"], evenements=[("release", {"patient", "agent"}, {"moment"})], date=True, stricts={"publication"}),
+    "inception": dict(liens=["publication", "moment"], evenements=[(t, {"patient", "agent"}, {"moment"}) for t in ("found", "establish", "form", "create", "open", "launch")], date=True, stricts=set()),
+    "father": dict(liens=[], evenements=[("parent", {"enfant"}, {"pere", "parent"})], stricts={"pere"}),
+    "mother": dict(liens=[], evenements=[("parent", {"enfant"}, {"mere", "parent"})], stricts={"mere"}),
+    "child": dict(liens=[], evenements=[("parent", {"pere", "mere", "parent"}, {"enfant"})]),
+    "spouse": dict(liens=[], evenements=[("conjoint", {"epoux"}, {"epoux"}), ("marry", {"agent", "patient"}, {"agent", "patient"})]),
+    "sibling": dict(liens=[], evenements=[("frere_soeur", {"membre"}, {"membre"})]),
+    "place of birth": dict(liens=["lieu_naissance"], evenements=[("bear", {"agent", "patient"}, {"lieu"})]),
+    "place of death": dict(liens=["lieu_mort"], evenements=[("die", {"agent", "patient"}, {"lieu"})]),
+    "place of burial": dict(liens=[], evenements=[("bury", {"patient", "agent"}, {"lieu"}), ("inter", {"patient", "agent"}, {"lieu"})]),
+    "country of citizenship": dict(liens=["nationalite"], evenements=[]),
+    "country of origin": dict(liens=["pays", "nationalite"], evenements=[], stricts={"pays"}),
+    "country": dict(liens=["pays"], evenements=[]),
+    "performer": dict(liens=[], evenements=[(t, {"patient"}, {"agent"}) for t in ("perform", "sing", "record")]),
+    "composer": dict(liens=[], evenements=[(t, {"patient"}, {"agent"}) for t in ("compose", "write")]),
+    "producer": dict(liens=[], evenements=[("produce", {"patient"}, {"agent"})]),
+    "educated at": dict(liens=[], evenements=[(t, {"agent", "patient"}, {"lieu", "patient", "origine", "destination"}) for t in ("study", "graduate", "attend", "enrol", "educate", "earn")]),
+    "employer": dict(liens=[], evenements=[(t, {"agent", "patient"}, {"lieu", "destination", "patient", "beneficiaire"}) for t in ("work", "serve", "join", "employ")]),
+    "award received": dict(liens=[], evenements=[(t, {"agent", "patient"}, {"patient"}) for t in ("win", "receive", "award", "garner", "earn")]),
+    "cause of death": dict(liens=[], evenements=[("die", {"agent", "patient"}, {"cause", "de", "origine"})]),
+    "founded by": dict(liens=[], evenements=[(t, {"patient"}, {"agent"}) for t in ("found", "establish", "form", "start", "create")]),
+    "publisher": dict(liens=[], evenements=[("publish", {"patient"}, {"agent"})]),
+    "editor": dict(liens=[], evenements=[("edit", {"patient"}, {"agent"})]),
+    "creator": dict(liens=[], evenements=[("create", {"patient"}, {"agent"})]),
+    "occupation": dict(liens=["identite"], evenements=[]),
+}
+NOMS_MOIS = {n: m for n, m in MOIS.items()}
+ABREGES_MOIS = {n[:3]: m for n, m in MOIS.items()}
+
+
+# ── l'alignement avec la phrase ──
+
+def variantes_nom(texte: str) -> list[str]:
+    """Les écritures sous lesquelles un nom peut apparaître dans une phrase, en minuscules, la plus longue d'abord.
+
+    Exemple : « Ernest I, Prince of Anhalt-Dessau » → ["ernest i, prince of anhalt-dessau", "ernest i, prince of anhalt dessau",
+    "ernest i"] ; « Charles Saunders (director) » → ["charles saunders", "saunders"] ; « The Mask of Fu Manchu » → ["the mask of fu
+    manchu", "mask of fu manchu"].
+    Ce qu'elle fait : retire la parenthèse finale ; ajoute la forme sans tirets, la partie avant la première virgule, la forme sans « the »
+    initial, et le dernier mot quand c'est un nom de personne de deux ou trois mots (un mot de plus de trois lettres qui n'est pas un mot
+    courant ni un chiffre romain).
+    """
+    base = PARENTHESE_FINALE.sub("", texte).strip().lower()
+    out: list[str] = []
+    for v in (base, base.replace("-", " "), base.split(",")[0].strip(), re.sub(r"^the ", "", base)):
+        if v and v not in out:
+            out.append(v)
+    mots = re.findall(r"\w+", base.split(",")[0])
+    if 2 <= len(mots) <= 3 and len(mots[-1]) > 3 and mots[-1] not in MOTS_COURANTS and not CHIFFRES.search(mots[-1]):
+        out.append(mots[-1])
+    return out
+
+
+def mots_de_contenu(nom: str) -> set[str]:
+    """Les mots d'un nom qui le distinguent : minuscules, sans la parenthèse finale, sans les mots courants ni les chiffres romains.
+    Exemple : « John Stuart, Lord Mount Stuart » → {john, stuart, mount} ; « García Álvarez de Toledo, 4th Marquis of Villafranca » → {garcía,
+    álvarez, toledo, 4th, marquis, villafranca}."""
+    return {m for m in re.findall(r"\w+", PARENTHESE_FINALE.sub("", nom).lower().replace("-", " ")) if m not in MOTS_COURANTS}
+
+
+def meme_nom_a_peu_pres(a: str, b: str) -> bool:
+    """Deux écritures du même nom ? Vrai quand les mots de contenu du plus court sont tous dans ceux du plus long, et que le plus court en a
+    au moins deux (ou un seul, de cinq lettres au moins, quand le long n'en a pas plus de deux : « Wunna » ≈ « maung wunna »).
+    Exemple : « John Stuart » ≈ « john stuart lord mount stuart » ; « Theoderic the Great » ≈ « theoderic the great king of the ostrogoths » ;
+    « H. Lawrence » ≠ « katherine mansfield » ; « Stuart » ≠ « john stuart lord mount stuart » (un seul mot, trop ambigu)."""
+    ma, mb = mots_de_contenu(a), mots_de_contenu(b)
+    court, long_ = (ma, mb) if len(ma) <= len(mb) else (mb, ma)
+    if not court or not court <= long_:
+        return False
+    return len(court) >= 2 or (len(long_) <= 2 and len(next(iter(court))) >= 5)
+
+
+def titres_apparentes(nom: str, question: dict) -> list[str]:
+    """Les titres des paragraphes du contexte qui sont une autre écriture du nom (plus longue, en général : le jeu nomme « John Stuart »,
+    l'article s'appelle « John Stuart, Lord Mount Stuart »), sans le titre identique."""
+    forme = forme_du_titre(nom)
+    return [t for t, _ in question.get("context", []) if forme_du_titre(t) != forme and meme_nom_a_peu_pres(nom, t)]
+
+
+def variantes_date(texte: str) -> tuple[str, int] | None:
+    """L'année et le mois (0 si inconnu) d'une date écrite : « March 20, 1995 » → ("1995", 3) ; « 2003 » → ("2003", 0) ; un nom → None."""
+    d = analyser_date_texte(texte)
+    if d is None:
+        return None
+    annee, mois, _ = d[2:].split("-")
+    return annee, int(mois)
+
+
+def phrase_contient(phrase: str, objet: str, strict: bool = False) -> bool:
+    """La phrase (en minuscules) porte-t-elle l'objet ? Une date : son année, et le nom de son mois s'il est connu (en entier, abrégé, ou en
+    chiffres « 1995-03 ») ; un nom : l'une de ses variantes, bornée par des non-lettres — sans le nom de famille seul quand `strict` (hors de
+    l'article du sujet, « Flores » seul alignerait « Lola Flores » et « Antonio González Flores » sur n'importe quelle phrase)."""
+    date = variantes_date(objet) if CHIFFRES.search(objet) else None
+    if date is not None:
+        annee, mois = date
+        if not re.search(rf"(?<!\d){annee}(?!\d)", phrase):
+            return False
+        if mois == 0:
+            return True
+        noms = [n for n, m in NOMS_MOIS.items() if m == mois] + [a for a, m in ABREGES_MOIS.items() if m == mois]
+        return any(re.search(rf"\b{n}\b", phrase) for n in noms) or f"{annee}-{mois:02d}" in phrase
+    variantes = variantes_nom(objet)
+    if strict:
+        variantes = [v for v in variantes if " " in v or v == variantes[0]]
+    return any(re.search(r"(?<!\w)" + re.escape(v) + r"(?!\w)", phrase) for v in variantes)
+
+
+def phrase_porteuse(question: dict, sujet: str, objet: str) -> tuple[str, str, str]:
+    """La phrase du contexte qui porte le fait : (titre du paragraphe, phrase, mode), ou ("", "", "") si aucune.
+
+    Exemple : pour (Blind Shaft, director, Li Yang) et le paragraphe « Blind Shaft » dont une phrase est « Blind Shaft is a 2003 film
+    directed by Li Yang », rend ("Blind Shaft", cette phrase, "article du sujet, sujet nommé").
+    Ce qu'elle fait : (1) dans le paragraphe dont le titre est le sujet, la première phrase qui contient l'objet — le mode dit si le sujet
+    y est nommé ou implicite (« He was born… ») ; (2) sinon, dans tout paragraphe, la première phrase qui contient les deux ; (3) sinon,
+    dans le paragraphe dont le titre est l'objet, une phrase qui contient le sujet (« Y is the father of S » dans l'article de Y).
+    """
+    forme_sujet, forme_objet = forme_du_titre(sujet), forme_du_titre(objet)
+    contexte = question.get("context", [])
+    for titre, phrases in contexte:
+        if forme_du_titre(titre) != forme_sujet:
+            continue
+        for phrase in phrases:
+            bas = phrase.lower()
+            if phrase_contient(bas, objet):
+                mode = "article du sujet, sujet nommé" if phrase_contient(bas, sujet) else "article du sujet, sujet implicite"
+                return titre, phrase, mode
+    for titre, phrases in contexte:
+        for phrase in phrases:
+            bas = phrase.lower()
+            if phrase_contient(bas, sujet, strict=True) and phrase_contient(bas, objet, strict=True):
+                return titre, phrase, "même phrase, autre article"
+    for titre, phrases in contexte:
+        if forme_du_titre(titre) != forme_objet:
+            continue
+        for phrase in phrases:
+            if phrase_contient(phrase.lower(), sujet, strict=True):
+                return titre, phrase, "article de l'objet"
+    return "", "", ""
+
+
+# ── le verdict ──
+
+class Banc:
+    """Le verdict d'un fait de preuve contre la base.
+
+    Exemple : `Banc(base).verdict(question, "Blind Shaft", "director", "Li Yang")` → {"verdict": "écrit juste", "base": ["direct{agent: li
+    yang, patient: blind shaft}"], "phrase": "...", ...}.
+    Ce qu'il fait : résout les deux entités (`Resolveur`, les mêmes règles que la couverture, avec les canoniques des alias), étend chacune
+    à tout ce qui est la même chose écrite autrement (`Chemins.gratuits` : alias dans les deux sens, englobant `dans`), collecte les faits du
+    rôle attendu pour le sujet (`faits_du_role`), compare aux ids de l'objet, puis cherche la phrase si la base n'a pas le fait.
+    """
+
+    OCCURRENCES_MAX = 3000   # un nom très commun résolu comme notion (« who ») a des milliers d'occurrences : on ne lit que les premières
+
+    def __init__(self, base, resolveur: Resolveur | None = None) -> None:
+        self.base = base
+        self.resolveur = resolveur or Resolveur(base)
+        self.chemins = Chemins(base, 50)
+        self.roles = {rid: base.name(rid) for rid in base.roles()}
+        self.role_id = {n: rid for rid, n in self.roles.items()}
+        self.tetes: dict[str, int | None] = {}
+        self.cache_gratuits: dict[int, set[int]] = {}
+
+    def tete(self, nom: str) -> int | None:
+        if nom not in self.tetes:
+            self.tetes[nom] = self.base.id(nom)
+        return self.tetes[nom]
+
+    def etendre(self, ids: list[int], nom: str | None = None) -> set[int]:
+        """Les notions et tout ce qui est la même chose écrite autrement (alias dans les deux sens, englobant `dans`), sans les composés.
+
+        Avec `nom`, seules les graphies apparentées au nom sont gardées (`meme_nom_a_peu_pres`) : la base écrit « 16 to life →alias→ life »
+        et « bulldog drummond's revenge →alias→ bulldog drummond » ; sans ce filtre, les faits de « life » et du film « Bulldog Drummond »
+        seraient comptés pour le sujet.
+        """
+        out: set[int] = set()
+        for i in ids:
+            if self.base.is_compound(i):
+                out.add(i)
+                continue
+            g = self.cache_gratuits.get(i)
+            if g is None:
+                g = self.chemins.gratuits(i)
+                self.cache_gratuits[i] = g
+            out |= {x for x in g if nom is None or x in ids or meme_nom_a_peu_pres(nom, self.base.name(x) or "")}
+        return out
+
+    def faits_du_role(self, sujets: set[int], relation: str) -> list[tuple[int, str, int, bool]]:
+        """Les faits du rôle attendu que la base a pour le sujet : [(id de l'objet trouvé, texte lisible, id du sujet porteur, rôle strict ?)].
+
+        Exemple : pour « charles saunders » et « date of death » → [(id de `date{valeur: 19970400}`, "charles saunders →mort→ date{valeur:
+        19970400}", id de charles saunders, True)]. Pour une relation sans table, rien (le critère générique prend le relais dans `verdict`).
+        """
+        table = RELATIONS_TAKALAYA.get(relation)
+        if table is None:
+            return []
+        stricts = table.get("stricts")
+        out: list[tuple[int, str, int, bool]] = []
+        for s in sujets:
+            if self.base.is_compound(s):
+                continue
+            nom_s = self.base.name(s) or str(s)
+            for role in table["liens"]:
+                rid = self.role_id.get(role)
+                if rid is None:
+                    continue
+                for cible, n in self.base.links(s, rid):
+                    if n > 0:
+                        out.append((cible, f"{nom_s} →{role}→ {self.base.render(cible)}", s, stricts is None or role in stricts))
+            if not table["evenements"]:
+                continue
+            tetes = {self.tete(t): (rs, ro) for t, rs, ro in table["evenements"] if self.tete(t) is not None}
+            for ev in self.base.occurrences_all(s)[: self.OCCURRENCES_MAX]:
+                regles = tetes.get(self.base.head(ev))
+                if regles is None or (self.base.compound_count(ev) or 0) <= 0:
+                    continue
+                roles_sujet, roles_objet = regles
+                parties = [(self.roles.get(r, ""), p) for r, p in self.base.parts(ev)]
+                if not any(p == s and r in roles_sujet for r, p in parties):
+                    continue
+                for r, p in parties:
+                    if p != s and r in roles_objet:
+                        out.append((p, self.base.render(ev), s, stricts is None or r in stricts))
+        return out
+
+    def relies_autrement(self, sujets: set[int], objets: set[int]) -> str:
+        """Le premier lien ou événement qui relie quand même le sujet à l'objet, par un autre rôle que celui attendu : « star{agent: x,
+        patient: film} » pour un fait « director » — ou "" si rien ne les relie directement."""
+        for s in sujets:
+            if self.base.is_compound(s):
+                continue
+            for role, cible, n in self.base.links_typed(s):
+                if n > 0 and cible in objets:
+                    return f"{self.base.name(s)} →{self.roles.get(role, role)}→ {self.base.render(cible)}"
+            for ev in self.base.occurrences_all(s)[: self.OCCURRENCES_MAX]:
+                if (self.base.compound_count(ev) or 0) > 0 and any(p in objets for _, p in self.base.parts(ev)):
+                    return self.base.render(ev)
+        for o in objets:
+            if self.base.is_compound(o):
+                continue
+            for role, cible, n in self.base.links_typed(o):
+                if n > 0 and cible in sujets:
+                    return f"{self.base.name(o)} →{self.roles.get(role, role)}→ {self.base.render(cible)}"
+        return ""
+
+    @staticmethod
+    def meme_date(valeur_base: str, valeur_preuve: str) -> str | None:
+        """« 19320000 » contre « 19320115 » : la même année, l'une des deux sans jour ni mois → "imprécis" ; égales → "exact" ; sinon None."""
+        if valeur_base == valeur_preuve:
+            return "exact"
+        if valeur_base[:4] == valeur_preuve[:4] and (valeur_base.endswith("0000") or valeur_preuve.endswith("0000")
+                                                   or valeur_base[4:6] == valeur_preuve[4:6] and (valeur_base.endswith("00") or valeur_preuve.endswith("00"))):
+            return "imprécis"
+        return None
+
+    def verdict(self, question: dict, sujet: str, relation: str, objet: str) -> dict:
+        ids_s, _ = self.resolveur.resoudre(sujet)
+        ids_o, _ = self.resolveur.resoudre(objet)
+        est_date = bool(RELATIONS_TAKALAYA.get(relation, {}).get("date")) or (variantes_date(objet) is not None and CHIFFRES.search(objet) is not None)
+        # les titres du contexte qui écrivent le même nom autrement (« John Stuart » / « John Stuart, Lord Mount Stuart ») : atteints aussi, à
+        # graphie différente
+        ids_s_titres = [i for t in titres_apparentes(sujet, question) for i in self.resolveur.resoudre(t)[0]]
+        ids_o_titres = [] if est_date else [i for t in titres_apparentes(objet, question) for i in self.resolveur.resoudre(t)[0]]
+        sujets = self.etendre(ids_s + ids_s_titres, sujet)
+        objets = self.etendre(ids_o + ids_o_titres, None if est_date else objet)
+        faits = self.faits_du_role(sujets, relation)
+        generique = relation not in RELATIONS_TAKALAYA
+        resultat: dict = {"sujet": sujet, "relation": relation, "objet": objet, "verdict": "", "sous_cause": "", "precision": "",
+                          "graphie": False, "base": [], "titre": "", "phrase": "", "lecture": ""}
+        # 1. écrit juste ?
+        valeur_preuve = None
+        if est_date:
+            d = analyser_date_texte(objet)
+            valeur_preuve = d[2:].replace("-", "") if d else None
+        for cible, texte, s, _ in faits:
+            precision = ""
+            if cible in objets or (self.etendre([cible]) & objets):
+                precision = "exact"
+            elif not est_date and not self.base.is_compound(cible) and meme_nom_a_peu_pres(objet, self.base.name(cible) or ""):
+                precision = "graphie"   # « john stuart lord mount stuart » écrit pour « John Stuart » : le fait est là, sous un autre nom
+            elif valeur_preuve is not None:
+                m = VALEUR_DATE.search(self.base.render(cible))
+                if m:
+                    precision = self.meme_date(m.group(1), valeur_preuve) or ""
+            if precision:
+                resultat.update(verdict="écrit juste", precision=precision, base=[texte],
+                                graphie=precision == "graphie" or (cible not in ids_o and precision == "exact") or s not in ids_s)
+                return resultat
+        if generique and sujets and objets:
+            lien = self.relies_autrement(sujets, objets)
+            if lien:
+                resultat.update(verdict="écrit juste", precision="générique", base=[lien])
+                return resultat
+        # 2. la phrase
+        titre, phrase, lecture = phrase_porteuse(question, sujet, objet)
+        resultat.update(titre=titre, phrase=phrase, lecture=lecture)
+        textes = sorted({t for _, t, _, _ in faits})[:3]
+        faux = [t for _, t, _, strict in faits if strict]
+        if not phrase:
+            resultat.update(verdict="absent des paragraphes", base=textes, sous_cause="autre objet écrit" if faux else "")
+            return resultat
+        # 3. écrit faux : un fait d'un rôle strict vers un autre objet (`parent{enfant: S, parent: X}` ne suffit pas pour dire la mère fausse)
+        if faux:
+            resultat.update(verdict="écrit faux", base=sorted(set(faux))[:3])
+            return resultat
+        # 4. non écrit, et pourquoi
+        if not ids_s:
+            cause = "le sujet n'est pas une notion"
+        elif not ids_o:
+            cause = "la date n'est pas dans la base" if est_date else "l'objet n'est pas une notion"
+        else:
+            lien = self.relies_autrement(sujets, objets)
+            if lien:
+                cause = "reliés par un autre rôle"
+                textes = [lien]
+            else:
+                cause = "aucun lien direct entre les deux notions"
+        resultat.update(verdict="non écrit", sous_cause=cause, base=textes)
+        return resultat
+
+
+# ── les deux mesures ──
+
+def mesurer(base, questions: list[dict], banc: Banc | None = None, exemples_max: int = 5) -> dict:
+    """La table des verdicts par relation sur tous les faits de preuve des questions, avec les exemples."""
+    banc = banc or Banc(base)
+    par_relation: dict[str, Counter] = defaultdict(Counter)
+    total: Counter = Counter()
+    sous_causes: Counter = Counter()
+    lectures: Counter = Counter()
+    sous_causes_par_relation: dict[str, Counter] = defaultdict(Counter)
+    exemples: dict[str, dict[str, list]] = defaultdict(lambda: {"non écrit": [], "écrit faux": []})
+    exemples_causes: dict[str, dict] = {}
+    for q in questions:
+        for sujet, relation, objet in q.get("evidences", []):
+            v = banc.verdict(q, sujet, relation, objet)
+            par_relation[relation]["total"] += 1
+            par_relation[relation][v["verdict"]] += 1
+            total[v["verdict"]] += 1
+            if v["precision"] == "imprécis":
+                par_relation[relation]["imprécis"] += 1
+            if v["graphie"]:
+                par_relation[relation]["graphie différente"] += 1
+            if v["verdict"] == "non écrit":
+                cle = f"{v['sous_cause']} · {v['lecture']}"
+                sous_causes[cle] += 1
+                lectures[v["lecture"]] += 1
+                sous_causes_par_relation[relation][v["sous_cause"]] += 1
+                if cle not in exemples_causes:
+                    exemples_causes[cle] = {k: v[k] for k in ("sujet", "relation", "objet", "titre", "phrase", "base")}
+            if v["verdict"] in ("non écrit", "écrit faux") and len(exemples[relation][v["verdict"]]) < exemples_max:
+                exemples[relation][v["verdict"]].append({k: v[k] for k in ("sujet", "objet", "titre", "phrase", "base", "sous_cause", "lecture")})
+    n = sum(total.values())
+    return {
+        "questions": len(questions), "faits": n,
+        "verdicts": {k: total.get(k, 0) for k in VERDICTS},
+        "taux": {k: round(total.get(k, 0) / n, 4) if n else 0.0 for k in VERDICTS},
+        "par_relation": {r: {"table": r in RELATIONS_TAKALAYA, **{k: c.get(k, 0) for k in ("total",) + VERDICTS + ("imprécis", "graphie différente")},
+                             "sous_causes": dict(sous_causes_par_relation[r].most_common())}
+                         for r, c in sorted(par_relation.items(), key=lambda kv: -kv[1]["total"])},
+        "sous_causes_non_ecrit": dict(sous_causes.most_common()),
+        "lectures_non_ecrit": dict(lectures.most_common()),
+        "exemples_causes": exemples_causes,
+        "exemples": {r: e for r, e in exemples.items()},
+    }
+
+
+def classer_questions_sans_chemin(base, questions: list[dict], chemin_demos: Path, banc: Banc | None = None, exemples_max: int = 3) -> dict:
+    """§8.1.2 : les questions du test dont la recherche guidée n'a trouvé aucun chemin, classées par le verdict de leurs faits.
+
+    Exemple : « When did John V, Prince Of Anhalt-Zerbst's father die? », démo nulle ; ses faits : (John V, father, Ernest I) écrit juste,
+    (Ernest I, date of death, 12 June 1516) écrit juste → classe « tous écrits juste ». Si l'un était absent des paragraphes → « plafond du
+    jeu ».
+    Ce qu'elle fait : lit le fichier des démonstrations (une ligne par question : `question`, `demos` avec `null` quand aucun chemin), garde
+    les questions du test (`au_test`) dont une démo est nulle, retrouve leurs faits dans le jeu par le texte de la question, et donne à
+    chaque question la première classe qui s'applique, dans cet ordre : un fait absent des paragraphes (plafond du jeu) ; un fait non écrit ;
+    un fait écrit faux ; tous écrits juste avec une graphie différente (atteint par alias ou canonique) ; tous écrits juste.
+    """
+    from intellect.marcheur import au_test
+    banc = banc or Banc(base)
+    par_question = {q["question"]: q for q in questions}
+    classes: Counter = Counter()
+    par_type: dict[str, Counter] = defaultdict(Counter)
+    exemples: dict[str, list] = defaultdict(list)
+    total_test = sans_chemin = toutes_nulles = 0
+    with open(chemin_demos, encoding="utf-8") as f:
+        for ligne in f:
+            d = json.loads(ligne)
+            if not au_test(d["question"]):
+                continue
+            total_test += 1
+            demos = d.get("demos") or []
+            if not any(x is None for x in demos):
+                continue
+            sans_chemin += 1
+            toutes_nulles += all(x is None for x in demos)
+            q = par_question.get(d["question"])
+            faits = [banc.verdict(q, s, r, o) for s, r, o in q.get("evidences", [])] if q else []
+            verdicts = [v["verdict"] for v in faits]
+            if not faits:
+                classe = "sans preuves dans le jeu"
+            elif "absent des paragraphes" in verdicts:
+                classe = "plafond du jeu : un fait absent des paragraphes"
+            elif "non écrit" in verdicts:
+                classe = "extracteur : un fait non écrit"
+            elif "écrit faux" in verdicts:
+                classe = "extracteur : un fait écrit faux"
+            elif any(v["graphie"] for v in faits):
+                classe = "tous écrits juste, graphie différente (alias ou canonique)"
+            else:
+                classe = "tous écrits juste, même graphie"
+            classes[classe] += 1
+            par_type[d.get("type", "?")][classe] += 1
+            if len(exemples[classe]) < exemples_max:
+                exemples[classe].append({"question": d["question"], "type": d.get("type"),
+                                         "faits": [f"{v['sujet']} —{v['relation']}→ {v['objet']} : {v['verdict']}" + (f" ({v['sous_cause']})" if v["sous_cause"] else "") for v in faits]})
+    plafond = classes["plafond du jeu : un fait absent des paragraphes"]
+    extracteur = classes["extracteur : un fait non écrit"] + classes["extracteur : un fait écrit faux"]
+    return {
+        "fichier_demos": str(chemin_demos), "questions_test": total_test, "sans_chemin": sans_chemin, "toutes_demos_nulles": toutes_nulles,
+        "classes": dict(classes.most_common()),
+        "part_plafond_du_jeu": round(plafond / sans_chemin, 4) if sans_chemin else 0.0,
+        "part_extracteur": round(extracteur / sans_chemin, 4) if sans_chemin else 0.0,
+        "par_type": {t: dict(c.most_common()) for t, c in par_type.items()},
+        "exemples": dict(exemples),
+    }
+
+
+def lisible(rapport: dict) -> str:
+    l = [f"base {rapport.get('base', '?')} · questions {rapport['questions']:,} · faits de preuve {rapport['faits']:,}",
+         "VERDICTS : " + " · ".join(f"{k} {rapport['verdicts'][k]:,} ({rapport['taux'][k]:.1%})" for k in VERDICTS), "",
+         f"{'relation':<24} {'total':>6}  {'juste':>13}  {'faux':>12}  {'non écrit':>13}  {'absent':>13}  imprécis  graphie  table"]
+    for r, c in rapport["par_relation"].items():
+        t = c["total"]
+        cols = "  ".join(f"{c[k]:>6,} {c[k] / t:>5.0%}" for k in VERDICTS)
+        l.append(f"{r:<24} {t:>6,}  {cols}  {c['imprécis']:>8,}  {c['graphie différente']:>7,}  {'oui' if c['table'] else 'générique'}")
+    l += ["", "sous-causes des « non écrit » (cause dans la base · où la phrase a été trouvée) :"]
+    for c, n in rapport["sous_causes_non_ecrit"].items():
+        l.append(f"  {n:>6,}  {c}")
+        ex = rapport["exemples_causes"].get(c)
+        if ex:
+            l.append(f"          ex. {ex['sujet']} —{ex['relation']}→ {ex['objet']}  [{ex['titre']}] {ex['phrase'][:160]}")
+    for r, ex in rapport["exemples"].items():
+        for verdict in ("non écrit", "écrit faux"):
+            if not ex.get(verdict):
+                continue
+            l += ["", f"── {r} : {verdict} ──"]
+            for e in ex[verdict]:
+                l.append(f"  {e['sujet']} → {e['objet']}" + (f"   ({e['sous_cause']} · {e['lecture']})" if e["sous_cause"] or e["lecture"] else ""))
+                l.append(f"      [{e['titre']}] {e['phrase'][:220]}")
+                if e["base"]:
+                    l.append(f"      base : {' ; '.join(e['base'])[:220]}")
+    q = rapport.get("questions_sans_chemin")
+    if q:
+        l += ["", f"QUESTIONS DU TEST SANS CHEMIN ({q['fichier_demos']}) : {q['sans_chemin']:,} sur {q['questions_test']:,} "
+                  f"({q['toutes_demos_nulles']:,} dont toutes les démos sont nulles) — plafond du jeu {q['part_plafond_du_jeu']:.1%}, extracteur {q['part_extracteur']:.1%}"]
+        for c, n in q["classes"].items():
+            l.append(f"  {n:>5,} ({n / q['sans_chemin']:.1%})  {c}")
+            for e in q["exemples"].get(c, [])[:2]:
+                l.append(f"           {e['question']}  ⟶  " + " | ".join(e["faits"]))
+        l.append("  par type : " + " ; ".join(f"{t} " + ", ".join(f"{c} {n}" for c, n in cs.items()) for t, cs in q["par_type"].items()))
+    return "\n".join(l)
+
+
+def main(argv: list[str] | None = None) -> None:
+    p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    p.add_argument("--base", type=Path, default=RACINE_POC / "data" / "takalaya" / "2wiki-contextes.rkyv")
+    p.add_argument("--jeu", type=Path, default=RACINE_POC / "data" / "jeux" / "2wiki" / "dev.json")
+    p.add_argument("--demos", type=Path, default=RACINE_POC / "data" / "jeux" / "2wiki" / "dev.json.marcheur.demos.2wiki-marcheur2.relations.guidees.jsonl",
+                   help="le fichier des démonstrations du marcheur (§8.1.2) ; « - » pour ne pas classer les questions sans chemin")
+    p.add_argument("--limite", type=int, default=None)
+    p.add_argument("--sortie", type=Path, default=RACINE_POC / "data" / "mesures" / "banc_extracteur", help="sans extension : .json et .txt")
+    args = p.parse_args(argv)
+    import takalaya
+
+    t0 = time.time()
+    base = takalaya.Takalaya.load(str(args.base))
+    print(f"base chargée en {time.time() - t0:.1f} s : {base.notion_count():,} notions")
+    with open(args.jeu, encoding="utf-8") as f:
+        questions = json.load(f)
+    if args.limite:
+        questions = questions[: args.limite]
+    t0 = time.time()
+    banc = Banc(base)
+    rapport = mesurer(base, questions, banc)
+    rapport["base"], rapport["jeu"] = str(args.base), str(args.jeu)
+    rapport["duree_s"] = round(time.time() - t0)
+    print(f"verdicts en {rapport['duree_s']} s")
+    if str(args.demos) != "-" and args.demos.exists():
+        t0 = time.time()
+        rapport["questions_sans_chemin"] = classer_questions_sans_chemin(base, questions, args.demos, banc)
+        rapport["questions_sans_chemin"]["duree_s"] = round(time.time() - t0)
+    args.sortie.parent.mkdir(parents=True, exist_ok=True)
+    Path(str(args.sortie) + ".json").write_text(json.dumps(rapport, indent=2, ensure_ascii=False), encoding="utf-8")
+    texte = lisible(rapport)
+    Path(str(args.sortie) + ".txt").write_text(texte, encoding="utf-8")
+    print(texte[:8000])
+    print(f"\n→ {args.sortie}.json / .txt")
+
+
+if __name__ == "__main__":
+    main()

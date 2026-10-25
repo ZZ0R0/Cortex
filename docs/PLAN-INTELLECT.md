@@ -1408,6 +1408,44 @@ Les quatre pièces ajoutées, chacune formelle et testée (`test_marcheur.py`, 8
 Mesures en cours sur la même base et le même test que 47,5 / 35,0 : « guidees » (1 seul, pièces 1–2) et « faisceau » (pièces 1–4),
 journaux TensorBoard du même nom.
 
+**Le banc de l'extracteur (26 octobre 2026, §8.1.1 et §8.1.2 ; `poc/mesures/banc_extracteur.py`, `poc/mesures/tableau.py`,
+`poc/tests/test_banc_extracteur.py`, 5 tests).** La couverture dit si deux entités sont reliées en deux sauts ; le banc dit, pour chacun des
+31 120 faits de preuve de dev, si la base a le fait **avec le bon rôle** (table `RELATIONS_TAKALAYA`, lue dans la base : director →
+`direct{patient: film, agent: X}`, date of birth → lien `naissance` ou `bear{…, moment}`, father → `parent{enfant: S, pere | parent: X}`,
+place of birth → `lieu_naissance` ou `bear{…, lieu}`, country of citizenship → `nationalite`, country → `pays`, spouse → `conjoint`, etc.),
+et sinon retrouve la phrase du paragraphe qui le porte (le paragraphe dont le titre est le sujet, une phrase qui contient l'objet — le sujet
+y est souvent un pronom ; sinon toute phrase avec les deux noms ; une date est reconnue par son année et le nom de son mois). Quatre verdicts
+sur la base canonique `2wiki-contextes.rkyv`, en 102 s : **écrit juste 72,3 %** (22 511), **écrit faux 3,8 %** (1 174 : un fait de ce rôle vers
+un autre objet — pour mother, seul `mere` compte, un `parent` vers le père n'est pas une mère fausse), **non écrit 22,2 %** (6 896 : la phrase
+existe, rien de ce rôle dans la base), **absent des paragraphes 1,7 %** (539). Une graphie différente compte juste et à part (« John Stuart »
+pour `john stuart lord mount stuart`, par alias, canonique, ou titre du contexte qui contient les mots du nom : 1 620 faits, dont 649 pères).
+Par relation (juste / faux / non écrit / absent) : director 78 / 2 / 19 / 0 % (7 592) ; date of birth 91 / 1 / 7 / 1 % ; father 72 / 4 / 19 / 6 % ;
+date of death 86 / 1 / 13 / 1 % ; publication date 79 / 3 / 18 / 0 % ; country of citizenship 75 / 5 / 19 / 1 % ; **place of birth 51 / 10 /
+38 / 2 %** ; spouse 65 / 8 / 24 / 4 % ; mother 63 / 4 / 25 / 7 % ; **place of death 29 / 11 / 56 / 4 %** ; country of origin 77 / 4 / 18 / 0 % ;
+**country 48 / 2 / 50 / 0 %** ; performer 55 / 12 / 31 / 1 % ; composer 18 / 12 / 68 / 2 % ; educated at 19 / 22 / 58 / 1 % ; employer 1 / 5 /
+92 / 2 % ; cause of death 4 / 5 / 83 / 8 %. **Les causes des 6 896 « non écrit »** (base · phrase) : les deux entités sont des notions et rien
+ne les relie, le sujet nommé dans la phrase (2 931 : « Wearing Velvet Slippers… is a 1970 Burmese film directed by Maung Wunna » — l'objet
+du jeu est « Wunna », le groupe est lu autrement) ; les deux notions, rien ne les relie, le sujet implicite (1 806 : « Born in Galați, his
+parents were… » — la coréférence et le participe sans verbe) ; reliées par un autre rôle (583 + 262 : « written by David Lynch, who also
+intended to direct it » donne `write{…}`, pas `direct` ; « Caterina Sforza →nationalite→ italy » pour un lieu de mort à Florence) ; le
+sujet n'est pas une notion (342 + 127 + 122 : « 45 Fathers », « Keïta! l'Héritage du griot » — chiffres, ponctuation, guillemets) ;
+l'objet n'est pas une notion (208 + 159 : « Fukuoka », « Chuck Schumer » absents du vocabulaire) ; la date absente de la base (146 + 20 :
+« (– 3 August 979) »). L'alignement est par les noms : un « non écrit » peut être une phrase qui ne fait que citer l'objet (« Brooklyn
+Bridge » pour un lieu de naissance), donc « non écrit » est une borne haute des manques de l'extracteur et « absent » une borne basse.
+**Les questions du test sans chemin (§8.1.2)** : dans `dev.json.marcheur.demos.2wiki-marcheur2.relations.guidees.jsonl`, 916 des 2 474
+questions du test (`au_test`) ont une démonstration nulle (726 n'en ont aucune) — pas 797 ; les démonstrations ont été calculées sur
+`2wiki-marcheur2.rkyv` (la copie de l'ancienne canonique), le banc lit la canonique `2wiki-contextes.rkyv`. Classées par leurs faits, la
+première classe qui s'applique : **extracteur 75,7 %** (617 un fait non écrit, 76 un fait écrit faux), **plafond du jeu 7,8 %** (71 : un fait
+absent des paragraphes — « The Tiger: An Old Hunter's Tale → South Korea »), tous écrits juste sous une graphie différente 10,5 % (96 : le
+marcheur n'a pas atteint l'alias), tous écrits juste même graphie 6,1 % (56 : base différente ou recherche bornée). Par type : compositional
+352 non écrit / 50 faux / 43 graphie / 41 plafond / 17 juste ; inference 86 / — / 47 / 24 / 36 ; comparison 98 / 3 / 3 / 2 / 3. Le dénominateur
+« possible » du marcheur doit donc retirer ~8 % de ces 916, pas plus : le reste est à l'extracteur. **Le journal** : `tableau.py` lit les
+rapports (couverture `.json`, compose `.jsonl`, banc `.json`, marcheur `.json`) et ajoute une ligne à `poc/data/mesures/journal.jsonl`
+(date, commit, base, couverture totale et par relation principale, compose justes / fausses, banc écrit juste par relation, marcheur exact /
+fondées / borne / précision quand il répond / refus justifiés / éditabilité) ; `--afficher` imprime les dix dernières. Première ligne
+(commit cb3b2b8, base 2wiki-contextes) : couverture 76,4 %, compose 35,2 %, banc 72,3 %, marcheur « guidees » exact 48,2 %, fondées 37,6 %,
+borne 62,8 %, précision quand il répond 49,7 %, refus justifiés 74 / 74, éditabilité 93 / 100.
+
 ## 7.3 — Le calendrier, et les points de décision
 
 | Phase | Durée estimée | Décision à prendre avant |
