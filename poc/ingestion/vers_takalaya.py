@@ -48,7 +48,7 @@ from cortex.comptage import forme_utile  # noqa: E402
 from cortex.corpus import nettoyer_balisage  # noqa: E402
 from cortex.extraction import Mot, fusionner_groupes, groupes, index_groupes, triplets  # noqa: E402
 from ingestion.dates import ROLE_TEMPS, detecter_dates, est_date, regles_dates, valeur_de_date  # noqa: E402
-from ingestion.entites import fusionner_groupes_contigus, fusionner_noms_propres, ramener_pronoms  # noqa: E402
+from ingestion.entites import fusionner_groupes_contigus, fusionner_noms_propres, fusionner_titre, propager_sujet_relatives, ramener_pronoms  # noqa: E402
 
 DONNEES = RACINE_POC / "data"
 FAMILLES = dict(structure=0, stats=1, nature=2, derived=3)   # le choix de Cortex, une fois pour toutes (D58)
@@ -212,9 +212,10 @@ class Ingestion:
         événement reçoit la provenance du document.
         """
         mots = detecter_dates(mots)                                        # les dates d'abord (ingestion/dates.py) : « may » d'une date
-        mots = ramener_pronoms(fusionner_noms_propres(mots), titre)       # n'est pas un nom propre ; puis les entités (entites.py)
+        mots = ramener_pronoms(fusionner_titre(fusionner_noms_propres(mots), titre), titre)  # puis les entités (entites.py)
         if self.groupes_connus:
             mots = fusionner_groupes_contigus(mots, self.groupes_connus, self.lg_max)
+        mots = propager_sujet_relatives(mots)                              # « X is a film directed by Y » : X est le patient de direct
         # les dates : des liens explicites (naissance, mort, publication, temps) vers leur porteur, en quantités
         for date, role, porteur in regles_dates(mots):
             if forme_utile(porteur) or est_date(porteur):

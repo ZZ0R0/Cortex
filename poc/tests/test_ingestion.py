@@ -92,3 +92,22 @@ def test_fusion_contigue_et_noms_propres_lies():
     assert "son" in [m.base for m in fusion] and "son actress" not in [m.base for m in fusion]    # « of » sépare : pas de fusion
     docs2 = list(analyser(["He is a Polish film director."]))
     assert "polish film director" in [m.base for m in fusionner_groupes_contigus(docs2[0], {"polish film director"})]
+
+
+def test_titre_et_relatives():
+    from ingestion.entites import fusionner_noms_propres, fusionner_titre, propager_sujet_relatives
+    from cortex.extraction import triplets
+    phrases = ["The Mask of Fu Manchu is a 1932 adventure film directed by Charles Brabin.", "Polish-Russian War is a 2009 film."]
+    docs = list(analyser(phrases))
+    m = fusionner_titre(fusionner_noms_propres(docs[0]), "The Mask of Fu Manchu")
+    assert m[0].base == "the mask of fu manchu" and m[0].categorie == "PROPN"
+    m = propager_sujet_relatives(m)
+    assert ("the mask of fu manchu", "patient", "direct") in {(t.source, t.role, t.cible) for t in triplets(m)}
+    assert ("charles brabin", "agent", "direct") in {(t.source, t.role, t.cible) for t in triplets(m)}
+    m2 = fusionner_titre(docs[1], "Polish-Russian War (film)")
+    assert m2[0].base == "polish russian war"
+    t = takalaya.Takalaya("en", **FAMILLES)
+    ing = Ingestion(t)
+    ing.document(docs[0], "The Mask of Fu Manchu")
+    direct, agent, patient = t.id("direct"), t.vocabulary_id("agent"), t.vocabulary_id("patient")
+    assert t.find(direct, [(agent, t.id("charles brabin")), (patient, t.id("the mask of fu manchu"))]) is not None

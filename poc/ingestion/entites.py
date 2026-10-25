@@ -192,3 +192,84 @@ def ramener_pronoms(mots: list[Mot], titre: str | None) -> list[Mot]:
             sortie[i] = Mot(forme=m.forme, base=forme, categorie="PROPN", relation=m.relation, gouverneur=m.gouverneur,
                             traits=m.traits, prefixe=m.prefixe)
     return sortie
+
+
+def fusionner_titre(mots: list[Mot], titre: str | None) -> list[Mot]:
+    """Le titre de l'article, écrit tel quel dans la phrase, devient une seule notion — même s'il n'est pas une suite de noms propres.
+
+    Exemple : titre « Polish-Russian War (film) », phrase [polish(ADJ), russian(ADJ), war(PROPN), be, a, film] → [`polish russian war`,
+    be, a, film] ; « The Mask of Fu Manchu » → [`the mask of fu manchu`, be, …] (après la fusion des noms propres, « fu manchu » est déjà
+    un mot : la comparaison se fait sur la suite des bases jointes par des espaces).
+    Ce qu'elle fait : la forme du titre (`forme_du_titre`) ; pour chaque position, la suite des bases des mots suivants jointes par des
+    espaces ; dès qu'elle égale la forme du titre, la plage est fusionnée (tête : le mot dont le gouverneur est hors de la plage, sinon
+    le dernier), catégorie PROPN ; puis `_refaire_indices`.
+    """
+    if not titre:
+        return mots
+    forme = forme_du_titre(titre)
+    if len(forme) < 3 or " " not in forme:
+        return mots  # un titre d'un seul mot est déjà une notion
+    cible = forme.split(" ")
+    n = len(mots)
+    pris: dict[int, int] = {}
+    formes: dict[int, str] = {}
+    categorie: dict[int, str] = {}
+    i = 0
+    while i < n:
+        morceaux: list[str] = []
+        j = i
+        trouve = None
+        while j < n and len(morceaux) < len(cible):
+            morceaux.extend(mots[j].base.split(" "))
+            if morceaux == cible:
+                trouve = j
+                break
+            if morceaux != cible[: len(morceaux)]:
+                break
+            j += 1
+        if trouve is None:
+            i += 1
+            continue
+        plage = range(i, trouve + 1)
+        tete = next((k for k in plage if not (i <= mots[k].gouverneur <= trouve)), trouve)
+        for k in plage:
+            pris[k] = tete
+        formes[tete] = forme
+        categorie[tete] = "PROPN"
+        i = trouve + 1
+    if not formes:
+        return mots
+    return _refaire_indices(mots, pris, formes, categorie)
+
+
+def propager_sujet_relatives(mots: list[Mot]) -> list[Mot]:
+    """« X is a film directed by Y » : le verbe de la relative reçoit X comme sujet, pour que l'événement relie X et Y.
+
+    Sans cette règle, la phrase donne `x →identite→ film`, `direct →qualifie→ film`, `y →agent→ direct` : X et Y sont à trois sauts, et
+    la question « who directed X? » ne trouve rien. Avec elle : `direct{agent: y, patient: x}`.
+    Exemple : [the mask of fu manchu(nsubj→be), be, a, film(attr→be), direct(acl→film), by, charles brabin] → le même, plus un mot
+    `the mask of fu manchu` de relation `nsubjpass` gouverné par `direct` (passif : il a un complément d'agent « by »).
+    Ce qu'elle fait : pour chaque verbe de relation `acl` ou `relcl` dont le gouverneur N est `attr` ou `appos` : le sujet X est le
+    `nsubj` du gouverneur de N (la copule) — ou, pour une apposition, N lui-même… non : le mot auquel N est apposé ; le verbe est passif
+    s'il a un dépendant `agent` ou `auxpass`, et X s'ajoute en `nsubjpass` (→ rôle patient), sinon en `nsubj` (→ agent) ; rien si le
+    verbe a déjà un sujet propre.
+    """
+    sujets = {m.gouverneur for m in mots if m.relation in ("nsubj", "nsubjpass")}
+    ajouts: list[Mot] = []
+    for v, verbe in enumerate(mots):
+        if verbe.categorie != "VERB" or verbe.relation not in ("acl", "relcl") or v in sujets or verbe.gouverneur < 0:
+            continue
+        n = verbe.gouverneur
+        nom = mots[n]
+        x: int | None = None
+        if nom.relation in ("attr", "acomp") and nom.gouverneur >= 0:
+            x = next((k for k, m in enumerate(mots) if m.gouverneur == nom.gouverneur and m.relation in ("nsubj", "nsubjpass") and m.est_notion()), None)
+        elif nom.relation == "appos" and nom.gouverneur >= 0 and mots[nom.gouverneur].est_notion():
+            x = nom.gouverneur
+        if x is None:
+            continue
+        passif = any(m.gouverneur == v and m.relation in ("agent", "auxpass") for m in mots)
+        sujet = mots[x]
+        ajouts.append(Mot(forme=sujet.forme, base=sujet.base, categorie=sujet.categorie, relation="nsubjpass" if passif else "nsubj",
+                          gouverneur=v, traits=sujet.traits))
+    return mots + ajouts if ajouts else mots

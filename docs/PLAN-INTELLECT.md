@@ -581,8 +581,10 @@ la phase 6, et aucune ne sera meilleure que la couverture.
 **Premier résultat du monde A (§2.4), le même soir** : la politique à pointeur (`politique.py`, 0,56 M de paramètres), entraînée 21 s
 par imitation sur 3 185 traces, choisit la bonne réponse parmi les candidats de takalaya dans **95,8 %** des 710 questions générées
 tenues à l'écart, contre **90,4 %** pour la règle (le vote par les comptes) ; la borne haute (la bonne réponse est parmi les
-candidats) est 97,2 %. C'est le « fini quand » (3) du §2.4, première moitié : la politique dépasse la règle là où la règle a des
-candidats. Reste : choisir entre plusieurs lectures (les 15 % de questions sans candidat), et 2Wiki.
+candidats) est 97,2 %. Confirmé sur 17 377 traces (14 858 avec candidats ; 2 995 au test) : **95,5 % contre 89,9 %**, borne 95,7 % —
+la politique récupère presque tout ce qui est récupérable par le classement. C'est le « fini quand » (3) du §2.4, première moitié : la
+politique dépasse la règle là où la règle a des candidats. Reste : choisir entre plusieurs lectures (les ~15 % de questions sans
+candidat, où spaCy a mal lu la question), et 2Wiki.
 
 **Ce que ça décide.** La phase suivante n'est pas la phase 6 (le modèle) mais **l'extracteur** : les trois corrections ci-dessus,
 chacune mesurée par la couverture stricte sur la base des paragraphes de 2Wiki (ingestion en 35 s, mesure en 10 min : la boucle est
