@@ -327,6 +327,10 @@ par exemple le réalisateur d'*Inception* devient « X », et on repose les ques
 - **Réussi** si la réponse suit la modification dans au moins 95 cas sur 100.
 - En dessous, le modèle répond depuis ses poids : il a appris le fait au lieu d'apprendre à le chercher.
 
+`✅` mesuré le 25 octobre 2026 (`poc/mesures/editabilite.py`, répondeur sans modèle `intellect/compose.py`, base
+`2wiki-contextes.rkyv`) : **99 / 100 suivent**, 1 reste, 0 autre ; le cas qui reste est une personne avec deux dates de naissance de
+même compte dans la base (on n'en a remplacé qu'une) ; détail au §7.4. C'est la borne que la politique entraînée (§2.4) devra tenir.
+
 ## 4.4 — Le coût
 
 Pour chaque concept : temps de réponse, VRAM occupée, nombre d'appels à takalaya par question.
@@ -636,6 +640,26 @@ renforcement par récompense exacte est en place et ne coûte rien de plus, mais
 produisent pas de candidats justes que la première n'a pas ; les 2,3 points qui restent jusqu'à la borne haute (92,2 → 95,4 %) sont des
 candidats de rang 2 à 8 dans la première lecture, et au-delà ce sont les 17 % de questions sans candidat (le lecteur spaCy), pas la
 politique.
+
+**Le test d'éditabilité (§4.3), sans modèle (`poc/mesures/editabilite.py`, 25 octobre 2026)** : sur les 630 questions de 2Wiki
+auxquelles `compose.py` répond juste (base `2wiki-contextes.rkyv`), on prend 100 faits, un par question, en tournant sur quatre
+catégories pour varier : la date qui tranche une comparaison (28 : « Who is older, A or B? » — on déplace la date de B de l'autre côté
+de celle de A, à dix ans), le réalisateur (28 : l'événement `direct{agent: X, patient: film}` — X devient un autre réalisateur de la
+base dont la date ou le lieu lu ensuite change la réponse), le lieu de naissance ou de mort (27 : le lien `lieu_naissance` ou la partie
+`lieu` de l'événement `bear`), la date d'une composition (17 : « When was the director of film X born? » — la date +10 ans). Chaque
+fait est modifié en mémoire, jamais sauvé : un lien par `replace(source, rôle, ancien, 0)` puis `accumulate(source, rôle, nouveau, 1)`
+(l'ancienne arête reste à 0, la nouvelle passe devant au tri par compte) ; un événement par `compound(tête, parties avec la partie
+remplacée, compte_max + 1)`, parce que **la façade n'a aucune méthode qui baisse ou retire le compte d'un composé** (`replace_in_family`
+refuse la famille des structures) : l'ancien événement reste, le nouveau passe devant au tri par `compound_count` — c'est la méthode
+qui manque à takalaya pour une vraie correction (un `set_compound_count(ev, 0)`). Résultat : **99 / 100 suivent, 1 reste, 0 autre** ;
+après annulation (opérations inverses), 100 / 100 redonnent la réponse d'origine, et la base rechargée du disque aussi. Le cas qui
+reste : « Who was born later, Joseph J. Magliocco or Viktoriya Zeynep Güneş? » — la base porte deux dates de naissance pour Güneş,
+`date{valeur: 20140000}` (une année de médaille prise pour une naissance) et `date{valeur: 19980619}`, chacune de compte 1 ; on a mis
+la première à 0 et écrit 1957 ; la seconde, à égalité de compte avec la nouvelle, est lue d'abord et donne encore « Güneş ». Ce n'est
+pas une réponse apprise : c'est un second fait contradictoire dans la base, lu à sa place. **Ce que ça décide** : le répondeur sans
+modèle lit la base et rien d'autre, à 99 % (100 % quand le fait est unique) ; c'est la borne que la politique entraînée du §2.4 devra
+tenir au même test, avec le même script (il suffit de lui passer le répondeur) ; et la correction d'un fait demande, côté takalaya, de
+pouvoir mettre un composé à zéro et, côté extracteur, une seule date de naissance par personne.
 
 ## 7.3 — Le calendrier, et les points de décision
 
