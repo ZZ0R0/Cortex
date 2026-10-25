@@ -39,7 +39,8 @@ RACINE_POC = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RACINE_POC))
 
 from cortex.analyse import analyser  # noqa: E402
-from cortex.extraction import fusionner_groupes, index_groupes  # noqa: E402
+from cortex.extraction import index_groupes  # noqa: E402
+from ingestion.entites import fusionner_groupes_contigus, fusionner_noms_propres  # noqa: E402
 from intellect.sans_modele import groupes_de_la_base, normaliser  # noqa: E402
 
 # les mots de relation : ils disent ce qu'on cherche, ils ne sont pas des entités
@@ -64,9 +65,9 @@ class RepondeurAncres:
         Exemple : « Who is the mother of the director of film Polish-Russian War (Film)? » → ancres `[polish-russian war]` (si le groupe
         est une notion) ; mots : {mother, director, film, polish-russian war, polish-russian, war}.
         """
-        mots = next(iter(analyser([question])), [])
+        mots = fusionner_noms_propres(next(iter(analyser([question])), []))
         if self.groupes:
-            mots = fusionner_groupes(mots, self.groupes, self.index)
+            mots = fusionner_groupes_contigus(mots, self.groupes, self.index["lg_max"])
         ancres: list[int] = []
         tous: set[str] = set()
         for m in mots:

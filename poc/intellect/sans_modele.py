@@ -37,7 +37,8 @@ sys.path.insert(0, str(RACINE_POC))
 
 from cortex.analyse import analyser  # noqa: E402
 from cortex.comptage import forme_utile  # noqa: E402
-from cortex.extraction import ROLES_PREPOSITION, fusionner_groupes, index_groupes, triplets  # noqa: E402
+from cortex.extraction import ROLES_PREPOSITION, index_groupes, triplets  # noqa: E402
+from ingestion.entites import fusionner_groupes_contigus, fusionner_noms_propres  # noqa: E402
 
 ROLE_DU_MOT = {"who": "agent", "whom": "beneficiaire", "what": "patient", "where": "lieu", "when": "temps"}
 AUXILIAIRES = {"can", "do", "will", "could", "would", "may", "must", "should"}
@@ -45,8 +46,9 @@ AUXILIAIRES = {"can", "do", "will", "could", "would", "may", "must", "should"}
 
 def groupes_de_la_base(base) -> set[str]:
     """Les notions composées de plusieurs mots (« united states », « black hole ») : ce que l'ingestion a fusionné, pour que la
-    question soit fusionnée pareil. Lues en parcourant les noms des notions de la base."""
-    return {nom for nom in (base.name(i) for i in range(1, base.allocated())) if nom and " " in nom}
+    question soit fusionnée pareil. Lues en parcourant les noms des notions de la base, dans la langue des textes seulement (pas les
+    titres de la langue « doc »)."""
+    return {nom for nom in (base.name_in(i, base.text_lang()) for i in range(1, base.allocated())) if nom and " " in nom}
 
 
 class Repondeur:
@@ -67,8 +69,9 @@ class Repondeur:
         mots = next(iter(analyser([question])), [])
         if not mots:
             return None
+        mots = fusionner_noms_propres(mots)
         if self.groupes:
-            mots = fusionner_groupes(mots, self.groupes, self.index)
+            mots = fusionner_groupes_contigus(mots, self.groupes, self.index["lg_max"])
         interrogatif = next((m.base for m in mots if m.base in ROLE_DU_MOT), None)
         # les positions qui peuvent porter le verbe : les mots étiquetés VERB, la racine de la phrase (dans une question, spaCy
         # étiquette souvent le verbe comme un nom : « What does the aircraft use? » → use NOUN ROOT), et le mot qui suit un auxiliaire

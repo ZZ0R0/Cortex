@@ -47,7 +47,7 @@ from cortex import analyse, parallele  # noqa: E402
 from cortex.comptage import forme_utile  # noqa: E402
 from cortex.corpus import nettoyer_balisage  # noqa: E402
 from cortex.extraction import Mot, fusionner_groupes, groupes, index_groupes, triplets  # noqa: E402
-from ingestion.entites import fusionner_noms_propres, ramener_pronoms  # noqa: E402
+from ingestion.entites import fusionner_groupes_contigus, fusionner_noms_propres, ramener_pronoms  # noqa: E402
 
 DONNEES = RACINE_POC / "data"
 FAMILLES = dict(structure=0, stats=1, nature=2, derived=3)   # le choix de Cortex, une fois pour toutes (D58)
@@ -162,6 +162,7 @@ class Ingestion:
     def __init__(self, base, groupes_connus: set[str] | None = None) -> None:
         self.base = base
         self.groupes_connus, self.index = index_groupes(groupes_connus or set())
+        self.lg_max = self.index["lg_max"]
         self.notions: dict[str, int] = {}
         self.roles: dict[str, int] = {}
         self.non = base.vocabulary_id("non")
@@ -193,7 +194,7 @@ class Ingestion:
         """
         mots = ramener_pronoms(fusionner_noms_propres(mots), titre)       # les entités (ingestion/entites.py)
         if self.groupes_connus:
-            mots = fusionner_groupes(mots, self.groupes_connus, self.index)
+            mots = fusionner_groupes_contigus(mots, self.groupes_connus, self.lg_max)
         # un événement par VERBE DE LA PHRASE (sa position), pas par lemme : deux phrases du même article qui emploient
         # « build » font deux événements
         evenements: dict[tuple[int, bool], tuple[str, list[tuple[str, str]]]] = {}

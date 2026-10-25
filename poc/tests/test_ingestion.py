@@ -80,3 +80,15 @@ def test_entites_noms_propres_et_pronoms():
     assert zul and son and braunek
     assert t.weight(zul, t.vocabulary_id("identite"), son) == 1                   # xawery żuławski →identite→ son
     assert t.weight(braunek, t.vocabulary_id("possession"), son) == 1             # małgorzata braunek →possession→ son (« son of »)
+
+
+def test_fusion_contigue_et_noms_propres_lies():
+    from ingestion.entites import fusionner_groupes_contigus, fusionner_noms_propres
+    docs = list(analyser(["He is the son of actress Małgorzata Braunek. The novel by Leopold Tyrmand. Żuławski and his wife had children."]))
+    mots = fusionner_noms_propres(docs[0])
+    bases = [m.base for m in mots]
+    assert "małgorzata braunek" in bases and "leopold tyrmand" in bases and "żuławski" in bases   # pas « leopold tyrmand żuławski »
+    fusion = fusionner_groupes_contigus(mots, {"son actress", "polish film director"})
+    assert "son" in [m.base for m in fusion] and "son actress" not in [m.base for m in fusion]    # « of » sépare : pas de fusion
+    docs2 = list(analyser(["He is a Polish film director."]))
+    assert "polish film director" in [m.base for m in fusionner_groupes_contigus(docs2[0], {"polish film director"})]

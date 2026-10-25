@@ -53,12 +53,14 @@ def _refaire_indices(mots: list[Mot], pris: dict[int, int], formes: dict[int, st
 
 
 def fusionner_noms_propres(mots: list[Mot]) -> list[Mot]:
-    """Une suite de noms propres contigus devient une seule notion.
+    """Une suite de noms propres contigus ET liés entre eux devient une seule notion.
 
     Exemple : [the, united(PROPN), states(PROPN), army(PROPN), built, the, dam] → [the, `united states army`, built, the, dam], et
-    `built` garde `united states army` comme sujet.
-    Ce qu'elle fait : parcourt la phrase ; chaque plage maximale de PROPN consécutifs de longueur ≥ 2 est un groupe ; sa tête est le
-    mot de la plage dont le gouverneur est hors de la plage (sinon le dernier) ; la forme est la suite des bases ; puis `_refaire_indices`.
+    `built` garde `united states army` comme sujet. Mais « … by Leopold Tyrmand. Żuławski and his wife … » (la ponctuation a été
+    retirée par l'analyse) ne fusionne pas `tyrmand` et `żuławski` : `tyrmand` dépend de « by », `żuławski` de « had » — deux groupes.
+    Ce qu'elle fait : parcourt la phrase ; dans chaque plage maximale de PROPN consécutifs, relie chaque mot à son gouverneur s'il
+    est dans la plage ; chaque composante connexe d'au moins deux mots contigus est un groupe ; sa tête est le mot dont le gouverneur
+    est hors de la plage ; la forme est la suite des bases ; puis `_refaire_indices`.
     """
     pris: dict[int, int] = {}
     formes: dict[int, str] = {}
@@ -72,12 +74,87 @@ def fusionner_noms_propres(mots: list[Mot]) -> list[Mot]:
         while j < n and mots[j].categorie == "PROPN":
             j += 1
         if j - i >= 2:
-            plage = range(i, j)
-            tete = next((k for k in plage if not (i <= mots[k].gouverneur < j)), j - 1)
-            for k in plage:
-                pris[k] = tete
-            formes[tete] = " ".join(mots[k].base for k in plage if mots[k].base)
+            # les composantes : un mot appartient au groupe de son gouverneur s'il est dans la plage
+            racine: dict[int, int] = {}
+            for k in range(i, j):
+                g = k
+                vus = set()
+                while i <= mots[g].gouverneur < j and g not in vus:
+                    vus.add(g)
+                    g = mots[g].gouverneur
+                racine[k] = g
+            for tete in set(racine.values()):
+                membres = sorted(k for k, r in racine.items() if r == tete)
+                if len(membres) >= 2 and membres[-1] - membres[0] + 1 == len(membres):
+                    for k in membres:
+                        pris[k] = tete
+                    formes[tete] = " ".join(mots[k].base for k in membres if mots[k].base)
         i = j
+    if not formes:
+        return mots
+    return _refaire_indices(mots, pris, formes)
+
+
+# ce qui peut séparer deux mots d'un même groupe nominal sans le casser : « United States Army Corps OF Engineers », « THE »
+ENTRE_MOTS = frozenset({"DET", "ADP", "PART", "CCONJ"})
+
+
+def fusionner_groupes_contigus(mots: list[Mot], connus: set[str], lg_max: int | None = None) -> list[Mot]:
+    """Fusionne les groupes nominaux connus, mais seulement s'ils sont CONTIGUS dans la phrase.
+
+    `cortex.extraction.fusionner_groupes` enchaîne les notions en sautant les mots outils : « the son OF actress Małgorzata Braunek »
+    devient le groupe « son actress » s'il est connu, et « son » disparaît — le lien Żuławski → son → Braunek avec lui. Ici, entre
+    deux notions d'un groupe il ne peut y avoir qu'un déterminant, une préposition, une particule ou une conjonction, ET le groupe doit
+    avoir été vu ainsi (« corps of engineers » : « of » est admis parce que `groupes()` l'a admis en comptant).
+    Exemple : « son of actress Małgorzata Braunek » avec `connus = {"son actress"}` ne fusionne rien : « of » entre deux noms communs
+    arrête le groupe ; « University of Oxford » avec `connus = {"university oxford"}` fusionne : la préposition est entre deux noms
+    propres.
+    Ce qu'elle fait : balaie les positions ; à chaque notion, essaie le plus long groupe connu formé par les notions suivantes tant
+    que les mots intermédiaires sont dans `ENTRE_MOTS` (une préposition seulement entre deux noms propres) ; la tête est la dernière
+    notion ; puis `_refaire_indices`.
+    """
+    if not connus:
+        return mots
+    if lg_max is None:
+        lg_max = max((f.count(" ") + 1 for f in connus), default=0)
+    if lg_max < 2:
+        return mots
+    pris: dict[int, int] = {}
+    formes: dict[int, str] = {}
+    i = 0
+    n = len(mots)
+    while i < n:
+        if not mots[i].est_notion():
+            i += 1
+            continue
+        fenetre = [i]
+        k = i + 1
+        trouve = None
+        preposition_en_attente = False
+        while k < n and len(fenetre) < lg_max:
+            if mots[k].est_notion():
+                # une préposition n'est tolérée qu'entre deux noms propres (« University of Oxford »), jamais entre deux noms
+                # communs (« son of actress ») : c'est là que la fusion détruisait le sens
+                if preposition_en_attente and not (mots[k].categorie == "PROPN" and mots[fenetre[-1]].categorie == "PROPN"):
+                    break
+                preposition_en_attente = False
+                fenetre.append(k)
+                forme = " ".join(mots[p].base for p in fenetre)
+                if forme in connus:
+                    trouve = list(fenetre)
+            elif mots[k].categorie == "ADP":
+                preposition_en_attente = True
+            elif mots[k].categorie not in ENTRE_MOTS:
+                break
+            k += 1
+        if trouve is None:
+            i += 1
+            continue
+        tete = trouve[-1]
+        for p in range(trouve[0], tete + 1):
+            pris[p] = tete
+        formes[tete] = " ".join(mots[p].base for p in trouve)
+        i = tete + 1
     if not formes:
         return mots
     return _refaire_indices(mots, pris, formes)
@@ -86,9 +163,10 @@ def fusionner_noms_propres(mots: list[Mot]) -> list[Mot]:
 def forme_du_titre(titre: str) -> str:
     """Le titre d'un article sous la forme d'une notion : minuscules, sans la parenthèse finale, sans ponctuation d'extrémité.
 
-    Exemple : « Charles Saunders (director) » → `charles saunders` ; « Polish-Russian War (film) » → `polish-russian war`.
+    Exemple : « Charles Saunders (director) » → `charles saunders` ; « Polish-Russian War (film) » → `polish russian war`.
     """
     titre = re.sub(r"\s*\([^)]*\)\s*$", "", titre)
+    titre = titre.replace("-", " ")  # « Polish-Russian » : l'analyse sépare les mots sur le tiret, la forme fusionnée est « polish russian »
     return re.sub(r"\s+", " ", titre).strip().strip(".,;:").lower()
 
 

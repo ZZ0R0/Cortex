@@ -13,7 +13,9 @@ Deux mesures, pour chaque question :
    retenus d'abord, sinon le mot de tête), puis on cherche un chemin court dans la base : une arête directe (un saut), ou un
    chemin par des notions ou des composés intermédiaires, tous rôles confondus, dans les deux sens (« X →identité→ film ←qualifie←
    direct ←agent← Y » fait trois sauts ; passer par l'événement `direct{agent: Y}` compte un saut par traversée). Un triplet est
-   **couvert** s'il y a un chemin d'au plus `--sauts` (défaut 3) ; le rapport donne la répartition par longueur ;
+   **couvert** s'il y a un chemin d'au plus `--sauts` (défaut 2) ; le rapport donne la répartition par longueur. La résolution est
+   **stricte** par défaut : un nom de plusieurs mots doit être une notion entière (« xawery żuławski ») ; avec `--souple`, il peut se
+   rabattre sur son mot de tête (« colorado » pour « Del Norte, Colorado »), ce qui gonfle la mesure par les mots communs ;
 2. **les ancres** (§2.3) : la réponse est-elle à portée des entités de la question ? On part des sujets des preuves, on avance de
    `--sauts` pas en suivant les `--largeur` liens les plus forts de chaque nœud (le pas `step` de takalaya), et on regarde si la
    notion de la réponse est atteinte.
@@ -56,13 +58,14 @@ class Resolveur:
     puis chaque mot. Rend la liste des ids trouvés (le meilleur d'abord) et la cause si rien n'est trouvé.
     """
 
-    def __init__(self, base) -> None:
+    def __init__(self, base, souple: bool = False) -> None:
         self.base = base
+        self.souple = souple  # vrai : un nom de plusieurs mots peut se rabattre sur son mot de tête (« colorado » pour « Del Norte, Colorado »)
         self.nlp = analyseur()
         self.cache: dict[str, tuple[list[int], str]] = {}
 
     def lemmes(self, texte: str) -> list[str]:
-        texte = re.sub(r"\s*\([^)]*\)\s*$", "", texte)  # « Charles Saunders (director) » → sans la parenthèse
+        texte = re.sub(r"\s*\([^)]*\)\s*$", "", texte).replace("-", " ")  # sans la parenthèse finale ; le tiret sépare (entites.py)
         return [t.lemma_.lower() for t in self.nlp(texte) if t.pos_ in CATEGORIES_NOTION and not t.is_punct]
 
     def resoudre(self, texte: str) -> tuple[list[int], str]:
@@ -73,14 +76,18 @@ class Resolveur:
         else:
             lemmes = self.lemmes(texte)
             trouves: list[int] = []
-            for taille in range(len(lemmes), 1, -1):           # le groupe entier, puis ses suffixes
-                node_id = self.base.id(" ".join(lemmes[-taille:]))
-                if node_id is not None:
-                    trouves.append(node_id)
-            for lemme in reversed(lemmes):                      # le mot de tête d'abord
-                node_id = self.base.id(lemme)
-                if node_id is not None and node_id not in trouves:
-                    trouves.append(node_id)
+            entier = self.base.id(" ".join(lemmes)) if lemmes else None
+            if entier is not None:                               # la notion entière : « xawery żuławski », ou un mot seul
+                trouves.append(entier)
+            if self.souple and len(lemmes) > 1:
+                for taille in range(len(lemmes) - 1, 1, -1):       # ses suffixes, puis le mot de tête
+                    node_id = self.base.id(" ".join(lemmes[-taille:]))
+                    if node_id is not None and node_id not in trouves:
+                        trouves.append(node_id)
+                for lemme in reversed(lemmes):
+                    node_id = self.base.id(lemme)
+                    if node_id is not None and node_id not in trouves:
+                        trouves.append(node_id)
             resultat = (trouves, "" if trouves else "entité absente")
         self.cache[texte] = resultat
         return resultat
@@ -171,8 +178,8 @@ def phrase_porteuse(question: dict, sujet: str, objet: str) -> str:
     return ""
 
 
-def mesurer(base, questions: list[dict], sauts: int, largeur: int) -> dict:
-    resolveur = Resolveur(base)
+def mesurer(base, questions: list[dict], sauts: int, largeur: int, souple: bool = False) -> dict:
+    resolveur = Resolveur(base, souple)
     chemins = Chemins(base, largeur)
     par_relation: dict[str, Counter] = defaultdict(Counter)
     causes: Counter = Counter()
@@ -219,7 +226,7 @@ def mesurer(base, questions: list[dict], sauts: int, largeur: int) -> dict:
             if set(ids_reponse) & chemins.voisinage(departs, sauts):
                 ancres_atteintes += 1
     return {
-        "questions": len(questions), "sauts": sauts, "largeur": largeur,
+        "questions": len(questions), "sauts": sauts, "largeur": largeur, "resolution": "souple" if souple else "stricte",
         "triplets": total, "triplets_couverts": couverts,
         "couverture_triplets": round(couverts / total, 4) if total else 0.0,
         "couverture_par_sauts": {str(k): v for k, v in sorted(sauts_trouves.items())},
@@ -260,7 +267,8 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--base", type=Path, required=True, help="le fichier .rkyv de takalaya")
     p.add_argument("--jeu", type=Path, default=RACINE_POC / "data" / "jeux" / "2wiki" / "dev.json")
     p.add_argument("--limite", type=int, default=None, help="n'évaluer que les N premières questions")
-    p.add_argument("--sauts", type=int, default=3)
+    p.add_argument("--sauts", type=int, default=2)
+    p.add_argument("--souple", action="store_true", help="un nom de plusieurs mots peut se rabattre sur son mot de tête (mesure large)")
     p.add_argument("--largeur", type=int, default=50)
     p.add_argument("--sortie", type=Path, default=None, help="défaut : <base>.couverture.json / .txt")
     args = p.parse_args(argv)
@@ -274,7 +282,7 @@ def main(argv: list[str] | None = None) -> None:
     if args.limite:
         questions = questions[: args.limite]
     t0 = time.time()
-    rapport = mesurer(base, questions, args.sauts, args.largeur)
+    rapport = mesurer(base, questions, args.sauts, args.largeur, args.souple)
     rapport["base"] = str(args.base)
     rapport["jeu"] = str(args.jeu)
     rapport["duree_s"] = round(time.time() - t0)

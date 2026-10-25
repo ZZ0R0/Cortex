@@ -22,7 +22,7 @@ def base_test():
 
 def test_resolution_et_chemins():
     t = base_test()
-    r = Resolveur(t)
+    r = Resolveur(t, souple=True)
     ids, cause = r.resoudre("Xawery Żuławski")
     assert ids and cause == "" and t.name(ids[0]) == "xawery żuławski"         # la suite de noms propres, une notion depuis entites.py
     assert r.resoudre("28 August 1921") == ([], "valeur numérique")
@@ -42,7 +42,7 @@ def test_mesure_sur_deux_questions():
         {"question": "q2", "answer": "1904", "context": [],
          "evidences": [["Charles Saunders (director)", "date of birth", "8 April 1904"], ["Nobody Here", "spouse", "Someone Else"]]},
     ]
-    rapport = mesurer(t, questions, sauts=3, largeur=50)
+    rapport = mesurer(t, questions, sauts=3, largeur=50, souple=True)
     assert rapport["triplets"] == 4
     assert rapport["couverture_triplets"] == 0.5                                 # les deux de q1
     assert rapport["causes"] == {"valeur numérique": 1, "entité absente": 1}
