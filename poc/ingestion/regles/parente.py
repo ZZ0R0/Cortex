@@ -64,7 +64,7 @@ TITRES_FEMININS = {"queen", "empress", "princess", "duchess", "countess", "baron
 TITRES_SEXUES = TITRES_MASCULINS | TITRES_FEMININS
 TITRES = TITRES_SEXUES | {"saint", "st.", "st", "dr", "dr.", "general", "captain", "cardinal", "bishop", "pope", "chief", "regent", "burgrave",
                           "governor", "president", "senator", "grand", "crown", "hereditary", "dowager", "baronet", "baronetess", "knight",
-                          "esquire", "bt", "bart", "kg", "kb", "palatine"}
+                          "esquire", "bt", "bart", "kg", "kb", "palatine", "sovereign", "titular"}   # « Sovereign Countess of Rethel » : un titre, pas une mère
 # les mots qui, devant « of », prennent le nom de parenté pour objet : « one of the daughters of », « the eldest of the sons of »
 QUANTIFIEURS = {"one", "two", "three", "eldest", "youngest", "elder", "younger", "first", "second", "third", "last", "oldest", "many", "several"}
 PREPOSITIONS_LIEU = {"in", "at", "from", "near"}
@@ -151,7 +151,9 @@ def _nom_propre(mots: list[Mot], k: int) -> bool:
         return False
     if m.base.endswith("-") or not any(c.isalpha() for c in m.base):   # « half- » (de « half-brother », coupé au tiret), « 2 »
         return False
-    return not all(x in TITRES or x.startswith(ORDINAUX) or x in ("the", "of") for x in m.base.split(" "))
+    # « king france », « king bohemia », « grand duke mecklenburg » (« King of France » fusionné par les groupes connus) : un titre et un
+    # royaume, personne — la base écrivait `parent{pere: king france}` et `king france →alias→ france`
+    return not all(x in TITRES or x.startswith(ORDINAUX) or x in ("the", "of") or _est_lieu_connu(x) for x in m.base.split(" "))
 
 
 def _est_personne(mots: list[Mot], k: int) -> bool:
@@ -405,6 +407,8 @@ def _absorber(mots: list[Mot], n: int, pris: set[int], personnes: list[int], exc
         if c in exclus or est_date(mots[c].base) or c in _nmods_coordonnes(mots, n):
             continue
         m = mots[c]
+        if m.base in ABREVIATIONS_DE_DATE:
+            continue   # « Elizabeth Bacon (c. 1600) », « Pepin II (c. 714) » : « c. » n'est pas une initiale
         if m.categorie == "PROPN" or m.base.startswith(ORDINAUX) or (m.categorie == "NOUN" and (m.base.endswith(".") or len(m.base) <= 2)):
             pris.add(c)
     for c in _enfants(mots, n, ("appos",)):
@@ -520,10 +524,30 @@ def _formes_de(mots: list[Mot], p: int, pris: set[int], personnes: list[int], ex
     tete_seule = _sans_titre_final(_normaliser(mots[p].base))   # « john ii » pour « John II, Prince of Anhalt-Zerbst » : un alias (voir `canonique`)
     for forme in (ecrite, notions, sans_particule, tete_seule):
         for variante in (forme, _sans_titre(forme)):
-            variante = variante.replace(" 's", "").strip()
+            variante = _forme_propre(variante)
             if variante and variante not in formes and len(variante) >= 3:
                 formes.append(variante)
     return formes
+
+
+def _forme_propre(forme: str) -> str:
+    """Une forme de désignation nettoyée, ou vide si elle ne désigne personne : sans « 's », sans mot outil ni abréviation de date en bout
+    (« louis of » → « louis », « john of saint pol d. » → « john of saint pol »), et jamais un seul mot qui est un titre ou un qualificatif
+    (« sovereign », « general », « president ») — ces formes faisaient des alias faux (« sovereign countess of rethel →alias→ sovereign »)."""
+    from ingestion.entites import nettoyer_alias
+    forme = nettoyer_alias(forme.replace(" 's", ""))
+    morceaux = [m for m in forme.split(" ") if m]
+    while morceaux and (morceaux[-1] in ("of", "de", "von", "van", "the", "and", "du", "des", "di", "da") or morceaux[-1] in ABREVIATIONS_DE_DATE):
+        morceaux.pop()
+    while morceaux and morceaux[0] in ABREVIATIONS_DE_DATE:
+        morceaux.pop(0)
+    if len(morceaux) == 1 and (morceaux[0] in TITRES or morceaux[0] in PROFESSIONS or morceaux[0] in ("sovereign", "hereditary", "dowager")):
+        return ""
+    # « magnus ii duke … and catherine of anhalt bernburg daughter of bernhard iii … », « charles v france and joanna of bourbon » : deux
+    # personnes, ou une parenté absorbée — pas une désignation
+    if " daughter of " in " ".join(morceaux) or " son of " in " ".join(morceaux) or (len(morceaux) >= 7 and "and" in morceaux):
+        return ""
+    return " ".join(morceaux)
 
 
 def canonique(formes: list[str]) -> str:

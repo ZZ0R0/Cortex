@@ -962,6 +962,48 @@ seul événement `parent` par graphie canonique : c'est le résolveur de ses sau
 `2wiki-contextes.rkyv` = extracteur2 (copie par fichier temporaire + `mv`, avec `.couverture.*`, `.rapport.json`, et le `.jsonl` de compose).
 Tests : `test_couverture.py::test_alias_a_zero_saut`, `test_compose.py::test_meme_reponse_par_alias`, `test_lieux.py` adapté ; **91 verts**.
 
+**Les alias bruités (26 octobre 2026, retour du marcheur : « john coleman →alias→ ireland », et compter juste par alias lui ajoutait
+0,8 point — donc des alias reliaient des entités différentes).** 200 liens `alias` tirés au hasard dans la canonique (31 914 liens), lus un
+par un : **172 relient la même entité (86 %), 12 des entités différentes (6 %), 16 sont des graphies douteuses (8 %)**. Les 12 faux et leur
+source : 9 viennent de `entites.ramener_sujet_au_titre` quand le sujet de la première phrase n'est qu'une PARTIE du titre d'un article qui
+parle d'autre chose (« death of carlo giuliani →alias→ carlo giuliani », « list of artists from brooklyn → brooklyn », « media in pueblo
+colorado → pueblo », « italy in the eurovision song contest 2017 → italy », « a woman's triumph → triumph », « tonight's the night → night »,
+« 2017–18 bahraini king's cup → cup », « the ex wife of my life → ex- wife », « rfk must die → assassination ») ; 1 de l'alias entre
+parenthèses pris sur un qualificatif que la fusion des noms avait écarté (« on the streets( French: Dans les rues) → french ») ; 1 du nom de
+naissance de la parenthèse biographique qui était un lieu (« michael baden powell (born Sinoia, Rhodesia, 11 December 1940) → sinoia
+rhodesia ») ; 1 d'une désignation de parenté réduite à un titre (« sovereign countess of rethel → sovereign »). Les 16 douteux : des
+désignations tronquées ou salies (« louis of piedmont → louis of », « elizabeth bacon → elizabeth bacon c. », « count john of saint pol d. »,
+« prince william henry duke of gloucester and edinburgh → prince william duke »), des titres pris pour des personnes (« king france →
+france », « king bohemia → bohemia »), des noms de langue collés (« deseo → deseo spanish »), des post-nominales (« george sutherland
+leveson gower 3rd duke of sutherland → kg frs »), deux personnes dans une forme (« charles v france and joanna of bourbon »).
+
+Corrigé à la source : `entites.alias_plausible` (un alias a deux mots au moins ; s'il est inclus dans le titre, le titre ne doit ajouter que
+des titres de personne ou une queue « of X » — « edward iv » pour « King Edward IV of England » oui, « carlo giuliani » pour « Death of Carlo
+Giuliani » non) et `entites.nettoyer_alias` (post-nominales, noms de langue, mois, abréviations « c. » retirés en bout ; écriture non latine
+refusée), appliqués au sujet de la première phrase et à l'alias entre parenthèses ; `dates._est_un_nom_de_personne` (le nom de naissance a
+deux mots, n'est pas un lieu connu ni un mois) ; `parente._forme_propre` (une forme ne finit pas par « of » ni « c. », n'est pas un titre
+seul, ne contient pas « daughter of » ni deux personnes), `_nom_propre` (un titre + un royaume, « king france », n'est pas une personne ;
+« sovereign », « titular » sont des titres). Sur 200 alias tirés dans la base réingérée (`2wiki-contextes.extracteur3.rkyv`, 27 850 liens
+alias, −4 064) : **184 même entité (92 %), 2 entités différentes (1 % : « duchess louise frederikke née countess → née », « margrave meissen
+and mathilde of bavaria → meissen mathilde bavaria »), 14 douteux (7 % : un lieu ou une traduction collés — « james madalena → james roger
+madalena sr jemez pueblo », « the scarlet bazaar → scarlet bazaar french la kermesse rouge » —, des formes tronquées)**.
+
+| mesure finale (alias à zéro saut) | extracteur2 (canonique) | extracteur3 |
+|---|---|---|
+| alias justes / faux / douteux sur 200 | 86 % / 6 % / 8 % | **92 % / 1 % / 7 %** |
+| couverture stricte | 76,8 % (23 915) | 76,4 % (23 774) |
+| father / mother / spouse | 61 % / 64 % / 64 % | 60 % / 63 % / 62 % |
+| director / country of citizenship / place of birth | 81 % / 89 % / 71 % | 80 % / 89 % / 71 % |
+| compose | 35,2 % (4 424), 459 fausses | 35,2 % (4 427), 459 fausses |
+
+La couverture perd 141 triplets (−0,4 point), sur father, mother et spouse (94 perdus et 14 gagnés sur father, mother, director et
+publication, lus un par un) : dix sur vingt-cinq lus n'ont pas le fait dans leur paragraphe (« Charles I → Philip V », « Mary Tudor →
+Elizabeth of York ») — ils étaient couverts par un alias-carrefour d'une autre page, pas par le texte ; les autres sont des alias d'un seul mot
+(« frederick » pour « Frederick I, Landgrave of Hesse-Homburg » quand la preuve dit « Frederick ») ou des formes que `_forme_propre` retire,
+que la mesure comptait justes. Compose ne bouge pas (+3 justes, mêmes fausses). Base proposée comme canonique : extracteur3 (alias à 92 %
+justes contre 86 %, couverture −0,4 point dont une part de coïncidences, compose égal). Tests : `test_oeuvres.py::test_alias_plausibles` ;
+89 verts hors marcheur.
+
 **Les entités de départ sans le contexte (25 octobre 2026, `poc/intellect/depart.py`).** Le marcheur partait d'une béquille : sa classe
 `Depart` (`marcheur.py`) cherche dans la question les **titres des paragraphes de contexte** que 2Wiki livre avec chaque question — une
 question posée à la main n'a pas cette liste. `depart.entites_de_la_question(question, base, resolveur)` rend les entités depuis le texte

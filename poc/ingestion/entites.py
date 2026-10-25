@@ -384,14 +384,79 @@ def ramener_sujet_au_titre(mots: list[Mot], titre: str | None) -> tuple[list[Mot
     if m.categorie != "PROPN" or m.base == forme:
         return mots, None
     mots_titre = set(forme.split(" "))
-    partage = bool(mots_titre & set(m.base.split(" ")))
+    mots_sujet = set(m.base.split(" "))
+    partage = bool(mots_titre & mots_sujet)
     suivi_date = sujet + 1 < len(mots) and mots[sujet + 1].base.startswith("d:")
     if not (partage or suivi_date):
         return mots, None
     sortie = list(mots)
     sortie[sujet] = Mot(forme=m.forme, base=forme, categorie="PROPN", relation=m.relation, gouverneur=m.gouverneur,
                         traits=m.traits, prefixe=m.prefixe)
-    return sortie, m.base
+    return sortie, (nettoyer_alias(m.base) if alias_plausible(m.base, forme) else None)
+
+
+def alias_plausible(nom: str, forme_titre: str) -> bool:
+    """Le nom du sujet est-il une autre graphie de l'article, et pas une partie d'un article qui parle d'autre chose ?
+
+    « charles joel saunders » pour « Charles Saunders » : oui (un mot de plus au milieu). « carlo giuliani » pour « Death of Carlo
+    Giuliani », « brooklyn » pour « List of artists from Brooklyn », « pueblo » pour « Media in Pueblo, Colorado », « triumph » pour « A
+    Woman's Triumph » : non — tous les mots du nom sont dans le titre et le titre en a d'autres, qui ne sont pas des titres de personne :
+    l'article parle d'un événement, d'une liste, d'un lieu, pas de ce nom. Sur 200 liens alias tirés au hasard (26 octobre 2026), 9 des 12
+    faux venaient de là. Un nom d'un seul mot n'est jamais un alias (« night », « cup », « french »).
+    """
+    nom = nettoyer_alias(nom)
+    mots_nom = nom.split(" ")
+    if len(mots_nom) < 2 or nom in PROFESSIONS:
+        return False
+    mots_titre = [re.sub(r"[^\w'.-]", "", w) for w in forme_titre.split(" ")]   # « captain america: the winter soldier » : sans le « : »
+    mots_titre = [w for w in mots_titre if w]
+    if set(mots_nom) <= set(mots_titre):
+        extras = [w for w in mots_titre if w not in mots_nom and w not in TITRES_DE_PERSONNE]
+        if not extras:
+            return True
+        # « edward iv » pour « King Edward IV of England » : ce qui reste est la queue « of England » du titre — une désignation, pas un autre sujet
+        if mots_nom[-1] in mots_titre:
+            queue = mots_titre[mots_titre.index(mots_nom[-1]) + 1:]
+            return bool(queue) and queue[0] == "of" and set(extras) <= set(queue)
+        return False
+    return True
+
+
+# les post-nominales et les noms de langues qui se collent à un nom dans le texte : « Sir Gilbert Lawrence Chandler KBE CMG », « Deseo( Spanish:
+# …) », « Ram Loevy( Hebrew: רם לוי) » — jamais une partie du nom
+POST_NOMINALES = {"kg", "kt", "kb", "kcb", "gcb", "gcmg", "kcmg", "cmg", "kbe", "cbe", "obe", "mbe", "dbe", "gbe", "pc", "qc", "kc", "mp", "cm",
+                  "rca", "frs", "frsc", "fba", "dso", "dsc", "mc", "vc", "gc", "td", "ra", "bt", "bart", "esq", "esq.", "jp", "dl", "frcs", "frcp",
+                  "ao", "ac", "am", "oam", "hi", "cc", "oc", "oq", "cq", "gq"}
+LANGUES = {"english", "spanish", "french", "german", "italian", "portuguese", "hebrew", "latin", "greek", "arabic", "turkish", "turkic", "old",
+           "russian", "polish", "czech", "hungarian", "romanian", "bengali", "hindi", "tamil", "telugu", "malayalam", "kannada", "marathi",
+           "urdu", "persian", "sanskrit", "mandarin", "cantonese", "chinese", "japanese", "korean", "thai", "vietnamese", "indonesian", "malay",
+           "dutch", "swedish", "danish", "norwegian", "finnish", "icelandic", "irish", "welsh", "gaelic", "scots", "basque", "catalan", "galician",
+           "serbian", "croatian", "bosnian", "slovene", "slovak", "bulgarian", "ukrainian", "belarusian", "lithuanian", "latvian", "estonian",
+           "armenian", "georgian", "azerbaijani", "kazakh", "uzbek", "mongolian", "tibetan", "burmese", "khmer", "lao", "sinhala", "nepali",
+           "punjabi", "gujarati", "odia", "assamese", "amharic", "swahili", "yiddish", "romanized", "transliterated", "literally", "lit.", "pronounced"}
+MOIS_ANGLAIS = {"january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"}
+
+
+def nettoyer_alias(nom: str) -> str:
+    """Un nom débarrassé de ce qui s'y colle sans en faire partie : les post-nominales en bout (« gilbert chandler kbe cmg » → « gilbert
+    chandler »), un nom de langue en tête ou en bout (« deseo spanish » → « deseo »), un mois (« noordwolde october » → « noordwolde ») ; vide
+    s'il contient une écriture non latine (« ram loevy hebrew רם לוי ») ou s'il ne reste rien."""
+    if any(ord(c) > 0x2AF and not (0x1E00 <= ord(c) <= 0x1EFF) for c in nom):
+        return ""
+    morceaux = [m for m in nom.split(" ") if m]
+    abreviations = {"c.", "d.", "b.", "ca.", "fl.", "bapt.", "c", "d", "b"}   # « Charibert I (c. 530) » : « c. » n'est pas un nom
+    while morceaux and (morceaux[-1].rstrip(".") in POST_NOMINALES or morceaux[-1] in LANGUES or morceaux[-1] in MOIS_ANGLAIS
+                        or morceaux[-1] in abreviations):
+        morceaux.pop()
+    while morceaux and (morceaux[0] in LANGUES or morceaux[0] in MOIS_ANGLAIS or morceaux[0] in abreviations):
+        morceaux.pop(0)
+    return " ".join(morceaux)
+
+
+# les mots qu'un titre d'article ajoute devant un nom de personne sans changer de qui il parle (« King Edward IV of England » / « Edward IV »)
+TITRES_DE_PERSONNE = {"king", "queen", "prince", "princess", "emperor", "empress", "duke", "duchess", "count", "countess", "earl", "baron",
+                      "baroness", "lord", "lady", "sir", "dame", "saint", "st.", "pope", "archduke", "archduchess", "infante", "infanta",
+                      "grand", "sultan", "shah", "tsar", "khan", "the", "of", "and", "de", "von", "van", "jr.", "sr.", "dr.", "mr.", "mrs."}
 
 
 def _rattacher_titre_a_la_racine(mots: list[Mot], racine: int, forme: str) -> tuple[list[Mot], str | None] | None:
@@ -442,8 +507,10 @@ def _rattacher_titre_a_la_racine(mots: list[Mot], racine: int, forme: str) -> tu
             # a pris « film » pour le sujet) : c'est l'attribut de la copule
             if m.categorie == "PROPN":
                 sortie[i] = Mot(**{**_champs(m), "relation": "appos", "gouverneur": t})
-                if alias is None:
-                    alias = m.base
+                # un alias est un nom d'au moins deux mots qui n'est pas un qualificatif : « On the Streets( French: Dans les rues) » donnait
+                # « on the streets →alias→ french » (la fusion avait écarté « french » du nom), « RFK Must Die » → « assassination »
+                if alias is None and alias_plausible(m.base, forme):
+                    alias = nettoyer_alias(m.base)
             else:
                 sortie[i] = Mot(**{**_champs(m), "relation": "attr"})
     return sortie, alias

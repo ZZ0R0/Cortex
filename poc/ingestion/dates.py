@@ -228,10 +228,28 @@ def parenthese_du_sujet(mots: list[Mot]) -> tuple[int, int | None, int | None, l
     if "bear" in {mots[k].base for k in fenetre if k < premiere}:
         nom_de_naissance = next((k for k in fenetre if k < premiere and mots[k].categorie == "PROPN"
                                  and any(mots[j].base == "bear" for j in fenetre if j < k)), None)
+        if nom_de_naissance is not None and not _est_un_nom_de_personne(mots[nom_de_naissance].base):
+            nom_de_naissance = None   # « (born Sinoia, Rhodesia, 11 December 1940) », « (Dresden, …) » : ce qui suit « born » est le lieu, pas un nom
     lieux_naissance = [k for k in fenetre if naissance is not None and k > naissance and (mort is None or k < mort)
                        and mots[k].categorie == "PROPN"]
     lieux_mort = [k for k in fenetre if mort is not None and k > mort and mots[k].categorie == "PROPN"]
     return sujet, naissance, mort, lieux_naissance, lieux_mort, nom_de_naissance
+
+
+def _est_un_nom_de_personne(base: str) -> bool:
+    """Un nom de naissance plausible : deux mots au moins (« Kornél Lajos Weisz »), pas un lieu connu (« sinoia rhodesia »), pas un mois
+    (« noordwolde october » : la parenthèse « (Noordwolde, October 1845 – …) » où le mois a perdu son nombre). « dresden » seul n'en est pas un."""
+    from ingestion.entites import MOIS_ANGLAIS
+    morceaux = base.split(" ")
+    return len(morceaux) >= 2 and not _est_un_lieu(base) and not any(m in MOIS_ANGLAIS for m in morceaux)
+
+
+def _est_un_lieu(base: str) -> bool:
+    """« sinoia rhodesia », « weston super mare somerset » : la chaîne finit par un pays ou une région connue de `regles/lieux.py` (import
+    tardif : lieux.py importe ce module)."""
+    from ingestion.regles.lieux import LIEUX_CONNUS, decouper_chaine
+    maillons = decouper_chaine(base)
+    return bool(maillons) and (maillons[-1] in LIEUX_CONNUS or len(maillons) > 1)
 
 
 def liens_de_la_parenthese(mots: list[Mot]) -> list[tuple[str, str, str]]:
@@ -258,7 +276,7 @@ def liens_de_la_parenthese(mots: list[Mot]) -> list[tuple[str, str, str]]:
             return []
         b = next((k for k in fenetre if mots[k].base == "bear" and mots[k].categorie == "VERB"), None)
         nom = next((k for k in fenetre if b is not None and k > b and mots[k].categorie == "PROPN"), None)
-        if nom is None or mots[nom].base == mots[sujet].base:
+        if nom is None or mots[nom].base == mots[sujet].base or not _est_un_nom_de_personne(mots[nom].base):
             return []
         return [(mots[sujet].base, ROLE_ALIAS, mots[nom].base)]
     sujet, _, _, lieux_naissance, lieux_mort, nom = paren

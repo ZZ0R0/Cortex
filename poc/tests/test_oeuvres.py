@@ -199,3 +199,29 @@ def test_nom_a_tirets_et_non_lieux():
                     ("weston super mare somerset", "dans", "somerset")} <= liens, liens
         else:
             assert any(l.startswith("branson") for l in lieux_mort) and not lieux_mort & {"home", "road accident", "accident", "age"}, liens
+
+
+def test_alias_plausibles():
+    """Les alias faux relevés sur 200 liens tirés au hasard (26 octobre 2026) : un sujet qui n'est qu'une partie du titre d'un article qui
+    parle d'autre chose, un qualificatif pris pour l'alias entre parenthèses, un lieu de naissance pris pour un nom de naissance, une
+    désignation réduite à un titre (« sovereign »)."""
+    from ingestion.dates import liens_de_la_parenthese
+    from ingestion.entites import alias_plausible
+    from ingestion.regles.parente import regle as regle_parente
+    assert alias_plausible("charles joel saunders", "charles saunders") and alias_plausible("alfred zinnemann", "fred zinnemann")
+    assert alias_plausible("edward iv", "king edward iv of england")                       # le titre n'ajoute qu'un titre de personne
+    assert not alias_plausible("carlo giuliani", "death of carlo giuliani") and not alias_plausible("brooklyn", "list of artists from brooklyn")
+    assert not alias_plausible("night", "tonight's the night") and not alias_plausible("french", "on the streets")
+    cas = [("On the Streets (film)", "On the Streets( French: Dans les rues) is a 1933 French crime drama film directed by Victor Trivas."),
+           ("Michael Baden-Powell", "Sir Michael Baden-Powell (born Sinoia, Rhodesia, 11 December 1940) is the heir presumptive to the Barony."),
+           ("Marie d'Albret, Countess of Rethel", "She inherited the title upon the death of her mother, Charlotte of Nevers, Sovereign Countess of Rethel.")]
+    for (titre, phrase), mots in zip(cas, analyser([p for _, p in cas])):
+        prepares, alias = preparer(mots, titre)
+        if titre.startswith("On"):
+            assert alias in (None, "dans les rues"), alias                                 # jamais « french »
+            assert any(m.base == "direct" for m in prepares)
+        elif titre.startswith("Michael"):
+            assert not any(c == "sinoia rhodesia" for _, r, c in liens_de_la_parenthese(prepares) if r == "alias"), liens_de_la_parenthese(prepares)
+        else:
+            _, liens = regle_parente(prepares, titre)
+            assert not any(c == "sovereign" for _, _, c in liens), liens
