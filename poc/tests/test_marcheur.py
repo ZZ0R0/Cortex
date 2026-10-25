@@ -288,3 +288,21 @@ def test_faisceau_verificateur_et_refus():
     marcheur.seuil = 1.0 + 1e-6                   # au-dessus de toute confiance : le marcheur refuse
     r3 = marcheur.repondre_lot([(question, None, [("Polish-Russian War", film)])])[0]
     assert r3.texte is None and r3.raison.startswith("refus")
+
+
+def test_alias_gratuit():
+    """Changer de graphie ne coûte pas un pas : les sorties d'un alias sont offertes au nœud, marquées `via_alias` ; sans l'option, non."""
+    t = base_minuscule()
+    ing = __import__("ingestion.vers_takalaya", fromlist=["Ingestion"]).Ingestion(t)
+    xz = t.id("xawery żuławski")
+    alias = t.intern("x. żuławski")
+    t.accumulate(xz, t.role("alias"), alias, 1)                       # « x. żuławski » est une autre graphie du réalisateur
+    t.accumulate(alias, t.role("lieu_mort"), t.intern("kraków"), 1)              # un fait écrit sur l'autre graphie seulement
+    g = Graphe(t, mode="relations")
+    noms = {nom_de_sortie(g, s) for s in g.toutes_les_sorties(xz)}
+    assert "≈→lieu_mort→" in noms and "→alias→" in noms
+    assert all(not (s.via_alias is not None and s.role == g.role_alias) for s in g.toutes_les_sorties(xz))
+    g0 = Graphe(t, mode="relations", alias_gratuit=False)
+    assert "≈→lieu_mort→" not in {nom_de_sortie(g0, s) for s in g0.toutes_les_sorties(xz)}
+    d = plus_courts_chemins(g, t.id("polish russian war"), But(g, "Kraków"))
+    assert d is not None and d.longueur == 2 and d.roles(g) == "patient→agent(direct) · ≈→lieu_mort→"

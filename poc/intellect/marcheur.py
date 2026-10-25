@@ -86,7 +86,7 @@ VOISINAGE_DIM = 160       # les traits de voisinage d'une cible : les rôles de 
 # offert au marcheur mais marqué, pour qu'il apprenne à s'en méfier (c'est par ces liens qu'il répondait « film school » ou « paris »)
 ROLES_FAITS = {"naissance", "mort", "publication", "lieu_naissance", "lieu_mort", "nationalite", "pays", "alias", "dans", "enfant", "pere",
                "mere", "parent", "epoux", "membre", "valeur", "moment"}
-TRAITS_ACTION = 2 * DIM + 6 + len(GENRES) + VOISINAGE_DIM + 1 + 7      # … + voisinage + générique + les 7 traits de fin (décision, rang, score)
+TRAITS_ACTION = 2 * DIM + 6 + len(GENRES) + VOISINAGE_DIM + 2 + 7      # … + voisinage + générique + via un alias + les 7 traits de fin (décision, rang, score)
 TRAITS_ETAT = 2 * DIM + 8
 HIST = H + 1                                          # l'historique, plus une case : la relation en cours de choix
 PARENTHESE_FINALE = re.compile(r"\s*\([^)]*\)\s*$")
@@ -129,6 +129,7 @@ class Sortie:
     provenance: tuple[int, ...] = ()
     score: float = 0.0         # le score d'un saut (closests, step)
     generique: bool = False    # un lien de profil d'un rôle grammatical (hors ROLES_FAITS) : offert, mais marqué
+    via_alias: int | None = None   # la sortie part d'un alias du nœud courant (une autre graphie de la même entité), pas du nœud lui-même
 
     @property
     def cle_relation(self) -> tuple:
@@ -159,12 +160,13 @@ class Graphe:
     pas une sortie) ; deux sorties de même (genre, rôle, rôle source, verbe, cible) s'additionnent. Les rôles : `roles()`.
     """
 
-    def __init__(self, base, k: int = K, mode: str = "plat", sauts: bool = False, r_max: int = R_MAX) -> None:
+    def __init__(self, base, k: int = K, mode: str = "plat", sauts: bool = False, r_max: int = R_MAX, alias_gratuit: bool = True) -> None:
         self.base = base
         self.k = k
         self.mode = mode
         self.sauts = sauts
         self.r_max = r_max
+        self.alias_gratuit = alias_gratuit   # les sorties des alias d'un nœud offertes avec les siennes : changer de graphie ne coûte pas un pas
         self.id_date = base.id("date")
         self.role_valeur = base.vocabulary_id("valeur")
         self.role_alias = base.vocabulary_id("alias")
@@ -182,9 +184,12 @@ class Graphe:
         self._alias: dict[int, set[int]] = {}
 
     def oublier(self, noeud: int) -> None:
-        """Vide le cache d'un nœud (après une modification de la base en mémoire : le test d'éditabilité)."""
-        for cache in (self._directes, self._sauts, self._relations, self._sorties, self._position, self._texte, self._doc, self._alias):
-            cache.pop(noeud, None)
+        """Vide le cache d'un nœud (après une modification de la base en mémoire : le test d'éditabilité), et celui de ses alias (leurs
+        sorties reprennent les siennes)."""
+        voisins = [noeud] + (sorted(self._alias.get(noeud, ())) if self.alias_gratuit else [])
+        for n in voisins:
+            for cache in (self._directes, self._sauts, self._relations, self._sorties, self._position, self._texte, self._doc, self._alias):
+                cache.pop(n, None)
 
     def toutes_les_sorties(self, noeud: int) -> list[Sortie]:
         """Toutes les sorties directes d'un nœud (liens et événements), les plus comptées d'abord, sans coupure ni saut."""
@@ -219,9 +224,34 @@ class Graphe:
         s = [Sortie(cible=cle[4], genre=cle[0], role=cle[1], role_source=cle[2], verbe=cle[3], compte=d[0], evenement=d[1],
                     provenance=tuple(sorted(d[2])), generique=(cle[0] == "lien" and self.nom_du_role.get(cle[1], "") not in ROLES_FAITS))
              for cle, d in fusion.items()]
+        if self.alias_gratuit:
+            # « king edward iv of england » et « edward iv » sont la même entité : ce que l'une offre, l'autre l'offre aussi, marqué `via_alias`
+            # (le lien `alias` lui-même n'est pas repris : il ne mène qu'à une autre graphie). Une sortie déjà offerte par le nœud ne se double pas.
+            deja = {(x.genre, x.role, x.role_source, x.verbe, x.cible) for x in s}
+            for a in sorted(self.alias(noeud)):
+                for x in self._sorties_propres(a):
+                    cle_x = (x.genre, x.role, x.role_source, x.verbe, x.cible)
+                    if x.cible == noeud or cle_x in deja or (x.genre == "lien" and x.role == self.role_alias):
+                        continue
+                    deja.add(cle_x)
+                    s.append(Sortie(x.cible, x.genre, x.role, x.role_source, x.verbe, x.compte, x.evenement, x.provenance, x.score, x.generique, a))
         s.sort(key=lambda x: (-x.compte, x.genre, x.cible))
         self._directes[noeud] = s
         PROFIL["takalaya_s"] += time.perf_counter() - t0
+        return s
+
+    def _sorties_propres(self, noeud: int) -> list[Sortie]:
+        """Les sorties d'un nœud sans celles de ses alias (ce qui part de lui seul) : le calcul de `toutes_les_sorties` sans l'étape alias."""
+        garde = self.alias_gratuit
+        cache = self._directes.pop(noeud, None)
+        self.alias_gratuit = False
+        try:
+            s = self.toutes_les_sorties(noeud)
+        finally:
+            self.alias_gratuit = garde
+            self._directes.pop(noeud, None)
+            if cache is not None:
+                self._directes[noeud] = cache
         return s
 
     def sorties_de_saut(self, noeud: int) -> list[Sortie]:
@@ -505,9 +535,10 @@ def nom_de_sortie(graphe: Graphe, s: Sortie) -> str:
     nr = graphe.nom_du_role
     if s.genre in SAUTS:
         return f"~{s.genre}~"
+    prefixe = "≈" if s.via_alias is not None else ""          # ≈ : la sortie vient d'un alias du nœud (une autre graphie)
     if s.genre == "lien":
-        return f"→{nr.get(s.role, s.role)}→"
-    return f"{nr.get(s.role_source, s.role_source)}→{nr.get(s.role, s.role)}({graphe.base.name(s.verbe)})"
+        return f"{prefixe}→{nr.get(s.role, s.role)}→"
+    return f"{prefixe}{nr.get(s.role_source, s.role_source)}→{nr.get(s.role, s.role)}({graphe.base.name(s.verbe)})"
 
 
 def nom_de_relation(graphe: Graphe, r: Relation) -> str:
@@ -697,6 +728,7 @@ class Encodeur:
             debut = 2 * DIM + 6 + len(GENRES)
             A[:, debut:debut + VOISINAGE_DIM] = np.stack([self.voisinage(s.cible) for s in sorties])
             A[:, debut + VOISINAGE_DIM] = [float(s.generique) for s in sorties]
+            A[:, debut + VOISINAGE_DIM + 1] = [float(s.via_alias is not None) for s in sorties]
             A[:, -1] = [s.score / 10.0 for s in sorties]
             R[:, 0] = [self.indice_role.get(s.role, 0) for s in sorties]
             R[:, 1] = [self.indice_role.get(s.role_source, 0) if s.role_source is not None else 0 for s in sorties]
@@ -724,6 +756,7 @@ class Encodeur:
             A[i, 2 * DIM + 6 + GENRES.index("relation" if r.genre not in SAUTS else r.genre)] = 1.0
             A[i, debut:debut + VOISINAGE_DIM] = np.max([self.voisinage(s.cible) for s in tetes], axis=0)   # ce qu'au moins une cible offre
             A[i, debut + VOISINAGE_DIM] = float(tetes[0].generique)
+            A[i, debut + VOISINAGE_DIM + 1] = float(all(x.via_alias is not None for x in tetes))
             A[i, -2] = math.log1p(len(r.cibles))
             A[i, -1] = (r.cibles[0].score / 10.0) if r.genre in SAUTS else 0.0
             R[i] = [self.indice_role.get(r.role, 0), self.indice_role.get(r.role_source, 0) if r.role_source is not None else 0]
