@@ -850,6 +850,92 @@ et le sens « first / later » appris par la table de mots ; (4) côté ingestio
 concurrente déplacerait les ids sous les plongements). Fichiers écrits : `dev.json.marcheur.pt`, `.marcheur.json`, `.marcheur.test.jsonl`.
 Tests : `tests/test_marcheur.py`, 5 verts (sorties, départ, recherche en largeur, apprentissage + marche, décision), 80 verts sur `poc/tests`.
 
+**La troisième campagne de l'extracteur (le soir du 25 octobre 2026) : les « sans chemin » de director, father / mother et publication
+date, puis les motifs de faits faux relevés par la précision du répondeur.** Point de départ : la base v10 (couverture stricte 66,5 %,
+compose 25,3 % avec le code de l'époque — 27,6 % et 418 réponses fausses avec le `compose.py` corrigé le même soir). La méthode : les
+triplets manqués des quatre relations, chacun avec la phrase de son paragraphe, rejoués un par un dans la chaîne réelle (cache d'analyse,
+groupes connus, règles) ; on corrige la cause la plus lourde, on réingère (105 s), on mesure.
+
+Les causes, comptées sur les triplets manqués distincts de la v10 (director 1 831 « sans chemin », father 903, mother 357, publication date
+701) :
+- **Un rôle refusé par takalaya : 59 657 événements et 81 285 liens perdus.** Le rôle « temps » (`npadvmod`, « during », toute date qui
+  n'est ni naissance, ni mort, ni publication) est un mot RÉSERVÉ de takalaya (`RESERVED` dans `lib.rs`, id 13, comme « polarité » et
+  « aspect ») : il n'accepte qu'un mot de son vocabulaire, et chaque événement qui le portait était refusé avec « absent du vocabulaire »
+  (c'était les `erreurs_evenement` du rapport d'ingestion, jamais lues). Renommé « moment » (`dates.ROLE_TEMPS`, `extraction.ROLES_*`) :
+  `release{patient: the bandit buster, moment: date{valeur: 19261219}}` existe maintenant ; 228 413 → 335 188 événements, 0 refus.
+  `compose.py` et `editabilite.py` lisent encore `roles["temps"]` (une ligne à changer, leurs auteurs).
+- **Le titre que l'analyse ne prend pas pour le sujet : la première cause des réalisateurs sans chemin.** « Kahani Hum Sab Ki is a 1973
+  … film directed by X » fait du titre un `npadvmod` ; « Say It with Sables » un `csubj` ; « Fly Away Home » un `advcl` ; « Why Does Herr
+  R. Run Amok? » le sujet de « does » (et le « ? » empêchait la fusion du titre) ; « The Bloodsucker Leads the Dance » est pris pour une
+  phrase dont « is » est la coordonnée ; « Night and Dawn( Spanish: La noche y el alba) » donne le sujet à l'alias ; « Lovelines » est
+  lemmatisé « loveline » ; « Four's a Crowd » est coupé au « 's ». Dans tous ces cas, `propager_sujet_relatives` et les règles de dates
+  cherchaient le `nsubj` de la copule et ne trouvaient rien : l'événement `direct` n'avait pas de patient, l'année pas de porteur.
+  Corrigé dans `entites.py` (`_rattacher_titre_a_la_racine`, `fusionner_titre` : titre d'un mot, clitique, « ?! »).
+- **Deux personnes coordonnées fusionnées en une** : « directed by Arnold Glassman, Todd McCarthy and Stuart Samuels » (la virgule est
+  retirée par l'analyse) donnait le mot « arnold glassman todd mccarthy ». `fusionner_noms_propres` ne traverse plus une coordination
+  entre deux noms de deux mots ou plus — mais garde les chaînes de lieux (« Del Norte, Colorado » ; « Beaverton, Oregon, United States »,
+  un pays connu d'un côté).
+- **Les qualificatifs fusionnés dans le nom** : « Finnish directors Pirjo Honkasalo », « Russian writer Dmitry Grigorovich », « U.S.
+  President Ulysses S. Grant » (`PROFESSIONS` : nationalités et métiers) — hors du nom, dans la fusion des noms propres comme dans celle
+  des groupes connus.
+- **« the film » / « the album »** dans l'article d'une œuvre renvoie au titre comme « it » (`titre_est_une_oeuvre`) : « The film was
+  directed by John Schlesinger », « Directed by Richard Thorpe, the film stars… » (un participe à complément d'agent est passif :
+  `extraction._verbes_passifs`).
+- **Un groupe connu qui avale le verbe** : « the film stars Lalita Pawar » fusionnait « film star » (ailleurs « stars » est un nom) ; la
+  tête d'un groupe fusionné est maintenant un nom, et le dernier membre libre qui en est un (« the fourth and youngest child » : « child »,
+  pas « youngest » — le mot de parenté disparaissait).
+- **« X is a 1991 documentary film by Y »** sans verbe : nouvelle règle `regles/oeuvres.py` → `direct` / `perform` / `write` selon le mot
+  d'œuvre (89 réalisateurs).
+- **Publication** : l'année est reconnue quand le mot d'œuvre est dans un modifieur (« Soviet drama film adaptation », « silent film
+  starring ») et quand elle est seule entre parenthèses après le titre d'une œuvre (« Mörderwerk( 1999) is Melotron's first album »).
+- **Parenté** : l'auxiliaire porteur de l'attribut (« (born …) is the youngest child of » : « born » est la racine) ; la seconde personne
+  coordonnée à l'apposition (« the actor Richard Harris and socialite Elizabeth Rees-Williams ») ou au verbe (« and the American actress
+  Grace Kelly ») ; l'ordinal adjectif devant le titre (« George Compton, 4th Earl of Northampton ») ; l'épithète (« Edward the Elder »)
+  accrochée au mot « son » ; la personne apposée au nom de parenté après un nom commun (« daughter of superstar singer Donna Summer ») ; le
+  sexe lu dans la désignation (« Arnold, Duke of Guelders » → père, l'autre → mère) ; « born (in L) to Y and Z » ; « baronet », « palatine »
+  comme titres.
+- **Ce qui n'est pas de l'extracteur** : pour father 260 et mother 106 triplets manqués, le paragraphe du sujet n'est pas dans le jeu
+  (le fait n'est écrit nulle part) ; 58 dates de publication où la preuve donne l'année (« 2012 ») et le texte la date complète (« October
+  8, 2012 ») — la quantité `date{valeur: 20121008}` n'est pas `20120000`, et écrire les deux donnerait deux dates à chaque œuvre.
+
+Les motifs de faits faux (la précision de `compose.py`, ci-dessus), traités dans la même campagne : « (1936 – December 30, 2015) » et
+« 7 April 1903 – 11 August 1980 » (`detecter_dates` : l'année est à droite du mois, le jour juste à gauche ou juste à droite ; « January
+25, 1881 or 1884 » : la date après « or » est une variante) ; « directed by his older brother N. T. Rama Rao » → l'agent est le nom propre
+(`entites.promouvoir_appositions` : la personne apposée à un nom commun de personne prend sa place, le nom devient son apposition) ; « son
+of John II, Prince of Anhalt-Zerbst » → plus de forme « john ii » seule (`parente._nom_ambigu` : un nom d'un mot ou suivi d'un numéral n'est
+pas une forme d'une désignation plus longue) ; « his third wife, Hildegarde » déjà prise comme mère ne fait plus un `conjoint` avec le
+titre ; « died at his home », « in a road accident », « at the age of », « World War I », « on a farm » ne sont plus des lieux
+(`lieux.NON_LIEUX`) ; « Willi Forst (born Wilhelm Anton Frohs) » : le nom de naissance est un `alias`, pas un lieu, même sans date dans la
+parenthèse (« Mapy Cortés (born María del Pilar Cordero) ») ; « Weston-super-Mare », « Asnières-sur-Seine » : l'interfixe entre deux noms
+propres fait partie du nom (`entites.INTERFIXES`) ; la chaîne de lieux coordonnée (« in Kuh Yakhab Rural District, Dastgerdan District, …,
+Iran ») est suivie jusqu'au bout par `lieux.py`.
+
+| | v10 | finale (`2wiki-contextes.extracteur.rkyv`) |
+|---|---|---|
+| couverture stricte des 31 120 triplets | 66,5 % | **72,9 %** (22 687) |
+| questions dont tous les triplets sont couverts | 38,1 % | 47,8 % |
+| director | 68 % (2 037 sans chemin) | **80 %** (1 198) |
+| publication date | 63 % (711) | **83 %** (286) |
+| father / mother | 51 % (1 060) / 49 % (421) | 53 % (1 027) / 54 % (379) |
+| performer / composer / inception | 26 % / 21 % / 4 % | 58 % / 34 % / 48 % |
+| date of birth / death | 91 % / 82 % | 92 % / 87 % |
+| compose, même `compose.py` (le corrigé du soir) | 27,6 % (3 468), 418 fausses | **34,7 %** (4 366), 539 fausses |
+| événements écrits / refusés | 228 413 / 59 657 | 335 188 / 0 |
+
+Aucune relation ne baisse sauf father entre la première et la dernière réingestion de la campagne (55 → 53 %, 1 763 → 1 697) : les 69
+triplets perdus sont ceux dont la preuve de 2Wiki nomme le père par sa forme courte (« Peter I » pour « Peter I, Duke of Bourbon »,
+« George II », « Siemowit IV ») — c'est la forme « carrefour » retirée pour la précision ; la décision est prise dans ce sens (un père
+faux coûte plus qu'un père manquant), elle se défait en une ligne (`_nom_ambigu`). Les 539 réponses fausses contre 418 : 177 nouvelles,
+51 réparées ; les nouvelles sont presque toutes des questions qui n'avaient pas de réponse (65 father, 39 director, 22 performer vides en
+v10) et qui en ont maintenant une fausse par le saut suivant — un lieu de naissance faux qui existait déjà (« musical family », « sasha
+fierce »), un pays au lieu d'une ville, ou une graphie longue (« władysław odonic duke of greater poland », « thomas monck mp ») que
+`meme_reponse` refuse ; le taux fausses / réponses rendues est le même (10,8 % → 11,0 %). Tests : `tests/test_oeuvres.py` (11), les cas
+ajoutés à `test_parente.py` et `test_dates.py` ; 83 verts sur `poc/tests`. **La suite** : les 1 041 réalisateurs encore sans chemin dont le
+fait est dans le paragraphe (« a film from Island Pictures, directed by » : le participe accroché au distributeur ; « Spaceways …
+black- and- white » : l'analyse casse sur les tirets) ; father 602 (« Hugh of Nesle (d. after 1305), son of » : un fragment sans verbe ;
+« was the eldest son and heir-apparent of King Philip II » ; les désignations absorbant un coordonné d'un mot : « john i duke of bourbon
+and marie ») ; le rôle `moment` à lire dans `compose.py`.
+
 ## 7.3 — Le calendrier, et les points de décision
 
 | Phase | Durée estimée | Décision à prendre avant |

@@ -61,7 +61,7 @@ ROLES_DIRECTS: dict[str, str] = {
     "dative": "beneficiaire",
     "amod": "attribut",         # épithète — « souris bleue »
     "advmod": "maniere",        # « mange vite »
-    "npadvmod": "temps",
+    "npadvmod": "moment",      # pas « temps » : c'est un rôle RÉSERVÉ de takalaya (lib.rs RESERVED), qui refuse tout mot du texte
     "poss": "possession",
     "nmod": "possession",
     "compound": "composant",    # à l'intérieur d'un groupe nominal
@@ -83,8 +83,8 @@ ROLES_PREPOSITION: dict[str, str] = {
     "in": "lieu", "at": "lieu", "on": "lieu", "into": "lieu",
     "inside": "lieu", "near": "lieu", "from": "origine", "to": "destination",
     "with": "instrument", "by": "moyen", "using": "instrument",
-    "during": "temps", "before": "temps", "after": "temps", "since": "temps",
-    "until": "temps", "for": "but", "about": "sujet", "of": "possession",
+    "during": "moment", "before": "moment", "after": "moment", "since": "moment",
+    "until": "moment", "for": "but", "about": "sujet", "of": "possession",
     "against": "opposition", "without": "privation",
 }
 
@@ -359,10 +359,15 @@ def _gouverneur_porteur(mots: list[Mot], position: int) -> int | None:
 
 
 def _verbes_passifs(mots: list[Mot]) -> set[int]:
-    """Les positions des verbes au passif — décide agent contre patient."""
+    """Les positions des verbes au passif — décide agent contre patient.
+
+    Un verbe est passif s'il porte un auxiliaire passif ou un sujet passif, ou un complément d'agent (« by » de relation `agent`) :
+    « Directed by Richard Thorpe, the film stars… » n'a ni l'un ni l'autre — `direct` est un participe en tête de phrase — mais son
+    « by » dit que le sujet qu'il recevra (le film, par `propager_sujets`) est son patient, pas son agent.
+    """
     return {
         m.gouverneur for m in mots
-        if m.relation in ("auxpass", "nsubjpass") and m.gouverneur >= 0
+        if m.relation in ("auxpass", "nsubjpass", "agent") and m.gouverneur >= 0
     }
 
 

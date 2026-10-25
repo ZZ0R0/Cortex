@@ -59,7 +59,7 @@ import os
 import sys
 
 from cortex.extraction import Mot
-from ingestion.dates import OEUVRES, VERBES_MORT, VERBES_NAISSANCE, est_date
+from ingestion.dates import OEUVRES, VERBES_MORT, VERBES_NAISSANCE, est_date, parenthese_du_sujet
 from ingestion.entites import forme_du_titre
 from ingestion.vers_takalaya import inscrire_regle
 
@@ -310,9 +310,18 @@ def decouper_chaine(base: str) -> list[str]:
     return [m for m in maillons if m and m not in ORIENTATIONS and not est_date(m) and not any(c.isdigit() for c in m)]
 
 
+# « died at his home », « died in a road accident », « died at the age of 80 », « killed in World War I », « born on a farm » : pas des lieux
+NON_LIEUX = frozenset({"home", "accident", "age", "battle", "war", "crash", "farm", "exile", "custody", "sleep", "bed", "office", "way",
+                       "fire", "duel", "action", "combat", "poverty", "obscurity", "childbirth", "infancy", "captivity"})
+
+
 def _est_lieu(m: Mot) -> bool:
-    """Un mot qui peut être un lieu : un nom propre, ou un nom commun fusionné qui finit par un lieu connu (« northwestern syria »)."""
+    """Un mot qui peut être un lieu : un nom propre, ou un nom commun fusionné qui finit par un lieu connu (« northwestern syria ») — mais
+    jamais un mot de `NON_LIEUX` (« home », « world war i », « road accident »), quelle que soit sa catégorie."""
     if est_date(m.base):
+        return False
+    mots_base = m.base.split(" ")
+    if mots_base[-1] in NON_LIEUX or any(w in ("war", "battle", "accident") for w in mots_base):
         return False
     if m.categorie == "PROPN":
         return True
@@ -365,7 +374,16 @@ def _lieux_par_preposition(mots: list[Mot], position: int, prepositions: frozens
             for o in _objets(mots, p):
                 if _est_lieu(mots[o]):
                     sortie.append(o)
-                    sortie += [c for c in _dependants(mots, o, frozenset({"conj", "appos"})) if _est_lieu(mots[c])]
+                    # « in Kuh Yakhab Rural District, Dastgerdan District, Tabas County, South Khorasan Province, Iran » : depuis que deux
+                    # noms de plusieurs mots coordonnés ne fusionnent plus (`entites.fusionner_noms_propres`), la chaîne est une suite de
+                    # coordinations emboîtées (chaque maillon `conj` du précédent) : on la suit jusqu'au bout
+                    frontiere = [o]
+                    while frontiere:
+                        g = frontiere.pop()
+                        for c in _dependants(mots, g, frozenset({"conj", "appos"})):
+                            if _est_lieu(mots[c]) and c not in sortie:
+                                sortie.append(c)
+                                frontiere.append(c)
                     if profondeur < 2:
                         # « St. Pauli, the poorest PART of Hamburg » : une apposition nom commun qui situe le lieu
                         for c in _dependants(mots, o, frozenset({"appos"})):
@@ -612,8 +630,11 @@ def _naissance_et_mort_par_la_parenthese(mots: list[Mot], ctx: _Contexte, liens:
         # le lieu devant la première date : pas si la date est suivie de « in Lieu » (« (Alfred Aloys Eduard; 11 June 1842 in Prague – … »
         # : ce qui précède est un nom), ni s'il partage un mot avec le titre
         avant_a = _voisin_lieu(mots, a, -1) if (porteur is None or a - porteur > 1) and not naissances else None
-        if avant_a is not None and avant_a != porteur and not ctx.mot_commun_avec_le_titre(mots[avant_a].base) \
-                and not (a + 1 < len(mots) and mots[a + 1].categorie == "ADP"):
+        paren = parenthese_du_sujet(mots)
+        nom_de_naissance = paren[5] if paren is not None else None      # « Willi Forst (born Wilhelm Anton Frohs; …) » : un alias, pas un lieu
+        if avant_a is not None and avant_a != porteur and avant_a != nom_de_naissance and not ctx.mot_commun_avec_le_titre(mots[avant_a].base) \
+                and not (a + 1 < len(mots) and mots[a + 1].categorie == "ADP") \
+                and not (avant_a > 0 and mots[avant_a - 1].base == "bear"):
             naissances.append(mots[avant_a].base)
         entre = _voisin_lieu(mots, a, +1) if (b is None or b - a > 1) else None
         morts: list[str] = []

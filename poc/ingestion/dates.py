@@ -36,7 +36,14 @@ VERBES_MORT = {"die"}
 VERBES_PUBLICATION = {"release", "publish", "air", "premiere", "broadcast", "issue"}
 OEUVRES = {"film", "movie", "album", "novel", "book", "song", "series", "game", "play", "single", "comedy", "drama", "documentary",
            "thriller", "musical", "opera", "painting", "poem", "anime", "episode", "show"}
-ROLE_NAISSANCE, ROLE_MORT, ROLE_PUBLICATION, ROLE_TEMPS = "naissance", "mort", "publication", "temps"
+# « moment » et non « temps » : « temps » est un rôle RÉSERVÉ de takalaya (`RESERVED` dans lib.rs, id 13, comme « polarité » ou
+# « aspect »), qui n'accepte qu'un mot de son vocabulaire : chaque événement ou lien qui le portait était refusé (« absent du
+# vocabulaire ») — 59 657 événements et 81 285 liens sur les contextes de 2Wiki, mesuré le 25 octobre 2026 (`erreurs_evenement`)
+ROLE_NAISSANCE, ROLE_MORT, ROLE_PUBLICATION, ROLE_TEMPS = "naissance", "mort", "publication", "moment"
+# « a film director », « a film producer » : la tête du groupe est une personne, pas une œuvre, même si « film » est dedans
+PERSONNES_DU_CINEMA = {"director", "producer", "actor", "actress", "writer", "screenwriter", "composer", "singer", "critic", "editor",
+                       "cinematographer", "animator", "performer", "musician", "artist", "author", "novelist", "poet", "playwright", "filmmaker",
+                       "historian", "journalist", "scholar", "maker", "distributor", "studio", "company", "festival", "award", "actor"}
 
 
 def _entier(texte: str) -> int | None:
@@ -106,17 +113,31 @@ def detecter_dates(mots: list[Mot]) -> list[Mot]:
     for i, m in enumerate(mots):
         if m.base not in MOIS or m.categorie not in ("PROPN", "NOUN"):
             continue
-        candidats = [k for k in range(max(0, i - 1), min(n, i + 3)) if k != i and mots[k].categorie == "NUM" and k not in pris]
-        candidats += [k for k, x in enumerate(mots) if x.gouverneur == i and x.categorie == "NUM" and k not in candidats and k not in pris]
+        def num(k: int) -> str | None:
+            return mots[k].base if 0 <= k < n and mots[k].categorie == "NUM" and k not in pris else None
         jour = annee = 0
         pris_ici = []
-        for k in sorted(candidats, key=lambda k: abs(k - i)):
-            if est_annee(mots[k].base) and not annee:
-                annee = int(mots[k].base)
-                pris_ici.append(k)
-            elif est_jour(mots[k].base) and not jour:
-                jour = int(mots[k].base)
-                pris_ici.append(k)
+        # L'année est toujours À DROITE du mois, le jour juste à gauche (« 7 April 1903 ») ou juste à droite (« April 7, 1903 »). Les deux
+        # formes se lisent par les deux voisins de droite : si le premier est une année, le jour est à gauche ; si le premier est un jour et
+        # le second une année, les deux sont à droite. Sans cette règle, « (1936 – December 30, 2015) » donnait « d:1936-12-30 » (l'année
+        # de naissance, voisine de gauche, prise pour celle de la mort) et « 7 April 1903 – 11 August 1980 » donnait « d:1903-04-11 ».
+        d1, d2, g1 = num(i + 1), num(i + 2), num(i - 1)
+        if d1 is not None and est_annee(d1):
+            annee, pris_ici = int(d1), [i + 1]
+            if g1 is not None and est_jour(g1):
+                jour, pris_ici = int(g1), pris_ici + [i - 1]
+        elif d1 is not None and est_jour(d1) and d2 is not None and est_annee(d2):
+            jour, annee, pris_ici = int(d1), int(d2), [i + 1, i + 2]
+        else:
+            # « May 1877 » accroché autrement : l'année parmi les nombres que l'analyse rattache au mois, à sa droite
+            enfants = [k for k, x in enumerate(mots) if x.gouverneur == i and x.categorie == "NUM" and k > i and k not in pris]
+            for k in enfants:
+                if est_annee(mots[k].base) and not annee:
+                    annee, pris_ici = int(mots[k].base), pris_ici + [k]
+                elif est_jour(mots[k].base) and not jour:
+                    jour, pris_ici = int(mots[k].base), pris_ici + [k]
+            if annee and not jour and g1 is not None and est_jour(g1):
+                jour, pris_ici = int(g1), pris_ici + [i - 1]
         if not annee:
             continue
         dates[i] = base_date(annee, MOIS[m.base], jour)
@@ -178,13 +199,16 @@ def parenthese_du_sujet(mots: list[Mot]) -> tuple[int, int | None, int | None, l
     racine = next((i for i, m in enumerate(mots) if m.gouverneur == -1), None)
     if racine is None:
         return None
-    sujet = next((i for i, m in enumerate(mots) if m.gouverneur == racine and m.relation in ("nsubj", "nsubjpass")), None)
+    # le sujet de la racine — ou celui de « born » quand l'analyse en fait une proposition sujet (« Willi Forst (born Wilhelm Anton Frohs; …) was »)
+    tetes = {racine} | {i for i, m in enumerate(mots) if m.gouverneur == racine and m.base == "bear" and m.categorie == "VERB" and i < racine}
+    sujet = next((i for i, m in enumerate(mots) if m.gouverneur in tetes and m.relation in ("nsubj", "nsubjpass")), None)
     if sujet is None or sujet >= racine or mots[sujet].categorie != "PROPN" or racine - sujet > 17:
         return None
     fenetre = list(range(sujet + 1, racine))
     if any(mots[k].categorie == "VERB" and mots[k].base not in VERBES_PARENTHESE for k in fenetre):
         return None
     dates = [k for k in fenetre if est_date(mots[k].base)]
+    dates = [k for k in dates if not (k - 2 in dates and mots[k - 1].base == "or")]   # « January 25, 1881 or 1884 » : une variante, pas une date
     if not dates:
         return None
     naissance: int | None = None
@@ -220,7 +244,23 @@ def liens_de_la_parenthese(mots: list[Mot]) -> list[tuple[str, str, str]]:
     """
     paren = parenthese_du_sujet(mots)
     if paren is None:
-        return []
+        # « Mapy Cortés (born María del Pilar Cordero) was … » : pas de date, mais un nom de naissance après « born »
+        racine = next((i for i, m in enumerate(mots) if m.gouverneur == -1), None)
+        if racine is None:
+            return []
+        # le sujet de la racine — ou celui de « born » quand l'analyse en fait une proposition sujet (« Mapy Cortés (born …) was » : « born » csubj)
+        tetes = {racine} | {i for i, m in enumerate(mots) if m.gouverneur == racine and m.base == "bear" and m.categorie == "VERB"}
+        sujet = next((i for i, m in enumerate(mots) if m.gouverneur in tetes and m.relation in ("nsubj", "nsubjpass")), None)
+        if sujet is None or sujet >= racine or mots[sujet].categorie != "PROPN" or racine - sujet > 8:
+            return []
+        fenetre = list(range(sujet + 1, racine))
+        if any(est_date(mots[k].base) for k in fenetre) or any(mots[k].categorie == "VERB" and mots[k].base != "bear" for k in fenetre):
+            return []
+        b = next((k for k in fenetre if mots[k].base == "bear" and mots[k].categorie == "VERB"), None)
+        nom = next((k for k in fenetre if b is not None and k > b and mots[k].categorie == "PROPN"), None)
+        if nom is None or mots[nom].base == mots[sujet].base:
+            return []
+        return [(mots[sujet].base, ROLE_ALIAS, mots[nom].base)]
     sujet, _, _, lieux_naissance, lieux_mort, nom = paren
     porteur = mots[sujet].base
     sortie = [(porteur, ROLE_LIEU_NAISSANCE, mots[k].base) for k in lieux_naissance]
@@ -228,6 +268,27 @@ def liens_de_la_parenthese(mots: list[Mot]) -> list[tuple[str, str, str]]:
     if nom is not None and mots[nom].base != porteur:
         sortie.append((porteur, ROLE_ALIAS, mots[nom].base))
     return sortie
+
+
+def _designe_une_oeuvre(mots: list[Mot], g: int) -> bool:
+    """Le nom `g` désigne-t-il une œuvre ? Vrai si un mot d'`OEUVRES` est dans sa base (« bollywood drama film », « silent film star »)
+    ou dans la base d'un de ses modifieurs (« soviet drama film adaptation » : « adaptation » porte l'épithète fusionnée « soviet drama film »).
+
+    Exemple : « Gutta-percha Boy is a 1957 Soviet drama film adaptation of the novel » → vrai pour « adaptation » ; « He is a 1957
+    graduate » → faux ; « an English film director » → faux (la tête est une personne : `PERSONNES_DU_CINEMA`). Sans ce passage par tous les mots, seul le dernier mot du groupe comptait (la tête anglaise), et « The Kid Brother is
+    a 1927 American classic comedy silent film starring Harold Lloyd » n'avait pas d'année : l'analyse avait pris « starring » pour un nom.
+    """
+    if mots[g].categorie != "NOUN" or mots[g].base.split(" ")[-1] in PERSONNES_DU_CINEMA:
+        return False   # « english film director » : une personne
+    if any(w in OEUVRES for w in mots[g].base.split(" ")):
+        return True
+    return any(m.gouverneur == g and m.relation in ("amod", "compound", "nmod") and any(w in OEUVRES for w in m.base.split(" "))
+               for m in mots)
+
+
+def _oeuvre_en_attribut(mots: list[Mot], copule: int) -> bool:
+    """La copule `copule` a-t-elle pour attribut une œuvre (« is a … film ») ? Pour « Mörderwerk( 1999) is Melotron's first album »."""
+    return any(m.gouverneur == copule and m.relation == "attr" and _designe_une_oeuvre(mots, k) for k, m in enumerate(mots))
 
 
 def _sujet(mots: list[Mot], verbe: int) -> int | None:
@@ -260,7 +321,10 @@ def regles_dates(mots: list[Mot]) -> list[tuple[str, str, str]]:
     """
     sortie: list[tuple[str, str, str]] = []
     positions = [i for i, m in enumerate(mots) if est_date(m.base)]
-    attribuees: set[int] = set()
+    # « (January 25, 1881 or 1884 — January 12, 1960) » : la date après « or » est une variante de la précédente, pas une seconde date
+    variantes = {b for a, b in zip(positions, positions[1:]) if b - a == 2 and mots[b - 1].base == "or"}
+    positions = [i for i in positions if i not in variantes]
+    attribuees: set[int] = set(variantes)
     # 0. la parenthèse du sujet de la phrase, lue par la position et non par les dépendances
     paren = parenthese_du_sujet(mots)
     if paren is not None:
@@ -287,6 +351,12 @@ def regles_dates(mots: list[Mot]) -> list[tuple[str, str, str]]:
         g = _remonter(mots, i)
         if g is None:
             continue
+        # 1b. « Mörderwerk( 1999) is Melotron's first album », « Canadian Mounties vs Atomic Invaders( 1953) is a Republic Movie serial » :
+        # une seule date accrochée au sujet nom propre d'une copule dont l'attribut est une œuvre, c'est l'année de l'œuvre
+        if mots[g].categorie == "PROPN" and mots[i].relation in ("appos", "nummod", "npadvmod", "dep", "parataxis") \
+                and mots[g].relation in ("nsubj", "nsubjpass") and mots[g].gouverneur >= 0 and _oeuvre_en_attribut(mots, mots[g].gouverneur):
+            sortie.append((mots[i].base, ROLE_PUBLICATION, mots[g].base))
+            continue
         verbe = mots[g].base if mots[g].categorie == "VERB" else None
         # 2. born / died
         if verbe in VERBES_NAISSANCE | VERBES_MORT:
@@ -300,9 +370,14 @@ def regles_dates(mots: list[Mot]) -> list[tuple[str, str, str]]:
             if sujet is not None:
                 sortie.append((mots[i].base, ROLE_PUBLICATION, mots[sujet].base))
                 continue
-        # « a 1932 pre-Code adventure film » : le gouverneur peut être un groupe fusionné (« pre code adventure film ») ; c'est son dernier
-        # mot, la tête du groupe nominal anglais, qui dit si c'est une œuvre
-        if mots[g].categorie == "NOUN" and mots[g].base.split(" ")[-1] in OEUVRES and mots[g].relation in ("attr", "appos"):
+        # « a 1932 pre-Code adventure film » : le gouverneur peut être un groupe fusionné (« pre code adventure film ») ; un mot d'œuvre
+        # dans le groupe ou dans ses modifieurs dit que c'est une œuvre (`_designe_une_oeuvre`) ; « a 1926 American silent film western » :
+        # l'année modifie « film », composant de l'attribut « western » — on remonte à l'attribut
+        if mots[g].relation in ("compound", "amod", "nmod") and mots[g].gouverneur >= 0 and mots[mots[g].gouverneur].relation in ("attr", "appos") \
+                and _designe_une_oeuvre(mots, g):
+            g = mots[g].gouverneur
+        if mots[g].relation in ("attr", "appos") and (_designe_une_oeuvre(mots, g) or mots[g].categorie == "ADJ" and any(
+                m.gouverneur == g and m.relation in ("compound", "amod", "nmod") and any(w in OEUVRES for w in m.base.split(" ")) for m in mots)):
             sujet = _sujet(mots, mots[g].gouverneur) if mots[g].gouverneur >= 0 else None
             if sujet is not None:
                 sortie.append((mots[i].base, ROLE_PUBLICATION, mots[sujet].base))

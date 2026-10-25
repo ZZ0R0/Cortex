@@ -41,8 +41,9 @@ CAS = [
      {("parent", "enfant", "yuen woo ping", "parent", "yuen siu tien")}),
     # apposé à un lieu : le sujet de « born » ; le titre qui suit le nom (« 2nd Earl of Clancarty ») et la personne coordonnée à sa chaîne
     ("William Trench, 3rd Earl of Clancarty", "Trench was born in Castleton, County Kildare, Ireland the son of Richard Trench, 2nd Earl of Clancarty and Henrietta Margaret Staples.",
-     {("parent", "enfant", "william trench 3rd earl of clancarty", "parent", "richard trench 2nd earl clancarty"),
-      ("parent", "enfant", "william trench 3rd earl of clancarty", "parent", "henrietta margaret staples")}),
+     # le sexe est lu dans la désignation (« 2nd Earl » → père), et l'autre parent est de l'autre sexe
+     {("parent", "enfant", "william trench 3rd earl of clancarty", "pere", "richard trench 2nd earl clancarty"),
+      ("parent", "enfant", "william trench 3rd earl of clancarty", "mere", "henrietta margaret staples")}),
     # 2. « His father was Y » ; « his mother Mary » (un prénom seul suffit)
     ("Charles Eugène Gabriel de Sombreuil", "His father was Charles François de Virot de Sombreuil.",
      {("parent", "enfant", "charles eugène gabriel de sombreuil", "pere", "charles françois de virot de sombreuil")}),
@@ -73,6 +74,33 @@ CAS = [
     ("Uskhal Khan Tögüs Temür", "Tögüs Temür was Biligtü Khan's younger brother and son of Toghon Temür, the last Yuan emperor in China.",
      {("frere_soeur", "membre", "biligtü khan", "membre", "uskhal khan tögüs temür"),
       ("parent", "enfant", "uskhal khan tögüs temür", "parent", "toghon temür")}),
+    # ── la troisième campagne (25 octobre 2026, soir) : les « sans chemin » de father / mother ──
+    # la seconde personne est coordonnée à l'apposition du nom commun (« the actor Richard Harris and socialite Elizabeth Rees-Williams »)
+    ("Damian Harris", "He is the son of the actor Richard Harris and socialite Elizabeth Rees-Williams.",
+     {("parent", "enfant", "damian harris", "pere", "richard harris"), ("parent", "enfant", "damian harris", "mere", "elizabeth rees williams")}),
+    # le qualificatif devant le nom n'en fait pas partie (« U.S. President Ulysses S. Grant » → « ulysses s. grant ») ; « First Lady » dit le sexe
+    ("Nellie Grant", "Nellie Grant (July 4, 1855 – August 30, 1922) was the third child and only daughter of U.S. President Ulysses S. Grant and First Lady Julia Grant.",
+     {("parent", "enfant", "nellie grant", "pere", "ulysses s. grant")}),
+    # l'épithète (« Edward the Elder ») accrochée par l'analyse au mot « son » et non au nom
+    ("Edmund I", "Edmund was the son of Edward the Elder and his third wife Eadgifu of Kent, and a grandson of Alfred the Great.",
+     {("parent", "enfant", "edmund i", "pere", "edward the elder"), ("parent", "enfant", "edmund i", "pere", "edward elder"),
+      ("parent", "enfant", "edmund i", "mere", "eadgifu of kent")}),
+    # « born » est la racine et « the youngest child » pend à l'auxiliaire « is » ; la mère est coordonnée au verbe ; « Prince » dit le sexe
+    ("Princess Stéphanie of Monaco", "Princess Stéphanie of Monaco, Countess of Polignac( Stéphanie Marie Elisabeth Grimaldi; born 1 February 1965) is the youngest child of Rainier III, Prince of Monaco, and the American actress Grace Kelly.",
+     {("parent", "enfant", "princess stéphanie of monaco", "pere", "rainier iii prince of monaco"),
+      ("parent", "enfant", "princess stéphanie of monaco", "mere", "grace kelly")}),
+    # « 4th » est un adjectif de « Earl of Northampton » : le titre qui suit la désignation
+    ("James Compton, 5th Earl of Northampton", "Northampton was the eldest son of George Compton, 4th Earl of Northampton, and his wife Jane.",
+     {("parent", "enfant", "james compton 5th earl of northampton", "pere", "george compton 4th earl of northampton")}),
+    # 7. « born (in L) to Y and Z »
+    ("Alexander Tom Cussons", "Born in Holbeck, Leeds, England to Thomas Tomlinson Cussons (1838–1927) and his wife Elizabeth Cussons.",
+     {("parent", "enfant", "alexander tom cussons", "pere", "thomas tomlinson cussons"), ("parent", "enfant", "alexander tom cussons", "mere", "elizabeth cussons")}),
+    ("Catherine de' Medici", "She was born in Florence to Lorenzo de' Medici, Duke of Urbino and Madeleine de La Tour d'Auvergne.",
+     # l'apostrophe de « de' Medici » coupe le nom en deux pour l'analyse (« lorenzo de » + « medici duke ») : trois parents, aucun sexe déduit
+     {("parent", "enfant", "catherine de' medici", "parent", "madeleine de la tour d'auvergne")}),
+    # la personne apposée au nom de parenté après un nom commun qui n'est pas une personne (« singer »)
+    ("Brooklyn Sudano", "She is the daughter of superstar singer Donna Summer and songwriter Bruce Sudano.",
+     {("parent", "enfant", "brooklyn sudano", "parent", "donna summer"), ("parent", "enfant", "brooklyn sudano", "parent", "bruce sudano")}),
 ]
 
 # ce qui ne doit RIEN donner : des parents sans nom, une belle-fille
@@ -102,12 +130,13 @@ def test_rien_sans_personne_nommee():
 
 
 def test_designations():
-    """« King Edward IV of England » s'écrit sous six formes : avec et sans « of », avec et sans le titre de tête, et le nom fusionné seul
-    (« king edward iv ») — une question peut nommer le père « Edward IV »."""
+    """« King Edward IV of England » s'écrit sous quatre formes : avec et sans « of », avec et sans le titre de tête. Le nom fusionné seul
+    (« king edward iv », « edward iv ») n'en est plus une depuis la troisième campagne : « john ii », « henry ii » étaient des carrefours
+    (trois pères pour « henry ii » dans la base) — la tête seule n'est gardée que pour un nom de deux mots sans numéral (« richard trench »)."""
     mots = preparer(next(analyser(["Richard was the son of King Edward IV of England and Elizabeth Woodville."])), "Richard")
     p = next(i for i, m in enumerate(mots) if m.base.endswith("edward iv"))
     formes, coordonnes, _ = designations(mots, p)
-    assert formes == ["king edward iv of england", "edward iv of england", "king edward iv england", "edward iv england", "king edward iv", "edward iv"]
+    assert formes == ["king edward iv of england", "edward iv of england", "king edward iv england", "edward iv england"]
     assert [mots[c].base for c in coordonnes] == ["elizabeth woodville"]
 
 

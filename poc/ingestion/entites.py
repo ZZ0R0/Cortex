@@ -16,6 +16,16 @@ Deux règles, appliquées avant l'extraction, sur la liste de `Mot` :
 Exemple : « Xawery Żuławski (born 22 December 1971 in Warsaw) is a Polish film director. He is the son of actress Małgorzata Braunek. »
 avec le titre « Xawery Żuławski » donne, pour la seconde phrase, `be{agent: xawery żuławski, …}` et le lien `xawery żuławski →identite→
 son`, `son →possession→ małgorzata braunek`.
+
+Les règles venues ensuite, chacune pour un manque mesuré sur les contextes de 2Wiki (§7.4 du plan) :
+3. **le titre écrit tel quel est une notion** (`fusionner_titre`), et **le sujet de la première phrase est l'article**
+   (`ramener_sujet_au_titre`) — y compris quand l'analyse n'a pas pris le titre pour le sujet (`_rattacher_titre_a_la_racine` :
+   « Kahani Hum Sab Ki is a 1973 … film » fait du titre un `npadvmod` ; c'était la première cause des réalisateurs sans chemin) ;
+4. **les groupes nominaux connus sont fusionnés** s'ils sont contigus (`fusionner_groupes_contigus`), avec une tête nominale ;
+5. **« X is a film directed by Y »** : le verbe de la relative reçoit X comme sujet (`propager_sujet_relatives`) ;
+6. **« the film »** dans l'article d'une œuvre renvoie au titre, comme « it » (`ramener_pronoms`, `titre_est_une_oeuvre`) ;
+7. deux noms de personnes **coordonnés** ne fusionnent pas (« Arnold Glassman, Todd McCarthy »), et les **qualificatifs** devant un nom
+   (« Finnish directors Pirjo Honkasalo », `PROFESSIONS`) n'en font pas partie.
 """
 
 from __future__ import annotations
@@ -23,9 +33,39 @@ from __future__ import annotations
 import re
 
 from cortex.extraction import Mot
+from ingestion.dates import OEUVRES
 
 PRONOMS_SUJETS = {"he", "she", "it"}
 PRONOMS_POSSESSIFS = {"his", "her", "its"}
+# « The film was directed by X », « the film stars Y » : un nom d'œuvre défini, sujet ou objet, renvoie au titre quand l'article EST
+# cette œuvre (`titre_est_une_oeuvre`) — la même coréférence que « it », écrite avec un nom
+OEUVRES_ANAPHORE = {"film", "movie", "album", "song", "single", "novel", "book", "series", "show", "picture", "documentary", "record",
+                    "play", "game", "episode", "serial", "ep", "soundtrack", "miniseries"}
+# Les mots qui précèdent un nom de personne sans en faire partie, quand l'analyse les a pris pour des noms propres : « Finnish
+# directors Pirjo Honkasalo », « Russian writer Dmitry Grigorovich », « U.S. President Ulysses S. Grant ». Sans cette liste, la fusion
+# des noms propres écrit « finnish director pirjo honkasalo » et la question « who directed Mysterion? » ne trouve jamais « Pirjo
+# Honkasalo ». Les titres de noblesse et « actor / actress » n'y sont PAS : la règle de parenté lit le sexe du parent dans le premier mot
+# du nom fusionné (« king edward iv », « actress małgorzata braunek »).
+# « Weston-super-Mare », « Asnières-sur-Seine », « Frankfurt am Main » : l'analyse retire les tirets et prend le mot du milieu pour un nom
+# commun ou une préposition ; entre deux noms propres, il fait partie du nom
+INTERFIXES = {"super", "sur", "sous", "am", "an", "upon", "en", "les", "la", "le", "de", "del", "della", "di", "da", "von", "van", "der", "den",
+              "du", "des", "y", "e", "im", "auf", "op", "aan", "ten", "ter", "zu", "zum", "zur", "lès", "près", "sous"}
+PROFESSIONS = {"director", "producer", "writer", "screenwriter", "author", "novelist", "poet", "playwright", "composer", "singer",
+               "songwriter", "musician", "guitarist", "drummer", "pianist", "violinist", "conductor", "painter", "sculptor", "architect",
+               "photographer", "cinematographer", "editor", "journalist", "critic", "historian", "philosopher", "scientist", "physicist",
+               "chemist", "mathematician", "biologist", "economist", "politician", "president", "senator", "governor", "minister",
+               "ambassador", "diplomat", "lawyer", "judge", "attorney", "physician", "surgeon", "doctor", "professor", "teacher", "scholar",
+               "businessman", "businesswoman", "industrialist", "entrepreneur", "banker", "financier", "philanthropist", "socialite",
+               "activist", "filmmaker", "animator", "comedian", "dancer", "choreographer", "model", "athlete", "footballer", "cricketer",
+               "boxer", "wrestler", "coach", "manager", "engineer", "inventor", "explorer", "soldier", "officer", "colonel", "admiral",
+               "commander", "lieutenant", "sergeant", "major", "pilot", "astronaut", "priest", "pastor", "rabbi", "imam", "monk", "nun",
+               "theologian", "rapper", "dj", "superstar", "legend", "icon", "veteran", "u.s.", "us", "uk",
+               "american", "british", "french", "german", "italian", "spanish", "russian", "soviet", "indian", "canadian", "australian",
+               "japanese", "chinese", "mexican", "brazilian", "argentine", "dutch", "swedish", "danish", "norwegian", "finnish",
+               "polish", "hungarian", "austrian", "swiss", "belgian", "portuguese", "greek", "turkish", "irish", "scottish", "english",
+               "welsh", "korean", "iranian", "israeli", "egyptian", "nigerian", "filipino", "pakistani", "bangladeshi", "indonesian",
+               "vietnamese", "thai", "malaysian", "czech", "romanian", "bulgarian", "serbian", "croatian", "ukrainian", "yugoslav",
+               "czechoslovak", "cuban", "chilean", "colombian", "peruvian", "venezuelan"}
 
 
 def _refaire_indices(mots: list[Mot], pris: dict[int, int], formes: dict[int, str], categorie: dict[int, str] | None = None) -> list[Mot]:
@@ -59,19 +99,31 @@ def fusionner_noms_propres(mots: list[Mot]) -> list[Mot]:
     `built` garde `united states army` comme sujet. Mais « … by Leopold Tyrmand. Żuławski and his wife … » (la ponctuation a été
     retirée par l'analyse) ne fusionne pas `tyrmand` et `żuławski` : `tyrmand` dépend de « by », `żuławski` de « had » — deux groupes.
     Ce qu'elle fait : parcourt la phrase ; dans chaque plage maximale de PROPN consécutifs, relie chaque mot à son gouverneur s'il
-    est dans la plage ; chaque composante connexe d'au moins deux mots contigus est un groupe ; sa tête est le mot dont le gouverneur
-    est hors de la plage ; la forme est la suite des bases ; puis `_refaire_indices`.
+    est dans la plage — sauf par une coordination : « directed by Arnold Glassman, Todd McCarthy and Stuart Samuels » (la virgule est
+    retirée par l'analyse) donnait UN mot « arnold glassman todd mccarthy », et aucun des deux n'était une notion ; chaque composante
+    connexe d'au moins deux mots contigus est un groupe ; ses premiers mots sont retirés tant qu'ils sont des qualificatifs
+    (`PROFESSIONS` : « russian writer dmitry grigorovich » → « dmitry grigorovich ») ; sa tête est le mot dont le gouverneur est hors
+    de la plage ; la forme est la suite des bases ; puis `_refaire_indices`.
     """
     pris: dict[int, int] = {}
     formes: dict[int, str] = {}
-    i = 0
+    mots = list(mots)   # copié : un qualificatif en tête de composante est re-raciné (voir plus bas)
     n = len(mots)
+
+    def dans_un_nom(k: int) -> bool:
+        """Un nom propre, ou un interfixe (`INTERFIXES`, écrit en minuscules) entre deux noms propres : « Weston super Mare »."""
+        if mots[k].categorie == "PROPN":
+            return True
+        return (mots[k].base in INTERFIXES and mots[k].forme == mots[k].forme.lower() and 0 < k < n - 1
+                and mots[k - 1].categorie == "PROPN" and mots[k + 1].categorie == "PROPN")
+
+    i = 0
     while i < n:
-        if mots[i].categorie != "PROPN":
+        if not dans_un_nom(i):
             i += 1
             continue
         j = i
-        while j < n and mots[j].categorie == "PROPN":
+        while j < n and dans_un_nom(j):
             j += 1
         if j - i >= 2:
             # les composantes : un mot appartient au groupe de son gouverneur s'il est dans la plage
@@ -79,13 +131,57 @@ def fusionner_noms_propres(mots: list[Mot]) -> list[Mot]:
             for k in range(i, j):
                 g = k
                 vus = set()
-                while i <= mots[g].gouverneur < j and g not in vus:
+                while i <= mots[g].gouverneur < j and g not in vus and mots[g].relation != "conj":
                     vus.add(g)
                     g = mots[g].gouverneur
                 racine[k] = g
+            for k in range(i, j):
+                if mots[k].categorie != "PROPN":      # l'interfixe va avec le nom propre qui le suit (« super » avec « Mare »)
+                    racine[k] = racine[k + 1] if k + 1 < j else racine[k]
+                    for q in list(racine):
+                        if racine[q] == k:
+                            racine[q] = racine[k]
+            # la coupure à la coordination ne vaut qu'entre deux noms de personnes (deux mots ou plus chacun : « Arnold Glassman, Todd
+            # McCarthy ») ; « Del Norte, Colorado », « Hollywood, California », « Castleton, County Kildare, Ireland » restent une chaîne de
+            # lieux, que `regles/lieux.py` redécoupe lui-même
+            from ingestion.regles.lieux import LIEUX_CONNUS   # tardif : lieux.py importe ce module
+            change = True
+            while change:
+                change = False
+                for k in range(i, j):
+                    g = mots[k].gouverneur
+                    if mots[k].relation == "conj" and i <= g < j and racine[k] != racine[g] and racine[k] == k:
+                        taille_k = sum(1 for r in racine.values() if r == k)
+                        taille_g = sum(1 for r in racine.values() if r == racine[g])
+                        forme_k = " ".join(mots[q].base for q in sorted(racine) if racine[q] == k)
+                        forme_g = " ".join(mots[q].base for q in sorted(racine) if racine[q] == racine[g])
+                        # « Beaverton, Oregon, United States » : un pays ou une région connue des deux côtés n'est pas une personne — la chaîne reste
+                        if taille_k < 2 or taille_g < 2 or forme_k in LIEUX_CONNUS or forme_g in LIEUX_CONNUS:
+                            cible = racine[g]
+                            for q in list(racine):
+                                if racine[q] == k:
+                                    racine[q] = cible
+                            change = True
             for tete in set(racine.values()):
                 membres = sorted(k for k, r in racine.items() if r == tete)
-                if len(membres) >= 2 and membres[-1] - membres[0] + 1 == len(membres):
+                while len(membres) >= 2 and mots[membres[0]].base in PROFESSIONS:
+                    retire = membres[0]
+                    membres = membres[1:]          # « finnish director pirjo honkasalo » → « pirjo honkasalo »
+                    if retire == tete:
+                        # le qualificatif était la tête (« by Finnish directors … » : l'analyse fait de « Finnish » le complément de « by ») :
+                        # le dernier mot restant prend sa place dans la phrase, et le qualificatif devient son composant
+                        nouvelle = membres[-1]
+                        ancien = mots[retire]
+                        mots[nouvelle] = Mot(forme=mots[nouvelle].forme, base=mots[nouvelle].base, categorie="PROPN", relation=ancien.relation,
+                                             gouverneur=ancien.gouverneur, traits=mots[nouvelle].traits, prefixe=ancien.prefixe)
+                        mots[retire] = Mot(forme=ancien.forme, base=ancien.base, categorie=ancien.categorie, relation="compound",
+                                           gouverneur=nouvelle, traits=ancien.traits, prefixe="")
+                        for k, m in enumerate(mots):
+                            if m.gouverneur == retire and k != nouvelle:
+                                mots[k] = Mot(forme=m.forme, base=m.base, categorie=m.categorie, relation=m.relation, gouverneur=nouvelle,
+                                              traits=m.traits, prefixe=m.prefixe)
+                        tete = nouvelle
+                if len(membres) >= 2 and membres[-1] - membres[0] + 1 == len(membres) and sum(mots[k].categorie == "PROPN" for k in membres) >= 2:
                     for k in membres:
                         pris[k] = tete
                     formes[tete] = " ".join(mots[k].base for k in membres if mots[k].base)
@@ -153,8 +249,24 @@ def fusionner_groupes_contigus(mots: list[Mot], connus: set[str], lg_max: int | 
         # la tête : le membre dont le gouverneur est hors du groupe (comme `fusionner_titre`), sinon le dernier. Avec le dernier mot
         # toujours, « Prince Wilhelm of Prussia » avait pour tête « prussia », gouverné par « of » dans le groupe : le mot fusionné se
         # gouvernait lui-même et sortait de la phrase (constaté le 25 octobre 2026 sur tous les noms nobles « X of Y »)
+        # « Finnish directors Pirjo Honkasalo » compté trois fois dans le corpus : le groupe est connu, mais ses premiers mots sont des
+        # qualificatifs (`PROFESSIONS`) devant un nom propre — ils restent dehors, comme dans `fusionner_noms_propres`
+        while len(trouve) >= 2 and mots[trouve[-1]].categorie == "PROPN" and mots[trouve[0]].base in PROFESSIONS:
+            trouve = trouve[1:]
+        if len(trouve) < 2:
+            i += 1
+            continue
         fin = trouve[-1]
-        tete = next((p for p in trouve if not (trouve[0] <= mots[p].gouverneur <= fin)), fin)
+        libres = [p for p in trouve if not (trouve[0] <= mots[p].gouverneur <= fin)]
+        # parmi les membres dont le gouverneur est hors du groupe, le dernier qui est un nom : « the fourth and youngest child » — l'analyse
+        # coordonne « youngest » à « fourth », et « child » est l'attribut ; prendre « youngest » faisait du groupe un adjectif coordonné,
+        # et « child » (le mot de parenté) disparaissait de la phrase
+        tete = next((p for p in reversed(libres) if mots[p].categorie in ("NOUN", "PROPN")), libres[0] if libres else fin)
+        if mots[tete].categorie not in ("NOUN", "PROPN"):
+            # « the film stars Lalita Pawar » : « film star » est un groupe connu (ailleurs « stars » est un nom), mais ici « stars » est
+            # LE verbe de la phrase ; un groupe nominal ne peut pas avaler le verbe
+            i += 1
+            continue
         for p in range(trouve[0], fin + 1):
             pris[p] = tete
         formes[tete] = " ".join(mots[p].base for p in trouve)
@@ -172,30 +284,69 @@ def forme_du_titre(titre: str) -> str:
     titre = re.sub(r"\s*\([^)]*\)\s*$", "", titre)
     titre = titre.replace("-", " ")  # « Polish-Russian » : l'analyse sépare les mots sur le tiret, la forme fusionnée est « polish russian »
     titre = titre.replace(",", " ")  # « Siemowit III, Duke of Masovia » : la virgule n'est pas un mot de l'analyse
-    return re.sub(r"\s+", " ", titre).strip().strip(".,;:").lower()
+    return re.sub(r"\s+", " ", titre).strip().strip(".,;:?!").lower()   # « Why Does Herr R. Run Amok? » : le « ? » n'est jamais un mot
+
+
+def titre_est_une_oeuvre(mots: list[Mot], titre: str) -> bool:
+    """L'article parle-t-il d'une œuvre (film, album, roman…) ? Vrai si la parenthèse du titre le dit (« Fly Away Home (2016 film) »,
+    « Later (song) ») ou si la première phrase le dit : son premier verbe racine est « be » et l'un de ses attributs finit par un mot
+    d'`OEUVRES` (« Kahani Hum Sab Ki is a 1973 Bollywood drama film … »).
+
+    Exemple : titre « The Bandit Buster », [the bandit buster, be(ROOT), a, d:1926, american silent film(compound), western(attr), …] → vrai ; titre
+    « Xawery Żuławski », [xawery żuławski, be, a, polish film director(attr)] → faux (« director » n'est pas une œuvre).
+    """
+    parenthese = re.search(r"\(([^)]*)\)\s*$", titre)
+    if parenthese and any(w in OEUVRES for w in parenthese.group(1).lower().split()):
+        return True
+    racine = next((i for i, m in enumerate(mots) if m.gouverneur == -1), None)
+    if racine is None or mots[racine].base != "be":
+        return False
+    # « is a 1926 American silent film western » : le mot d'œuvre peut être dans un modifieur de l'attribut (« american silent film »
+    # est le composant de « western »)
+    attributs = [i for i, m in enumerate(mots) if m.gouverneur == racine and m.relation == "attr"
+                 and mots[i].base.split(" ")[-1] not in PROFESSIONS]      # « an English film director » : une personne, pas une œuvre
+    mots_attributs = [w for a in attributs for w in mots[a].base.split(" ")]
+    mots_attributs += [w for m in mots if m.gouverneur in attributs and m.relation in ("compound", "amod", "nmod") for w in m.base.split(" ")]
+    return any(w in OEUVRES for w in mots_attributs)
 
 
 def ramener_pronoms(mots: list[Mot], titre: str | None) -> list[Mot]:
-    """Les pronoms « he / she / it » sujets et « his / her / its » possessifs deviennent le sujet de l'article.
+    """Les pronoms « he / she / it » sujets et « his / her / its » possessifs deviennent le sujet de l'article ; dans l'article d'une
+    œuvre, « the film » (« the album », « the song »… : `OEUVRES_ANAPHORE`) sujet ou objet aussi.
 
-    Exemple : avec le titre « Xawery Żuławski », [he(PRON, nsubj), is, the, son, of, …] → [`xawery żuławski`(PROPN, nsubj), is, …].
+    Exemple : avec le titre « Xawery Żuławski », [he(PRON, nsubj), is, the, son, of, …] → [`xawery żuławski`(PROPN, nsubj), is, …] ;
+    avec le titre « The Bandit Buster » (dont la première phrase dit « is a 1926 American silent film »), « Directed by Richard Thorpe,
+    the film stars Buddy Roosevelt » → [direct, by, richard thorpe, the, `the bandit buster`(PROPN, nsubj), star, …]. Sans ce second cas,
+    « The film was directed by John Schlesinger » reliait « film » (une notion pour tout le corpus) et pas l'œuvre.
     Ce qu'elle fait : rien sans titre ; sinon remplace chaque pronom de ces deux listes (sujet : relation nsubj ou nsubjpass ;
-    possessif : relation poss) par un `Mot` PROPN de base `forme_du_titre(titre)`, même relation, même gouverneur.
+    possessif : relation poss) par un `Mot` PROPN de base `forme_du_titre(titre)`, même relation, même gouverneur ; si l'article est une
+    œuvre (`titre_est_une_oeuvre`), remplace de même chaque nom d'`OEUVRES_ANAPHORE` de relation nsubj / nsubjpass / dobj dont le seul
+    dépendant est le déterminant « the » (« the 1973 film », « the film Y » ne sont pas touchés : ils peuvent désigner une autre œuvre).
     """
     if not titre:
         return mots
     forme = forme_du_titre(titre)
     if not forme or len(forme) < 3:
         return mots
+    oeuvre = titre_est_une_oeuvre(mots, titre)
+    dependants: dict[int, list[int]] = {}
+    for i, m in enumerate(mots):
+        if m.gouverneur >= 0:
+            dependants.setdefault(m.gouverneur, []).append(i)
     sortie = list(mots)
     for i, m in enumerate(mots):
-        if m.categorie != "PRON":
+        if m.categorie == "PRON":
+            sujet = m.base in PRONOMS_SUJETS and m.relation in ("nsubj", "nsubjpass")
+            possessif = m.base in PRONOMS_POSSESSIFS and m.relation == "poss"
+            if not (sujet or possessif):
+                continue
+        elif oeuvre and m.categorie == "NOUN" and m.base in OEUVRES_ANAPHORE and m.relation in ("nsubj", "nsubjpass", "dobj") \
+                and m.base != forme and [mots[d].base for d in dependants.get(i, [])] == ["the"]:
+            pass   # « the film » : la seule chose qui en dépend est son déterminant « the »
+        else:
             continue
-        sujet = m.base in PRONOMS_SUJETS and m.relation in ("nsubj", "nsubjpass")
-        possessif = m.base in PRONOMS_POSSESSIFS and m.relation == "poss"
-        if sujet or possessif:
-            sortie[i] = Mot(forme=m.forme, base=forme, categorie="PROPN", relation=m.relation, gouverneur=m.gouverneur,
-                            traits=m.traits, prefixe=m.prefixe)
+        sortie[i] = Mot(forme=m.forme, base=forme, categorie="PROPN", relation=m.relation, gouverneur=m.gouverneur,
+                        traits=m.traits, prefixe=m.prefixe)
     return sortie
 
 
@@ -223,6 +374,9 @@ def ramener_sujet_au_titre(mots: list[Mot], titre: str | None) -> tuple[list[Mot
     racine = next((i for i, m in enumerate(mots) if m.gouverneur == -1), None)
     if racine is None:
         return mots, None
+    rattache = _rattacher_titre_a_la_racine(mots, racine, forme)
+    if rattache is not None:
+        return rattache
     sujet = next((i for i, m in enumerate(mots) if m.gouverneur == racine and m.relation in ("nsubj", "nsubjpass")), None)
     if sujet is None:
         return mots, None
@@ -238,6 +392,66 @@ def ramener_sujet_au_titre(mots: list[Mot], titre: str | None) -> tuple[list[Mot
     sortie[sujet] = Mot(forme=m.forme, base=forme, categorie="PROPN", relation=m.relation, gouverneur=m.gouverneur,
                         traits=m.traits, prefixe=m.prefixe)
     return sortie, m.base
+
+
+def _rattacher_titre_a_la_racine(mots: list[Mot], racine: int, forme: str) -> tuple[list[Mot], str | None] | None:
+    """Le titre fusionné, présent dans la première phrase mais que l'analyse n'a pas pris pour le sujet, devient le sujet de la racine.
+
+    À quoi ça sert : spaCy ne reconnaît pas un titre étranger ou verbal comme un groupe nominal. « Kahani Hum Sab Ki is a 1973 … film »
+    fait du titre un `npadvmod` de « is » ; « Say It with Sables is … » un `csubj` ; « Fly Away Home is … » un `advcl` ; « Night and
+    Dawn( Spanish: La noche y el alba) is … » met le sujet sur l'alias entre parenthèses ; « The Bloodsucker Leads the Dance is … » fait
+    du titre la racine et de « is » sa coordonnée. Dans tous ces cas, `propager_sujet_relatives` et les règles de dates cherchent le
+    `nsubj` de la copule et ne trouvent rien : sur les contextes de 2Wiki, c'est la première cause des réalisateurs « sans chemin »
+    (le film et son réalisateur sont dans la base, l'événement `direct` n'a pas de patient).
+    Exemple : [kahani hum sab ki(PROPN, npadvmod→1), be(ROOT), a, d:1973, bollywood drama film(attr), …] → le titre devient
+    `nsubj` de « be » ; [night and dawn(npadvmod→2), spanish la noche y el alba(nsubj→2), be(ROOT), …] → le titre devient le `nsubj`,
+    l'alias devient son apposition (`appos`), et l'alias « spanish la noche y el alba » est rendu.
+    Ce qu'elle fait : le mot T de base `forme` placé avant la racine, dont le gouverneur est la racine, un auxiliaire de la racine
+    (« Why does … » : le titre dépend de « does ») ou le sujet que l'analyse a donné à la racine (l'alias entre parenthèses) ; rien si T
+    est déjà `nsubj` / `nsubjpass` de la racine, ou s'il n'y a pas de T ; sinon T prend
+    la relation `nsubj` vers la racine, et le `nsubj` que la racine avait déjà devient `appos` de T (un nom propre : l'alias) ou `attr` de
+    la racine (un nom commun : l'attribut que l'analyse a pris pour le sujet). Si T est
+    lui-même la racine et que « be » est sa coordonnée (`conj`), « be » devient la racine et T son sujet. Rend `(mots, alias)` ou `None`.
+    """
+    if mots[racine].categorie == "PROPN" and mots[racine].base == forme:
+        copule = next((i for i, m in enumerate(mots) if m.gouverneur == racine and m.relation in ("conj", "ccomp", "parataxis", "advcl", "dep")
+                       and m.base == "be"), None)   # « All Women Have Secrets is … » : « is » est `ccomp` du titre pris pour une phrase
+        if copule is None:
+            return None
+        sortie = list(mots)
+        sortie[copule] = Mot(**{**_champs(mots[copule]), "relation": "ROOT", "gouverneur": -1})
+        sortie[racine] = Mot(**{**_champs(mots[racine]), "relation": "nsubj", "gouverneur": copule})
+        for i, m in enumerate(mots):      # ce qui dépendait du titre-racine (hors la copule) dépend de la copule
+            if m.gouverneur == racine and i != copule:
+                sortie[i] = Mot(**{**_champs(m), "gouverneur": copule})
+        return sortie, None
+    auxiliaires = {i for i, m in enumerate(mots) if m.gouverneur == racine and m.relation in ("aux", "auxpass") and m.categorie == "AUX"}
+    sujets = {i for i, m in enumerate(mots) if m.gouverneur == racine and m.relation in ("nsubj", "nsubjpass")}
+    # pas un possessif (« His parent Elvira Notari ran … » : le « his » ramené au titre n'est pas une mention du titre comme sujet)
+    t = next((i for i, m in enumerate(mots) if i < racine and m.categorie == "PROPN" and m.base == forme and m.relation != "poss"
+              and (m.gouverneur == racine or m.gouverneur in auxiliaires
+                   or (m.gouverneur in sujets and m.relation in ("appos", "npadvmod", "nmod", "dep", "parataxis", "compound")))), None)
+    if t is None or (mots[t].relation in ("nsubj", "nsubjpass") and mots[t].gouverneur == racine):
+        return None
+    sortie = list(mots)
+    sortie[t] = Mot(**{**_champs(mots[t]), "relation": "nsubj", "gouverneur": racine, "prefixe": ""})
+    alias = None
+    for i, m in enumerate(mots):
+        if i != t and m.gouverneur == racine and m.relation in ("nsubj", "nsubjpass") and m.categorie in ("PROPN", "NOUN") and m.base != forme:
+            # un nom propre : l'alias entre parenthèses, apposé au titre ; un nom commun (« Why does … is a 1970 German drama FILM » : l'analyse
+            # a pris « film » pour le sujet) : c'est l'attribut de la copule
+            if m.categorie == "PROPN":
+                sortie[i] = Mot(**{**_champs(m), "relation": "appos", "gouverneur": t})
+                if alias is None:
+                    alias = m.base
+            else:
+                sortie[i] = Mot(**{**_champs(m), "relation": "attr"})
+    return sortie, alias
+
+
+def _champs(m: Mot) -> dict:
+    return {"forme": m.forme, "base": m.base, "categorie": m.categorie, "relation": m.relation, "gouverneur": m.gouverneur,
+            "traits": m.traits, "prefixe": m.prefixe}
 
 
 def _forme_ecrite(m: Mot) -> list[str]:
@@ -266,8 +480,17 @@ def fusionner_titre(mots: list[Mot], titre: str | None) -> list[Mot]:
     if not titre:
         return mots
     forme = forme_du_titre(titre)
-    if len(forme) < 3 or " " not in forme:
-        return mots  # un titre d'un seul mot est déjà une notion
+    if len(forme) < 3:
+        return mots
+    if " " not in forme:
+        # un titre d'un seul mot est déjà une notion — sauf si l'analyse l'a lemmatisé autrement : « Lovelines » → « loveline », et le
+        # paragraphe ne parle plus jamais du film ; le mot écrit comme le titre reprend la forme du titre
+        sortie = list(mots)
+        for i, m in enumerate(mots):
+            if m.base != forme and " " not in m.base and _forme_ecrite(m) == [forme]:
+                sortie[i] = Mot(forme=m.forme, base=forme, categorie="PROPN", relation=m.relation, gouverneur=m.gouverneur,
+                                traits=m.traits, prefixe=m.prefixe)
+        return sortie
     cible = forme.split(" ")
     n = len(mots)
     pris: dict[int, int] = {}
@@ -280,8 +503,13 @@ def fusionner_titre(mots: list[Mot], titre: str | None) -> list[Mot]:
         j = i
         trouve = None
         while j < n and len(morceaux) < len(cible) and len(ecrits) < len(cible):
-            morceaux.extend(mots[j].base.split(" "))
-            ecrits.extend(_forme_ecrite(mots[j]))
+            if mots[j].forme.startswith("'") and morceaux and ecrits:
+                # « Four's a Crowd », « It's All About Love » : l'analyse détache le clitique « 's » ; dans le titre il est collé au mot
+                morceaux[-1] += mots[j].base
+                ecrits[-1] += mots[j].forme.lower()
+            else:
+                morceaux.extend(mots[j].base.split(" "))
+                ecrits.extend(_forme_ecrite(mots[j]))
             if morceaux == cible or ecrits == cible:
                 trouve = j
                 break
@@ -303,6 +531,40 @@ def fusionner_titre(mots: list[Mot], titre: str | None) -> list[Mot]:
     return _refaire_indices(mots, pris, formes, categorie)
 
 
+# les noms communs qui désignent une personne et dont le nom propre apposé est la vraie partie de l'événement : « directed by his older
+# brother N. T. Rama Rao » donnait `direct{agent: old brother}` — un carrefour du corpus — et `n. t. rama rao →identite→ old brother`
+PERSONNES_COMMUNES = PROFESSIONS | {"brother", "sister", "son", "daughter", "father", "mother", "husband", "wife", "uncle", "aunt", "nephew",
+                                    "niece", "cousin", "friend", "partner", "grandson", "granddaughter", "grandfather", "grandmother",
+                                    "mentor", "protégé", "collaborator", "colleague", "sibling", "twin", "widow", "widower", "child",
+                                    "parent", "spouse", "fiancé", "fiancée", "boyfriend", "girlfriend", "assistant", "disciple", "pupil",
+                                    "student", "successor", "predecessor", "rival", "boss", "employer", "employee"}
+
+
+def promouvoir_appositions(mots: list[Mot]) -> list[Mot]:
+    """Le nom propre apposé à un nom commun de personne prend la place de celui-ci dans la phrase.
+
+    Exemple : [direct, by, his, old brother(pobj→by), n. t. rama rao(appos→brother)] → [direct, by, his, old brother(appos→rao),
+    n. t. rama rao(pobj→by)] : l'événement devient `direct{agent: n. t. rama rao}`, et le lien « old brother →identite→ n. t. rama rao »
+    garde le mot de parenté. De même « directed by his son Ravi Chopra », « by her husband John McCallum ».
+    Ce qu'elle fait : pour chaque nom commun N (NOUN) de relation pobj / nsubj / nsubjpass / dobj dont le dernier mot de la base est dans
+    `PERSONNES_COMMUNES`, et qui a un dépendant `appos` nom propre P (pas une date) : P reçoit la relation, le gouverneur et le préfixe de
+    N ; N devient `appos` de P ; les autres dépendants de N (déterminant, possessif, épithète) restent sur N.
+    """
+    sortie = list(mots)
+    for n_, m in enumerate(mots):
+        if m.categorie != "NOUN" or m.relation not in ("pobj", "nsubj", "nsubjpass", "dobj") or m.base.split(" ")[-1] not in PERSONNES_COMMUNES:
+            continue
+        p = next((k for k, x in enumerate(mots) if x.gouverneur == n_ and x.relation == "appos" and x.categorie == "PROPN"
+                  and not x.base.startswith("d:")), None)
+        if p is None:
+            continue
+        P = mots[p]
+        sortie[p] = Mot(forme=P.forme, base=P.base, categorie=P.categorie, relation=m.relation, gouverneur=m.gouverneur, traits=P.traits,
+                        prefixe=m.prefixe)
+        sortie[n_] = Mot(forme=m.forme, base=m.base, categorie=m.categorie, relation="appos", gouverneur=p, traits=m.traits, prefixe="")
+    return sortie
+
+
 def propager_sujet_relatives(mots: list[Mot]) -> list[Mot]:
     """« X is a film directed by Y » : le verbe de la relative reçoit X comme sujet, pour que l'événement relie X et Y.
 
@@ -315,13 +577,16 @@ def propager_sujet_relatives(mots: list[Mot]) -> list[Mot]:
     s'il a un dépendant `agent` ou `auxpass`, et X s'ajoute en `nsubjpass` (→ rôle patient), sinon en `nsubj` (→ agent) ; rien si le
     verbe a déjà un sujet propre.
     """
+    mots = promouvoir_appositions(mots)       # « by his older brother N. T. Rama Rao » : la personne est le nom propre (même passe : appelée en dernier)
     sujets = {m.gouverneur for m in mots if m.relation in ("nsubj", "nsubjpass")}
     ajouts: list[Mot] = []
     for v, verbe in enumerate(mots):
-        if verbe.categorie != "VERB" or verbe.relation not in ("acl", "relcl") or v in sujets or verbe.gouverneur < 0:
+        if verbe.categorie != "VERB" or verbe.relation not in ("acl", "relcl", "conj") or v in sujets or verbe.gouverneur < 0:
             continue
         n = verbe.gouverneur
         nom = mots[n]
+        if verbe.relation == "conj" and not (nom.categorie == "NOUN" and nom.relation in ("attr", "appos")):
+            continue   # « a film released in 1940 and directed by Dorothy Arzner » : « directed » est coordonné à l'attribut « film »
         x: int | None = None
         if nom.relation in ("attr", "acomp") and nom.gouverneur >= 0:
             x = next((k for k, m in enumerate(mots) if m.gouverneur == nom.gouverneur and m.relation in ("nsubj", "nsubjpass") and m.est_notion()), None)

@@ -31,7 +31,7 @@ def test_regles_sur_phrases():
                 {("d:1971-12-22", "naissance", "xawery żuławski")},
                 {("d:2003-00-00", "publication", "blind shaft")},
                 {("d:1980-06-12", "publication", "film"), ("d:1994-00-00", "mort", "xawery żuławski")},
-                {("d:1995-00-00", "temps", "graduate")}]
+                {("d:1995-00-00", "moment", "graduate")}]
     for phrase, attendu, mots in zip(phrases, attendus, analyser(phrases)):
         mots = ramener_pronoms(fusionner_noms_propres(detecter_dates(mots)), "Xawery Żuławski")
         assert set(regles_dates(mots)) >= attendu, (phrase, regles_dates(mots))
