@@ -1,0 +1,14 @@
+# L'environnement Cortex (PLAN-INTELLECT §7.2, phase 0). Installer :
+#   python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+#   .venv/bin/pip install "en_core_web_lg @ https://github.com/explosion/spacy-models/releases/download/en_core_web_lg-3.8.0/en_core_web_lg-3.8.0-py3-none-any.whl"
+#   .venv/bin/pip install torch --index-url https://download.pytorch.org/whl/cu128   # la RTX 5070 Ti (Blackwell) demande CUDA 12.8
+# takalaya (le module Python) : voir takalaya/roadmap/10-integration-cortex.md pas 3 (cargo build --release --features python).
+spacy>=3.8,<3.9          # l'analyse des phrases du POC (modèle en_core_web_lg, installé à part : voir ci-dessus)
+preshed<3.0.14           # 3.0.14 (24 octobre 2026) casse le chargement des modèles spaCy : OverflowError dans Tokenizer._flush_specials
+                         # (spaCy #14058, correctif proposé preshed #56) ; 3.0.13 fonctionne, vérifié le 25 octobre 2026
+datasets>=5              # lecture des jeux Hugging Face (parquet, flux)
+huggingface_hub>=1       # téléchargement avec reprise (telecharger.py)
+pyarrow>=20              # lecture des fichiers parquet (verifier.py compte les lignes dans les métadonnées)
+requests>=2.32           # téléchargement HTTP avec reprise (telecharger.py)
+numpy>=2                 # le POC existant (graphe.npz)
+pytest>=8                # les tests : cd poc && ../.venv/bin/python -m pytest tests -q

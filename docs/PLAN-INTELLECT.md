@@ -104,17 +104,19 @@ vecteurs symboliques). Les ancres se testent juste après C2.
 # 3. Les jeux de données
 
 Critères, repris de `SPEC-ARCHITECTURE.md` §5.6.8 : anglais d'abord, licence ouverte, format texte exploitable sans traitement
-au cas par cas. Les licences marquées *à vérifier* sont celles que je n'ai pas pu confirmer sur la page officielle.
+au cas par cas. **Licences vérifiées sur les pages officielles le 25 octobre 2026** (phase 0) : ✅ confirmée ; ⚠️ pas de licence explicite
+pour les données (seul le dépôt de code en a une), à traiter avec prudence : usage interne pour mesurer, pas de redistribution sans
+accord des auteurs. Détail des vérifications : §3.5.
 
 ## 3.1 — Pour remplir takalaya (ingestion)
 
 | Jeu | Taille | Licence | Rôle | Quand |
 |---|---|---|---|---|
-| **Wikipédia anglais simplifié** (`wikimedia/wikipedia`, `20231101.simple`) | ~250 000 articles | CC BY-SA | rodage de la chaîne d'ingestion ; déjà utilisé par le POC | tout de suite |
-| **Wikipédia anglais** (`wikimedia/wikipedia`, `20231101.en`) | ~6,4 M articles | CC BY-SA | **le corpus principal** : il porte les faits interrogés par les jeux de questions du §3.3, qui sont tous construits sur Wikipédia | après le rodage |
-| **Wikidata, triplets « truthy »** | ~8 milliards de triplets, ~39 Go (novembre 2025) | CC0, *à vérifier* | **une vérité de référence** pour mesurer ce que l'extracteur capte ; un sous-ensemble (les entités présentes dans Wikipédia) peut aussi semer les natures (`is_a`) | pour l'évaluation |
+| **Wikipédia anglais simplifié** (`wikimedia/wikipedia`, `20231101.simple`) | 241 787 articles, 157 Mo (téléchargé le 25 octobre 2026) | CC BY-SA 3.0 et GFDL ✅ | rodage de la chaîne d'ingestion ; déjà utilisé par le POC | tout de suite |
+| **Wikipédia anglais** (`wikimedia/wikipedia`, `20231101.en`) | ~6,4 M articles, 41 fichiers, 11,6 Go | CC BY-SA 3.0 et GFDL ✅ | **le corpus principal** : il porte les faits interrogés par les jeux de questions du §3.3, qui sont tous construits sur Wikipédia | après le rodage |
+| **Wikidata, triplets « truthy »** | ~8 milliards de triplets, 43,6 Go compressés (`latest-truthy.nt.bz2`, octobre 2026) | CC0 1.0 ✅ (domaine public : aucune condition) | **une vérité de référence** pour mesurer ce que l'extracteur capte ; un sous-ensemble (les entités présentes dans Wikipédia) peut aussi semer les natures (`is_a`) | pour l'évaluation |
 | **WordNet** | ~117 000 entrées | licence WordNet (permissive) | les catégories des mots (hyperonymes → natures) | avec Wikipédia |
-| **ConceptNet 5** | ~34 M assertions | CC BY-SA 4.0, *à vérifier* | le sens commun que Wikipédia n'écrit pas (« un couteau sert à couper ») | après |
+| **ConceptNet 5** | ~34 M assertions | CC BY-SA 4.0 ✅ (attribution obligatoire, partage à l'identique ; chaque arête porte la licence de sa source : CC BY 4.0 ou CC BY-SA pour celles tirées de Wiktionary et Wikipédia) | le sens commun que Wikipédia n'écrit pas (« un couteau sert à couper ») | après |
 | **FineWeb-Edu** (`sample-10BT`) | 10 milliards de tokens | ODC-BY | passage à l'échelle ; déjà prévu par le POC | plus tard |
 | **Wikipédia français** | ~2,6 M articles | CC BY-SA | la deuxième langue (`takalaya` étape 7) | étape 7 |
 | **Python-Edu** (partie code du SmolLM-Corpus) | ~4 milliards de tokens | ODC-BY ; le code est à récupérer depuis Software Heritage | le premier langage de programmation, pour le lecteur de code | plus tard |
@@ -126,7 +128,7 @@ L'extracteur est la partie de Cortex qui transforme une phrase en composés. Il 
 | Jeu | Taille | Licence | Ce qu'il annote |
 |---|---|---|---|
 | **Universal Dependencies, English EWT** | ~16 000 phrases | CC BY-SA 4.0 | la syntaxe : qui dépend de qui |
-| **QA-SRL Bank 2.0** | ~250 000 paires question-réponse sur ~64 000 phrases | *à vérifier* | les rôles, exprimés en questions (« qui construit ? » → army) : la forme la plus proche de nos composés en accès libre |
+| **QA-SRL Bank 2.0** | ~250 000 paires question-réponse sur ~64 000 phrases | ⚠️ aucune licence explicite pour les données ; le dépôt uwnlp/qasrl-bank est MIT (code seulement, peut-être) ; les phrases viennent de Wikipédia, Wikinews (CC BY-SA) et TQA. Écrire à l'auteur (Julian Michael) avant de redistribuer | les rôles, exprimés en questions (« qui construit ? » → army) : la forme la plus proche de nos composés en accès libre |
 | **Le catalogue de takalaya** (`SPECS-GLOBALES.md` §6), annoté à la main | ~200 phrases à écrire | le nôtre | les cas difficiles : négation, enchâssement, quantification |
 
 Écartés : **PropBank / OntoNotes** et **AMR**, les références du domaine, sont distribués sous licence payante par le LDC.
@@ -139,12 +141,12 @@ L'intellect doit apprendre trois choses, et chacune a sa source.
 |---|---|---|---|---|
 | **la langue** (préentraînement) | **FineWeb-Edu** dédupliqué (dans le SmolLM-Corpus) | ~220 milliards de tokens disponibles ; on en prend 10 à 20 | ODC-BY | texte éducatif filtré ; il a servi aux petits modèles SmolLM |
 | | **Cosmopedia v2** | ~28 milliards de tokens | ODC-BY | manuels synthétiques : beaucoup d'explications par token |
-| | **TinyStories** | ~500 M tokens | *à vérifier* | les essais à 30 M paramètres, pour vérifier la chaîne en quelques heures |
+| | **TinyStories** | ~500 M tokens | CDLA-Sharing 1.0 ✅ (attribution, partage à l'identique des données ; les modèles entraînés sont libres, §3.5) ; texte généré par GPT-3.5 et GPT-4 | les essais à 30 M paramètres, pour vérifier la chaîne en quelques heures |
 | **à interroger la base** | **le jeu généré depuis takalaya** (§1.1) | autant qu'on veut | le nôtre | le seul jeu qui parle le langage de requête de takalaya |
-| | **2WikiMultihopQA** | ~192 000 questions | Apache-2.0 | ses preuves sont des **triplets** sur Wikipédia : chaque question donne directement le chemin attendu dans takalaya |
-| | **HotpotQA** | ~112 000 questions | CC BY-SA 4.0 | deux à trois paragraphes à croiser par question |
-| | **MuSiQue** | ~25 000 répondables, ~50 000 en tout | CC BY 4.0 | questions composées pas à pas, plus des questions sans réponse : le modèle doit aussi apprendre à dire « la base ne le sait pas » |
-| **à converser** | **FLAN** (collection d'instructions) | des millions d'exemples | Apache-2.0, *à vérifier* | instructions variées, sous une licence ouverte |
+| | **2WikiMultihopQA** | 192 606 questions (train 167 454, dev 12 576, test 12 576), 837 Mo | ⚠️ Apache-2.0 est la licence du dépôt Alab-NII/2wikimultihop ; les données (sur Dropbox) n'ont pas de licence explicite | ses preuves sont des **triplets** sur Wikipédia : chaque question donne directement le chemin attendu dans takalaya |
+| | **HotpotQA** | ~112 000 questions | CC BY-SA 4.0 ✅ | deux à trois paragraphes à croiser par question |
+| | **MuSiQue** | ~25 000 répondables, ~50 000 en tout | CC BY 4.0 ✅ | questions composées pas à pas, plus des questions sans réponse : le modèle doit aussi apprendre à dire « la base ne le sait pas » |
+| **à converser** | **FLAN** (collection d'instructions) | des millions d'exemples | ⚠️ Apache-2.0 pour le code (gabarits) seulement ; les données n'ont pas de licence unique : chaque jeu source (une soixantaine) garde la sienne, certains avec des conditions non commerciales (CNN/DailyMail) | instructions variées, sous une licence ouverte |
 
 Écartés : les jeux d'instructions générés avec les modèles d'OpenAI (OpenOrca, Alpaca), dont les conditions d'usage limitent
 l'entraînement de modèles concurrents.
@@ -168,7 +170,7 @@ que je connais ; **chaque licence est à revérifier sur la fiche officielle ava
 | Python-Edu, The Stack v2 | de 4 milliards à plusieurs milliers de milliards | ODC-BY / par dépôt | le code |
 | Project Gutenberg (PG-19) | ~3 milliards de tokens | domaine public | des textes longs : la cohérence sur la durée |
 | FineWeb-2, partie française | plusieurs dizaines de milliards de tokens | ODC-BY | le français |
-| TinyStories | ~0,5 milliard de tokens | *à vérifier* | vérifier la chaîne sur un modèle de 30 M |
+| TinyStories | ~0,5 milliard de tokens | CDLA-Sharing 1.0 ✅ | vérifier la chaîne sur un modèle de 30 M |
 
 Écartés : The Pile (sa partie Books3 a été retirée pour violation de droits d'auteur), et les corpus sans licence claire.
 
@@ -189,7 +191,7 @@ que je connais ; **chaque licence est à revérifier sur la fiche officielle ava
 | GSM8K | ~8 500 problèmes | MIT | arithmétique en plusieurs étapes, solutions rédigées |
 | MATH | ~12 500 problèmes | MIT | mathématiques de compétition |
 | OpenMathInstruct-2 (NVIDIA) | ~14 M solutions | CC BY 4.0 | des solutions en quantité |
-| StrategyQA | ~2 800 questions | MIT, *à vérifier* | questions dont les étapes sont implicites (« Aristote a-t-il utilisé un ordinateur ? ») |
+| StrategyQA | ~2 800 questions | ⚠️ aucune licence explicite pour les données ; la page AI2 dit « See Repo », le dépôt eladsegal/strategyqa est MIT (code) ; zip officiel de 3,4 Mo sans fichier de licence | questions dont les étapes sont implicites (« Aristote a-t-il utilisé un ordinateur ? ») |
 
 ### 3.4.4 — Interroger une base : le cœur de notre cas
 
@@ -205,15 +207,19 @@ base de faits.
 | **Natural Questions** | ~300 000 questions | Wikipédia | de vraies questions posées à un moteur de recherche |
 | **2WikiMultihopQA, HotpotQA, MuSiQue** | voir §3.3 | Wikipédia | les questions en plusieurs pas |
 
-Licences : *à vérifier* pour chacun ; Natural Questions est en CC BY-SA 3.0. Les jeux sur Freebase demandent de convertir les
-entités Freebase en entités Wikidata (une table de correspondance publiée par Google existe).
+Licences, vérifiées le 25 octobre 2026 : LC-QuAD 2.0 **CC BY 4.0** ✅ (les trois dépôts figshare officiels ; le dépôt GitHub, lui, n'a
+aucune licence) ; SimpleQuestions **CC BY 3.0** ✅ (fichier LICENSE de Facebook dans l'archive ; la version Wikidata d'askplatypus
+reprend la même) ; WebQuestionsSP et ComplexWebQuestions **⚠️ aucune licence explicite** (seule une citation est demandée ; la page de
+ComplexWebQuestions n'existe plus, le jeu se trouve en archive) ; KILT **MIT** pour le dépôt, mais ses 11 jeux gardent chacun leur
+licence ; Natural Questions **CC BY-SA 3.0** ✅. Les jeux sur Freebase demandent de convertir les entités Freebase en entités Wikidata
+(une table de correspondance publiée par Google existe).
 
 ### 3.4.5 — Appeler un outil
 
 | Jeu | Taille | Licence | Ce qu'il apporte |
 |---|---|---|---|
-| xLAM function-calling 60k (Salesforce) | 60 000 exemples | CC BY 4.0, *à vérifier* | des appels de fonctions vérifiés : le format « je m'arrête, j'appelle, je reprends » |
-| Glaive function-calling v2 | ~110 000 exemples | Apache-2.0, *à vérifier* | conversations avec appels d'outils |
+| xLAM function-calling 60k (Salesforce) | 60 000 exemples | CC BY 4.0 ✅, mais accès contrôlé (compte Hugging Face, formulaire) et déclaration « for research purposes only » à accepter | des appels de fonctions vérifiés : le format « je m'arrête, j'appelle, je reprends » |
+| Glaive function-calling v2 | ~110 000 exemples | Apache-2.0 ✅ (seule l'en-tête de la fiche l'établit) | conversations avec appels d'outils |
 
 ### 3.4.6 — Préférences et renforcement
 
@@ -225,6 +231,29 @@ rédaction, HelpSteer2 (NVIDIA, ~21 000 réponses notées, CC BY 4.0) est l'opti
 
 HellaSwag, ARC, PIQA, Winogrande, MMLU : les bancs habituels des petits modèles, pour vérifier que l'intellect sait lire et
 rédiger, indépendamment de takalaya.
+
+## 3.5 — Ce que la vérification des licences a appris (25 octobre 2026)
+
+Trois agents ont lu les pages officielles (dépôt des auteurs, fiche Hugging Face d'origine, page de l'éditeur) pour les treize jeux
+marqués « à vérifier ». Ce qui change par rapport à ce qu'on croyait :
+
+- **Cinq jeux n'ont pas de licence pour leurs données**, seulement une licence sur le dépôt de code qui les accompagne : 2WikiMultihopQA
+  (Apache-2.0), StrategyQA (MIT), QA-SRL Bank 2.0 (MIT), WebQuestionsSP et ComplexWebQuestions (rien du tout). Pour nous : on peut les
+  télécharger et mesurer dessus ; on ne redistribue rien qui en dérive sans écrire aux auteurs.
+- **FLAN n'a pas de licence de données** : Apache-2.0 couvre les gabarits qui génèrent les exemples ; chaque jeu source garde la sienne,
+  et certains (CNN/DailyMail) sont non commerciaux. On vérifie source par source avant de s'en servir.
+- **TinyStories est en CDLA-Sharing 1.0**, pas une licence Creative Commons : les données redistribuées restent sous cette licence, mais
+  « les résultats » (un modèle entraîné) sont libres. Le texte a été généré par GPT-3.5 et GPT-4 ; les conditions d'OpenAI lient ses
+  auteurs, pas nous.
+- **xLAM est à accès contrôlé** : il faut un compte Hugging Face et accepter une déclaration « usage de recherche ».
+- **KILT est MIT** pour le dépôt, mais agrège onze jeux dont chacun garde sa licence (Natural Questions : CC BY-SA 3.0).
+- **Confirmés tels qu'on les croyait** : Wikidata CC0 1.0 (le dump truthy fait 43,6 Go compressés, pas 39) ; ConceptNet CC BY-SA 4.0
+  (chaque arête porte la licence de sa source) ; HotpotQA CC BY-SA 4.0 ; MuSiQue CC BY 4.0 ; Glaive Apache-2.0 ; Natural Questions
+  CC BY-SA 3.0 ; Wikipédia CC BY-SA 3.0 et GFDL (instantané 20231101) ; LC-QuAD 2.0 CC BY 4.0 ; SimpleQuestions CC BY 3.0.
+
+Ce que ça change pour le plan : rien pour les phases 3 à 5 (Wikipédia et 2Wiki servent à mesurer, en interne). Pour la phase 6
+(entraîner), on prend d'abord les jeux à licence claire (FineWeb-Edu, Cosmopedia, smoltalk, Tülu 3, GSM8K, MATH, MuSiQue, HotpotQA) ;
+FLAN et TinyStories attendent une vérification par source.
 
 # 4. Ce qu'on mesure
 
@@ -319,6 +348,11 @@ déclarés par calque. `🔸` Position : **après** l'intégration, et seulement
 
 ### Phase 0 — Préparer (1 semaine, en parallèle de la phase 1)
 
+> **Faite le 25 octobre 2026, sur le serveur.** Licences vérifiées (§3.5) ; `poc/jeux/telecharger.py`, `verifier.py` et leur test
+> (`poc/tests/test_jeux.py`, 5/5, sans réseau) ; `.venv` + `requirements.txt` (spaCy 3.8.16 et `en_core_web_lg` 3.8.0, `datasets`,
+> `huggingface_hub`, torch 2.11 CUDA 12.8 : la RTX 5070 Ti est vue). `verifier.py --sommes` : 2wiki 192 606 questions (837 Mo),
+> wikipedia-simple 241 787 articles (157 Mo). Piège rencontré : `preshed` 3.0.14 casse spaCy, épinglé à 3.0.13.
+
 **L'assistant :**
 1. vérifie sur les pages officielles chaque licence marquée *à vérifier* aux §3.1 à §3.4, et corrige le document ;
 2. écrit `poc/jeux/telecharger.py` : télécharge un jeu par son nom (`2wiki`, `wikipedia-simple`, `fineweb-edu-10bt`…) dans
@@ -327,7 +361,7 @@ déclarés par calque. `🔸` Position : **après** l'intégration, et seulement
 3. écrit `poc/jeux/verifier.py` : relit chaque manifeste et compte les exemples ;
 4. met en place l'environnement (`.venv`, `requirements.txt` ; spaCy et son modèle, `datasets`, puis `torch` sur le serveur).
 
-**L'utilisateur :** confirme l'accès au serveur et le §7.1.
+**L'utilisateur :** confirme l'accès au serveur (✅ le 25 octobre 2026 : on travaille dessus) et le §7.1.
 
 **Fini quand :** `telecharger.py 2wiki wikipedia-simple` termine, et `verifier.py` affiche 192 606 questions pour 2Wiki et
 ~250 000 articles pour Wikipédia simplifié.

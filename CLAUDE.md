@@ -138,8 +138,16 @@ donnent les mêmes sorties qu'avec `graphe.npz`), T10.5, T10.6, et retirer le `.
 base V0, `graphe.npz`, 289 441 notions) n'y est pas et spaCy n'est pas installé. Ce pas se fait avec la phase 0 du plan
 (`docs/PLAN-INTELLECT.md` §7 : environnement, serveur).
 
-**Ordre des travaux de l'assistant : 1. takalaya est fini côté Rust** (il reste le pas 4 de l'étape 10, qui attend
-l'environnement Cortex) ; **2. Cortex**, par la phase 0 de
+**Phase 0 de Cortex faite le 25 octobre 2026** : `.venv/` à la racine de Cortex (`requirements.txt` ; lancer les scripts avec
+`.venv/bin/python`, les tests avec `cd poc && ../.venv/bin/python -m pytest tests -q`) ; `poc/jeux/telecharger.py <nom>` et
+`poc/jeux/verifier.py` (catalogue dans `poc/jeux/catalogue_jeux.py` — pas `catalogue.py`, ce nom est pris par un paquet de spaCy) ;
+les jeux dans `poc/data/jeux/<nom>/` avec un `MANIFEST.json` chacun : `2wiki` (192 606 questions) et `wikipedia-simple` (241 787
+articles) sont téléchargés et vérifiés. `preshed` est épinglé < 3.0.14 (sinon spaCy ne charge aucun modèle). Les licences vérifiées :
+`docs/PLAN-INTELLECT.md` §3.5.
+
+**Ordre des travaux de l'assistant : 1. takalaya est fini côté Rust** (il reste le pas 4 de l'étape 10, qui se fait avec la
+phase 3) ; **2. Cortex**, phase 0 faite, **la phase 3 est la suivante** (ingérer Wikipédia simplifié dans takalaya par le pont Python :
+`poc/ingestion/vers_takalaya.py`), puis la phase 4 (la mesure de couverture sur 2Wiki). La phase 0 était décrite par la phase 0 de
 `docs/PLAN-INTELLECT.md` §7 (licences, `poc/jeux/telecharger.py`, environnement). Les
 entraînements se font sur cette machine, qui est le serveur (ML350, RTX 5070 Ti). Le POC
 existant (`poc/`, spaCy `en_core_web_lg`, parts reprises) est le point de départ de
