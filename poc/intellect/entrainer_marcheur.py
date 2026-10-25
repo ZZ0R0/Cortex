@@ -41,7 +41,7 @@ RACINE_POC = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RACINE_POC))
 
 from intellect.compose import meme_reponse  # noqa: E402
-from intellect.marcheur import (CASE_REPONDRE, FINALES, H, K, PARENTHESE_FINALE, But, Demonstration, Depart, Encodeur, Etat, Graphe,  # noqa: E402
+from intellect.marcheur import (CASE_REPONDRE, FINALES, H, K, PARENTHESE_FINALE, But, Candidat, Demonstration, Depart, Encodeur, Etat, Graphe,  # noqa: E402
                                 Marcheur, ReseauMarcheur, Sortie, au_test, chaine_de_preuves, charger, demo_guidee, exemples_de_demonstration,
                                 finale_attendue, lots,
                                 Tenseurs, nom_de_sortie, partage, perte_cases_justes, plus_courts_chemins, profil_par_question,
@@ -288,6 +288,12 @@ def evaluer(marcheur: Marcheur, prepares: list[dict], compose_justes: dict[str, 
                 c["fondees"] += fondee
                 if r.texte is None:
                     c["refus"] += 1
+                    n_a = 2 if t in DEUX_ENTITES else 1
+                    if any(d is None for d in p["demos"][:n_a]) or len(p["entites"]) < n_a or any(e is None for _, e in p["entites"][:n_a]):
+                        c["refus_justifies"] += 1               # refusé ET la base n'avait pas le chemin (ou l'entité) : le bon refus
+                else:
+                    c["repondus"] += 1
+                    c["repondus_justes"] += juste
                 if compose_justes is not None:
                     cj = compose_justes.get(p["question"], False)
                     c["compose"] += cj
@@ -314,6 +320,9 @@ def evaluer(marcheur: Marcheur, prepares: list[dict], compose_justes: dict[str, 
            "compose": round(sum(c["compose"] for c in par_type.values()) / max(1, total), 4),
            "borne": round(sum(c["borne"] for c in par_type.values()) / max(1, total), 4),
            "refus": sum(c["refus"] for c in par_type.values()),
+           "refus_justifies": sum(c["refus_justifies"] for c in par_type.values()),
+           "repondus": sum(c["repondus"] for c in par_type.values()),
+           "precision_repondu": round(sum(c["repondus_justes"] for c in par_type.values()) / max(1, sum(c["repondus"] for c in par_type.values())), 4),
            "relations_par_pas": round(relations_vues / max(1, pas_total), 2), "cibles_par_second_niveau": round(cibles_vues / max(1, pas_total), 2),
            "par_type": {t: {**c, "marcheur": round(c["justes"] / c["total"], 4), "fondees_taux": round(c["fondees"] / c["total"], 4),
                             "compose_taux": round(c["compose"] / c["total"], 4),
@@ -347,10 +356,14 @@ def juste_avec_alias(g: Graphe, r, attendu: str) -> bool:
     return False
 
 
+COUT_FAUX = 0.5          # une réponse fausse coûte plus qu'un refus : +1 juste, 0 pas de réponse, −0,5 faux (le refus devient rationnel)
+
+
 def recompense(p: dict, r) -> float:
     juste = juste_avec_alias(_GRAPHE_RECOMPENSE[0], r, p["answer"]) if _GRAPHE_RECOMPENSE else (r.texte is not None and meme_reponse(r.texte, p["answer"]))
     pas = sum(len(m.sorties) for m in r.marches)
-    return float(juste) - COUT_PAS * pas
+    valeur = 1.0 if juste else (0.0 if r.texte is None else -COUT_FAUX)
+    return valeur - COUT_PAS * pas
 
 
 def epoque_renforcement(marcheur: Marcheur, optimiseur, prepares_train: list[dict], exemples_imitation_, lot: int, appareil: str,
@@ -391,6 +404,98 @@ def epoque_renforcement(marcheur: Marcheur, optimiseur, prepares_train: list[dic
         n += len(recompenses)
         total_perte += float(perte) * len(recompenses)
     return {"recompense_moyenne": round(total_r / max(1, n), 4), "perte": round(total_perte / max(1, n), 4)}
+
+
+# ───────────────────────────── 4bis. le vérificateur et le refus ─────────────────────────────
+
+def candidats_etiquetes(marcheur: Marcheur, prepares: list[dict]) -> list[tuple[Etat, bool]]:
+    """Les candidats du faisceau sur des questions dont la réponse est connue, étiquetés juste / faux : l'état au nœud d'arrêt (question,
+    départ, chemin, arrêt) et l'étiquette (une entité : le texte de l'arrêt ou d'un alias est la réponse ; deux entités : l'arrêt est le
+    sous-but de la marche, lu dans les preuves)."""
+    g = marcheur.g
+    out: list[tuple[Etat, bool]] = []
+    for i in range(0, len(prepares), 256):
+        morceau = [p for p in prepares[i:i + 256] if p["entites"] and p["entites"][0][1] is not None]
+        departs, infos = [], []
+        for qi, p in enumerate(morceau):
+            deux = p["type"] in DEUX_ENTITES
+            ids = [e for _, e in p["entites"] if e is not None][:2]
+            if deux and len(ids) < 2:
+                continue
+            for k, e in enumerate(ids if deux else ids[:1]):
+                departs.append((qi * 2 + k, Etat(p["question"], e, e, [], k=(k + 1) if deux else 0, n_entites=2 if deux else 1)))
+                infos.append((qi * 2 + k, p, k))
+        with torch.no_grad():
+            candidats = marcheur.marcher_faisceau(departs)
+        for cle, p, k in infos:
+            deux = p["type"] in DEUX_ENTITES
+            but = But(g, p["buts"][k]) if deux and p["buts"][k] else None
+            e0 = next(e for c, e in departs if c == cle)
+            for c in candidats.get(cle, []):
+                if deux:
+                    juste = bool(but is not None and but(c.arret))
+                else:
+                    juste = any(meme_reponse(t, p["answer"]) for t in g.textes(c.arret))
+                out.append((Etat(e0.question, e0.depart, c.arret, list(c.sorties), e0.k, e0.n_entites), juste))
+    return out
+
+
+def entrainer_verificateur(marcheur: Marcheur, prepares_train: list[dict], epoques: int = 2, lot: int = 256, lr: float = 3e-4) -> dict:
+    """Entraîne la tête `verif` du réseau (le reste gelé) à distinguer, parmi les candidats que le faisceau propose sur les questions
+    d'entraînement, ceux dont l'arrêt est la réponse : entropie croisée binaire, positifs pondérés par le déséquilibre. C'est un apprentissage
+    par contraste — il voit les mauvais chemins, que l'imitation ne montre jamais."""
+    marcheur.reseau.eval()
+    paires = candidats_etiquetes(marcheur, prepares_train)
+    if not paires:
+        return {"candidats": 0}
+    enc = marcheur.enc
+    exemples = [enc.encoder_relations(etat) if marcheur.g.mode == "relations" else enc.encoder(etat) for etat, _ in paires]
+    etiquettes = torch.tensor([float(j) for _, j in paires], device=marcheur.appareil)
+    positifs = float(etiquettes.sum())
+    poids = torch.tensor((len(paires) - positifs) / max(1.0, positifs), device=marcheur.appareil)
+    tenseurs = Tenseurs(exemples, marcheur.appareil)
+    optimiseur = torch.optim.AdamW(marcheur.reseau.verif.parameters(), lr=lr, weight_decay=0.01)
+    perte_totale = 0.0
+    for _ in range(epoques):
+        ordre = torch.randperm(len(paires), device=marcheur.appareil)
+        for i in range(0, len(paires), lot):
+            idx = ordre[i:i + lot]
+            t = tuple(tenseurs.t[c][idx].float() if tenseurs.t[c].dtype == torch.float16 else tenseurs.t[c][idx] for c in Tenseurs.CHAMPS)
+            scores = marcheur.reseau.juger(*t[:8])
+            perte = torch.nn.functional.binary_cross_entropy(scores, etiquettes[idx], weight=torch.where(etiquettes[idx] > 0, poids, torch.ones_like(poids)))
+            optimiseur.zero_grad()
+            perte.backward()
+            optimiseur.step()
+            perte_totale = float(perte)
+    marcheur.reseau.verif_entraine = True
+    marcheur.reseau.eval()
+    return {"candidats": len(paires), "positifs": int(positifs), "perte": round(perte_totale, 4)}
+
+
+def choisir_seuil(marcheur: Marcheur, validation: list[dict]) -> tuple[float, list[dict]]:
+    """Le seuil de refus, calé sur la validation : pour chaque seuil candidat, le gain = justes − COUT_FAUX × faux parmi les réponses
+    données (la même valeur que la récompense) ; rend le meilleur seuil et la courbe (seuil, répondus, précision, exact)."""
+    g = marcheur.g
+    ancien = marcheur.seuil
+    marcheur.seuil = 0.0
+    lignes = []
+    with torch.no_grad():
+        for i in range(0, len(validation), 512):
+            morceau = validation[i:i + 512]
+            for p, r in zip(morceau, marcheur.repondre_lot([(p["question"], None, p["entites"]) for p in morceau])):
+                lignes.append((r.confiance if not r.raison else -1.0, juste_avec_alias(g, r, p["answer"]), r.texte is not None))
+    marcheur.seuil = ancien
+    courbe, meilleur = [], (0.0, -1e9)
+    for seuil in [0.0] + [x / 20 for x in range(1, 20)]:
+        justes = sum(1 for c, j, t in lignes if t and c >= seuil and j)
+        faux = sum(1 for c, j, t in lignes if t and c >= seuil and not j)
+        repondus = justes + faux
+        gain = justes - COUT_FAUX * faux
+        courbe.append({"seuil": seuil, "repondus": repondus, "precision": round(justes / repondus, 4) if repondus else 0.0,
+                       "exact": round(justes / max(1, len(lignes)), 4), "gain": gain})
+        if gain > meilleur[1]:
+            meilleur = (seuil, gain)
+    return meilleur[0], courbe
 
 
 # ───────────────────────────── 5. l'éditabilité ─────────────────────────────
@@ -502,6 +607,9 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--depart", choices=["titres", "question"], default="titres", help="l'évaluation finale avec les entités des titres du contexte, ou de la question seule (intellect/depart.py)")
     p.add_argument("--demos", choices=["guidees", "courtes"], default="guidees",
                    help="guidees : un plus court chemin par bond de la chaîne de preuves de 2Wiki (sans coïncidence) ; courtes : le plus court chemin vers la réponse (≤ 2 pas)")
+    p.add_argument("--faisceau", type=int, default=1, help="B chemins gardés par marche (recherche en faisceau) ; 1 = la marche gloutonne")
+    p.add_argument("--epoques-verificateur", type=int, default=2, help="époques du vérificateur (avec --faisceau > 1) ; 0 = sans vérificateur (le plus probable gagne)")
+    p.add_argument("--seuil", default="auto", help="le seuil de refus : auto (calé sur la validation, gain = justes − 0,5 × faux) ou un nombre ; 0 = jamais de refus")
     p.add_argument("--etiquette", default="")
     p.add_argument("--nom-run", default=None, help="le dossier TensorBoard (poc/data/journaux/marcheur/<nom>) ; défaut : l'étiquette ou la date")
     p.add_argument("--graine", type=int, default=0)
@@ -549,7 +657,10 @@ def main(argv: list[str] | None = None) -> None:
         print(f"  {t:<18} ≤2 {c['borne_2']:.1%} · ≤4 {c['borne_4']:.1%}  longueurs {c['longueurs']}  entité absente {c.get('entite_absente', 0)}  hors K {c.get('hors_k', 0)}  sans chemin {c.get('sans_chemin', 0)}")
         for chemin, nb in c["chemins_frequents"][:4]:
             print(f"      {nb:>5}  {chemin}")
-    base, graphe, enc, marcheur = charger(args.base, args.modele, mode=args.mode, sauts=args.sauts, decision=args.decision, d=args.d, couches=args.couches)
+    base, graphe, enc, marcheur = charger(args.base, args.modele, mode=args.mode, sauts=args.sauts, decision=args.decision, d=args.d, couches=args.couches,
+                                          faisceau=args.faisceau)
+    if args.modele is None:
+        marcheur.faisceau = args.faisceau
     _GRAPHE_RECOMPENSE.append(graphe)
     appareil = marcheur.appareil
     carte = torch.cuda.get_device_name(0) if appareil == "cuda" else "cpu"
@@ -672,6 +783,24 @@ def main(argv: list[str] | None = None) -> None:
               f" (meilleur {meilleur_rl['fondees']:.1%} à l'époque {meilleur_rl['epoque']})", flush=True)
     marcheur.reseau.load_state_dict(meilleur_rl["etat"])
     duree_rl = time.time() - t_rl
+    # le vérificateur (le juge des candidats du faisceau) et le seuil de refus, calés sur l'entraînement et la validation
+    verif = None
+    courbe_seuil = None
+    if marcheur.faisceau > 1 and args.epoques_verificateur > 0 and args.modele is None:
+        t_vf = time.time()
+        verif = entrainer_verificateur(marcheur, train, epoques=args.epoques_verificateur)
+        verif["duree_s"] = round(time.time() - t_vf)
+        print(f"vérificateur : {verif['candidats']:,} candidats ({verif.get('positifs', 0):,} justes), perte {verif.get('perte')}, {verif['duree_s']} s", flush=True)
+        ev_verif = evaluer(marcheur, validation, None)
+        print(f"validation avec vérificateur (sans refus) : exact {ev_verif['marcheur']:.1%} · fondées {ev_verif['fondees']:.1%}", flush=True)
+        tb.add_scalar("verificateur/validation_exact", ev_verif["marcheur"], 1)
+        tb.add_scalar("verificateur/validation_fondees", ev_verif["fondees"], 1)
+    if marcheur.faisceau > 1 and getattr(marcheur.reseau, "verif_entraine", False):
+        if args.seuil == "auto":
+            marcheur.seuil, courbe_seuil = choisir_seuil(marcheur, validation)
+            print(f"seuil de refus calé sur la validation : {marcheur.seuil:.2f} · " + " ".join(f"[{c['seuil']:.2f}: {c['repondus']} rép., préc. {c['precision']:.0%}]" for c in courbe_seuil[::3]), flush=True)
+        else:
+            marcheur.seuil = float(args.seuil)
     profil_remettre()
     t_test = time.time()
     ev = test_final("test")
@@ -681,8 +810,8 @@ def main(argv: list[str] | None = None) -> None:
     tb.add_text("profil_test", json.dumps(profil_test))
     tb.close()
     ev_question = ev if entites_q is not None else None
-    print(f"test final (imitation + renforcement, époque RL {meilleur_rl['epoque']}) : exact {ev['marcheur']:.1%} (strict {ev['marcheur_strict']:.1%}) · fondées {ev['fondees']:.1%}"
-          f" · compose {ev['compose']:.1%} · borne {ev['borne']:.1%} · refus {ev['refus']}", flush=True)
+    print(f"test final (imitation + renforcement, époque RL {meilleur_rl['epoque']}, faisceau {marcheur.faisceau}, seuil {marcheur.seuil:.2f}) : exact {ev['marcheur']:.1%} (strict {ev['marcheur_strict']:.1%}) · fondées {ev['fondees']:.1%}"
+          f" · compose {ev['compose']:.1%} · borne {ev['borne']:.1%} · refus {ev['refus']} (justifiés {ev['refus_justifies']}) · précision quand il répond {ev['precision_repondu']:.1%} sur {ev['repondus']}", flush=True)
     ed = editabilite(marcheur, test, args.editabilite) if args.editabilite else None
     rapport = {"borne": borne, "borne_test": mesurer_borne(prepares, seulement_test=True), "test": ev, "test_imitation_seule": ev_imitation,
                "test_depart_question": ev_question, "depart": "question" if entites_q is not None else "titres",
@@ -691,10 +820,12 @@ def main(argv: list[str] | None = None) -> None:
                "exemples_imitation": len(exemples), "entrainement": len(train), "validation": len(validation), "test_questions": len(test), "k": K, "h": H,
                "parametres": sum(x.numel() for x in marcheur.reseau.parameters()), "carte": carte, "memoire_carte_go": memoire_carte_go, "memoire_go": round(rss_go, 1),
                "duree_imitation_s": round(duree_imitation), "duree_renforcement_s": round(duree_rl), "duree_s": round(time.time() - t0),
-               "profil_test": profil_test, "tensorboard": nom_run}
+               "profil_test": profil_test, "tensorboard": nom_run, "faisceau": marcheur.faisceau, "seuil": marcheur.seuil, "verificateur": verif,
+               "courbe_seuil": courbe_seuil, "demos": args.demos}
     if args.modele is None:
         torch.save({"etat": marcheur.reseau.state_dict(), "roles": enc.noms_roles,
-                    "forme": {"mode": args.mode, "sauts": args.sauts, "decision": args.decision, "d": args.d, "couches": args.couches}},
+                    "forme": {"mode": args.mode, "sauts": args.sauts, "decision": args.decision, "d": args.d, "couches": args.couches,
+                              "faisceau": marcheur.faisceau, "seuil": marcheur.seuil, "verif_entraine": bool(getattr(marcheur.reseau, "verif_entraine", False))}},
                    Path(f"{args.jeu}.marcheur{args.etiquette}.pt"))
     Path(f"{args.jeu}.marcheur{args.etiquette}.json").write_text(json.dumps(rapport, indent=2, ensure_ascii=False), encoding="utf-8")
     print(json.dumps({k: v for k, v in ev.items() if k != "par_type"}, ensure_ascii=False))

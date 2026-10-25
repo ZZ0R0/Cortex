@@ -80,7 +80,13 @@ FINALES = ["entite_1", "entite_2", "oui", "non"]       # les actions du pas de d
 CASES_SORTIES = max(K + 2 * SAUTS_MAX, R_MAX + 2)      # les cases des sorties (ou des relations, sauts compris)
 CASE_REPONDRE = CASES_SORTIES                          # la case « répondre ici »
 ACTIONS_MAX = CASES_SORTIES + 1 + len(FINALES)
-TRAITS_ACTION = 2 * DIM + 6 + len(GENRES) + 7
+VOISINAGE_DIM = 160       # les traits de voisinage d'une cible : les rôles de ses liens sortants (80 cases) et ses rôles dans ses événements (80)
+# les rôles qui portent un fait écrit par une règle (dates, lieux, parenté, alias) ; un lien de profil d'un autre rôle (`→agent→ age`,
+# `→possession→ father`, `→patient→ direct` : la grammaire de l'extracteur, vers un verbe ou un nom commun) est « générique » — il est
+# offert au marcheur mais marqué, pour qu'il apprenne à s'en méfier (c'est par ces liens qu'il répondait « film school » ou « paris »)
+ROLES_FAITS = {"naissance", "mort", "publication", "lieu_naissance", "lieu_mort", "nationalite", "pays", "alias", "dans", "enfant", "pere",
+               "mere", "parent", "epoux", "membre", "valeur", "moment"}
+TRAITS_ACTION = 2 * DIM + 6 + len(GENRES) + VOISINAGE_DIM + 1 + 7      # … + voisinage + générique + les 7 traits de fin (décision, rang, score)
 TRAITS_ETAT = 2 * DIM + 8
 HIST = H + 1                                          # l'historique, plus une case : la relation en cours de choix
 PARENTHESE_FINALE = re.compile(r"\s*\([^)]*\)\s*$")
@@ -122,6 +128,7 @@ class Sortie:
     evenement: int | None
     provenance: tuple[int, ...] = ()
     score: float = 0.0         # le score d'un saut (closests, step)
+    generique: bool = False    # un lien de profil d'un rôle grammatical (hors ROLES_FAITS) : offert, mais marqué
 
     @property
     def cle_relation(self) -> tuple:
@@ -210,7 +217,7 @@ class Graphe:
                     d[0] += compte
                     d[2].update(prov)
         s = [Sortie(cible=cle[4], genre=cle[0], role=cle[1], role_source=cle[2], verbe=cle[3], compte=d[0], evenement=d[1],
-                    provenance=tuple(sorted(d[2])))
+                    provenance=tuple(sorted(d[2])), generique=(cle[0] == "lien" and self.nom_du_role.get(cle[1], "") not in ROLES_FAITS))
              for cle, d in fusion.items()]
         s.sort(key=lambda x: (-x.compte, x.genre, x.cible))
         self._directes[noeud] = s
@@ -653,6 +660,41 @@ class Encodeur:
         self.noms_roles = noms_roles or graphe.noms_roles
         self.indice_role = {graphe.roles[n]: i + 1 for i, n in enumerate(self.noms_roles) if graphe.roles.get(n) is not None}
         self._mots: dict[str, tuple[np.ndarray, np.ndarray]] = {}
+        self._voisinage: dict[int, np.ndarray] = {}
+
+    def voisinage(self, noeud: int) -> np.ndarray:
+        """Ce qu'une cible offre comme sorties, vu avant d'y aller : une case par rôle de ses liens sortants (première moitié) et par rôle
+        qu'elle tient dans ses événements (seconde moitié), à 1 si présent. Pour une quantité (une date), rien.
+
+        À quoi ça sert : au pas 1, le réseau choisit un réalisateur sans savoir s'il a une sortie `lieu_naissance` ; avec ce trait il le
+        sait. Exemple : `voisinage(xawery żuławski)` a 1 aux cases de `naissance`, `lieu_naissance`, `alias`… et, dans la seconde moitié, à
+        `agent` (direct) et `enfant` (parent). Ce qu'elle fait : `links_typed` (comptes > 0) et `occurrences_all` (≤ 200, comptes > 0) ;
+        en cache par nœud.
+        """
+        v = self._voisinage.get(noeud)
+        if v is not None:
+            return v
+        g = self.g
+        v = np.zeros(VOISINAGE_DIM, np.float32)
+        moitie = VOISINAGE_DIM // 2
+        if not g.base.is_compound(noeud):
+            t0 = time.perf_counter()
+            for r, _, k in g.base.links_typed(noeud):
+                if k > 0:
+                    i = self.indice_role.get(r, 0)
+                    if 0 < i < moitie:
+                        v[i] = 1.0
+            for ev in g.base.occurrences_all(noeud)[:200]:
+                if (g.base.compound_count(ev) or 0) <= 0:
+                    continue
+                for r, part in g.base.parts(ev):
+                    if part == noeud:
+                        i = self.indice_role.get(r, 0)
+                        if 0 < i < moitie:
+                            v[moitie + i] = 1.0
+            PROFIL["takalaya_s"] += time.perf_counter() - t0
+        self._voisinage[noeud] = v
+        return v
 
     @property
     def n_roles(self) -> int:
@@ -707,6 +749,9 @@ class Encodeur:
                                            float(doc_courant is not None and doc_courant in s.provenance),
                                            float(doc_depart is not None and doc_depart in s.provenance), rang]
         actions[i, 2 * DIM + 6 + GENRES.index(s.genre)] = 1.0
+        debut = 2 * DIM + 6 + len(GENRES)
+        actions[i, debut:debut + VOISINAGE_DIM] = self.voisinage(s.cible)
+        actions[i, debut + VOISINAGE_DIM] = float(s.generique)
         actions[i, -1] = s.score / 10.0
         roles[i] = [self.indice_role.get(s.role, 0), self.indice_role.get(s.role_source, 0) if s.role_source is not None else 0]
 
@@ -783,6 +828,9 @@ class Encodeur:
             actions[i, 2 * DIM:2 * DIM + 6] = [math.log1p(r.total), float(any(g.est_date(s.cible) for s in tetes)),
                                                float(any(g.base.is_compound(s.cible) for s in tetes)), 0.0, 0.0, i / R_MAX]
             actions[i, 2 * DIM + 6 + GENRES.index("relation" if r.genre not in SAUTS else r.genre)] = 1.0
+            debut = 2 * DIM + 6 + len(GENRES)
+            actions[i, debut:debut + VOISINAGE_DIM] = np.max([self.voisinage(s.cible) for s in tetes], axis=0)   # ce qu'au moins une cible offre
+            actions[i, debut + VOISINAGE_DIM] = float(tetes[0].generique)
             actions[i, -2] = math.log1p(len(r.cibles))
             actions[i, -1] = (r.cibles[0].score / 10.0) if r.genre in SAUTS else 0.0
             roles[i] = [self.indice_role.get(r.role, 0), self.indice_role.get(r.role_source, 0) if r.role_source is not None else 0]
@@ -882,6 +930,8 @@ class ReseauMarcheur(nn.Module):
         dec = nn.TransformerDecoderLayer(d, tetes, 4 * d, dropout=0.1, batch_first=True)
         self.decodeur = nn.TransformerDecoder(dec, couches)
         self.score = nn.Linear(d, 1)
+        self.verif = nn.Sequential(nn.Linear(d, d), nn.GELU(), nn.Linear(d, 1))   # le vérificateur : lit la case « répondre ici » du nœud d'arrêt
+        self.verif_entraine = False                                                 # tant qu'il n'est pas entraîné, le faisceau choisit par logp
         nn.init.normal_(self.pos_mots, std=0.02)
         nn.init.normal_(self.pos_hist, std=0.02)
 
@@ -900,6 +950,23 @@ class ReseauMarcheur(nn.Module):
         x = self.decodeur(a, memoire, tgt_key_padding_mask=pad, memory_key_padding_mask=vide)
         scores = self.score(x).squeeze(-1)
         return scores.masked_fill(pad, -1e9)
+
+    def juger(self, mots, mots_ids, etat, hist_roles, hist_verbes, actions, actions_roles, masque) -> torch.Tensor:
+        """Le vérificateur : la probabilité que le nœud courant (un arrêt proposé par le faisceau) soit la réponse, lue sur la
+        représentation de la case « répondre ici » après le décodeur. Rend [B] dans [0, 1]."""
+        b = mots.shape[0]
+        e = self.etat(etat).unsqueeze(1)
+        m = self.mots_vec(mots) + self.mots_tab(mots_ids) + self.pos_mots
+        h = self.hist_roles(hist_roles) + self.hist_verbes(hist_verbes) + self.pos_hist
+        memoire = torch.cat([e, m, h], dim=1)
+        vide_hist = (hist_roles == 0) & (hist_verbes.abs().sum(dim=2) == 0)
+        vide = torch.cat([torch.zeros(b, 1, dtype=torch.bool, device=mots.device), mots_ids == 0, vide_hist], dim=1)
+        memoire = self.encodeur(memoire, src_key_padding_mask=vide)
+        r = self.roles_action(actions_roles).flatten(2)
+        a = self.action(torch.cat([actions, r], dim=2)) + memoire[:, :1, :]
+        pad = masque == 0
+        x = self.decodeur(a, memoire, tgt_key_padding_mask=pad, memory_key_padding_mask=vide)
+        return torch.sigmoid(self.verif(x[:, CASE_REPONDRE, :]).squeeze(-1))
 
 
 def perte_cases_justes(scores: torch.Tensor, justes: torch.Tensor) -> torch.Tensor:
@@ -923,9 +990,24 @@ class Marche:
 
 
 @dataclass
+class Candidat:
+    """Un chemin complet proposé par le faisceau : son nœud d'arrêt, ses pas, sa log-probabilité cumulée (le réseau qui propose) et le
+    score du vérificateur (le réseau qui juge, étape 3 ; 0 tant qu'il n'existe pas)."""
+    depart: int
+    noeuds: list[int]
+    sorties: list[Sortie]
+    arret: int
+    logp: float
+    score: float = 0.0
+
+    def marche(self) -> "Marche":
+        return Marche(self.depart, list(self.noeuds), list(self.sorties), self.arret)
+
+
+@dataclass
 class Reponse:
     """Ce que le marcheur rend pour une question : les marches (une par entité), l'action finale (deux entités), le texte, et la raison
-    s'il ne répond pas."""
+    s'il ne répond pas ; avec un faisceau, les candidats de chaque marche (`candidats[k]`, les meilleurs d'abord) et la confiance."""
     question: str
     entites: list[tuple[str, int | None]]
     marches: list[Marche]
@@ -933,6 +1015,8 @@ class Reponse:
     texte: str | None = None
     raison: str = ""
     log_probs: list[torch.Tensor] = field(default_factory=list)
+    candidats: list[list[Candidat]] = field(default_factory=list)
+    confiance: float = 1.0
 
 
 class Marcheur:
@@ -945,11 +1029,178 @@ class Marcheur:
     marche s'arrête sur « répondre ici » ou au bout de H pas ; pour deux entités, le pas de décision suit.
     """
 
-    def __init__(self, graphe: Graphe, encodeur: Encodeur, reseau: ReseauMarcheur, appareil: str = "cpu") -> None:
+    def __init__(self, graphe: Graphe, encodeur: Encodeur, reseau: ReseauMarcheur, appareil: str = "cpu", faisceau: int = 1,
+                 seuil: float = 0.0) -> None:
         self.g = graphe
         self.enc = encodeur
         self.reseau = reseau
         self.appareil = appareil
+        self.faisceau = faisceau          # B chemins gardés par marche ; 1 = la marche gloutonne d'avant
+        self.seuil = seuil                # la confiance (vérificateur) sous laquelle le marcheur refuse de répondre (0 : jamais)
+
+    def _log_probs(self, exemples: list[Exemple]) -> list[torch.Tensor]:
+        """Les log-probabilités de toutes les actions de chaque exemple (une ligne par exemple), en lots."""
+        t0 = time.perf_counter()
+        out: list[torch.Tensor] = []
+        for lot in lots(exemples, 256, self.appareil):
+            out += list(torch.log_softmax(self.reseau(*lot[:8]), dim=1))
+        PROFIL["carte_s"] += time.perf_counter() - t0
+        return out
+
+    def marcher_faisceau(self, departs: list[tuple[int, Etat]], h: int = H) -> dict[int, list[Candidat]]:
+        """La recherche en faisceau : pour chaque marche (clé = indice), B chemins partiels avancent ensemble ; à chaque pas, chaque chemin
+        propose ses B meilleures actions, les enfants sont coupés à B par marche (log-probabilité cumulée) ; un chemin qui choisit
+        « répondre ici » devient un candidat. Rend les candidats de chaque marche, les plus probables d'abord (au plus B).
+
+        À quoi ça sert : un mauvais premier pas n'est plus fatal — il suffit que la bonne action soit parmi les B meilleures ; et la
+        décision finale revient à un juge (le vérificateur, étape 3) qui voit les chemins entiers.
+        Exemple (B = 8) : « What is the place of birth of the director of film Letter To The King? » → candidats « film school » (par
+        `agent→origine(graduate)`), « norway » (`→pays→`), « hisham zaman » (arrêt sur le réalisateur)… ; sans vérificateur, le plus probable gagne.
+        Ce qu'elle fait : `actifs` = (clé, état, chemin, logp) ; mode `relations` : premier niveau (les relations) puis, pour les relations à
+        plusieurs cibles, un second niveau encodé à part (`encoder_cibles` sur une copie de l'état) ; au dernier pas seule « répondre ici »
+        reste ouverte ; deux chemins arrivés au même nœud par les mêmes rôles sont confondus (le plus probable reste).
+        """
+        B = self.faisceau
+        candidats: dict[int, list[Candidat]] = {cle: [] for cle, _ in departs}
+        actifs: list[tuple[int, Etat, list[int], list[Sortie], float]] = [(cle, etat, [etat.depart], [], 0.0) for cle, etat in departs]
+        for pas in range(h + 1):
+            if not actifs:
+                break
+            if self.g.mode == "relations":
+                exemples = [self._encoder(self.enc.encoder_relations, etat) for _, etat, _, _, _ in actifs]
+            else:
+                exemples = [self._encoder(self.enc.encoder, etat) for _, etat, _, _, _ in actifs]
+            if pas == h:
+                for ex in exemples:
+                    ex.masque[:CASES_SORTIES] = 0.0
+            with torch.no_grad():
+                logps = self._log_probs(exemples)
+            enfants: dict[int, list[tuple[Etat, list[int], list[Sortie], float]]] = {}
+            second: list[tuple[int, Etat, list[int], list[Sortie], float, Relation]] = []
+            for (cle, etat, noeuds, chemin, logp), ex, lp in zip(actifs, exemples, logps):
+                n_actions = int(ex.masque.sum())
+                valeurs, indices = torch.topk(lp, min(B, n_actions))
+                for v, c in zip(valeurs.tolist(), indices.tolist()):
+                    if v < -1e8:
+                        continue
+                    if c == CASE_REPONDRE:
+                        candidats[cle].append(Candidat(etat.depart, list(noeuds), list(chemin), etat.courant, logp + v))
+                        continue
+                    if self.g.mode == "relations":
+                        rel: Relation = ex.sorties[c]
+                        if len(rel.cibles) == 1:
+                            sortie = rel.cibles[0]
+                        else:
+                            second.append((cle, etat, noeuds, chemin, logp + v, rel))
+                            continue
+                    else:
+                        sortie = ex.sorties[c]
+                    enfants.setdefault(cle, []).append((etat, noeuds + [sortie.cible], chemin + [sortie], logp + v))
+            if second:
+                copies = [Etat(e.question, e.depart, e.courant, list(e.pas), e.k, e.n_entites) for _, e, _, _, _, _ in second]
+                exemples2 = [self._encoder(self.enc.encoder_cibles, copie, rel) for copie, (_, _, _, _, _, rel) in zip(copies, second)]
+                with torch.no_grad():
+                    logps2 = self._log_probs(exemples2)
+                for (cle, etat, noeuds, chemin, logp, rel), ex, lp in zip(second, exemples2, logps2):
+                    valeurs, indices = torch.topk(lp, min(B, int(ex.masque.sum())))
+                    for v, c in zip(valeurs.tolist(), indices.tolist()):
+                        if v < -1e8:
+                            continue
+                        sortie = ex.sorties[c]
+                        enfants.setdefault(cle, []).append((etat, noeuds + [sortie.cible], chemin + [sortie], logp + v))
+            actifs = []
+            for cle, liste in enfants.items():
+                liste.sort(key=lambda x: -x[3])
+                vus: set[tuple] = set()
+                garde = 0
+                for etat, noeuds, chemin, logp in liste:
+                    signature = (noeuds[-1], tuple(s.cle_relation for s in chemin))
+                    if signature in vus:
+                        continue
+                    vus.add(signature)
+                    suivant = Etat(etat.question, etat.depart, noeuds[-1], list(chemin), etat.k, etat.n_entites)
+                    actifs.append((cle, suivant, noeuds, chemin, logp))
+                    garde += 1
+                    if garde >= B:
+                        break
+            for cle in candidats:
+                candidats[cle].sort(key=lambda c: -c.logp)
+                del candidats[cle][B:]
+        return candidats
+
+    def repondre_faisceau(self, questions: list[tuple[str, list | None, list[tuple[str, int | None]]]], h: int = H) -> list[Reponse]:
+        """Comme `repondre_lot`, par le faisceau : les candidats de chaque marche, le meilleur gardé (le score du vérificateur s'il existe,
+        sinon la log-probabilité), le refus sous `seuil`, puis la décision pour deux entités."""
+        reponses: list[Reponse] = []
+        departs: list[tuple[int, Etat]] = []
+        PROFIL["questions"] += len(questions)
+        for qi, (q, _, entites) in enumerate(questions):
+            ids = [e for _, e in entites if e is not None][:2]
+            r = Reponse(q, entites, [])
+            reponses.append(r)
+            if not ids or len(ids) != len(entites[:2]) or not entites:
+                r.raison = "entité absente"
+                continue
+            n = len(ids)
+            for k, e in enumerate(ids):
+                departs.append((qi * 2 + k, Etat(q, e, e, [], k=(k + 1) if n == 2 else 0, n_entites=n)))
+        candidats = self.marcher_faisceau(departs, h)
+        self._juger(candidats, {cle: etat for cle, etat in departs})
+        decisions = []
+        for qi, r in enumerate(reponses):
+            if r.raison:
+                continue
+            n = len([e for _, e in r.entites if e is not None][:2])
+            for k in range(n):
+                cands = candidats.get(qi * 2 + k, [])
+                r.candidats.append(cands)
+                if not cands:
+                    r.marches.append(Marche(r.entites[k][1], [r.entites[k][1]], [], None))
+                    continue
+                meilleur = max(cands, key=lambda c: (c.score, c.logp))
+                r.marches.append(meilleur.marche())
+            r.confiance = min((max((c.score for c in cands), default=0.0) for cands in r.candidats), default=0.0)
+            if self.seuil > 0 and r.confiance < self.seuil:
+                r.raison = "refus : confiance insuffisante"
+                continue
+            if n == 1:
+                r.texte = self.g.texte(r.marches[0].arret) if r.marches[0].arret is not None else None
+                if r.texte is None:
+                    r.raison = "arrêt sans texte"
+            else:
+                fins = (r.marches[0].arret, r.marches[1].arret)
+                decisions.append((qi, Etat(r.question, r.marches[0].depart, r.marches[0].depart, [], k=0, n_entites=2, decision=True, fins=fins)))
+        if decisions:
+            exemples = [self._encoder(self.enc.encoder, etat) for _, etat in decisions]
+            with torch.no_grad():
+                choix, _ = self._choisir(exemples, False)
+            for (qi, _), c in zip(decisions, choix):
+                r = reponses[qi]
+                r.finale = FINALES[c - CASE_REPONDRE - 1]
+                if r.finale in ("oui", "non"):
+                    r.texte = "yes" if r.finale == "oui" else "no"
+                else:
+                    r.texte = PARENTHESE_FINALE.sub("", r.entites[int(r.finale[-1]) - 1][0])
+        return reponses
+
+    def _juger(self, candidats: dict[int, list[Candidat]], etats: dict[int, Etat]) -> None:
+        """Le vérificateur (étape 3) : un score par candidat ; sans vérificateur, 0 pour tous (le plus probable gagne)."""
+        if not getattr(self.reseau, "verif_entraine", False):
+            return
+        paires = [(cle, c) for cle, liste in candidats.items() for c in liste]
+        if not paires:
+            return
+        exemples = []
+        for cle, c in paires:
+            e0 = etats[cle]
+            etat = Etat(e0.question, e0.depart, c.arret, list(c.sorties), e0.k, e0.n_entites)
+            exemples.append(self._encoder(self.enc.encoder_relations if self.g.mode == "relations" else self.enc.encoder, etat))
+        with torch.no_grad():
+            scores = []
+            for lot in lots(exemples, 256, self.appareil):
+                scores += self.reseau.juger(*lot[:8]).tolist()
+        for (_, c), sc in zip(paires, scores):
+            c.score = float(sc)
 
     def _choisir(self, exemples: list[Exemple], echantillonner: bool) -> tuple[list[int], list[torch.Tensor]]:
         t0 = time.perf_counter()
@@ -982,7 +1233,10 @@ class Marcheur:
 
     def repondre_lot(self, questions: list[tuple[str, list | None, list[tuple[str, int | None]]]], echantillonner: bool = False,
                      h: int = H) -> list[Reponse]:
-        """`questions` : (question, contexte, entités déjà résolues) ; rend une `Reponse` par question, dans l'ordre."""
+        """`questions` : (question, contexte, entités déjà résolues) ; rend une `Reponse` par question, dans l'ordre. Avec un faisceau
+        (B > 1) et sans échantillonnage, c'est `repondre_faisceau` qui marche."""
+        if self.faisceau > 1 and not echantillonner:
+            return self.repondre_faisceau(questions, h)
         reponses: list[Reponse] = []
         actifs: list[tuple[int, Etat, Marche]] = []
         PROFIL["questions"] += len(questions)
@@ -1219,7 +1473,7 @@ def exemples_de_demonstration(enc: Encodeur, question: str, demo: Demonstration,
 
 
 def charger(chemin_base: Path, chemin_modele: Path | None = None, k: int = K, mode: str = "plat", sauts: bool = False,
-            decision: str = "compose", d: int = 256, couches: int = 2):
+            decision: str = "compose", d: int = 256, couches: int = 2, faisceau: int = 1):
     """La base, le graphe, les plongements (`<base>.plongements.npz`, calculés avant par `plongements.py`), l'encodeur, le réseau. Un modèle
     sauvé impose son mode, ses sauts, sa décision et la forme du réseau (d, couches)."""
     import takalaya
@@ -1232,13 +1486,16 @@ def charger(chemin_base: Path, chemin_modele: Path | None = None, k: int = K, mo
         graphe = Graphe(base, k=k, mode=forme.get("mode", mode), sauts=forme.get("sauts", sauts))
         enc = Encodeur(graphe, pl, sauve["roles"], decision=forme.get("decision", decision))
         reseau = ReseauMarcheur(enc.n_roles, d=forme.get("d", 256), couches=forme.get("couches", 2)).to(appareil)
-        reseau.load_state_dict(sauve["etat"])
+        reseau.load_state_dict(sauve["etat"], strict=False)                 # un modèle d'avant le vérificateur n'a pas sa tête
+        reseau.verif_entraine = bool(forme.get("verif_entraine", False))
     else:
         graphe = Graphe(base, k=k, mode=mode, sauts=sauts)
         enc = Encodeur(graphe, pl, decision=decision)
         reseau = ReseauMarcheur(enc.n_roles, d=d, couches=couches).to(appareil)
     reseau.eval()
-    return base, graphe, enc, Marcheur(graphe, enc, reseau, appareil)
+    forme_sauvee = sauve.get("forme", {}) if chemin_modele is not None else {}
+    return base, graphe, enc, Marcheur(graphe, enc, reseau, appareil, faisceau=int(forme_sauvee.get("faisceau", faisceau)),
+                                       seuil=float(forme_sauvee.get("seuil", 0.0)))
 
 
 def main(argv: list[str] | None = None) -> None:

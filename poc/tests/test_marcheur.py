@@ -239,3 +239,52 @@ def test_demo_guidee_par_les_preuves():
     assert demo_guidee(g, film, [("director", "Li Yang")]) is None            # un bond sans chemin : pas de démonstration
     assert demo_guidee(g, film, [("director", "Xawery Żuławski")]).longueur == 1
     assert demo_guidee(g, film, []).longueur == 0                             # chaîne vide : le départ est le but
+
+
+def test_faisceau_verificateur_et_refus():
+    """Le faisceau propose plusieurs chemins et garde le plus probable ; le vérificateur entraîné donne un score dans [0, 1] à chaque
+    candidat ; sous le seuil, le marcheur refuse ; les liens génériques sont marqués et le voisinage d'une cible dit ce qu'elle offre."""
+    from intellect.entrainer_marcheur import candidats_etiquetes, choisir_seuil, entrainer_verificateur
+    from intellect.marcheur import ROLES_FAITS, VOISINAGE_DIM, Candidat
+    torch.manual_seed(0)
+    t = base_minuscule()
+    g = Graphe(t, mode="relations")
+    enc = Encodeur(g, plongements_aleatoires(t), decision="apprise")
+    film, realisateur = t.id("polish russian war"), t.id("xawery żuławski")
+    # le voisinage : le réalisateur offre `naissance` (lien) et il est `agent` d'un événement ; une date n'offre rien
+    v = enc.voisinage(realisateur)
+    assert v.shape == (VOISINAGE_DIM,) and v[enc.indice_role[t.vocabulary_id("naissance")]] == 1.0
+    assert v[VOISINAGE_DIM // 2 + enc.indice_role[t.vocabulary_id("agent")]] == 1.0
+    date = next(s.cible for s in g.sorties(realisateur) if nom_de_sortie(g, s) == "→naissance→")
+    assert enc.voisinage(date).sum() == 0
+    generiques = {nom_de_sortie(g, s) for s in g.toutes_les_sorties(film) if s.generique}
+    assert all(nom.strip("→") not in ROLES_FAITS for nom in generiques) and any(s.genre == "lien" and not s.generique for s in g.toutes_les_sorties(realisateur))
+    # un réseau entraîné par imitation sur la démonstration du film à la mère, puis le faisceau
+    reseau = ReseauMarcheur(enc.n_roles, d=64, couches=1, tetes=4)
+    question = "Who is the mother of the director of film Polish-Russian War?"
+    demo = plus_courts_chemins(g, film, But(g, "Małgorzata Braunek"))
+    exemples = exemples_de_demonstration(enc, question, demo, k=0, n_entites=1)
+    optimiseur = torch.optim.Adam(reseau.parameters(), lr=3e-3)
+    for _ in range(60):
+        for lot in lots(exemples, 8, "cpu"):
+            optimiseur.zero_grad()
+            perte = perte_cases_justes(reseau(*lot[:8]), lot[8])
+            perte.backward()
+            optimiseur.step()
+    marcheur = Marcheur(g, enc, reseau, faisceau=4)
+    r = marcheur.repondre_lot([(question, None, [("Polish-Russian War", film)])])[0]
+    assert r.texte == "małgorzata braunek" and len(r.candidats) == 1 and 1 <= len(r.candidats[0]) <= 4
+    assert all(isinstance(c, Candidat) for c in r.candidats[0]) and r.candidats[0][0].arret == t.id("małgorzata braunek")
+    # le vérificateur : des candidats étiquetés, un entraînement court, des scores dans [0, 1], le seuil
+    prepares = [{"question": question, "type": "compositional", "answer": "Małgorzata Braunek", "entites": [("Polish-Russian War", film)], "buts": ["Małgorzata Braunek"], "demos": [None]}]
+    paires = candidats_etiquetes(marcheur, prepares)
+    assert paires and any(j for _, j in paires)
+    res = entrainer_verificateur(marcheur, prepares, epoques=3, lot=8)
+    assert res["candidats"] == len(paires) and reseau.verif_entraine
+    r2 = marcheur.repondre_lot([(question, None, [("Polish-Russian War", film)])])[0]
+    assert 0.0 <= r2.confiance <= 1.0 and all(0.0 <= c.score <= 1.0 for c in r2.candidats[0])
+    seuil, courbe = choisir_seuil(marcheur, prepares)
+    assert 0.0 <= seuil < 1.0 and len(courbe) == 20
+    marcheur.seuil = 1.0 + 1e-6                   # au-dessus de toute confiance : le marcheur refuse
+    r3 = marcheur.repondre_lot([(question, None, [("Polish-Russian War", film)])])[0]
+    assert r3.texte is None and r3.raison.startswith("refus")
