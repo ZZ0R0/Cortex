@@ -1,0 +1,290 @@
+#!/usr/bin/env python3
+"""Phase 4 — la couverture de la base, sans aucun modèle de langage (PLAN-INTELLECT §4.1, §2.3).
+
+    .venv/bin/python poc/mesures/couverture.py --base poc/data/takalaya/simple.rkyv --jeu poc/data/jeux/2wiki/dev.json
+
+À quoi ça sert : savoir quelle part des faits que les questions de 2WikiMultihopQA demandent existe dans takalaya après
+l'ingestion. Si la base ne contient que 40 % des chemins, aucun intellect ne dépassera 40 % de bonnes réponses : la mesure dit
+où porter l'effort (extracteur ou intellect).
+
+Deux mesures, pour chaque question :
+1. **les triplets de preuve** : chaque question vient avec ses `evidences`, par exemple `(Polish-Russian War, director, Xawery
+   Żuławski)`. On résout les deux entités en notions (les mêmes règles que le corpus : minuscules, lemmes, les groupes nominaux
+   retenus d'abord, sinon le mot de tête), puis on cherche un chemin court dans la base : une arête directe (un saut), ou un
+   chemin par des notions ou des composés intermédiaires, tous rôles confondus, dans les deux sens (« X →identité→ film ←qualifie←
+   direct ←agent← Y » fait trois sauts ; passer par l'événement `direct{agent: Y}` compte un saut par traversée). Un triplet est
+   **couvert** s'il y a un chemin d'au plus `--sauts` (défaut 3) ; le rapport donne la répartition par longueur ;
+2. **les ancres** (§2.3) : la réponse est-elle à portée des entités de la question ? On part des sujets des preuves, on avance de
+   `--sauts` pas en suivant les `--largeur` liens les plus forts de chaque nœud (le pas `step` de takalaya), et on regarde si la
+   notion de la réponse est atteinte.
+
+Chaque triplet manqué reçoit une **cause** : « entité absente » (aucun mot d'une des deux entités n'est une notion), « sans
+chemin » (les deux sont là, aucun chemin court ne les relie), « valeur numérique » (la cible est une date ou un nombre : l'extracteur
+du POC écarte les chiffres, voir `comptage.forme_utile`). Le rapport : les deux pourcentages, les pourcentages par relation et par
+cause, et les 100 triplets manqués les plus fréquents avec la phrase du contexte qui les porte, pour la relecture à la main.
+
+Ce qu'il écrit : `<base>.couverture.json` (tout) et `<base>.couverture.txt` (le lisible).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+import time
+from collections import Counter, defaultdict
+from pathlib import Path
+
+RACINE_POC = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(RACINE_POC))
+
+from cortex.analyse import analyseur  # noqa: E402
+from cortex.extraction import CATEGORIES_NOTION  # noqa: E402
+
+CHIFFRES = re.compile(r"\d")
+
+
+class Resolveur:
+    """Résout un nom d'entité en notions de la base, avec les mêmes règles que le corpus.
+
+    Exemple : « Xawery Żuławski » → si la notion « xawery żuławski » existe (un groupe retenu), elle ; sinon « żuławski » (le mot
+    de tête : la fin du groupe en anglais) ; sinon n'importe quel mot du nom qui est une notion. « 28 August 1921 » → valeur
+    numérique, pas de notion.
+    Ce qu'il fait : passe le nom dans spaCy (le même modèle que l'ingestion) pour obtenir les lemmes en minuscules des mots porteurs
+    de sens (noms, noms propres, verbes, adjectifs, adverbes) ; essaie le groupe entier, puis les suffixes de plus en plus courts,
+    puis chaque mot. Rend la liste des ids trouvés (le meilleur d'abord) et la cause si rien n'est trouvé.
+    """
+
+    def __init__(self, base) -> None:
+        self.base = base
+        self.nlp = analyseur()
+        self.cache: dict[str, tuple[list[int], str]] = {}
+
+    def lemmes(self, texte: str) -> list[str]:
+        texte = re.sub(r"\s*\([^)]*\)\s*$", "", texte)  # « Charles Saunders (director) » → sans la parenthèse
+        return [t.lemma_.lower() for t in self.nlp(texte) if t.pos_ in CATEGORIES_NOTION and not t.is_punct]
+
+    def resoudre(self, texte: str) -> tuple[list[int], str]:
+        if texte in self.cache:
+            return self.cache[texte]
+        if CHIFFRES.search(texte):
+            resultat: tuple[list[int], str] = ([], "valeur numérique")
+        else:
+            lemmes = self.lemmes(texte)
+            trouves: list[int] = []
+            for taille in range(len(lemmes), 1, -1):           # le groupe entier, puis ses suffixes
+                node_id = self.base.id(" ".join(lemmes[-taille:]))
+                if node_id is not None:
+                    trouves.append(node_id)
+            for lemme in reversed(lemmes):                      # le mot de tête d'abord
+                node_id = self.base.id(lemme)
+                if node_id is not None and node_id not in trouves:
+                    trouves.append(node_id)
+            resultat = (trouves, "" if trouves else "entité absente")
+        self.cache[texte] = resultat
+        return resultat
+
+
+class Chemins:
+    """Les chemins courts dans la base, par les liens de profil, tous rôles confondus.
+
+    Exemple : `relies(x, y, 2)` est vrai s'il existe un lien x → y ou y → x, ou une notion z avec x → z et z → y (dans un sens ou
+    l'autre). `voisinage(ids, 2, 50)` rend tout ce qu'on atteint en deux pas en suivant, à chaque nœud, ses 50 liens les plus forts.
+    Ce qu'il fait : `links_all` donne les cibles d'un nœud, triées par compte ; `sources_in_family` donne qui pointe vers lui ; les
+    deux sens sont suivis parce qu'un fait lu s'écrit `mot →rôle→ verbe` et que la question peut partir de l'un ou de l'autre.
+    """
+
+    def __init__(self, base, largeur: int) -> None:
+        self.base = base
+        self.largeur = largeur
+        self.stats = base.families()["stats"]
+        self.cache: dict[int, set[int]] = {}
+
+    def voisins(self, node_id: int) -> set[int]:
+        """Les voisins d'un nœud, dans les deux sens, à travers les événements aussi.
+
+        Pour une notion : ses `largeur` cibles les plus comptées (`links_all`), ses `largeur` sources les plus comptées
+        (`sources_all`), et les composés où elle est une partie (`occurrences_all`). Pour un composé : sa tête et ses parties.
+        Exemple : pour `cat`, après « the cat ate the mouse » : `eat` (lien de profil), `eat{agent: cat, patient: mouse}` (le composé) ;
+        de ce composé : `eat`, `cat`, `mouse`.
+        """
+        v = self.cache.get(node_id)
+        if v is None:
+            if self.base.is_compound(node_id):
+                v = {part for _, part in self.base.parts(node_id)}
+                tete = self.base.head(node_id)
+                if tete is not None:
+                    v.add(tete)
+            else:
+                v = {cible for cible, _ in self.base.links_all(node_id)[: self.largeur]}
+                v.update(source for source, _ in self.base.sources_all(node_id)[: self.largeur])
+                v.update(self.base.occurrences_all(node_id)[: self.largeur])
+            self.cache[node_id] = v
+        return v
+
+    def voisinage(self, departs: list[int], sauts: int) -> set[int]:
+        atteints = set(departs)
+        frontiere = set(departs)
+        for _ in range(sauts):
+            suivante = set()
+            for n in frontiere:
+                for v in self.voisins(n):
+                    if v not in atteints:
+                        atteints.add(v)
+                        suivante.add(v)
+            frontiere = suivante
+            if not frontiere:
+                break
+        return atteints
+
+    def relies(self, gauche: list[int], droite: list[int], sauts: int) -> int:
+        """Le nombre de sauts du plus court chemin entre un id de gauche et un id de droite (0 si une même notion), ou -1."""
+        droite_set = set(droite)
+        if droite_set & set(gauche):
+            return 0
+        atteints = set(gauche)
+        frontiere = set(gauche)
+        for pas in range(1, sauts + 1):
+            suivante = set()
+            for n in frontiere:
+                for v in self.voisins(n):
+                    if v in droite_set:
+                        return pas
+                    if v not in atteints:
+                        atteints.add(v)
+                        suivante.add(v)
+            frontiere = suivante
+        return -1
+
+
+def phrase_porteuse(question: dict, sujet: str, objet: str) -> str:
+    """La phrase du contexte qui contient (à peu près) les deux entités, pour la relecture d'un triplet manqué."""
+    mots_objet = [m for m in re.findall(r"\w+", objet) if len(m) > 2][:2]
+    for titre, phrases in question.get("context", []):
+        if titre.lower().split(" (")[0] != sujet.lower().split(" (")[0]:
+            continue
+        for phrase in phrases:
+            if all(m.lower() in phrase.lower() for m in mots_objet):
+                return f"[{titre}] {phrase}"
+        return f"[{titre}] {phrases[0] if phrases else ''}"
+    return ""
+
+
+def mesurer(base, questions: list[dict], sauts: int, largeur: int) -> dict:
+    resolveur = Resolveur(base)
+    chemins = Chemins(base, largeur)
+    par_relation: dict[str, Counter] = defaultdict(Counter)
+    causes: Counter = Counter()
+    manques: Counter = Counter()
+    exemples: dict[tuple, str] = {}
+    sauts_trouves: Counter = Counter()
+    total = couverts = 0
+    ancres_total = ancres_atteintes = 0
+    questions_entierement_couvertes = 0
+    for q in questions:
+        tout_couvert = True
+        for sujet, relation, objet in q.get("evidences", []):
+            total += 1
+            ids_s, cause_s = resolveur.resoudre(sujet)
+            ids_o, cause_o = resolveur.resoudre(objet)
+            if not ids_s or not ids_o:
+                cause = cause_o if cause_o == "valeur numérique" else (cause_s or cause_o)
+                couvert = False
+            else:
+                pas = chemins.relies(ids_s, ids_o, sauts)
+                couvert = pas >= 0
+                cause = "" if couvert else "sans chemin"
+                if couvert:
+                    sauts_trouves[pas] += 1
+            par_relation[relation]["total"] += 1
+            if couvert:
+                couverts += 1
+                par_relation[relation]["couverts"] += 1
+            else:
+                tout_couvert = False
+                causes[cause] += 1
+                par_relation[relation][cause] += 1
+                cle = (sujet, relation, objet, cause)
+                manques[cle] += 1
+                if cle not in exemples:
+                    exemples[cle] = phrase_porteuse(q, sujet, objet)
+        if q.get("evidences") and tout_couvert:
+            questions_entierement_couvertes += 1
+        # les ancres : des sujets des preuves à la réponse
+        ids_reponse, _ = resolveur.resoudre(q.get("answer", ""))
+        departs = [i for e in q.get("evidences", []) for i in resolveur.resoudre(e[0])[0]]
+        if ids_reponse and departs:
+            ancres_total += 1
+            if set(ids_reponse) & chemins.voisinage(departs, sauts):
+                ancres_atteintes += 1
+    return {
+        "questions": len(questions), "sauts": sauts, "largeur": largeur,
+        "triplets": total, "triplets_couverts": couverts,
+        "couverture_triplets": round(couverts / total, 4) if total else 0.0,
+        "couverture_par_sauts": {str(k): v for k, v in sorted(sauts_trouves.items())},
+        "questions_entierement_couvertes": questions_entierement_couvertes,
+        "couverture_questions": round(questions_entierement_couvertes / len(questions), 4) if questions else 0.0,
+        "ancres_mesurees": ancres_total, "ancres_atteintes": ancres_atteintes,
+        "couverture_ancres": round(ancres_atteintes / ancres_total, 4) if ancres_total else 0.0,
+        "causes": dict(causes.most_common()),
+        "par_relation": {r: dict(c) for r, c in sorted(par_relation.items(), key=lambda kv: -kv[1]["total"])},
+        "manques_frequents": [
+            {"sujet": s, "relation": r, "objet": o, "cause": c, "fois": n, "phrase": exemples[(s, r, o, c)]}
+            for (s, r, o, c), n in manques.most_common(100)
+        ],
+    }
+
+
+def lisible(rapport: dict) -> str:
+    l = [f"questions {rapport['questions']:,} · triplets {rapport['triplets']:,} · sauts ≤ {rapport['sauts']} · largeur {rapport['largeur']}",
+         f"COUVERTURE DES TRIPLETS : {rapport['couverture_triplets']:.1%} ({rapport['triplets_couverts']:,} / {rapport['triplets']:,}) — par longueur : {rapport['couverture_par_sauts']}",
+         f"questions dont TOUS les triplets sont couverts : {rapport['couverture_questions']:.1%}",
+         f"ANCRES (réponse à portée des entités de la question) : {rapport['couverture_ancres']:.1%} ({rapport['ancres_atteintes']:,} / {rapport['ancres_mesurees']:,})",
+         "", "causes des manques :"]
+    for c, n in rapport["causes"].items():
+        l.append(f"  {n:>7,}  {c}")
+    l += ["", f"{'relation':<24} {'total':>7} {'couverts':>9} {'%':>6}   absente  numérique  sans chemin"]
+    for r, c in rapport["par_relation"].items():
+        l.append(f"{r:<24} {c['total']:>7,} {c.get('couverts', 0):>9,} {c.get('couverts', 0) / c['total']:>6.0%}   {c.get('entité absente', 0):>7,}  {c.get('valeur numérique', 0):>9,}  {c.get('sans chemin', 0):>11,}")
+    l += ["", "les 100 triplets manqués les plus fréquents :"]
+    for m in rapport["manques_frequents"]:
+        l.append(f"  ×{m['fois']} ({m['cause']}) {m['sujet']} —{m['relation']}→ {m['objet']}")
+        if m["phrase"]:
+            l.append(f"        {m['phrase'][:220]}")
+    return "\n".join(l)
+
+
+def main(argv: list[str] | None = None) -> None:
+    p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    p.add_argument("--base", type=Path, required=True, help="le fichier .rkyv de takalaya")
+    p.add_argument("--jeu", type=Path, default=RACINE_POC / "data" / "jeux" / "2wiki" / "dev.json")
+    p.add_argument("--limite", type=int, default=None, help="n'évaluer que les N premières questions")
+    p.add_argument("--sauts", type=int, default=3)
+    p.add_argument("--largeur", type=int, default=50)
+    p.add_argument("--sortie", type=Path, default=None, help="défaut : <base>.couverture.json / .txt")
+    args = p.parse_args(argv)
+    import takalaya
+
+    t0 = time.time()
+    base = takalaya.Takalaya.load(str(args.base))
+    print(f"base chargée en {time.time() - t0:.1f} s : {base.notion_count():,} notions, {base.global_links_count():,} liens")
+    with open(args.jeu, encoding="utf-8") as f:
+        questions = json.load(f)
+    if args.limite:
+        questions = questions[: args.limite]
+    t0 = time.time()
+    rapport = mesurer(base, questions, args.sauts, args.largeur)
+    rapport["base"] = str(args.base)
+    rapport["jeu"] = str(args.jeu)
+    rapport["duree_s"] = round(time.time() - t0)
+    sortie = args.sortie or args.base.with_suffix(".couverture")
+    Path(str(sortie) + ".json").write_text(json.dumps(rapport, indent=2, ensure_ascii=False), encoding="utf-8")
+    texte = lisible(rapport)
+    Path(str(sortie) + ".txt").write_text(texte, encoding="utf-8")
+    print(texte[:6000])
+    print(f"\n→ {sortie}.json / .txt ({rapport['duree_s']} s)")
+
+
+if __name__ == "__main__":
+    main()

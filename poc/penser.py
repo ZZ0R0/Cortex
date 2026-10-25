@@ -23,7 +23,7 @@ from pathlib import Path
 from cortex import marche
 from cortex.graph import Graphe
 
-DEFAUT = "data/graph/wikipedia_s100_f5_c20_k100_a0.75_lmi"
+DEFAUT = "data/takalaya/simple.rkyv"   # la base takalaya ; un dossier graphe.npz du POC d'origine marche aussi
 
 
 def afficher_lecture(g: Graphe, forme: str, limite: int) -> None:
@@ -144,7 +144,12 @@ def main() -> None:
     args = p.parse_args()
 
     dossier = Path(args.graphe)
-    g = Graphe.lire_dossier(dossier)
+    if dossier.suffix == ".rkyv" or (dossier / "base.rkyv").exists():
+        # la bascule (takalaya, étape 10 pas 4) : la même démonstration, servie par la base takalaya
+        from cortex.graph_takalaya import GrapheTakalaya
+        g = GrapheTakalaya.lire_dossier(dossier)
+    else:
+        g = Graphe.lire_dossier(dossier)
 
     if args.lire:
         afficher_lecture(g, args.lire, args.limite)

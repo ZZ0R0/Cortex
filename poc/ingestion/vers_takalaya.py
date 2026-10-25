@@ -55,6 +55,9 @@ PARTIES_MAX = 8                                                 # au-delà, un �
 SOURCES = {
     "simple": {"parquet": DONNEES / "jeux" / "wikipedia-simple" / "20231101.simple", "seuil_groupe": 20},
     "wikipedia": {"parquet": DONNEES / "jeux" / "wikipedia-en" / "20231101.en", "seuil_groupe": 200},
+    # Les paragraphes fournis avec les questions de 2Wiki (dev) : le corpus qui contient, par construction, les faits demandés.
+    # Il sert à mesurer l'EXTRACTEUR seul (phase 4), indépendamment de ce que Wikipédia simplifié couvre.
+    "2wiki-contextes": {"json": DONNEES / "jeux" / "2wiki" / "dev.json", "seuil_groupe": 3},
 }
 
 
@@ -83,6 +86,39 @@ def exporter_corpus(dossier_parquet: Path, corpus_texte: Path, titres: Path, lim
                     fc.write(nettoyer_balisage(texte or "").replace("\n", " ").replace("\r", " ") + "\n")
                     ft.write((titre or "").replace("\n", " ") + "\n")
                     n += 1
+                if limite is not None and n >= limite:
+                    break
+            if limite is not None and n >= limite:
+                break
+    provisoire_c.replace(corpus_texte)
+    provisoire_t.replace(titres)
+    return n
+
+
+def exporter_contextes_2wiki(fichier_json: Path, corpus_texte: Path, titres: Path, limite: int | None = None) -> int:
+    """Les paragraphes de contexte des questions de 2Wiki deviennent un corpus : un paragraphe par ligne, son titre à côté.
+
+    Exemple : la question « Who is the mother of the director of film Polish-Russian War (Film)? » apporte dix paragraphes, dont
+    « Xawery Żuławski (born 22 December 1971 in Warsaw) is a Polish film director. … He is the son of actress Małgorzata Braunek
+    and director Andrzej Żuławski. », sous le titre « Xawery Żuławski ».
+    Ce qu'elle fait : parcourt les questions, chaque paragraphe de `context` (un titre, une liste de phrases) ; un même titre n'est
+    écrit qu'une fois (les paragraphes se répètent d'une question à l'autre) ; écriture atomique comme `exporter_corpus`.
+    """
+    corpus_texte.parent.mkdir(parents=True, exist_ok=True)
+    provisoire_c, provisoire_t = corpus_texte.with_suffix(".partiel"), titres.with_suffix(".partiel")
+    with open(fichier_json, encoding="utf-8") as f:
+        questions = json.load(f)
+    vus: set[str] = set()
+    n = 0
+    with open(provisoire_c, "w", encoding="utf-8") as fc, open(provisoire_t, "w", encoding="utf-8") as ft:
+        for q in questions:
+            for titre, phrases in q.get("context", []):
+                if titre in vus:
+                    continue
+                vus.add(titre)
+                fc.write(" ".join(phrases).replace("\n", " ").replace("\r", " ") + "\n")
+                ft.write(titre.replace("\n", " ") + "\n")
+                n += 1
                 if limite is not None and n >= limite:
                     break
             if limite is not None and n >= limite:
@@ -264,7 +300,10 @@ def main(argv: list[str] | None = None) -> None:
         print(f"│  corpus     déjà exporté : {corpus_texte}")
     else:
         t0 = time.time()
-        n = exporter_corpus(spec["parquet"], corpus_texte, titres_fichier, args.limite)
+        if "json" in spec:
+            n = exporter_contextes_2wiki(spec["json"], corpus_texte, titres_fichier, args.limite)
+        else:
+            n = exporter_corpus(spec["parquet"], corpus_texte, titres_fichier, args.limite)
         print(f"│  corpus     {n:,} articles exportés en {time.time() - t0:.0f} s → {corpus_texte}")
     # 2. analyser (spaCy, en parallèle, repris)
     t0 = time.time()
