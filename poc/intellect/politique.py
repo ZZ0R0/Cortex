@@ -7,9 +7,12 @@
 à mieux classer — et à dire « aucun » quand aucun candidat ne convient. Il ne génère rien : il **désigne**.
 
 Ce qu'il voit, par ses plongements (`plongements.py`, calculés depuis takalaya, dimension 128) :
-- la question : le vecteur du verbe, le rôle attendu, le mot interrogatif, jusqu'à 4 parties (rôle + vecteur de la notion) ;
+- chaque lecture de la question (jusqu'à 4 : `sans_modele.lectures`) : le vecteur du verbe, le rôle attendu, le mot interrogatif,
+  jusqu'à 4 parties (rôle + vecteur de la notion) ;
 - chaque candidat (jusqu'à `CANDIDATS_MAX`, les plus comptés d'abord) : le vecteur de la notion proposée, le vecteur moyen des autres
   parties du composé, log(1 + compte), le nombre de parties, le rang, et si la notion a un vecteur ;
+- chaque candidat porte l'indice de la lecture d'où il vient, et reçoit l'encodage de cette lecture : choisir un candidat, c'est
+  aussi choisir une lecture ;
 - une case de plus, « aucune réponse ».
 
 L'architecture : un encodeur de question (perceptron), un encodeur de candidat (perceptron), deux couches d'attention où la question
@@ -35,20 +38,24 @@ from intellect.plongements import Plongements
 
 CANDIDATS_MAX = 64
 PARTIES_MAX = 4
+LECTURES_MAX = 4
 DIM = 128
 INTERROGATIFS = {None: 0, "who": 1, "what": 2, "where": 3, "when": 4, "whom": 5, "which": 6}
 
 
 @dataclass
 class Exemple:
-    """Une question encodée : ses tenseurs, et l'indice de la bonne case (`CANDIDATS_MAX` = « aucune »)."""
+    """Une question encodée : ses lectures (jusqu'à `LECTURES_MAX`), ses candidats (toutes lectures confondues, chacun sait de quelle
+    lecture il vient), et l'indice de la bonne case (`CANDIDATS_MAX` = « aucune »)."""
 
-    question: np.ndarray      # [DIM*(1+PARTIES_MAX) + petits traits]
-    roles: np.ndarray         # [1 + PARTIES_MAX] ids de rôle (0 = absent)
-    candidats: np.ndarray     # [CANDIDATS_MAX, DIM*2 + 5]
+    question: np.ndarray      # [LECTURES_MAX, DIM*(1+PARTIES_MAX) + petits traits] : une ligne par lecture
+    roles: np.ndarray         # [LECTURES_MAX, 1 + PARTIES_MAX] ids de rôle (0 = absent)
+    masque_lectures: np.ndarray  # [LECTURES_MAX] 1 si la lecture existe
+    candidats: np.ndarray     # [CANDIDATS_MAX, DIM*2 + 6]
+    lecture_de: np.ndarray    # [CANDIDATS_MAX] l'indice de la lecture d'où vient chaque candidat
     masque: np.ndarray        # [CANDIDATS_MAX] 1 si le candidat existe
     cible: int
-    regle: int                # la case que la règle (vote par comptes) aurait choisie
+    regle: int                # la case que la règle (le vote par comptes de la première lecture qui en a) aurait choisie
     noms: list[str]           # les noms des candidats, pour lire
 
 
@@ -70,10 +77,8 @@ class Encodeur:
         v = None if node_id is None else self.pl.vecteur(node_id)
         return (np.zeros(DIM, np.float32), 0.0) if v is None else (v.astype(np.float32), 1.0)
 
-    def encoder(self, trace: dict) -> Exemple | None:
-        lecture, candidats = trace.get("lecture"), trace.get("candidats") or []
-        if not lecture or not candidats:
-            return None
+    def encoder_lecture(self, lecture: dict) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Une lecture → (ses traits, ses ids de rôle, le vecteur de son verbe)."""
         q_verbe, _ = self.vecteur(lecture["verbe"]["id"])
         parties_vec = [np.zeros(DIM, np.float32)] * PARTIES_MAX
         roles = [self.role(lecture["attendu"]["role_id"])] + [0] * PARTIES_MAX
@@ -83,57 +88,87 @@ class Encodeur:
         interro = np.zeros(len(INTERROGATIFS), np.float32)
         interro[INTERROGATIFS.get(lecture.get("interrogatif"), 0)] = 1.0
         question = np.concatenate([q_verbe, *parties_vec, interro, [len(lecture["parties"]) / PARTIES_MAX]]).astype(np.float32)
-        # les candidats : par compte décroissant, un par notion proposée (les composés qui proposent la même notion s'additionnent)
-        par_notion: dict[int, dict] = {}
-        for c in candidats:
-            if not c["partie"]:
-                continue
-            d = par_notion.setdefault(c["partie"]["id"], {"nom": c["partie"]["nom"], "compte": 0, "composes": 0, "parties": []})
-            d["compte"] += c["compte"]
-            d["composes"] += 1
-            d["parties"].append(c["rendu"])
-        ordre = sorted(par_notion.items(), key=lambda kv: -kv[1]["compte"])[:CANDIDATS_MAX]
-        cand = np.zeros((CANDIDATS_MAX, DIM * 2 + 5), np.float32)
+        return question, np.array(roles, np.int64), q_verbe
+
+    def encoder(self, trace: dict) -> Exemple | None:
+        """Une trace (ancien format : `lecture` + `candidats` ; nouveau : `lectures`) → un `Exemple`, ou rien si aucun candidat."""
+        lectures = trace.get("lectures") or ([{**trace["lecture"], "candidats": trace.get("candidats") or []}] if trace.get("lecture") else [])
+        lectures = [l for l in lectures if l.get("candidats")][:LECTURES_MAX]
+        if not lectures:
+            return None
+        questions = np.zeros((LECTURES_MAX, DIM * (1 + PARTIES_MAX) + len(INTERROGATIFS) + 1), np.float32)
+        roles = np.zeros((LECTURES_MAX, 1 + PARTIES_MAX), np.int64)
+        masque_lectures = np.zeros(LECTURES_MAX, np.float32)
+        verbes = []
+        for i, lecture in enumerate(lectures):
+            questions[i], roles[i], v = self.encoder_lecture(lecture)
+            masque_lectures[i] = 1.0
+            verbes.append(v)
+        # les candidats : par lecture, un par notion proposée (les composés qui proposent la même notion s'additionnent), par compte
+        # décroissant, puis toutes les lectures à la suite (la première d'abord), coupés à CANDIDATS_MAX
+        rangs: list[tuple[int, int, dict]] = []
+        for i, lecture in enumerate(lectures):
+            par_notion: dict[int, dict] = {}
+            for c in lecture["candidats"]:
+                if not c["partie"]:
+                    continue
+                d = par_notion.setdefault(c["partie"]["id"], {"nom": c["partie"]["nom"], "compte": 0, "composes": 0, "id": c["partie"]["id"]})
+                d["compte"] += c["compte"]
+                d["composes"] += 1
+            for rang, d in enumerate(sorted(par_notion.values(), key=lambda d: -d["compte"])):
+                rangs.append((i, rang, d))
+        rangs = rangs[:CANDIDATS_MAX]
+        cand = np.zeros((CANDIDATS_MAX, DIM * 2 + 6), np.float32)
+        lecture_de = np.zeros(CANDIDATS_MAX, np.int64)
         masque = np.zeros(CANDIDATS_MAX, np.float32)
         noms = []
         cible = CANDIDATS_MAX
+        regle = CANDIDATS_MAX
         attendu = (trace.get("attendu") or "").strip().lower()
-        for rang, (node_id, d) in enumerate(ordre):
-            v, present = self.vecteur(node_id)
-            cand[rang, :DIM] = v
-            cand[rang, DIM:2 * DIM] = q_verbe
-            cand[rang, 2 * DIM:] = [math.log1p(d["compte"]), math.log1p(d["composes"]), rang / CANDIDATS_MAX, present, 1.0]
-            masque[rang] = 1.0
+        for k, (i, rang, d) in enumerate(rangs):
+            v, present = self.vecteur(d["id"])
+            cand[k, :DIM] = v
+            cand[k, DIM:2 * DIM] = verbes[i]
+            cand[k, 2 * DIM:] = [math.log1p(d["compte"]), math.log1p(d["composes"]), rang / CANDIDATS_MAX, present, 1.0, i / LECTURES_MAX]
+            lecture_de[k] = i
+            masque[k] = 1.0
             noms.append(d["nom"])
+            if regle == CANDIDATS_MAX and rang == 0:
+                regle = k                                   # la règle : le plus compté de la première lecture qui a des candidats
             if cible == CANDIDATS_MAX and d["nom"] and d["nom"].lower() == attendu:
-                cible = rang
-        return Exemple(question, np.array(roles, np.int64), cand, masque, cible, 0 if ordre else CANDIDATS_MAX, noms)
+                cible = k
+        return Exemple(questions, roles, masque_lectures, cand, lecture_de, masque, cible, regle, noms)
 
 
 class Politique(nn.Module):
-    """Le réseau à pointeur : question et candidats encodés, deux couches d'attention, un score par case."""
+    """Le réseau à pointeur : chaque lecture encodée, chaque candidat encodé et augmenté de l'encodage de sa lecture, deux couches
+    d'attention sur [lectures, candidats, « aucune »], un score par candidat et pour « aucune »."""
 
     def __init__(self, n_roles: int = 64, d: int = DIM, couches: int = 2, tetes: int = 4) -> None:
         super().__init__()
         dim_question = DIM * (1 + PARTIES_MAX) + len(INTERROGATIFS) + 1
         self.roles = nn.Embedding(n_roles, 16)
         self.enc_question = nn.Sequential(nn.Linear(dim_question + 16 * (1 + PARTIES_MAX), d), nn.GELU(), nn.Linear(d, d))
-        self.enc_candidat = nn.Sequential(nn.Linear(DIM * 2 + 5, d), nn.GELU(), nn.Linear(d, d))
+        self.enc_candidat = nn.Sequential(nn.Linear(DIM * 2 + 6, d), nn.GELU(), nn.Linear(d, d))
         self.aucune = nn.Parameter(torch.zeros(1, 1, d))
         couche = nn.TransformerEncoderLayer(d_model=d, nhead=tetes, dim_feedforward=4 * d, dropout=0.1, batch_first=True)
         self.attention = nn.TransformerEncoder(couche, num_layers=couches)
         self.score = nn.Linear(d, 1)
 
-    def forward(self, question: torch.Tensor, roles: torch.Tensor, candidats: torch.Tensor, masque: torch.Tensor) -> torch.Tensor:
-        r = self.roles(roles).flatten(1)                                         # [B, 16*(1+P)]
-        q = self.enc_question(torch.cat([question, r], dim=1)).unsqueeze(1)       # [B, 1, d]
-        c = self.enc_candidat(candidats)                                           # [B, C, d]
-        aucune = self.aucune.expand(c.shape[0], 1, -1)
-        x = torch.cat([q, c, aucune], dim=1)                                       # [B, 1+C+1, d]
-        pad = torch.cat([torch.zeros(masque.shape[0], 1, device=masque.device), 1 - masque, torch.zeros(masque.shape[0], 1, device=masque.device)], dim=1).bool()
+    def forward(self, question: torch.Tensor, roles: torch.Tensor, masque_lectures: torch.Tensor, candidats: torch.Tensor,
+                lecture_de: torch.Tensor, masque: torch.Tensor) -> torch.Tensor:
+        b = question.shape[0]
+        r = self.roles(roles).flatten(2)                                                 # [B, L, 16*(1+P)]
+        q = self.enc_question(torch.cat([question, r], dim=2))                           # [B, L, d]
+        q_des_candidats = torch.gather(q, 1, lecture_de.unsqueeze(-1).expand(-1, -1, q.shape[-1]))   # [B, C, d]
+        c = self.enc_candidat(candidats) + q_des_candidats                                # [B, C, d]
+        aucune = self.aucune.expand(b, 1, -1)
+        x = torch.cat([q, c, aucune], dim=1)                                              # [B, L+C+1, d]
+        zeros = torch.zeros(b, 1, device=masque.device)
+        pad = torch.cat([1 - masque_lectures, 1 - masque, zeros], dim=1).bool()
         h = self.attention(x, src_key_padding_mask=pad)
-        scores = self.score(h[:, 1:, :]).squeeze(-1)                               # [B, C+1] : les candidats puis « aucune »
-        return scores.masked_fill(torch.cat([1 - masque, torch.zeros(masque.shape[0], 1, device=masque.device)], dim=1).bool(), -1e9)
+        scores = self.score(h[:, q.shape[1]:, :]).squeeze(-1)                              # [B, C+1]
+        return scores.masked_fill(torch.cat([1 - masque, zeros], dim=1).bool(), -1e9)
 
 
 def charger_traces(chemin: Path, encodeur: Encodeur, limite: int | None = None) -> list[Exemple]:
@@ -149,11 +184,14 @@ def charger_traces(chemin: Path, encodeur: Encodeur, limite: int | None = None) 
 
 
 def lots(exemples: list[Exemple], taille: int, appareil: str):
+    """Les exemples par lots de tenseurs : (question, roles, masque_lectures, candidats, lecture_de, masque, cible, regle)."""
     for i in range(0, len(exemples), taille):
         lot = exemples[i:i + taille]
         yield (torch.tensor(np.stack([e.question for e in lot])).to(appareil),
                torch.tensor(np.stack([e.roles for e in lot])).to(appareil),
+               torch.tensor(np.stack([e.masque_lectures for e in lot])).to(appareil),
                torch.tensor(np.stack([e.candidats for e in lot])).to(appareil),
+               torch.tensor(np.stack([e.lecture_de for e in lot])).to(appareil),
                torch.tensor(np.stack([e.masque for e in lot])).to(appareil),
                torch.tensor([e.cible for e in lot]).to(appareil),
                torch.tensor([e.regle for e in lot]).to(appareil))

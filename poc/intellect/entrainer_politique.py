@@ -36,8 +36,8 @@ def evaluer(modele: Politique, exemples, appareil: str) -> dict:
     modele.eval()
     justes_politique = justes_regle = bornes = total = 0
     with torch.no_grad():
-        for q, r, c, m, cible, regle in lots(exemples, 256, appareil):
-            choix = modele(q, r, c, m).argmax(dim=1)
+        for q, r, ml, c, ld, m, cible, regle in lots(exemples, 256, appareil):
+            choix = modele(q, r, ml, c, ld, m).argmax(dim=1)
             justes_politique += int((choix == cible).sum())
             justes_regle += int((regle == cible).sum())
             bornes += int((cible < CANDIDATS_MAX).sum())
@@ -74,9 +74,9 @@ def main(argv: list[str] | None = None) -> None:
         total = 0.0
         import random
         random.Random(epoque).shuffle(train)
-        for q, r, c, m, cible, _ in lots(train, args.lot, appareil):
+        for q, r, ml, c, ld, m, cible, _ in lots(train, args.lot, appareil):
             optimiseur.zero_grad()
-            l = perte(modele(q, r, c, m), cible)
+            l = perte(modele(q, r, ml, c, ld, m), cible)
             l.backward()
             optimiseur.step()
             total += float(l) * len(cible)

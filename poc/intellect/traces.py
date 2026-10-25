@@ -33,49 +33,73 @@ sys.path.insert(0, str(RACINE_POC))
 from intellect.sans_modele import Repondeur, normaliser  # noqa: E402
 
 
-def tracer(rep: Repondeur, question: str, reponse_attendue: str | None = None) -> dict:
-    """La trace d'une question : lecture, action, candidats, choix, verdict."""
+def candidats_de(rep: Repondeur, lecture: dict) -> tuple[list[dict], list[dict], dict | None]:
+    """Les candidats d'une lecture : l'action `matching` (élargie par `closests` si vide), les composés trouvés, le vote de la règle."""
     base = rep.base
-    rq = rep.requete(question)
-    trace: dict = {"question": question, "attendu": reponse_attendue, "lecture": None, "actions": [], "candidats": [], "choix": None, "juste": False}
-    if rq is None:
-        trace["raison"] = "aucun verbe connu"
-        return trace
-    verbe_id = base.id(rq["verbe"])
-    role_ids = {r: base.vocabulary_id(r) for r in set(rq["parties"]) | {rq["attendu"]}}
-    parties_ids = [(role_ids[r], base.id(m)) for r, m in rq["parties"].items() if role_ids[r] is not None]
-    attendu_id = role_ids[rq["attendu"]]
-    trace["lecture"] = {"verbe": {"id": verbe_id, "nom": rq["verbe"]},
-                        "parties": [{"role": r, "role_id": role_ids[r], "id": base.id(m), "nom": m} for r, m in rq["parties"].items()],
-                        "attendu": {"role": rq["attendu"], "role_id": attendu_id}, "interrogatif": rq.get("interrogatif")}
+    verbe_id = base.id(lecture["verbe"])
+    role_ids = {r: base.vocabulary_id(r) for r in set(lecture["parties"]) | {lecture["attendu"]}}
+    parties_ids = [(role_ids[r], base.id(m)) for r, m in lecture["parties"].items() if role_ids[r] is not None]
+    attendu_id = role_ids[lecture["attendu"]]
+    actions = []
     trouves = rep.composes(verbe_id, parties_ids) if attendu_id is not None else []
-    trace["actions"].append({"action": "matching", "verbe": verbe_id, "parties": parties_ids, "resultats": len(trouves)})
+    actions.append({"action": "matching", "verbe": verbe_id, "parties": parties_ids, "resultats": len(trouves)})
     if not trouves and parties_ids:
         for i, (role_id, part_id) in enumerate(parties_ids):
             for proche, score in base.closests(part_id)[:5]:
                 essai = list(parties_ids)
                 essai[i] = (role_id, proche)
                 trouves = rep.composes(verbe_id, essai)
-                trace["actions"].append({"action": "matching_elargi", "remplace": part_id, "par": proche, "similarite": round(score, 3), "resultats": len(trouves)})
+                actions.append({"action": "matching_elargi", "remplace": part_id, "par": proche, "similarite": round(score, 3), "resultats": len(trouves)})
                 if trouves:
                     break
             if trouves:
                 break
-    votes: Counter[int] = Counter()
+    candidats, votes = [], Counter()
     for e in trouves:
         part = base.part(e, attendu_id) if attendu_id is not None else None
         compte = base.compound_count(e) or 1
-        trace["candidats"].append({"compose": e, "rendu": base.render(e), "compte": compte,
-                                   "partie": None if part is None else {"id": part, "nom": base.name(part)}})
+        candidats.append({"compose": e, "rendu": base.render(e), "compte": compte,
+                          "partie": None if part is None else {"id": part, "nom": base.name(part)}})
         if part is not None and not base.is_compound(part):
             votes[part] += compte
+    choix = None
     if votes:
-        meilleur, _ = votes.most_common(1)[0]
-        trace["choix"] = {"id": meilleur, "nom": base.name(meilleur), "votes": votes[meilleur]}
-        if reponse_attendue is not None:
-            trace["juste"] = normaliser(base.name(meilleur) or "") == normaliser(reponse_attendue)
-    else:
-        trace["raison"] = "aucun candidat" if not trouves else "aucun candidat au rôle attendu"
+        meilleur, n = votes.most_common(1)[0]
+        choix = {"id": meilleur, "nom": base.name(meilleur), "votes": n}
+    return actions, candidats, choix
+
+
+def tracer(rep: Repondeur, question: str, reponse_attendue: str | None = None) -> dict:
+    """La trace d'une question : ses lectures (la plus probable d'abord), chacune avec son action, ses candidats et le vote de la
+    règle ; le choix de la règle est celui de la PREMIÈRE lecture qui a un vote (ce que `sans_modele.py` fait) ; `juste` le compare
+    à la réponse attendue ; `recuperable` dit si la bonne réponse est parmi les candidats d'une lecture quelconque."""
+    base = rep.base
+    trace: dict = {"question": question, "attendu": reponse_attendue, "lectures": [], "choix": None, "juste": False, "recuperable": False}
+    lectures = rep.lectures(question)
+    if not lectures:
+        trace["raison"] = "aucun verbe connu"
+        return trace
+    attendu_norm = normaliser(reponse_attendue or "")
+    for lecture in lectures:
+        actions, candidats, choix = candidats_de(rep, lecture)
+        role_ids = {r: base.vocabulary_id(r) for r in set(lecture["parties"]) | {lecture["attendu"]}}
+        trace["lectures"].append({
+            "verbe": {"id": base.id(lecture["verbe"]), "nom": lecture["verbe"]},
+            "parties": [{"role": r, "role_id": role_ids[r], "id": base.id(m), "nom": m} for r, m in lecture["parties"].items()],
+            "attendu": {"role": lecture["attendu"], "role_id": role_ids[lecture["attendu"]]}, "interrogatif": lecture.get("interrogatif"),
+            "fusion": lecture.get("fusion"), "actions": actions, "candidats": candidats, "vote": choix})
+        if trace["choix"] is None and choix is not None:
+            trace["choix"] = choix
+        if reponse_attendue and any(c["partie"] and normaliser(c["partie"]["nom"] or "") == attendu_norm for c in candidats):
+            trace["recuperable"] = True
+    if trace["choix"] is not None and reponse_attendue:
+        trace["juste"] = normaliser(trace["choix"]["nom"] or "") == attendu_norm
+    elif trace["choix"] is None:
+        trace["raison"] = "aucun candidat"
+    # compatibilité : la première lecture au premier niveau (l'ancien format)
+    premiere = trace["lectures"][0]
+    trace["lecture"] = {k: premiere[k] for k in ("verbe", "parties", "attendu", "interrogatif")}
+    trace["actions"], trace["candidats"] = premiere["actions"], premiere["candidats"]
     return trace
 
 
@@ -94,16 +118,18 @@ def main(argv: list[str] | None = None) -> None:
     if args.limite:
         questions = questions[: args.limite]
     sortie = Path(str(args.jeu) + ".traces.jsonl")
-    justes = n_candidats = 0
+    justes = n_candidats = recuperables = 0
     with open(sortie, "w", encoding="utf-8") as f:
         for q in questions:
             tr = tracer(rep, q["question"], q["reponse"])
             tr["compose_source"] = q.get("compose")
             justes += tr["juste"]
-            n_candidats += len(tr["candidats"])
+            recuperables += tr["recuperable"]
+            n_candidats += sum(len(l["candidats"]) for l in tr["lectures"])
             f.write(json.dumps(tr, ensure_ascii=False) + "\n")
     n = len(questions)
-    print(f"{n:,} traces · justes {justes / n:.1%} · {n_candidats / n:.1f} candidats par question · {time.time() - t0:.0f} s → {sortie}")
+    print(f"{n:,} traces · règle juste {justes / n:.1%} · récupérable par une lecture {recuperables / n:.1%} · "
+          f"{n_candidats / n:.1f} candidats par question (toutes lectures) · {time.time() - t0:.0f} s → {sortie}")
 
 
 if __name__ == "__main__":
