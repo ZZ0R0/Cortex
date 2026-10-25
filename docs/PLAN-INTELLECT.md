@@ -266,7 +266,13 @@ après l'ingestion de Wikipédia.
 - **Ce qu'on obtient** : le pourcentage de faits utiles que l'extracteur a captés.
 - **Pourquoi d'abord** : si takalaya ne contient que 40 % des chemins, aucun intellect ne dépassera 40 % de bonnes réponses en
   s'appuyant sur elle. Cette mesure dit où porter l'effort : sur l'extracteur ou sur l'intellect.
-- `⬜` **Seuil** : à fixer après la première mesure.
+- **Première mesure, le 25 octobre 2026** (`poc/mesures/couverture.py`, détail en §7.4) : sur une base construite à partir des
+  paragraphes mêmes qui accompagnent les questions du jeu de développement de 2Wiki (12 576 questions, 31 120 triplets de preuve),
+  **5,1 % des triplets** sont couverts avec une résolution stricte des entités et deux sauts au plus. Les causes, dans l'ordre : la
+  valeur est une date ou un nombre (36 % des triplets : l'extracteur du POC écarte tout mot qui contient un chiffre), les deux
+  entités sont là mais aucun chemin court ne les relie (32 %), une entité n'est pas une notion (26 %). **Décision que cette mesure
+  impose (c'est ce que ce paragraphe prévoyait) : le travail porte sur l'extracteur avant l'intellect.** Le seuil pour passer à la
+  phase 6 est fixé à **50 % des triplets hors dates** sur cette même base ; les dates comptent dès que l'extracteur les produit.
 
 ## 4.2 — La justesse des réponses
 
@@ -396,6 +402,14 @@ se font ensuite, en parallèle des entraînements.
 
 ### Phase 3 — Ingérer Wikipédia dans takalaya (2 semaines)
 
+> **Faite le 25 octobre 2026** (`poc/ingestion/vers_takalaya.py`, test `poc/tests/test_ingestion.py`). Wikipédia simplifié, 241 787
+> articles : analyse spaCy 23 s sur 15 processus (parts gardées), ingestion dans takalaya d'abord 1 h 51 (fusion des groupes du POC,
+> lente), puis ~10 min avec la fusion contiguë ; 2,04 M d'événements distincts, 9,2 M de liens, 849 000 notions, 785 Mo. Le corpus
+> des paragraphes de 2Wiki (54 957) : 35 s d'ingestion, 239 000 événements distincts, 130 Mo. `to_text` est remplacé par un
+> échantillon lisible (`<base>.txt`) : la base entière ferait des centaines de Mo. Deux règles d'entités ajoutées devant l'extracteur
+> (`poc/ingestion/entites.py`) : les suites de noms propres liées deviennent une notion, « he / she / it » renvoie au titre de
+> l'article. Wikipédia anglais (11,6 Go) n'a pas été ingéré : la mesure de la phase 4 dit d'abord de corriger l'extracteur.
+
 **L'assistant** écrit `poc/ingestion/vers_takalaya.py` : relit les parts analysées par spaCy (le format du POC), et pour chaque
 phrase appelle le pont : `intern` pour les mots, `role` pour les rôles, `event(verbe, [(agent, x), (patient, y)])` pour la phrase,
 `group` pour les groupes nominaux, les parties de portée pour la négation et la modalité. D'abord sur Wikipédia simplifié, sur
@@ -406,6 +420,11 @@ d'ingestion, le nombre de composés, la taille du fichier. Puis la même chose p
 
 ### Phase 4 — Mesurer, sans aucun modèle de langage (1 semaine)
 
+> **Faite le 25 octobre 2026** : les deux pourcentages et la liste des 100 manques classés par cause sont dans
+> `poc/data/takalaya/<base>.couverture.txt`. Résultat : **5,1 %** de triplets couverts sur la base des paragraphes de 2Wiki (strict,
+> 2 sauts), 1,8 % sur Wikipédia simplifié (les entités de 2Wiki n'y sont pas) ; **ancres** : la réponse est à portée des entités de la
+> question dans 44,8 % des cas mesurables (2 sauts, 50 liens par nœud). Détail et décision : §4.1 et §7.4.
+
 **L'assistant** écrit `poc/mesures/couverture.py` : pour chaque question de 2WikiMultihopQA, prend ses triplets de preuve,
 résout les deux entités par `candidates`, le prédicat par un rôle, et vérifie que l'arête ou un chemin court existe dans takalaya.
 Il écrit aussi la mesure des **ancres** (§2.3) : la réponse est-elle sur un chemin court entre les entités de la question ?
@@ -415,6 +434,12 @@ absente, rôle absent, phrase mal analysée). **C'est ce résultat qui décide d
 porte sur l'extracteur avant l'intellect.
 
 ### Phase 5 — Le générateur de questions, et la réponse sans modèle (2 semaines)
+
+> **Faite le 25 octobre 2026** (`poc/jeux/generer.py`, `poc/intellect/sans_modele.py`, `poc/intellect/ancres.py`). Sur les questions
+> générées depuis la base : 90,5 % de réponses exactes (base de 2 000 articles), 79,5 % (Wikipédia simplifié, 4 258 questions), 75,6 %
+> (paragraphes de 2Wiki) ; le reste vient surtout de spaCy qui lit « What does the city copy? » comme un nom composé. Sur les vraies
+> questions de 2Wiki (2 000 premières du dev) : **0 %** pour le répondeur à un événement, **0 %** pour le répondeur par ancres. C'est
+> la référence à battre, et c'est cohérent avec la couverture de 5 % : on ne répond pas avec des faits qui ne sont pas dans la base.
 
 **L'assistant** écrit :
 1. `poc/jeux/generer.py` : depuis la base, des questions à réponse connue. Pour chaque composé lu au moins n fois, on masque
@@ -453,6 +478,59 @@ l'éditabilité (§4.3).
 La configuration retenue, sur un modèle de 500 M préentraîné sur 10 milliards de tokens. Le test final est celui de la cible de
 `ROADMAP.md` : on pose une question, on ouvre la mémoire, on corrige un fait, la réponse change ; et le test d'éditabilité
 passe à 95 sur 100.
+
+## 7.4 — La première campagne de mesures (25 octobre 2026) : ce qu'on sait maintenant
+
+**Ce qui a été construit et marche de bout en bout**, sur le serveur, sans aucun modèle de langage : télécharger un jeu (phase 0),
+l'analyser et l'ingérer dans takalaya (phase 3), mesurer la couverture (phase 4), générer des questions depuis la base et y répondre
+(phase 5), faire tourner les quatre démonstrations du POC d'origine sur takalaya (`poc/penser.py --graphe
+poc/data/takalaya/simple.rkyv`). Tout est testé (`cd poc && ../.venv/bin/python -m pytest tests -q`, 30 tests).
+
+**Les trois bases et la mesure de couverture.** La mesure a d'abord été trompeuse, puis corrigée ; les trois lignes sont gardées
+pour qu'on voie l'effet de chaque réglage :
+
+| Base | Règles d'ingestion | Résolution | Sauts | Triplets couverts | Ancres |
+|---|---|---|---|---|---|
+| paragraphes de 2Wiki, v1 | extracteur du POC seul | souple (mot de tête) | 3 | 52,8 % | 93,2 % |
+| paragraphes de 2Wiki, v2 | + noms propres fusionnés, pronoms → titre | souple | 3 | 44,8 % | 89,5 % |
+| paragraphes de 2Wiki, v3 | + fusion contiguë des groupes | **stricte** | **2** | **5,1 %** | 44,8 % |
+| Wikipédia simplifié (v1) | extracteur du POC seul | stricte | 2 | 1,8 % | 53,0 % |
+
+Lecture : avec la résolution souple, « Del Norte, Colorado » se rabat sur le mot commun « colorado », et avec trois sauts à travers
+des mots très connectés (« film », « director »), presque toute paire de mots est reliée : d'où un 52 % identique sur deux bases qui
+n'ont rien en commun. La mesure stricte est la bonne : elle dit que **l'extracteur du POC, réglé pour des notions communes, ne capte
+presque pas les faits sur des entités nommées**.
+
+**Les causes, par ordre de poids, avec la phrase qui les montre** (la liste complète : `2wiki-contextes.couverture.txt`) :
+
+1. **Les dates et les nombres** (11 367 triplets, 36 %) : « Sam Newfield (December 6, 1899 – November 10, 1964) was an American
+   director » — `forme_utile` écarte tout mot qui contient un chiffre. Correction : reconnaître une date (jour, mois, année) comme une
+   quantité takalaya (`quantity`, étape 4) et l'attacher au sujet par un rôle `naissance` / `mort` / `publication`.
+2. **Pas de chemin court entre deux entités présentes** (9 950, 32 %) : « He was born in Del Norte, Colorado » donne
+   `bear{agent: j. searle dawley, lieu: del norte}` et laisse « Colorado » comme simple voisin de « Del Norte » ; « He had seven children
+   by his wife, actress Maureen O'Sullivan » met l'épouse derrière « by » (rôle `moyen`) et « wife » derrière « children ».
+   Correction : des règles d'extraction par relation (lieu + apposition de lieu, « son of », « wife », « directed by ») — c'est le
+   JALON-EXTRACTEUR qui continue, mesuré triplet par triplet par cette liste.
+3. **Une entité qui n'est pas une notion** (8 222, 26 %) : « Manoel Cândido Pinto de Oliveira GCSE, GCIH (11 December 1908…) » — la
+   suite de noms propres absorbe les sigles et la parenthèse (« james searle dawley may ») ; « Weston-super-Mare » est coupé sur ses
+   tirets ; un titre de film en minuscules (« Polish-Russian War ») n'est pas une suite de noms propres. Correction : couper la fusion
+   sur les parenthèses et les virgules (l'analyse les a retirées : il faut garder leur position), traiter les titres entre guillemets
+   comme des entités, et aligner la forme des titres d'articles sur celle du texte.
+
+**Les deux façons de demander, sans modèle.** Le répondeur à un événement (`sans_modele.py`, la requête `matching` écrite par règles :
+c'est le module « C2 » sans modèle) et le répondeur par ancres (`ancres.py`, le §2.3 sans modèle) font tous deux 0 % sur 2Wiki et
+75 à 90 % sur les questions générées depuis la base. Conclusion : **la chaîne requête → takalaya → réponse fonctionne quand le fait
+est dans la base** ; ce qui manque, ce sont les faits. Aucune des quatre façons de brancher un modèle (C1 à C4) n'est testable avant
+la phase 6, et aucune ne sera meilleure que la couverture.
+
+**Ce que ça décide.** La phase suivante n'est pas la phase 6 (le modèle) mais **l'extracteur** : les trois corrections ci-dessus,
+chacune mesurée par la couverture stricte sur la base des paragraphes de 2Wiki (ingestion en 35 s, mesure en 10 min : la boucle est
+courte). Objectif : 50 % des triplets hors dates, puis les dates. Ensuite seulement : Wikipédia anglais, le 30 M, le 125 M, le banc.
+
+**À noter pour la suite.** L'ingestion est à un seul cœur côté Python (extraction + écriture) : 10 min pour Wikipédia simplifié,
+donc ~5 h pour Wikipédia anglais ; à paralléliser (extraire en parallèle, écrire dans takalaya en un seul processus) avant la phase
+3 anglaise. Le fichier `.rkyv` de Wikipédia simplifié pèse 785 Mo pour 2 M d'événements : l'anglais fera ~20 Go, à archiver en mmap
+(takalaya étape 8).
 
 ## 7.3 — Le calendrier, et les points de décision
 

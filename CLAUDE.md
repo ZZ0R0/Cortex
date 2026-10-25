@@ -145,13 +145,17 @@ les jeux dans `poc/data/jeux/<nom>/` avec un `MANIFEST.json` chacun : `2wiki` (1
 articles) sont téléchargés et vérifiés. `preshed` est épinglé < 3.0.14 (sinon spaCy ne charge aucun modèle). Les licences vérifiées :
 `docs/PLAN-INTELLECT.md` §3.5.
 
-**Ordre des travaux de l'assistant : 1. takalaya est fini côté Rust** (il reste le pas 4 de l'étape 10, qui se fait avec la
-phase 3) ; **2. Cortex**, phase 0 faite, **la phase 3 est la suivante** (ingérer Wikipédia simplifié dans takalaya par le pont Python :
-`poc/ingestion/vers_takalaya.py`), puis la phase 4 (la mesure de couverture sur 2Wiki). La phase 0 était décrite par la phase 0 de
-`docs/PLAN-INTELLECT.md` §7 (licences, `poc/jeux/telecharger.py`, environnement). Les
-entraînements se font sur cette machine, qui est le serveur (ML350, RTX 5070 Ti). Le POC
-existant (`poc/`, spaCy `en_core_web_lg`, parts reprises) est le point de départ de
-l'ingestion.
+**Phases 3, 4 et 5 de Cortex faites le 25 octobre 2026**, sur le serveur : `poc/ingestion/vers_takalaya.py` (ingestion, avec les
+règles d'entités de `poc/ingestion/entites.py`), `poc/mesures/couverture.py` (la couverture, résolution stricte par défaut),
+`poc/jeux/generer.py`, `poc/intellect/sans_modele.py`, `poc/intellect/ancres.py` ; `poc/penser.py` tourne sur takalaya
+(`cortex/graph_takalaya.py` : la bascule, étape 10 pas 4 de takalaya). Les bases : `poc/data/takalaya/simple.rkyv` (Wikipédia
+simplifié) et `2wiki-contextes.rkyv` ; les parts d'analyse spaCy dans `poc/data/analyse/` (jamais à refaire). **Le résultat qui
+décide** : 5,1 % des triplets de preuve de 2Wiki sont couverts (`docs/PLAN-INTELLECT.md` §4.1 et §7.4) : **le travail porte sur
+l'extracteur avant l'intellect** — les trois corrections à faire, par ordre de poids, sont listées en §7.4, chacune se mesure en
+10 min (`couverture.py` sur `2wiki-contextes.rkyv`, réingestion en 35 s).
+
+**Ordre des travaux de l'assistant : 1. l'extracteur** (dates, chemins entre entités, entités mal découpées : §7.4), mesuré par la
+couverture stricte jusqu'à 50 % hors dates ; **2.** Wikipédia anglais, puis la phase 6 (le 30 M, le 125 M) et le banc.
 
 **Les machines.** Cette machine EST le serveur (nom `S3RV3R`, vérifié le 25 octobre 2026) : 40 cœurs (80 fils), 62 Go de
 mémoire, RTX 5070 Ti 16 Go, pilote NVIDIA 615, Python 3.13. Pas de SSH à confirmer : on travaille dessus directement. Le disque
