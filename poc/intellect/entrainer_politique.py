@@ -59,8 +59,10 @@ def main(argv: list[str] | None = None) -> None:
     pl = Plongements.charger(args.base.with_suffix(".plongements.npz"))
     enc = Encodeur(pl)
     exemples = charger_traces(args.traces, enc, args.limite)
-    test = [e for e in exemples if zlib.crc32(" ".join(e.noms).encode() + str(e.cible).encode()) % 5 == 0]
-    train = [e for e in exemples if e not in test]
+    def au_test(e) -> bool:
+        return zlib.crc32((" ".join(e.noms) + str(e.cible)).encode()) % 5 == 0
+    test = [e for e in exemples if au_test(e)]
+    train = [e for e in exemples if not au_test(e)]
     appareil = "cuda" if torch.cuda.is_available() else "cpu"
     print(f"{len(exemples):,} exemples ({len(train):,} apprentissage, {len(test):,} test), {len(enc.roles)} rôles, {appareil}, encodage {time.time() - t0:.0f} s")
     modele = Politique(n_roles=max(64, len(enc.roles) + 8)).to(appareil)

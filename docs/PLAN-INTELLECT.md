@@ -544,6 +544,7 @@ pour qu'on voie l'effet de chaque réglage :
 | paragraphes de 2Wiki, v3 | + fusion contiguë des groupes | **stricte** | **2** | **5,1 %** | 44,8 % |
 | Wikipédia simplifié (v1) | extracteur du POC seul | stricte | 2 | 1,8 % | 53,0 % |
 | Wikipédia simplifié (v3) | les trois règles d'entités | stricte | 2 | 2,8 % | 33,2 % |
+| paragraphes de 2Wiki, v4 | + les dates en quantités (naissance, mort, publication, temps) | stricte | 2 | **17,8 %** | 43,2 % |
 
 Lecture : avec la résolution souple, « Del Norte, Colorado » se rabat sur le mot commun « colorado », et avec trois sauts à travers
 des mots très connectés (« film », « director »), presque toute paire de mots est reliée : d'où un 52 % identique sur deux bases qui
@@ -571,6 +572,17 @@ c'est le module « C2 » sans modèle) et le répondeur par ancres (`ancres.py`,
 75 à 90 % sur les questions générées depuis la base. Conclusion : **la chaîne requête → takalaya → réponse fonctionne quand le fait
 est dans la base** ; ce qui manque, ce sont les faits. Aucune des quatre façons de brancher un modèle (C1 à C4) n'est testable avant
 la phase 6, et aucune ne sera meilleure que la couverture.
+
+**Première correction, les dates (`poc/ingestion/dates.py`, le soir du 25 octobre)** : une date écrite devient une quantité takalaya
+`date{valeur: 18991206}` rattachée par `naissance`, `mort`, `publication` ou `temps` ; la couverture stricte passe de 5,1 % à **17,8 %**,
+« date of birth » de 0 à 56 %, « date of death » de 0 à 44 %. « publication date » reste à 5 % : le titre du film n'est pas une notion
+(cause 3), c'est la correction suivante.
+
+**Premier résultat du monde A (§2.4), le même soir** : la politique à pointeur (`politique.py`, 0,56 M de paramètres), entraînée 21 s
+par imitation sur 3 185 traces, choisit la bonne réponse parmi les candidats de takalaya dans **95,8 %** des 710 questions générées
+tenues à l'écart, contre **90,4 %** pour la règle (le vote par les comptes) ; la borne haute (la bonne réponse est parmi les
+candidats) est 97,2 %. C'est le « fini quand » (3) du §2.4, première moitié : la politique dépasse la règle là où la règle a des
+candidats. Reste : choisir entre plusieurs lectures (les 15 % de questions sans candidat), et 2Wiki.
 
 **Ce que ça décide.** La phase suivante n'est pas la phase 6 (le modèle) mais **l'extracteur** : les trois corrections ci-dessus,
 chacune mesurée par la couverture stricte sur la base des paragraphes de 2Wiki (ingestion en 35 s, mesure en 10 min : la boucle est
