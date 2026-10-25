@@ -1,0 +1,161 @@
+"""Vérifie le marcheur appris (intellect/marcheur.py) sur une base minuscule : les sorties d'un nœud, le départ, la recherche en largeur
+(la démonstration), l'encodage, une passe d'apprentissage qui fait baisser la perte puis une marche qui arrive à la réponse, et le pas
+de décision des comparaisons."""
+from __future__ import annotations
+
+import numpy as np
+import takalaya
+import torch
+
+from cortex.analyse import analyser
+from ingestion.vers_takalaya import FAMILLES, Ingestion
+from intellect.marcheur import (DIM, FINALES, K, But, Depart, Encodeur, Etat, Graphe, Marcheur, ReseauMarcheur, au_test,
+                                exemples_de_demonstration, finale_attendue, lots, nom_de_sortie, perte_cases_justes,
+                                plus_courts_chemins, sous_buts)
+from intellect.plongements import Plongements
+
+DOCS = [("Polish-Russian War", "Polish-Russian War is a 2009 Polish film directed by Xawery Żuławski."),
+        ("Xawery Żuławski", "Xawery Żuławski (born 22 December 1971 in Warsaw) is a Polish film director. "
+                            "He is the son of Andrzej Żuławski and Małgorzata Braunek."),
+        ("Blind Shaft", "Blind Shaft is a 2003 Chinese film directed by Li Yang.")]
+
+
+def base_minuscule():
+    """Trois articles ingérés comme le corpus : un film, son réalisateur (naissance, lieu, parents), un second film."""
+    t = takalaya.Takalaya("en", **FAMILLES)
+    ing = Ingestion(t)
+    for (titre, _), mots in zip(DOCS, analyser([texte for _, texte in DOCS])):
+        ing.document(mots, titre)
+    return t
+
+
+def plongements_aleatoires(base) -> Plongements:
+    """Un vecteur par notion (tiré au sort, fixé) : le test ne porte pas sur la qualité des plongements."""
+    ids = [i for i in range(1, base.allocated()) if not base.is_compound(i) and base.name(i)]
+    return Plongements(np.array(ids), np.random.default_rng(0).standard_normal((len(ids), DIM)).astype(np.float32))
+
+
+def test_sorties_et_texte():
+    """Depuis le film : le lien `→publication→ date`, les liens `→pays→`, et l'autre partie de l'événement `direct` (le réalisateur, par
+    `patient→agent`) ; depuis le réalisateur : ses parents par `enfant→parent`. Le texte d'une date est « AAAA-MM-JJ »."""
+    t = base_minuscule()
+    g = Graphe(t)
+    film = t.id("polish russian war")
+    sorties = g.sorties(film)
+    noms = {nom_de_sortie(g, s): g.texte(s.cible) for s in sorties}
+    assert noms["patient→agent(direct)"] == "xawery żuławski"
+    assert noms["→publication→"] == "2009-00-00"
+    assert "polish" in {g.texte(s.cible) for s in sorties if nom_de_sortie(g, s) == "→pays→"}
+    # le verbe « direct » est une cible de lien (`→patient→ direct`), mais depuis ce verbe aucun événement n'est une sortie : il n'y est
+    # que la tête, pas une partie
+    verbe = t.id("direct")
+    assert all(s.genre == "lien" for s in g.sorties(verbe))
+    realisateur = t.id("xawery żuławski")
+    parents = {g.texte(s.cible) for s in g.sorties(realisateur) if nom_de_sortie(g, s) == "enfant→parent(parent)"}
+    assert parents == {"andrzej żuławski", "małgorzata braunek"}
+    date = next(s.cible for s in g.sorties(realisateur) if nom_de_sortie(g, s) == "→naissance→")
+    assert g.est_date(date) and g.valeur(date) == 19711222.0 and g.texte(date) == "1971-12-22"
+    assert g.doc_principal(film) is not None
+    # la coupure à K : un graphe à k = 1 ne garde que la sortie la plus comptée
+    assert len(Graphe(t, k=1).sorties(realisateur)) == 1 and len(g.toutes_les_sorties(realisateur)) > 1
+
+
+def test_depart_par_les_titres_et_la_casse():
+    titres = ["Blind Shaft", "The Mask of Fu Manchu", "Charles Brabin", "Li Yang"]
+    assert Depart.titres_dans("Which film came out first, Blind Shaft or The Mask Of Fu Manchu?", titres) == ["Blind Shaft", "The Mask of Fu Manchu"]
+    assert Depart.titres_dans("Who is the mother of the director of film Polish-Russian War (Film)?", ["Polish-Russian War (film)", "Xawery Żuławski"]) == ["Polish-Russian War (film)"]
+    assert Depart.casse_de_titre("Who is the mother of the director of film Polish-Russian War (Film)?") == ["Polish-Russian War (Film)"]
+    assert Depart.casse_de_titre("Which film came out first, Blind Shaft or The Mask Of Fu Manchu?") == ["Blind Shaft", "The Mask Of Fu Manchu"]
+    t = base_minuscule()
+    d = Depart(t)
+    assert d.entites("Who directed Blind Shaft?", [("Blind Shaft", []), ("Li Yang", [])]) == [("Blind Shaft", t.id("blind shaft"))]
+    assert d.entites("Who directed Polish-Russian War (Film)?") == [("Polish-Russian War (Film)", t.id("polish russian war"))]
+
+
+def test_recherche_en_largeur():
+    """La démonstration vient de la base : du film à la mère du réalisateur en deux pas, `patient→agent(direct)` puis
+    `enfant→parent(parent)` ; du réalisateur à sa date de naissance en un pas ; rien vers une réponse absente ; la coupure à K peut
+    cacher un chemin que toutes les sorties trouvent."""
+    t = base_minuscule()
+    g = Graphe(t)
+    film, realisateur = t.id("polish russian war"), t.id("xawery żuławski")
+    d = plus_courts_chemins(g, film, But(g, "Małgorzata Braunek"))
+    assert d is not None and d.longueur == 2 and d.buts == {t.id("małgorzata braunek")}
+    assert d.roles(g) == "patient→agent(direct) · enfant→parent(parent)"
+    assert set(d.bons) == {film, realisateur} and len(d.chemins) == 1
+    # le but par la valeur d'une date, avec la tolérance sur le jour inconnu
+    d = plus_courts_chemins(g, realisateur, But(g, "22 December 1971"))
+    assert d is not None and d.longueur == 1 and d.roles(g) == "→naissance→"
+    assert plus_courts_chemins(g, film, But(g, "1971")) .longueur == 2            # film → réalisateur → sa naissance (année seule)
+    assert plus_courts_chemins(g, film, But(g, "Li Yang")) is None               # pas de chemin : l'autre film n'est pas relié
+    assert plus_courts_chemins(g, film, But(g, "polish russian war")).longueur == 0   # la réponse est le départ
+    # hors des K : à k = 1, seule la sortie la plus comptée du réalisateur (→lieu_naissance→ warsaw, compte 2) reste
+    g1 = Graphe(t, k=1)
+    assert plus_courts_chemins(g1, realisateur, But(g1, "Małgorzata Braunek")) is None
+    assert plus_courts_chemins(g1, realisateur, But(g1, "Małgorzata Braunek"), toutes=True) is not None
+    assert plus_courts_chemins(g1, realisateur, But(g1, "Warsaw")).longueur == 1
+
+
+def test_apprentissage_et_marche():
+    """Les pas de la démonstration encodés ; quelques pas d'AdamW font baisser la perte ; le marcheur, en mode glouton, part du film et
+    s'arrête sur la mère du réalisateur."""
+    t = base_minuscule()
+    g = Graphe(t)
+    enc = Encodeur(g, plongements_aleatoires(t))
+    film = t.id("polish russian war")
+    question = "Who is the mother of the director of film Polish-Russian War?"
+    demo = plus_courts_chemins(g, film, But(g, "Małgorzata Braunek"))
+    exemples = exemples_de_demonstration(enc, question, demo, k=0, n_entites=1)
+    assert len(exemples) == 3                                   # au film, au réalisateur, à la mère (« répondre ici »)
+    assert exemples[0].justes.sum() == 1 and exemples[0].justes[K] == 0 and exemples[2].justes[K] == 1
+    assert exemples[1].hist_roles[0] != 0 and exemples[1].masque.sum() == len(g.sorties(t.id("xawery żuławski"))) + 1
+    # la seconde question : « when was the director born » → la date, pour que le réseau doive lire la question
+    question2 = "When was the director of film Polish-Russian War born?"
+    demo2 = plus_courts_chemins(g, film, But(g, "22 December 1971"))
+    exemples += exemples_de_demonstration(enc, question2, demo2, k=0, n_entites=1)
+    torch.manual_seed(0)
+    reseau = ReseauMarcheur(enc.n_roles, d=64, couches=1)
+    lot = next(lots(exemples, len(exemples), "cpu"))
+    reseau.eval()
+    avant = float(perte_cases_justes(reseau(*lot[:8]), lot[8]))
+    opt = torch.optim.AdamW(reseau.parameters(), lr=3e-3)
+    reseau.train()
+    for _ in range(60):
+        opt.zero_grad()
+        perte = perte_cases_justes(reseau(*lot[:8]), lot[8])
+        perte.backward()
+        opt.step()
+    reseau.eval()
+    apres = float(perte_cases_justes(reseau(*lot[:8]), lot[8]))
+    assert apres < avant and apres < 0.2
+    m = Marcheur(g, enc, reseau)
+    with torch.no_grad():
+        r1, r2 = m.repondre_lot([(question, None, [("Polish-Russian War", film)]), (question2, None, [("Polish-Russian War", film)])])
+    assert r1.texte == "małgorzata braunek" and [nom_de_sortie(g, s) for s in r1.marches[0].sorties] == ["patient→agent(direct)", "enfant→parent(parent)"]
+    assert r2.texte == "1971-12-22"
+    assert "małgorzata braunek" in m.lire(r1)
+    sans = m.repondre_lot([("Who?", None, [("Inconnu", None)])])[0]
+    assert sans.texte is None and sans.raison == "entité absente"
+
+
+def test_decision_et_preuves():
+    """Le pas de décision : deux marches arrêtées sur deux dates → les quatre actions finales, le signe de la différence ; les sous-buts
+    lus dans les preuves ; l'action finale attendue."""
+    t = base_minuscule()
+    g = Graphe(t)
+    enc = Encodeur(g, plongements_aleatoires(t))
+    d1 = next(s.cible for s in g.sorties(t.id("polish russian war")) if nom_de_sortie(g, s) == "→publication→")
+    d2 = next(s.cible for s in g.sorties(t.id("blind shaft")) if nom_de_sortie(g, s) == "→publication→")
+    ex = enc.encoder(Etat("Which film came out first, Polish-Russian War or Blind Shaft?", 1, 1, [], k=0, n_entites=2, decision=True, fins=(d1, d2)),
+                     bons_finaux={"entite_2"})
+    assert ex.masque.sum() == len(FINALES) and ex.masque[:K + 1].sum() == 0
+    case = K + 1 + FINALES.index("entite_2")
+    assert ex.justes[case] == 1 and ex.actions[case, -4] == 1.0          # 2009 > 2003 : le signe vaut +1
+    q = {"question": "Which film came out first, Polish-Russian War or Blind Shaft?", "answer": "Blind Shaft", "type": "comparison",
+         "evidences": [["Polish-Russian War", "publication date", "2009"], ["Blind Shaft", "publication date", "2003"]]}
+    entites = [("Polish-Russian War", 1), ("Blind Shaft", 2)]
+    assert sous_buts(q, entites) == ["2009", "2003"] and finale_attendue(q, entites) == "entite_2"
+    assert finale_attendue({**q, "answer": "yes"}, entites) == "oui"
+    q2 = {"evidences": [["A", "director", "X"], ["B", "director", "Y"], ["X", "date of birth", "1900"], ["Y", "date of birth", "1950"]]}
+    assert sous_buts(q2, [("A", 1), ("B", 2)]) == ["1900", "1950"]
+    assert isinstance(au_test("Who?"), bool)

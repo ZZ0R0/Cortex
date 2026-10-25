@@ -760,6 +760,69 @@ fausse) ; le mieux documenté partout (3 460 justes, 412 fausses) ou le plus lon
 « his older brother X », la parenthèse « année – date », la mère écrite en `pere`, les non-lieux après « died at/in », le nom de
 naissance (« born X ») pris pour un lieu ou pour une autre personne.
 
+**Le marcheur appris (le soir du 25 octobre 2026 : `poc/intellect/marcheur.py`, `entrainer_marcheur.py`, `tests/test_marcheur.py`) — la
+pièce 3 du §2.4 sous sa forme décidée : le cortex parcourt takalaya, aucun chemin n'est écrit.** Ce qui reste déterministe : le départ (les
+titres du contexte de 2Wiki présents dans le texte de la question, résolus en notions par le `Resolveur` de `couverture.py` : 95,8 % des
+12 576 questions ont toutes leurs entités) et les plongements (`2wiki-marcheur.plongements.npz` : 89 708 notions à ≥ 3 liens, 5 s sur la
+carte). Les actions offertes à un nœud, sans règle : chaque lien de profil `→rôle→ cible` (51 rôles — la façade n'énumère pas les rôles,
+ils sont lus une fois dans `to_text()`) et chaque événement où le nœud est **partie** (pas seulement la tête : depuis le verbe `conjoint`
+on atteindrait n'importe quel époux de la base) → chacune des autres parties avec son rôle ; triées par compte, coupées à K = 64 ; plus
+« répondre ici » ; pour une question à deux entités, une marche par entité puis un pas de décision à quatre actions (`entite_1`,
+`entite_2`, `oui`, `non`) dont les traits sont le signe de la différence des deux valeurs et l'égalité des deux noms (`meme_pays`). H = 4
+pas. Le réseau : 6,16 M de paramètres (d = 256 ; deux couches d'attention sur [l'état, les 32 mots de la question en plongements + une
+table hachée apprise de 8 192 cases, l'historique des rôles et verbes suivis] ; deux couches de décodeur où les actions regardent cette
+mémoire ; un score par action).
+
+**Les démonstrations viennent de la base, pas d'une règle** : une recherche en largeur sur les mêmes sorties, de l'entité à la réponse (le
+but : la même comparaison que `meme_reponse` — une date par sa valeur, un pays par son nom canonique) ; pour une comparaison, le sous-but
+de chaque marche est lu dans les preuves de 2Wiki (`evidences` : El Tonto → director → Charlie Day → date of birth → « February 9, 1976 »)
+et la bonne décision est l'entité dont le titre est la réponse. 12 576 questions préparées en 391 s (6 processus), en cache dans
+`dev.json.marcheur.demos.jsonl`. **La borne** (un chemin existe dans la base, K sorties) : **≤ 2 pas 37,6 %** (compositional 28,3 %,
+inference 23,4 %, comparison 57,6 %, bridge_comparison 41,1 %) ; ≤ 4 pas 65,6 % — mais les chemins de 3 et 4 pas sont presque tous des
+coïncidences par des hubs (`→conjonction→`, `→possession→`, « film » à 17 613 sorties : « When did John V's father die? » atteint l'année
+1516 par `→alias→ · epoux→epoux(conjoint) · epoux→epoux(conjoint) · →mort→`, la mort d'un autre) : les démonstrations d'imitation sont les
+chemins ≤ 2 (27 787 pas encodés). Les chemins fréquents (un événement traversé = un pas) : compositional `patient→agent(direct) ·
+→lieu_naissance→` 204, `· →nationalite→` 129, `· patient→lieu(bear)` 71, `· →lieu_mort→` 65 ; inference `enfant→parent(parent) ·
+enfant→parent(parent)` 47, `· enfant→pere(parent)` 35, `enfant→pere(parent) · enfant→pere(parent)` 30 ; comparison `→naissance→ ‖
+→naissance→` 680, `→publication→ ‖ →publication→` 419, `→pays→ ‖ →pays→` 258 ; bridge `patient→agent(direct) · →naissance→` des deux côtés
+451, `· →mort→` 259. **Hors des K** : 1 362 questions (10,8 %) ont un chemin ≤ 2 avec toutes les sorties mais pas avec les 64 premières
+(compositional 689, bridge 316, comparison 291) ; **sans chemin** : 3 530 (28,1 %) ; entité absente : 592 (4,7 %).
+
+**Le score, de bout en bout, sur les 2 474 questions de test** (20 % par crc32 du texte, comme `entrainer_politique.py` ; le marcheur part
+de l'entité, marche seul, s'arrête ; 12 époques d'imitation puis 6 de REINFORCE — récompense 1 si le texte d'arrêt est la réponse, −0,02
+par pas, ligne de base mobile, perte d'imitation mêlée — 325 s sur la RTX 5070 Ti) : **41,3 %** de réponses exactes ; compose sur les
+mêmes questions : **27,6 %** ; la borne ≤ 2 sur ces questions : 37,0 %. Par type : comparison 74,2 % (compose 54,1 %), bridge_comparison
+66,7 % (39,8 %), compositional 17,5 % (12,3 %), inference 12,1 % (6,2 %). **Lire les comparaisons avec prudence** : tirer l'entité au sort
+donne 50 % ; le réseau non entraîné fait déjà 17,1 % en tout et 40 % en bridge. La mesure stricte, **« fondée »** (juste ET chaque marche
+arrêtée sur le but de sa démonstration) : **26,6 %** (comparison 47,3 %, bridge 35,3 %, compositional 15,3 %, inference 9,0 %) — à
+égalité avec compose (27,6 %), sans un seul chemin écrit. Sur compositional et inference, 211 des 215 marches justes font 2 pas (`the fj
+holden —patient→agent(direct)→ michael thornhill —→lieu_naissance→→ sydney australia ▪`). L'imitation seule donne 40,1 % (fondées 27,7 %) ;
+le renforcement ajoute 1,2 point, sur la décision des comparaisons seulement. Refus : 110 (entité absente). **Les 1 452 échecs par
+cause** : pas de chemin dans la base 624 (43 %), pas de chemin court — seulement une coïncidence à 3–4 pas 336 (23 %), sortie hors des K
+190 (13 %), **mauvais pas 145 (10 %)**, entité absente 110 (8 %), décision fausse 35, arrêt trop tôt 5, arrêt trop tard 4. Les deux tiers
+des échecs sont la base, 13 % la coupure à K, 13 % le marcheur lui-même.
+
+**L'éditabilité du marcheur** (20 questions justes du test ; le fait final — la dernière sortie de la marche — changé en mémoire avec les
+gestes de `mesures/editabilite.py` : un lien par `replace` à 0 + `accumulate`, un événement par `compound` à compte_max + 1 ; une date
+devient la même + 10 ans, une notion devient la réponse d'une autre question du même rôle ; le marcheur est rejoué, puis la base remise) :
+**14 suivent, 6 restent, 0 autres**. Les 12 liens suivent tous (`óskar jónasson →naissance→ 1963-06-30` → 1973-06-30 ; `michael thornhill
+→lieu_naissance→ sydney australia` → grosvenor square london) sauf `bono →nationalite→ ireland`, où le lien jumeau `→nationalite→ irish`
+porte encore la réponse ; les 8 événements : 3 suivent (`homi wadia epoux→epoux(conjoint) fearless nadia` → margaret ravensberg,
+`adalbert ii enfant→pere(parent)`), 4 restent **parce que la façade ne baisse pas le compte d'un composé** : l'ancien événement reste une
+sortie à côté du nouveau (compte 1 contre 2) et le réseau, qui ne lit pas que le compte, choisit encore l'ancien (`jake scott
+enfant→pere(parent) ridley scott`) ; 1 est un chemin de coïncidence (`united kingdom lieu→lieu(work) united states`).
+
+**Ce que ça décide.** La thèse tient sur ce banc : le chemin n'est plus écrit par nous, le marcheur l'apprend depuis la base et fait jeu
+égal avec le programme à la main sur la mesure stricte (26,6 contre 27,6 %), mieux sur l'exact (41,3 contre 27,6 %), et 14 réponses sur 20
+suivent un fait changé sans réentraînement. Ce qui le borne est la base (66 % des échecs), puis la coupure à K (13 %), puis lui (13 %). La
+suite du marcheur : (1) la coupure — laisser voir 128 sorties ou trier autrement que par compte ; (2) trois méthodes manquent à la façade
+takalaya, contournées ici : énumérer les rôles (lus dans `to_text()`, 64 Mo), l'id d'un document par son titre (`provenance` rend des ids
+de documents, rien ne résout « Polish-Russian War (film) » → 273 ; remplacé par l'article le plus fréquent dans la provenance des
+événements du nœud), baisser le compte d'un composé (les 4 éditions qui restent) ; (3) la décision des comparaisons (35 fausses) et le
+sens « first / later » appris par la table de mots. La base est figée dans `2wiki-marcheur.rkyv` (copie de la v10 : une réingestion
+concurrente déplacerait les ids sous les plongements). Fichiers écrits : `dev.json.marcheur.pt`, `.marcheur.json`, `.marcheur.test.jsonl`.
+Tests : `tests/test_marcheur.py`, 5 verts (sorties, départ, recherche en largeur, apprentissage + marche, décision), 80 verts sur `poc/tests`.
+
 ## 7.3 — Le calendrier, et les points de décision
 
 | Phase | Durée estimée | Décision à prendre avant |
