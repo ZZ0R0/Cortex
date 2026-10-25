@@ -174,6 +174,10 @@ s'arrête après les parts ; `--parts-max N` n'ingère que les N premières part
 parts par base). L'archive mmap de takalaya (étape 8, `archive.rs`) est la voie pour une base plus grande que la mémoire : à exposer
 au pont Python quand on y arrive.
 
+**Wikipédia anglais : analyse spaCy TERMINÉE le 26 octobre 2026** (512 parts, 27 Go, `poc/data/analyse/wikipedia/`, nouveau format avec
+forme écrite et frontières justes : à ne jamais refaire) ; l'ingestion se fait par étapes (`--parts-max`), première mesure de mémoire
+sur 20 parts en cours (`wikipedia-p20.rkyv`).
+
 **Wikipédia anglais** (6 407 814 articles, `poc/data/corpus/wikipedia.txt`, 19 Go) : exporté le 25 octobre au soir ; analyse spaCy
 relancée avec le nouveau cache en 20 processus (`vers_takalaya.py --source wikipedia --processus 20`, journal dans le scratchpad de
 la session) ; compter plusieurs heures d'analyse puis l'ingestion à un seul cœur (à paralléliser, PLAN §7.4). Ne pas relancer en
