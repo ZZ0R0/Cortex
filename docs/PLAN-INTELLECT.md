@@ -294,10 +294,12 @@ déclarés par calque. `🔸` Position : **après** l'intégration, et seulement
 
 ## 7.0 — Ce qu'il faut savoir sur les machines
 
-- **Le portable** (cette machine) n'a pas de carte NVIDIA : un processeur graphique AMD intégré, 1,6 To de disque libre. Il
-  sert au développement, aux tests et aux petites ingestions.
-- **Le serveur** (ML350 Gen10, 40 cœurs, 64 Go de RAM, RTX 5070 Ti 16 Go) porte l'ingestion complète de Wikipédia, les mesures
-  à l'échelle et tout l'entraînement. `⬜` À confirmer : il est accessible par SSH depuis le portable.
+- **Le portable** n'a pas de carte NVIDIA : un processeur graphique AMD intégré, 1,6 To de disque libre. Il sert au
+  développement, aux tests et aux petites ingestions.
+- **Le serveur** (ML350 Gen10, nom `S3RV3R`, 40 cœurs / 80 fils, 62 Go de RAM, RTX 5070 Ti 16 Go, Python 3.13) porte l'ingestion
+  complète de Wikipédia, les mesures à l'échelle et tout l'entraînement. `✅` Confirmé le 25 octobre 2026 : l'assistant travaille
+  directement dessus (les deux dépôts y sont clonés dans `/home/zyx/Documents/`). Son disque système est plein à 89 % (199 Go libres
+  le 25 octobre 2026) : la place se vérifie avant chaque téléchargement.
 - **Le POC actuel** (`poc/`) analyse le texte avec spaCy `en_core_web_lg`, par parts reprises en cas d'arrêt, et construit un
   graphe de 289 441 notions d'un seul mot. Son extracteur est le point de départ de l'ingestion dans takalaya : les décisions
   du `JALON-EXTRACTEUR.md` (les rôles viennent de la grammaire, les groupes de la grammaire et de la récurrence, les poids du

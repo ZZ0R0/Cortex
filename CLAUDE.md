@@ -141,9 +141,10 @@ base V0, `graphe.npz`, 289 441 notions) n'y est pas et spaCy n'est pas installé
 **Ordre des travaux de l'assistant : 1. takalaya est fini côté Rust** (il reste le pas 4 de l'étape 10, qui attend
 l'environnement Cortex) ; **2. Cortex**, par la phase 0 de
 `docs/PLAN-INTELLECT.md` §7 (licences, `poc/jeux/telecharger.py`, environnement). Les
-entraînements se font sur le serveur (ML350, RTX 5070 Ti), pas sur le portable. Le POC
+entraînements se font sur cette machine, qui est le serveur (ML350, RTX 5070 Ti). Le POC
 existant (`poc/`, spaCy `en_core_web_lg`, parts reprises) est le point de départ de
 l'ingestion.
 
-**Les machines.** Le portable n'a pas de carte NVIDIA. L'accès SSH au serveur est à
-confirmer au début de la phase 0.
+**Les machines.** Cette machine EST le serveur (nom `S3RV3R`, vérifié le 25 octobre 2026) : 40 cœurs (80 fils), 62 Go de
+mémoire, RTX 5070 Ti 16 Go, pilote NVIDIA 615, Python 3.13. Pas de SSH à confirmer : on travaille dessus directement. Le disque
+système est plein à 89 % (199 Go libres sur 1,8 To le 25 octobre 2026) : vérifier la place avant chaque téléchargement de corpus.
