@@ -456,31 +456,34 @@ def entrainer_verificateur(marcheur: Marcheur, prepares_train: list[dict], epoqu
     d'entraînement, ceux dont l'arrêt est la réponse : entropie croisée binaire, positifs pondérés par le déséquilibre. C'est un apprentissage
     par contraste — il voit les mauvais chemins, que l'imitation ne montre jamais."""
     marcheur.reseau.eval()
+    t0 = time.time()
     paires = candidats_etiquetes(marcheur, prepares_train)
+    duree_candidats = time.time() - t0
     if not paires:
         return {"candidats": 0}
     enc = marcheur.enc
-    exemples = [enc.encoder_relations(etat) if marcheur.g.mode == "relations" else enc.encoder(etat) for etat, _ in paires]
-    etiquettes = torch.tensor([float(j) for _, j in paires], device=marcheur.appareil)
-    positifs = float(etiquettes.sum())
+    positifs = sum(1 for _, j in paires if j)
     poids = torch.tensor((len(paires) - positifs) / max(1.0, positifs), device=marcheur.appareil)
-    tenseurs = Tenseurs(exemples, marcheur.appareil)
     optimiseur = torch.optim.AdamW(marcheur.reseau.verif.parameters(), lr=lr, weight_decay=0.01)
     perte_totale = 0.0
+    # en flux : les états restent légers en mémoire, chaque lot est encodé (cache par nœud) et transféré au moment de l'apprentissage —
+    # tout empiler sur la carte (140 000 états × 119 Ko) débordait les 16 Go
     for _ in range(epoques):
-        ordre = torch.randperm(len(paires), device=marcheur.appareil)
+        random.shuffle(paires)
         for i in range(0, len(paires), lot):
-            idx = ordre[i:i + lot]
-            t = tuple(tenseurs.t[c][idx].float() if tenseurs.t[c].dtype == torch.float16 else tenseurs.t[c][idx] for c in Tenseurs.CHAMPS)
+            morceau = paires[i:i + lot]
+            exemples = [enc.encoder_relations(etat) if marcheur.g.mode == "relations" else enc.encoder(etat) for etat, _ in morceau]
+            etiquettes = torch.tensor([float(j) for _, j in morceau], device=marcheur.appareil)
+            t = next(lots(exemples, len(exemples), marcheur.appareil))
             scores = marcheur.reseau.juger(*t[:8])
-            perte = torch.nn.functional.binary_cross_entropy(scores, etiquettes[idx], weight=torch.where(etiquettes[idx] > 0, poids, torch.ones_like(poids)))
+            perte = torch.nn.functional.binary_cross_entropy(scores, etiquettes, weight=torch.where(etiquettes > 0, poids, torch.ones_like(poids)))
             optimiseur.zero_grad()
             perte.backward()
             optimiseur.step()
             perte_totale = float(perte)
     marcheur.reseau.verif_entraine = True
     marcheur.reseau.eval()
-    return {"candidats": len(paires), "positifs": int(positifs), "perte": round(perte_totale, 4)}
+    return {"candidats": len(paires), "positifs": int(positifs), "perte": round(perte_totale, 4), "duree_candidats_s": round(duree_candidats)}
 
 
 def choisir_seuil(marcheur: Marcheur, validation: list[dict]) -> tuple[float, list[dict]]:
@@ -799,7 +802,7 @@ def main(argv: list[str] | None = None) -> None:
     # le vérificateur (le juge des candidats du faisceau) et le seuil de refus, calés sur l'entraînement et la validation
     verif = None
     courbe_seuil = None
-    if marcheur.faisceau > 1 and args.epoques_verificateur > 0 and args.modele is None:
+    if marcheur.faisceau > 1 and args.epoques_verificateur > 0 and not getattr(marcheur.reseau, "verif_entraine", False):
         t_vf = time.time()
         verif = entrainer_verificateur(marcheur, train, epoques=args.epoques_verificateur)
         verif["duree_s"] = round(time.time() - t_vf)
@@ -835,7 +838,7 @@ def main(argv: list[str] | None = None) -> None:
                "duree_imitation_s": round(duree_imitation), "duree_renforcement_s": round(duree_rl), "duree_s": round(time.time() - t0),
                "profil_test": profil_test, "tensorboard": nom_run, "faisceau": marcheur.faisceau, "seuil": marcheur.seuil, "verificateur": verif,
                "courbe_seuil": courbe_seuil, "demos": args.demos}
-    if args.modele is None:
+    if args.modele is None or verif is not None:
         torch.save({"etat": marcheur.reseau.state_dict(), "roles": enc.noms_roles,
                     "forme": {"mode": args.mode, "sauts": args.sauts, "decision": args.decision, "d": args.d, "couches": args.couches,
                               "faisceau": marcheur.faisceau, "seuil": marcheur.seuil, "verif_entraine": bool(getattr(marcheur.reseau, "verif_entraine", False))}},
