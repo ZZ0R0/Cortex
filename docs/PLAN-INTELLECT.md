@@ -1201,3 +1201,90 @@ journaux TensorBoard du même nom.
 
 Soit environ cinq mois jusqu'au test final, si les phases s'enchaînent. **La phase 1 commence tout de suite et passe avant
 la phase 0** ; les étapes 7, 8 et 9 de takalaya se font pendant les phases 6 et 7.
+
+---
+
+# 8. Le plan pour un système solide (26 octobre 2026, à la demande de l'utilisateur : « pas de triche, du solide »)
+
+**Le constat chiffré qui fonde ce plan.** Sur le test de 2Wiki (2 474 questions), le marcheur fait 49 % ; la base ne permet que 63 % (un
+chemin existe) ; sur les cas où le chemin existe, le marcheur est à 78 %, et à 95 % sur les comparaisons. Le maillon faible est la lecture
+du texte : 76 % des faits de preuve sont dans la base, donc 55 % des questions ont tous leurs faits. L'extracteur est une cascade de règles
+sur l'arbre spaCy ; ses manques mesurés : arbres faux (tirets, casse de titre, noms nobles à virgules), tournures non couvertes (fragments
+sans verbe, coordinations), coréférence limitée à he/she, entités sans identité (une personne = plusieurs graphies, les faits dispersés
+entre elles), faits absents des paragraphes fournis (258 pères), contradictions non arbitrées. Chaque chantier ci-dessous porte un état
+(**proposé** tant que l'utilisateur n'a pas tranché), sa mesure de fin, et qui le fait.
+
+## 8.1 — Instrumentation d'abord : savoir exactement pourquoi un fait manque
+
+- **8.1.1 Le banc de l'extracteur par phrase** (`poc/mesures/banc_extracteur.py`) : pour chaque fait de preuve de dev, la phrase du
+  paragraphe qui le contient (alignement par les noms des deux entités), et le verdict : *écrit juste* / *écrit faux* (autre objet) /
+  *non écrit* / *fait absent des paragraphes*. Sortie : une table par relation (les quatre verdicts en %), et pour les « non écrit » un
+  échantillon lu avec l'arbre spaCy. Mesure de fin : la table existe, recalculée à chaque commit de l'extracteur. — assistant, 1 jour.
+- **8.1.2 Les 797 questions sans chemin du test**, classées par le banc (absent des paragraphes / non lu / mal lu / graphie) : la part
+  « absent des paragraphes » est le plafond du jeu lui-même, à retirer du dénominateur « possible ». — même outil.
+- **8.1.3 Un tableau de bord de la chaîne** (`poc/mesures/tableau.py`) : à chaque commit, une ligne JSON (couverture par relation,
+  précision des alias sur 200, compose, borne du marcheur, marcheur exact / fondées / précision quand il répond / refus justifiés,
+  éditabilité) écrite dans `poc/data/mesures/journal.jsonl`, et TensorBoard pour les entraînements. Plus aucun chiffre rapporté sans
+  cette ligne. — assistant, ½ jour.
+
+## 8.2 — L'identité des entités : un nœud par article, les mentions rattachées
+
+- **8.2.1 L'index des articles** : les 6,4 M de titres Wikipédia (déjà exportés) deviennent un index « forme normalisée → titre », avec
+  les redirections si on les récupère (le dump en a) ; chaque mention de nom propre d'un paragraphe est rattachée au titre le plus
+  probable (exact, puis sans parenthèse, puis par la forme longue du sujet de l'article, puis par les alias déjà écrits). Le nœud canonique
+  d'une personne est son titre d'article ; toute autre graphie est un `alias`. Mesure de fin : sur 200 mentions tirées au sort, ≥ 95 % de
+  rattachements justes (lecture humaine) ; le marcheur « alias gratuit » ne gagne plus rien (aujourd'hui 44 / 841). — agent, 2 jours.
+- **8.2.2 La coréférence au-delà des pronoms** : « the film », « the couple », « his father », « the director » ramenés à l'entité du
+  paragraphe (le sujet de l'article, ou la dernière entité du type demandé) ; une règle d'abord, mesurée par le banc 8.1.1 sur les
+  faits « non écrit » qu'elle récupère. — agent, 1 jour.
+
+## 8.3 — L'extracteur appris pour les relations typées (le changement de fond)
+
+- **8.3.1 La supervision distante** : depuis 2Wiki train (167 454 questions, ≈ 300 000 triplets de preuve avec leurs paragraphes), un
+  jeu de phrases étiquetées : (phrase, entité sujet, entité objet, relation) quand les deux entités sont dans la phrase, « aucune »
+  sinon ; une vingtaine de relations (director, date of birth/death, place of birth/death, father, mother, spouse, child, sibling,
+  country, country of citizenship/origin, publication date, performer, composer, educated at, employer, award received, inception…).
+  Mesure de fin : la taille par relation et un échantillon lu (≥ 90 % d'étiquettes justes sur 100). — agent, 1 jour.
+- **8.3.2 Le lecteur appris** (`poc/ingestion/lecteur.py`) : un classifieur (phrase avec les deux entités marquées → relation ou aucune),
+  petit (un encodeur de phrase ouvert et léger ou spaCy + traits, à comparer), entraîné sur 8.3.1, qui écrit dans takalaya les mêmes
+  liens et événements que les règles (mêmes rôles, mêmes formats). Les règles restent pour les relations non typées (l'extracteur
+  général). Arbitrage quand règle et lecteur se contredisent : provenance + compte, le lecteur gagne au-dessus d'un seuil de confiance.
+  Mesure de fin : couverture stricte des faits de preuve sur dev ≥ 90 % par relation typée, précision ≥ 90 % (banc 8.1.1), sans baisse
+  des autres relations. — assistant + agent, 3 jours.
+- **8.3.3 Les contradictions** : deux dates de mort, deux pères : la règle « parenthèse biographique d'abord » généralisée en un
+  arbitrage par provenance (l'article de la personne gagne), les perdants gardés à compte 0 (visibles, non lus). — agent, ½ jour.
+
+## 8.4 — Les bases
+
+- **8.4.1 `2wiki-tout` v3** avec 8.2 + 8.3 : la base d'entraînement du marcheur (contextes de train + dev). Mesure : couverture dev ≥ 90 %.
+- **8.4.2 Wikipédia anglais par étapes** (`--parts-max`), avec l'archive mmap de takalaya exposée au pont Python quand une base ne tient
+  plus en mémoire (étape 8 de takalaya). Mesure : les 12 576 questions du dev de 2Wiki posées sur la base Wikipédia (pas les contextes) :
+  c'est le test « monde réel ».
+
+## 8.5 — Le marcheur
+
+- **8.5.1 Le modèle de référence** = faisceau 8 + vérificateur + refus (en mesure ce soir). Protocole d'évaluation fixé : trois chiffres
+  à chaque fois — sur toutes les questions ; sur celles dont la base a le chemin (le score du modèle) ; refus justifiés sur les autres.
+- **8.5.2 Les données d'entraînement** : les 167 454 questions de train avec leurs chaînes de preuves (démonstrations guidées) sur
+  2wiki-tout ; puis des questions générées depuis takalaya (`poc/jeux/generer.py`, formats des règles), en nombre illimité, pour apprendre
+  le geste et non les faits ; puis un second jeu à sauts multiples (HotpotQA ou MuSiQue, licence à vérifier) pour mesurer la
+  généralisation hors des tournures de 2Wiki.
+- **8.5.3 L'alias gratuit dans la marche** : les sorties des alias d'un nœud offertes avec les siennes (pas de pas pour changer de
+  graphie), jusqu'à ce que 8.2 rende ça inutile.
+- **8.5.4 Les démonstrations à trois bonds** (grand-père par le père, lieu de mort du père du réalisateur) : H = 4 déjà, démonstrations
+  guidées sans limite de bonds, budget de recherche relevé.
+- **8.5.5 L'échelle** : quand la borne dépasse 85 %, d = 512 et plus d'époques, mesuré par la validation ; le renforcement gardé seulement
+  s'il gagne sur le test.
+- **8.5.6 Les erreurs restantes du modèle** (rôle mother/father confondu, →agent→ au lieu de →lieu_naissance→, arrêts) suivies par
+  `dev.json.marcheur.erreurs.md` recalculé à chaque passage ; cible : ≥ 90 % sur les questions dont la base a le chemin.
+
+## 8.6 — L'interface générative (après 8.5)
+
+La mise en phrase du chemin et de la réponse : d'abord des gabarits par relation (non génératif), puis un petit décodeur entraîné sur
+nos seuls chemins → phrases, soumis au test d'éditabilité. Pas avant que 8.5.1 soit stable.
+
+## 8.7 — Le rythme
+
+Chaque chantier : tests verts, mesure de fin dans `journal.jsonl`, commit, push, une ligne dans §7.4. Les chantiers 8.1, 8.2 et 8.3.1
+peuvent partir en parallèle (agents sur des fichiers disjoints), l'assistant garde 8.3.2 et 8.5. Ordre proposé : 8.1 → 8.2.1 + 8.3.1 →
+8.3.2 → 8.4.1 → 8.5.2 → 8.4.2.
