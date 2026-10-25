@@ -23,6 +23,7 @@ def test_profils_identiques_vecteurs_proches():
     assert infos["notions"] >= 4 and vecteurs.shape[1] == 4
     voisins = [t.name(i) for i, _ in pl.voisins(mots["auto"], 3)]
     assert voisins[0] == "voiture"                                  # le même profil : le plus proche
-    assert "banane" not in voisins
+    assert voisins.index("velo") < voisins.index("banane")          # velo partage « roue » ; banane ne partage rien
+    # (seules les notions à ≥ 3 liens sortants ont un vecteur : auto, voiture, velo, banane — les cibles n'en ont pas)
     r = recoupement(t, pl, "auto", 3)
     assert r["recoupement"] >= 1 and "voiture" in r["communs"]
