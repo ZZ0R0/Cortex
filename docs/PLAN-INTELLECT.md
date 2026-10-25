@@ -101,6 +101,47 @@ lourd que le chat ? »), un comptage ou une négation, n'est pas un chemin entre
 Le banc du §2.2 devient une grille de 2 × 3 : la demande (requêtes ou ancres) croisée avec le retour (texte, réseau de graphe,
 vecteurs symboliques). Les ancres se testent juste après C2.
 
+## 2.4 — Le monde A : un modèle qui pilote takalaya, pas un modèle de langue (proposé le 25 octobre 2026, à valider)
+
+`🔸` **La demande de l'utilisateur** : le minimum d'entraînement, le modèle le plus petit possible, pas un LLM standard ; la base est
+remplie d'abord, puis le modèle apprend à la conduire. Deux mondes : *A*, le modèle ne lit pas de texte libre et ne génère pas de
+texte libre, il **choisit des actions** sur takalaya ; *B*, un modèle de langue qui a lu des milliards de mots (§5), instrumenté par
+des requêtes en texte (§2.1). L'utilisateur privilégie A ; B n'est retenu, s'il le faut, que sous la forme d'un petit modèle ouvert
+déjà entraîné (SmolLM2-360M, Qwen2.5-0.5B) réglé pour mettre en phrase, jamais pour savoir.
+
+**L'architecture A, en cinq pièces.**
+
+1. **Les plongements de notions, calculés depuis takalaya.** Un vecteur de 128 nombres par notion, obtenu par décomposition en valeurs
+   singulières tronquée de la matrice des PMI (ce que `closests` lit) : 1,4 M de notions, 9 M de liens, quelques minutes sur la carte.
+   Le vecteur est une fonction de la base : on change un fait, on recalcule, il suit. Un composé a le vecteur de sa tête et de ses
+   parties par rôle. Fichier : `poc/intellect/plongements.py`.
+2. **Le lecteur déterministe, à k lectures.** spaCy + l'extracteur (celui du corpus) rendent les k meilleures lectures d'une question
+   en composés à trou (`direct{agent: ?, patient: polish russian war}`), emboîtement compris (`mother{of: director{of: film}}`). Ce
+   sont des candidats ; la politique choisit. C'est `sans_modele.py` généralisé.
+3. **La politique : un petit transformeur à pointeur.** État : la question en vecteurs, la frontière courante (≤ 50 composés ou notions,
+   vecteur + compte), l'historique. Actions, ensemble fermé : `matching` avec tel trou, `follow` tel rôle, `closest`, `compare`, `fill`,
+   `step` (les ancres du §2.3), **répondre** en désignant un élément de la frontière (un réseau à pointeur ne génère rien, il choisit).
+   4 à 6 couches, dimension 256, ~10 M de paramètres. Fichier : `poc/intellect/politique.py`.
+4. **L'entraînement sans corpus de langue.** Imitation d'abord : les traces du répondeur par règles sur les questions générées
+   (`poc/intellect/traces.py`, des centaines de milliers d'exemples) ; renforcement ensuite : récompense 1 / 0 depuis takalaya (la
+   réponse d'une question générée est connue par construction ; 2Wiki pour les compositions), petit coût par action. Heures, pas jours.
+   Fichier : `poc/intellect/entrainer_politique.py`.
+5. **La sortie, non générative d'abord** : la notion ou le composé rendu par `render` et des gabarits par rôle (`generer.py` à l'envers),
+   la justification est le chemin. Plus tard, au choix : un décodeur minuscule entraîné sur nos seuls chemins → phrases, ou un petit
+   modèle ouvert en peau de langue (LoRA), soumis au test d'éditabilité (§4.3).
+
+**Ce que ça unifie** : les ancres (§2.3) et les requêtes (C2) sont deux actions de la même politique ; le « raisonneur de graphe » du
+§2.3 est le réseau à pointeur ; C1 devient l'encodage de la frontière. **Ce qui est à nous** : une base de comptes modifiables dont
+dépendent les faits, les plongements et la récompense — changer un fait change tout, sans réentraînement.
+
+**Ce que ça ne change pas** : la couverture (§4.1). Une politique parfaite sur 5 % des faits répond à 5 % des questions ; l'extracteur
+avance en parallèle (cœurs), la politique sur la carte. **Limite assumée** : des questions bien formées sur ce que la base contient, pas
+une conversation libre.
+
+**Fini quand** : (1) les 10 voisins vectoriels de « water » recoupent `closests(water)` ; (2) 100 000 traces, taux de réussite connu ;
+(3) la politique dépasse le répondeur par règles sur des questions générées tenues à l'écart, et fait mieux que 0 sur 2Wiki là où la
+couverture le permet ; (4) le test d'éditabilité sur 100 faits.
+
 # 3. Les jeux de données
 
 Critères, repris de `SPEC-ARCHITECTURE.md` §5.6.8 : anglais d'abord, licence ouverte, format texte exploitable sans traitement
