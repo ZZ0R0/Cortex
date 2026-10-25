@@ -57,6 +57,8 @@ class Exemple:
     cible: int
     regle: int                # la case que la règle (le vote par comptes de la première lecture qui en a) aurait choisie
     noms: list[str]           # les noms des candidats, pour lire
+    justes: np.ndarray        # [CANDIDATS_MAX + 1] 1 pour chaque case dont le candidat EST la réponse attendue (la même notion peut
+                              # revenir dans plusieurs lectures : plusieurs cases justes) ; la case « aucune » vaut 1 si aucune ne l'est
 
 
 class Encodeur:
@@ -124,6 +126,7 @@ class Encodeur:
         noms = []
         cible = CANDIDATS_MAX
         regle = CANDIDATS_MAX
+        justes = np.zeros(CANDIDATS_MAX + 1, np.float32)
         attendu = (trace.get("attendu") or "").strip().lower()
         for k, (i, rang, d) in enumerate(rangs):
             v, present = self.vecteur(d["id"])
@@ -135,9 +138,13 @@ class Encodeur:
             noms.append(d["nom"])
             if regle == CANDIDATS_MAX and rang == 0:
                 regle = k                                   # la règle : le plus compté de la première lecture qui a des candidats
-            if cible == CANDIDATS_MAX and d["nom"] and d["nom"].lower() == attendu:
-                cible = k
-        return Exemple(questions, roles, masque_lectures, cand, lecture_de, masque, cible, regle, noms)
+            if d["nom"] and d["nom"].lower() == attendu:
+                justes[k] = 1.0                             # toutes les cases justes, pour la perte « récompense »
+                if cible == CANDIDATS_MAX:
+                    cible = k                               # la première, pour l'imitation
+        if cible == CANDIDATS_MAX:
+            justes[CANDIDATS_MAX] = 1.0
+        return Exemple(questions, roles, masque_lectures, cand, lecture_de, masque, cible, regle, noms, justes)
 
 
 class Politique(nn.Module):
@@ -188,7 +195,7 @@ def charger_traces(chemin: Path, encodeur: Encodeur, limite: int | None = None) 
 
 
 def lots(exemples: list[Exemple], taille: int, appareil: str):
-    """Les exemples par lots de tenseurs : (question, roles, masque_lectures, candidats, lecture_de, masque, cible, regle)."""
+    """Les exemples par lots de tenseurs : (question, roles, masque_lectures, candidats, lecture_de, masque, cible, regle, justes)."""
     for i in range(0, len(exemples), taille):
         lot = exemples[i:i + taille]
         yield (torch.tensor(np.stack([e.question for e in lot])).to(appareil),
@@ -198,4 +205,24 @@ def lots(exemples: list[Exemple], taille: int, appareil: str):
                torch.tensor(np.stack([e.lecture_de for e in lot])).to(appareil),
                torch.tensor(np.stack([e.masque for e in lot])).to(appareil),
                torch.tensor([e.cible for e in lot]).to(appareil),
-               torch.tensor([e.regle for e in lot]).to(appareil))
+               torch.tensor([e.regle for e in lot]).to(appareil),
+               torch.tensor(np.stack([e.justes for e in lot])).to(appareil))
+
+
+def perte_recompense(scores: torch.Tensor, justes: torch.Tensor) -> torch.Tensor:
+    """La perte du renforcement sans échantillonnage : moins le log de la probabilité totale des cases justes, en moyenne sur le lot.
+
+    À quoi ça sert : la réponse d'une question générée est connue par construction, donc la récompense d'une case (1 si son candidat
+    est la réponse attendue, 0 sinon) est connue pour TOUTES les cases à la fois. L'espérance de la récompense sous la politique est
+    exactement la somme des probabilités des cases justes ; maximiser son logarithme, c'est REINFORCE avec récompense 1/0 sans tirer
+    au sort — le gradient est exact, pas estimé.
+
+    Exemple : trois cases, scores [1, 1, 1] (probabilités 1/3 chacune), cases justes [1, 1, 0] : probabilité totale juste 2/3, perte
+    -log(2/3) = 0,405. Si toute la masse est sur les cases justes, la perte est 0. Avec une seule case juste, c'est l'entropie croisée.
+
+    Ce qu'elle fait : log Σ_justes exp(score) - log Σ_toutes exp(score), par exemple, puis la moyenne négative. Les cases non justes
+    sont mises à -1e9 (comme les cases vides) avant le premier logsumexp. Un exemple sans aucune case juste (ligne de `justes` nulle)
+    donnerait -1e9 - lse : l'appelant écarte ces exemples avant d'appeler (c'est le cas `--sans-refus`)."""
+    log_total = torch.logsumexp(scores, dim=1)
+    log_justes = torch.logsumexp(scores.masked_fill(justes == 0, -1e9), dim=1)
+    return (log_total - log_justes).mean()

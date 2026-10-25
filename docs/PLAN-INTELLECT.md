@@ -614,6 +614,29 @@ donc ~5 h pour Wikipédia anglais ; à paralléliser (extraire en parallèle, é
 3 anglaise. Le fichier `.rkyv` de Wikipédia simplifié pèse 785 Mo pour 2 M d'événements : l'anglais fera ~20 Go, à archiver en mmap
 (takalaya étape 8).
 
+**Le renforcement de la politique (le soir du 25 octobre, `entrainer_politique.py --objectif recompense`)** : la réponse d'une question
+générée est connue par construction, donc la récompense d'une case (lecture, candidat) — 1 si son candidat est la réponse attendue, 0
+sinon — est connue pour toutes les cases à la fois ; la perte « récompense » est moins le log de la probabilité totale des cases justes
+(`politique.perte_recompense`), l'espérance exacte de REINFORCE sans tirage au sort. Elle ne diffère de l'imitation (entropie croisée
+contre la première case juste) que sur les questions où la bonne réponse revient dans plusieurs cases : 898 des 15 025 exemples (6 %).
+Mesuré sur les 17 377 traces à k lectures, même coupe (12 087 apprentissage, 2 938 test, 8 époques, 15 à 21 s d'apprentissage sur la
+RTX 5070 Ti, ~30 s d'encodage), évaluation honnête (la case désignée est juste si son candidat est la réponse, quelle que soit la lecture ;
+le refus compte faux ; les 460 questions du test sans aucun candidat comptent fausses au global) : **imitation 91,3 % / récompense 91,9 %**
+avec la case « aucune » (global 79,0 % / 79,4 % ; 157 / 149 refus), **imitation 92,2 % / récompense 92,1 %** sans elle (`--sans-refus` ;
+global 79,7 % / 79,6 % ; 0 / 1 refus), la règle à 89,6 % (global 77,5 %) et la borne haute à 95,4 % (82,5 %). L'écart entre les deux
+objectifs (0,1 à 0,6 point) est plus petit que l'oscillation d'une époque à l'autre d'un même entraînement (91,3 à 92,1 % pour
+l'imitation) : **les deux objectifs sont indiscernables à cette taille**. Contre la règle, sur les 2 938 questions du test : la
+politique (sans refus) en récupère 100 là où la règle se trompe et en perd 25 là où la règle réussit (imitation) ; 98 et 26 (récompense).
+**Aucune récupération ne vient d'un changement de lecture** (0 sur 100 ; 1 sur 98) — et ce n'était pas possible : parmi les 304 échecs
+de la règle au test, 170 ont la bonne réponse parmi les candidats, 168 fois dans la lecture même que la règle a choisie (118 fois au
+rang 2, derrière un candidat plus compté), 2 fois seulement dans une autre lecture. Le gain de la politique est un reclassement dans la
+première lecture, pas un choix de lecture ; le chiffre « 4,9 % des échecs récupérables par une autre lecture » ci-dessus compte les
+questions où la bonne réponse est parmi les candidats d'une lecture quelconque, la première comprise. **Ce que ça décide** : le
+renforcement par récompense exacte est en place et ne coûte rien de plus, mais il n'apportera rien tant que les lectures 2 à 4 ne
+produisent pas de candidats justes que la première n'a pas ; les 2,3 points qui restent jusqu'à la borne haute (92,2 → 95,4 %) sont des
+candidats de rang 2 à 8 dans la première lecture, et au-delà ce sont les 17 % de questions sans candidat (le lecteur spaCy), pas la
+politique.
+
 ## 7.3 — Le calendrier, et les points de décision
 
 | Phase | Durée estimée | Décision à prendre avant |
