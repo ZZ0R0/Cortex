@@ -661,6 +661,86 @@ class Encodeur:
         self.indice_role = {graphe.roles[n]: i + 1 for i, n in enumerate(self.noms_roles) if graphe.roles.get(n) is not None}
         self._mots: dict[str, tuple[np.ndarray, np.ndarray]] = {}
         self._voisinage: dict[int, np.ndarray] = {}
+        self._blocs: dict[tuple, tuple[np.ndarray, np.ndarray, list]] = {}   # (genre, nœud[, relation]) → (actions compactes, rôles, provenances)
+
+    def oublier(self, noeud: int) -> None:
+        """Vide ce que le cache sait d'un nœud (après une modification de la base : l'éditabilité) : ses blocs d'actions et son voisinage."""
+        self._voisinage.pop(noeud, None)
+        for cle in [c for c in self._blocs if c[1] == noeud]:
+            del self._blocs[cle]
+
+    def _bloc_sorties(self, cle: tuple, sorties: list[Sortie], doc_courant) -> tuple[np.ndarray, np.ndarray, list]:
+        """Le bloc d'actions d'une liste de sorties, calculé une fois par nœud et gardé en cache : les traits de chaque sortie sauf la
+        colonne « la provenance est l'article de départ » (elle dépend du départ : remplie à chaque état). Construit par empilement numpy,
+        pas action par action.
+
+        À quoi ça sert : l'encodage Python prenait 158 ms par question avec le faisceau — le même nœud ré-encodé à chaque chemin, chaque
+        question, chaque époque de validation. Exemple : `_bloc_sorties(("cib", n, 3), relation.cibles, doc(n))` → (A[len, TRAITS_ACTION],
+        R[len, 2], [provenances]).
+        """
+        bloc = self._blocs.get(cle)
+        if bloc is not None:
+            return bloc
+        g = self.g
+        n = len(sorties)
+        A = np.zeros((n, TRAITS_ACTION), np.float32)
+        R = np.zeros((n, 2), np.int64)
+        if n:
+            A[:, :DIM] = np.stack([self.vecteur(s.cible) for s in sorties])
+            A[:, DIM:2 * DIM] = np.stack([self.vecteur(s.verbe) for s in sorties])
+            A[:, 2 * DIM] = np.log1p([s.compte for s in sorties])
+            A[:, 2 * DIM + 1] = [float(g.est_date(s.cible)) for s in sorties]
+            A[:, 2 * DIM + 2] = [float(g.base.is_compound(s.cible)) for s in sorties]
+            A[:, 2 * DIM + 3] = [float(doc_courant is not None and doc_courant in s.provenance) for s in sorties]
+            A[:, 2 * DIM + 5] = np.arange(n) / K
+            A[np.arange(n), 2 * DIM + 6 + np.array([GENRES.index(s.genre) for s in sorties])] = 1.0
+            debut = 2 * DIM + 6 + len(GENRES)
+            A[:, debut:debut + VOISINAGE_DIM] = np.stack([self.voisinage(s.cible) for s in sorties])
+            A[:, debut + VOISINAGE_DIM] = [float(s.generique) for s in sorties]
+            A[:, -1] = [s.score / 10.0 for s in sorties]
+            R[:, 0] = [self.indice_role.get(s.role, 0) for s in sorties]
+            R[:, 1] = [self.indice_role.get(s.role_source, 0) if s.role_source is not None else 0 for s in sorties]
+        bloc = (A, R, [s.provenance for s in sorties])
+        self._blocs[cle] = bloc
+        return bloc
+
+    def _bloc_relations(self, noeud: int, rels: list[Relation]) -> tuple[np.ndarray, np.ndarray, list]:
+        """Le bloc du premier niveau (une ligne par relation), en cache par nœud : rien n'y dépend de l'état."""
+        cle = ("rel", noeud)
+        bloc = self._blocs.get(cle)
+        if bloc is not None:
+            return bloc
+        g = self.g
+        n = len(rels)
+        A = np.zeros((n, TRAITS_ACTION), np.float32)
+        R = np.zeros((n, 2), np.int64)
+        debut = 2 * DIM + 6 + len(GENRES)
+        for i, r in enumerate(rels):
+            tetes = r.cibles[:8]
+            A[i, :DIM] = np.mean([self.vecteur(s.cible) for s in tetes], axis=0)
+            A[i, DIM:2 * DIM] = self.vecteur(r.verbe)
+            A[i, 2 * DIM:2 * DIM + 6] = [math.log1p(r.total), float(any(g.est_date(s.cible) for s in tetes)),
+                                         float(any(g.base.is_compound(s.cible) for s in tetes)), 0.0, 0.0, i / R_MAX]
+            A[i, 2 * DIM + 6 + GENRES.index("relation" if r.genre not in SAUTS else r.genre)] = 1.0
+            A[i, debut:debut + VOISINAGE_DIM] = np.max([self.voisinage(s.cible) for s in tetes], axis=0)   # ce qu'au moins une cible offre
+            A[i, debut + VOISINAGE_DIM] = float(tetes[0].generique)
+            A[i, -2] = math.log1p(len(r.cibles))
+            A[i, -1] = (r.cibles[0].score / 10.0) if r.genre in SAUTS else 0.0
+            R[i] = [self.indice_role.get(r.role, 0), self.indice_role.get(r.role_source, 0) if r.role_source is not None else 0]
+        bloc = (A, R, [])
+        self._blocs[cle] = bloc
+        return bloc
+
+    def _poser(self, actions, roles, masque, bloc, doc_depart) -> int:
+        """Copie un bloc en tête des actions, remplit la colonne « provenance = article de départ », ouvre le masque ; rend le nombre de lignes."""
+        A, R, provenances = bloc
+        n = len(A)
+        actions[:n] = A
+        roles[:n] = R
+        if provenances and doc_depart is not None:
+            actions[:n, 2 * DIM + 4] = [float(doc_depart in pr) for pr in provenances]
+        masque[:n] = 1.0
+        return n
 
     def voisinage(self, noeud: int) -> np.ndarray:
         """Ce qu'une cible offre comme sorties, vu avant d'y aller : une case par rôle de ses liens sortants (première moitié) et par rôle
@@ -781,10 +861,9 @@ class Encodeur:
             return Exemple(vec, ids, e, hist_roles, hist_verbes.astype(np.float16), actions.astype(np.float16), roles, masque, j, [])
         doc_depart, doc_courant = g.doc_principal(etat.depart), g.doc_principal(etat.courant)
         sorties = g.sorties(etat.courant)[:CASES_SORTIES]
-        for i, s in enumerate(sorties):
-            self._traits_sortie(actions, roles, i, s, i / K, doc_courant, doc_depart)
-            masque[i] = 1.0
-            if justes and i in justes:
+        n = self._poser(actions, roles, masque, self._bloc_sorties(("plat", etat.courant), sorties, doc_courant), doc_depart)
+        for i in (justes or ()):
+            if i < n:
                 j[i] = 1.0
         self._repondre_ici(actions, masque, j, etat, justes)
         return Exemple(vec, ids, e, hist_roles, hist_verbes.astype(np.float16), actions.astype(np.float16), roles, masque, j, list(sorties))
@@ -821,21 +900,9 @@ class Encodeur:
         g = self.g
         rels = g.relations(etat.courant)[:CASES_SORTIES]
         bonnes = {g.position(etat.courant, i)[0] for i in (justes or ()) if i != CASE_REPONDRE}
-        for i, r in enumerate(rels):
-            tetes = r.cibles[:8]
-            actions[i, :DIM] = np.mean([self.vecteur(s.cible) for s in tetes], axis=0)
-            actions[i, DIM:2 * DIM] = self.vecteur(r.verbe)
-            actions[i, 2 * DIM:2 * DIM + 6] = [math.log1p(r.total), float(any(g.est_date(s.cible) for s in tetes)),
-                                               float(any(g.base.is_compound(s.cible) for s in tetes)), 0.0, 0.0, i / R_MAX]
-            actions[i, 2 * DIM + 6 + GENRES.index("relation" if r.genre not in SAUTS else r.genre)] = 1.0
-            debut = 2 * DIM + 6 + len(GENRES)
-            actions[i, debut:debut + VOISINAGE_DIM] = np.max([self.voisinage(s.cible) for s in tetes], axis=0)   # ce qu'au moins une cible offre
-            actions[i, debut + VOISINAGE_DIM] = float(tetes[0].generique)
-            actions[i, -2] = math.log1p(len(r.cibles))
-            actions[i, -1] = (r.cibles[0].score / 10.0) if r.genre in SAUTS else 0.0
-            roles[i] = [self.indice_role.get(r.role, 0), self.indice_role.get(r.role_source, 0) if r.role_source is not None else 0]
-            masque[i] = 1.0
-            if i in bonnes:
+        n = self._poser(actions, roles, masque, self._bloc_relations(etat.courant, rels), None)
+        for i in bonnes:
+            if i < n:
                 j[i] = 1.0
         self._repondre_ici(actions, masque, j, etat, justes)
         return Exemple(vec, ids, e, hist_roles, hist_verbes.astype(np.float16), actions.astype(np.float16), roles, masque, j, list(rels))
@@ -846,13 +913,16 @@ class Encodeur:
         vec, ids, e, hist_roles, hist_verbes, actions, roles, masque, j = self._vide(etat)
         g = self.g
         doc_depart, doc_courant = g.doc_principal(etat.depart), g.doc_principal(etat.courant)
-        bonnes = {s for i in (justes or ()) if i != CASE_REPONDRE for s in [g.sorties(etat.courant)[i]]}
-        for i, s in enumerate(relation.cibles[:CASES_SORTIES]):
-            self._traits_sortie(actions, roles, i, s, i / K, doc_courant, doc_depart)
-            masque[i] = 1.0
-            if s in bonnes:
-                j[i] = 1.0
-        return Exemple(vec, ids, e, hist_roles, hist_verbes.astype(np.float16), actions.astype(np.float16), roles, masque, j, list(relation.cibles[:CASES_SORTIES]))
+        cibles = relation.cibles[:CASES_SORTIES]
+        ri = next((k for k, r in enumerate(g.relations(etat.courant)) if r is relation), -1)
+        cle = ("cib", etat.courant, ri) if ri >= 0 else ("cib", etat.courant, relation.cle_relation if hasattr(relation, "cle_relation") else id(relation))
+        self._poser(actions, roles, masque, self._bloc_sorties(cle, cibles, doc_courant), doc_depart)
+        if justes:
+            bonnes = {id(s) for i in justes if i != CASE_REPONDRE for s in [g.sorties(etat.courant)[i]]}
+            for i, s in enumerate(cibles):
+                if id(s) in bonnes:
+                    j[i] = 1.0
+        return Exemple(vec, ids, e, hist_roles, hist_verbes.astype(np.float16), actions.astype(np.float16), roles, masque, j, list(cibles))
 
 
 def lots(exemples: list[Exemple], taille: int, appareil: str):

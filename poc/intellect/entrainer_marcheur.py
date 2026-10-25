@@ -332,6 +332,17 @@ def evaluer(marcheur: Marcheur, prepares: list[dict], compose_justes: dict[str, 
     return out
 
 
+def valider(marcheur: Marcheur, validation: list[dict]) -> dict:
+    """La validation pendant l'entraînement, en marche gloutonne et sans refus (le faisceau coûte 30× plus et ne sert qu'à la fin :
+    vérificateur, seuil, test)."""
+    faisceau, seuil = marcheur.faisceau, marcheur.seuil
+    marcheur.faisceau, marcheur.seuil = 1, 0.0
+    try:
+        return evaluer(marcheur, validation, None)
+    finally:
+        marcheur.faisceau, marcheur.seuil = faisceau, seuil
+
+
 def charger_compose(chemin: Path | None) -> dict[str, bool] | None:
     """question → compose a-t-il répondu juste (le `.jsonl` de `compose.py --jeu`)."""
     if chemin is None or not chemin.exists():
@@ -557,6 +568,7 @@ def editabilite(marcheur: Marcheur, prepares_test: list[dict], nombre: int = 20)
             inverses = [(b.set_compound_count, (s.evenement, compte)), (b.set_compound_count, (ev_nouveau, compte_avant))]
         for n in (source, nouveau, s.cible):
             g.oublier(n)
+            marcheur.enc.oublier(n)
         with torch.no_grad():
             r2 = marcheur.repondre_lot([(p["question"], None, p["entites"])])[0]
         attendu = g.texte(nouveau)
@@ -575,6 +587,7 @@ def editabilite(marcheur: Marcheur, prepares_test: list[dict], nombre: int = 20)
             fonction(*arguments)
         for n in (source, nouveau, s.cible):
             g.oublier(n)
+            marcheur.enc.oublier(n)
     return resultats
 
 
@@ -722,7 +735,7 @@ def main(argv: list[str] | None = None) -> None:
         duree_epoque = time.time() - t_e
         profil_remettre()
         t_v = time.time()
-        ev = evaluer(marcheur, validation, None)
+        ev = valider(marcheur, validation)
         duree_validation = time.time() - t_v
         profil_validation = profil_par_question()
         planificateur.step(ev["fondees"])
@@ -769,10 +782,10 @@ def main(argv: list[str] | None = None) -> None:
     t_rl = time.time()
     ligne_de_base: list[float] = []
     optimiseur = torch.optim.AdamW(marcheur.reseau.parameters(), lr=args.lr / 3, weight_decay=0.01)
-    meilleur_rl = {"fondees": evaluer(marcheur, validation, None)["fondees"], "epoque": 0, "etat": copy.deepcopy(marcheur.reseau.state_dict())}
+    meilleur_rl = {"fondees": valider(marcheur, validation)["fondees"], "epoque": 0, "etat": copy.deepcopy(marcheur.reseau.state_dict())}
     for epoque in range(args.epoques_renforcement):
         r = epoque_renforcement(marcheur, optimiseur, train, exemples, args.lot_renforcement, appareil, ligne_de_base, tenseurs=tenseurs)
-        ev = evaluer(marcheur, validation, None)
+        ev = valider(marcheur, validation)
         journal.append({"phase": "renforcement", "epoque": epoque + 1, **r, "validation_fondees": ev["fondees"], "validation_exact": ev["marcheur"]})
         if ev["fondees"] > meilleur_rl["fondees"]:
             meilleur_rl = {"fondees": ev["fondees"], "epoque": epoque + 1, "etat": copy.deepcopy(marcheur.reseau.state_dict())}
