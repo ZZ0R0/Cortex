@@ -1155,6 +1155,36 @@ notions 1 879 555 → 1 868 862, liens de profil 8 146 974 → 8 119 520, 2 486 
 au-dessus des 76,8 % de la base du dev seul), questions entièrement couvertes 55,4 → 54,3 %, ancres 72,4 → 71,8 % (8 574 / 11 945),
 compose 4 429 → **4 432 justes** (35,2 %). `2wiki-tout.rkyv` est depuis cette version celle des règles commitées.
 
+**Le marcheur repris en main (nuit du 25 au 26 octobre 2026, décision de l'utilisateur : « plusieurs chemins en parallèle, garder le
+meilleur, et une option quand la base n'a pas le fait »).** Le diagnostic, conservé dans `poc/data/jeux/2wiki/dev.json.marcheur.erreurs.md`
+(127 cas de figure = type 2Wiki + chaîne de relations des preuves, taux de réussite de chacun, échecs lus un par un avec le chemin
+attendu) : sur 1 299 échecs du test, 610 sans chemin dans la base — et le marcheur **répondait quand même** (« film school » pour un lieu
+de naissance absent, par `agent→origine(graduate)`) —, 429 un mauvais pas, dont 358 au premier pas **là où la démonstration était
+elle-même une coïncidence** (le pays du film pour la nationalité du réalisateur ; un saut `closest` en un pas ; un lien générique
+`→patient→` vers le verbe), 55 un chemin juste mais une réponse fausse (décision), 23 un arrêt au mauvais moment. Les comparaisons de
+dates sont au plafond de la base (89–100 % des cas où le chemin existe) ; « father → place of death » à 17 %.
+
+Les quatre pièces ajoutées, chacune formelle et testée (`test_marcheur.py`, 8 tests) :
+1. **Démonstrations guidées par les preuves** (`--demos guidees`, défaut) : un plus court chemin par bond de la chaîne de preuves de
+   2Wiki (« Polish-Russian War → director → Xawery Żuławski → mother → … »), mis bout à bout ; plus de coïncidence dans l'imitation ;
+   les replis (plus court chemin vers la réponse) ne servent qu'à la borne. 6 549 des 12 576 questions ont une démonstration guidée ;
+   la borne ≤ 4 pas passe de 65,4 % à 63,3 %. Rien de la chaîne n'est employé à l'épreuve.
+2. **Liens génériques marqués et voisinage des cibles** : un lien de profil d'un rôle hors `ROLES_FAITS` (`→agent→ age`, `→possession→
+   father`) porte un trait « générique » ; chaque cible porte 160 cases qui disent quels rôles partent d'elle (liens) et quels rôles elle
+   tient dans ses événements — le réseau voit, avant d'y aller, qu'un réalisateur a ou non une sortie `lieu_naissance`. Les sauts
+   `closest` / `step` ne sont plus employés.
+3. **Recherche en faisceau** (`--faisceau B`, B = 8) : B chemins par marche avancent ensemble, chaque chemin propose ses B meilleures
+   actions, les enfants sont coupés à B par log-probabilité cumulée, un chemin qui dit « répondre ici » devient un candidat. Le réseau
+   propose, il ne tranche plus.
+4. **Le vérificateur et le refus** : une tête `verif` lit la case « répondre ici » du nœud d'arrêt et donne la probabilité que ce soit la
+   réponse ; entraînée **par contraste** sur les candidats du faisceau des questions d'entraînement, étiquetés juste / faux (ce que
+   l'imitation ne montre jamais : les mauvais chemins), le reste du réseau gelé ; le meilleur candidat par ce score ; **refus** sous un
+   seuil calé sur la validation (gain = justes − 0,5 × faux, la même valeur que la récompense du renforcement, passée à +1 / 0 / −0,5).
+   Deux mesures nouvelles : la précision quand il répond, et les refus justifiés (refus quand la base n'a pas le chemin).
+
+Mesures en cours sur la même base et le même test que 47,5 / 35,0 : « guidees » (1 seul, pièces 1–2) et « faisceau » (pièces 1–4),
+journaux TensorBoard du même nom.
+
 ## 7.3 — Le calendrier, et les points de décision
 
 | Phase | Durée estimée | Décision à prendre avant |
