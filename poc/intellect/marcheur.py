@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Le marcheur appris : le cortex qui apprend à parcourir takalaya, sans chemin écrit à la main (PLAN-INTELLECT §2.4, pièce 3, décision
-du 25 octobre 2026 au soir).
+du 25 octobre 2026 au soir ; le « monde 1 » complété le même soir : le réseau pointe une action parmi celles que takalaya offre, aucune
+génération de requête).
 
-    cd poc && ../.venv/bin/python intellect/marcheur.py --base data/takalaya/2wiki-marcheur.rkyv --jeu data/jeux/2wiki/dev.json --borne
-    cd poc && ../.venv/bin/python intellect/marcheur.py --base … --modele data/jeux/2wiki/dev.json.marcheur.pt "Who is the mother of the director of film Polish-Russian War (Film)?"
+    cd poc && ../.venv/bin/python intellect/marcheur.py --base data/takalaya/2wiki-marcheur.rkyv --modele data/jeux/2wiki/dev.json.marcheur.tout.pt "Who is the mother of the director of film Polish-Russian War (Film)?"
 
 À quoi ça sert : `compose.py` répond aux questions de 2Wiki par un chemin écrit par nous (« director puis mother ») — il mesure ce que la
 base contient, il ne démontre rien de la thèse. Ici, la seule partie écrite à la main est le départ (les entités de la question) et les
@@ -13,36 +13,37 @@ où le nœud est partie — ou s'arrête (« répondre ici »). Les démonstrati
 d'entraînement dont la réponse est connue, une recherche en largeur sur la base donne le ou les plus courts chemins de l'entité à la
 réponse, et chaque pas de ces chemins est un exemple.
 
-Les quatre morceaux :
-1. `Graphe` : les sorties d'un nœud (`sorties(n)`), les plus comptées d'abord, coupées à `K` ; le texte d'un nœud (`texte(n)` : le nom
-   d'une notion, « 1904-04-08 » pour une quantité `date{valeur: 19040408}`) ; l'article principal d'un nœud (le document le plus
-   fréquent dans la provenance de ses événements).
-2. `Depart` : les entités de la question, déterministes : les titres du contexte de 2Wiki qui apparaissent dans le texte de la question
-   (les plus longs d'abord, sans recouvrement), résolus en notions par le `Resolveur` de `mesures/couverture.py` (le même que compose).
+Les morceaux :
+1. `Graphe` : les sorties d'un nœud, le texte d'un nœud (`texte(n)` : le nom d'une notion, « 1904-04-08 » pour une quantité
+   `date{valeur: 19040408}`), l'article principal d'un nœud. Deux façons d'offrir les sorties (`mode`) :
+   - `plat` : les K = 64 sorties les plus comptées, toutes relations confondues (la première version) ;
+   - `relations` : **le `matching` à deux niveaux** — le premier choix est une RELATION, un couple (verbe, rôle du nœud → rôle visé) pour
+     les événements (`direct : patient → agent`, c'est `direct{patient: courant, agent: ?}`) ou un rôle pour les liens (`→ nationalite`),
+     avec pour traits le plongement du verbe, le nombre de cibles, la somme des comptes ; le second choix est la CIBLE parmi celles de
+     cette relation (K dans la relation). La coupure à K ne porte plus sur le nœud entier.
+   Et, en option (`sauts`), deux actions de saut depuis le nœud courant : `closest` (les 8 notions au profil le plus semblable,
+   `base.closests`) et `step` (les 8 nœuds les plus atteints par la propagation `step(Frontier.start(n), "diffuse")`, le §2.3), chacune avec
+   son score en trait.
+2. `Depart` : les entités de la question, déterministes : les titres du contexte de 2Wiki présents dans la question, résolus par le
+   `Resolveur` de `mesures/couverture.py` ; ou, sans cette béquille, `intellect/depart.py` (`entites_de_la_question`) quand il existe.
 3. `plus_courts_chemins` : la recherche en largeur de l'entité au but (≤ `H` pas) sur les mêmes sorties ; rend le graphe des plus courts
    chemins (à chaque nœud, les sorties qui mènent au but en restant au plus court) — la démonstration.
 4. `Encodeur` + `ReseauMarcheur` + `Marcheur` : l'état (les mots de la question en plongements, le nœud de départ, le nœud courant,
-   l'historique des rôles suivis) ; les actions (chaque sortie avec ses traits : plongement de la cible, du verbe, rôle, compte, est-ce
-   une date, la provenance est-elle l'article du nœud courant ou de départ ; « répondre ici » ; et pour une question à deux entités, à
-   la fin des deux marches, « répondre : l'entité 1 », « l'entité 2 », « oui », « non ») ; un réseau à pointeur qui score chaque action.
+   l'historique des rôles suivis, la relation en cours de choix) ; les actions avec leurs traits ; un réseau à pointeur qui score chaque
+   action. Pour une question à deux entités, une marche par entité puis un pas de **décision** à quatre actions (`entite_1`, `entite_2`,
+   `oui`, `non`) : ses traits sont, en mode `compose`, l'égalité des noms par `compose.meme_pays` (la première version) ; en mode
+   `apprise`, rien de compose — le même id, un lien `alias` entre les deux nœuds d'arrêt (ou vers une même notion), les deux sont des
+   quantités, le signe de la différence des valeurs, un côté vide, et les plongements des deux nœuds d'arrêt.
 
-Les comparaisons (« Which film came out first, A or B? », « Are A and B from the same country? ») : le marcheur fait **une marche par
-entité** (la même politique, qui sait de quelle entité elle part), chaque marche s'arrête sur un nœud (une date, un pays) ; puis un pas de
-**décision** où les seules actions sont `entite_1`, `entite_2`, `oui`, `non`, avec pour traits le signe de la différence des deux valeurs
-numériques et l'égalité des deux noms (« american » = « united states » : la même comparaison de pays que compose). L'ensemble d'actions
-reste fermé : les sorties takalaya, « répondre ici », et ces quatre-là.
-
-Exemple : « Who is the mother of the director of film Polish-Russian War (Film)? » → départ `polish russian war` (titre du contexte) ;
-sorties : `→identite→ polish film`, `→publication→ date{valeur: 20090000}`, `direct{patient: ·, agent: xawery żuławski}`… ; la recherche en
-largeur trouve `direct(patient→agent) → parent(enfant→mere)` en 2 pas vers `małgorzata braunek` ; à l'entraînement le réseau apprend à
-choisir ces deux sorties puis « répondre ici » ; à l'épreuve il part seul de l'entité, marche, s'arrête, et on compare son texte d'arrêt à
-la réponse (`compose.meme_reponse`).
+Exemple : « Who is the mother of the director of film Polish-Russian War (Film)? » → départ `polish russian war` ; en mode `relations`, les
+relations offertes : `→publication→` (1 cible), `→pays→` (2), `direct : patient → agent` (1)… ; la recherche en largeur trouve
+`direct(patient→agent) → parent(enfant→mere)` en 2 pas vers `małgorzata braunek` ; le réseau apprend à choisir la relation, puis la cible,
+deux fois, puis « répondre ici ».
 """
 
 from __future__ import annotations
 
 import argparse
-import json
 import math
 import re
 import sys
@@ -59,20 +60,26 @@ RACINE_POC = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RACINE_POC))
 
 from ingestion.dates import analyser_date_texte, valeur_de_date  # noqa: E402
-from intellect.compose import meme_pays, meme_reponse, pays_canonique  # noqa: E402  (la reconnaissance des réponses, pas la grammaire)
+from intellect.compose import meme_pays, meme_reponse, pays_canonique  # noqa: E402  (la reconnaissance des réponses et la décision « compose »)
 from intellect.plongements import Plongements  # noqa: E402
 from intellect.sans_modele import normaliser  # noqa: E402
 
-K = 64            # sorties gardées par nœud (les plus comptées)
+K = 64            # cibles gardées : par nœud (mode plat), par relation (mode relations)
+R_MAX = 64        # relations gardées par nœud (mode relations)
+SAUTS_MAX = 8     # cibles par action de saut (closest, step)
 H = 4             # pas au plus par marche
 DIM = 128         # la dimension des plongements de notions
 MOTS_MAX = 32     # mots de la question encodés
 SEAUX_MOTS = 8192  # table apprise des mots de la question, par hachage
-GENRES = ["lien", "evenement", "repondre_ici", "entite_1", "entite_2", "oui", "non"]
+GENRES = ["lien", "evenement", "closest", "step", "relation", "repondre_ici", "entite_1", "entite_2", "oui", "non"]
+SAUTS = ("closest", "step")
 FINALES = ["entite_1", "entite_2", "oui", "non"]       # les actions du pas de décision (deux entités)
-ACTIONS_MAX = K + 1 + len(FINALES)                     # K sorties + « répondre ici » + les finales (jamais ensemble, mais une seule table)
-TRAITS_ACTION = 2 * DIM + 6 + len(GENRES) + 5
+CASES_SORTIES = max(K + 2 * SAUTS_MAX, R_MAX + 2)      # les cases des sorties (ou des relations, sauts compris)
+CASE_REPONDRE = CASES_SORTIES                          # la case « répondre ici »
+ACTIONS_MAX = CASES_SORTIES + 1 + len(FINALES)
+TRAITS_ACTION = 2 * DIM + 6 + len(GENRES) + 7
 TRAITS_ETAT = 2 * DIM + 8
+HIST = H + 1                                          # l'historique, plus une case : la relation en cours de choix
 PARENTHESE_FINALE = re.compile(r"\s*\([^)]*\)\s*$")
 
 
@@ -85,51 +92,77 @@ class Sortie:
     Exemple (lien) : depuis `xawery żuławski`, `Sortie(cible=date{valeur: 19711222}, genre="lien", role=naissance, role_source=None,
     verbe=None, compte=1, evenement=None)`. Exemple (événement) : depuis `polish russian war`, l'événement `direct{agent: xawery żuławski,
     patient: polish russian war}` donne `Sortie(cible=xawery żuławski, genre="evenement", role=agent, role_source=patient, verbe=direct,
-    compte=1, evenement=<id>)`.
+    compte=1, evenement=<id>)`. Exemple (saut) : `Sortie(cible=henry, genre="closest", role=0, …, score=4.9)`.
     """
     cible: int
-    genre: str                 # « lien » ou « evenement »
-    role: int                  # le rôle du lien, ou le rôle de la cible dans l'événement
-    role_source: int | None    # le rôle du nœud courant dans l'événement (rien pour un lien)
-    verbe: int | None          # la tête de l'événement (rien pour un lien)
+    genre: str                 # « lien », « evenement », « closest », « step »
+    role: int                  # le rôle du lien, ou le rôle de la cible dans l'événement (0 pour un saut)
+    role_source: int | None    # le rôle du nœud courant dans l'événement (rien pour un lien ou un saut)
+    verbe: int | None          # la tête de l'événement (rien pour un lien ou un saut)
     compte: int
     evenement: int | None
     provenance: tuple[int, ...] = ()
+    score: float = 0.0         # le score d'un saut (closests, step)
+
+    @property
+    def cle_relation(self) -> tuple:
+        return (self.genre, self.verbe, self.role_source, self.role)
+
+
+@dataclass
+class Relation:
+    """Un `matching` à trou : `direct{patient: courant, agent: ?}` → (genre « evenement », verbe `direct`, rôle source `patient`, rôle `agent`)
+    et ses cibles (les `?`), les plus comptées d'abord ; pour un lien, (« lien », rien, rien, rôle) ; pour un saut, (« closest », …)."""
+    genre: str
+    verbe: int | None
+    role_source: int | None
+    role: int
+    cibles: list[Sortie]
+    total: int
 
 
 class Graphe:
     """Takalaya vu comme un graphe de sorties, avec un cache par nœud.
 
     À quoi ça sert : le marcheur et la recherche en largeur voient le même ensemble d'actions, sans aucune règle : tout ce que la base
-    offre depuis un nœud, trié par compte décroissant.
-    Exemple : `Graphe(base).sorties(base.id("polish russian war"))` → 8 sorties (7 liens par rôle, l'autre partie de l'événement `direct`).
-    Ce qu'il fait : `links_typed(n)` donne les liens avec leur rôle ; `occurrences_all(n)` puis `parts(e)` pour les événements (un
-    événement dont le compte est 0 — `set_compound_count(e, 0)` — n'est plus une sortie) ; deux sorties de même (genre, rôle, rôle
-    source, verbe, cible) s'additionnent. Les rôles : `roles()`.
+    offre depuis un nœud.
+    Exemple : `Graphe(base).sorties(base.id("polish russian war"))` → 8 sorties (7 liens par rôle, l'autre partie de l'événement `direct`) ;
+    `Graphe(base, mode="relations").relations(n)` → 6 relations (`→publication→`, `→pays→` à 2 cibles, …, `direct : patient → agent`).
+    Ce qu'il fait : `links_typed(n)` donne les liens avec leur rôle (un lien à compte 0 — `replace` à 0 — n'est pas une sortie : la façade
+    garde les comptes nuls visibles, D15) ; `occurrences_all(n)` puis `parts(e)` pour les événements (un événement à `compound_count` 0 n'est
+    pas une sortie) ; deux sorties de même (genre, rôle, rôle source, verbe, cible) s'additionnent. Les rôles : `roles()`.
     """
 
-    def __init__(self, base, k: int = K) -> None:
+    def __init__(self, base, k: int = K, mode: str = "plat", sauts: bool = False, r_max: int = R_MAX) -> None:
         self.base = base
         self.k = k
+        self.mode = mode
+        self.sauts = sauts
+        self.r_max = r_max
         self.id_date = base.id("date")
         self.role_valeur = base.vocabulary_id("valeur")
+        self.role_alias = base.vocabulary_id("alias")
         self.ids_roles = sorted(base.roles())
         self.nom_du_role = {r: base.name(r) or str(r) for r in self.ids_roles}
         self.noms_roles = sorted(self.nom_du_role.values())
         self.roles = {n: r for r, n in self.nom_du_role.items()}
+        self._directes: dict[int, list[Sortie]] = {}
+        self._sauts: dict[int, list[Sortie]] = {}
+        self._relations: dict[int, list[Relation]] = {}
         self._sorties: dict[int, list[Sortie]] = {}
+        self._position: dict[int, list[tuple[int, int]]] = {}
         self._texte: dict[int, str | None] = {}
         self._doc: dict[int, int | None] = {}
+        self._alias: dict[int, set[int]] = {}
 
     def oublier(self, noeud: int) -> None:
         """Vide le cache d'un nœud (après une modification de la base en mémoire : le test d'éditabilité)."""
-        self._sorties.pop(noeud, None)
-        self._texte.pop(noeud, None)
-        self._doc.pop(noeud, None)
+        for cache in (self._directes, self._sauts, self._relations, self._sorties, self._position, self._texte, self._doc, self._alias):
+            cache.pop(noeud, None)
 
     def toutes_les_sorties(self, noeud: int) -> list[Sortie]:
-        """Toutes les sorties d'un nœud, les plus comptées d'abord (sans coupure)."""
-        s = self._sorties.get(noeud)
+        """Toutes les sorties directes d'un nœud (liens et événements), les plus comptées d'abord, sans coupure ni saut."""
+        s = self._directes.get(noeud)
         if s is not None:
             return s
         b = self.base
@@ -147,7 +180,7 @@ class Graphe:
             tete = b.head(ev)
             roles_du_noeud = [r for r, p in parties if p == noeud]
             if not roles_du_noeud:
-                continue                                   # le nœud n'est que la tête (le verbe) : pas une partie, pas une sortie
+                continue                                       # le nœud n'est que la tête (le verbe) : pas une partie, pas une sortie
             prov = tuple(b.provenance(ev))
             for r_source in roles_du_noeud:
                 for r, p in parties:
@@ -160,12 +193,81 @@ class Graphe:
                     provenance=tuple(sorted(d[2])))
              for cle, d in fusion.items()]
         s.sort(key=lambda x: (-x.compte, x.genre, x.cible))
-        self._sorties[noeud] = s
+        self._directes[noeud] = s
         return s
 
+    def sorties_de_saut(self, noeud: int) -> list[Sortie]:
+        """Les actions « sauter à » : `closests(n)` (≤ 8, le score de similarité des profils) et la propagation `step(…, "diffuse")`
+        (≤ 8 nœuds, leur score), hors du nœud lui-même et des composés."""
+        s = self._sauts.get(noeud)
+        if s is not None:
+            return s
+        import takalaya
+        b = self.base
+        s = []
+        if not b.is_compound(noeud):
+            for cible, score in b.closests(noeud)[: SAUTS_MAX * 2]:
+                if cible != noeud and not b.is_compound(cible):
+                    s.append(Sortie(cible, "closest", 0, None, None, 1, None, (), float(score)))
+                if sum(1 for x in s if x.genre == "closest") >= SAUTS_MAX:
+                    break
+            try:
+                frontiere = b.step(takalaya.Frontier.start(noeud), "diffuse", width=SAUTS_MAX, max_depth=2, threshold=0.0)
+                partiels = sorted(frontiere.partials(), key=lambda p: -p[2])
+            except Exception:
+                partiels = []
+            for cible, _, score, _ in partiels[:SAUTS_MAX]:
+                if cible != noeud:
+                    s.append(Sortie(cible, "step", 0, None, None, 1, None, (), float(score)))
+        self._sauts[noeud] = s
+        return s
+
+    def relations(self, noeud: int) -> list[Relation]:
+        """Les relations offertes à un nœud (mode `relations`) : les sorties directes groupées par (genre, verbe, rôle source, rôle), les
+        cibles de chacune coupées à K, les relations triées par somme des comptes et coupées à `r_max` ; puis les sauts, s'ils sont
+        activés, comme deux relations de plus."""
+        r = self._relations.get(noeud)
+        if r is not None:
+            return r
+        groupes: dict[tuple, list[Sortie]] = {}
+        for s in self.toutes_les_sorties(noeud):
+            groupes.setdefault(s.cle_relation, []).append(s)
+        rels = [Relation(c[0], c[1], c[2], c[3], cibles[: self.k], sum(x.compte for x in cibles)) for c, cibles in groupes.items()]
+        rels.sort(key=lambda x: (-x.total, -len(x.cibles), x.genre, x.role))
+        rels = rels[: self.r_max]
+        if self.sauts:
+            for genre in SAUTS:
+                cibles = [s for s in self.sorties_de_saut(noeud) if s.genre == genre]
+                if cibles:
+                    rels.append(Relation(genre, None, None, 0, cibles, len(cibles)))
+        self._relations[noeud] = rels
+        return rels
+
+    def sorties_directes(self, noeud: int) -> list[Sortie]:
+        """Les sorties directes offertes dans le mode courant, à plat : mode `plat` → les K plus comptées ; mode `relations` → les cibles
+        de chaque relation gardée, relation par relation (c'est l'ensemble que la recherche en largeur parcourt)."""
+        if self.mode == "plat":
+            return self.toutes_les_sorties(noeud)[: self.k]
+        return [s for r in self.relations(noeud) if r.genre not in SAUTS for s in r.cibles]
+
     def sorties(self, noeud: int) -> list[Sortie]:
-        """Les `k` sorties les plus comptées : l'ensemble d'actions du marcheur à ce nœud."""
-        return self.toutes_les_sorties(noeud)[: self.k]
+        """Toutes les actions « aller à » du nœud dans le mode courant : les directes, puis les sauts (si activés). Les indices dans cette
+        liste sont ceux des démonstrations ; `position(n, i)` les traduit en (relation, cible)."""
+        s = self._sorties.get(noeud)
+        if s is None:
+            s = list(self.sorties_directes(noeud)) + (list(self.sorties_de_saut(noeud)) if self.sauts else [])
+            self._sorties[noeud] = s
+        return s
+
+    def position(self, noeud: int, indice: int) -> tuple[int, int]:
+        """L'indice d'une sortie dans `sorties(n)` → (indice de sa relation dans `relations(n)`, indice de la cible dans la relation)."""
+        p = self._position.get(noeud)
+        if p is None:
+            p = []
+            for ri, r in enumerate(self.relations(noeud)):
+                p += [(ri, ci) for ci in range(len(r.cibles))]
+            self._position[noeud] = p
+        return p[indice]
 
     def est_date(self, noeud: int) -> bool:
         return self.id_date is not None and self.base.is_compound(noeud) and self.base.head(noeud) == self.id_date
@@ -205,24 +307,52 @@ class Graphe:
         self._doc[noeud] = d
         return d
 
+    def alias(self, noeud: int) -> set[int]:
+        """Les notions reliées à `noeud` par un lien `alias`, dans un sens ou dans l'autre (« ireland →alias→ irish » : les deux sont la
+        même entité ; un alias ne coûte pas un pas). En cache : `sources_all` d'un hub a des milliers d'entrées."""
+        a = self._alias.get(noeud)
+        if a is not None:
+            return a
+        a = set()
+        if self.role_alias is not None and not self.base.is_compound(noeud):
+            a = {c for r, c, k in self.base.links_typed(noeud) if r == self.role_alias and k > 0}
+            a.update(s for s, k in self.base.sources_all(noeud) if k > 0 and self.base.weight(s, self.role_alias, noeud))
+            a.discard(noeud)
+        self._alias[noeud] = a
+        return a
+
+    def textes(self, noeud: int) -> list[str]:
+        """Le texte du nœud et ceux de ses alias : ce que le marcheur « dit » en s'arrêtant là (« ireland », « irish »)."""
+        out = [t for t in [self.texte(noeud)] if t]
+        out += [t for t in (self.texte(a) for a in sorted(self.alias(noeud))) if t]
+        return out
+
 
 # ───────────────────────────── 2. le départ : les entités de la question ─────────────────────────────
 
 class Depart:
     """Les entités de départ d'une question de 2Wiki, déterministes.
 
-    À quoi ça sert : c'est la seule partie non apprise du marcheur avec les plongements (§2.4). Les questions de 2Wiki sont engendrées
-    sur des entités dont les articles sont le contexte : on cherche les titres du contexte dans le texte de la question.
+    À quoi ça sert : c'est la seule partie non apprise du marcheur avec les plongements (§2.4). Deux façons (`mode`) : `titres` — les
+    questions de 2Wiki sont engendrées sur des entités dont les articles sont le contexte, on cherche les titres du contexte dans le
+    texte de la question (la béquille, pour la comparaison) ; `question` — `intellect/depart.py::entites_de_la_question(question, base,
+    resolveur)` trouve les entités dans la question seule (la mesure honnête).
     Exemple : « Which film came out first, Blind Shaft or The Mask Of Fu Manchu? » avec les titres « Blind Shaft », « The Mask of Fu
     Manchu », « Charles Brabin »… → `[("Blind Shaft", 639), ("The Mask of Fu Manchu", 481)]`, dans l'ordre de la question.
-    Ce qu'elle fait : chaque titre (avec et sans sa parenthèse finale) est cherché en minuscules dans la question ; les plus longs
-    d'abord, sans recouvrement ; chaque titre trouvé est résolu en notion par `Resolveur.resoudre` (la forme du titre, puis les lemmes).
-    Sans contexte (une question posée à la main), repli : les suites de mots en casse de titre.
+    Ce qu'elle fait (`titres`) : chaque titre (avec et sans sa parenthèse finale) est cherché en minuscules dans la question ; les plus
+    longs d'abord, sans recouvrement ; chaque titre trouvé est résolu en notion par `Resolveur.resoudre`. Sans contexte (une question posée
+    à la main), repli : les suites de mots en casse de titre.
     """
 
-    def __init__(self, base) -> None:
+    def __init__(self, base, mode: str = "titres") -> None:
         from mesures.couverture import Resolveur
+        self.base = base
+        self.mode = mode
         self.resolveur = Resolveur(base, souple=False)
+        self.module = None
+        if mode == "question":
+            import importlib
+            self.module = importlib.import_module("intellect.depart")
 
     @staticmethod
     def titres_dans(question: str, titres: list[str]) -> list[str]:
@@ -258,6 +388,8 @@ class Depart:
         return [g for g in groupes if g]
 
     def entites(self, question: str, contexte: list | None = None) -> list[tuple[str, int | None]]:
+        if self.module is not None:
+            return [(t, e) for t, e in self.module.entites_de_la_question(question, self.base, self.resolveur)]
         titres = [t for t, _ in contexte] if contexte else []
         textes = self.titres_dans(question, titres) if titres else self.casse_de_titre(question)
         out = []
@@ -271,7 +403,8 @@ class Depart:
 
 class But:
     """« Ce nœud est-il la réponse ? », vite : la date attendue par sa valeur (avec la tolérance de `meme_reponse` sur le jour et le mois
-    inconnus), un pays par son nom canonique, le reste par le texte normalisé (« del norte colorado » vaut pour « Colorado »).
+    inconnus), un pays par son nom canonique, le reste par le texte normalisé (« del norte colorado » vaut pour « Colorado »). C'est le côté
+    des étiquettes (la réponse connue), pas la politique.
 
     Exemple : `But(graphe, "April 17, 1882")(date{valeur: 18820417})` → vrai ; `But(graphe, "United States")(american)` → vrai.
     """
@@ -288,7 +421,7 @@ class But:
     def __call__(self, noeud: int) -> bool:
         r = self.cache.get(noeud)
         if r is None:
-            r = self._juste(noeud)
+            r = self._juste(noeud) or (self.date is None and any(self._juste(a) for a in self.g.alias(noeud)))
             self.cache[noeud] = r
         return r
 
@@ -318,7 +451,7 @@ class Demonstration:
 
     `longueur` : le nombre de pas ; `bons` : pour chaque nœud traversé, les indices (dans `sorties(n)`) des sorties qui restent sur un
     plus court chemin ; `buts` : les nœuds d'arrivée ; `chemins` : quelques chemins complets, chacun une liste de (nœud, indice de
-    sortie), pour lire et pour construire les historiques ; `developpes` : le nombre de nœuds développés.
+    sortie) ; `developpes` : le nombre d'arcs parcourus ; `par_saut` : vrai si le chemin emploie une action de saut.
     """
     depart: int
     longueur: int
@@ -326,6 +459,7 @@ class Demonstration:
     buts: set[int]
     chemins: list[list[tuple[int, int]]]
     developpes: int = 0
+    par_saut: bool = False
 
     def roles(self, graphe: Graphe, toutes: bool = False) -> str:
         """Le premier chemin en noms de rôles : « patient→agent(direct) · enfant→mere(parent) »."""
@@ -335,13 +469,24 @@ class Demonstration:
 
 def nom_de_sortie(graphe: Graphe, s: Sortie) -> str:
     nr = graphe.nom_du_role
+    if s.genre in SAUTS:
+        return f"~{s.genre}~"
     if s.genre == "lien":
         return f"→{nr.get(s.role, s.role)}→"
     return f"{nr.get(s.role_source, s.role_source)}→{nr.get(s.role, s.role)}({graphe.base.name(s.verbe)})"
 
 
+def nom_de_relation(graphe: Graphe, r: Relation) -> str:
+    nr = graphe.nom_du_role
+    if r.genre in SAUTS:
+        return f"~{r.genre}~"
+    if r.genre == "lien":
+        return f"→{nr.get(r.role, r.role)}→"
+    return f"{graphe.base.name(r.verbe)} : {nr.get(r.role_source, r.role_source)} → {nr.get(r.role, r.role)}"
+
+
 def plus_courts_chemins(graphe: Graphe, depart: int, but, h: int = H, budget: int = 400000, toutes: bool = False,
-                        chemins_max: int = 6) -> Demonstration | None:
+                        chemins_max: int = 6, sorties_fn=None) -> Demonstration | None:
     """La recherche en largeur de `depart` vers un nœud où `but(n)` est vrai, en au plus `h` pas, sur les sorties du graphe.
 
     À quoi ça sert : la démonstration du marcheur vient de la base, pas d'une règle : pour une question dont la réponse est connue, les
@@ -350,10 +495,11 @@ def plus_courts_chemins(graphe: Graphe, depart: int, but, h: int = H, budget: in
     `polish russian war` la sortie n° 6 (`patient→agent(direct)`), à `xawery żuławski` la sortie n° 0 (`enfant→mere(parent)`).
     Ce qu'elle fait : couche par couche, en gardant pour chaque nœud ses prédécesseurs (nœud, indice de sortie) de la couche
     précédente ; dès qu'une couche contient un but, on remonte depuis tous les buts de cette couche pour marquer les bonnes sorties ;
-    `budget` borne le nombre d'arcs parcourus (un hub comme « film » a des milliers de sorties). `toutes` : toutes les sorties au
-    lieu des K premières (pour mesurer ce que la coupure à K fait perdre). Rend rien si aucun but n'est à portée.
+    `budget` borne le nombre d'arcs parcourus (un hub comme « film » a des milliers de sorties). `toutes` : toutes les sorties directes au
+    lieu des K premières (pour mesurer ce que la coupure à K fait perdre) ; `sorties_fn` : une autre liste de sorties (les directes seules,
+    ou avec les sauts). Rend rien si aucun but n'est à portée.
     """
-    sorties = graphe.toutes_les_sorties if toutes else graphe.sorties
+    sorties = sorties_fn or (graphe.toutes_les_sorties if toutes else graphe.sorties)
     if but(depart):
         return Demonstration(depart, 0, {}, {depart}, [[]], 1)
     preds: dict[int, list[tuple[int, int]]] = {depart: []}
@@ -365,10 +511,11 @@ def plus_courts_chemins(graphe: Graphe, depart: int, but, h: int = H, budget: in
         nouveaux: set[int] = set()
         trouves: set[int] = set()
         for n in couche:
-            developpes += 1 + len(sorties(n))             # le budget compte les arcs parcourus (un hub en a des milliers)
+            s_n = sorties(n)
+            developpes += 1 + len(s_n)                     # le budget compte les arcs parcourus (un hub en a des milliers)
             if developpes > budget:
                 return None
-            for i, s in enumerate(sorties(n)):
+            for i, s in enumerate(s_n):
                 c = s.cible
                 if c in preds and c not in nouveaux:
                     continue                                   # déjà atteint à une couche plus courte
@@ -392,7 +539,8 @@ def plus_courts_chemins(graphe: Graphe, depart: int, but, h: int = H, budget: in
                         vus.add(n)
                         a_remonter.append(n)
             chemins = _chemins(depart, bons, trouves, cible_de, profondeur, chemins_max)
-            return Demonstration(depart, profondeur, {n: sorted(v) for n, v in bons.items()}, trouves, chemins, developpes)
+            par_saut = any(sorties(n)[i].genre in SAUTS for n, v in bons.items() for i in v)
+            return Demonstration(depart, profondeur, {n: sorted(v) for n, v in bons.items()}, trouves, chemins, developpes, par_saut)
         couche = suivante
         if not couche:
             break
@@ -425,7 +573,8 @@ def _chemins(depart: int, bons: dict[int, set[int]], buts: set[int], cible_de: d
 
 @dataclass
 class Etat:
-    """Où en est une marche : la question, le nœud de départ, le nœud courant, les pas faits ; ou le pas de décision (deux entités).
+    """Où en est une marche : la question, le nœud de départ, le nœud courant, les pas faits ; la relation en cours de choix (mode
+    `relations`, second niveau) ; ou le pas de décision (deux entités).
 
     `k` : 0 pour une question à une entité, 1 ou 2 pour la marche depuis l'entité 1 ou 2 ; `decision` : vrai au pas final d'une question
     à deux entités, `fins` sont alors les deux nœuds d'arrêt (ou rien).
@@ -438,6 +587,7 @@ class Etat:
     n_entites: int = 1
     decision: bool = False
     fins: tuple[int | None, int | None] = (None, None)
+    relation: Relation | None = None
 
 
 @dataclass
@@ -447,26 +597,28 @@ class Exemple:
     mots: np.ndarray            # [MOTS_MAX, DIM]
     mots_ids: np.ndarray        # [MOTS_MAX] hachés dans SEAUX_MOTS (0 = vide)
     etat: np.ndarray            # [TRAITS_ETAT]
-    hist_roles: np.ndarray      # [H] indices de rôle (0 = vide)
-    hist_verbes: np.ndarray     # [H, DIM]
+    hist_roles: np.ndarray      # [HIST] indices de rôle (0 = vide) ; la dernière case : la relation en cours
+    hist_verbes: np.ndarray     # [HIST, DIM]
     actions: np.ndarray         # [ACTIONS_MAX, TRAITS_ACTION]
     actions_roles: np.ndarray   # [ACTIONS_MAX, 2] indices (rôle, rôle source)
     masque: np.ndarray          # [ACTIONS_MAX]
     justes: np.ndarray          # [ACTIONS_MAX]
-    sorties: list[Sortie]       # les sorties réelles derrière les cases 0..len-1
+    sorties: list               # les sorties (ou les relations) réelles derrière les cases 0..len-1
 
 
 class Encodeur:
     """De l'état aux tableaux : les plongements de la base pour les notions, des indices pour les rôles, les traits des actions.
 
-    Exemple : à `polish russian war` (pas 0), 9 sorties + « répondre ici » → `actions[0:10]` remplies, `masque[0:10] = 1` ; la sortie
-    `patient→agent(direct)` a pour traits le vecteur de `xawery żuławski`, le vecteur de `direct`, log(1+1), est_date 0, provenance = l'article
-    de départ 1.
+    Exemple (mode plat) : à `polish russian war` (pas 0), 8 sorties + « répondre ici » → `actions[0:8]` et `actions[CASE_REPONDRE]`
+    remplies ; la sortie `patient→agent(direct)` a pour traits le vecteur de `xawery żuławski`, le vecteur de `direct`, log(1+1), est_date 0,
+    provenance = l'article de départ 1. Mode relations, premier niveau : une case par relation, traits = moyenne des vecteurs des cibles,
+    vecteur du verbe, log(1+somme des comptes), log(1+nombre de cibles) ; second niveau : les cibles de la relation choisie.
     """
 
-    def __init__(self, graphe: Graphe, plongements: Plongements, noms_roles: list[str] | None = None) -> None:
+    def __init__(self, graphe: Graphe, plongements: Plongements, noms_roles: list[str] | None = None, decision: str = "compose") -> None:
         self.g = graphe
         self.pl = plongements
+        self.decision = decision                       # « compose » (meme_pays) ou « apprise » (alias, même id, plongements)
         self.noms_roles = noms_roles or graphe.noms_roles
         self.indice_role = {graphe.roles[n]: i + 1 for i, n in enumerate(self.noms_roles) if graphe.roles.get(n) is not None}
         self._mots: dict[str, tuple[np.ndarray, np.ndarray]] = {}
@@ -494,7 +646,7 @@ class Encodeur:
         self._mots[question] = (vec, ids)
         return vec, ids
 
-    def encoder(self, etat: Etat, justes: set[int] | None = None, bons_finaux: set[str] | None = None) -> Exemple:
+    def _vide(self, etat: Etat):
         vec, ids = self.mots(etat.question)
         g = self.g
         e = np.zeros(TRAITS_ETAT, np.float32)
@@ -502,50 +654,126 @@ class Encodeur:
         e[DIM:2 * DIM] = self.vecteur(etat.courant)
         e[2 * DIM:] = [float(g.est_date(etat.courant)), len(etat.pas) / H, etat.k == 0, etat.k == 1, etat.k == 2, etat.decision,
                        etat.n_entites / 2, float(etat.courant == etat.depart)]
-        hist_roles = np.zeros(H, np.int64)
-        hist_verbes = np.zeros((H, DIM), np.float32)
+        hist_roles = np.zeros(HIST, np.int64)
+        hist_verbes = np.zeros((HIST, DIM), np.float32)
         for i, s in enumerate(etat.pas[-H:]):
             hist_roles[i] = self.indice_role.get(s.role, 0)
             hist_verbes[i] = self.vecteur(s.verbe)
+        if etat.relation is not None:                   # la relation en cours de choix (second niveau)
+            hist_roles[H] = self.indice_role.get(etat.relation.role, 0)
+            hist_verbes[H] = self.vecteur(etat.relation.verbe)
         actions = np.zeros((ACTIONS_MAX, TRAITS_ACTION), np.float32)
         roles = np.zeros((ACTIONS_MAX, 2), np.int64)
         masque = np.zeros(ACTIONS_MAX, np.float32)
         j = np.zeros(ACTIONS_MAX, np.float32)
-        sorties: list[Sortie] = []
+        return vec, ids, e, hist_roles, hist_verbes, actions, roles, masque, j
+
+    def _traits_sortie(self, actions, roles, i: int, s: Sortie, rang: float, doc_courant, doc_depart) -> None:
+        g = self.g
+        actions[i, :DIM] = self.vecteur(s.cible)
+        actions[i, DIM:2 * DIM] = self.vecteur(s.verbe)
+        actions[i, 2 * DIM:2 * DIM + 6] = [math.log1p(s.compte), float(g.est_date(s.cible)), float(g.base.is_compound(s.cible)),
+                                           float(doc_courant is not None and doc_courant in s.provenance),
+                                           float(doc_depart is not None and doc_depart in s.provenance), rang]
+        actions[i, 2 * DIM + 6 + GENRES.index(s.genre)] = 1.0
+        actions[i, -1] = s.score / 10.0
+        roles[i] = [self.indice_role.get(s.role, 0), self.indice_role.get(s.role_source, 0) if s.role_source is not None else 0]
+
+    def _repondre_ici(self, actions, masque, j, etat: Etat, justes) -> None:
+        actions[CASE_REPONDRE, 2 * DIM + 6 + GENRES.index("repondre_ici")] = 1.0
+        actions[CASE_REPONDRE, 2 * DIM + 1] = float(self.g.est_date(etat.courant))
+        masque[CASE_REPONDRE] = 1.0
+        if justes and CASE_REPONDRE in justes:
+            j[CASE_REPONDRE] = 1.0
+
+    def encoder(self, etat: Etat, justes: set[int] | None = None, bons_finaux: set[str] | None = None) -> Exemple:
+        """Un état → un `Exemple`. Mode plat : les cases 0.. sont les sorties (`justes` = indices dans `sorties(n)`, `CASE_REPONDRE` pour
+        « répondre ici »). Décision : les quatre finales (`bons_finaux` = noms des bonnes)."""
+        vec, ids, e, hist_roles, hist_verbes, actions, roles, masque, j = self._vide(etat)
+        g = self.g
         if etat.decision:
             a, b = etat.fins
-            va, vb = (g.valeur(a) if a is not None else None), (g.valeur(b) if b is not None else None)
-            ta, tb = (g.texte(a) if a is not None else None), (g.texte(b) if b is not None else None)
-            deux = va is not None and vb is not None
-            signe = 0.0 if not deux or va == vb else (1.0 if va > vb else -1.0)
-            egal = float(bool(ta and tb and (meme_pays(ta, tb) or normaliser(ta) == normaliser(tb))))
+            self._traits_decision(actions, a, b)
             for i, nom in enumerate(FINALES):
-                case = K + 1 + i
+                case = CASE_REPONDRE + 1 + i
                 actions[case, 2 * DIM + 6 + GENRES.index(nom)] = 1.0
-                actions[case, -5:] = [float(deux), signe, egal, float(a is None), float(b is None)]
+                if i:
+                    actions[case, -7:-1] = actions[CASE_REPONDRE + 1, -7:-1]     # les mêmes traits pour les quatre finales
                 masque[case] = 1.0
                 if bons_finaux and nom in bons_finaux:
                     j[case] = 1.0
-            return Exemple(vec, ids, e, hist_roles, hist_verbes, actions, roles, masque, j, sorties)
+            return Exemple(vec, ids, e, hist_roles, hist_verbes, actions, roles, masque, j, [])
         doc_depart, doc_courant = g.doc_principal(etat.depart), g.doc_principal(etat.courant)
-        sorties = g.sorties(etat.courant)
+        sorties = g.sorties(etat.courant)[:CASES_SORTIES]
         for i, s in enumerate(sorties):
-            actions[i, :DIM] = self.vecteur(s.cible)
-            actions[i, DIM:2 * DIM] = self.vecteur(s.verbe)
-            actions[i, 2 * DIM:2 * DIM + 6] = [math.log1p(s.compte), float(g.est_date(s.cible)), float(g.base.is_compound(s.cible)),
-                                               float(doc_courant is not None and doc_courant in s.provenance),
-                                               float(doc_depart is not None and doc_depart in s.provenance), i / K]
-            actions[i, 2 * DIM + 6 + GENRES.index(s.genre)] = 1.0
-            roles[i] = [self.indice_role.get(s.role, 0), self.indice_role.get(s.role_source, 0) if s.role_source is not None else 0]
+            self._traits_sortie(actions, roles, i, s, i / K, doc_courant, doc_depart)
             masque[i] = 1.0
             if justes and i in justes:
                 j[i] = 1.0
-        actions[K, 2 * DIM + 6 + GENRES.index("repondre_ici")] = 1.0
-        actions[K, 2 * DIM + 1] = float(g.est_date(etat.courant))
-        masque[K] = 1.0
-        if justes and K in justes:
-            j[K] = 1.0
+        self._repondre_ici(actions, masque, j, etat, justes)
         return Exemple(vec, ids, e, hist_roles, hist_verbes, actions, roles, masque, j, list(sorties))
+
+    def _traits_decision(self, actions, a: int | None, b: int | None) -> None:
+        """Les traits du pas de décision, écrits dans la case de la première finale puis recopiés : mode `compose` → l'égalité des noms par
+        `meme_pays` / le texte normalisé ; mode `apprise` → le même id, un lien `alias` entre les deux (ou vers une même notion), et les
+        plongements des deux nœuds d'arrêt dans les cases vecteurs. Dans les deux modes : les deux sont des quantités, le signe de la
+        différence, un côté vide."""
+        g = self.g
+        va, vb = (g.valeur(a) if a is not None else None), (g.valeur(b) if b is not None else None)
+        deux = va is not None and vb is not None
+        signe = 0.0 if not deux or va == vb else (1.0 if va > vb else -1.0)
+        if self.decision == "compose":
+            ta, tb = (g.texte(a) if a is not None else None), (g.texte(b) if b is not None else None)
+            egal = float(bool(ta and tb and (meme_pays(ta, tb) or normaliser(ta) == normaliser(tb))))
+            alias = 0.0
+        else:
+            egal = float(a is not None and a == b)
+            alias = 0.0
+            if a is not None and b is not None and a != b:
+                aa, ab = g.alias(a), g.alias(b)
+                alias = float(b in aa or a in ab or bool(aa & ab))
+            for case in range(CASE_REPONDRE + 1, ACTIONS_MAX):
+                actions[case, :DIM] = self.vecteur(a)
+                actions[case, DIM:2 * DIM] = self.vecteur(b)
+        case = CASE_REPONDRE + 1
+        actions[case, -7:-1] = [float(deux), signe, egal, float(a is None), float(b is None), alias]
+
+    def encoder_relations(self, etat: Etat, justes: set[int] | None = None) -> Exemple:
+        """Premier niveau du mode `relations` : une case par relation (+ « répondre ici ») ; `justes` = indices (dans `sorties(n)`) des bonnes
+        sorties, traduits en relations."""
+        vec, ids, e, hist_roles, hist_verbes, actions, roles, masque, j = self._vide(etat)
+        g = self.g
+        rels = g.relations(etat.courant)[:CASES_SORTIES]
+        bonnes = {g.position(etat.courant, i)[0] for i in (justes or ()) if i != CASE_REPONDRE}
+        for i, r in enumerate(rels):
+            tetes = r.cibles[:8]
+            actions[i, :DIM] = np.mean([self.vecteur(s.cible) for s in tetes], axis=0)
+            actions[i, DIM:2 * DIM] = self.vecteur(r.verbe)
+            actions[i, 2 * DIM:2 * DIM + 6] = [math.log1p(r.total), float(any(g.est_date(s.cible) for s in tetes)),
+                                               float(any(g.base.is_compound(s.cible) for s in tetes)), 0.0, 0.0, i / R_MAX]
+            actions[i, 2 * DIM + 6 + GENRES.index("relation" if r.genre not in SAUTS else r.genre)] = 1.0
+            actions[i, -2] = math.log1p(len(r.cibles))
+            actions[i, -1] = (r.cibles[0].score / 10.0) if r.genre in SAUTS else 0.0
+            roles[i] = [self.indice_role.get(r.role, 0), self.indice_role.get(r.role_source, 0) if r.role_source is not None else 0]
+            masque[i] = 1.0
+            if i in bonnes:
+                j[i] = 1.0
+        self._repondre_ici(actions, masque, j, etat, justes)
+        return Exemple(vec, ids, e, hist_roles, hist_verbes, actions, roles, masque, j, list(rels))
+
+    def encoder_cibles(self, etat: Etat, relation: Relation, justes: set[int] | None = None) -> Exemple:
+        """Second niveau du mode `relations` : les cibles de la relation choisie ; `justes` = indices (dans `sorties(n)`) des bonnes sorties."""
+        etat.relation = relation
+        vec, ids, e, hist_roles, hist_verbes, actions, roles, masque, j = self._vide(etat)
+        g = self.g
+        doc_depart, doc_courant = g.doc_principal(etat.depart), g.doc_principal(etat.courant)
+        bonnes = {s for i in (justes or ()) if i != CASE_REPONDRE for s in [g.sorties(etat.courant)[i]]}
+        for i, s in enumerate(relation.cibles[:CASES_SORTIES]):
+            self._traits_sortie(actions, roles, i, s, i / K, doc_courant, doc_depart)
+            masque[i] = 1.0
+            if s in bonnes:
+                j[i] = 1.0
+        return Exemple(vec, ids, e, hist_roles, hist_verbes, actions, roles, masque, j, list(relation.cibles[:CASES_SORTIES]))
 
 
 def lots(exemples: list[Exemple], taille: int, appareil: str):
@@ -562,9 +790,9 @@ class ReseauMarcheur(nn.Module):
     À quoi ça sert : scorer chaque action offerte au nœud courant à la lumière de la question et du chemin déjà fait ; il ne génère rien,
     il désigne une case.
     Ce qu'il fait : une mémoire = [l'état, les mots de la question (plongement + table hachée + position), l'historique (rôle + verbe +
-    position)] passée dans un encodeur à attention ; chaque action encodée (traits + rôles) et augmentée de l'encodage de l'état ; un
-    décodeur à attention où les actions se regardent entre elles et regardent la mémoire ; un score par action. ~6 M de paramètres pour
-    d = 256.
+    position, la dernière case étant la relation en cours)] passée dans un encodeur à attention ; chaque action encodée (traits + rôles) et
+    augmentée de l'encodage de l'état ; un décodeur à attention où les actions se regardent entre elles et regardent la mémoire ; un score
+    par action. ~6 M de paramètres pour d = 256.
     """
 
     def __init__(self, n_roles: int, d: int = 256, couches: int = 2, tetes: int = 4) -> None:
@@ -576,7 +804,7 @@ class ReseauMarcheur(nn.Module):
         self.etat = nn.Sequential(nn.Linear(TRAITS_ETAT, d), nn.GELU(), nn.Linear(d, d))
         self.hist_roles = nn.Embedding(n_roles, d, padding_idx=0)
         self.hist_verbes = nn.Linear(DIM, d)
-        self.pos_hist = nn.Parameter(torch.zeros(1, H, d))
+        self.pos_hist = nn.Parameter(torch.zeros(1, HIST, d))
         self.roles_action = nn.Embedding(n_roles, 32, padding_idx=0)
         self.action = nn.Sequential(nn.Linear(TRAITS_ACTION + 64, d), nn.GELU(), nn.Linear(d, d))
         enc = nn.TransformerEncoderLayer(d, tetes, 4 * d, dropout=0.1, batch_first=True)
@@ -591,9 +819,10 @@ class ReseauMarcheur(nn.Module):
         b = mots.shape[0]
         e = self.etat(etat).unsqueeze(1)                                                        # [B, 1, d]
         m = self.mots_vec(mots) + self.mots_tab(mots_ids) + self.pos_mots                        # [B, T, d]
-        h = self.hist_roles(hist_roles) + self.hist_verbes(hist_verbes) + self.pos_hist          # [B, H, d]
+        h = self.hist_roles(hist_roles) + self.hist_verbes(hist_verbes) + self.pos_hist          # [B, HIST, d]
         memoire = torch.cat([e, m, h], dim=1)
-        vide = torch.cat([torch.zeros(b, 1, dtype=torch.bool, device=mots.device), mots_ids == 0, hist_roles == 0], dim=1)
+        vide_hist = (hist_roles == 0) & (hist_verbes.abs().sum(dim=2) == 0)
+        vide = torch.cat([torch.zeros(b, 1, dtype=torch.bool, device=mots.device), mots_ids == 0, vide_hist], dim=1)
         memoire = self.encodeur(memoire, src_key_padding_mask=vide)
         r = self.roles_action(actions_roles).flatten(2)                                           # [B, A, 64]
         a = self.action(torch.cat([actions, r], dim=2)) + memoire[:, :1, :]                      # [B, A, d]
@@ -619,7 +848,8 @@ class Marche:
     sorties: list[Sortie]
     arret: int | None = None             # rien si la marche a été coupée à H pas sans « répondre ici »
     log_probs: list[torch.Tensor] = field(default_factory=list)
-    coupee: bool = False
+    relations_vues: int = 0              # le nombre de relations offertes, cumulé sur les pas (mode relations)
+    cibles_vues: int = 0                 # le nombre de cibles offertes aux seconds niveaux
 
 
 @dataclass
@@ -638,10 +868,11 @@ class Reponse:
 class Marcheur:
     """Le marcheur : départ, marche par le réseau, arrêt, décision ; en lot pour la vitesse.
 
-    Exemple : `m.repondre_lot([(question, contexte)])` → `[Reponse(texte="małgorzata braunek", …)]`.
+    Exemple : `m.repondre_lot([(question, contexte, entites)])` → `[Reponse(texte="małgorzata braunek", …)]`.
     Ce qu'il fait : toutes les marches d'un lot avancent ensemble : à chaque pas, les états actifs sont encodés, passés au réseau en un
     lot, et chacun prend l'action choisie (la plus probable, ou tirée au sort avec `echantillonner`, dont on garde la log-probabilité
-    pour REINFORCE) ; une marche s'arrête sur « répondre ici » ou au bout de H pas ; pour deux entités, le pas de décision suit.
+    pour REINFORCE) ; en mode `relations`, un pas = le choix d'une relation puis, si elle a plus d'une cible, le choix de la cible ; une
+    marche s'arrête sur « répondre ici » ou au bout de H pas ; pour deux entités, le pas de décision suit.
     """
 
     def __init__(self, graphe: Graphe, encodeur: Encodeur, reseau: ReseauMarcheur, appareil: str = "cpu") -> None:
@@ -664,6 +895,13 @@ class Marcheur:
             lps += list(logp.gather(1, idx.unsqueeze(1)).squeeze(1))
         return choix, lps
 
+    def _avancer(self, etat: Etat, marche: Marche, s: Sortie) -> None:
+        marche.sorties.append(s)
+        marche.noeuds.append(s.cible)
+        etat.courant = s.cible
+        etat.pas.append(s)
+        etat.relation = None
+
     def repondre_lot(self, questions: list[tuple[str, list | None, list[tuple[str, int | None]]]], echantillonner: bool = False,
                      h: int = H) -> list[Reponse]:
         """`questions` : (question, contexte, entités déjà résolues) ; rend une `Reponse` par question, dans l'ordre."""
@@ -684,23 +922,40 @@ class Marcheur:
         for pas in range(h + 1):
             if not actifs:
                 break
-            exemples = [self.enc.encoder(etat) for _, etat, _ in actifs]
+            if self.g.mode == "relations":
+                exemples = [self.enc.encoder_relations(etat) for _, etat, _ in actifs]
+            else:
+                exemples = [self.enc.encoder(etat) for _, etat, _ in actifs]
             if pas == h:
                 for ex in exemples:                       # au dernier pas, seule « répondre ici » reste ouverte
-                    ex.masque[:K] = 0.0
+                    ex.masque[:CASES_SORTIES] = 0.0
             choix, lps = self._choisir(exemples, echantillonner)
             suivants = []
+            second_niveau = []
             for (qi, etat, marche), ex, c, lp in zip(actifs, exemples, choix, lps):
                 marche.log_probs.append(lp)
-                if c == K:
+                if c == CASE_REPONDRE:
                     marche.arret = etat.courant
                     continue
-                s = ex.sorties[c]
-                marche.sorties.append(s)
-                marche.noeuds.append(s.cible)
-                etat.courant = s.cible
-                etat.pas.append(s)
-                suivants.append((qi, etat, marche))
+                if self.g.mode == "relations":
+                    rel: Relation = ex.sorties[c]
+                    marche.relations_vues += len(ex.sorties)
+                    if len(rel.cibles) == 1:
+                        self._avancer(etat, marche, rel.cibles[0])
+                        suivants.append((qi, etat, marche))
+                    else:
+                        second_niveau.append((qi, etat, marche, rel))
+                else:
+                    self._avancer(etat, marche, ex.sorties[c])
+                    suivants.append((qi, etat, marche))
+            if second_niveau:
+                exemples2 = [self.enc.encoder_cibles(etat, rel) for _, etat, _, rel in second_niveau]
+                choix2, lps2 = self._choisir(exemples2, echantillonner)
+                for (qi, etat, marche, rel), ex, c, lp in zip(second_niveau, exemples2, choix2, lps2):
+                    marche.log_probs.append(lp)
+                    marche.cibles_vues += len(ex.sorties)
+                    self._avancer(etat, marche, ex.sorties[c])
+                    suivants.append((qi, etat, marche))
             actifs = suivants
         # la décision pour les questions à deux entités
         decisions = []
@@ -722,7 +977,7 @@ class Marcheur:
             for (qi, _), c, lp in zip(decisions, choix, lps):
                 r = reponses[qi]
                 r.log_probs.append(lp)
-                r.finale = FINALES[c - K - 1]
+                r.finale = FINALES[c - CASE_REPONDRE - 1]
                 if r.finale in ("oui", "non"):
                     r.texte = "yes" if r.finale == "oui" else "no"
                 else:
@@ -780,10 +1035,22 @@ def finale_attendue(q: dict, entites: list[tuple[str, int | None]]) -> str | Non
 
 def exemples_de_demonstration(enc: Encodeur, question: str, demo: Demonstration, k: int, n_entites: int) -> list[Exemple]:
     """Les exemples d'imitation d'une démonstration : pour chaque état le long des chemins (jusqu'à 6), les bonnes sorties ; au but,
-    « répondre ici »."""
+    « répondre ici ». Mode `relations` : à chaque état, un exemple de premier niveau (les bonnes relations) et un exemple de second
+    niveau par bonne relation à plusieurs cibles (les bonnes cibles)."""
     g = enc.g
     out: list[Exemple] = []
     vus: set[tuple[int, tuple[int, ...]]] = set()
+
+    def ajouter(etat: Etat, justes: set[int]) -> None:
+        if g.mode == "plat":
+            out.append(enc.encoder(etat, justes=justes))
+            return
+        out.append(enc.encoder_relations(etat, justes=justes))
+        rels = g.relations(etat.courant)
+        for ri in sorted({g.position(etat.courant, i)[0] for i in justes if i != CASE_REPONDRE}):
+            if ri < len(rels) and len(rels[ri].cibles) > 1:
+                out.append(enc.encoder_cibles(Etat(etat.question, etat.depart, etat.courant, list(etat.pas), etat.k, etat.n_entites), rels[ri], justes))
+
     for chemin in demo.chemins:
         pas: list[Sortie] = []
         courant = demo.depart
@@ -791,31 +1058,35 @@ def exemples_de_demonstration(enc: Encodeur, question: str, demo: Demonstration,
             cle = (n, tuple(id(s) for s in pas))
             if cle not in vus:
                 vus.add(cle)
-                out.append(enc.encoder(Etat(question, demo.depart, n, list(pas), k=k, n_entites=n_entites), justes=set(demo.bons[n])))
+                ajouter(Etat(question, demo.depart, n, list(pas), k=k, n_entites=n_entites), set(demo.bons[n]))
             s = g.sorties(n)[i]
             pas.append(s)
             courant = s.cible
         cle = (courant, tuple(id(s) for s in pas))
         if cle not in vus:
             vus.add(cle)
-            out.append(enc.encoder(Etat(question, demo.depart, courant, list(pas), k=k, n_entites=n_entites), justes={K}))
+            ajouter(Etat(question, demo.depart, courant, list(pas), k=k, n_entites=n_entites), {CASE_REPONDRE})
     return out
 
 
-def charger(chemin_base: Path, chemin_modele: Path | None = None, k: int = K):
-    """La base, le graphe, les plongements (`<base>.plongements.npz`, calculés avant par `plongements.py`), l'encodeur, le réseau."""
+def charger(chemin_base: Path, chemin_modele: Path | None = None, k: int = K, mode: str = "plat", sauts: bool = False,
+            decision: str = "compose"):
+    """La base, le graphe, les plongements (`<base>.plongements.npz`, calculés avant par `plongements.py`), l'encodeur, le réseau. Un modèle
+    sauvé impose son mode, ses sauts et sa décision."""
     import takalaya
     base = takalaya.Takalaya.load(str(chemin_base))
-    graphe = Graphe(base, k=k)
     pl = Plongements.charger(chemin_base.with_suffix(".plongements.npz"))
     appareil = "cuda" if torch.cuda.is_available() else "cpu"
     if chemin_modele is not None:
         sauve = torch.load(chemin_modele, map_location=appareil, weights_only=False)
-        enc = Encodeur(graphe, pl, sauve["roles"])
-        reseau = ReseauMarcheur(enc.n_roles, **sauve.get("forme", {})).to(appareil)
+        forme = sauve.get("forme", {})
+        graphe = Graphe(base, k=k, mode=forme.get("mode", mode), sauts=forme.get("sauts", sauts))
+        enc = Encodeur(graphe, pl, sauve["roles"], decision=forme.get("decision", decision))
+        reseau = ReseauMarcheur(enc.n_roles).to(appareil)
         reseau.load_state_dict(sauve["etat"])
     else:
-        enc = Encodeur(graphe, pl)
+        graphe = Graphe(base, k=k, mode=mode, sauts=sauts)
+        enc = Encodeur(graphe, pl, decision=decision)
         reseau = ReseauMarcheur(enc.n_roles).to(appareil)
     reseau.eval()
     return base, graphe, enc, Marcheur(graphe, enc, reseau, appareil)
@@ -826,25 +1097,16 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("question", nargs="?")
     p.add_argument("--base", type=Path, required=True)
     p.add_argument("--modele", type=Path, default=None)
-    p.add_argument("--jeu", type=Path, default=None, help="dev.json : avec --borne, mesure la part des questions où un chemin existe")
-    p.add_argument("--borne", action="store_true")
-    p.add_argument("--limite", type=int, default=None)
+    p.add_argument("--depart", choices=["titres", "question"], default="titres")
     args = p.parse_args(argv)
     base, graphe, enc, marcheur = charger(args.base, args.modele)
-    depart = Depart(base)
+    depart = Depart(base, args.depart)
     if args.question:
         entites = depart.entites(args.question)
         print("entités :", entites)
-        r = marcheur.repondre_lot([(args.question, None, entites)])[0]
+        with torch.no_grad():
+            r = marcheur.repondre_lot([(args.question, None, entites)])[0]
         print(marcheur.lire(r))
-        return
-    if args.borne and args.jeu:
-        from intellect.entrainer_marcheur import mesurer_borne, preparer
-        questions = json.load(open(args.jeu, encoding="utf-8"))
-        if args.limite:
-            questions = questions[: args.limite]
-        prepares = preparer(args.base, questions, Path(f"{args.jeu}.marcheur.demos.jsonl"))
-        print(json.dumps(mesurer_borne(prepares), indent=2, ensure_ascii=False))
 
 
 if __name__ == "__main__":

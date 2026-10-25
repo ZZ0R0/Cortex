@@ -41,11 +41,12 @@ RACINE_POC = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RACINE_POC))
 
 from intellect.compose import meme_reponse  # noqa: E402
-from intellect.marcheur import (FINALES, H, K, PARENTHESE_FINALE, But, Demonstration, Depart, Encodeur, Etat, Graphe, Marcheur,  # noqa: E402
-                                ReseauMarcheur, Sortie, au_test, charger, exemples_de_demonstration, finale_attendue, lots,
+from intellect.marcheur import (CASE_REPONDRE, FINALES, H, K, PARENTHESE_FINALE, But, Demonstration, Depart, Encodeur, Etat, Graphe,  # noqa: E402
+                                Marcheur, ReseauMarcheur, Sortie, au_test, charger, exemples_de_demonstration, finale_attendue, lots,
                                 nom_de_sortie, perte_cases_justes, plus_courts_chemins, sous_buts)
 
 COUT_PAS = 0.02
+_GRAPHE_RECOMPENSE: list = []   # le graphe courant, pour que la récompense du renforcement compte les alias
 LONGUEUR_DEMO = 2        # les démonstrations d'imitation : les chemins d'au plus 2 pas (les plus longs sont des coïncidences par des hubs)
 DEUX_ENTITES = ("comparison", "bridge_comparison")
 
@@ -54,21 +55,21 @@ DEUX_ENTITES = ("comparison", "bridge_comparison")
 _TRAVAIL: dict = {}
 
 
-def _initialiser(chemin_base: str) -> None:
+def _initialiser(chemin_base: str, mode: str = "plat", sauts: bool = False, depart: str = "titres") -> None:
     import takalaya
     base = takalaya.Takalaya.load(chemin_base)
-    _TRAVAIL["graphe"] = Graphe(base)
-    _TRAVAIL["depart"] = Depart(base)
+    _TRAVAIL["graphe"] = Graphe(base, mode=mode, sauts=sauts)
+    _TRAVAIL["depart"] = Depart(base, depart)
 
 
 def demo_en_dict(d: Demonstration | None) -> dict | None:
     return None if d is None else {"longueur": d.longueur, "chemins": d.chemins, "bons": {str(n): v for n, v in d.bons.items()},
-                                   "buts": sorted(d.buts), "developpes": d.developpes}
+                                   "buts": sorted(d.buts), "developpes": d.developpes, "par_saut": d.par_saut}
 
 
 def demo_de_dict(d: dict | None, depart: int) -> Demonstration | None:
     return None if d is None else Demonstration(depart, d["longueur"], {int(n): v for n, v in d["bons"].items()}, set(d["buts"]),
-                                                [[tuple(x) for x in c] for c in d["chemins"]], d.get("developpes", 0))
+                                                [[tuple(x) for x in c] for c in d["chemins"]], d.get("developpes", 0), d.get("par_saut", False))
 
 
 def preparer_question(q: dict) -> dict:
@@ -85,7 +86,12 @@ def preparer_question(q: dict) -> dict:
             hors_k.append(False)
             continue
         b = But(g, but)
-        d = plus_courts_chemins(g, e, b)
+        d = plus_courts_chemins(g, e, b, sorties_fn=g.sorties_directes)
+        if g.sauts and (d is None or d.longueur > LONGUEUR_DEMO):
+            # un chemin par `closest` / `step` n'est admis que s'il n'existe aucun chemin ≤ 2 par les sorties directes
+            d_saut = plus_courts_chemins(g, e, b, h=LONGUEUR_DEMO, sorties_fn=g.sorties)
+            if d_saut is not None:
+                d = d_saut
         demos.append(demo_en_dict(d))
         # « hors des K » : un chemin de ≤ 2 pas existe avec toutes les sorties mais pas avec les K premières (au-delà de 2 pas, les
         # chemins passent par des hubs — « film », « united states » — et sont des coïncidences, voir §7.4)
@@ -96,11 +102,12 @@ def preparer_question(q: dict) -> dict:
             "roles": [None if d is None else demo_de_dict(d, e).roles(g) for d, (_, e) in zip(demos, entites)]}
 
 
-def preparer(chemin_base: Path, questions: list[dict], sortie: Path, processus: int = 8) -> list[dict]:
+def preparer(chemin_base: Path, questions: list[dict], sortie: Path, processus: int = 6, mode: str = "plat", sauts: bool = False,
+             depart: str = "titres") -> list[dict]:
     import multiprocessing as mp
     t0 = time.time()
     ctx = mp.get_context("spawn")
-    with ctx.Pool(processus, initializer=_initialiser, initargs=(str(chemin_base),)) as pool, open(sortie, "w", encoding="utf-8") as f:
+    with ctx.Pool(processus, initializer=_initialiser, initargs=(str(chemin_base), mode, sauts, depart)) as pool, open(sortie, "w", encoding="utf-8") as f:
         prepares = []
         for n, p in enumerate(pool.imap(preparer_question, questions, chunksize=16)):
             prepares.append(p)
@@ -135,6 +142,8 @@ def mesurer_borne(prepares: list[dict], seulement_test: bool = False) -> dict:
             c["chemin_4"] += 1
             lg = max(d["longueur"] for d in p["demos"][:n_att])
             longueurs[t][lg] += 1
+            if any(d.get("par_saut") for d in p["demos"][:n_att]):
+                c["chemin_saut"] += 1                       # gagné par closest / step (aucun chemin direct ≤ 2)
             if lg <= LONGUEUR_DEMO:
                 c["chemin_2"] += 1
                 roles[t][" ‖ ".join(r or "" for r in p["roles"][:n_att])] += 1
@@ -146,6 +155,7 @@ def mesurer_borne(prepares: list[dict], seulement_test: bool = False) -> dict:
             c["sans_chemin"] += 1
     total = sum(c["total"] for c in par_type.values())
     return {"questions": total, "borne_2": round(sum(c["chemin_2"] for c in par_type.values()) / max(1, total), 4),
+            "chemin_saut": sum(c["chemin_saut"] for c in par_type.values()),
             "borne_4": round(sum(c["chemin_4"] for c in par_type.values()) / max(1, total), 4),
             "par_type": {t: {**c, "borne_2": round(c["chemin_2"] / c["total"], 4), "borne_4": round(c["chemin_4"] / c["total"], 4),
                              "longueurs": dict(sorted(longueurs[t].items())), "chemins_frequents": roles[t].most_common(8)}
@@ -219,24 +229,32 @@ def cause_de_l_echec(g: Graphe, p: dict, r) -> str:
 
 
 def evaluer(marcheur: Marcheur, prepares: list[dict], compose_justes: dict[str, bool] | None, lot: int = 512,
-            detail: Path | None = None) -> dict:
+            detail: Path | None = None, entites_par_question: dict[str, list] | None = None) -> dict:
     """Le marcheur de bout en bout sur des questions : réponses exactes par type, contre compose sur les mêmes questions, la borne, et
-    les échecs par cause."""
+    les échecs par cause. `entites_par_question` : un autre départ (la question seule) à la place des entités des démonstrations."""
     g = marcheur.g
     par_type: dict[str, Counter] = defaultdict(Counter)
     causes: dict[str, Counter] = defaultdict(Counter)
     f = open(detail, "w", encoding="utf-8") if detail else None
     marcheur.reseau.eval()
+    relations_vues = cibles_vues = pas_total = 0
     with torch.no_grad():
         for i in range(0, len(prepares), lot):
             morceau = prepares[i:i + lot]
-            reponses = marcheur.repondre_lot([(p["question"], None, p["entites"]) for p in morceau])
+            def ents(p):
+                return entites_par_question.get(p["question"], []) if entites_par_question is not None else p["entites"]
+            reponses = marcheur.repondre_lot([(p["question"], None, ents(p)) for p in morceau])
             for p, r in zip(morceau, reponses):
+                for m in r.marches:
+                    relations_vues += m.relations_vues
+                    cibles_vues += m.cibles_vues
+                    pas_total += len(m.sorties) + (1 if m.arret is not None else 0)
                 t = p["type"]
                 c = par_type[t]
                 c["total"] += 1
-                juste = r.texte is not None and meme_reponse(r.texte, p["answer"])
+                juste = juste_avec_alias(g, r, p["answer"])
                 c["justes"] += juste
+                c["justes_strictes"] += r.texte is not None and meme_reponse(r.texte, p["answer"])   # sans les alias du nœud d'arrêt
                 # « fondée » : juste ET chaque marche arrêtée sur un nœud qui est le but de sa démonstration (pour deux entités, tirer
                 # l'entité au sort donne déjà 50 % : seule la réponse fondée compte comme une marche réussie)
                 n_att_ = 2 if t in DEUX_ENTITES else 1
@@ -255,7 +273,10 @@ def evaluer(marcheur: Marcheur, prepares: list[dict], compose_justes: dict[str, 
                 c["borne"] += (all(d is not None and d["longueur"] <= LONGUEUR_DEMO for d in p["demos"][:n_att]) and len(p["entites"]) >= n_att
                                and (t not in DEUX_ENTITES or p["finale"] is not None))
                 if not juste:
-                    causes[t][cause_de_l_echec(g, p, r)] += 1
+                    if entites_par_question is not None and [e for _, e in ents(p)][:n_att_] != [e for _, e in p["entites"]][:n_att_]:
+                        causes[t]["entité différente du titre (départ sur la question)"] += 1
+                    else:
+                        causes[t][cause_de_l_echec(g, p, r)] += 1
                 if f:
                     f.write(json.dumps({"question": p["question"], "type": t, "attendu": p["answer"], "reponse": r.texte, "juste": juste,
                                         "marche": marcheur.lire(r)}, ensure_ascii=False) + "\n")
@@ -264,10 +285,12 @@ def evaluer(marcheur: Marcheur, prepares: list[dict], compose_justes: dict[str, 
     total = sum(c["total"] for c in par_type.values())
     justes = sum(c["justes"] for c in par_type.values())
     out = {"questions": total, "marcheur": round(justes / max(1, total), 4),
+           "marcheur_strict": round(sum(c["justes_strictes"] for c in par_type.values()) / max(1, total), 4),
            "fondees": round(sum(c["fondees"] for c in par_type.values()) / max(1, total), 4),
            "compose": round(sum(c["compose"] for c in par_type.values()) / max(1, total), 4),
            "borne": round(sum(c["borne"] for c in par_type.values()) / max(1, total), 4),
            "refus": sum(c["refus"] for c in par_type.values()),
+           "relations_par_pas": round(relations_vues / max(1, pas_total), 2), "cibles_par_second_niveau": round(cibles_vues / max(1, pas_total), 2),
            "par_type": {t: {**c, "marcheur": round(c["justes"] / c["total"], 4), "fondees_taux": round(c["fondees"] / c["total"], 4),
                             "compose_taux": round(c["compose"] / c["total"], 4),
                             "borne_taux": round(c["borne"] / c["total"], 4), "causes": dict(causes[t].most_common())}
@@ -290,8 +313,18 @@ def charger_compose(chemin: Path | None) -> dict[str, bool] | None:
 
 # ───────────────────────────── 4. le renforcement ─────────────────────────────
 
+def juste_avec_alias(g: Graphe, r, attendu: str) -> bool:
+    """La réponse est juste si le texte rendu l'est, ou — une entité à une marche — si le texte d'un alias du nœud d'arrêt l'est
+    (« irish » pour « Ireland » quand `ireland →alias→ irish`) : un alias ne coûte pas un pas."""
+    if r.texte is not None and meme_reponse(r.texte, attendu):
+        return True
+    if len(r.marches) == 1 and r.marches[0].arret is not None:
+        return any(meme_reponse(t, attendu) for t in g.textes(r.marches[0].arret))
+    return False
+
+
 def recompense(p: dict, r) -> float:
-    juste = r.texte is not None and meme_reponse(r.texte, p["answer"])
+    juste = juste_avec_alias(_GRAPHE_RECOMPENSE[0], r, p["answer"]) if _GRAPHE_RECOMPENSE else (r.texte is not None and meme_reponse(r.texte, p["answer"]))
     pas = sum(len(m.sorties) for m in r.marches)
     return float(juste) - COUT_PAS * pas
 
@@ -355,7 +388,7 @@ def editabilite(marcheur: Marcheur, prepares_test: list[dict], nombre: int = 20)
             if not morceau:
                 continue
             for p, r in zip(morceau, marcheur.repondre_lot([(p["question"], None, p["entites"]) for p in morceau])):
-                if r.texte is not None and meme_reponse(r.texte, p["answer"]) and r.marches and r.marches[0].sorties:
+                if juste_avec_alias(g, r, p["answer"]) and r.marches and r.marches[0].sorties:
                     justes.append((p, r))
                     s = r.marches[0].sorties[-1]
                     reservoir[s.role].append(s.cible)
@@ -398,7 +431,7 @@ def editabilite(marcheur: Marcheur, prepares_test: list[dict], nombre: int = 20)
         resultats["total"] += 1
         if r2.texte is not None and attendu is not None and meme_reponse(r2.texte, attendu):
             cas = "suivent"
-        elif r2.texte is not None and meme_reponse(r2.texte, p["answer"]):
+        elif juste_avec_alias(g, r2, p["answer"]):
             cas = "restent"
         else:
             cas = "autres"
@@ -428,18 +461,22 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--limite", type=int, default=None)
     p.add_argument("--editabilite", type=int, default=20)
     p.add_argument("--modele", type=Path, default=None, help="un .pt sauvé : rejoue l'évaluation et l'éditabilité sans réentraîner (avec --epoques 0)")
+    p.add_argument("--mode", choices=["plat", "relations"], default="plat", help="plat : K sorties confondues ; relations : la relation puis la cible (matching à deux niveaux)")
+    p.add_argument("--sauts", action="store_true", help="ajoute les actions closest et step (≤ 8 cibles chacune)")
+    p.add_argument("--decision", choices=["compose", "apprise"], default="compose", help="les traits du pas de décision : meme_pays (compose) ou alias / même id / plongements (apprise)")
+    p.add_argument("--depart", choices=["titres", "question"], default="titres", help="l'évaluation finale avec les entités des titres du contexte, ou de la question seule (intellect/depart.py)")
     p.add_argument("--etiquette", default="")
     p.add_argument("--graine", type=int, default=0)
     args = p.parse_args(argv)
     t0 = time.time()
     torch.manual_seed(args.graine)
     random.seed(args.graine)
-    chemin_demos = Path(f"{args.jeu}.marcheur.demos.jsonl")
+    chemin_demos = Path(f"{args.jeu}.marcheur.demos.{args.mode}{'.sauts' if args.sauts else ''}.jsonl")
     questions = json.load(open(args.jeu, encoding="utf-8"))
     if args.limite:
         questions = questions[: args.limite]
     if args.preparer or not chemin_demos.exists():
-        prepares = preparer(args.base, questions, chemin_demos, args.processus)
+        prepares = preparer(args.base, questions, chemin_demos, min(args.processus, 6), args.mode, args.sauts)
     else:
         prepares = [json.loads(l) for l in open(chemin_demos, encoding="utf-8")]
         if args.limite:
@@ -448,12 +485,14 @@ def main(argv: list[str] | None = None) -> None:
     for p_ in prepares:
         p_["entites"] = [tuple(e) for e in p_["entites"]]
     borne = mesurer_borne(prepares)
-    print(f"borne (un chemin existe, {K} sorties) : ≤ {LONGUEUR_DEMO} pas {borne['borne_2']:.1%} · ≤ {H} pas {borne['borne_4']:.1%} sur {borne['questions']:,} questions")
+    print(f"borne (un chemin existe, {K} sorties, mode {args.mode}{', sauts' if args.sauts else ''}) : ≤ {LONGUEUR_DEMO} pas {borne['borne_2']:.1%} · ≤ {H} pas {borne['borne_4']:.1%}"
+          f" sur {borne['questions']:,} questions · par saut {borne['chemin_saut']}")
     for t, c in borne["par_type"].items():
         print(f"  {t:<18} ≤2 {c['borne_2']:.1%} · ≤4 {c['borne_4']:.1%}  longueurs {c['longueurs']}  entité absente {c.get('entite_absente', 0)}  hors K {c.get('hors_k', 0)}  sans chemin {c.get('sans_chemin', 0)}")
         for chemin, nb in c["chemins_frequents"][:4]:
             print(f"      {nb:>5}  {chemin}")
-    base, graphe, enc, marcheur = charger(args.base, args.modele)
+    base, graphe, enc, marcheur = charger(args.base, args.modele, mode=args.mode, sauts=args.sauts, decision=args.decision)
+    _GRAPHE_RECOMPENSE.append(graphe)
     appareil = marcheur.appareil
     carte = torch.cuda.get_device_name(0) if appareil == "cuda" else "cpu"
     train = [p_ for p_ in prepares if not au_test(p_["question"])]
@@ -491,15 +530,33 @@ def main(argv: list[str] | None = None) -> None:
               f" · " + " ".join(f"{t[:5]} {c['marcheur']:.1%}" for t, c in ev["par_type"].items()), flush=True)
     duree_app = time.time() - t_app
     ev = evaluer(marcheur, test, compose_justes, detail=Path(f"{args.jeu}.marcheur{args.etiquette}.test.jsonl"))
+    ev_question = None
+    if args.depart == "question":
+        try:
+            depart_q = Depart(base, "question")
+        except ImportError as erreur:
+            print(f"départ sur la question seule : impossible, intellect/depart.py manque ({erreur})")
+            depart_q = None
+        if depart_q is not None:
+            t_q = time.time()
+            entites_q = {p_["question"]: depart_q.entites(p_["question"]) for p_ in test}
+            ev_question = evaluer(marcheur, test, compose_justes, detail=Path(f"{args.jeu}.marcheur{args.etiquette}.test.question.jsonl"),
+                                  entites_par_question=entites_q)
+            ev_question["duree_depart_s"] = round(time.time() - t_q)
+            print(f"départ sur la question seule : marcheur {ev_question['marcheur']:.1%} (fondées {ev_question['fondees']:.1%}) · refus {ev_question['refus']}"
+                  f" · causes {ev_question['causes']}")
     ed = editabilite(marcheur, test, args.editabilite) if args.editabilite else None
-    rapport = {"borne": borne, "borne_test": mesurer_borne(prepares, seulement_test=True), "test": ev, "editabilite": ed, "journal": journal,
+    rapport = {"borne": borne, "borne_test": mesurer_borne(prepares, seulement_test=True), "test": ev, "test_depart_question": ev_question,
+               "mode": args.mode, "sauts": args.sauts, "decision": args.decision, "editabilite": ed, "journal": journal,
                "exemples_imitation": len(exemples), "apprentissage": len(train), "test_questions": len(test), "k": K, "h": H,
                "parametres": sum(x.numel() for x in marcheur.reseau.parameters()), "carte": carte,
                "duree_apprentissage_s": round(duree_app), "duree_s": round(time.time() - t0)}
     if args.modele is None:
-        torch.save({"etat": marcheur.reseau.state_dict(), "roles": enc.noms_roles, "forme": {}}, Path(f"{args.jeu}.marcheur{args.etiquette}.pt"))
+        torch.save({"etat": marcheur.reseau.state_dict(), "roles": enc.noms_roles,
+                    "forme": {"mode": args.mode, "sauts": args.sauts, "decision": args.decision}}, Path(f"{args.jeu}.marcheur{args.etiquette}.pt"))
     Path(f"{args.jeu}.marcheur{args.etiquette}.json").write_text(json.dumps(rapport, indent=2, ensure_ascii=False), encoding="utf-8")
     print(json.dumps({k: v for k, v in ev.items() if k != "par_type"}, ensure_ascii=False))
+    print(f"relations offertes par pas (mode relations) : {ev['relations_par_pas']} · cibles par second niveau : {ev['cibles_par_second_niveau']}")
     for t, c in ev["par_type"].items():
         print(f"  {t:<18} marcheur {c['marcheur']:.1%} (fondées {c['fondees_taux']:.1%}) · compose {c['compose_taux']:.1%} · borne {c['borne_taux']:.1%} · causes {c['causes']}")
     if ed:

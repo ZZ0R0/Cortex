@@ -9,7 +9,7 @@ import torch
 
 from cortex.analyse import analyser
 from ingestion.vers_takalaya import FAMILLES, Ingestion
-from intellect.marcheur import (DIM, FINALES, K, But, Depart, Encodeur, Etat, Graphe, Marcheur, ReseauMarcheur, au_test,
+from intellect.marcheur import (CASE_REPONDRE, DIM, FINALES, K, SAUTS, But, Relation, nom_de_relation, Depart, Encodeur, Etat, Graphe, Marcheur, ReseauMarcheur, au_test,
                                 exemples_de_demonstration, finale_attendue, lots, nom_de_sortie, perte_cases_justes,
                                 plus_courts_chemins, sous_buts)
 from intellect.plongements import Plongements
@@ -45,7 +45,7 @@ def test_sorties_et_texte():
     noms = {nom_de_sortie(g, s): g.texte(s.cible) for s in sorties}
     assert noms["patient→agent(direct)"] == "xawery żuławski"
     assert noms["→publication→"] == "2009-00-00"
-    assert "polish" in {g.texte(s.cible) for s in sorties if nom_de_sortie(g, s) == "→pays→"}
+    assert "poland" in {g.texte(s.cible) for s in sorties if nom_de_sortie(g, s) == "→pays→"}
     # le verbe « direct » est une cible de lien (`→patient→ direct`), mais depuis ce verbe aucun événement n'est une sortie : il n'y est
     # que la tête, pas une partie
     verbe = t.id("direct")
@@ -115,7 +115,7 @@ def test_apprentissage_et_marche():
     demo = plus_courts_chemins(g, film, But(g, "Małgorzata Braunek"))
     exemples = exemples_de_demonstration(enc, question, demo, k=0, n_entites=1)
     assert len(exemples) == 3                                   # au film, au réalisateur, à la mère (« répondre ici »)
-    assert exemples[0].justes.sum() == 1 and exemples[0].justes[K] == 0 and exemples[2].justes[K] == 1
+    assert exemples[0].justes.sum() == 1 and exemples[0].justes[CASE_REPONDRE] == 0 and exemples[2].justes[CASE_REPONDRE] == 1
     assert exemples[1].hist_roles[0] != 0 and exemples[1].masque.sum() == len(g.sorties(t.id("xawery żuławski"))) + 1
     # la seconde question : « when was the director born » → la date, pour que le réseau doive lire la question
     question2 = "When was the director of film Polish-Russian War born?"
@@ -156,9 +156,9 @@ def test_decision_et_preuves():
     d2 = next(s.cible for s in g.sorties(t.id("blind shaft")) if nom_de_sortie(g, s) == "→publication→")
     ex = enc.encoder(Etat("Which film came out first, Polish-Russian War or Blind Shaft?", 1, 1, [], k=0, n_entites=2, decision=True, fins=(d1, d2)),
                      bons_finaux={"entite_2"})
-    assert ex.masque.sum() == len(FINALES) and ex.masque[:K + 1].sum() == 0
-    case = K + 1 + FINALES.index("entite_2")
-    assert ex.justes[case] == 1 and ex.actions[case, -4] == 1.0          # 2009 > 2003 : le signe vaut +1
+    assert ex.masque.sum() == len(FINALES) and ex.masque[:CASE_REPONDRE + 1].sum() == 0
+    case = CASE_REPONDRE + 1 + FINALES.index("entite_2")
+    assert ex.justes[case] == 1 and ex.actions[case, -6] == 1.0          # 2009 > 2003 : le signe vaut +1
     q = {"question": "Which film came out first, Polish-Russian War or Blind Shaft?", "answer": "Blind Shaft", "type": "comparison",
          "evidences": [["Polish-Russian War", "publication date", "2009"], ["Blind Shaft", "publication date", "2003"]]}
     entites = [("Polish-Russian War", 1), ("Blind Shaft", 2)]
@@ -167,3 +167,49 @@ def test_decision_et_preuves():
     q2 = {"evidences": [["A", "director", "X"], ["B", "director", "Y"], ["X", "date of birth", "1900"], ["Y", "date of birth", "1950"]]}
     assert sous_buts(q2, [("A", 1), ("B", 2)]) == ["1900", "1950"]
     assert isinstance(au_test("Who?"), bool)
+
+
+def test_relations_et_sauts():
+    """Le mode `relations` : les sorties groupées en relations (`direct : patient → agent`, `→pays→` à deux cibles), les positions
+    (relation, cible) cohérentes avec la liste à plat, la recherche en largeur identique ; les sauts `closest` et `step` offerts comme
+    deux relations de plus ; l'imitation à deux niveaux apprend et la marche arrive."""
+    t = base_minuscule()
+    g = Graphe(t, mode="relations", sauts=True)
+    film = t.id("polish russian war")
+    rels = g.relations(film)
+    noms = {nom_de_relation(g, r): len(r.cibles) for r in rels}
+    assert noms["direct : patient → agent"] == 1 and noms["→pays→"] >= 1
+    assert [r.genre for r in rels if r.genre in SAUTS] == ["closest", "step"] or [r.genre for r in rels if r.genre in SAUTS] == ["step"] \
+        or [r.genre for r in rels if r.genre in SAUTS] == ["closest"]
+    for i, s in enumerate(g.sorties(film)):
+        ri, ci = g.position(film, i)
+        assert rels[ri].cibles[ci] is s
+    d = plus_courts_chemins(g, film, But(g, "Małgorzata Braunek"), sorties_fn=g.sorties_directes)
+    assert d is not None and d.longueur == 2 and not d.par_saut
+    # la décision « apprise » : même id, alias, plongements — sans compose
+    enc = Encodeur(g, plongements_aleatoires(t), decision="apprise")
+    r1 = t.id("xawery żuławski")
+    ex = enc.encoder(Etat("Are A and B the same?", film, film, [], k=0, n_entites=2, decision=True, fins=(r1, r1)), bons_finaux={"oui"})
+    case = CASE_REPONDRE + 1
+    assert ex.actions[case, -5] == 1.0 and ex.actions[case + 1, -5] == 1.0           # le même id
+    assert np.abs(ex.actions[case, :DIM]).sum() > 0                                  # le plongement du nœud d'arrêt
+    # l'imitation à deux niveaux
+    question = "Who is the mother of the director of film Polish-Russian War?"
+    exemples = exemples_de_demonstration(enc, question, d, k=0, n_entites=1)
+    assert len(exemples) >= 3 and any(len(e.sorties) > 0 and isinstance(e.sorties[0], Relation) for e in exemples)
+    torch.manual_seed(0)
+    reseau = ReseauMarcheur(enc.n_roles, d=64, couches=1)
+    lot = next(lots(exemples, len(exemples), "cpu"))
+    opt = torch.optim.AdamW(reseau.parameters(), lr=3e-3)
+    reseau.train()
+    for _ in range(80):
+        opt.zero_grad()
+        perte = perte_cases_justes(reseau(*lot[:8]), lot[8])
+        perte.backward()
+        opt.step()
+    reseau.eval()
+    assert float(perte_cases_justes(reseau(*lot[:8]), lot[8])) < 0.3
+    m = Marcheur(g, enc, reseau)
+    with torch.no_grad():
+        r = m.repondre_lot([(question, None, [("Polish-Russian War", film)])])[0]
+    assert r.texte == "małgorzata braunek" and r.marches[0].relations_vues > 0

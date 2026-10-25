@@ -781,89 +781,103 @@ naissance (« born X ») pris pour un lieu ou pour une autre personne.
 
 **Le marcheur appris (le soir du 25 octobre 2026 : `poc/intellect/marcheur.py`, `entrainer_marcheur.py`, `tests/test_marcheur.py`) — la
 pièce 3 du §2.4 sous sa forme décidée : le cortex parcourt takalaya, aucun chemin n'est écrit.** Ce qui reste déterministe : le départ (les
-titres du contexte de 2Wiki présents dans le texte de la question, résolus en notions par le `Resolveur` de `couverture.py` : 96,6 % des
-12 576 questions ont toutes leurs entités sur la base finale) et les plongements (`2wiki-marcheur.plongements.npz` : 99 234 notions à ≥ 3
-liens, 4,5 s sur la carte). Les actions offertes à un nœud, sans règle : chaque lien de profil `→rôle→ cible` (`links_typed`, 71 rôles par
-`roles()` ; un lien remis à 0 par `replace` n'est plus une sortie — la façade garde les comptes nuls visibles, D15, c'est le marcheur qui
-les ignore) et chaque événement où le nœud est **partie** (pas seulement la tête : depuis le verbe `conjoint` on atteindrait n'importe quel
-époux de la base ; un événement à `compound_count` 0 n'est plus une sortie) → chacune des autres parties avec son rôle ; triées par compte,
-coupées à K = 64 ; plus « répondre ici » ; pour une question à deux entités, une marche par entité puis un pas de décision à quatre actions
-(`entite_1`, `entite_2`, `oui`, `non`) dont les traits sont le signe de la différence des deux valeurs et l'égalité des deux noms
-(`meme_pays`). H = 4 pas. Le réseau : 6,17 M de paramètres (d = 256 ; deux couches d'attention sur [l'état, les 32 mots de la question en
-plongements + une table hachée apprise de 8 192 cases, l'historique des rôles et verbes suivis] ; deux couches de décodeur où les actions
-regardent cette mémoire ; un score par action).
+entités de la question — soit les titres du contexte de 2Wiki présents dans la question, la béquille ; soit, depuis `intellect/depart.py`,
+la question seule — résolus en notions par le `Resolveur` de `couverture.py`) et les plongements (`plongements.py`, ~100 000 notions à ≥ 3
+liens, 5 s sur la carte). Les actions offertes à un nœud, sans règle : chaque lien de profil `→rôle→ cible` (`links_typed`, 71 rôles par
+`roles()` ; un lien à compte 0 n'est pas une sortie — la façade garde les comptes nuls visibles, D15, c'est le marcheur qui les ignore) et
+chaque événement où le nœud est **partie** (pas seulement la tête ; un événement à `compound_count` 0 n'est pas une sortie) → chacune des
+autres parties avec son rôle ; plus « répondre ici » ; pour une question à deux entités, une marche par entité puis un pas de décision à
+quatre actions (`entite_1`, `entite_2`, `oui`, `non`). H = 4 pas. Le réseau : 6,17 M de paramètres (d = 256 ; deux couches d'attention sur
+[l'état, les 32 mots de la question en plongements + une table hachée apprise de 8 192 cases, l'historique des rôles et verbes suivis, la
+relation en cours de choix] ; deux couches de décodeur où les actions regardent cette mémoire ; un score par action).
 
 **Les démonstrations viennent de la base, pas d'une règle** : une recherche en largeur sur les mêmes sorties, de l'entité à la réponse (le
-but : la même comparaison que `meme_reponse` — une date par sa valeur, un pays par son nom canonique) ; pour une comparaison, le sous-but
-de chaque marche est lu dans les preuves de 2Wiki (`evidences` : El Tonto → director → Charlie Day → date of birth → « February 9, 1976 »)
-et la bonne décision est l'entité dont le titre est la réponse. 12 576 questions préparées en 401 s (6 processus), en cache dans
-`dev.json.marcheur.demos.jsonl`. Les chemins de 3 et 4 pas sont presque tous des coïncidences par des hubs (`→conjonction→`,
-`→possession→`, « film » à 17 613 sorties : « When did John V's father die? » atteint l'année 1516 par `→alias→ · epoux→epoux(conjoint) ·
-epoux→epoux(conjoint) · →mort→`, la mort d'un autre) : les démonstrations d'imitation sont les chemins ≤ 2 et la borne se lit à ≤ 2 pas. Les
-chemins fréquents (un événement traversé = un pas), base finale : compositional `patient→agent(direct) · →lieu_naissance→` 251, `·
-→nationalite→` 152, `· patient→lieu(bear)` 88, `· →lieu_mort→` 55 ; inference `enfant→pere(parent) · enfant→pere(parent)` 75,
-`enfant→parent(parent) · enfant→parent(parent)` 30, `epoux→epoux(conjoint) · enfant→pere(parent)` 17 ; comparison `→naissance→ ‖
-→naissance→` 527, `→publication→ ‖ →publication→` 387, `→pays→ ‖ →pays→` 250 ; bridge `patient→agent(direct) · →naissance→` des deux côtés
-509, `· →mort→` 246.
+but : la même comparaison que `meme_reponse` — une date par sa valeur, un pays par son nom canonique — et, depuis la base à alias, le
+nœud OU l'un de ses alias dans les deux sens) ; pour une comparaison, le sous-but de chaque marche est lu dans les preuves de 2Wiki
+(`evidences`) et la bonne décision est l'entité dont le titre est la réponse. Les chemins de 3 et 4 pas sont presque tous des coïncidences
+par des hubs (`→conjonction→`, `→possession→`, « film » à 17 613 sorties) : les démonstrations d'imitation sont les chemins ≤ 2 et **la
+borne se lit à ≤ 2 pas**. Les chemins fréquents (un événement traversé = un pas) : compositional `patient→agent(direct) ·
+→lieu_naissance→` 251, `· →nationalite→` 152, `· patient→lieu(bear)` 88 ; inference `enfant→pere(parent) · enfant→pere(parent)` 75 ;
+comparison `→naissance→ ‖ →naissance→` 527, `→publication→ ‖ →publication→` 387, `→pays→ ‖ →pays→` 250 ; bridge `patient→agent(direct) ·
+→naissance→` des deux côtés 509. Entraînement : imitation (moins le log de la probabilité totale des bonnes sorties) puis REINFORCE
+(récompense 1 si le texte d'arrêt est la réponse, −0,02 par pas, ligne de base mobile, perte d'imitation mêlée) ; test = 2 474 questions
+(20 % par crc32 du texte) ; le marcheur part de l'entité, marche seul, s'arrête. **Lire les comparaisons avec prudence** : tirer l'entité au
+sort donne 50 % ; la mesure **« fondée »** (juste ET chaque marche arrêtée sur le but de sa démonstration) est celle qui compte.
 
-**Deux bases, les mêmes réglages** (12 époques d'imitation puis 6 de REINFORCE — récompense 1 si le texte d'arrêt est la réponse, −0,02
-par pas, ligne de base mobile, perte d'imitation mêlée ; 2 474 questions de test, 20 % par crc32 du texte ; le marcheur part de l'entité,
-marche seul, s'arrête) — d'abord la v10 (`2wiki-contextes.rkyv`, couverture stricte 66,5 %), puis la base de la troisième campagne de
-l'extracteur (`2wiki-contextes.extracteur.rkyv`, couverture 72,9 % ; le rôle « temps » était un mot réservé et tous les événements qui le
-portaient étaient refusés, il s'appelle « moment » ; copiée en `2wiki-marcheur.rkyv`) :
+**Deux bases, les mêmes réglages (mode plat, K = 64, 12 époques + 6 de REINFORCE)** — la v10 (`2wiki-contextes.rkyv`, couverture stricte
+66,5 %) puis la base de la troisième campagne de l'extracteur (`2wiki-contextes.extracteur.rkyv`, couverture 72,9 % ; le rôle « temps »
+était un mot réservé et tous les événements qui le portaient étaient refusés, il s'appelle « moment ») :
 
 | mesure (test, 2 474 questions) | base v10 | base extracteur |
 |---|---|---|
-| borne : un chemin ≤ 2 pas existe (K = 64) | 37,0 % | **47,8 %** |
-| marcheur, réponses exactes | 41,3 % | **46,0 %** |
-| marcheur, réponses **fondées** (juste ET chaque marche arrêtée sur le but de sa démonstration) | 26,6 % | **32,5 %** |
+| borne : un chemin ≤ 2 pas existe | 37,0 % | **47,8 %** |
+| marcheur, réponses exactes · fondées | 41,3 % · 26,6 % | **46,0 % · 32,5 %** |
 | compose (le programme à la main) sur les mêmes questions | 27,6 % | 34,7 % |
-| compositional : marcheur exact (fondées) · compose | 17,5 % (15,3) · 12,3 % | 23,4 % (19,9) · 16,1 % |
-| inference | 12,1 % (9,0) · 6,2 % | 11,5 % (6,5) · 11,8 % |
-| comparison | 74,2 % (47,3) · 54,1 % | 77,3 % (56,4) · 62,0 % |
-| bridge_comparison | 66,7 % (35,3) · 39,8 % | 73,8 % (45,0) · 53,0 % |
-| apprentissage (RTX 5070 Ti) | 325 s, 27 787 pas de démonstration | 368 s, 35 750 pas |
+| compositional : marcheur exact (fondées) · compose | 17,5 (15,3) · 12,3 | 23,4 (19,9) · 16,1 |
+| inference | 12,1 (9,0) · 6,2 | 11,5 (6,5) · 11,8 |
+| comparison | 74,2 (47,3) · 54,1 | 77,3 (56,4) · 62,0 |
+| bridge_comparison | 66,7 (35,3) · 39,8 | 73,8 (45,0) · 53,0 |
+| échecs : base (sans chemin + coïncidences) · hors des K · le marcheur | 66 % · 13 % · 13 % | 55 % · 19 % · 20 % |
+| éditabilité sur 100 (suivent / restent / autres) | 79 / 14 / 7 | 84 / 11 / 5 |
 
-**Lire les comparaisons avec prudence** : tirer l'entité au sort donne 50 % ; le réseau non entraîné fait déjà 17 % en tout et 40 % en
-bridge ; c'est la mesure « fondée » qui compte. Sur compositional et inference, 268 des 273 marches justes font 2 pas (`the fj holden
-—patient→agent(direct)→ michael thornhill —→lieu_naissance→→ sydney australia ▪`). L'imitation seule donne 45,0 % (fondées 32,7 %) ; le
-renforcement ajoute 1 point, sur la décision des comparaisons seulement. Refus : 75 (entité absente). **Les 1 337 échecs de la base finale
-par cause** (v10 entre parenthèses, sur 1 452) : pas de chemin dans la base 475 (624), pas de chemin court — seulement une coïncidence à
-3–4 pas 255 (336), sortie hors des K 256 (190), **mauvais pas 232 (145)**, entité absente 75 (110), décision fausse 28 (35), arrêt trop tôt
-9 (5), arrêt trop tard 4 (4). **Ce que le gain de couverture a changé** : la borne monte de 10,8 points et le marcheur la suit (exact
-+4,7, fondées +5,9), mais moins vite que compose (+7,1) : la part des échecs qui est la base passe de 66 % à 55 %, celle du marcheur
-lui-même (mauvais pas, arrêts, décision) de 13 % à 20 %, et la coupure à K de 13 % à 19 % — avec plus de faits par nœud, 64 sorties en
-cachent davantage (sur les 12 576 questions, « hors des K » passe de 1 362 à 2 116, « sans chemin » de 3 530 à 2 433). Le marcheur
-dépasse compose en exact sur chaque type sauf inference (11,5 contre 11,8) ; en fondé il est derrière compose de 2,2 points, où il était à
-égalité (−1,0) : il n'a pas encore appris tout ce que la base nouvelle offre (les démonstrations ont crû de 29 %, l'entraînement a gardé
-12 époques).
+Quand la couverture monte de 10,8 points, le marcheur la suit sans qu'on écrive une ligne (exact +4,7, fondées +5,9), mais moins vite que
+compose (+7,1) : la part des échecs due au marcheur passe de 13 % à 20 %, celle de la coupure à K de 13 % à 19 % — avec plus de faits par
+nœud, 64 sorties en cachent davantage.
 
-**L'éditabilité du marcheur** (100 questions justes du test ; le fait final — la dernière sortie de la marche — changé en mémoire : un
-lien par `replace` à 0 + `accumulate` ; un événement par `set_compound_count(ancien, 0)` — la méthode ajoutée à la façade ce soir-là, il ne
-pèse plus rien et n'est plus une sortie — puis `compound(parties avec la partie remplacée)` ; une date devient la même + 10 ans, une notion
-devient la réponse d'une autre question du même rôle ; le marcheur est rejoué, puis la base remise). Base v10 : **79 suivent, 14 restent,
-7 autres** (avant `set_compound_count`, l'ancien événement restant à côté du nouveau : 14 / 6 / 0 sur 20, puis 18 / 2 / 0 sur les mêmes
-20). Base finale : **84 suivent, 11 restent, 5 autres** (liens 63 / 8 / 1, événements 21 / 3 / 4). Ce qui suit : `óskar jónasson
-→naissance→ 1963-06-30` → 1973-06-30, `homi wadia epoux→epoux(conjoint) fearless nadia` → margaret ravensberg. Les 11 qui restent sont
-**tous un fait jumeau que l'édition n'a pas touché** : la base écrit le même fait sous plusieurs graphies et l'édition n'en change qu'une —
-`kiliaen van rensselaer →nationalite→ netherlands` et `dutch`, `bonnie tyler →nationalite→ united kingdom` et `british`, `jack nelson
-patient→lieu(bear) memphis tennessee` et `memphis`, `william beauchamp enfant→pere(parent) thomas beauchamp` et `thomas de beauchamp`. Les
-5 « autres » : privé du fait, le marcheur va sur un autre fait de la même personne (`james young agent→lieu(die) new york new york` retiré →
-`baltimore maryland` ; `dale earnhardt enfant→parent(parent) ralph earnhardt` → `martha earnhardt`, l'autre parent).
+**Le monde 1 complété (décision de l'utilisateur, le soir du 25 octobre) : quatre changements, chacun mesuré seul** contre 46,0 / 32,5 /
+borne 47,8 sur la base extracteur, mêmes réglages (12 + 6 époques) :
 
-**Ce que ça décide.** La thèse tient sur ce banc : le chemin n'est plus écrit par nous, le marcheur l'apprend depuis la base, fait mieux
-que le programme à la main en exact (46,0 contre 34,7 %), presque aussi bien en fondé (32,5 contre 34,7 %), et 84 réponses sur 100
-suivent un fait changé sans réentraînement (les 16 autres tiennent à des faits jumeaux dans la base ou à un autre fait de la même
-personne, pas au marcheur). Quand la couverture monte, le marcheur monte avec elle sans qu'on écrive une ligne. Ce qui le borne : la base
-(55 % des échecs), la coupure à K (19 %), lui (20 %). La suite du marcheur : (1) la coupure — laisser voir 128 sorties ou trier autrement
-que par compte, désormais le deuxième poste ; (2) plus d'époques ou plus de démonstrations quand la base grossit (le fondé est passé
-derrière compose) ; (3) la décision des comparaisons (28 fausses) et le sens « first / later » appris par la table de mots ; (4) la façade :
-`roles()`, `links_typed` et `set_compound_count` ont été ajoutés le soir même et sont employés (`links_typed` vérifié identique à l'ancienne
-lecture sur 3 004 nœuds, 20 934 liens, score du modèle sauvé inchangé à la décimale) ; il manque encore l'id d'un document par son titre
-(`provenance` rend des ids de documents ; remplacé par l'article le plus fréquent dans la provenance des événements du nœud) ; (5) côté
-ingestion, les faits jumeaux (adjectif et pays, ville et « ville, état », « de » dans un nom) qui font qu'une édition n'en change qu'une
-copie. Fichiers : `dev.json.marcheur.pt`, `.marcheur.json`, `.marcheur.test.jsonl` (base finale) ; les mêmes en `.v10` (ancienne base).
-Tests : `tests/test_marcheur.py`, 5 verts (sorties, départ, recherche en largeur, apprentissage + marche, décision), 83 verts sur `poc/tests`.
+| changement | borne ≤ 2 | exact | fondées | ce qui bouge dans les échecs | éditabilité |
+|---|---|---|---|---|---|
+| référence (plat, K = 64) | 47,8 % | 46,0 % | 32,5 % | sans chemin 475 · hors K 256 · mauvais pas 232 · décision 28 | 84 / 11 / 5 |
+| 1. `matching` à deux niveaux (la relation, puis la cible) | **59,1 %** | 47,0 % | **33,8 %** | **hors K 256 → 76** ; mauvais pas 232 → 372 ; sans chemin 475 → 544 | 79 / 17 / 4 |
+| 2. sauts `closest` + `step` (≤ 8 cibles chacun) | 50,5 % | 46,9 % | 33,1 % | sans chemin 475 → 474 ; 446 questions sur 12 576 gagnent un chemin par saut, presque aucune n'est convertie | 72 / 17 / 11 |
+| 3. décision apprise (même id, alias, signe, plongements ; rien de compose) | 47,8 % | 47,3 % | 32,6 % | décision fausse 28 → 28 | 83 / 11 / 6 |
+| 1 + 2 + 3, 20 époques | 63,4 % | 46,4 % | 33,7 % | hors K 54 · mauvais pas 439 · sans chemin 536 | 68 / 21 / 11 |
+
+Ce que chaque changement dit. **(1)** La relation d'abord lève la coupure : à un pas, le réseau voit en moyenne 11,4 relations (contre 64
+sorties mélangées) puis 3,3 cibles au second niveau ; la borne gagne 11 points et « hors des K » tombe de 256 à 76. Mais le réseau ne
+convertit pas encore cette borne : la perte d'imitation est à 0,648 après 12 époques (0,183 en mode plat) et « mauvais pas » monte de 232 à
+372 — deux choix par pas, c'est deux fois plus d'occasions de se tromper, et le second niveau est rarement exercé (3,3 cibles). « Sans
+chemin » monte aussi (475 → 544) : le budget de la recherche en largeur (400 000 arcs) est atteint plus souvent quand chaque relation d'un
+hub garde 64 cibles — c'est la mesure qui perd, pas la base. **(2)** Les sauts ne servent presque à rien : 446 questions (3,5 %) gagnent un
+chemin par `closest` / `step` dans les démonstrations, mais au test « pas de chemin dans la base » ne bouge pas (475 → 474) — l'action est
+gardée dans l'ensemble, elle ne convertit pas 1 % des questions sans chemin direct. **(3)** La décision sans compose fait exactement aussi
+bien (28 décisions fausses dans les deux cas) : l'égalité des pays par table n'apportait rien que le même id, l'alias et les plongements ne
+donnent pas. **(1+2+3)** à 20 époques : la perte baisse encore à chaque époque (1,143 → 0,674 à 12 → 0,580 à 20, ~0,01 par époque), le
+réseau est sous-entraîné pour le choix à deux niveaux ; l'exact ne gagne pas (46,4 %), les fondées un peu (33,7 %).
+
+**La base à graphies canoniques (`2wiki-contextes.extracteur2.rkyv` : ≈ 88 000 faits jumeaux retirés, 31 914 liens `alias` — « ireland
+→alias→ irish » —, 1 997 liens `dans` — « plainfield new jersey →dans→ new jersey » ; figée en `2wiki-marcheur2.rkyv`), tout activé (1 + 2 +
+3, 20 époques)** : un alias ne coûte pas un pas (le but est atteint par le nœud ou l'un de ses alias, dans les deux sens, dans la recherche
+en largeur comme à l'évaluation ; `dans` est un lien ordinaire). Borne ≤ 2 : **65,4 %** sur les 12 576 (compositional 52,0 %, inference
+31,1 %, comparison 88,0 %, bridge 85,1 % ; hors des K 341, sans chemin 2 595, par saut 601), 64,9 % sur le test. Test : **exact 47,5 %**
+(46,7 % sans compter les alias du nœud d'arrêt), **fondées 35,0 %**, compose 34,4 % ; par type : comparison 79,7 (56,8) · compose 62,0 ·
+borne 88,8 ; bridge 76,7 (52,3) · 53,5 · 87,3 ; compositional 22,5 (20,6) · 15,5 · 49,8 ; inference 17,0 (10,8) · 10,2 · 29,7. Échecs
+(1 298) : sans chemin 496, **mauvais pas 439 (34 %)**, coïncidence 3–4 pas 163, entité absente 75, hors des K 57, arrêt trop tôt 23,
+décision fausse 22, arrêt trop tard 20. 13,1 relations offertes par pas, 3,5 cibles au second niveau ; 82 653 pas de démonstration ;
+imitation 1 045 s + REINFORCE sur la RTX 5070 Ti ; la perte baisse encore à l'époque 20 (0,611). **Les alias bruités** : « john coleman
+→alias→ ireland », « king ireland →alias→ ireland » sont dans la base ; compter juste par alias dans les deux sens ajoute 0,8 point
+(46,7 → 47,5), à relire côté ingestion. **Éditabilité sur 100 : 91 suivent, 1 reste, 8 autres** (était 84 / 11 / 5 sur la base
+extracteur, 68 / 21 / 11 avec tout activé) : les « restent » dus aux faits jumeaux (« dutch » à côté de « netherlands », « hollywood » à
+côté de « hollywood california ») ont disparu ; le seul qui reste (`diego lerman →nationalite→ argentina` retiré → « buenos aires
+argentina », son lieu de naissance) et les 8 « autres » sont un autre fait de la même personne (`alejandra guzmán enfant→pere(parent)
+enrique guzmán` retiré → `silvia pinal`, sa mère).
+
+**Le départ sans la béquille** (`intellect/depart.py::entites_de_la_question`, la question seule, option `--depart question`) : sur les
+2 474 questions de test, **exact 47,5 % (strict 46,7 %), fondées 35,0 %, refus 74** — les mêmes chiffres qu'avec les titres du contexte (4
+questions ont des entités différentes, 2 474 questions résolues en 24 s). C'est la mesure honnête, et elle ne coûte rien.
+
+**Ce que ça décide.** La thèse tient : le chemin n'est plus écrit, le marcheur l'apprend depuis la base, fait mieux que le programme à la
+main en exact (47,5 contre 34,4 %) et en fondé (35,0 contre 34,4 %), 91 réponses sur 100 suivent un fait changé sans réentraînement, et il
+part de la question seule. Ce qui le borne maintenant : la base (sans chemin + coïncidences : 51 % des échecs), puis **lui-même (mauvais
+pas 34 %)** — le choix à deux niveaux est sous-entraîné (la perte baisse encore) : la suite est plus d'époques et un lot plus grand, pas une
+autre architecture ; la coupure à K n'est plus que 4 % des échecs. Les sauts `closest` / `step` restent dans l'ensemble d'actions mais ne
+rapportent rien de mesurable. Façade : `roles()`, `links_typed`, `set_compound_count` employés ; il manque encore l'id d'un document par son
+titre. Fichiers : `dev.json.marcheur.tout2.{pt,json,test.jsonl,test.question.jsonl}` (base extracteur2, tout activé) ; `.relations`, `.sauts`,
+`.decision`, `.tout` (les quatre changements seuls et ensemble sur la base extracteur) ; `.v10.*` (la première base) ; les démonstrations en
+cache `dev.json.marcheur.demos.<mode>[.sauts].jsonl`. Tests : `tests/test_marcheur.py`, 6 verts (sorties, départ, recherche en largeur,
+apprentissage + marche, décision, relations + sauts + décision apprise), 93 verts sur `poc/tests`.
 
 **La quatrième campagne de l'extracteur (la nuit du 25 au 26 octobre 2026) : une graphie par fait, les autres en `alias`.** Point de
 départ : la base canonique de la troisième campagne (couverture stricte 72,9 %, compose 35,0 % — 4 399 — avec 548 réponses fausses, lecteurs
