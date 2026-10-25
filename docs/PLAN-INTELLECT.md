@@ -661,6 +661,36 @@ modèle lit la base et rien d'autre, à 99 % (100 % quand le fait est unique) ; 
 tenir au même test, avec le même script (il suffit de lui passer le répondeur) ; et la correction d'un fait demande, côté takalaya, de
 pouvoir mettre un composé à zéro et, côté extracteur, une seule date de naissance par personne.
 
+**La deuxième campagne de l'extracteur (le soir du 25 octobre 2026, avec trois agents en parallèle)**, chaque pas mesuré par la
+couverture stricte des 31 120 triplets de 2Wiki et par le répondeur composé (`compose.py`) sur les 12 576 questions du dev :
+
+| pas (ce qui a été corrigé, où) | couverture | compose |
+|---|---|---|
+| point de départ (matin : dates, titre fusionné, relatives) | 30,0 % | 5,0 % |
+| le sujet de la première phrase est l'article (`entites.ramener_sujet_au_titre` : « Charles Joel Saunders (1904 – 1997) » donne la naissance à `charles saunders`, le nom long en lien `alias`) | 38,6 % | 6,8 % |
+| la parenthèse biographique lue par la position (`dates.parenthese_du_sujet` : « ( 15 January 1861, Waldsassen – 24 March 1928, Partenkirchen) » → naissance, mort, lieux, nom de naissance) ; le titre fusionné sur la forme écrite ; « directed and written by Y » : participe passé = passif, agent partagé | 42,4 % | 8,8 % |
+| le cache d'analyse garde la forme écrite (septième champ : « Destinies » n'est plus relu « destiny ») ; un nom à chiffre (« 45 Fathers ») est une notion avant d'être une date ; + les règles parenté et lieux des agents | 51,2 % | 12,3 % |
+| **le découpage du corpus en parts perdait une ligne** quand la frontière d'octets tombait sur un début de ligne (`cortex/corpus.py::fichier`) : 59 % des documents des contextes recevaient le titre de l'article précédent ; + les règles inscrites dans la bonne liste (`charger_regles` sous `__main__`), la tête des groupes « X of Y », la virgule du titre | **66,5 %** | **25,3 %** |
+
+Par relation sur la base finale (`2wiki-contextes.rkyv`, v10) : date of birth 91 %, country of origin 85 %, country of citizenship 84 %,
+date of death 82 %, director 68 %, publication date 63 %, place of birth 56 %, father 51 %, spouse 51 %, mother 49 %, place of death
+45 %. Questions dont tous les triplets sont couverts : 38,1 % (était 12,4 %). Le répondeur composé par type : comparison 53 %
+(1 618 / 3 040), bridge_comparison 36 %, compositional 10 %, inference 5 %. Ses échecs restants : une date manquante dans une
+comparaison 2 308, père absent 1 745, réalisateur absent 846, **réponse fausse 691** (à lire une par une : c'est la précision de
+l'extracteur, pas sa couverture), mère 580, pays 519. Les règles des agents, mesurées par eux sur une base témoin sans leur règle :
+parenté father 11,8 → 31,8 %, mother 6,1 → 26,1 %, spouse 16,9 → 37,4 % (événements `parent{enfant, pere|mere|parent}`,
+`conjoint{epoux, epoux}`, `frere_soeur{membre, membre}`, un événement par graphie du parent) ; lieux : citizenship 21,2 → 75,9 %, place
+of birth 19,3 → 45,5 %, country of origin 28,2 → 68,3 % (liens `lieu_naissance`, `lieu_mort`, `nationalite`, `pays`, l'adjectif et le
+pays écrits tous deux).
+
+**Ce que ça décide.** Les deux défauts de la chaîne (le titre décalé, la forme écrite perdue) valaient plus que toutes les règles :
+ils sont corrigés à leur place et testés (`test_decoupage_en_parts_ne_perd_aucune_ligne`, `test_cache_garde_la_forme_ecrite`).
+L'ingestion de Wikipédia anglais, lancée avec l'ancien cache, a été arrêtée et relancée avec le nouveau (20 processus) ; les parts de
+Wikipédia simplifié (`poc/data/analyse/simple`) sont de l'ancien format (sans forme écrite, et avec le décalage des titres) : **à
+refaire** avant toute mesure sur `simple.rkyv`. La suite de l'extracteur : les 691 réponses fausses (précision), puis « sans chemin »
+sur director (2 037) et father (1 060). La suite du monde A : la politique entraînée sur les traces de `compose.py` (les sauts
+takalaya) plutôt que sur celles du répondeur à un événement.
+
 ## 7.3 — Le calendrier, et les points de décision
 
 | Phase | Durée estimée | Décision à prendre avant |

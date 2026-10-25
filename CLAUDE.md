@@ -145,27 +145,38 @@ les jeux dans `poc/data/jeux/<nom>/` avec un `MANIFEST.json` chacun : `2wiki` (1
 articles) sont téléchargés et vérifiés. `preshed` est épinglé < 3.0.14 (sinon spaCy ne charge aucun modèle). Les licences vérifiées :
 `docs/PLAN-INTELLECT.md` §3.5.
 
-**Phases 3, 4 et 5 de Cortex faites le 25 octobre 2026**, sur le serveur : `poc/ingestion/vers_takalaya.py` (ingestion, avec les
-règles d'entités de `poc/ingestion/entites.py`), `poc/mesures/couverture.py` (la couverture, résolution stricte par défaut),
-`poc/jeux/generer.py`, `poc/intellect/sans_modele.py`, `poc/intellect/ancres.py` ; `poc/penser.py` tourne sur takalaya
-(`cortex/graph_takalaya.py` : la bascule, étape 10 pas 4 de takalaya). Les bases : `poc/data/takalaya/simple.rkyv` (Wikipédia
-simplifié) et `2wiki-contextes.rkyv` ; les parts d'analyse spaCy dans `poc/data/analyse/` (jamais à refaire). **Le résultat qui
-décide** (`docs/PLAN-INTELLECT.md` §4.1 et §7.4) : la couverture stricte des triplets de 2Wiki est passée de 5,1 % à **30,0 %** le
-25 octobre 2026 par trois corrections de l'extracteur côté ingestion (`poc/ingestion/dates.py`, `entites.py`) ; le répondeur composé
-(`poc/intellect/compose.py`) fait **4,2 %** sur les 12 576 questions de 2Wiki (premier score non nul) ; la politique à pointeur
-(`poc/intellect/politique.py`, `entrainer_politique.py`) bat la règle sur les questions générées (95,5 % contre 89,9 %). Ce qui reste à
-l'extracteur, par ordre de poids : la parenté (father 6 %, mother 2 %), les lieux (place of birth 12 %), la nationalité, les dates mal
-découpées. La boucle de mesure : réingestion des contextes de 2Wiki en 50 s, `couverture.py` en 10 min, `compose.py --jeu dev.json`
-en 30 s.
+**Phases 3, 4 et 5 de Cortex faites le 25 octobre 2026**, sur le serveur : `poc/ingestion/vers_takalaya.py` (ingestion ; les
+règles d'entités dans `poc/ingestion/entites.py`, les dates dans `dates.py`, les règles par relation dans `poc/ingestion/regles/`
+— `parente.py`, `lieux.py`, auto-importées), `poc/mesures/couverture.py` (la couverture, résolution stricte par défaut),
+`poc/mesures/editabilite.py` (le test §4.3 : 99 / 100), `poc/jeux/generer.py`, `poc/intellect/sans_modele.py`, `ancres.py`,
+`compose.py` (le répondeur composé pour 2Wiki) ; `poc/penser.py` tourne sur takalaya (`cortex/graph_takalaya.py`). Les bases :
+`poc/data/takalaya/2wiki-contextes.rkyv` (= la v10 du 25 octobre au soir ; les `.vN.rkyv` sont les étapes intermédiaires) et
+`simple.rkyv` (Wikipédia simplifié — **à refaire** : ses parts d'analyse sont de l'ancien format, sans forme écrite et avec les
+titres décalés, voir ci-dessous). **Le résultat qui décide** (`docs/PLAN-INTELLECT.md` §4.1 et §7.4) : la couverture stricte des
+triplets de 2Wiki est passée de 5,1 % à **66,5 %** le 25 octobre 2026 ; le répondeur composé fait **25,3 %** sur les 12 576
+questions de 2Wiki (comparison 53 %) ; la politique à pointeur bat la règle de 2,6 points sur les questions générées (92,2 % contre
+89,6 %), et l'objectif par récompense n'apporte rien de plus (92,1 %). **Deux défauts de chaîne, corrigés le 25 au soir, valaient plus
+que toutes les règles** : (1) `cortex/corpus.py::fichier` perdait une ligne quand la frontière d'une part tombait sur un début de
+ligne, donc 59 % des documents recevaient le titre de l'article précédent ; (2) le cache d'analyse ne gardait pas la forme écrite
+(« Destinies » relu « destiny »), donc les titres n'étaient jamais retrouvés dans la phrase. Toute part d'analyse écrite avant ces
+deux corrections est à refaire (`rm -rf poc/data/analyse/<source>` puis relancer l'ingestion). La boucle de mesure : réanalyse +
+réingestion des contextes de 2Wiki en 2 min 20 (machine libre), `couverture.py` en 80 s, `compose.py --jeu dev.json` en 40 s.
+
+**Wikipédia anglais** (6 407 814 articles, `poc/data/corpus/wikipedia.txt`, 19 Go) : exporté le 25 octobre au soir ; analyse spaCy
+relancée avec le nouveau cache en 20 processus (`vers_takalaya.py --source wikipedia --processus 20`, journal dans le scratchpad de
+la session) ; compter plusieurs heures d'analyse puis l'ingestion à un seul cœur (à paralléliser, PLAN §7.4). Ne pas relancer en
+double : vérifier `ps aux | grep vers_takalaya` ; **ne jamais `pkill -f` avec un motif qui apparaît dans sa propre ligne de
+commande** (ça a tué le shell de l'assistant une fois).
 
 **Le monde A est validé (25 octobre 2026, `docs/PLAN-INTELLECT.md` §2.4)** : pas de modèle de langue entraîné de zéro ; un lecteur
 déterministe (spaCy + extracteur, k lectures), des plongements de notions calculés depuis les PMI de takalaya, une politique à pointeur
 (~10 M de paramètres) qui choisit des actions takalaya et désigne la réponse, entraînée par imitation puis renforcement (récompense
 takalaya) ; sortie non générative (render + gabarits).
 
-**Ordre des travaux de l'assistant, deux chantiers en parallèle : 1. l'extracteur** (dates, chemins entre entités, entités mal
-découpées : §7.4), mesuré par la couverture stricte jusqu'à 50 % hors dates ; **2. le monde A** dans l'ordre du §2.4 (plongements,
-traces, politique, éditabilité). Ensuite Wikipédia anglais.
+**Ordre des travaux de l'assistant, deux chantiers en parallèle : 1. l'extracteur** — les 691 réponses fausses de `compose.py`
+(précision), puis « sans chemin » sur director (2 037) et father (1 060) ; **2. le monde A** — la politique entraînée sur les traces
+de `compose.py` (les sauts takalaya sur 2Wiki). En fond : l'analyse puis l'ingestion de Wikipédia anglais, et la réanalyse de
+Wikipédia simplifié.
 
 **Les machines.** Cette machine EST le serveur (nom `S3RV3R`, vérifié le 25 octobre 2026) : 40 cœurs (80 fils), 62 Go de
 mémoire, RTX 5070 Ti 16 Go, pilote NVIDIA 615, Python 3.13. Pas de SSH à confirmer : on travaille dessus directement. Le disque
