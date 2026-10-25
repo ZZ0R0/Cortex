@@ -191,19 +191,18 @@ mesurent (couverture, plafond 25,3 % sur 2Wiki), ils ne démontrent rien. La pi�
 marcheur.py` : depuis le nœud de départ, choisir parmi les sorties que takalaya offre, s'arrêter sur la réponse ; démonstrations = plus
 courts chemins trouvés dans la base, puis renforcement) — PLAN §2.4.
 
-**Le marcheur appris existe (25 octobre 2026 au soir, `poc/intellect/marcheur.py`, `entrainer_marcheur.py`, PLAN §7.4 « Le
-marcheur appris »)** : 6,2 M de paramètres ; actions = les sorties de takalaya depuis le nœud courant (`links_typed`, événements où
-le nœud est partie), K = 64, H = 4, plus « répondre ici » et une décision à 4 actions pour les comparaisons ; démonstrations = plus
-courts chemins (≤ 2 pas) trouvés dans la base par recherche en largeur ; imitation puis REINFORCE, 325 s sur la carte. **Sur 2 474
-questions de test de 2Wiki, base finale du 25 octobre : 46,0 % de réponses exactes contre 34,7 % pour le programme à la main
-(`compose.py`) sur les mêmes questions ; 32,5 % en mesure stricte (juste ET arrêté sur le bon nœud) ; borne (un chemin ≤ 2 pas
-existe) 47,8 %.** Échecs : la base (pas de chemin) 55 %, la coupure K 19 %, le marcheur 20 %. Éditabilité 84 / 100 (les 11 qui
-restent : faits jumeaux). En cours : le monde 1 complété (actions `matching` à deux niveaux, `closest`, `step`, décision apprise
-sans logique de compose, départ sur la question seule par `poc/intellect/depart.py`).
-Éditabilité, avec `set_compound_count` : 18 / 20, et **79 / 100 suivent** (14 restent, 7 autres) ; les 14 qui restent sont des
-**faits jumeaux** écrits par l'ingestion sous deux graphies (`bono →nationalite→ ireland` ET `→nationalite→ irish`) dont l'édition
-n'a touché qu'une : à traiter à l'ingestion (une graphie canonique + alias), pas dans le marcheur. Base figée pour les plongements :
-`poc/data/takalaya/2wiki-marcheur.rkyv` (copie de la v10). Les commandes sont dans l'en-tête des deux modules.
+**Le marcheur appris existe (25 octobre 2026 au soir, `poc/intellect/marcheur.py`, `entrainer_marcheur.py`, `depart.py`, PLAN §7.4
+« Le marcheur appris »)** : le réseau (6,2 M de paramètres) choisit à chaque pas parmi les sorties que takalaya offre depuis le nœud
+courant — d'abord la RELATION (couple verbe/rôle ou rôle de lien, ~13 par pas), puis la CIBLE (~3,5) : c'est le `matching` à trou du
+§2.4 —, plus « répondre ici », des sauts `closest`/`step` (gardés, rien de mesurable), et pour deux entités une décision apprise
+(même id, alias, signe des valeurs, plongements ; plus aucune logique de compose). Démonstrations = plus courts chemins (≤ 2 pas)
+trouvés dans la base par recherche en largeur vers la réponse connue ; imitation puis REINFORCE sur la carte. Départ = les entités
+lues dans la question seule (`depart.py`, plus de titres de contexte). **Sur 2 474 questions de test de 2Wiki, base à alias
+(extracteur2) : 47,5 % exact (46,7 % sans compter les alias du nœud d'arrêt), 35,0 % fondées (juste ET arrêté sur le bon nœud), contre
+34,4 % pour le programme à la main sur les mêmes questions ; borne (un chemin ≤ 2 existe) 64,9 %. Éditabilité 91 / 100.** Échecs :
+pas de chemin dans la base 38 %, mauvais pas du réseau 34 % (sous-entraîné pour le choix à deux niveaux : la perte baisse encore à
+20 époques), coïncidences 13 %. En cours : entraînement jusqu'au plateau de validation (découpage train/validation/test), modèle
+plus large, puis base `2wiki-tout` (contextes de train + dev) avec les questions de train comme démonstrations.
 
 **takalaya, façade enrichie le 25 octobre au soir** (commit `ed5b6af`) : `set_compound_count(ev, n)` (fixer le compte d'un
 composé ; 0 = il ne pèse plus rien), `links_typed(n)` → [(rôle, cible, compte)], `roles()`. Après toute modification Rust :
