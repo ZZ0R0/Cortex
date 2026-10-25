@@ -68,6 +68,8 @@ from intellect.sans_modele import normaliser  # noqa: E402
 K = 64            # cibles gardées : par nœud (mode plat), par relation (mode relations)
 R_MAX = 64        # relations gardées par nœud (mode relations)
 SAUTS_MAX = 8     # cibles par action de saut (closest, step)
+OCCURRENCES_MAX = 4000   # événements lus par nœud au plus (un hub comme « film » en a 40 000 : ses événements ne sont jamais le bon chemin)
+NOEUDS_MAX = 2000        # nœuds développés au plus par recherche en largeur (le coût est dans la construction des sorties, pas dans les arcs)
 H = 4             # pas au plus par marche
 DIM = 128         # la dimension des plongements de notions
 MOTS_MAX = 32     # mots de la question encodés
@@ -190,7 +192,7 @@ class Graphe:
                 continue
             d = fusion.setdefault(("lien", r, None, None, cible), [0, None, set()])
             d[0] += compte
-        for ev in b.occurrences_all(noeud):
+        for ev in b.occurrences_all(noeud)[:OCCURRENCES_MAX]:
             compte = b.compound_count(ev) or 0
             if compte <= 0:
                 continue                                       # un événement mis à 0 (`set_compound_count`) ne pèse plus rien
@@ -531,11 +533,15 @@ def plus_courts_chemins(graphe: Graphe, depart: int, but, h: int = H, budget: in
     cible_de: dict[tuple[int, int], int] = {}
     couche = [depart]
     developpes = 0
+    noeuds_developpes = 0
     for profondeur in range(1, h + 1):
         suivante: list[int] = []
         nouveaux: set[int] = set()
         trouves: set[int] = set()
         for n in couche:
+            noeuds_developpes += 1
+            if noeuds_developpes > NOEUDS_MAX:
+                return None                                 # trop de nœuds à construire (sur la grande base, chacun coûte des appels takalaya)
             s_n = sorties(n)
             developpes += 1 + len(s_n)                     # le budget compte les arcs parcourus (un hub en a des milliers)
             if developpes > budget:
@@ -1101,6 +1107,67 @@ def sous_buts(q: dict, entites: list[tuple[str, int | None]]) -> list[str | None
             sujet = normaliser(PARENTHESE_FINALE.sub("", suivant))
         out.append(but)
     return out
+
+
+def chaine_de_preuves(q: dict, texte: str) -> list[tuple[str, str]]:
+    """Les bonds de la chaîne de preuves de 2Wiki depuis une entité : [(relation, objet), …], de sujet en objet.
+
+    Exemple : « Who is the mother of the director of film Polish-Russian War (Film)? », entité « Polish-Russian War (Film) » →
+    [("director", "Xawery Żuławski"), ("mother", "Małgorzata Braunek")] ; pour une comparaison, un seul bond par entité
+    ([("publication date", "2003")]). Ce qu'elle fait : comme `sous_buts`, mais garde chaque bond au lieu du dernier seulement.
+    """
+    sujet = normaliser(PARENTHESE_FINALE.sub("", texte))
+    out: list[tuple[str, str]] = []
+    for _ in range(4):
+        suivant = next(((r, o) for s, r, o in q.get("evidences", []) if normaliser(PARENTHESE_FINALE.sub("", s)) == sujet), None)
+        if suivant is None:
+            break
+        out.append(suivant)
+        sujet = normaliser(PARENTHESE_FINALE.sub("", suivant[1]))
+    return out
+
+
+def _arrivee(graphe: Graphe, depart: int, chemin: list[tuple[int, int]]) -> int:
+    """Le nœud où un chemin (nœud, indice de sortie) arrive ; le départ si le chemin est vide."""
+    if not chemin:
+        return depart
+    n, i = chemin[-1]
+    return graphe.sorties(n)[i].cible
+
+
+def demo_guidee(graphe: Graphe, depart: int, chaine: list[tuple[str, str]], h_par_bond: int = 2, chemins_max: int = 6) -> Demonstration | None:
+    """La démonstration guidée par les preuves : un plus court chemin par bond de la chaîne (≤ `h_par_bond` pas, sorties directes), de
+    l'entité à l'objet du premier bond, puis de là à l'objet du suivant, mis bout à bout. Rien si un bond n'a pas de chemin.
+
+    À quoi ça sert : le plus court chemin vers la réponse seule est souvent une coïncidence — le pays du film au lieu de la nationalité
+    de son réalisateur, un saut `closest` en un pas, un lien générique vers le verbe (`→patient→ direct`) : sur le test du 25 octobre,
+    358 des 429 « mauvais pas » étaient un premier pas différent de la démonstration, et c'est la démonstration qui était la coïncidence.
+    Avec la chaîne de preuves, chaque bond est le fait que la question nomme ; rien de la chaîne n'est employé à l'épreuve.
+    Exemple : depuis `polish russian war`, chaîne [("director", "Xawery Żuławski"), ("mother", "Małgorzata Braunek")] →
+    `Demonstration(longueur=2, …)` de rôles « patient→agent(direct) · enfant→parent(parent) » ; chaîne [("director", "Li Yang")] (un
+    autre film) → `None`.
+    Ce qu'elle fait : pour chaque bond, `plus_courts_chemins` depuis le nœud courant vers `But(graphe, objet)` ; les bonnes sorties
+    (`bons`) de chaque bond s'additionnent ; les chemins sont les concaténations de ceux qui se suivent (le bond suivant part du nœud
+    d'arrivée du premier chemin gardé) ; `longueur` est la somme ; `buts` ceux du dernier bond.
+    """
+    courant = depart
+    bons: dict[int, set[int]] = {}
+    chemins: list[list[tuple[int, int]]] = [[]]
+    longueur = developpes = 0
+    buts: set[int] = {depart}
+    for _, objet in chaine:
+        d = plus_courts_chemins(graphe, courant, But(graphe, objet), h=h_par_bond, sorties_fn=graphe.sorties_directes, chemins_max=chemins_max)
+        if d is None or not d.chemins:
+            return None
+        for n, v in d.bons.items():
+            bons.setdefault(n, set()).update(v)
+        chemins = [c1 + c2 for c1 in chemins for c2 in d.chemins][:chemins_max]
+        longueur += d.longueur
+        developpes += d.developpes
+        buts = d.buts
+        courant = _arrivee(graphe, courant, d.chemins[0])
+        chemins = [c for c in chemins if _arrivee(graphe, depart, c) == courant] or chemins[:1]
+    return Demonstration(depart, longueur, {n: sorted(v) for n, v in bons.items()}, buts, chemins, developpes, False)
 
 
 def finale_attendue(q: dict, entites: list[tuple[str, int | None]]) -> str | None:

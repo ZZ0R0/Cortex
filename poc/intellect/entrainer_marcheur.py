@@ -42,7 +42,8 @@ sys.path.insert(0, str(RACINE_POC))
 
 from intellect.compose import meme_reponse  # noqa: E402
 from intellect.marcheur import (CASE_REPONDRE, FINALES, H, K, PARENTHESE_FINALE, But, Demonstration, Depart, Encodeur, Etat, Graphe,  # noqa: E402
-                                Marcheur, ReseauMarcheur, Sortie, au_test, charger, exemples_de_demonstration, finale_attendue, lots,
+                                Marcheur, ReseauMarcheur, Sortie, au_test, chaine_de_preuves, charger, demo_guidee, exemples_de_demonstration,
+                                finale_attendue, lots,
                                 Tenseurs, nom_de_sortie, partage, perte_cases_justes, plus_courts_chemins, profil_par_question,
                                 profil_remettre, sous_buts)
 import copy  # noqa: E402
@@ -50,6 +51,7 @@ import copy  # noqa: E402
 COUT_PAS = 0.02
 _GRAPHE_RECOMPENSE: list = []   # le graphe courant, pour que la récompense du renforcement compte les alias
 LONGUEUR_DEMO = 2        # les démonstrations d'imitation : les chemins d'au plus 2 pas (les plus longs sont des coïncidences par des hubs)
+LONGUEUR_MAX = LONGUEUR_DEMO   # la longueur admise d'une démonstration : 2 (plus courts chemins) ou H (guidées par les preuves) ; fixée par main
 DEUX_ENTITES = ("comparison", "bridge_comparison")
 
 # ───────────────────────────── 1. les démonstrations, en parallèle ─────────────────────────────
@@ -57,11 +59,12 @@ DEUX_ENTITES = ("comparison", "bridge_comparison")
 _TRAVAIL: dict = {}
 
 
-def _initialiser(chemin_base: str, mode: str = "plat", sauts: bool = False, depart: str = "titres") -> None:
+def _initialiser(chemin_base: str, mode: str = "plat", sauts: bool = False, depart: str = "titres", demos: str = "courtes") -> None:
     import takalaya
     base = takalaya.Takalaya.load(chemin_base)
     _TRAVAIL["graphe"] = Graphe(base, mode=mode, sauts=sauts)
     _TRAVAIL["depart"] = Depart(base, depart)
+    _TRAVAIL["demos"] = demos
 
 
 def demo_en_dict(d: Demonstration | None) -> dict | None:
@@ -78,17 +81,30 @@ def preparer_question(q: dict) -> dict:
     """Une question → ses entités, ses démonstrations (une par entité : vers la réponse, ou vers le sous-but des preuves pour deux
     entités), si le chemin existe seulement au-delà des K sorties, et l'action finale attendue."""
     g, depart = _TRAVAIL["graphe"], _TRAVAIL["depart"]
+    guidees = _TRAVAIL.get("demos", "courtes") == "guidees"
     entites = depart.entites(q["question"], q.get("context"))
     deux = q["type"] in DEUX_ENTITES
     buts = sous_buts(q, entites) if deux else [q["answer"]]
-    demos, hors_k = [], []
+    demos, hors_k, par_preuves = [], [], []
     for (texte, e), but in zip(entites[:2] if deux else entites[:1], buts):
         if e is None or not but:
             demos.append(None)
             hors_k.append(False)
+            par_preuves.append(False)
             continue
         b = But(g, but)
-        d = plus_courts_chemins(g, e, b, sorties_fn=g.sorties_directes)
+        d = None
+        if guidees:
+            # la démonstration guidée par la chaîne de preuves (un bond = un fait nommé par la question) ; pour une entité seule, la chaîne
+            # doit finir sur la réponse (sinon elle décrit autre chose) ; pour deux entités, elle finit sur le sous-but
+            chaine = chaine_de_preuves(q, texte)
+            if chaine and (deux or meme_reponse(chaine[-1][1], q["answer"]) or meme_reponse(q["answer"], chaine[-1][1])):
+                d = demo_guidee(g, e, chaine)
+        par_preuves.append(d is not None)
+        if d is None:
+            # le repli : le plus court chemin vers le but, borné à LONGUEUR_DEMO pas (au-delà, des coïncidences par des hubs, §7.4) ; en mode
+            # guidé, ces démonstrations de repli ne servent qu'à la borne et aux causes d'échec, pas à l'imitation (`seulement_guidees`)
+            d = plus_courts_chemins(g, e, b, h=LONGUEUR_DEMO, sorties_fn=g.sorties_directes)
         if g.sauts and (d is None or d.longueur > LONGUEUR_DEMO):
             # un chemin par `closest` / `step` n'est admis que s'il n'existe aucun chemin ≤ 2 par les sorties directes
             d_saut = plus_courts_chemins(g, e, b, h=LONGUEUR_DEMO, sorties_fn=g.sorties)
@@ -100,16 +116,16 @@ def preparer_question(q: dict) -> dict:
         hors_k.append((d is None or d.longueur > LONGUEUR_DEMO)
                       and plus_courts_chemins(g, e, b, h=LONGUEUR_DEMO, toutes=True, budget=2_000_000) is not None)
     return {"question": q["question"], "type": q["type"], "answer": q["answer"], "entites": entites, "buts": buts, "demos": demos,
-            "hors_k": hors_k, "finale": finale_attendue(q, entites) if deux else None,
+            "hors_k": hors_k, "par_preuves": par_preuves, "finale": finale_attendue(q, entites) if deux else None,
             "roles": [None if d is None else demo_de_dict(d, e).roles(g) for d, (_, e) in zip(demos, entites)]}
 
 
 def preparer(chemin_base: Path, questions: list[dict], sortie: Path, processus: int = 6, mode: str = "plat", sauts: bool = False,
-             depart: str = "titres") -> list[dict]:
+             depart: str = "titres", demos: str = "courtes") -> list[dict]:
     import multiprocessing as mp
     t0 = time.time()
     ctx = mp.get_context("spawn")
-    with ctx.Pool(processus, initializer=_initialiser, initargs=(str(chemin_base), mode, sauts, depart)) as pool, open(sortie, "w", encoding="utf-8") as f:
+    with ctx.Pool(processus, initializer=_initialiser, initargs=(str(chemin_base), mode, sauts, depart, demos)) as pool, open(sortie, "w", encoding="utf-8") as f:
         prepares = []
         for n, p in enumerate(pool.imap(preparer_question, questions, chunksize=16)):
             prepares.append(p)
@@ -146,9 +162,11 @@ def mesurer_borne(prepares: list[dict], seulement_test: bool = False) -> dict:
             longueurs[t][lg] += 1
             if any(d.get("par_saut") for d in p["demos"][:n_att]):
                 c["chemin_saut"] += 1                       # gagné par closest / step (aucun chemin direct ≤ 2)
-            if lg <= LONGUEUR_DEMO:
+            if lg <= LONGUEUR_MAX:
                 c["chemin_2"] += 1
                 roles[t][" ‖ ".join(r or "" for r in p["roles"][:n_att])] += 1
+                if all(p.get("par_preuves", [False] * n_att)[:n_att]):
+                    c["guidees"] += 1
             elif any(h for h in p["hors_k"]):
                 c["hors_k"] += 1
         elif any(h for h in p["hors_k"]):
@@ -166,10 +184,11 @@ def mesurer_borne(prepares: list[dict], seulement_test: bool = False) -> dict:
 
 # ───────────────────────────── 2. les exemples d'imitation ─────────────────────────────
 
-def exemples_imitation(enc: Encodeur, prepares: list[dict], longueur_max: int = LONGUEUR_DEMO) -> list:
+def exemples_imitation(enc: Encodeur, prepares: list[dict], longueur_max: int | None = None, seulement_guidees: bool = False) -> list:
     """Tous les pas des démonstrations des questions d'apprentissage (chemins de longueur ≤ `longueur_max` : au-delà, trop de
     coïncidences — une année de mort atteinte par le conjoint d'un conjoint), plus le pas de décision pour deux entités (quand les deux
-    marches ont une démonstration)."""
+    marches ont une démonstration). `seulement_guidees` : les démonstrations guidées par les preuves seulement (pas les replis)."""
+    longueur_max = LONGUEUR_MAX if longueur_max is None else longueur_max
     out = []
     for p in prepares:
         deux = p["type"] in DEUX_ENTITES
@@ -179,6 +198,9 @@ def exemples_imitation(enc: Encodeur, prepares: list[dict], longueur_max: int = 
             continue
         demos = [demo_de_dict(d, e) for d, (_, e) in zip(p["demos"][:n_att], ents)]
         demos = [None if (d is None or d.longueur > longueur_max or d.longueur == 0) else d for d in demos]
+        if seulement_guidees:
+            guidees = p.get("par_preuves", [False] * n_att)
+            demos = [d if (i < len(guidees) and guidees[i]) else None for i, d in enumerate(demos)]
         for k, (d, (_, e)) in enumerate(zip(demos, ents)):
             if d is not None:
                 out += exemples_de_demonstration(enc, p["question"], d, k=(k + 1) if deux else 0, n_entites=n_att)
@@ -203,8 +225,8 @@ def cause_de_l_echec(g: Graphe, p: dict, r) -> str:
     demos = [demo_de_dict(d, e) for d, (_, e) in zip(p["demos"][:n_att], p["entites"][:n_att])]
     if any(d is None for d in demos):
         return "sortie hors des K" if any(p["hors_k"]) else "pas de chemin dans la base"
-    if any(d.longueur > LONGUEUR_DEMO for d in demos):
-        return "sortie hors des K" if any(p["hors_k"]) else "pas de chemin court (≤ 2) dans la base"
+    if any(d.longueur > LONGUEUR_MAX for d in demos):
+        return "sortie hors des K" if any(p["hors_k"]) else f"pas de chemin court (≤ {LONGUEUR_MAX}) dans la base"
     causes = []
     for m, d in zip(r.marches, demos):
         if m.arret is not None and m.arret in d.buts:
@@ -272,7 +294,7 @@ def evaluer(marcheur: Marcheur, prepares: list[dict], compose_justes: dict[str, 
                     c["compose_seul"] += cj and not juste
                     c["marcheur_seul"] += juste and not cj
                 n_att = 2 if t in DEUX_ENTITES else 1
-                c["borne"] += (all(d is not None and d["longueur"] <= LONGUEUR_DEMO for d in p["demos"][:n_att]) and len(p["entites"]) >= n_att
+                c["borne"] += (all(d is not None and d["longueur"] <= LONGUEUR_MAX for d in p["demos"][:n_att]) and len(p["entites"]) >= n_att
                                and (t not in DEUX_ENTITES or p["finale"] is not None))
                 if not juste:
                     if entites_par_question is not None and [e for _, e in ents(p)][:n_att_] != [e for _, e in p["entites"]][:n_att_]:
@@ -478,6 +500,8 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--sauts", action="store_true", help="ajoute les actions closest et step (≤ 8 cibles chacune)")
     p.add_argument("--decision", choices=["compose", "apprise"], default="compose", help="les traits du pas de décision : meme_pays (compose) ou alias / même id / plongements (apprise)")
     p.add_argument("--depart", choices=["titres", "question"], default="titres", help="l'évaluation finale avec les entités des titres du contexte, ou de la question seule (intellect/depart.py)")
+    p.add_argument("--demos", choices=["guidees", "courtes"], default="guidees",
+                   help="guidees : un plus court chemin par bond de la chaîne de preuves de 2Wiki (sans coïncidence) ; courtes : le plus court chemin vers la réponse (≤ 2 pas)")
     p.add_argument("--etiquette", default="")
     p.add_argument("--nom-run", default=None, help="le dossier TensorBoard (poc/data/journaux/marcheur/<nom>) ; défaut : l'étiquette ou la date")
     p.add_argument("--graine", type=int, default=0)
@@ -485,7 +509,9 @@ def main(argv: list[str] | None = None) -> None:
     t0 = time.time()
     torch.manual_seed(args.graine)
     random.seed(args.graine)
-    suffixe = f"{args.base.stem}.{args.mode}{'.sauts' if args.sauts else ''}"
+    suffixe = f"{args.base.stem}.{args.mode}{'.sauts' if args.sauts else ''}{'.guidees' if args.demos == 'guidees' else ''}"
+    global LONGUEUR_MAX
+    LONGUEUR_MAX = H if args.demos == "guidees" else LONGUEUR_DEMO          # une démonstration guidée fait jusqu'à H pas (deux bonds de deux)
 
     def charger_prepares(jeu: Path, limite: int | None, forcer: bool) -> list[dict]:
         """Les démonstrations d'un jeu, depuis le cache `<jeu>.marcheur.demos.<base>.<mode>[.sauts].jsonl`, ou préparées (6 processus)."""
@@ -494,7 +520,7 @@ def main(argv: list[str] | None = None) -> None:
             qs = json.load(open(jeu, encoding="utf-8"))
             if limite:
                 qs = qs[:limite]
-            out = preparer(args.base, qs, chemin, min(args.processus, 6), args.mode, args.sauts)
+            out = preparer(args.base, qs, chemin, args.processus, args.mode, args.sauts, demos=args.demos)
         else:
             out = [json.loads(l) for l in open(chemin, encoding="utf-8")]
             if limite:
@@ -516,8 +542,9 @@ def main(argv: list[str] | None = None) -> None:
     if args.preparer_seulement:
         print(f"borne ≤ {LONGUEUR_DEMO} pas : {borne['borne_2']:.1%} sur {borne['questions']:,} questions du jeu ; {len(supplement):,} questions supplémentaires préparées")
         return
-    print(f"borne (un chemin existe, {K} sorties, mode {args.mode}{', sauts' if args.sauts else ''}) : ≤ {LONGUEUR_DEMO} pas {borne['borne_2']:.1%} · ≤ {H} pas {borne['borne_4']:.1%}"
-          f" sur {borne['questions']:,} questions · par saut {borne['chemin_saut']}")
+    guidees_total = sum(c.get("guidees", 0) for c in borne["par_type"].values())
+    print(f"borne (un chemin existe, {K} sorties, mode {args.mode}{', sauts' if args.sauts else ''}, démos {args.demos}) : ≤ {LONGUEUR_MAX} pas {borne['borne_2']:.1%} · ≤ {H} pas {borne['borne_4']:.1%}"
+          f" sur {borne['questions']:,} questions · par saut {borne['chemin_saut']} · guidées par les preuves {guidees_total:,}")
     for t, c in borne["par_type"].items():
         print(f"  {t:<18} ≤2 {c['borne_2']:.1%} · ≤4 {c['borne_4']:.1%}  longueurs {c['longueurs']}  entité absente {c.get('entite_absente', 0)}  hors K {c.get('hors_k', 0)}  sans chemin {c.get('sans_chemin', 0)}")
         for chemin, nb in c["chemins_frequents"][:4]:
@@ -531,7 +558,7 @@ def main(argv: list[str] | None = None) -> None:
     validation = [p_ for p_ in prepares if partage(p_["question"]) == "validation"]
     test = [p_ for p_ in prepares if au_test(p_["question"])]
     t1 = time.time()
-    exemples = exemples_imitation(enc, train)
+    exemples = exemples_imitation(enc, train, seulement_guidees=(args.demos == "guidees"))
     import resource
     rss_go = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1e6
     print(f"{len(train):,} questions d'entraînement, {len(validation):,} de validation, {len(test):,} de test · {len(exemples):,} pas de démonstration"

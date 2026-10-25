@@ -218,3 +218,24 @@ def test_relations_et_sauts():
     with torch.no_grad():
         r = m.repondre_lot([(question, None, [("Polish-Russian War", film)])])[0]
     assert r.texte == "małgorzata braunek" and r.marches[0].relations_vues > 0
+
+
+def test_demo_guidee_par_les_preuves():
+    """La démonstration guidée : un plus court chemin par bond de la chaîne de preuves, mis bout à bout ; rien si un bond manque ; la
+    chaîne lue depuis les preuves de 2Wiki."""
+    from intellect.marcheur import chaine_de_preuves, demo_guidee
+    t = base_minuscule()
+    g = Graphe(t, mode="relations")
+    film = t.id("polish russian war")
+    q = {"question": "Who is the mother of the director of film Polish-Russian War (Film)?", "answer": "Małgorzata Braunek", "type": "compositional",
+         "evidences": [["Polish-Russian War", "director", "Xawery Żuławski"], ["Xawery Żuławski", "mother", "Małgorzata Braunek"]]}
+    chaine = chaine_de_preuves(q, "Polish-Russian War (Film)")
+    assert chaine == [("director", "Xawery Żuławski"), ("mother", "Małgorzata Braunek")]
+    d = demo_guidee(g, film, chaine)
+    assert d is not None and d.longueur == 2 and d.buts == {t.id("małgorzata braunek")}
+    assert d.roles(g) == "patient→agent(direct) · enfant→parent(parent)"
+    assert all(_arrivee_ok for _arrivee_ok in [len(c) == 2 for c in d.chemins])
+    assert set(d.bons) == {film, t.id("xawery żuławski")}
+    assert demo_guidee(g, film, [("director", "Li Yang")]) is None            # un bond sans chemin : pas de démonstration
+    assert demo_guidee(g, film, [("director", "Xawery Żuławski")]).longueur == 1
+    assert demo_guidee(g, film, []).longueur == 0                             # chaîne vide : le départ est le but
