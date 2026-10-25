@@ -11,7 +11,8 @@ Exemple :
 Ce qu'il fait : pour chaque dossier de `poc/data/jeux/` qui a un `MANIFEST.json` (ou pour les noms donnés) : vérifie que
 chaque fichier listé existe avec la bonne taille ; avec `--sommes`, recalcule aussi les SHA-256 (lent : 11 Go à lire pour
 Wikipédia anglais) ; compte les exemples selon la méthode du manifeste (« parquet » : les lignes dans les métadonnées des
-fichiers parquet, sans charger les données ; « json-liste » : la longueur des listes JSON ; « jsonl » : les lignes) ;
+fichiers parquet, sans charger les données ; « json-liste » : la longueur des listes JSON ; « jsonl » : les lignes ;
+« tsv » : les lignes moins l'en-tête ; « lignes » : les lignes non vides des `fichiers_comptes`) ;
 affiche une ligne par jeu. Rend un code de sortie non nul si un fichier manque, si une somme est fausse, ou si le compte est
 sous l'attendu.
 """
@@ -62,17 +63,36 @@ def compter_jsonl(fichiers: list[Path]) -> int:
     return total
 
 
+def compter_lignes(fichiers: list[Path], entete: bool = False) -> int:
+    """Le nombre de lignes non vides de fichiers texte (une ligne = un exemple), moins une ligne d'en-tête par fichier si `entete`.
+
+    Exemple : les trois `annotated_fb_data_*.txt` de SimpleQuestions (75 910 + 10 845 + 21 687) → 108 442 ; `test.tsv` de
+    PopQA (14 268 lignes dont l'en-tête `id\tsubj\t…`), avec `entete=True` → 14 267.
+    """
+    total = 0
+    for f in fichiers:
+        with open(f, "rb") as fh:
+            n = sum(1 for ligne in fh if ligne.strip())
+        total += max(0, n - 1) if entete else n
+    return total
+
+
 def compter(manifeste: dict, dossier: Path) -> int:
     """Compte les exemples d'un jeu selon la méthode de son manifeste."""
     tous = [dossier / f["chemin"] for f in manifeste["fichiers"]]
     methode = manifeste["compte"]
+    noms = set(manifeste.get("fichiers_comptes") or [])
+    choisis = [p for p in tous if not noms or p.name in noms]
     if methode == "parquet":
         return compter_parquet(tous)
     if methode == "json-liste":
-        noms = set(manifeste.get("fichiers_comptes") or [])
-        return compter_json_liste([p for p in tous if not noms or p.name in noms])
+        return compter_json_liste(choisis)
     if methode == "jsonl":
         return compter_jsonl(tous)
+    if methode == "tsv":
+        return compter_lignes([p for p in choisis if p.suffix in (".tsv", ".csv", ".txt")], entete=True)
+    if methode == "lignes":
+        return compter_lignes(choisis)
     raise ValueError(f"méthode de comptage inconnue : {methode}")
 
 

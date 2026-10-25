@@ -148,3 +148,33 @@ def test_compte_parquet_et_place_disque(tmp_path):
 def test_jeu_inconnu(tmp_path):
     with pytest.raises(SystemExit):
         telecharger.telecharger("nexistepas", tmp_path)
+
+
+def test_decompresser_tar_a_plat(tmp_path):
+    """Une archive .tgz comme celle de SimpleQuestions : un dossier racine, des fichiers texte → extraits à plat, archive supprimée."""
+    import tarfile
+
+    archive = tmp_path / "SimpleQuestions_v2.tgz"
+    with tarfile.open(archive, "w:gz") as t:
+        for nom, contenu in [("annotated_fb_data_train.txt", "a\tb\tc\tq1\na\tb\tc\tq2\n"), ("annotated_fb_data_test.txt", "a\tb\tc\tq3\n")]:
+            donnees = contenu.encode()
+            info = tarfile.TarInfo(f"SimpleQuestions_v2/{nom}")
+            info.size = len(donnees)
+            t.addfile(info, io.BytesIO(donnees))
+    telecharger.decompresser(archive, tmp_path)
+    assert not archive.exists()
+    assert (tmp_path / "annotated_fb_data_train.txt").read_text() == "a\tb\tc\tq1\na\tb\tc\tq2\n"
+    assert (tmp_path / "annotated_fb_data_test.txt").exists()
+
+
+def test_compter_lignes_et_tsv(tmp_path):
+    """« lignes » compte les lignes non vides des fichiers nommés ; « tsv » retire une ligne d'en-tête par fichier."""
+    (tmp_path / "a.txt").write_text("x\ny\n\nz\n")
+    (tmp_path / "b.txt").write_text("w\n")
+    (tmp_path / "test.tsv").write_text("id\tquestion\n1\tq1\n2\tq2\n")
+    assert verifier.compter_lignes([tmp_path / "a.txt", tmp_path / "b.txt"]) == 4
+    assert verifier.compter_lignes([tmp_path / "test.tsv"], entete=True) == 2
+    manifeste = {"compte": "tsv", "fichiers": [{"chemin": "test.tsv"}, {"chemin": "a.txt"}], "fichiers_comptes": ["test.tsv"]}
+    assert verifier.compter(manifeste, tmp_path) == 2
+    manifeste = {"compte": "lignes", "fichiers": [{"chemin": "test.tsv"}, {"chemin": "a.txt"}], "fichiers_comptes": ["a.txt"]}
+    assert verifier.compter(manifeste, tmp_path) == 3

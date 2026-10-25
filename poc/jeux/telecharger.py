@@ -26,6 +26,7 @@ import hashlib
 import json
 import shutil
 import sys
+import tarfile
 import zipfile
 from pathlib import Path
 
@@ -160,10 +161,24 @@ def taille_huggingface(depot: str, motifs: list[str]) -> int:
 
 
 def decompresser(archive: Path, dossier: Path) -> None:
-    """Extrait une archive zip dans le dossier, à plat (sans le dossier racine de l'archive), puis la supprime.
+    """Extrait une archive zip ou tar (`.tgz`, `.tar.gz`, `.tar`) dans le dossier, à plat (sans le dossier racine de
+    l'archive), puis la supprime.
 
-    Exemple : `data_ids_april7.zip` contient `data_ids_april7/train.json` → `dossier/train.json`.
+    Exemple : `data_ids_april7.zip` contient `data_ids_april7/train.json` → `dossier/train.json` ;
+    `SimpleQuestions_v2.tgz` contient `SimpleQuestions_v2/annotated_fb_data_train.txt` → `dossier/annotated_fb_data_train.txt`.
     """
+    if archive.name.endswith((".tgz", ".tar.gz", ".tar")):
+        with tarfile.open(archive) as t:
+            for membre in t:
+                if not membre.isfile() or "__MACOSX" in membre.name or Path(membre.name).name.startswith("._"):
+                    continue
+                src = t.extractfile(membre)
+                if src is None:
+                    continue
+                with src, open(dossier / Path(membre.name).name, "wb") as dst:
+                    shutil.copyfileobj(src, dst, MORCEAU)
+        archive.unlink()
+        return
     with zipfile.ZipFile(archive) as z:
         for membre in z.infolist():
             if membre.is_dir() or "__MACOSX" in membre.filename:
@@ -172,6 +187,22 @@ def decompresser(archive: Path, dossier: Path) -> None:
             with z.open(membre) as src, open(dossier / nom, "wb") as dst:
                 shutil.copyfileobj(src, dst, MORCEAU)
     archive.unlink()
+
+
+def supprimer_inutiles(jeu: dict, dossier: Path) -> list[Path]:
+    """Supprime, après extraction, les fichiers de l'archive dont le catalogue dit qu'on n'en veut pas (`supprimer` : des motifs).
+
+    Exemple : SimpleQuestions_v2.tgz contient les sous-graphes Freebase `freebase-FB2M.txt` (0,9 Go) et `freebase-FB5M.txt`
+    (2,4 Go), des identifiants sans libellé, inutiles pour nous ; `"supprimer": ["freebase-FB*.txt"]` les retire, et le
+    manifeste ne les liste pas. Rend les fichiers supprimés.
+    """
+    supprimes: list[Path] = []
+    for motif in jeu.get("supprimer", []):
+        for p in dossier.glob(motif):
+            if p.is_file():
+                p.unlink()
+                supprimes.append(p)
+    return supprimes
 
 
 def ecrire_manifeste(nom: str, jeu: dict, dossier: Path, version: str) -> dict:
@@ -221,6 +252,7 @@ def telecharger(nom: str, racine: Path, forcer: bool = False, marge_go: float = 
             telecharger_http(jeu["url"], destination)
         if jeu.get("decompresser") and destination.exists():
             decompresser(destination, dossier)
+        supprimer_inutiles(jeu, dossier)
         version = jeu["url"]
     else:
         raise SystemExit(f"source inconnue : {jeu['source']}")

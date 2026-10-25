@@ -13,7 +13,8 @@ Deux sortes de sources :
 
 `compte` dit comment compter les exemples : « parquet » additionne les lignes de chaque fichier `.parquet` (lu dans les
 métadonnées, sans charger les données) ; « json-liste » additionne la longueur des listes JSON des fichiers nommés dans
-`fichiers_comptes` ; « jsonl » compte les lignes des fichiers `.jsonl`.
+`fichiers_comptes` ; « jsonl » compte les lignes des fichiers `.jsonl` ; « tsv » compte les lignes moins l'en-tête des fichiers
+`.tsv` ; « lignes » compte les lignes non vides des fichiers nommés dans `fichiers_comptes`.
 
 Exemple : `JEUX["wikipedia-simple"]` → le dépôt `wikimedia/wikipedia`, le sous-dossier `20231101.simple/`, un fichier parquet
 de 157 Mo, environ 242 000 articles, licence CC BY-SA 3.0 (le texte de Wikipédia).
@@ -64,5 +65,115 @@ JEUX: dict[str, dict] = {
         "compte": "json-liste",
         "fichiers_comptes": ["train.json", "dev.json", "test.json"],
         "attendu": 192_606,
+    },
+    # ---- Les jeux de référence des modèles de langue (questions ouvertes sur Wikipédia anglais ; PLAN-INTELLECT §3.5.1,
+    # ---- ajoutés le 26 octobre 2026). Tous sans contexte fourni : une question, une ou plusieurs réponses acceptées.
+    "nq-open": {
+        "source": "huggingface",
+        "depot": "google-research-datasets/nq_open",
+        "motifs": ["nq_open/*"],
+        "licence": "CC BY-SA 3.0 (fiche google-research-datasets/nq_open : « All of the Natural Questions data is released "
+                   "under the CC BY-SA 3.0 license », vérifié le 26 octobre 2026)",
+        "description": "Natural Questions, version ouverte (NQ-open, Lee et al. 2019) : 91 535 vraies questions tapées dans "
+                       "Google (train 87 925, validation 3 610), réponses courtes (≤ 5 mots) tirées de Wikipédia anglais "
+                       "(instantané du 20 décembre 2018), sans contexte. Champs : question, answer (liste). 4,7 Mo.",
+        "compte": "parquet",
+        "attendu": 91_535,
+    },
+    "triviaqa": {
+        "source": "huggingface",
+        "depot": "mandarjoshi/trivia_qa",
+        "motifs": ["unfiltered.nocontext/*"],
+        "licence": "Apache-2.0 (dépôt mandarjoshi90/triviaqa : « The Apache 2.0 License applies to both the code and the "
+                   "data » ; la page UW ajoute que l'université ne détient pas le droit d'auteur des questions, vérifié le "
+                   "26 octobre 2026)",
+        "description": "TriviaQA, version « unfiltered » sans contexte (Joshi et al. 2017) : 109 767 questions de quiz "
+                       "(train 87 622, validation 11 313, test 10 832 — le test sans réponse), réponse avec alias "
+                       "(answer.value, answer.aliases, answer.normalized_aliases, answer.type, "
+                       "answer.matched_wiki_entity_name). La version que les LLM rapportent (GPT-3, Llama). 38 Mo.",
+        "compte": "parquet",
+        "attendu": 109_767,
+    },
+    "triviaqa-rc": {
+        "source": "huggingface",
+        "depot": "mandarjoshi/trivia_qa",
+        "motifs": ["rc.nocontext/*"],
+        "licence": "Apache-2.0 (dépôt mandarjoshi90/triviaqa, vérifié le 26 octobre 2026)",
+        "description": "TriviaQA, version « rc » (lecture : chaque question a une page Wikipédia ou web de preuve) sans le "
+                       "texte des preuves : 173 538 lignes (train 138 384, validation 17 944, test 17 210 ; une question "
+                       "peut apparaître plusieurs fois, une fois par document de preuve). Mêmes champs de réponse que "
+                       "`triviaqa`, plus entity_pages.title (le titre Wikipédia de la preuve). 64 Mo.",
+        "compte": "parquet",
+        "attendu": 173_538,
+    },
+    "popqa": {
+        "source": "huggingface",
+        "depot": "akariasai/PopQA",
+        "motifs": ["test.tsv"],
+        "licence": "MIT pour le dépôt AlexTMallen/adaptive-retrieval ; aucune licence propre aux données (ni sur la fiche HF "
+                   "akariasai/PopQA, ni dans le dépôt) ; les réponses sont des libellés Wikidata (CC0), vérifié le "
+                   "26 octobre 2026",
+        "description": "PopQA (Mallen et al. 2023) : 14 267 questions engendrées par gabarit depuis 16 relations Wikidata "
+                       "(« What is George Rankin's occupation? »), avec la popularité du sujet (s_pop : vues mensuelles de la "
+                       "page Wikipédia) et toutes les réponses acceptées (possible_answers : libellé + alias Wikidata), "
+                       "les titres Wikipédia du sujet et de l'objet. Un seul fichier TSV, 5,2 Mo. Pas de partage train/test.",
+        "compte": "tsv",
+        "attendu": 14_267,
+    },
+    "hotpotqa": {
+        "source": "huggingface",
+        "depot": "hotpotqa/hotpot_qa",
+        "motifs": ["distractor/*"],
+        "licence": "CC BY-SA 4.0 (hotpotqa.github.io : « distributed under a CC BY-SA 4.0 License » ; même mention sur la "
+                   "fiche HF hotpotqa/hotpot_qa, vérifié le 26 octobre 2026)",
+        "description": "HotpotQA (Yang et al. 2018), configuration « distractor » : 97 852 questions à deux sauts (train "
+                       "90 447, validation 7 405), chacune avec ses 10 paragraphes (2 de preuve + 8 distracteurs), les phrases "
+                       "de preuve (supporting_facts), le type (bridge / comparison) et la réponse (une chaîne, sans alias). "
+                       "Wikipédia anglais du 1er octobre 2017. Le miroir HF du jeu officiel (le serveur curtis.ml.cmu.edu ne "
+                       "répondait pas le 26 octobre 2026). 359 Mo.",
+        "compte": "parquet",
+        "attendu": 97_852,
+    },
+    "musique": {
+        "source": "huggingface",
+        "depot": "dgslibisey/MuSiQue",
+        "motifs": ["*.jsonl"],
+        "licence": "CC BY 4.0 (dépôt StonyBrookNLP/musique : « distributed under a CC BY 4.0 License », vérifié le "
+                   "26 octobre 2026 ; le miroir HF ne porte pas d'étiquette de licence)",
+        "description": "MuSiQue-Ans (Trivedi et al. 2022) : 22 355 questions composées de 2 à 4 sauts (train 19 938, "
+                       "dev 2 417 ; le test officiel est sans réponse et n'est pas dans ce miroir), chacune avec sa "
+                       "décomposition en sous-questions (question_decomposition), ses 20 paragraphes, la réponse et ses "
+                       "alias (answer_aliases). Paragraphes tirés de Wikipédia anglais (via HotpotQA, 2Wiki, Zero-shot RE). "
+                       "271 Mo, jsonl.",
+        "compte": "jsonl",
+        "attendu": 22_355,
+    },
+    "webquestions": {
+        "source": "huggingface",
+        "depot": "stanfordnlp/web_questions",
+        "motifs": ["data/*"],
+        "licence": "⚠️ aucune licence explicite (fiche HF stanfordnlp/web_questions : « unknown » ; la page SEMPRE de "
+                   "Stanford ne répondait pas le 26 octobre 2026). Usage interne pour mesurer, pas de redistribution",
+        "description": "WebQuestions (Berant et al. 2013) : 5 810 questions tapées dans Google (train 3 778, test 2 032), "
+                       "réponses libellées à la main depuis Freebase (answers : liste de chaînes, souvent plusieurs "
+                       "valeurs), sans contexte. 0,4 Mo.",
+        "compte": "parquet",
+        "attendu": 5_810,
+    },
+    "simplequestions": {
+        "source": "http",
+        "url": "https://www.dropbox.com/s/tohrsllcfy7rch4/SimpleQuestions_v2.tgz?dl=1",
+        "fichier": "SimpleQuestions_v2.tgz",
+        "decompresser": True,
+        "licence": "CC BY 3.0 (fichier LICENSE de Facebook dans l'archive SimpleQuestions_v2.tgz, vérifié le 25 et le 26 "
+                   "octobre 2026)",
+        "description": "SimpleQuestions v2 (Bordes et al. 2015) : 108 442 questions à une relation (train 75 910, valid "
+                       "10 845, test 21 687), chacune avec son triplet Freebase (sujet, relation, objet : des identifiants "
+                       "/m/…, pas des libellés). L'archive (423 Mo) contient aussi les sous-graphes Freebase FB2M (0,9 Go) et "
+                       "FB5M (2,4 Go), supprimés après extraction (`supprimer`) : il reste 15 Mo.",
+        "compte": "lignes",
+        "supprimer": ["freebase-FB*.txt"],
+        "fichiers_comptes": ["annotated_fb_data_train.txt", "annotated_fb_data_valid.txt", "annotated_fb_data_test.txt"],
+        "attendu": 108_442,
     },
 }
