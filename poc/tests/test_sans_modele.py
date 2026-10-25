@@ -21,8 +21,9 @@ def base_test():
 
 def test_phrase_par_role():
     assert phrase("build", {"agent": "army", "patient": "dam"}, "agent") == "Who can build the dam?"
-    assert phrase("build", {"agent": "army", "patient": "dam"}, "patient") == "What can the army build?"
-    assert phrase("eat", {"agent": "cat", "patient": "mouse", "lieu": "kitchen"}, "lieu") == "Where can the cat eat the mouse?"
+    assert phrase("build", {"agent": "army", "patient": "dam"}, "patient") == "What does the army build?"
+    assert phrase("eat", {"agent": "cat", "patient": "mouse", "lieu": "kitchen"}, "lieu") == "Where does the cat eat the mouse?"
+    assert phrase("come", {"agent": "name", "origine": "latin"}, "origine") == "Where does the name come from?"
 
 
 def test_generer_puis_repondre():
@@ -30,13 +31,13 @@ def test_generer_puis_repondre():
     questions = generer(t, minimum=3)
     textes = {q["question"]: q["reponse"] for q in questions}
     assert textes["Who can build the dam?"] == "army"                     # ×5 ; beaver (×1) est sous le minimum
-    assert textes["Where can the cat eat the mouse?"] == "kitchen"
+    assert textes["Where does the cat eat the mouse?"] == "kitchen"
     assert not any("vegetable" in q["question"] for q in questions)         # les niés ne font pas de question
     rep = Repondeur(t)
     r = rep.repondre("Who can build the dam?")
     assert r["reponse"] == "army" and r["votes"] == {"army": 5, "beaver": 1} and r["chemin"][0].startswith("build{")
-    assert rep.repondre("What can the cat eat?")["reponse"] == "mouse"      # le nié eat{cat, vegetable} est exclu
-    assert rep.repondre("Where can the cat eat the mouse?")["reponse"] == "kitchen"
+    assert rep.repondre("What does the cat eat?")["reponse"] == "mouse"      # le nié eat{cat, vegetable} est exclu
+    assert rep.repondre("Where does the cat eat the mouse?")["reponse"] == "kitchen"
     assert rep.repondre("Who can fly?")["reponse"] is None
     score = evaluer(rep, questions, "question", "reponse")
     assert score["exact_match"] == 1.0, score

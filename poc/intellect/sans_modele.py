@@ -37,9 +37,16 @@ sys.path.insert(0, str(RACINE_POC))
 
 from cortex.analyse import analyser  # noqa: E402
 from cortex.comptage import forme_utile  # noqa: E402
-from cortex.extraction import triplets  # noqa: E402
+from cortex.extraction import ROLES_PREPOSITION, fusionner_groupes, index_groupes, triplets  # noqa: E402
 
 ROLE_DU_MOT = {"who": "agent", "whom": "beneficiaire", "what": "patient", "where": "lieu", "when": "temps"}
+AUXILIAIRES = {"can", "do", "will", "could", "would", "may", "must", "should"}
+
+
+def groupes_de_la_base(base) -> set[str]:
+    """Les notions composées de plusieurs mots (« united states », « black hole ») : ce que l'ingestion a fusionné, pour que la
+    question soit fusionnée pareil. Lues en parcourant les noms des notions de la base."""
+    return {nom for nom in (base.name(i) for i in range(1, base.allocated())) if nom and " " in nom}
 
 
 class Repondeur:
@@ -48,6 +55,7 @@ class Repondeur:
         self.non = base.vocabulary_id("non")
         self.polarite = base.vocabulary_id("polarité")
         self.verbe = base.vocabulary_id("verbe")
+        self.groupes, self.index = index_groupes(groupes_de_la_base(base))
 
     def requete(self, question: str) -> dict | None:
         """La question → (verbe, parties connues, rôle attendu). Rien si la question n'a pas de verbe connu.
@@ -59,26 +67,38 @@ class Repondeur:
         mots = next(iter(analyser([question])), [])
         if not mots:
             return None
+        if self.groupes:
+            mots = fusionner_groupes(mots, self.groupes, self.index)
         interrogatif = next((m.base for m in mots if m.base in ROLE_DU_MOT), None)
-        par_verbe: dict[str, list[tuple[str, str]]] = {}
+        # les positions qui peuvent porter le verbe : les mots étiquetés VERB, la racine de la phrase (dans une question, spaCy
+        # étiquette souvent le verbe comme un nom : « What does the aircraft use? » → use NOUN ROOT), et le mot qui suit un auxiliaire
+        positions_verbe = {i for i, m in enumerate(mots) if m.categorie == "VERB" or (m.gouverneur < 0 and m.est_notion())}
+        for i, m in enumerate(mots[:-1]):
+            if m.categorie == "AUX" and m.base in AUXILIAIRES and mots[i + 1].est_notion():
+                positions_verbe.add(i + 1)
+        par_verbe: dict[int, list[tuple[str, str]]] = {i: [] for i in positions_verbe if self.base.id(mots[i].base) is not None}
         for t in triplets(mots):
-            if 0 <= t.position < len(mots) and mots[t.position].categorie == "VERB" and forme_utile(t.source):
-                par_verbe.setdefault(t.cible, []).append((t.role, t.source))
-        candidats = [(v, parts) for v, parts in par_verbe.items() if self.base.id(v) is not None]
-        if not candidats:
-            # un verbe sans partie connue (« Who can swim? ») : le premier verbe de la phrase présent dans la base
-            for m in mots:
-                if m.categorie == "VERB" and self.base.id(m.base) is not None:
-                    candidats = [(m.base, [])]
-                    break
-        if not candidats:
+            if t.position in par_verbe and forme_utile(t.source):
+                par_verbe[t.position].append((t.role, t.source))
+        if not par_verbe:
             return None
-        verbe, parts = max(candidats, key=lambda vp: len(vp[1]))
+        position, parts = max(par_verbe.items(), key=lambda vp: (len(vp[1]), -vp[0]))
+        verbe = mots[position].base
+        # une préposition restée sans complément, rattachée au verbe (« come from ? », « lose to ? ») dit le rôle qui manque
+        enfants = {m.gouverneur for m in mots}
+        prep_trainante = next((m.base for i, m in enumerate(mots) if m.categorie == "ADP" and m.gouverneur == position
+                               and m.relation in ("prep", "agent") and i not in enfants), None)
         parties = {}
         for role, mot in parts:
             if self.base.id(mot) is not None and role not in parties:
                 parties[role] = mot
-        attendu = ROLE_DU_MOT.get(interrogatif or "", None)
+        attendu = None
+        if prep_trainante == "by":
+            attendu = "agent"
+        elif prep_trainante:
+            attendu = ROLES_PREPOSITION.get(prep_trainante)
+        if attendu is None:
+            attendu = ROLE_DU_MOT.get(interrogatif or "", None)
         if attendu is None or attendu in parties:
             attendu = "agent" if "agent" not in parties else "patient"
         return {"verbe": verbe, "parties": parties, "attendu": attendu, "interrogatif": interrogatif}

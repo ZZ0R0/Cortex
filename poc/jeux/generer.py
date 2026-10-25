@@ -30,31 +30,39 @@ from pathlib import Path
 RACINE_POC = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RACINE_POC))
 
-# le mot interrogatif d'un rôle masqué, et la préposition qui introduit un rôle gardé
-INTERROGATIFS = {"agent": "Who", "patient": "What", "lieu": "Where", "temps": "When", "instrument": "With what",
-                 "beneficiaire": "To whom", "origine": "From where", "destination": "To where"}
+# le mot interrogatif d'un rôle masqué, la préposition qui introduit un rôle gardé, et la préposition qui reste en fin de question
+# quand le rôle est masqué (« Where does the name come from? »)
+INTERROGATIFS = {"agent": "Who", "patient": "What", "lieu": "Where", "temps": "When", "instrument": "What",
+                 "beneficiaire": "Who", "origine": "Where", "destination": "Where"}
 PREPOSITIONS = {"agent": "", "patient": "", "lieu": "in", "temps": "during", "instrument": "with", "beneficiaire": "to",
                 "origine": "from", "destination": "to"}
+TRAINANTES = {"instrument": "with", "beneficiaire": "to", "origine": "from", "destination": "to"}
 ORDRE = ["patient", "beneficiaire", "lieu", "origine", "destination", "instrument", "temps"]
 
 
 def phrase(verbe: str, parties: dict[str, str], masque: str) -> str:
-    """La question en anglais, par une règle par rôle.
+    """La question en anglais, par une règle par rôle — écrite pour que spaCy la réanalyse comme le corpus.
 
     Exemple : `phrase("build", {"agent": "army", "patient": "dam"}, "agent")` → « Who can build the dam? » ;
-    `phrase("eat", {"agent": "cat", "patient": "mouse", "lieu": "kitchen"}, "lieu")` → « Where can the cat eat the mouse? ».
-    Ce qu'elle fait : le mot interrogatif du rôle masqué ; « can » puis le verbe à l'infinitif ; le sujet (« the X ») s'il est gardé ;
-    puis les autres parties gardées, chacune avec sa préposition, dans un ordre fixe.
+    `phrase("eat", {"agent": "cat", "patient": "mouse", "lieu": "kitchen"}, "lieu")` → « Where does the cat eat the mouse? » ;
+    `phrase("come", {"agent": "name", "origine": "latin"}, "origine")` → « Where does the name come from? ».
+    Ce qu'elle fait : l'agent masqué → « Who can <verbe> <compléments>? » ; un autre rôle masqué → « <interrogatif> does the <agent>
+    <verbe> <compléments>[ <préposition traînante>]? » : « does » force la lecture du verbe comme verbe, et la préposition qui reste
+    en fin de phrase dit quel rôle manque. Les compléments gardés, chacun avec sa préposition, dans un ordre fixe.
     """
     restes = {r: m for r, m in parties.items() if r != masque}
-    sujet = f" the {restes['agent']}" if "agent" in restes else ""
-    debut = f"{INTERROGATIFS[masque]} can{sujet} {verbe}"
     complements = []
     for role in ORDRE:
         if role in restes:
-            prep = PREPOSITIONS[role]
-            complements.append(f"{prep} the {restes[role]}".strip())
-    return (debut + (" " + " ".join(complements) if complements else "") + "?").replace("  ", " ")
+            complements.append(f"{PREPOSITIONS[role]} the {restes[role]}".strip())
+    fin = " ".join(complements)
+    if masque == "agent":
+        corps = f"Who can {verbe}" + (f" {fin}" if fin else "")
+    else:
+        corps = f"{INTERROGATIFS[masque]} does the {restes['agent']} {verbe}" + (f" {fin}" if fin else "")
+        if masque in TRAINANTES:
+            corps += f" {TRAINANTES[masque]}"
+    return corps + "?"
 
 
 def generer(base, minimum: int, maximum: int | None = None, graine: int = 0) -> list[dict]:
@@ -88,8 +96,8 @@ def generer(base, minimum: int, maximum: int | None = None, graine: int = 0) -> 
                 ok = False
                 break
             parties[role] = nom
-        if not ok or len(parties) < 2:
-            continue
+        if not ok or len(parties) < 2 or "agent" not in parties:
+            continue  # sans agent, la question n'a pas de sujet (« Where can release the browser? ») : on ne la pose pas
         verbe = base.name(tete)
         for masque in parties:
             questions.append({
@@ -97,8 +105,32 @@ def generer(base, minimum: int, maximum: int | None = None, graine: int = 0) -> 
                 "parties": {r: m for r, m in parties.items() if r != masque}, "role_masque": masque,
                 "compte": compte, "compose": node_id,
             })
+    questions = sans_ambiguite(questions)
     random.Random(graine).shuffle(questions)
     return questions[:maximum] if maximum else questions
+
+
+def sans_ambiguite(questions: list[dict]) -> list[dict]:
+    """Une question, une réponse : quand plusieurs événements donnent la même question avec des réponses différentes, on garde la
+    réponse la plus comptée, et seulement si elle est seule en tête.
+
+    Exemple : `kill{agent: earthquake, patient: people}` ×14 et `kill{agent: bombing, patient: people}` ×2 font tous deux « Who can
+    kill the people? » : on garde `earthquake` (×14) et on écarte `bombing` ; à égalité (2 et 2), la question est écartée.
+    Ce qu'elle fait : regroupe par (question), trie chaque groupe par compte décroissant, garde le premier s'il n'est pas à égalité
+    avec le second ; les candidats écartés sont notés dans `autres` pour mémoire.
+    """
+    groupes: dict[str, list[dict]] = {}
+    for q in questions:
+        groupes.setdefault(q["question"], []).append(q)
+    gardees = []
+    for groupe in groupes.values():
+        groupe.sort(key=lambda q: -q["compte"])
+        if len(groupe) > 1 and groupe[0]["compte"] == groupe[1]["compte"]:
+            continue
+        q = dict(groupe[0])
+        q["autres"] = {x["reponse"]: x["compte"] for x in groupe[1:]}
+        gardees.append(q)
+    return gardees
 
 
 def main(argv: list[str] | None = None) -> None:
