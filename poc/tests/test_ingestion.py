@@ -1,0 +1,65 @@
+"""Vérifie `ingestion/vers_takalaya.py` sur quelques phrases : ce que takalaya doit contenir après les avoir lues.
+
+Chaque cas correspond à un point du JALON-EXTRACTEUR repris par la phase 3 : un événement par verbe, la négation comme partie,
+les liens de profil pour les gouverneurs non verbaux, les groupes fusionnés, le hash-consing (deux lectures = compte 2), la
+provenance.
+"""
+from __future__ import annotations
+
+import pytest
+import takalaya
+
+from cortex.analyse import analyser
+from ingestion.vers_takalaya import FAMILLES, Ingestion, compter_groupes, exporter_corpus
+
+
+@pytest.fixture(scope="module")
+def phrases():
+    textes = [
+        "The United States Army built the dam. The United States Army built the dam.",
+        "Cats do not eat vegetables.",
+        "The black cat quickly ate the small mouse in the kitchen.",
+    ]
+    return list(analyser(textes))
+
+
+def test_evenements_negation_et_liens(phrases):
+    t = takalaya.Takalaya("en", **FAMILLES)
+    ing = Ingestion(t)
+    for n, mots in enumerate(phrases):
+        ing.document(mots, f"doc{n}")
+    agent, patient, polarite, non = (t.vocabulary_id(r) for r in ("agent", "patient", "polarité", "non"))
+    army, build, dam = t.id("army"), t.id("build"), t.id("dam")
+    e = t.find(build, [(agent, army), (patient, dam)])
+    assert e is not None and t.compound_count(e) == 2                      # lue deux fois : hash-consée, compte 2
+    assert t.weight(army, agent, build) == 2                               # la projection
+    cat, eat, vegetable = t.id("cat"), t.id("eat"), t.id("vegetable")
+    nie = t.find(eat, [(agent, cat), (patient, vegetable), (polarite, non)])
+    assert nie is not None and t.is_negated(nie)
+    assert t.matching(eat, [(agent, cat)], [(polarite, non)], []) == [t.find(eat, [(agent, cat), (patient, t.id("mouse")), (t.vocabulary_id("lieu"), t.id("kitchen")), (t.vocabulary_id("maniere"), t.id("quickly"))])]
+    assert t.weight(t.id("black"), t.vocabulary_id("attribut"), cat) == 1  # gouverneur nom : un lien de profil
+    assert ing.rapport()["evenements"] == 4 and ing.rapport()["evenements_distincts"] == 3
+    docs = t.provenance(e)
+    assert len(docs) == 1 and t.name_in(docs[0], "doc") == "doc0"
+
+
+def test_groupes_fusionnes(phrases):
+    connus = compter_groupes(phrases, seuil=2)
+    assert "united states army" in connus and "united states" in connus
+    t = takalaya.Takalaya("en", **FAMILLES)
+    ing = Ingestion(t, connus)
+    ing.document(phrases[0])
+    usa = t.id("united states army")
+    assert usa is not None
+    assert t.find(t.id("build"), [(t.vocabulary_id("agent"), usa), (t.vocabulary_id("patient"), t.id("dam"))]) is not None
+
+
+def test_exporter_corpus(tmp_path):
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+    d = tmp_path / "pq"; d.mkdir()
+    pq.write_table(pa.table({"title": ["A", "B", "C"], "text": ["un\ndeux", "align=left trois", "quatre"]}), d / "x.parquet")
+    n = exporter_corpus(d, tmp_path / "c.txt", tmp_path / "t.txt", limite=2)
+    assert n == 2
+    assert [l.split() for l in (tmp_path / "c.txt").read_text().splitlines()] == [["un", "deux"], ["trois"]]
+    assert (tmp_path / "t.txt").read_text().splitlines() == ["A", "B"]

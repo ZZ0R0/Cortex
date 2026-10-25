@@ -156,6 +156,9 @@ class Triplet:
     cible: str
     traits: str = ""
     negation: bool = False
+    # La position du gouverneur (`cible`) dans la phrase, -1 si inconnue. Ajoutée pour l'ingestion dans takalaya (phase 3) :
+    # deux phrases d'un même document qui emploient le même verbe font deux événements, pas un ; le lemme seul ne le dit pas.
+    position: int = -1
 
 
 def normaliser_copules(mots: list[Mot]) -> list[Mot]:
@@ -197,6 +200,10 @@ def normaliser_copules(mots: list[Mot]) -> list[Mot]:
                 sortie[i] = Mot(**{**_champs(m), "gouverneur": nouveau,
                                    "relation": relation})
     return sortie
+
+
+def _triplet_champs(t: Triplet) -> dict:
+    return {"source": t.source, "role": t.role, "cible": t.cible, "traits": t.traits, "negation": t.negation, "position": t.position}
 
 
 def _champs(m: Mot) -> dict:
@@ -305,6 +312,9 @@ def triplets(mots: list[Mot]) -> list[Triplet]:
         if m.relation == "conj" and 0 <= m.gouverneur < len(origine)
         and m.est_notion() and origine[m.gouverneur].est_notion()
     ]
+    coordinations = [Triplet(**{**_triplet_champs(t), "position": m.gouverneur})
+                     for t, m in zip(coordinations, (m for m in origine if m.relation == "conj" and 0 <= m.gouverneur < len(origine)
+                                                      and m.est_notion() and origine[m.gouverneur].est_notion()))]
     mots = propager_coordinations(propager_sujets(origine))
     passifs = _verbes_passifs(mots)
     nies = _verbes_nies(mots)
@@ -325,6 +335,7 @@ def triplets(mots: list[Mot]) -> list[Triplet]:
             cible=mots[cible].base,
             traits=mot.traits,
             negation=cible in nies,
+            position=cible,
         ))
     vus = {(t.source, t.role, t.cible) for t in sortie}
     sortie.extend(t for t in coordinations if (t.source, t.role, t.cible) not in vus)
