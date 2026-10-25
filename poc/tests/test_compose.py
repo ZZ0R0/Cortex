@@ -222,3 +222,21 @@ def test_precision_du_repondeur():
     # des dates de précisions différentes dans la même année ne se comparent pas
     assert RepondeurCompose.comparables(20150318.0, 20160000.0) and not RepondeurCompose.comparables(20150318.0, 20150000.0)
     assert not RepondeurCompose.comparables(20150318.0, 20150300.0) and RepondeurCompose.comparables(20150318.0, 20150319.0)
+
+
+def test_meme_reponse_par_alias():
+    """Avec la base : une graphie liée par `alias` à l'attendu vaut la réponse, dans les deux sens (quatrième campagne de l'extracteur :
+    une graphie canonique par fait, les autres en alias) ; `pays()` suit « dans » quand seul le lieu de naissance est connu."""
+    import takalaya
+    from cortex.analyse import analyser
+    from ingestion.vers_takalaya import FAMILLES, Ingestion
+    t = takalaya.Takalaya("en", **FAMILLES)
+    ing = Ingestion(t)
+    for mots, titre in zip(analyser(["Richard of Shrewsbury was the son of King Edward IV of England and Elizabeth Woodville.",
+                                     "Tim Sullivan is a singer. He was born in Plainfield, New Jersey."]),
+                           ["Richard of Shrewsbury, Duke of York", "Tim Sullivan"]):
+        ing.document(mots, titre)
+    assert meme_reponse("king edward iv of england", "Edward IV of England", t) and meme_reponse("edward iv of england", "King Edward IV of England", t)
+    assert not meme_reponse("elizabeth woodville", "Edward IV of England", t)
+    rep = RepondeurCompose(t)
+    assert rep.pays(t.id("tim sullivan")) == "united states"               # plainfield new jersey →dans→ new jersey → États-Unis

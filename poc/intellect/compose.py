@@ -257,7 +257,7 @@ class RepondeurCompose:
         self.resolveur = Resolveur(base, souple=False)
         self.roles = {r: base.vocabulary_id(r) for r in ("agent", "patient", "lieu", "moment", "naissance", "mort", "publication", "valeur",
                                                         "enfant", "pere", "mere", "parent", "epoux", "membre",
-                                                        "lieu_naissance", "lieu_mort", "nationalite", "pays")}
+                                                        "lieu_naissance", "lieu_mort", "nationalite", "pays", "dans", "alias")}
         self.verbes = {v: base.id(v) for v in ("direct", "bear", "die", "release", "write", "produce", "perform", "compose",
                                                "parent", "conjoint", "frere_soeur")}
         self.verbes_sortie = {base.id(v) for v in ("release", "premiere", "air", "publish", "broadcast", "debut", "open") if base.id(v) is not None}
@@ -407,6 +407,13 @@ class RepondeurCompose:
                 p = pays_canonique(nom) or pays_de_la_region(nom) or pays_de_la_region(" ".join(nom.split()[-2:])) or pays_de_la_region(nom.split()[-1])
                 if p is not None and p not in pays:
                     pays.append(p)
+                # « plainfield new jersey →dans→ new jersey » (quatrième campagne de l'extracteur : l'englobant n'est plus un second lien
+                # `lieu_naissance`, c'est un lien `dans` depuis la chaîne) : le pays est au bout des englobants
+                for englobant in self.liens(c, "dans"):
+                    nom_e = self.base.name(englobant)
+                    p = pays_canonique(nom_e) or pays_de_la_region(nom_e)
+                    if p is not None and p not in pays:
+                        pays.append(p)
         return pays
 
     def pays(self, e: int) -> str | None:
@@ -812,12 +819,17 @@ class RepondeurCompose:
         return None if n is None or m is None else m - n
 
 
-def meme_reponse(obtenu: str | None, attendu: str) -> bool:
+def meme_reponse(obtenu: str | None, attendu: str, base=None) -> bool:
     """Deux dates se valent par leur valeur (« 1882-04-17 » et « April 17, 1882 »), avec tolérance quand l'une n'a pas le jour ou le mois ;
     deux pays par leur nom canonique (« american », « America », « United States ») ; un lieu obtenu plus fin que l'attendu est accepté
-    (« del norte colorado » pour « Colorado ») ; le reste à la lettre près, sans ponctuation ni casse."""
+    (« del norte colorado » pour « Colorado ») ; le reste à la lettre près, sans ponctuation ni casse. Avec `base` : une graphie liée par un
+    lien `alias` à l'attendu, dans un sens ou dans l'autre (« king edward iv of england » obtenu pour « Edward IV of England » attendu : la base
+    porte `king edward iv of england →alias→ edward iv of england`), vaut aussi — c'est la quatrième campagne de l'extracteur : une graphie
+    canonique par fait, les autres en alias."""
     if obtenu is None:
         return False
+    if base is not None and meme_par_alias(obtenu, attendu, base):
+        return True
     da, do = analyser_date_texte(attendu), analyser_date_texte(obtenu)
     if da and do:
         return valeur_de_date(da)[:4] == valeur_de_date(do)[:4] and (valeur_de_date(da) == valeur_de_date(do) or "00" in valeur_de_date(da)[4:] or "00" in valeur_de_date(do)[4:])
@@ -830,6 +842,29 @@ def meme_reponse(obtenu: str | None, attendu: str) -> bool:
     # un lieu écrit avec ou sans ses englobants : « saginaw michigan » pour « Saginaw, Michigan », « hollywood california » pour « Hollywood »,
     # « los angeles » pour « Los Angeles, California », « del norte colorado » pour « Colorado » (plus fin que l'attendu)
     return meme_lieu(obtenu, attendu) or meme_personne(obtenu, attendu)
+
+
+def meme_par_alias(obtenu: str, attendu: str, base) -> bool:
+    """Vrai si la notion `obtenu` a pour alias une notion dont le nom est l'attendu (à la normalisation près), ou si une notion dont le nom
+    est l'attendu a `obtenu` pour alias. Les alias sont lus dans la base (`alias`, les 200 sources les plus comptées à rebours)."""
+    role = base.vocabulary_id("alias")
+    if role is None:
+        return False
+    n_obtenu = base.id(obtenu)
+    if n_obtenu is None:
+        return False
+    cible = normaliser_nom(attendu)
+    vus, frontiere = {n_obtenu}, [n_obtenu]
+    while frontiere:
+        n = frontiere.pop()
+        if normaliser_nom(base.name(n)) == cible:
+            return True
+        voisins = [c for c, _ in base.links(n, role)] + [s for s, _ in base.sources_all(n)[:200] if base.weight(s, role, n)]
+        for v in voisins:
+            if v not in vus:
+                vus.add(v)
+                frontiere.append(v)
+    return False
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -857,7 +892,7 @@ def main(argv: list[str] | None = None) -> None:
     with open(sortie, "w", encoding="utf-8") as f:
         for q in questions:
             r = rep.repondre(q["question"])
-            juste = meme_reponse(r["reponse"], q["answer"])
+            juste = meme_reponse(r["reponse"], q["answer"], base)
             justes += juste
             c = par_type.setdefault(q["type"], Counter())
             c["total"] += 1

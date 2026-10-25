@@ -50,3 +50,30 @@ def test_mesure_sur_deux_questions():
     assert rapport["couverture_ancres"] == 1.0                                   # q1 : la réponse à portée ; q2 : non mesurable (date)
     assert rapport["par_relation"]["director"] == {"total": 1, "couverts": 1}
     assert any(m["relation"] == "date of birth" and m["cause"] == "valeur numérique" for m in rapport["manques_frequents"])
+
+
+def test_alias_a_zero_saut():
+    """Quatrième campagne (26 octobre 2026) : « Irish » se résout en `irish` et en sa canonique `ireland` (`alias` à rebours) ; `alias` et `dans`
+    ne comptent pas de saut dans `Chemins` ; `--sans-alias` (alias=False) mesure comme avant."""
+    t = takalaya.Takalaya("en", **FAMILLES)
+    ing = Ingestion(t)
+    for mots, titre in zip(analyser(["Bono is an Irish singer. He was born in Dublin, Ireland.",
+                                     "Richard of Shrewsbury was the son of King Edward IV of England and Elizabeth Woodville."]),
+                           ["Bono", "Richard of Shrewsbury, Duke of York"]):
+        ing.document(mots, titre)
+    r, ch = Resolveur(t), Chemins(t, 50)
+    irish, _ = r.resoudre("Irish")
+    assert irish[0] == t.id("irish") and t.id("ireland") in irish            # la notion directe d'abord, puis la canonique
+    bono = [t.id("bono")]
+    assert ch.relies(bono, irish, 2) == 1 and Chemins(t, 50, alias=False).relies(bono, [t.id("irish")], 2) == 2
+    assert ch.relies(bono, [t.id("ireland")], 2) == 1                        # « dublin ireland →dans→ ireland » : par le lieu de naissance aussi
+    edward, _ = r.resoudre("Edward IV of England")
+    assert t.id("king edward iv of england") in edward                       # la graphie canonique du père, par `alias` à rebours
+    richard = [t.id("richard of shrewsbury duke of york")]
+    assert ch.relies(richard, [t.id("edward iv of england")], 2) == 2         # enfant → événement parent → canonique (= alias, zéro saut)
+    assert Chemins(t, 50, alias=False).relies(richard, [t.id("edward iv of england")], 2) == -1
+    rapport = mesurer(t, [{"question": "Who is the father of Richard of Shrewsbury?", "answer": "Edward IV of England", "type": "compositional",
+                           "evidences": [["Richard of Shrewsbury, Duke of York", "father", "Edward IV of England"], ["Bono", "country of citizenship", "Irish"]]}], 2, 50)
+    assert rapport["triplets_couverts"] == 2 and rapport["alias_gratuits"]
+    # sans les alias gratuits, le père n'est plus atteint (trois sauts) ; « Irish » l'est encore, à deux sauts (ireland →alias→ irish)
+    assert mesurer(t, [{"question": "", "answer": "", "evidences": [["Richard of Shrewsbury, Duke of York", "father", "Edward IV of England"]]}], 2, 50, alias=False)["triplets_couverts"] == 0

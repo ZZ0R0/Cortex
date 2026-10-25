@@ -162,15 +162,20 @@ def test_ingestion_et_resolution():
     # un seul fait : dawley →lieu_naissance→ « del norte colorado » ; « colorado » est à deux sauts par `dans` (ce que la couverture mesure)
     assert dawley and colorado and chaine and t.weight(dawley[0], t.vocabulary_id("lieu_naissance"), chaine[0]) == 1
     assert t.weight(dawley[0], t.vocabulary_id("lieu_naissance"), colorado[0]) is None
-    assert t.weight(chaine[0], t.vocabulary_id("dans"), colorado[0]) == 1 and chemins.relies(dawley, colorado, 2) == 2
+    # `dans` et `alias` ne comptent pas de saut (couverture.py, 26 octobre 2026) : « colorado » est à UN saut de dawley, par la chaîne
+    assert t.weight(chaine[0], t.vocabulary_id("dans"), colorado[0]) == 1 and chemins.relies(dawley, colorado, 2) == 1
+    assert Chemins(t, 50, alias=False).relies(dawley, colorado, 2) == 2  # la mesure d'avant : deux sauts
     hollywood, _ = r.resoudre("Hollywood")
-    assert chemins.relies(dawley, hollywood, 2) == 2                     # par l'alias « hollywood california →alias→ hollywood »
+    assert chemins.relies(dawley, hollywood, 2) == 1                     # par l'alias « hollywood california →alias→ hollywood »
+    chaine_h, _ = r.resoudre("Hollywood, California")
+    assert chaine_h[0] in hollywood                                       # le résolveur ramène « Hollywood » à sa canonique « hollywood california »
     olcott, _ = r.resoudre("Sidney Olcott")
     canadian, _ = r.resoudre("Canadian")
     canada, _ = r.resoudre("Canada")
     assert t.weight(olcott[0], t.vocabulary_id("nationalite"), canada[0]) == 1
     assert t.weight(olcott[0], t.vocabulary_id("nationalite"), canadian[0]) is None
-    assert t.weight(canada[0], t.vocabulary_id("alias"), canadian[0]) >= 1 and chemins.relies(olcott, canadian, 2) == 2
+    assert t.weight(canada[0], t.vocabulary_id("alias"), canadian[0]) >= 1 and chemins.relies(olcott, canadian, 2) == 1
+    assert canada[0] in canadian                                          # « Canadian » → « canadian » ET sa canonique « canada »
     shaft, _ = r.resoudre("Blind Shaft")
     china, _ = r.resoudre("China")
     assert t.weight(shaft[0], t.vocabulary_id("pays"), china[0]) == 1

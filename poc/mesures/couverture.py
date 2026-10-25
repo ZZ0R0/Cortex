@@ -15,7 +15,13 @@ Deux mesures, pour chaque question :
    direct ←agent← Y » fait trois sauts ; passer par l'événement `direct{agent: Y}` compte un saut par traversée). Un triplet est
    **couvert** s'il y a un chemin d'au plus `--sauts` (défaut 2) ; le rapport donne la répartition par longueur. La résolution est
    **stricte** par défaut : un nom de plusieurs mots doit être une notion entière (« xawery żuławski ») ; avec `--souple`, il peut se
-   rabattre sur son mot de tête (« colorado » pour « Del Norte, Colorado »), ce qui gonfle la mesure par les mots communs ;
+   rabattre sur son mot de tête (« colorado » pour « Del Norte, Colorado »), ce qui gonfle la mesure par les mots communs. **Les alias
+   comptent pour zéro saut** (décidé le 26 octobre 2026, quatrième campagne de l'extracteur) : l'ingestion écrit chaque fait sous UNE graphie
+   canonique (`X →nationalite→ ireland`, `parent{…, pere: king edward iv of england}`) et les autres graphies en liens `alias` de la
+   canonique (`ireland →alias→ irish`, `king edward iv of england →alias→ edward iv`), l'englobant d'un lieu en lien `dans` (`plainfield new
+   jersey →dans→ new jersey`). Le résolveur ramène donc « Irish » à `irish` ET à sa canonique `ireland` (`alias` à rebours, transitivement ;
+   toutes les canoniques s'il y en a plusieurs), et `Chemins` traverse `alias` (dans les deux sens) et `dans` sans compter de saut : « irish »
+   et « ireland » sont la même chose écrite autrement, pas deux notions à un saut l'une de l'autre. `--sans-alias` mesure comme avant ;
 2. **les ancres** (§2.3) : la réponse est-elle à portée des entités de la question ? On part des sujets des preuves, on avance de
    `--sauts` pas en suivant les `--largeur` liens les plus forts de chaque nœud (le pas `step` de takalaya), et on regarde si la
    notion de la réponse est atteinte.
@@ -60,11 +66,34 @@ class Resolveur:
     puis chaque mot. Rend la liste des ids trouvés (le meilleur d'abord) et la cause si rien n'est trouvé.
     """
 
-    def __init__(self, base, souple: bool = False) -> None:
+    def __init__(self, base, souple: bool = False, alias: bool = True) -> None:
         self.base = base
         self.souple = souple  # vrai : un nom de plusieurs mots peut se rabattre sur son mot de tête (« colorado » pour « Del Norte, Colorado »)
+        self.alias = alias    # vrai : une notion est aussi résolue en ses canoniques (« irish » → « ireland », par `alias` à rebours)
+        self.role_alias = base.vocabulary_id("alias")
         self.nlp = analyseur()
         self.cache: dict[str, tuple[list[int], str]] = {}
+
+    def canoniques(self, ids: list[int]) -> list[int]:
+        """Les notions dont `ids` sont des alias, transitivement : « irish » → [« ireland »] ; « edward iv » → [« king edward iv of england »,
+        et tout autre nom long dont « edward iv » est l'alias] ; une notion sans alias → rien.
+
+        Ce qu'elle fait : pour chaque id, ses sources (`sources_all`, les 200 plus comptées) qui portent un lien `alias` vers lui ; puis les
+        sources de ces sources ; sans doublon, sans les ids de départ.
+        """
+        if not self.alias or self.role_alias is None:
+            return []
+        vus = set(ids)
+        trouves: list[int] = []
+        frontiere = list(ids)
+        while frontiere:
+            n = frontiere.pop()
+            for source, _ in self.base.sources_all(n)[:200]:
+                if source not in vus and self.base.weight(source, self.role_alias, n):
+                    vus.add(source)
+                    trouves.append(source)
+                    frontiere.append(source)
+        return trouves
 
     def quantite_date(self, texte: str) -> int | None:
         """L'id de la quantité d'une date écrite en texte : « 28 August 1921 » → `date{valeur: 19210828}` s'il existe dans la base."""
@@ -110,6 +139,8 @@ class Resolveur:
                     if node_id is not None and node_id not in trouves:
                         trouves.append(node_id)
             resultat = (trouves, "" if trouves else "entité absente")
+        if resultat[0]:
+            resultat = (resultat[0] + self.canoniques(resultat[0]), resultat[1])   # les canoniques APRÈS les notions directes : le premier id reste le même
         self.cache[texte] = resultat
         return resultat
 
@@ -123,13 +154,58 @@ class Chemins:
     deux sens sont suivis parce qu'un fait lu s'écrit `mot →rôle→ verbe` et que la question peut partir de l'un ou de l'autre.
     """
 
-    def __init__(self, base, largeur: int) -> None:
+    def __init__(self, base, largeur: int, alias: bool = True) -> None:
         self.base = base
         self.largeur = largeur
+        self.alias = alias    # vrai : `alias` (dans les deux sens) et `dans` se traversent sans compter de saut
+        self.role_alias, self.role_dans = base.vocabulary_id("alias"), base.vocabulary_id("dans")
         self.stats = base.families()["stats"]
         self.cache: dict[int, set[int]] = {}
+        self.cache_gratuits: dict[int, set[int]] = {}
+
+    def gratuits(self, node_id: int) -> set[int]:
+        """La notion et tout ce qui est la même chose écrite autrement : ses alias et ce dont elle est l'alias (`alias`, les deux sens,
+        transitivement), et les lieux qui l'englobent (`dans`, vers l'englobant seulement : « plainfield new jersey » vaut « new jersey »
+        pour une question sur le New Jersey, l'inverse serait faux).
+
+        Exemple : pour « irish » → {irish, ireland} ; pour « plainfield new jersey » → {plainfield new jersey, plainfield, new jersey}.
+        """
+        if not self.alias:
+            return {node_id}
+        g = self.cache_gratuits.get(node_id)
+        if g is None:
+            g = {node_id}
+            frontiere = [node_id]
+            while frontiere:
+                n = frontiere.pop()
+                if self.base.is_compound(n):
+                    continue
+                for role in (self.role_alias, self.role_dans):
+                    if role is None:
+                        continue
+                    for cible, _ in self.base.links(n, role):
+                        if cible not in g:
+                            g.add(cible)
+                            frontiere.append(cible)
+                if self.role_alias is not None:
+                    for source, _ in self.base.sources_all(n)[:200]:
+                        if source not in g and self.base.weight(source, self.role_alias, n):
+                            g.add(source)
+                            frontiere.append(source)
+            self.cache_gratuits[node_id] = g
+        return g
 
     def voisins(self, node_id: int) -> set[int]:
+        """Les voisins à UN saut : ceux de la notion et de tout ce qui est la même chose écrite autrement (`gratuits`)."""
+        v = self.cache.get(node_id)
+        if v is None:
+            v = set()
+            for g in self.gratuits(node_id):
+                v |= self._voisins_directs(g)
+            self.cache[node_id] = v
+        return v
+
+    def _voisins_directs(self, node_id: int) -> set[int]:
         """Les voisins d'un nœud, dans les deux sens, à travers les événements aussi.
 
         Pour une notion : ses `largeur` cibles les plus comptées (`links_all`), ses `largeur` sources les plus comptées
@@ -137,18 +213,15 @@ class Chemins:
         Exemple : pour `cat`, après « the cat ate the mouse » : `eat` (lien de profil), `eat{agent: cat, patient: mouse}` (le composé) ;
         de ce composé : `eat`, `cat`, `mouse`.
         """
-        v = self.cache.get(node_id)
-        if v is None:
-            if self.base.is_compound(node_id):
-                v = {part for _, part in self.base.parts(node_id)}
-                tete = self.base.head(node_id)
-                if tete is not None:
-                    v.add(tete)
-            else:
-                v = {cible for cible, _ in self.base.links_all(node_id)[: self.largeur]}
-                v.update(source for source, _ in self.base.sources_all(node_id)[: self.largeur])
-                v.update(self.base.occurrences_all(node_id)[: self.largeur])
-            self.cache[node_id] = v
+        if self.base.is_compound(node_id):
+            v = {part for _, part in self.base.parts(node_id)}
+            tete = self.base.head(node_id)
+            if tete is not None:
+                v.add(tete)
+        else:
+            v = {cible for cible, _ in self.base.links_all(node_id)[: self.largeur]}
+            v.update(source for source, _ in self.base.sources_all(node_id)[: self.largeur])
+            v.update(self.base.occurrences_all(node_id)[: self.largeur])
         return v
 
     def voisinage(self, departs: list[int], sauts: int) -> set[int]:
@@ -167,17 +240,24 @@ class Chemins:
         return atteints
 
     def relies(self, gauche: list[int], droite: list[int], sauts: int) -> int:
-        """Le nombre de sauts du plus court chemin entre un id de gauche et un id de droite (0 si une même notion), ou -1."""
-        droite_set = set(droite)
-        if droite_set & set(gauche):
+        """Le nombre de sauts du plus court chemin entre un id de gauche et un id de droite (0 si une même notion, ou la même chose
+        écrite autrement : `gratuits`), ou -1."""
+        droite_set: set[int] = set()
+        for d in droite:
+            droite_set |= self.gratuits(d)
+        gauche_set: set[int] = set()
+        for g in gauche:
+            gauche_set |= self.gratuits(g)
+        if droite_set & gauche_set:
             return 0
-        atteints = set(gauche)
-        frontiere = set(gauche)
+        atteints = set(gauche_set)
+        frontiere = set(gauche_set)
         for pas in range(1, sauts + 1):
             suivante = set()
             for n in frontiere:
                 for v in self.voisins(n):
-                    if v in droite_set:
+                    # atteindre « plainfield new jersey » c'est atteindre « new jersey » (`dans`) et « plainfield » (`alias`) : zéro saut de plus
+                    if v in droite_set or (self.alias and self.gratuits(v) & droite_set):
                         return pas
                     if v not in atteints:
                         atteints.add(v)
@@ -199,9 +279,9 @@ def phrase_porteuse(question: dict, sujet: str, objet: str) -> str:
     return ""
 
 
-def mesurer(base, questions: list[dict], sauts: int, largeur: int, souple: bool = False) -> dict:
-    resolveur = Resolveur(base, souple)
-    chemins = Chemins(base, largeur)
+def mesurer(base, questions: list[dict], sauts: int, largeur: int, souple: bool = False, alias: bool = True) -> dict:
+    resolveur = Resolveur(base, souple, alias)
+    chemins = Chemins(base, largeur, alias)
     par_relation: dict[str, Counter] = defaultdict(Counter)
     causes: Counter = Counter()
     manques: Counter = Counter()
@@ -248,6 +328,7 @@ def mesurer(base, questions: list[dict], sauts: int, largeur: int, souple: bool 
                 ancres_atteintes += 1
     return {
         "questions": len(questions), "sauts": sauts, "largeur": largeur, "resolution": "souple" if souple else "stricte",
+        "alias_gratuits": alias,
         "triplets": total, "triplets_couverts": couverts,
         "couverture_triplets": round(couverts / total, 4) if total else 0.0,
         "couverture_par_sauts": {str(k): v for k, v in sorted(sauts_trouves.items())},
@@ -291,6 +372,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--sauts", type=int, default=2)
     p.add_argument("--souple", action="store_true", help="un nom de plusieurs mots peut se rabattre sur son mot de tête (mesure large)")
     p.add_argument("--largeur", type=int, default=50)
+    p.add_argument("--sans-alias", action="store_true", help="ne pas traverser alias et dans gratuitement (la mesure d'avant le 26 octobre 2026)")
     p.add_argument("--sortie", type=Path, default=None, help="défaut : <base>.couverture.json / .txt")
     args = p.parse_args(argv)
     import takalaya
@@ -303,7 +385,7 @@ def main(argv: list[str] | None = None) -> None:
     if args.limite:
         questions = questions[: args.limite]
     t0 = time.time()
-    rapport = mesurer(base, questions, args.sauts, args.largeur, args.souple)
+    rapport = mesurer(base, questions, args.sauts, args.largeur, args.souple, not args.sans_alias)
     rapport["base"] = str(args.base)
     rapport["jeu"] = str(args.jeu)
     rapport["duree_s"] = round(time.time() - t0)

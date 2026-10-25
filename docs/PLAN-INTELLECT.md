@@ -921,6 +921,33 @@ deuxième date de mort, plus de nationalité à deux valeurs) ; director saut vi
 quand Wikipédia écrit « Philip II of Spain ») — la bonne règle demande la liste des titres que Wikipédia garde (« Prince », « Sir »,
 « Archduke ») et de ceux qu'il retire (« King », « Emperor », « Pope »).
 
+**Suite, décidée sur ce rapport (26 octobre 2026) : les alias comptent pour zéro saut, et extracteur2 devient la canonique.** Fait dans
+`mesures/couverture.py` : le `Resolveur` ramène une entité à ses canoniques en suivant `alias` à rebours, transitivement (« Irish » →
+`irish` ET `ireland` ; « Edward IV of England » → `king edward iv of england` ; toutes les canoniques s'il y en a plusieurs, la notion directe
+d'abord — `depart.py` et le marcheur prennent le premier id) ; `Chemins.gratuits` : une notion vaut ses alias (les deux sens) et ses
+englobants (`dans`, vers l'englobant seulement), et `voisins` / `relies` traversent cet ensemble sans compter de saut ; `--sans-alias` mesure
+comme avant. Dans `intellect/compose.py` : `pays()` suit `dans` depuis le lieu de naissance quand aucun pays n'est écrit (« plainfield new
+jersey →dans→ new jersey » → États-Unis) ; `meme_reponse(obtenu, attendu, base)` accepte une graphie liée par `alias` à l'attendu, dans les
+deux sens (`meme_par_alias` ; les autres appelants — marcheur, éditabilité — passent sans base et ne changent pas).
+
+| mesure avec alias et `dans` à zéro saut | canonique (3e campagne, à jumeaux) | **extracteur2** (devenue canonique) |
+|---|---|---|
+| couverture stricte | 74,3 % (23 131) | **76,8 %** (23 915) |
+| questions entièrement couvertes / ancres | 49,7 % / 78,3 % | 53,8 % / 81,2 % |
+| director | 80 % (6 102) | 81 % (6 115) |
+| father / mother / spouse | 59 % / 60 % / 61 % | **61 % / 64 % / 64 %** |
+| country of citizenship / origin | 85 % / 87 % | 89 % / 91 % |
+| place of birth / death | 57 % / 46 % | **71 % / 60 %** |
+| publication date / date of death | 84 % / 87 % | 84 % / 87 % |
+| compose (code du soir → code avec alias) | 35,0 % (4 399), 548 fausses | 34,9 % (4 383), 493 → **35,2 % (4 424), 459 fausses** |
+
+Sous la même mesure, la base sans jumeaux couvre 2,5 points de plus que la base à jumeaux (les alias relient ce que les jumeaux dupliquaient,
+et « irish » ne coûte plus un saut) ; le compte des « sans chemin » passe de 6 720 (ancienne mesure) à 5 083. Compose : −89 réponses fausses
+par rapport à la canonique du soir (548 → 459) pour +25 justes ; father « saut vide » 1 343 → 1 410 reste (le lecteur de `compose.py` lit un
+seul événement `parent` par graphie canonique : c'est le résolveur de ses sauts intermédiaires qui devra suivre `alias`, comme la mesure).
+`2wiki-contextes.rkyv` = extracteur2 (copie par fichier temporaire + `mv`, avec `.couverture.*`, `.rapport.json`, et le `.jsonl` de compose).
+Tests : `test_couverture.py::test_alias_a_zero_saut`, `test_compose.py::test_meme_reponse_par_alias`, `test_lieux.py` adapté ; **91 verts**.
+
 **Les entités de départ sans le contexte (25 octobre 2026, `poc/intellect/depart.py`).** Le marcheur partait d'une béquille : sa classe
 `Depart` (`marcheur.py`) cherche dans la question les **titres des paragraphes de contexte** que 2Wiki livre avec chaque question — une
 question posée à la main n'a pas cette liste. `depart.entites_de_la_question(question, base, resolveur)` rend les entités depuis le texte
