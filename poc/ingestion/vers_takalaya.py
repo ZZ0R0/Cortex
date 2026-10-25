@@ -65,6 +65,9 @@ SOURCES = {
     # Les paragraphes fournis avec les questions de 2Wiki (dev) : le corpus qui contient, par construction, les faits demandés.
     # Il sert à mesurer l'EXTRACTEUR seul (phase 4), indépendamment de ce que Wikipédia simplifié couvre.
     "2wiki-contextes": {"json": DONNEES / "jeux" / "2wiki" / "dev.json", "seuil_groupe": 3},
+    # Tous les paragraphes de contexte de 2Wiki, dev PUIS train (dédoublonnés par titre) : dix fois plus de démonstrations pour le
+    # marcheur ; dev en premier, pour que `--parts-max` sur les premières parts redonne la base du dev.
+    "2wiki-tout": {"json": [DONNEES / "jeux" / "2wiki" / "dev.json", DONNEES / "jeux" / "2wiki" / "train.json"], "seuil_groupe": 3},
 }
 
 
@@ -102,7 +105,7 @@ def exporter_corpus(dossier_parquet: Path, corpus_texte: Path, titres: Path, lim
     return n
 
 
-def exporter_contextes_2wiki(fichier_json: Path, corpus_texte: Path, titres: Path, limite: int | None = None) -> int:
+def exporter_contextes_2wiki(fichier_json: Path | list[Path], corpus_texte: Path, titres: Path, limite: int | None = None) -> int:
     """Les paragraphes de contexte des questions de 2Wiki deviennent un corpus : un paragraphe par ligne, son titre à côté.
 
     Exemple : la question « Who is the mother of the director of film Polish-Russian War (Film)? » apporte dix paragraphes, dont
@@ -110,24 +113,31 @@ def exporter_contextes_2wiki(fichier_json: Path, corpus_texte: Path, titres: Pat
     and director Andrzej Żuławski. », sous le titre « Xawery Żuławski ».
     Ce qu'elle fait : parcourt les questions, chaque paragraphe de `context` (un titre, une liste de phrases) ; un même titre n'est
     écrit qu'une fois (les paragraphes se répètent d'une question à l'autre) ; écriture atomique comme `exporter_corpus`.
+    Plusieurs fichiers (`2wiki-tout` : dev puis train) sont lus dans l'ordre donné, un à la fois (train.json fait 708 Mo), avec un
+    seul ensemble de titres vus : un titre du train déjà dans le dev n'est pas réécrit.
     """
     corpus_texte.parent.mkdir(parents=True, exist_ok=True)
     provisoire_c, provisoire_t = corpus_texte.with_suffix(".partiel"), titres.with_suffix(".partiel")
-    with open(fichier_json, encoding="utf-8") as f:
-        questions = json.load(f)
+    fichiers = list(fichier_json) if isinstance(fichier_json, (list, tuple)) else [fichier_json]
     vus: set[str] = set()
     n = 0
     with open(provisoire_c, "w", encoding="utf-8") as fc, open(provisoire_t, "w", encoding="utf-8") as ft:
-        for q in questions:
-            for titre, phrases in q.get("context", []):
-                if titre in vus:
-                    continue
-                vus.add(titre)
-                fc.write(" ".join(phrases).replace("\n", " ").replace("\r", " ") + "\n")
-                ft.write(titre.replace("\n", " ") + "\n")
-                n += 1
+        for fichier in fichiers:
+            with open(fichier, encoding="utf-8") as f:
+                questions = json.load(f)
+            for q in questions:
+                for titre, phrases in q.get("context", []):
+                    if titre in vus:
+                        continue
+                    vus.add(titre)
+                    fc.write(" ".join(phrases).replace("\n", " ").replace("\r", " ") + "\n")
+                    ft.write(titre.replace("\n", " ") + "\n")
+                    n += 1
+                    if limite is not None and n >= limite:
+                        break
                 if limite is not None and n >= limite:
                     break
+            del questions
             if limite is not None and n >= limite:
                 break
     provisoire_c.replace(corpus_texte)

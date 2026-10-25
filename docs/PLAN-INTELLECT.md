@@ -1051,6 +1051,21 @@ Mo de texte dans le simplifié (950 / 262) ou 7,2 dans les contextes (170 / 23,6
 (linéaire, donc pessimiste : les notions saturent, les liens non) ; avec 45 Go pour le principal, 45 à 90 parts par base, c'est-à-dire
 Wikipédia anglais en 6 à 12 bases de `--parts-max`. À caler sur la mesure réelle : lancer `--parts-max 20` et lire `memoire_principal_pic_mo`.
 
+**La base 2wiki-tout (25 octobre 2026, `poc/data/takalaya/2wiki-tout.rkyv`).** Pour multiplier par dix les démonstrations du marcheur :
+tous les paragraphes de contexte de 2Wiki, dev PUIS train (source `2wiki-tout` de `vers_takalaya.py` ; `exporter_contextes_2wiki` lit les
+fichiers dans l'ordre, un à la fois — `train.json` fait 708 Mo —, avec un seul ensemble de titres vus : un titre du train déjà dans le dev
+n'est pas réécrit ; dev en premier, pour que `--parts-max` sur les premières parts redonne les documents du dev). **384 857 paragraphes**
+(54 957 du dev + 329 900 nouveaux du train), même seuil de groupe que `2wiki-contextes` (3). Construction : export 11 s ; analyse spaCy
+**512 parts en 510 s à 8 processus** ; passe 1 13 s et passe 2 **94 s à 16 processus** (380 623 groupes retenus ; ouvrier au plus 375 Mo :
+l'index des groupes est six fois plus gros que sur le dev) ; sommeil 3 s ; **total 638 s**. La base : 1 940 805 événements (1 781 942
+distincts), 6 268 316 liens, 776 686 liens de dates, 1 879 555 notions, 8 146 974 liens de profil, 3 747 488 ids ; **908 Mo sur disque** ;
+**principal 3 351 Mo au pic**, 2 477 Mo à la fin (3,7 fois le fichier : conforme au ratio de 3,8 mesuré sur les contextes du dev). Mesures
+sur le dev avec cette base : **couverture stricte 77,8 % (24 214 / 31 120)** contre 76,8 % avec la base du dev seul (les paragraphes du dev
+sont dedans, et les 330 000 du train ajoutent des chemins) ; questions entièrement couvertes 55,4 % (53,8 avant) ; ancres 72,4 %
+(8 662 / 11 969 — le dénominateur monte de 10 375 à 11 969 : plus d'entités de questions sont présentes, la part à portée baisse de
+81,2 %) ; `couverture.py` 480 s (130 s sur la base du dev : base cinq fois plus grosse et plus connectée) ; **compose 35,2 % (4 429 justes)**
+contre 4 424 (`dev.json.compose.2wiki-tout.jsonl`), 101 s. Test : `test_exporter_contextes_2wiki_plusieurs_fichiers` ; 95 verts.
+
 ## 7.3 — Le calendrier, et les points de décision
 
 | Phase | Durée estimée | Décision à prendre avant |

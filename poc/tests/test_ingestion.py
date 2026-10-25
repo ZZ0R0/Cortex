@@ -192,3 +192,19 @@ def test_parts_max_lit_les_premieres_parts(tmp_path):
     assert ingerer(sequentielle, documents_analyses(dossier, parts_max=1), titres, groupes) == {k: v for k, v in rapport.items()
                                                                                               if k != "memoire_ouvrier_mo"}
     assert (sequentielle.notion_count(), sequentielle.allocated()) == (base.notion_count(), base.allocated())
+
+
+def test_exporter_contextes_2wiki_plusieurs_fichiers(tmp_path):
+    """La source `2wiki-tout` : dev puis train, un paragraphe par titre, un titre du train déjà vu dans le dev n'est pas réécrit."""
+    import json
+    from ingestion.vers_takalaya import exporter_contextes_2wiki
+    dev = tmp_path / "dev.json"
+    train = tmp_path / "train.json"
+    dev.write_text(json.dumps([{"context": [["A", ["Phrase a1.", "Phrase a2."]], ["B", ["Phrase b."]]]},
+                               {"context": [["A", ["Phrase a1."]]]}]), encoding="utf-8")
+    train.write_text(json.dumps([{"context": [["B", ["Autre b."]], ["C", ["Phrase c."]]]}]), encoding="utf-8")
+    n = exporter_contextes_2wiki([dev, train], tmp_path / "c.txt", tmp_path / "t.txt")
+    assert n == 3
+    assert (tmp_path / "t.txt").read_text(encoding="utf-8").splitlines() == ["A", "B", "C"]          # dev d'abord, puis le train
+    assert (tmp_path / "c.txt").read_text(encoding="utf-8").splitlines() == ["Phrase a1. Phrase a2.", "Phrase b.", "Phrase c."]
+    assert exporter_contextes_2wiki(dev, tmp_path / "c2.txt", tmp_path / "t2.txt") == 2                  # un seul fichier : comme avant
