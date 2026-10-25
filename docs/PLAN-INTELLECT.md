@@ -203,6 +203,11 @@ L'intellect doit apprendre trois choses, et chacune a sa source.
 | | **2WikiMultihopQA** | 192 606 questions (train 167 454, dev 12 576, test 12 576), 837 Mo | ⚠️ Apache-2.0 est la licence du dépôt Alab-NII/2wikimultihop ; les données (sur Dropbox) n'ont pas de licence explicite | ses preuves sont des **triplets** sur Wikipédia : chaque question donne directement le chemin attendu dans takalaya |
 | | **HotpotQA** | ~112 000 questions | CC BY-SA 4.0 ✅ | deux à trois paragraphes à croiser par question |
 | | **MuSiQue** | ~25 000 répondables, ~50 000 en tout | CC BY 4.0 ✅ | questions composées pas à pas, plus des questions sans réponse : le modèle doit aussi apprendre à dire « la base ne le sait pas » |
+| **à répondre comme un LLM est mesuré** (questions ouvertes, sans contexte, réponse courte ; fiches §3.5.1) | **NQ-open** | 91 535 questions (train 87 925, validation 3 610), 4,7 Mo, téléchargé le 26 octobre 2026 | CC BY-SA 3.0 ✅ | de vraies questions tapées dans Google, réponses courtes trouvées dans Wikipédia anglais : le jeu « livre fermé » que GPT-3, PaLM et Llama rapportent |
+| | **TriviaQA** (unfiltered, sans contexte) | 109 767 (train 87 622, validation 11 313, test 10 832 sans réponse), 38 Mo, téléchargé | Apache-2.0 ✅ (code et données, dépôt mandarjoshi90/triviaqa) | questions de quiz, réponse avec alias (« Sunset Boulevard », « Sunset Blvd. ») : le second jeu « livre fermé » des LLM |
+| | **PopQA** | 14 267 questions, 5,2 Mo, téléchargé | MIT (dépôt) ; données sans licence propre ⚠️ | engendré depuis Wikidata avec la popularité (vues Wikipédia) de chaque sujet : mesure le rappel d'une base sur les entités rares, celles qu'un LLM oublie |
+| | **WebQuestions** | 5 810 (train 3 778, test 2 032), 0,4 Mo, téléchargé | ⚠️ aucune licence | questions Google, réponses Freebase libellées : petit, ancien, utile pour comparer aux systèmes à base de connaissances |
+| | **SimpleQuestions** | 108 442 (train 75 910, valid 10 845, test 21 687), 15 Mo après suppression des sous-graphes, téléchargé | CC BY 3.0 ✅ | une question = un triplet Freebase ; les réponses sont des identifiants `/m/…` : demande la table Freebase → Wikidata avant usage |
 | **à converser** | **FLAN** (collection d'instructions) | des millions d'exemples | ⚠️ Apache-2.0 pour le code (gabarits) seulement ; les données n'ont pas de licence unique : chaque jeu source (une soixantaine) garde la sienne, certains avec des conditions non commerciales (CNN/DailyMail) | instructions variées, sous une licence ouverte |
 
 Écartés : les jeux d'instructions générés avec les modèles d'OpenAI (OpenOrca, Alpaca), dont les conditions d'usage limitent
@@ -311,6 +316,224 @@ marqués « à vérifier ». Ce qui change par rapport à ce qu'on croyait :
 Ce que ça change pour le plan : rien pour les phases 3 à 5 (Wikipédia et 2Wiki servent à mesurer, en interne). Pour la phase 6
 (entraîner), on prend d'abord les jeux à licence claire (FineWeb-Edu, Cosmopedia, smoltalk, Tülu 3, GSM8K, MATH, MuSiQue, HotpotQA) ;
 FLAN et TinyStories attendent une vérification par source.
+
+### 3.5.1 — Les jeux de référence des modèles de langue (26 octobre 2026)
+
+**De quoi il s'agit.** Quand un article sur un modèle de langue dit « notre modèle fait 29 % sur NQ et 71 % sur TriviaQA », il parle
+de jeux de questions précis : une question en anglais, une ou plusieurs réponses acceptées, pas de texte fourni avec la question (le
+modèle répond « livre fermé », de mémoire), et un score = la part de questions dont la réponse produite contient une des réponses
+acceptées (« exact match » après normalisation : minuscules, ponctuation et articles retirés). Notre cas est le même, à une différence
+près : la mémoire est takalaya (remplie depuis Wikipédia anglais du 1er novembre 2023), pas des poids. Pour nous comparer aux LLM, il
+faut donc les mêmes jeux, dans la même condition « sans contexte ». Les sept jeux ci-dessous sont ceux que demandait l'utilisateur ;
+chaque fiche a été établie en lisant la page officielle, la fiche Hugging Face d'origine et les fichiers téléchargés (les champs et
+les comptes sont ceux lus sur le disque, pas ceux de l'article).
+
+Trois mots définis avant usage. **Ouvert** : la question arrive seule ; aucun paragraphe n'est donné, la réponse doit venir de la base
+(ou de la mémoire du modèle). Le contraire, **avec contexte**, donne avec la question les paragraphes qui contiennent la réponse
+(HotpotQA « distractor » donne 10 paragraphes dont 2 utiles). **Alias** : les autres façons d'écrire la même réponse, acceptées comme
+justes (« Sunset Boulevard », « Sunset Blvd. », « West Sunset Boulevard »). Un jeu sans alias n'accepte qu'une chaîne (« yes », « Paris »).
+**Réponse-titre** : une réponse qui est, lettre pour lettre, le titre d'un article de Wikipédia anglais (« Scorpio » oui, « 14 December
+1972 UTC » non) ; c'est ce que notre base peut rendre par une entité, mesuré par `poc/jeux/apercu.py` (§3.5.2).
+
+**Natural Questions, version ouverte (`nq-open`)** — Google, Kwiatkowski et al. 2019 ; version ouverte de Lee et al. 2019.
+- Licence : **CC BY-SA 3.0** ✅ — fiche `google-research-datasets/nq_open` sur Hugging Face : « All of the Natural Questions data is
+  released under the CC BY-SA 3.0 license » (https://huggingface.co/datasets/google-research-datasets/nq_open), même licence sur la page
+  officielle https://ai.google.com/research/NaturalQuestions.
+- Taille : **4,7 Mo** (deux fichiers parquet). Le jeu complet, avec les pages HTML de Wikipédia, fait 58 Go sur Hugging Face
+  (`google-research-datasets/natural_questions`, 307 373 + 7 830 exemples) : on ne le prend pas.
+- Comptes : train **87 925**, validation **3 610** (le test officiel est caché) ; total 91 535.
+- Format : parquet, `question` (une chaîne, en minuscules, sans point d'interrogation : « when was the last time anyone was on the
+  moon »), `answer` (liste de 1 à 25 chaînes : « 14 December 1972 UTC », « December 1972 »).
+- Source de la réponse : les « réponses courtes » (≤ 5 mots) annotées sur la page Wikipédia anglais que Google renvoyait pour la
+  question ; la version ouverte est alignée sur l'instantané Wikipédia du 20 décembre 2018 (Lee et al. 2019). Nos articles datent du
+  1er novembre 2023 : les faits qui ont changé entre 2018 et 2023 (« who is the governor of X ») seront comptés faux chez nous.
+- Alias : **non**. Les éléments de la liste sont les réponses de plusieurs annotateurs (une bonne réponse différente chacun : « Bobby
+  Scott » et « Bob Russell » ont écrit la chanson à deux) ou des découpages différents de la même réponse ; une seule suffit.
+- Ouvert : **oui**, par construction (le contexte a été retiré).
+
+**TriviaQA (`triviaqa` = unfiltered sans contexte ; `triviaqa-rc` = rc sans contexte)** — Université de Washington, Joshi et al. 2017.
+- Licence : **Apache-2.0** ✅ pour le code **et les données** — README du dépôt https://github.com/mandarjoshi90/triviaqa : « The Apache
+  2.0 License applies to both the code and the data ». La page officielle (http://nlp.cs.washington.edu/triviaqa/) ajoute que
+  l'université ne détient pas le droit d'auteur des questions (écrites par des sites de quiz) ni des documents. La fiche Hugging Face
+  `mandarjoshi/trivia_qa` affiche « unknown » : c'est le dépôt qui fait foi.
+- Taille : **38 Mo** pour `unfiltered.nocontext`, **64 Mo** pour `rc.nocontext` (parquet, Hugging Face). Les versions avec le texte des
+  preuves font 2,7 Go (rc) et 3,3 Go (unfiltered) ; le miroir complet 34,8 Go : on ne les prend pas.
+- Comptes : **unfiltered** train **87 622**, validation **11 313**, test **10 832** (test sans réponse : le miroir y met « <unk> ») ;
+  **rc** train **138 384**, validation **17 944**, test **17 210** — dans rc, une question est répétée une fois par document de preuve
+  (95 000 questions distinctes pour 173 538 lignes).
+- Format : parquet, `question` (une phrase de quiz, avec indices : « Which Lloyd Webber musical premiered in the US on 10th December
+  1993? »), `answer` : `value` (« Sunset Boulevard »), `aliases` (liste), `normalized_aliases`, `type` (« WikipediaEntity », « Numerical »,
+  « FreeForm »…), `matched_wiki_entity_name`. `triviaqa-rc` ajoute `entity_pages.title` (les titres des pages Wikipédia de preuve).
+- Source de la réponse : la réponse est celle du site de quiz ; les alias viennent des redirections et pages d'homonymie de
+  Wikipédia anglais (pages récupérées en 2017 ; pas de date d'instantané publiée). Le partage **unfiltered** garde toutes les questions
+  dont le moteur de recherche a trouvé une page (le réglage « livre fermé » des LLM) ; **rc** ne garde que celles où la réponse a été
+  retrouvée dans une page Wikipédia ou web (le réglage « lecture »).
+- Alias : **oui** (en moyenne 3 à 5 par question).
+- Ouvert : **oui** dans les configurations `nocontext` que nous prenons.
+
+**HotpotQA (`hotpotqa`)** — Yang et al. 2018.
+- Licence : **CC BY-SA 4.0** ✅ — https://hotpotqa.github.io/ : « distributed under a CC BY-SA 4.0 License » ; même étiquette sur la fiche
+  Hugging Face `hotpotqa/hotpot_qa`.
+- Taille : **359 Mo** pour la configuration « distractor » (train + validation, parquet, Hugging Face). Les fichiers officiels (train
+  535 Mo, dev distractor 44 Mo, dev fullwiki 45 Mo, test fullwiki 46 Mo) sont sur curtis.ml.cmu.edu, qui ne répondait pas le 26 octobre
+  2026 : on a pris le miroir Hugging Face, qui contient les mêmes exemples.
+- Comptes : train **90 447**, validation **7 405** (distractor) ; la configuration « fullwiki » a les mêmes plus un test de 7 405 sans
+  réponse.
+- Format : parquet, `id`, `question`, `answer` (une chaîne), `type` (« bridge » : A → B → réponse ; « comparison » : « Were Scott Derrickson
+  and Ed Wood of the same nationality? » → « yes »), `level` (easy / medium / hard), `supporting_facts` (titres et numéros de phrases),
+  `context` (10 paragraphes : titre + phrases).
+- Source de la réponse : les premiers paragraphes de Wikipédia anglais, instantané du **1er octobre 2017** ; réponse écrite par un
+  annotateur en lisant deux paragraphes.
+- Alias : **non** (une seule chaîne) ; un quart environ des réponses sont « yes » / « no ».
+- Ouvert : **les deux**. « distractor » fournit les 10 paragraphes ; « fullwiki » pose la même question sans paragraphe (il faut les
+  retrouver dans tout Wikipédia) : c'est ce réglage qui correspond à notre cas — on ignore la colonne `context`.
+
+**MuSiQue (`musique`)** — Trivedi et al. 2022.
+- Licence : **CC BY 4.0** ✅ — https://github.com/StonyBrookNLP/musique : « distributed under a CC BY 4.0 License » (fichier LICENSE
+  CC-BY-4.0 du dépôt). Le miroir Hugging Face `dgslibisey/MuSiQue` ne porte pas d'étiquette.
+- Taille : **271 Mo** (deux fichiers jsonl : MuSiQue-Ans train et dev). Le zip officiel est sur Google Drive (pas d'adresse HTTP stable,
+  pas de reprise) : on a pris le miroir.
+- Comptes : MuSiQue-Ans train **19 938**, dev **2 417** (le test de 2 459 est sans réponse, absent du miroir). D'après l'article,
+  MuSiQue-Full (avec les questions sans réponse) fait 39 876 / 4 834 / 4 918 ; non téléchargé.
+- Format : jsonl, `question`, `answer`, `answer_aliases` (liste, souvent vide), `question_decomposition` (2 à 4 sous-questions avec leur
+  réponse : « Who is the spouse of the Green performer? » → « Green » est de Steve Hillage → sa compagne est Miquette Giraudy),
+  `paragraphs` (20, dont 2 à 4 de preuve), `answerable`.
+- Source de la réponse : les paragraphes de HotpotQA, 2WikiMultihopQA et Zero-shot RE, donc Wikipédia anglais (2017 à 2020 selon la
+  source).
+- Alias : **oui**, mais rares (la liste `answer_aliases` est vide pour la plupart des questions).
+- Ouvert : **non par défaut** (20 paragraphes fournis) ; se joue en ouvert en ignorant `paragraphs`, comme HotpotQA.
+
+**WebQuestions (`webquestions`) et WebQuestionsSP (non téléchargé)** — Berant et al. 2013 (Stanford) ; Yih et al. 2016 (Microsoft).
+- Licence : **⚠️ aucune licence explicite** pour les deux. Fiche Hugging Face `stanfordnlp/web_questions` : « unknown » ; la page SEMPRE
+  de Stanford (https://nlp.stanford.edu/software/sempre/) ne répondait pas le 26 octobre 2026. WebQSP : page de téléchargement
+  https://www.microsoft.com/en-us/download/details.aspx?id=52763, aucune licence nommée, seulement les conditions d'utilisation
+  générales de Microsoft ; le ReadMe demande de citer l'article. Usage interne pour mesurer ; pas de redistribution.
+- Taille : WebQuestions **0,4 Mo** (parquet) ; WebQSP 4,2 Mo (zip, lien de téléchargement dynamique sur microsoft.com, pas d'adresse
+  fixe : pas mis au catalogue).
+- Comptes : WebQuestions train **3 778**, test **2 032** ; WebQSP **4 737** questions avec leur requête SPARQL complète (train 3 098,
+  test 1 639) plus 1 073 partiellement annotées.
+- Format : WebQuestions : `url` (page Freebase du sujet), `question` (« what does jamaican people speak? »), `answers` (liste de libellés
+  Freebase : « Jamaican Creole English Language », « Jamaican English » — plusieurs valeurs = une réponse à plusieurs éléments, pas des
+  alias). WebQSP : JSON avec `RawQuestion`, `Parses` (SPARQL, entité sujet, réponses en identifiants Freebase `m/…` + libellé).
+- Source de la réponse : **Freebase** (base fermée en 2016), libellée par des annotateurs Mechanical Turk. Les entités Freebase se
+  convertissent en Wikidata par la table publiée par Google (`fb2w`).
+- Alias : **non**.
+- Ouvert : **oui**.
+
+**PopQA (`popqa`)** — Mallen et al. 2023 (« When Not to Trust Language Models »).
+- Licence : **MIT pour le dépôt** https://github.com/AlexTMallen/adaptive-retrieval ; **aucune licence propre aux données** ⚠️ (ni dans le
+  dépôt, ni sur la fiche Hugging Face `akariasai/PopQA`). Les réponses et alias sont des libellés Wikidata (CC0).
+- Taille : **5,2 Mo** (un seul fichier `test.tsv`).
+- Comptes : **14 267** questions, un seul partage (le jeu sert à évaluer, pas à entraîner).
+- Format : TSV, `subj`, `prop` (16 relations : occupation, place of birth, genre, father, country, producer, director, capital of,
+  screenwriter, composer, color, religion, sport, author, mother, capital), `obj`, `s_uri` / `o_uri` (Wikidata), `s_wiki_title` /
+  `o_wiki_title` (**les titres Wikipédia du sujet et de la réponse**), `s_pop` / `o_pop` (vues mensuelles de la page Wikipédia), `question`
+  (gabarit : « What is George Rankin's occupation? »), `possible_answers` (liste JSON : libellé + alias Wikidata).
+- Source de la réponse : **Wikidata** (triplets), avec la popularité tirée de Wikipédia. Le but du jeu : montrer que les LLM ratent les
+  entités à peu de vues (s_pop < 1 000) ; une base n'a pas ce défaut si l'article existe — c'est exactement ce que nous voulons mesurer.
+- Alias : **oui** (`possible_answers`).
+- Ouvert : **oui**.
+
+**SimpleQuestions (`simplequestions`)** — Facebook, Bordes et al. 2015.
+- Licence : **CC BY 3.0** ✅ — fichier `LICENSE.txt` dans l'archive (« Copyright (c) 2015-present, Facebook, Inc. … Attribution 3.0
+  Unported ») et README : « This data set is released under a Creative Commons v3.0 license ». Archive officielle :
+  https://www.dropbox.com/s/tohrsllcfy7rch4/SimpleQuestions_v2.tgz?dl=1 (423 Mo).
+- Taille : **15 Mo** une fois extraite et débarrassée des sous-graphes Freebase FB2M (0,9 Go) et FB5M (2,4 Go), des triplets
+  d'identifiants sans libellé (clé `supprimer` du catalogue).
+- Comptes : train **75 910**, valid **10 845**, test **21 687** ; total 108 442.
+- Format : texte tabulé, 4 colonnes : sujet (`www.freebase.com/m/04whkz5`), relation (`www.freebase.com/book/written_work/subjects`),
+  objet (`www.freebase.com/m/01cj3p`), question (« what is the book e about »).
+- Source de la réponse : **Freebase**, identifiants seulement. Sans la table Freebase → Wikidata → titre Wikipédia, aucune réponse
+  n'est comparable à un texte : la mesure des réponses-titres vaut 0 par construction. La version Wikidata (askplatypus ; dépôt
+  injoignable le 26 octobre 2026, miroir `rvashurin/wikidata_simplequestions`, 7 Mo, identifiants Q…) a le même défaut.
+- Alias : **non**.
+- Ouvert : **oui**.
+
+**Synthèse** (ce qui précède, en une ligne par jeu ; « téléchargé » = dans `poc/data/jeux/<nom>/` avec son `MANIFEST.json`, vérifié par
+`verifier.py` le 26 octobre 2026) :
+
+| Jeu (nom au catalogue) | Licence | Sur le disque | Questions (train / validation / test) | Ouvert | Alias | Réponse tirée de |
+|---|---|---|---|---|---|---|
+| NQ-open (`nq-open`) | CC BY-SA 3.0 ✅ | 4,7 Mo | 87 925 / 3 610 / — | oui | non (réponses de plusieurs annotateurs) | Wikipédia anglais (20 déc. 2018) |
+| TriviaQA unfiltered (`triviaqa`) | Apache-2.0 ✅ | 38 Mo | 87 622 / 11 313 / 10 832 sans réponse | oui | oui | sites de quiz ; alias Wikipédia (2017) |
+| TriviaQA rc (`triviaqa-rc`) | Apache-2.0 ✅ | 64 Mo | 138 384 / 17 944 / 17 210 sans réponse (lignes) | oui | oui | idem, réponse retrouvée dans une page |
+| PopQA (`popqa`) | MIT dépôt, données sans licence ⚠️ | 5,2 Mo | — / — / 14 267 | oui | oui | Wikidata, popularité Wikipédia |
+| HotpotQA distractor (`hotpotqa`) | CC BY-SA 4.0 ✅ | 359 Mo | 90 447 / 7 405 / — | non (10 paragraphes) ; oui en ignorant `context` | non | Wikipédia anglais (1er oct. 2017) |
+| MuSiQue-Ans (`musique`) | CC BY 4.0 ✅ | 271 Mo | 19 938 / 2 417 / — | non (20 paragraphes) ; oui en ignorant `paragraphs` | oui, rares | Wikipédia anglais via HotpotQA, 2Wiki, Zero-shot RE |
+| WebQuestions (`webquestions`) | aucune ⚠️ | 0,4 Mo | 3 778 / — / 2 032 | oui | non | Freebase (libellés) |
+| WebQSP (non téléchargé) | aucune ⚠️ | 4,2 Mo | 3 098 / — / 1 639 | oui | non | Freebase (identifiants + libellés, SPARQL) |
+| SimpleQuestions (`simplequestions`) | CC BY 3.0 ✅ | 15 Mo | 75 910 / 10 845 / 21 687 | oui | non | Freebase (identifiants seulement) |
+
+**Lequel est le plus proche de notre cas** (ouvert, Wikipédia anglais, factuel, réponse courte) — l'ordre, et pourquoi :
+
+1. **NQ-open.** Les quatre critères sont remplis par construction : la question est seule ; la réponse a été lue dans un article de
+   Wikipédia anglais ; elle fait au plus 5 mots. Les questions sont de vraies questions d'utilisateurs, donc la distribution des sujets
+   est celle qu'un vrai usage produirait, pas celle d'un gabarit. C'est le jeu « livre fermé » que les articles de LLM rapportent le
+   plus (GPT-3 : 29,9 % ; PaLM 540B : 39,6 %, en exact match). Deux limites : pas d'alias (une réponse écrite autrement qu'un annotateur
+   compte faux), et un décalage de cinq ans entre son Wikipédia (2018) et le nôtre (2023).
+2. **TriviaQA unfiltered.** Ouvert, réponse courte, **avec alias** — c'est la seule des trois à les donner, et c'est ce qui rend la mesure
+   honnête quand notre base rend « Sunset Blvd. ». Les réponses sont à 90 % des entités (type « WikipediaEntity »), donc des titres
+   potentiels. Limite : la réponse vient d'un site de quiz, pas de Wikipédia ; une partie des questions porte sur des faits que
+   Wikipédia n'écrit pas (« What star sign is Jamie Lee Curtis? » : la date de naissance y est, le signe non — il faut un calcul). Les
+   LLM le rapportent autant que NQ (GPT-3 : 71,2 %).
+3. **PopQA.** Ouvert, réponse courte, alias, et **la popularité de chaque sujet** : on peut tracer notre justesse par tranche de vues
+   (10–100, 100–1 000, …) et la comparer aux courbes publiées pour les LLM, qui s'effondrent sous 1 000 vues. Les colonnes
+   `s_wiki_title` et `o_wiki_title` donnent directement l'article de départ et l'article d'arrivée : la question devient un chemin
+   vérifiable dans takalaya (sujet → relation → objet), comme pour 2Wiki. Limite : 16 relations et des questions de gabarit (« What is
+   X's occupation? »), donc rien sur la variété de la langue ; et pas de licence propre aux données.
+
+   Puis, à distance : **HotpotQA** et **MuSiQue** (Wikipédia, réponses courtes, mais conçus avec contexte ; en ouvert, ce sont des jeux
+   de parcours à plusieurs pas, comme 2Wiki, pas des jeux de rappel — HotpotQA sans alias et avec un quart de « yes / no ») ;
+   **WebQuestions** (ouvert et court, mais 5 810 questions, Freebase, sans licence) ; **SimpleQuestions** et **WebQSP** (réponses en
+   identifiants Freebase : inutilisables avant une conversion Freebase → Wikidata → titre).
+
+
+### 3.5.2 — La part des réponses qui sont des titres d'articles (`poc/jeux/apercu.py`, 26 octobre 2026)
+
+**La mesure.** Notre base répond par une entité, et une entité y naît d'un article de Wikipédia anglais, désigné par son titre. Si la
+réponse attendue d'une question est, lettre pour lettre, un titre d'article (« Andorra », « Nicolas Cage », « Qin dynasty »), la base
+peut en théorie la rendre en désignant cet article ; si la réponse attendue n'est le titre de rien (« 10 episodes », « May 20, 1902 »,
+« five decades », « the Cambrian explosion » — l'article s'appelle « Cambrian explosion »), il faudra autre chose qu'une entité : un
+nombre, une date, un rendu en mots. La part de questions dont **au moins une réponse acceptée** est un titre est donc le **plafond** de
+ce qu'un répondeur « par entité-titre » peut atteindre sur ce jeu, pas ce que takalaya rend aujourd'hui. Le script charge les
+6 407 814 titres de `poc/data/corpus/wikipedia.titres.txt` (instantané du 1er novembre 2023) dans un ensemble, lit chaque jeu avec un
+lecteur propre à son format, et compte par partage. Deux colonnes : **titre exact** (la chaîne telle quelle) et **à la casse près**
+(« sunset boulevard » compte). Les réponses « yes » / « no » sont comptées à part et exclues des titres : les articles « Yes » et « No »
+existent et gonflaient la colonne « casse » de 2Wiki de 36 % à 69 %. Les lignes de test sans réponse (TriviaQA, 2Wiki) sont hors du
+dénominateur.
+
+| Jeu | Questions avec réponse | yes / no | Réponse = titre exact | À la casse près |
+|---|---|---|---|---|
+| TriviaQA rc (`triviaqa-rc`) | 156 328 | 0 | **75,4 %** | 77,6 % |
+| PopQA (`popqa`) | 14 267 | 0 | **73,0 %** | 87,2 % |
+| TriviaQA unfiltered (`triviaqa`) | 98 935 | 0 | **69,2 %** | 71,2 % |
+| WebQuestions (`webquestions`) | 5 810 | 0 | **64,6 %** | 67,0 % |
+| MuSiQue-Ans (`musique`) | 22 355 | 0 | **44,4 %** | 46,1 % |
+| HotpotQA (`hotpotqa`) | 97 852 | 6,1 % | **42,0 %** | 45,3 % |
+| NQ-open (`nq-open`) | 91 535 | 0 | **40,6 %** | 44,4 % |
+| 2WikiMultihopQA (`2wiki`) | 180 030 | 32,7 % | **30,5 %** | 36,3 % |
+| SimpleQuestions (`simplequestions`) | 108 442 | 0 | 0 (identifiants Freebase) | 0 |
+
+**Ce que ça dit.**
+- **TriviaQA et PopQA sont des jeux d'entités** : 7 réponses sur 10 sont un article. Sur TriviaQA, les alias font le travail (la
+  réponse « Connecticut » vient avec 40 écritures, dont le titre) ; sur PopQA, l'écart entre 73 % et 87 % vient des libellés Wikidata en
+  minuscules (« politician », « horror film ») alors que l'article s'écrit « Politician », « Horror film » : la comparaison devra ignorer la
+  casse, ou passer par `o_wiki_title`, qui donne directement le titre.
+- **NQ-open est à 41 %** : les vraies questions demandent pour moitié un nombre, une date, un épisode, une expression (« 10 episodes »,
+  « September 2016 », « Rubber Room »). C'est le jeu le plus proche de notre cas, et c'est aussi celui qui montre que l'entité-titre ne
+  suffit pas : la moitié des réponses attendues demande le rendu d'une **valeur** (date, nombre, chaîne) portée par un lien de la base,
+  pas la désignation d'un article. Ce point rejoint le § 7.4 (dates mal découpées) et le § 8.
+- **2Wiki est à 31 % hors yes/no** parce que ses réponses sont souvent des nationalités ou des dates (« Polish », « American »,
+  « November 12, 1972 ») et qu'un tiers des questions sont des comparaisons à réponse « yes » / « no ». Son plafond par entité est le plus
+  bas des jeux Wikipédia : les 30 % de couverture stricte du § 7.4 se lisent à cette aune.
+- **HotpotQA et MuSiQue (42 et 44 %)** : réponses mêlées (entités, nombres, durées : « five decades », « one »), avec 6 % de yes/no
+  pour HotpotQA. Leur valeur est le parcours à plusieurs pas, pas le rappel.
+- **SimpleQuestions reste à 0 tant qu'on n'a pas la table Freebase → Wikidata** (`fb2w`, publiée par Google, ~2,4 M lignes) puis
+  Wikidata → titre Wikipédia (les liens de site du dump). À faire seulement si ce jeu entre dans une mesure.
+
+**Conséquence pour les mesures (§4.2).** Le banc « livre fermé » prend **NQ-open (validation, 3 610)**, **TriviaQA unfiltered
+(validation, 11 313)** et **PopQA (14 267, par tranche de `s_pop`)**, avec la règle de score des LLM (exact match normalisé sur une des
+réponses acceptées), et rapporte à côté la part de réponses-titres de chaque jeu, pour lire le score contre son plafond.
 
 # 4. Ce qu'on mesure
 
