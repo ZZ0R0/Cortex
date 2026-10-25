@@ -167,6 +167,11 @@ def inscrire_regle(regle) -> None:
         REGLES_RELATIONS.append(regle)
 
 
+def charger_regles() -> None:
+    """Importe les modules de `poc/ingestion/regles/`, qui s'inscrivent eux-mêmes. Appelée par `Ingestion.__init__`."""
+    import ingestion.regles  # noqa: F401  (l'import déclenche les inscriptions)
+
+
 class Ingestion:
     """L'écriture dans takalaya, avec ses caches (un mot → son id, un rôle → son id) et ses compteurs.
 
@@ -175,6 +180,7 @@ class Ingestion:
     """
 
     def __init__(self, base, groupes_connus: set[str] | None = None) -> None:
+        charger_regles()
         self.base = base
         self.groupes_connus, self.index = index_groupes(groupes_connus or set())
         self.lg_max = self.index["lg_max"]
