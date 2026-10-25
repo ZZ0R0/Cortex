@@ -165,6 +165,15 @@ ligne, donc 59 % des documents recevaient le titre de l'article précédent ; (2
 deux corrections est à refaire (`rm -rf poc/data/analyse/<source>` puis relancer l'ingestion). La boucle de mesure : réanalyse +
 réingestion des contextes de 2Wiki en 2 min 20 (machine libre), `couverture.py` en 80 s, `compose.py --jeu dev.json` en 40 s.
 
+**L'ingestion est parallèle depuis le 25 octobre au soir** (`--processus-ingestion N`, plafond utile ~24 : les ouvriers calculent
+les opérations, le principal seul écrit, ~150 000 opérations/s ; base identique octet pour octet au séquentiel) ; `--analyse-seulement`
+s'arrête après les parts ; `--parts-max N` n'ingère que les N premières parts (titres alignés) ; les lots spaCy sont bornés à
+100 000 caractères (`analyse.CARACTERES_PAR_LOT`, sinon les ouvriers montent à 3,3 Go). Mémoire du principal pendant l'ingestion :
+~3,8× la taille du fichier final ; Wikipédia anglais entier ne tient pas dans 62 Go → **par étapes** : d'abord `--parts-max 20
+--sortie poc/data/takalaya/wikipedia-p20.rkyv` et lire `memoire_principal_pic_mo` dans le rapport, puis caler N (estimation 45 à 90
+parts par base). L'archive mmap de takalaya (étape 8, `archive.rs`) est la voie pour une base plus grande que la mémoire : à exposer
+au pont Python quand on y arrive.
+
 **Wikipédia anglais** (6 407 814 articles, `poc/data/corpus/wikipedia.txt`, 19 Go) : exporté le 25 octobre au soir ; analyse spaCy
 relancée avec le nouveau cache en 20 processus (`vers_takalaya.py --source wikipedia --processus 20`, journal dans le scratchpad de
 la session) ; compter plusieurs heures d'analyse puis l'ingestion à un seul cœur (à paralléliser, PLAN §7.4). Ne pas relancer en
