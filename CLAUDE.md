@@ -154,8 +154,14 @@ décide** : 5,1 % des triplets de preuve de 2Wiki sont couverts (`docs/PLAN-INTE
 l'extracteur avant l'intellect** — les trois corrections à faire, par ordre de poids, sont listées en §7.4, chacune se mesure en
 10 min (`couverture.py` sur `2wiki-contextes.rkyv`, réingestion en 35 s).
 
-**Ordre des travaux de l'assistant : 1. l'extracteur** (dates, chemins entre entités, entités mal découpées : §7.4), mesuré par la
-couverture stricte jusqu'à 50 % hors dates ; **2.** Wikipédia anglais, puis la phase 6 (le 30 M, le 125 M) et le banc.
+**Le monde A est validé (25 octobre 2026, `docs/PLAN-INTELLECT.md` §2.4)** : pas de modèle de langue entraîné de zéro ; un lecteur
+déterministe (spaCy + extracteur, k lectures), des plongements de notions calculés depuis les PMI de takalaya, une politique à pointeur
+(~10 M de paramètres) qui choisit des actions takalaya et désigne la réponse, entraînée par imitation puis renforcement (récompense
+takalaya) ; sortie non générative (render + gabarits).
+
+**Ordre des travaux de l'assistant, deux chantiers en parallèle : 1. l'extracteur** (dates, chemins entre entités, entités mal
+découpées : §7.4), mesuré par la couverture stricte jusqu'à 50 % hors dates ; **2. le monde A** dans l'ordre du §2.4 (plongements,
+traces, politique, éditabilité). Ensuite Wikipédia anglais.
 
 **Les machines.** Cette machine EST le serveur (nom `S3RV3R`, vérifié le 25 octobre 2026) : 40 cœurs (80 fils), 62 Go de
 mémoire, RTX 5070 Ti 16 Go, pilote NVIDIA 615, Python 3.13. Pas de SSH à confirmer : on travaille dessus directement. Le disque

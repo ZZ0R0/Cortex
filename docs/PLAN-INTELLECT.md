@@ -101,9 +101,9 @@ lourd que le chat ? »), un comptage ou une négation, n'est pas un chemin entre
 Le banc du §2.2 devient une grille de 2 × 3 : la demande (requêtes ou ancres) croisée avec le retour (texte, réseau de graphe,
 vecteurs symboliques). Les ancres se testent juste après C2.
 
-## 2.4 — Le monde A : un modèle qui pilote takalaya, pas un modèle de langue (proposé le 25 octobre 2026, à valider)
+## 2.4 — Le monde A : un modèle qui pilote takalaya, pas un modèle de langue (proposé et **validé par l'utilisateur le 25 octobre 2026**)
 
-`🔸` **La demande de l'utilisateur** : le minimum d'entraînement, le modèle le plus petit possible, pas un LLM standard ; la base est
+`✅` **La demande de l'utilisateur** : le minimum d'entraînement, le modèle le plus petit possible, pas un LLM standard ; la base est
 remplie d'abord, puis le modèle apprend à la conduire. Deux mondes : *A*, le modèle ne lit pas de texte libre et ne génère pas de
 texte libre, il **choisit des actions** sur takalaya ; *B*, un modèle de langue qui a lu des milliards de mots (§5), instrumenté par
 des requêtes en texte (§2.1). L'utilisateur privilégie A ; B n'est retenu, s'il le faut, que sous la forme d'un petit modèle ouvert
@@ -496,6 +496,11 @@ vérification de la chaîne), et on a son score sur le jeu de développement de 
 modèle devra battre.
 
 ### Phase 6 — Le petit modèle de langage (3 semaines, sur le serveur)
+
+> **Remplacée le 25 octobre 2026 par le monde A (§2.4, validé)** : pas de préentraînement de modèle de langue. La phase 6 devient :
+> les plongements depuis takalaya (`plongements.py`), les traces (`traces.py`), la politique à pointeur (`politique.py`,
+> `entrainer_politique.py`), imitation puis renforcement avec récompense takalaya. Le préentraînement ci-dessous ne reste qu'en option
+> de secours (une peau de langue par un petit modèle ouvert déjà entraîné, §2.4 pièce 5). En parallèle : l'extracteur (§7.4).
 
 **L'assistant** écrit `poc/intellect/preentrainer.py` (un transformeur décodeur standard, en PyTorch) et le lance : 30 M de
 paramètres sur TinyStories pour vérifier la chaîne en une heure, puis 125 M sur 2,5 milliards de tokens de FineWeb-Edu.
