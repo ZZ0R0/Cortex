@@ -781,174 +781,89 @@ naissance (« born X ») pris pour un lieu ou pour une autre personne.
 
 **Le marcheur appris (le soir du 25 octobre 2026 : `poc/intellect/marcheur.py`, `entrainer_marcheur.py`, `tests/test_marcheur.py`) — la
 pièce 3 du §2.4 sous sa forme décidée : le cortex parcourt takalaya, aucun chemin n'est écrit.** Ce qui reste déterministe : le départ (les
-titres du contexte de 2Wiki présents dans le texte de la question, résolus en notions par le `Resolveur` de `couverture.py` : 95,8 % des
-12 576 questions ont toutes leurs entités) et les plongements (`2wiki-marcheur.plongements.npz` : 89 708 notions à ≥ 3 liens, 5 s sur la
-carte). Les actions offertes à un nœud, sans règle : chaque lien de profil `→rôle→ cible` (`links_typed`, 71 rôles par `roles()`) et
-chaque événement où le nœud est **partie** (pas seulement la tête : depuis le verbe `conjoint`
-on atteindrait n'importe quel époux de la base) → chacune des autres parties avec son rôle ; triées par compte, coupées à K = 64 ; plus
-« répondre ici » ; pour une question à deux entités, une marche par entité puis un pas de décision à quatre actions (`entite_1`,
-`entite_2`, `oui`, `non`) dont les traits sont le signe de la différence des deux valeurs et l'égalité des deux noms (`meme_pays`). H = 4
-pas. Le réseau : 6,16 M de paramètres (d = 256 ; deux couches d'attention sur [l'état, les 32 mots de la question en plongements + une
-table hachée apprise de 8 192 cases, l'historique des rôles et verbes suivis] ; deux couches de décodeur où les actions regardent cette
-mémoire ; un score par action).
+titres du contexte de 2Wiki présents dans le texte de la question, résolus en notions par le `Resolveur` de `couverture.py` : 96,6 % des
+12 576 questions ont toutes leurs entités sur la base finale) et les plongements (`2wiki-marcheur.plongements.npz` : 99 234 notions à ≥ 3
+liens, 4,5 s sur la carte). Les actions offertes à un nœud, sans règle : chaque lien de profil `→rôle→ cible` (`links_typed`, 71 rôles par
+`roles()` ; un lien remis à 0 par `replace` n'est plus une sortie — la façade garde les comptes nuls visibles, D15, c'est le marcheur qui
+les ignore) et chaque événement où le nœud est **partie** (pas seulement la tête : depuis le verbe `conjoint` on atteindrait n'importe quel
+époux de la base ; un événement à `compound_count` 0 n'est plus une sortie) → chacune des autres parties avec son rôle ; triées par compte,
+coupées à K = 64 ; plus « répondre ici » ; pour une question à deux entités, une marche par entité puis un pas de décision à quatre actions
+(`entite_1`, `entite_2`, `oui`, `non`) dont les traits sont le signe de la différence des deux valeurs et l'égalité des deux noms
+(`meme_pays`). H = 4 pas. Le réseau : 6,17 M de paramètres (d = 256 ; deux couches d'attention sur [l'état, les 32 mots de la question en
+plongements + une table hachée apprise de 8 192 cases, l'historique des rôles et verbes suivis] ; deux couches de décodeur où les actions
+regardent cette mémoire ; un score par action).
 
 **Les démonstrations viennent de la base, pas d'une règle** : une recherche en largeur sur les mêmes sorties, de l'entité à la réponse (le
 but : la même comparaison que `meme_reponse` — une date par sa valeur, un pays par son nom canonique) ; pour une comparaison, le sous-but
 de chaque marche est lu dans les preuves de 2Wiki (`evidences` : El Tonto → director → Charlie Day → date of birth → « February 9, 1976 »)
-et la bonne décision est l'entité dont le titre est la réponse. 12 576 questions préparées en 391 s (6 processus), en cache dans
-`dev.json.marcheur.demos.jsonl`. **La borne** (un chemin existe dans la base, K sorties) : **≤ 2 pas 37,6 %** (compositional 28,3 %,
-inference 23,4 %, comparison 57,6 %, bridge_comparison 41,1 %) ; ≤ 4 pas 65,6 % — mais les chemins de 3 et 4 pas sont presque tous des
-coïncidences par des hubs (`→conjonction→`, `→possession→`, « film » à 17 613 sorties : « When did John V's father die? » atteint l'année
-1516 par `→alias→ · epoux→epoux(conjoint) · epoux→epoux(conjoint) · →mort→`, la mort d'un autre) : les démonstrations d'imitation sont les
-chemins ≤ 2 (27 787 pas encodés). Les chemins fréquents (un événement traversé = un pas) : compositional `patient→agent(direct) ·
-→lieu_naissance→` 204, `· →nationalite→` 129, `· patient→lieu(bear)` 71, `· →lieu_mort→` 65 ; inference `enfant→parent(parent) ·
-enfant→parent(parent)` 47, `· enfant→pere(parent)` 35, `enfant→pere(parent) · enfant→pere(parent)` 30 ; comparison `→naissance→ ‖
-→naissance→` 680, `→publication→ ‖ →publication→` 419, `→pays→ ‖ →pays→` 258 ; bridge `patient→agent(direct) · →naissance→` des deux côtés
-451, `· →mort→` 259. **Hors des K** : 1 362 questions (10,8 %) ont un chemin ≤ 2 avec toutes les sorties mais pas avec les 64 premières
-(compositional 689, bridge 316, comparison 291) ; **sans chemin** : 3 530 (28,1 %) ; entité absente : 592 (4,7 %).
+et la bonne décision est l'entité dont le titre est la réponse. 12 576 questions préparées en 401 s (6 processus), en cache dans
+`dev.json.marcheur.demos.jsonl`. Les chemins de 3 et 4 pas sont presque tous des coïncidences par des hubs (`→conjonction→`,
+`→possession→`, « film » à 17 613 sorties : « When did John V's father die? » atteint l'année 1516 par `→alias→ · epoux→epoux(conjoint) ·
+epoux→epoux(conjoint) · →mort→`, la mort d'un autre) : les démonstrations d'imitation sont les chemins ≤ 2 et la borne se lit à ≤ 2 pas. Les
+chemins fréquents (un événement traversé = un pas), base finale : compositional `patient→agent(direct) · →lieu_naissance→` 251, `·
+→nationalite→` 152, `· patient→lieu(bear)` 88, `· →lieu_mort→` 55 ; inference `enfant→pere(parent) · enfant→pere(parent)` 75,
+`enfant→parent(parent) · enfant→parent(parent)` 30, `epoux→epoux(conjoint) · enfant→pere(parent)` 17 ; comparison `→naissance→ ‖
+→naissance→` 527, `→publication→ ‖ →publication→` 387, `→pays→ ‖ →pays→` 250 ; bridge `patient→agent(direct) · →naissance→` des deux côtés
+509, `· →mort→` 246.
 
-**Le score, de bout en bout, sur les 2 474 questions de test** (20 % par crc32 du texte, comme `entrainer_politique.py` ; le marcheur part
-de l'entité, marche seul, s'arrête ; 12 époques d'imitation puis 6 de REINFORCE — récompense 1 si le texte d'arrêt est la réponse, −0,02
-par pas, ligne de base mobile, perte d'imitation mêlée — 325 s sur la RTX 5070 Ti) : **41,3 %** de réponses exactes ; compose sur les
-mêmes questions : **27,6 %** ; la borne ≤ 2 sur ces questions : 37,0 %. Par type : comparison 74,2 % (compose 54,1 %), bridge_comparison
-66,7 % (39,8 %), compositional 17,5 % (12,3 %), inference 12,1 % (6,2 %). **Lire les comparaisons avec prudence** : tirer l'entité au sort
-donne 50 % ; le réseau non entraîné fait déjà 17,1 % en tout et 40 % en bridge. La mesure stricte, **« fondée »** (juste ET chaque marche
-arrêtée sur le but de sa démonstration) : **26,6 %** (comparison 47,3 %, bridge 35,3 %, compositional 15,3 %, inference 9,0 %) — à
-égalité avec compose (27,6 %), sans un seul chemin écrit. Sur compositional et inference, 211 des 215 marches justes font 2 pas (`the fj
-holden —patient→agent(direct)→ michael thornhill —→lieu_naissance→→ sydney australia ▪`). L'imitation seule donne 40,1 % (fondées 27,7 %) ;
-le renforcement ajoute 1,2 point, sur la décision des comparaisons seulement. Refus : 110 (entité absente). **Les 1 452 échecs par
-cause** : pas de chemin dans la base 624 (43 %), pas de chemin court — seulement une coïncidence à 3–4 pas 336 (23 %), sortie hors des K
-190 (13 %), **mauvais pas 145 (10 %)**, entité absente 110 (8 %), décision fausse 35, arrêt trop tôt 5, arrêt trop tard 4. Les deux tiers
-des échecs sont la base, 13 % la coupure à K, 13 % le marcheur lui-même.
+**Deux bases, les mêmes réglages** (12 époques d'imitation puis 6 de REINFORCE — récompense 1 si le texte d'arrêt est la réponse, −0,02
+par pas, ligne de base mobile, perte d'imitation mêlée ; 2 474 questions de test, 20 % par crc32 du texte ; le marcheur part de l'entité,
+marche seul, s'arrête) — d'abord la v10 (`2wiki-contextes.rkyv`, couverture stricte 66,5 %), puis la base de la troisième campagne de
+l'extracteur (`2wiki-contextes.extracteur.rkyv`, couverture 72,9 % ; le rôle « temps » était un mot réservé et tous les événements qui le
+portaient étaient refusés, il s'appelle « moment » ; copiée en `2wiki-marcheur.rkyv`) :
 
-**L'éditabilité du marcheur** (des questions justes du test ; le fait final — la dernière sortie de la marche — changé en mémoire : un
+| mesure (test, 2 474 questions) | base v10 | base extracteur |
+|---|---|---|
+| borne : un chemin ≤ 2 pas existe (K = 64) | 37,0 % | **47,8 %** |
+| marcheur, réponses exactes | 41,3 % | **46,0 %** |
+| marcheur, réponses **fondées** (juste ET chaque marche arrêtée sur le but de sa démonstration) | 26,6 % | **32,5 %** |
+| compose (le programme à la main) sur les mêmes questions | 27,6 % | 34,7 % |
+| compositional : marcheur exact (fondées) · compose | 17,5 % (15,3) · 12,3 % | 23,4 % (19,9) · 16,1 % |
+| inference | 12,1 % (9,0) · 6,2 % | 11,5 % (6,5) · 11,8 % |
+| comparison | 74,2 % (47,3) · 54,1 % | 77,3 % (56,4) · 62,0 % |
+| bridge_comparison | 66,7 % (35,3) · 39,8 % | 73,8 % (45,0) · 53,0 % |
+| apprentissage (RTX 5070 Ti) | 325 s, 27 787 pas de démonstration | 368 s, 35 750 pas |
+
+**Lire les comparaisons avec prudence** : tirer l'entité au sort donne 50 % ; le réseau non entraîné fait déjà 17 % en tout et 40 % en
+bridge ; c'est la mesure « fondée » qui compte. Sur compositional et inference, 268 des 273 marches justes font 2 pas (`the fj holden
+—patient→agent(direct)→ michael thornhill —→lieu_naissance→→ sydney australia ▪`). L'imitation seule donne 45,0 % (fondées 32,7 %) ; le
+renforcement ajoute 1 point, sur la décision des comparaisons seulement. Refus : 75 (entité absente). **Les 1 337 échecs de la base finale
+par cause** (v10 entre parenthèses, sur 1 452) : pas de chemin dans la base 475 (624), pas de chemin court — seulement une coïncidence à
+3–4 pas 255 (336), sortie hors des K 256 (190), **mauvais pas 232 (145)**, entité absente 75 (110), décision fausse 28 (35), arrêt trop tôt
+9 (5), arrêt trop tard 4 (4). **Ce que le gain de couverture a changé** : la borne monte de 10,8 points et le marcheur la suit (exact
++4,7, fondées +5,9), mais moins vite que compose (+7,1) : la part des échecs qui est la base passe de 66 % à 55 %, celle du marcheur
+lui-même (mauvais pas, arrêts, décision) de 13 % à 20 %, et la coupure à K de 13 % à 19 % — avec plus de faits par nœud, 64 sorties en
+cachent davantage (sur les 12 576 questions, « hors des K » passe de 1 362 à 2 116, « sans chemin » de 3 530 à 2 433). Le marcheur
+dépasse compose en exact sur chaque type sauf inference (11,5 contre 11,8) ; en fondé il est derrière compose de 2,2 points, où il était à
+égalité (−1,0) : il n'a pas encore appris tout ce que la base nouvelle offre (les démonstrations ont crû de 29 %, l'entraînement a gardé
+12 époques).
+
+**L'éditabilité du marcheur** (100 questions justes du test ; le fait final — la dernière sortie de la marche — changé en mémoire : un
 lien par `replace` à 0 + `accumulate` ; un événement par `set_compound_count(ancien, 0)` — la méthode ajoutée à la façade ce soir-là, il ne
 pèse plus rien et n'est plus une sortie — puis `compound(parties avec la partie remplacée)` ; une date devient la même + 10 ans, une notion
-devient la réponse d'une autre question du même rôle ; le marcheur est rejoué avec le modèle sauvé, puis la base remise). Première mesure,
-avant `set_compound_count`, l'ancien événement restant à côté du nouveau (compte 1 contre 2) : **14 suivent, 6 restent, 0 autres** sur 20 ;
-avec `set_compound_count`, les mêmes 20 : **18 suivent, 2 restent, 0 autres** ; sur **100** : **79 suivent, 14 restent, 7 autres** (liens
-56 / 10 / 4, événements 23 / 4 / 3). Ce qui suit : `óskar jónasson →naissance→ 1963-06-30` → 1973-06-30, `michael thornhill
-→lieu_naissance→ sydney australia` → grosvenor square london, `homi wadia epoux→epoux(conjoint) fearless nadia` → margaret ravensberg, `jake
-scott enfant→pere(parent) ridley scott` → un autre père. Ce qui reste, 12 fois sur 14, est **un fait jumeau que l'édition n'a pas touché** :
-la base écrit le même fait sous plusieurs graphies et l'édition n'en change qu'une — `bono →nationalite→ ireland` et `→nationalite→ irish`,
-`tim sullivan →lieu_naissance→ plainfield new jersey` et `plainfield`, `diego lerman →nationalite→ argentine` et `argentina`, `gerhard vi
-epoux→epoux(conjoint) margaret ravensberg` et `margaret of ravensberg` ; les 2 autres sont des chemins de coïncidence (`united kingdom
-lieu→lieu(work) united states`). Les 7 « autres » : le marcheur, privé du fait, va sur un autre fait de la même personne (`albert s. rogell
-→lieu_naissance→ oklahoma city` retiré → `los angeles california`, son lieu de mort ; `jacques reclus →lieu_naissance→ le fleix` → `dordogne`).
+devient la réponse d'une autre question du même rôle ; le marcheur est rejoué, puis la base remise). Base v10 : **79 suivent, 14 restent,
+7 autres** (avant `set_compound_count`, l'ancien événement restant à côté du nouveau : 14 / 6 / 0 sur 20, puis 18 / 2 / 0 sur les mêmes
+20). Base finale : **84 suivent, 11 restent, 5 autres** (liens 63 / 8 / 1, événements 21 / 3 / 4). Ce qui suit : `óskar jónasson
+→naissance→ 1963-06-30` → 1973-06-30, `homi wadia epoux→epoux(conjoint) fearless nadia` → margaret ravensberg. Les 11 qui restent sont
+**tous un fait jumeau que l'édition n'a pas touché** : la base écrit le même fait sous plusieurs graphies et l'édition n'en change qu'une —
+`kiliaen van rensselaer →nationalite→ netherlands` et `dutch`, `bonnie tyler →nationalite→ united kingdom` et `british`, `jack nelson
+patient→lieu(bear) memphis tennessee` et `memphis`, `william beauchamp enfant→pere(parent) thomas beauchamp` et `thomas de beauchamp`. Les
+5 « autres » : privé du fait, le marcheur va sur un autre fait de la même personne (`james young agent→lieu(die) new york new york` retiré →
+`baltimore maryland` ; `dale earnhardt enfant→parent(parent) ralph earnhardt` → `martha earnhardt`, l'autre parent).
 
-**Ce que ça décide.** La thèse tient sur ce banc : le chemin n'est plus écrit par nous, le marcheur l'apprend depuis la base et fait jeu
-égal avec le programme à la main sur la mesure stricte (26,6 contre 27,6 %), mieux sur l'exact (41,3 contre 27,6 %), et 79 réponses sur
-100 suivent un fait changé sans réentraînement (18 sur 20 ; les restantes tiennent à des faits jumeaux dans la base, pas au marcheur). Ce qui le borne est la base (66 % des échecs), puis la coupure à K (13 %), puis lui (13 %). La
-suite du marcheur : (1) la coupure — laisser voir 128 sorties ou trier autrement que par compte ; (2) les méthodes qui manquaient à la
-façade takalaya ont été ajoutées le soir même et le marcheur les emploie : `roles()` (les ids des rôles ; avant : lus par regex dans
-`to_text()`, 64 Mo), `links_typed(n)` → [(rôle, cible, compte)] (avant : un `links(n, r)` par rôle ; vérifié identique sur 3 004 nœuds,
-20 934 liens, et le score du modèle sauvé inchangé à la décimale : 41,31 % / 26,56 %), `set_compound_count(ev, 0)` (l'éditabilité ci-dessus)
-; il manque encore l'id d'un document par son titre (`provenance` rend des ids de documents, rien ne résout « Polish-Russian War (film) »
-→ 273 ; remplacé par l'article le plus fréquent dans la provenance des événements du nœud) ; (3) la décision des comparaisons (35 fausses)
-et le sens « first / later » appris par la table de mots ; (4) côté ingestion, les faits jumeaux (adjectif et pays, ville et « ville,
-état ») qui font qu'une édition n'en change qu'une copie. La base est figée dans `2wiki-marcheur.rkyv` (copie de la v10 : une réingestion
-concurrente déplacerait les ids sous les plongements). Fichiers écrits : `dev.json.marcheur.pt`, `.marcheur.json`, `.marcheur.test.jsonl`.
-Tests : `tests/test_marcheur.py`, 5 verts (sorties, départ, recherche en largeur, apprentissage + marche, décision), 80 verts sur `poc/tests`.
-
-**La troisième campagne de l'extracteur (le soir du 25 octobre 2026) : les « sans chemin » de director, father / mother et publication
-date, puis les motifs de faits faux relevés par la précision du répondeur.** Point de départ : la base v10 (couverture stricte 66,5 %,
-compose 25,3 % avec le code de l'époque — 27,6 % et 418 réponses fausses avec le `compose.py` corrigé le même soir). La méthode : les
-triplets manqués des quatre relations, chacun avec la phrase de son paragraphe, rejoués un par un dans la chaîne réelle (cache d'analyse,
-groupes connus, règles) ; on corrige la cause la plus lourde, on réingère (105 s), on mesure.
-
-Les causes, comptées sur les triplets manqués distincts de la v10 (director 1 831 « sans chemin », father 903, mother 357, publication date
-701) :
-- **Un rôle refusé par takalaya : 59 657 événements et 81 285 liens perdus.** Le rôle « temps » (`npadvmod`, « during », toute date qui
-  n'est ni naissance, ni mort, ni publication) est un mot RÉSERVÉ de takalaya (`RESERVED` dans `lib.rs`, id 13, comme « polarité » et
-  « aspect ») : il n'accepte qu'un mot de son vocabulaire, et chaque événement qui le portait était refusé avec « absent du vocabulaire »
-  (c'était les `erreurs_evenement` du rapport d'ingestion, jamais lues). Renommé « moment » (`dates.ROLE_TEMPS`, `extraction.ROLES_*`) :
-  `release{patient: the bandit buster, moment: date{valeur: 19261219}}` existe maintenant ; 228 413 → 335 188 événements, 0 refus.
-  `compose.py` et `editabilite.py` lisent encore `roles["temps"]` (une ligne à changer, leurs auteurs).
-- **Le titre que l'analyse ne prend pas pour le sujet : la première cause des réalisateurs sans chemin.** « Kahani Hum Sab Ki is a 1973
-  … film directed by X » fait du titre un `npadvmod` ; « Say It with Sables » un `csubj` ; « Fly Away Home » un `advcl` ; « Why Does Herr
-  R. Run Amok? » le sujet de « does » (et le « ? » empêchait la fusion du titre) ; « The Bloodsucker Leads the Dance » est pris pour une
-  phrase dont « is » est la coordonnée ; « Night and Dawn( Spanish: La noche y el alba) » donne le sujet à l'alias ; « Lovelines » est
-  lemmatisé « loveline » ; « Four's a Crowd » est coupé au « 's ». Dans tous ces cas, `propager_sujet_relatives` et les règles de dates
-  cherchaient le `nsubj` de la copule et ne trouvaient rien : l'événement `direct` n'avait pas de patient, l'année pas de porteur.
-  Corrigé dans `entites.py` (`_rattacher_titre_a_la_racine`, `fusionner_titre` : titre d'un mot, clitique, « ?! »).
-- **Deux personnes coordonnées fusionnées en une** : « directed by Arnold Glassman, Todd McCarthy and Stuart Samuels » (la virgule est
-  retirée par l'analyse) donnait le mot « arnold glassman todd mccarthy ». `fusionner_noms_propres` ne traverse plus une coordination
-  entre deux noms de deux mots ou plus — mais garde les chaînes de lieux (« Del Norte, Colorado » ; « Beaverton, Oregon, United States »,
-  un pays connu d'un côté).
-- **Les qualificatifs fusionnés dans le nom** : « Finnish directors Pirjo Honkasalo », « Russian writer Dmitry Grigorovich », « U.S.
-  President Ulysses S. Grant » (`PROFESSIONS` : nationalités et métiers) — hors du nom, dans la fusion des noms propres comme dans celle
-  des groupes connus.
-- **« the film » / « the album »** dans l'article d'une œuvre renvoie au titre comme « it » (`titre_est_une_oeuvre`) : « The film was
-  directed by John Schlesinger », « Directed by Richard Thorpe, the film stars… » (un participe à complément d'agent est passif :
-  `extraction._verbes_passifs`).
-- **Un groupe connu qui avale le verbe** : « the film stars Lalita Pawar » fusionnait « film star » (ailleurs « stars » est un nom) ; la
-  tête d'un groupe fusionné est maintenant un nom, et le dernier membre libre qui en est un (« the fourth and youngest child » : « child »,
-  pas « youngest » — le mot de parenté disparaissait).
-- **« X is a 1991 documentary film by Y »** sans verbe : nouvelle règle `regles/oeuvres.py` → `direct` / `perform` / `write` selon le mot
-  d'œuvre (89 réalisateurs).
-- **Publication** : l'année est reconnue quand le mot d'œuvre est dans un modifieur (« Soviet drama film adaptation », « silent film
-  starring ») et quand elle est seule entre parenthèses après le titre d'une œuvre (« Mörderwerk( 1999) is Melotron's first album »).
-- **Parenté** : l'auxiliaire porteur de l'attribut (« (born …) is the youngest child of » : « born » est la racine) ; la seconde personne
-  coordonnée à l'apposition (« the actor Richard Harris and socialite Elizabeth Rees-Williams ») ou au verbe (« and the American actress
-  Grace Kelly ») ; l'ordinal adjectif devant le titre (« George Compton, 4th Earl of Northampton ») ; l'épithète (« Edward the Elder »)
-  accrochée au mot « son » ; la personne apposée au nom de parenté après un nom commun (« daughter of superstar singer Donna Summer ») ; le
-  sexe lu dans la désignation (« Arnold, Duke of Guelders » → père, l'autre → mère) ; « born (in L) to Y and Z » ; « baronet », « palatine »
-  comme titres.
-- **Ce qui n'est pas de l'extracteur** : pour father 260 et mother 106 triplets manqués, le paragraphe du sujet n'est pas dans le jeu
-  (le fait n'est écrit nulle part) ; 58 dates de publication où la preuve donne l'année (« 2012 ») et le texte la date complète (« October
-  8, 2012 ») — la quantité `date{valeur: 20121008}` n'est pas `20120000`, et écrire les deux donnerait deux dates à chaque œuvre.
-
-Les motifs de faits faux (la précision de `compose.py`, ci-dessus), traités dans la même campagne : « (1936 – December 30, 2015) » et
-« 7 April 1903 – 11 August 1980 » (`detecter_dates` : l'année est à droite du mois, le jour juste à gauche ou juste à droite ; « January
-25, 1881 or 1884 » : la date après « or » est une variante) ; « directed by his older brother N. T. Rama Rao » → l'agent est le nom propre
-(`entites.promouvoir_appositions` : la personne apposée à un nom commun de personne prend sa place, le nom devient son apposition) ; « son
-of John II, Prince of Anhalt-Zerbst » → plus de forme « john ii » seule (`parente._nom_ambigu` : un nom d'un mot ou suivi d'un numéral n'est
-pas une forme d'une désignation plus longue) ; « his third wife, Hildegarde » déjà prise comme mère ne fait plus un `conjoint` avec le
-titre ; « died at his home », « in a road accident », « at the age of », « World War I », « on a farm » ne sont plus des lieux
-(`lieux.NON_LIEUX`) ; « Willi Forst (born Wilhelm Anton Frohs) » : le nom de naissance est un `alias`, pas un lieu, même sans date dans la
-parenthèse (« Mapy Cortés (born María del Pilar Cordero) ») ; « Weston-super-Mare », « Asnières-sur-Seine » : l'interfixe entre deux noms
-propres fait partie du nom (`entites.INTERFIXES`) ; la chaîne de lieux coordonnée (« in Kuh Yakhab Rural District, Dastgerdan District, …,
-Iran ») est suivie jusqu'au bout par `lieux.py`.
-
-| | v10 | finale (`2wiki-contextes.extracteur.rkyv`) |
-|---|---|---|
-| couverture stricte des 31 120 triplets | 66,5 % | **72,9 %** (22 687) |
-| questions dont tous les triplets sont couverts | 38,1 % | 47,8 % |
-| director | 68 % (2 037 sans chemin) | **80 %** (1 198) |
-| publication date | 63 % (711) | **83 %** (286) |
-| father / mother | 51 % (1 060) / 49 % (421) | 53 % (1 027) / 54 % (379) |
-| performer / composer / inception | 26 % / 21 % / 4 % | 58 % / 34 % / 48 % |
-| date of birth / death | 91 % / 82 % | 92 % / 87 % |
-| compose, même `compose.py` (le corrigé du soir) | 27,6 % (3 468), 418 fausses | **34,7 %** (4 366), 539 fausses |
-| événements écrits / refusés | 228 413 / 59 657 | 335 188 / 0 |
-
-Aucune relation ne baisse sauf father entre la première et la dernière réingestion de la campagne (55 → 53 %, 1 763 → 1 697) : les 69
-triplets perdus sont ceux dont la preuve de 2Wiki nomme le père par sa forme courte (« Peter I » pour « Peter I, Duke of Bourbon »,
-« George II », « Siemowit IV ») — c'est la forme « carrefour » retirée pour la précision ; la décision est prise dans ce sens (un père
-faux coûte plus qu'un père manquant), elle se défait en une ligne (`_nom_ambigu`). Les 539 réponses fausses contre 418 : 177 nouvelles,
-51 réparées ; les nouvelles sont presque toutes des questions qui n'avaient pas de réponse (65 father, 39 director, 22 performer vides en
-v10) et qui en ont maintenant une fausse par le saut suivant — un lieu de naissance faux qui existait déjà (« musical family », « sasha
-fierce »), un pays au lieu d'une ville, ou une graphie longue (« władysław odonic duke of greater poland », « thomas monck mp ») que
-`meme_reponse` refuse ; le taux fausses / réponses rendues est le même (10,8 % → 11,0 %). Tests : `tests/test_oeuvres.py` (11), les cas
-ajoutés à `test_parente.py` et `test_dates.py` ; 83 verts sur `poc/tests`. **La suite** : les 1 041 réalisateurs encore sans chemin dont le
-fait est dans le paragraphe (« a film from Island Pictures, directed by » : le participe accroché au distributeur ; « Spaceways …
-black- and- white » : l'analyse casse sur les tirets) ; father 602 (« Hugh of Nesle (d. after 1305), son of » : un fragment sans verbe ;
-« was the eldest son and heir-apparent of King Philip II » ; les désignations absorbant un coordonné d'un mot : « john i duke of bourbon
-and marie ») ; le rôle `moment` à lire dans `compose.py`.
-
-**Point du 25 octobre 2026, fin de soirée — où en est chaque mesure, et ce qu'elle mesure.** Trois mesures de la base et de ses
-lecteurs écrits à la main (elles ne mesurent PAS le modèle) : couverture stricte **72,9 %** (base `2wiki-contextes.rkyv`, troisième
-campagne de l'extracteur, dont la découverte que le rôle « temps » était un mot réservé de takalaya — 59 657 événements et 81 285 liens
-refusés en silence ; renommé « moment ») ; programme à la main `compose.py` **35,0 %** (4 399 / 12 576, lecteurs sur « moment » ;
-c'est la borne de ce que la base permet avec un chemin connu) ; éditabilité du programme à la main **88 / 100** (12 échecs : 7
-« ambigu » — deux pères de noms incompatibles —, 4 seconds faits encore dans la base, 1 fait non relu ; les lecteurs de compose ignorent
-désormais les comptes nuls, parce que takalaya garde visible un lien remis à 0, D15). **La mesure du modèle** (le marcheur, §2.4
-pièce 3) : 41,3 % exact / 26,6 % strict sur le test contre 27,6 % pour le programme à la main sur les mêmes questions, éditabilité
-79 / 100, sur l'ancienne base ; le réentraînement sur la nouvelle base est en cours. **Décidé par l'utilisateur** : le monde 1 (le
-réseau pointe une action parmi celles que takalaya offre ; pas de génération de requête) est complété — ajouter les actions `matching`,
-`closest`, `compare`, `fill`, `step` à l'ensemble fermé, retirer la béquille des titres de contexte au départ (reconnaître les entités
-dans la question seule), apprendre la décision des comparaisons au lieu de l'écrire. Ingestion : les faits jumeaux (« ireland » et
-« irish ») doivent devenir une graphie canonique plus des alias, pour que l'éditabilité touche le fait en une fois.
+**Ce que ça décide.** La thèse tient sur ce banc : le chemin n'est plus écrit par nous, le marcheur l'apprend depuis la base, fait mieux
+que le programme à la main en exact (46,0 contre 34,7 %), presque aussi bien en fondé (32,5 contre 34,7 %), et 84 réponses sur 100
+suivent un fait changé sans réentraînement (les 16 autres tiennent à des faits jumeaux dans la base ou à un autre fait de la même
+personne, pas au marcheur). Quand la couverture monte, le marcheur monte avec elle sans qu'on écrive une ligne. Ce qui le borne : la base
+(55 % des échecs), la coupure à K (19 %), lui (20 %). La suite du marcheur : (1) la coupure — laisser voir 128 sorties ou trier autrement
+que par compte, désormais le deuxième poste ; (2) plus d'époques ou plus de démonstrations quand la base grossit (le fondé est passé
+derrière compose) ; (3) la décision des comparaisons (28 fausses) et le sens « first / later » appris par la table de mots ; (4) la façade :
+`roles()`, `links_typed` et `set_compound_count` ont été ajoutés le soir même et sont employés (`links_typed` vérifié identique à l'ancienne
+lecture sur 3 004 nœuds, 20 934 liens, score du modèle sauvé inchangé à la décimale) ; il manque encore l'id d'un document par son titre
+(`provenance` rend des ids de documents ; remplacé par l'article le plus fréquent dans la provenance des événements du nœud) ; (5) côté
+ingestion, les faits jumeaux (adjectif et pays, ville et « ville, état », « de » dans un nom) qui font qu'une édition n'en change qu'une
+copie. Fichiers : `dev.json.marcheur.pt`, `.marcheur.json`, `.marcheur.test.jsonl` (base finale) ; les mêmes en `.v10` (ancienne base).
+Tests : `tests/test_marcheur.py`, 5 verts (sorties, départ, recherche en largeur, apprentissage + marche, décision), 83 verts sur `poc/tests`.
 
 ## 7.3 — Le calendrier, et les points de décision
 
