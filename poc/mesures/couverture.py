@@ -43,6 +43,7 @@ sys.path.insert(0, str(RACINE_POC))
 
 from cortex.analyse import analyseur  # noqa: E402
 from cortex.extraction import CATEGORIES_NOTION  # noqa: E402
+from ingestion.dates import analyser_date_texte, valeur_de_date  # noqa: E402
 
 CHIFFRES = re.compile(r"\d")
 
@@ -64,6 +65,16 @@ class Resolveur:
         self.nlp = analyseur()
         self.cache: dict[str, tuple[list[int], str]] = {}
 
+    def quantite_date(self, texte: str) -> int | None:
+        """L'id de la quantité d'une date écrite en texte : « 28 August 1921 » → `date{valeur: 19210828}` s'il existe dans la base."""
+        base_date = analyser_date_texte(texte)
+        if base_date is None:
+            return None
+        unite, nombre = self.base.id("date"), self.base.id(valeur_de_date(base_date))
+        if unite is None or nombre is None:
+            return None
+        return self.base.find(unite, [(self.base.vocabulary_id("valeur"), nombre)])
+
     def lemmes(self, texte: str) -> list[str]:
         texte = re.sub(r"\s*\([^)]*\)\s*$", "", texte).replace("-", " ")  # sans la parenthèse finale ; le tiret sépare (entites.py)
         return [t.lemma_.lower() for t in self.nlp(texte) if t.pos_ in CATEGORIES_NOTION and not t.is_punct]
@@ -72,7 +83,9 @@ class Resolveur:
         if texte in self.cache:
             return self.cache[texte]
         if CHIFFRES.search(texte):
-            resultat: tuple[list[int], str] = ([], "valeur numérique")
+            # une date : sa quantité `date{valeur: AAAAMMJJ}` si l'ingestion l'a posée (dates.py) ; sinon la cause reste « valeur numérique »
+            quantite = self.quantite_date(texte)
+            resultat: tuple[list[int], str] = ([quantite], "") if quantite is not None else ([], "valeur numérique")
         else:
             lemmes = self.lemmes(texte)
             trouves: list[int] = []

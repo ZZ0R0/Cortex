@@ -47,6 +47,7 @@ from cortex import analyse, parallele  # noqa: E402
 from cortex.comptage import forme_utile  # noqa: E402
 from cortex.corpus import nettoyer_balisage  # noqa: E402
 from cortex.extraction import Mot, fusionner_groupes, groupes, index_groupes, triplets  # noqa: E402
+from ingestion.dates import ROLE_TEMPS, detecter_dates, est_date, regles_dates, valeur_de_date  # noqa: E402
 from ingestion.entites import fusionner_groupes_contigus, fusionner_noms_propres, ramener_pronoms  # noqa: E402
 
 DONNEES = RACINE_POC / "data"
@@ -169,6 +170,24 @@ class Ingestion:
         self.polarite = base.vocabulary_id("polarité")
         self.evenements_distincts: set[int] = set()
         self.compteurs: Counter[str] = Counter()
+        self.unite_date = base.intern("date")
+        self.dates_cache: dict[str, int] = {}
+
+    def quantite_date(self, base_date: str) -> int:
+        """La quantité takalaya d'une date : `date{valeur: 18991206}`, hash-consée (la même date → le même id), en cache."""
+        q = self.dates_cache.get(base_date)
+        if q is None:
+            q = self.base.quantity(self.unite_date, self.base.number(valeur_de_date(base_date)), None)
+            self.dates_cache[base_date] = q
+        return q
+
+    def lien_date(self, porteur: str, role: str, date: str) -> None:
+        """`porteur →rôle→ date{valeur: n}`, +1 : « dawley →naissance→ d:1877-05-13 »."""
+        try:
+            self.base.accumulate(self.notion(porteur), self.role(role), self.quantite_date(date), 1)
+            self.compteurs["liens_dates"] += 1
+        except Exception:
+            self.compteurs["erreurs_lien"] += 1
 
     def notion(self, texte: str) -> int:
         """L'id d'un mot (créé s'il manque), mis en cache : `intern` ne traverse le pont qu'une fois par mot."""
@@ -192,13 +211,23 @@ class Ingestion:
         gouverneur est un verbe (un événement par verbe et par polarité) ; écrit les autres en liens de profil ; chaque
         événement reçoit la provenance du document.
         """
-        mots = ramener_pronoms(fusionner_noms_propres(mots), titre)       # les entités (ingestion/entites.py)
+        mots = detecter_dates(mots)                                        # les dates d'abord (ingestion/dates.py) : « may » d'une date
+        mots = ramener_pronoms(fusionner_noms_propres(mots), titre)       # n'est pas un nom propre ; puis les entités (entites.py)
         if self.groupes_connus:
             mots = fusionner_groupes_contigus(mots, self.groupes_connus, self.lg_max)
+        # les dates : des liens explicites (naissance, mort, publication, temps) vers leur porteur, en quantités
+        for date, role, porteur in regles_dates(mots):
+            if forme_utile(porteur) or est_date(porteur):
+                self.lien_date(porteur, role, date)
         # un événement par VERBE DE LA PHRASE (sa position), pas par lemme : deux phrases du même article qui emploient
         # « build » font deux événements
         evenements: dict[tuple[int, bool], tuple[str, list[tuple[str, str]]]] = {}
         for t in triplets(mots):
+            if est_date(t.source):
+                # une date dans un événement : la partie `temps`, en quantité (la préposition ne dit rien : « in 1995 » n'est pas un lieu)
+                if 0 <= t.position < len(mots) and mots[t.position].categorie == "VERB" and forme_utile(t.cible):
+                    evenements.setdefault((t.position, t.negation), (t.cible, []))[1].append((ROLE_TEMPS, t.source))
+                continue
             if t.source == t.cible or not forme_utile(t.source) or not forme_utile(t.cible):
                 self.compteurs["triplets_ecartes"] += 1
                 continue
@@ -223,7 +252,7 @@ class Ingestion:
         vues: set[tuple[int, int]] = set()
         parts_ids: list[tuple[int, int]] = []
         for role, source in parties:
-            paire = (self.role(role), self.notion(source))
+            paire = (self.role(role), self.quantite_date(source) if est_date(source) else self.notion(source))
             if paire not in vues:
                 vues.add(paire)
                 parts_ids.append(paire)
