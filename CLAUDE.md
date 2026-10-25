@@ -201,13 +201,9 @@ lues dans la question seule (`depart.py`, plus de titres de contexte). **Sur 2 4
 (extracteur2) : 47,5 % exact (46,7 % sans compter les alias du nœud d'arrêt), 35,0 % fondées (juste ET arrêté sur le bon nœud), contre
 34,4 % pour le programme à la main sur les mêmes questions ; borne (un chemin ≤ 2 existe) 64,9 %. Éditabilité 91 / 100.** Échecs :
 pas de chemin dans la base 38 %, mauvais pas du réseau 34 % (sous-entraîné pour le choix à deux niveaux : la perte baisse encore à
-20 époques), coïncidences 13 %. En cours : entraînement jusqu'au plateau de validation (découpage train/validation/test), modèle
-plus large, puis base `2wiki-tout` (contextes de train + dev) avec les questions de train comme démonstrations.
-
-**takalaya, façade enrichie le 25 octobre au soir** (commit `ed5b6af`) : `set_compound_count(ev, n)` (fixer le compte d'un
-composé ; 0 = il ne pèse plus rien), `links_typed(n)` → [(rôle, cible, compte)], `roles()`. Après toute modification Rust :
-`cargo build --release --features python`, puis copier `target/release/libtakalaya.so` vers `.venv/lib/python3.13/site-packages/
-takalaya.so` **par un fichier temporaire et `mv`** (jamais `cp` direct : un processus qui tourne plante).
+20 époques), coïncidences 13 %. **Repris en main par l'assistant dans la nuit du 25 au 26 octobre** (décision de l'utilisateur) : démonstrations guidées par les
+preuves, liens génériques marqués, voisinage des cibles, recherche en faisceau (B = 8), vérificateur par contraste et refus sous
+seuil (PLAN §7.4 « Le marcheur repris en main ») ; les erreurs par cas de figure : `poc/data/jeux/2wiki/dev.json.marcheur.erreurs.md`.
 
 **Le monde A est validé (25 octobre 2026, `docs/PLAN-INTELLECT.md` §2.4)** : pas de modèle de langue entraîné de zéro ; un lecteur
 déterministe (spaCy + extracteur, k lectures), des plongements de notions calculés depuis les PMI de takalaya, une politique à pointeur
