@@ -53,7 +53,7 @@ VERBE_DU_SAUT = {"director": "direct", "performer": "perform", "composer": "comp
                  "parent": "parent", "child": "parent", "spouse": "conjoint", "sibling": "frere_soeur",
                  "naissance": "bear", "mort": "die", "publication": "release", "lieu_bear": "bear", "lieu_die": "die"}
 # un saut qui lit un lien → les rôles de lien qu'il essaie, dans l'ordre du répondeur
-ROLES_DU_SAUT = {"naissance": ["naissance"], "mort": ["mort"], "publication": ["publication", "temps"],
+ROLES_DU_SAUT = {"naissance": ["naissance"], "mort": ["mort"], "publication": ["publication", "moment"],
                  "lieu_bear": ["lieu_naissance"], "lieu_die": ["lieu_mort"], "pays": ["nationalite", "pays"]}
 CATEGORIE_DU_SAUT = {**{s: "date" for s in SAUTS_DATE}, **{s: "lieu" for s in SAUTS_LIEU}, "pays": "pays", "director": "realisateur",
                      "father": "parente", "mother": "parente", "parent": "parente", "child": "parente", "spouse": "parente", "sibling": "parente"}
@@ -167,17 +167,17 @@ class Editeur:
         f = self._lien(porteur, saut, None, meme_date)
         if f is not None:
             return f
-        f = self._partie_evenement(porteur, VERBE_DU_SAUT[saut], meme_date, role=self.rep.roles["temps"])
+        f = self._partie_evenement(porteur, VERBE_DU_SAUT[saut], meme_date, role=self.rep.roles["moment"])
         if f is not None or saut != "publication":
             return f
-        f = self._lien(porteur, "temps", None, meme_date)
+        f = self._lien(porteur, "moment", None, meme_date)
         if f is not None:
             return f
         for ev in self.base.occurrences_all(porteur)[:20]:
             if self.base.head(ev) in self.rep.verbes_sortie:
-                q = self.base.part(ev, self.rep.roles["temps"])
+                q = self.base.part(ev, self.rep.roles["moment"])
                 if q is not None and meme_date(q):
-                    return Fait("evenement", porteur, self.rep.roles["temps"], q, self.base.compound_count(ev) or 0, ev, self.base.head(ev))
+                    return Fait("evenement", porteur, self.rep.roles["moment"], q, self.base.compound_count(ev) or 0, ev, self.base.head(ev))
         return None
 
     def _lien(self, porteur: int, nom_role: str, cible: int | None, critere=None) -> Fait | None:

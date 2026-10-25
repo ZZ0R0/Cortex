@@ -40,7 +40,7 @@ from cortex.comptage import forme_utile  # noqa: E402
 from cortex.extraction import ROLES_PREPOSITION, index_groupes, triplets  # noqa: E402
 from ingestion.entites import fusionner_groupes_contigus, fusionner_noms_propres  # noqa: E402
 
-ROLE_DU_MOT = {"who": "agent", "whom": "beneficiaire", "what": "patient", "where": "lieu", "when": "temps"}
+ROLE_DU_MOT = {"who": "agent", "whom": "beneficiaire", "what": "patient", "where": "lieu", "when": "moment"}
 AUXILIAIRES = {"can", "do", "will", "could", "would", "may", "must", "should"}
 
 

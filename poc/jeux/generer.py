@@ -32,12 +32,12 @@ sys.path.insert(0, str(RACINE_POC))
 
 # le mot interrogatif d'un rôle masqué, la préposition qui introduit un rôle gardé, et la préposition qui reste en fin de question
 # quand le rôle est masqué (« Where does the name come from? »)
-INTERROGATIFS = {"agent": "Who", "patient": "What", "lieu": "Where", "temps": "When", "instrument": "What",
+INTERROGATIFS = {"agent": "Who", "patient": "What", "lieu": "Where", "moment": "When", "instrument": "What",
                  "beneficiaire": "Who", "origine": "Where", "destination": "Where"}
-PREPOSITIONS = {"agent": "", "patient": "", "lieu": "in", "temps": "during", "instrument": "with", "beneficiaire": "to",
+PREPOSITIONS = {"agent": "", "patient": "", "lieu": "in", "moment": "during", "instrument": "with", "beneficiaire": "to",
                 "origine": "from", "destination": "to"}
 TRAINANTES = {"instrument": "with", "beneficiaire": "to", "origine": "from", "destination": "to"}
-ORDRE = ["patient", "beneficiaire", "lieu", "origine", "destination", "instrument", "temps"]
+ORDRE = ["patient", "beneficiaire", "lieu", "origine", "destination", "instrument", "moment"]
 
 
 def phrase(verbe: str, parties: dict[str, str], masque: str) -> str:

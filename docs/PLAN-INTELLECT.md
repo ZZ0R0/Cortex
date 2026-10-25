@@ -936,6 +936,20 @@ black- and- white » : l'analyse casse sur les tirets) ; father 602 (« Hugh of 
 « was the eldest son and heir-apparent of King Philip II » ; les désignations absorbant un coordonné d'un mot : « john i duke of bourbon
 and marie ») ; le rôle `moment` à lire dans `compose.py`.
 
+**Point du 25 octobre 2026, fin de soirée — où en est chaque mesure, et ce qu'elle mesure.** Trois mesures de la base et de ses
+lecteurs écrits à la main (elles ne mesurent PAS le modèle) : couverture stricte **72,9 %** (base `2wiki-contextes.rkyv`, troisième
+campagne de l'extracteur, dont la découverte que le rôle « temps » était un mot réservé de takalaya — 59 657 événements et 81 285 liens
+refusés en silence ; renommé « moment ») ; programme à la main `compose.py` **35,0 %** (4 399 / 12 576, lecteurs sur « moment » ;
+c'est la borne de ce que la base permet avec un chemin connu) ; éditabilité du programme à la main **88 / 100** (12 échecs : 7
+« ambigu » — deux pères de noms incompatibles —, 4 seconds faits encore dans la base, 1 fait non relu ; les lecteurs de compose ignorent
+désormais les comptes nuls, parce que takalaya garde visible un lien remis à 0, D15). **La mesure du modèle** (le marcheur, §2.4
+pièce 3) : 41,3 % exact / 26,6 % strict sur le test contre 27,6 % pour le programme à la main sur les mêmes questions, éditabilité
+79 / 100, sur l'ancienne base ; le réentraînement sur la nouvelle base est en cours. **Décidé par l'utilisateur** : le monde 1 (le
+réseau pointe une action parmi celles que takalaya offre ; pas de génération de requête) est complété — ajouter les actions `matching`,
+`closest`, `compare`, `fill`, `step` à l'ensemble fermé, retirer la béquille des titres de contexte au départ (reconnaître les entités
+dans la question seule), apprendre la décision des comparaisons au lieu de l'écrire. Ingestion : les faits jumeaux (« ireland » et
+« irish ») doivent devenir une graphie canonique plus des alias, pour que l'éditabilité touche le fait en une fois.
+
 ## 7.3 — Le calendrier, et les points de décision
 
 | Phase | Durée estimée | Décision à prendre avant |

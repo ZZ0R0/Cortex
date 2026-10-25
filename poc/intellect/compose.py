@@ -255,7 +255,7 @@ class RepondeurCompose:
     def __init__(self, base) -> None:
         self.base = base
         self.resolveur = Resolveur(base, souple=False)
-        self.roles = {r: base.vocabulary_id(r) for r in ("agent", "patient", "lieu", "temps", "naissance", "mort", "publication", "valeur",
+        self.roles = {r: base.vocabulary_id(r) for r in ("agent", "patient", "lieu", "moment", "naissance", "mort", "publication", "valeur",
                                                         "enfant", "pere", "mere", "parent", "epoux", "membre",
                                                         "lieu_naissance", "lieu_mort", "nationalite", "pays")}
         self.verbes = {v: base.id(v) for v in ("direct", "bear", "die", "release", "write", "produce", "perform", "compose",
@@ -263,6 +263,16 @@ class RepondeurCompose:
         self.verbes_sortie = {base.id(v) for v in ("release", "premiere", "air", "publish", "broadcast", "debut", "open") if base.id(v) is not None}
 
     # ── les sauts ──
+    def _links(self, e: int, role: int) -> list[tuple[int, int]]:
+        """Les cibles d'un rôle de l'entité, SANS les comptes nuls : un lien remis à 0 (`replace`, une correction humaine) reste listé
+        par takalaya (D15 : zéro est un compte valide, l'humain le voit dans le texte), mais il n'est plus un fait pour le répondeur.
+        Exemple : après `replace(güneş, naissance, date 2014, 0)`, le lien n'est plus lu ; la date de 1998 l'est."""
+        return [(c, n) for c, n in self.base.links(e, role) if n > 0]
+
+    def _occurrences(self, e: int) -> list[int]:
+        """Les événements où l'entité est une partie, SANS ceux dont le compte est nul (`set_compound_count(ev, 0)`)."""
+        return [ev for ev in self.base.occurrences_all(e) if (self.base.compound_count(ev) or 0) > 0]
+
     def entite(self, texte: str) -> int | None:
         ids, _ = self.resolveur.resoudre(texte.strip(" .?,"))
         return ids[0] if ids else None
@@ -272,7 +282,7 @@ class RepondeurCompose:
         verbe = self.verbes.get(tete) or self.base.id(tete)
         if verbe is None:
             return []
-        evs = [x for x in self.base.occurrences_all(e) if self.base.head(x) == verbe]
+        evs = [x for x in self._occurrences(e) if self.base.head(x) == verbe]
         evs.sort(key=lambda x: -(self.base.compound_count(x) or 0))
         return evs
 
@@ -282,7 +292,7 @@ class RepondeurCompose:
         r = self.roles.get(role)
         if r is None:
             return []
-        cibles = sorted(self.base.links(e, r), key=lambda c: -c[1])
+        cibles = sorted(self._links(e, r), key=lambda c: -c[1])
         return [c for c, _ in cibles]
 
     def agent(self, e: int, verbe: str) -> int | None:
@@ -315,13 +325,13 @@ class RepondeurCompose:
         l'événement (`bear`, `die`, `release`) où elle est partie avec une partie `temps`. Entre plusieurs liens, le plus compté, à compte
         égal le premier (préférer la date la plus précise a été essayé : « Lucrèce Borgia » a « 1953 » et « 2009-05-26 », la précise
         est la fausse)."""
-        for q, _ in sorted(self.base.links(e, self.roles[role]), key=lambda c: -c[1]):
+        for q, _ in sorted(self._links(e, self.roles[role]), key=lambda c: -c[1]):
             v = self.valeur_date(q)
             if v is not None:
                 return v
         verbe = {"naissance": "bear", "mort": "die", "publication": "release"}[role]
         for ev in self.evenements(e, verbe):
-            q = self.base.part(ev, self.roles["temps"])
+            q = self.base.part(ev, self.roles["moment"])
             if q is not None:
                 v = self.valeur_date(q)
                 if v is not None:
@@ -329,12 +339,12 @@ class RepondeurCompose:
         if role == "publication":
             # « Blind Shaft (2003) », « the 2003 film Blind Shaft » : la date est rattachée au titre par le rôle `temps` (dates.py, règle 4) ;
             # pour une œuvre, c'est sa date de sortie. Un événement de sortie (`premiere`, `air`…) où l'œuvre est partie vaut aussi.
-            for q, _ in self.base.links(e, self.roles["temps"]):
+            for q, _ in self._links(e, self.roles["moment"]):
                 v = self.valeur_date(q)
                 if v is not None:
                     return v
-            for ev in self.base.occurrences_all(e)[:20]:
-                q = self.base.part(ev, self.roles["temps"])
+            for ev in self._occurrences(e)[:20]:
+                q = self.base.part(ev, self.roles["moment"])
                 if q is not None and self.base.head(ev) in self.verbes_sortie:
                     v = self.valeur_date(q)
                     if v is not None:
