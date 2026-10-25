@@ -12,3 +12,4 @@ pyarrow>=20              # lecture des fichiers parquet (verifier.py compte les 
 requests>=2.32           # téléchargement HTTP avec reprise (telecharger.py)
 numpy>=2                 # le POC existant (graphe.npz)
 pytest>=8                # les tests : cd poc && ../.venv/bin/python -m pytest tests -q
+tensorboard>=2.17  # le suivi des entraînements du marcheur (poc/intellect/entrainer_marcheur.py), port 6006

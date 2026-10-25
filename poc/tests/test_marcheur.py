@@ -9,7 +9,7 @@ import torch
 
 from cortex.analyse import analyser
 from ingestion.vers_takalaya import FAMILLES, Ingestion
-from intellect.marcheur import (CASE_REPONDRE, DIM, FINALES, K, SAUTS, But, Relation, nom_de_relation, Depart, Encodeur, Etat, Graphe, Marcheur, ReseauMarcheur, au_test,
+from intellect.marcheur import (CASE_REPONDRE, DIM, FINALES, K, SAUTS, But, Relation, nom_de_relation, partage, Depart, Encodeur, Etat, Graphe, Marcheur, ReseauMarcheur, au_test,
                                 exemples_de_demonstration, finale_attendue, lots, nom_de_sortie, perte_cases_justes,
                                 plus_courts_chemins, sous_buts)
 from intellect.plongements import Plongements
@@ -167,6 +167,11 @@ def test_decision_et_preuves():
     q2 = {"evidences": [["A", "director", "X"], ["B", "director", "Y"], ["X", "date of birth", "1900"], ["Y", "date of birth", "1950"]]}
     assert sous_buts(q2, [("A", 1), ("B", 2)]) == ["1900", "1950"]
     assert isinstance(au_test("Who?"), bool)
+    # les trois parts : le test est exactement `au_test`, les deux autres se partagent le reste (~10 % / ~70 %)
+    questions = [f"Who is the mother of person {i}?" for i in range(5000)]
+    parts = [partage(q) for q in questions]
+    assert all((p == "test") == au_test(q) for p, q in zip(parts, questions))
+    assert 0.08 < parts.count("validation") / 5000 < 0.12 and 0.66 < parts.count("entrainement") / 5000 < 0.74
 
 
 def test_relations_et_sauts():

@@ -43,7 +43,9 @@ sys.path.insert(0, str(RACINE_POC))
 from intellect.compose import meme_reponse  # noqa: E402
 from intellect.marcheur import (CASE_REPONDRE, FINALES, H, K, PARENTHESE_FINALE, But, Demonstration, Depart, Encodeur, Etat, Graphe,  # noqa: E402
                                 Marcheur, ReseauMarcheur, Sortie, au_test, charger, exemples_de_demonstration, finale_attendue, lots,
-                                nom_de_sortie, perte_cases_justes, plus_courts_chemins, sous_buts)
+                                Tenseurs, nom_de_sortie, partage, perte_cases_justes, plus_courts_chemins, profil_par_question,
+                                profil_remettre, sous_buts)
+import copy  # noqa: E402
 
 COUT_PAS = 0.02
 _GRAPHE_RECOMPENSE: list = []   # le graphe courant, pour que la récompense du renforcement compte les alias
@@ -330,7 +332,7 @@ def recompense(p: dict, r) -> float:
 
 
 def epoque_renforcement(marcheur: Marcheur, optimiseur, prepares_train: list[dict], exemples_imitation_, lot: int, appareil: str,
-                        ligne_de_base: list[float], melange: float = 0.5) -> dict:
+                        ligne_de_base: list[float], melange: float = 0.5, tenseurs: Tenseurs | None = None) -> dict:
     """Une époque de REINFORCE : des marches tirées au sort sur les questions d'apprentissage, la récompense (1 si le texte d'arrêt est la
     réponse, 0 sinon, −0,02 par pas), la perte −Σ (R − b)·log p ; un lot d'imitation est ajouté à chaque pas (`melange`) pour que la
     politique ne s'effondre pas sur « répondre ici »."""
@@ -351,9 +353,12 @@ def epoque_renforcement(marcheur: Marcheur, optimiseur, prepares_train: list[dic
         if not pertes:
             continue
         perte = torch.stack(pertes).mean()
-        if exemples_imitation_ and melange > 0:
-            im = random.sample(exemples_imitation_, min(lot, len(exemples_imitation_)))
-            t = next(lots(im, len(im), appareil))
+        if melange > 0 and (tenseurs is not None or exemples_imitation_):
+            if tenseurs is not None:
+                t = tenseurs.lot_aleatoire(lot)
+            else:
+                im = random.sample(exemples_imitation_, min(lot, len(exemples_imitation_)))
+                t = next(lots(im, len(im), appareil))
             perte = perte + melange * perte_cases_justes(marcheur.reseau(*t[:8]), t[8])
         optimiseur.zero_grad()
         perte.backward()
@@ -454,106 +459,216 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--jeu", type=Path, required=True)
     p.add_argument("--compose", type=Path, default=None, help="le .jsonl de compose.py sur le même jeu (défaut : <jeu>.compose.<base>.jsonl)")
     p.add_argument("--preparer", action="store_true", help="(re)calcule les démonstrations")
+    p.add_argument("--preparer-seulement", action="store_true", help="prépare les démonstrations (du jeu et des jeux d'entraînement), imprime la borne, et s'arrête")
     p.add_argument("--processus", type=int, default=8)
-    p.add_argument("--epoques", type=int, default=12)
+    p.add_argument("--epoques", type=int, default=0, help="0 : jusqu'au plateau de validation (--patience) ; sinon un nombre fixe")
     p.add_argument("--epoques-renforcement", type=int, default=6)
     p.add_argument("--lot", type=int, default=128)
     p.add_argument("--limite", type=int, default=None)
     p.add_argument("--editabilite", type=int, default=20)
+    p.add_argument("--jeux-entrainement", type=Path, nargs="*", default=[], help="d'autres jeux (train.json de 2Wiki) dont les questions servent à l'entraînement seulement")
+    p.add_argument("--limite-entrainement", type=int, default=None, help="au plus N questions prises dans chaque jeu supplémentaire")
+    p.add_argument("--patience", type=int, default=5, help="arrêt quand les fondées de validation n'ont pas monté depuis N époques (avec --epoques 0 : illimité)")
+    p.add_argument("--lr", type=float, default=3e-4)
+    p.add_argument("--lot-renforcement", type=int, default=96, help="questions par lot de REINFORCE (le graphe de toutes les marches du lot est gardé : 256 faisait déborder la carte)")
+    p.add_argument("--d", type=int, default=256)
+    p.add_argument("--couches", type=int, default=2)
     p.add_argument("--modele", type=Path, default=None, help="un .pt sauvé : rejoue l'évaluation et l'éditabilité sans réentraîner (avec --epoques 0)")
     p.add_argument("--mode", choices=["plat", "relations"], default="plat", help="plat : K sorties confondues ; relations : la relation puis la cible (matching à deux niveaux)")
     p.add_argument("--sauts", action="store_true", help="ajoute les actions closest et step (≤ 8 cibles chacune)")
     p.add_argument("--decision", choices=["compose", "apprise"], default="compose", help="les traits du pas de décision : meme_pays (compose) ou alias / même id / plongements (apprise)")
     p.add_argument("--depart", choices=["titres", "question"], default="titres", help="l'évaluation finale avec les entités des titres du contexte, ou de la question seule (intellect/depart.py)")
     p.add_argument("--etiquette", default="")
+    p.add_argument("--nom-run", default=None, help="le dossier TensorBoard (poc/data/journaux/marcheur/<nom>) ; défaut : l'étiquette ou la date")
     p.add_argument("--graine", type=int, default=0)
     args = p.parse_args(argv)
     t0 = time.time()
     torch.manual_seed(args.graine)
     random.seed(args.graine)
-    chemin_demos = Path(f"{args.jeu}.marcheur.demos.{args.mode}{'.sauts' if args.sauts else ''}.jsonl")
-    questions = json.load(open(args.jeu, encoding="utf-8"))
-    if args.limite:
-        questions = questions[: args.limite]
-    if args.preparer or not chemin_demos.exists():
-        prepares = preparer(args.base, questions, chemin_demos, min(args.processus, 6), args.mode, args.sauts)
-    else:
-        prepares = [json.loads(l) for l in open(chemin_demos, encoding="utf-8")]
-        if args.limite:
-            prepares = prepares[: args.limite]
-    prepares = [p for p in prepares if p["type"] in DEUX_ENTITES or p["type"] in ("compositional", "inference")]
-    for p_ in prepares:
-        p_["entites"] = [tuple(e) for e in p_["entites"]]
+    suffixe = f"{args.base.stem}.{args.mode}{'.sauts' if args.sauts else ''}"
+
+    def charger_prepares(jeu: Path, limite: int | None, forcer: bool) -> list[dict]:
+        """Les démonstrations d'un jeu, depuis le cache `<jeu>.marcheur.demos.<base>.<mode>[.sauts].jsonl`, ou préparées (6 processus)."""
+        chemin = Path(f"{jeu}.marcheur.demos.{suffixe}.jsonl")
+        if forcer or not chemin.exists():
+            qs = json.load(open(jeu, encoding="utf-8"))
+            if limite:
+                qs = qs[:limite]
+            out = preparer(args.base, qs, chemin, min(args.processus, 6), args.mode, args.sauts)
+        else:
+            out = [json.loads(l) for l in open(chemin, encoding="utf-8")]
+            if limite:
+                out = out[:limite]
+        out = [p for p in out if p["type"] in DEUX_ENTITES or p["type"] in ("compositional", "inference")]
+        for p_ in out:
+            p_["entites"] = [tuple(e) for e in p_["entites"]]
+        return out
+
+    prepares = charger_prepares(args.jeu, args.limite, args.preparer)
+    textes_dev = {p_["question"] for p_ in prepares}
+    supplement: list[dict] = []
+    for jeu in args.jeux_entrainement:
+        sup = charger_prepares(jeu, args.limite_entrainement, args.preparer)
+        supplement += [p_ for p_ in sup if p_["question"] not in textes_dev]      # jamais une question du dev (donc jamais du test)
+    if supplement:
+        print(f"{len(supplement):,} questions d'entraînement supplémentaires ({', '.join(j.name for j in args.jeux_entrainement)})")
     borne = mesurer_borne(prepares)
+    if args.preparer_seulement:
+        print(f"borne ≤ {LONGUEUR_DEMO} pas : {borne['borne_2']:.1%} sur {borne['questions']:,} questions du jeu ; {len(supplement):,} questions supplémentaires préparées")
+        return
     print(f"borne (un chemin existe, {K} sorties, mode {args.mode}{', sauts' if args.sauts else ''}) : ≤ {LONGUEUR_DEMO} pas {borne['borne_2']:.1%} · ≤ {H} pas {borne['borne_4']:.1%}"
           f" sur {borne['questions']:,} questions · par saut {borne['chemin_saut']}")
     for t, c in borne["par_type"].items():
         print(f"  {t:<18} ≤2 {c['borne_2']:.1%} · ≤4 {c['borne_4']:.1%}  longueurs {c['longueurs']}  entité absente {c.get('entite_absente', 0)}  hors K {c.get('hors_k', 0)}  sans chemin {c.get('sans_chemin', 0)}")
         for chemin, nb in c["chemins_frequents"][:4]:
             print(f"      {nb:>5}  {chemin}")
-    base, graphe, enc, marcheur = charger(args.base, args.modele, mode=args.mode, sauts=args.sauts, decision=args.decision)
+    base, graphe, enc, marcheur = charger(args.base, args.modele, mode=args.mode, sauts=args.sauts, decision=args.decision, d=args.d, couches=args.couches)
     _GRAPHE_RECOMPENSE.append(graphe)
     appareil = marcheur.appareil
     carte = torch.cuda.get_device_name(0) if appareil == "cuda" else "cpu"
-    train = [p_ for p_ in prepares if not au_test(p_["question"])]
+    # les trois parts : le test (exactement les questions de `au_test`), la validation (décide l'arrêt), l'entraînement (+ les jeux supplémentaires)
+    train = [p_ for p_ in prepares if partage(p_["question"]) == "entrainement"] + supplement
+    validation = [p_ for p_ in prepares if partage(p_["question"]) == "validation"]
     test = [p_ for p_ in prepares if au_test(p_["question"])]
     t1 = time.time()
     exemples = exemples_imitation(enc, train)
-    print(f"{len(train):,} questions d'apprentissage, {len(test):,} de test · {len(exemples):,} pas de démonstration encodés en {time.time() - t1:.0f} s · {carte}")
+    import resource
+    rss_go = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1e6
+    print(f"{len(train):,} questions d'entraînement, {len(validation):,} de validation, {len(test):,} de test · {len(exemples):,} pas de démonstration"
+          f" encodés en {time.time() - t1:.0f} s ({rss_go:.1f} Go de mémoire) · {carte}")
     compose_justes = charger_compose(args.compose or Path(f"{args.jeu}.compose.{args.base.stem}.jsonl"))
-    print(f"réseau : {sum(x.numel() for x in marcheur.reseau.parameters()):,} paramètres")
-    optimiseur = torch.optim.AdamW(marcheur.reseau.parameters(), lr=3e-4, weight_decay=0.01)
+    print(f"réseau : {sum(x.numel() for x in marcheur.reseau.parameters()):,} paramètres (d = {args.d}, {args.couches} couches) · lot {args.lot} · lr {args.lr}")
+    # le départ sur la question seule, pour le test (la mesure honnête, la seule rapportée) ; la validation garde les entités des démonstrations
+    entites_q = None
+    if args.depart == "question":
+        try:
+            depart_q = Depart(base, "question")
+            t_q = time.time()
+            entites_q = {p_["question"]: depart_q.entites(p_["question"]) for p_ in test}
+            print(f"départ sur la question seule : {len(entites_q):,} questions de test résolues en {time.time() - t_q:.0f} s")
+        except ImportError as erreur:
+            print(f"départ sur la question seule : impossible, intellect/depart.py manque ({erreur}) ; départ par les titres")
+
+    def test_final(detail: str | None = None) -> dict:
+        return evaluer(marcheur, test, compose_justes, detail=Path(f"{args.jeu}.marcheur{args.etiquette}.{detail}.jsonl") if detail else None,
+                       entites_par_question=entites_q)
+
+    from torch.utils.tensorboard import SummaryWriter
+    nom_run = args.nom_run or (args.etiquette.strip(".") or time.strftime("%Y%m%d-%H%M%S"))
+    tb = SummaryWriter(log_dir=str(RACINE_POC / "data" / "journaux" / "marcheur" / nom_run))
+    tb.add_text("reglages", json.dumps({k: str(v) for k, v in vars(args).items()}, ensure_ascii=False))
+    if appareil == "cuda":
+        torch.cuda.reset_peak_memory_stats()
+    t_t = time.time()
+    tenseurs = Tenseurs(exemples, appareil)                      # les exemples résidents sur la carte, une fois
+    print(f"exemples empilés sur la carte en {time.time() - t_t:.0f} s · {torch.cuda.memory_allocated() / 1e9 if appareil == 'cuda' else 0:.2f} Go", flush=True)
+    optimiseur = torch.optim.AdamW(marcheur.reseau.parameters(), lr=args.lr, weight_decay=0.01)
+    planificateur = torch.optim.lr_scheduler.ReduceLROnPlateau(optimiseur, mode="max", factor=0.5, patience=2)   # la décroissance : ÷2 quand la validation stagne 2 époques
     journal = []
     t_app = time.time()
-    for epoque in range(args.epoques):
+    meilleur = {"fondees": -1.0, "epoque": 0, "etat": copy.deepcopy(marcheur.reseau.state_dict())}
+    sans_amelioration = 0
+    epoque = 0
+    while args.modele is None and (args.epoques == 0 or epoque < args.epoques):
+        epoque += 1
         marcheur.reseau.train()
-        random.shuffle(exemples)
         total = 0.0
-        for lot in lots(exemples, args.lot, appareil):
+        t_e = time.time()
+        for lot in tenseurs.lots(args.lot):
             optimiseur.zero_grad()
             perte = perte_cases_justes(marcheur.reseau(*lot[:8]), lot[8])
             perte.backward()
             torch.nn.utils.clip_grad_norm_(marcheur.reseau.parameters(), 1.0)
             optimiseur.step()
             total += float(perte) * lot[0].shape[0]
-        ev = evaluer(marcheur, test, compose_justes)
-        journal.append({"phase": "imitation", "epoque": epoque + 1, "perte": round(total / len(exemples), 4), "marcheur": ev["marcheur"]})
-        print(f"imitation {epoque + 1}: perte {total / len(exemples):.3f} · test : marcheur {ev['marcheur']:.1%} (fondées {ev['fondees']:.1%}) · compose {ev['compose']:.1%} · borne {ev['borne']:.1%} · refus {ev['refus']}"
-              f" · " + " ".join(f"{t[:5]} {c['marcheur']:.1%}" for t, c in ev["par_type"].items()), flush=True)
+        duree_epoque = time.time() - t_e
+        profil_remettre()
+        t_v = time.time()
+        ev = evaluer(marcheur, validation, None)
+        duree_validation = time.time() - t_v
+        profil_validation = profil_par_question()
+        planificateur.step(ev["fondees"])
+        journal.append({"phase": "imitation", "epoque": epoque, "perte": round(total / len(exemples), 4), "validation_fondees": ev["fondees"],
+                        "validation_exact": ev["marcheur"], "lr": optimiseur.param_groups[0]["lr"], "duree_epoque_s": round(duree_epoque, 1)})
+        if ev["fondees"] > meilleur["fondees"]:
+            meilleur = {"fondees": ev["fondees"], "epoque": epoque, "etat": copy.deepcopy(marcheur.reseau.state_dict())}
+            sans_amelioration = 0
+        else:
+            sans_amelioration += 1
+        restantes = (args.epoques - epoque) if args.epoques else (args.patience - sans_amelioration)
+        duree_moyenne = (time.time() - t_app) / epoque
+        memoire_go = torch.cuda.memory_allocated() / 1e9 if appareil == "cuda" else 0.0
+        tb.add_scalar("imitation/perte", total / len(exemples), epoque)
+        tb.add_scalar("validation/fondees", ev["fondees"], epoque)
+        tb.add_scalar("validation/exact", ev["marcheur"], epoque)
+        tb.add_scalar("imitation/lr", optimiseur.param_groups[0]["lr"], epoque)
+        tb.add_scalar("temps/epoque_s", duree_epoque, epoque)
+        tb.add_scalar("temps/validation_s", duree_validation, epoque)
+        tb.add_scalar("carte/memoire_go", memoire_go, epoque)
+        tb.add_scalar("eta_minutes", restantes * duree_moyenne / 60, epoque)
+        for k, v in profil_validation.items():
+            if k != "questions":
+                tb.add_scalar(f"profil_validation/{k}", v, epoque)
+        journal[-1].update({"duree_validation_s": round(duree_validation, 1), "profil_validation": profil_validation})
+        print(f"imitation {epoque}: perte {total / len(exemples):.3f} · validation : exact {ev['marcheur']:.1%} · fondées {ev['fondees']:.1%} (meilleur {meilleur['fondees']:.1%} à l'époque {meilleur['epoque']})"
+              f" · lr {optimiseur.param_groups[0]['lr']:.1e} · époque {duree_epoque:.0f} s (carte seule) + validation {duree_validation:.0f} s"
+              f" [par question : takalaya {profil_validation['takalaya_ms']} ms, encodage {profil_validation['encodage_python_ms']} ms, carte {profil_validation['carte_ms']} ms]"
+              f" · carte {memoire_go:.1f} Go · reste ≈ {restantes * duree_moyenne / 60:.0f} min", flush=True)
+        if args.epoques == 0 and sans_amelioration >= args.patience:
+            print(f"plateau de validation : {args.patience} époques sans progrès, retour à l'époque {meilleur['epoque']}")
+            break
+    marcheur.reseau.load_state_dict(meilleur["etat"])
+    duree_imitation = time.time() - t_app
+    memoire_carte_go = round(torch.cuda.max_memory_allocated() / 1e9, 2) if appareil == "cuda" else 0.0
+    if args.modele is None:   # le modèle d'imitation est sauvé avant le renforcement (un plantage du renforcement ne doit rien perdre)
+        torch.save({"etat": marcheur.reseau.state_dict(), "roles": enc.noms_roles,
+                    "forme": {"mode": args.mode, "sauts": args.sauts, "decision": args.decision, "d": args.d, "couches": args.couches}},
+                   Path(f"{args.jeu}.marcheur{args.etiquette}.imitation.pt"))
+    ev_imitation = test_final("test.imitation")
+    print(f"test après imitation seule (époque {meilleur['epoque']}) : exact {ev_imitation['marcheur']:.1%} (strict {ev_imitation['marcheur_strict']:.1%}) · fondées {ev_imitation['fondees']:.1%}"
+          f" · compose {ev_imitation['compose']:.1%} · borne {ev_imitation['borne']:.1%} · carte {memoire_carte_go} Go", flush=True)
+    # le renforcement après le plateau, mesuré seul : le meilleur état par la validation est gardé
+    t_rl = time.time()
     ligne_de_base: list[float] = []
-    optimiseur = torch.optim.AdamW(marcheur.reseau.parameters(), lr=1e-4, weight_decay=0.01)
+    optimiseur = torch.optim.AdamW(marcheur.reseau.parameters(), lr=args.lr / 3, weight_decay=0.01)
+    meilleur_rl = {"fondees": evaluer(marcheur, validation, None)["fondees"], "epoque": 0, "etat": copy.deepcopy(marcheur.reseau.state_dict())}
     for epoque in range(args.epoques_renforcement):
-        r = epoque_renforcement(marcheur, optimiseur, train, exemples, 256, appareil, ligne_de_base)
-        ev = evaluer(marcheur, test, compose_justes)
-        journal.append({"phase": "renforcement", "epoque": epoque + 1, **r, "marcheur": ev["marcheur"]})
-        print(f"renforcement {epoque + 1}: récompense {r['recompense_moyenne']:.3f} · test : marcheur {ev['marcheur']:.1%} (fondées {ev['fondees']:.1%}) · compose {ev['compose']:.1%} · refus {ev['refus']}"
-              f" · " + " ".join(f"{t[:5]} {c['marcheur']:.1%}" for t, c in ev["par_type"].items()), flush=True)
-    duree_app = time.time() - t_app
-    ev = evaluer(marcheur, test, compose_justes, detail=Path(f"{args.jeu}.marcheur{args.etiquette}.test.jsonl"))
-    ev_question = None
-    if args.depart == "question":
-        try:
-            depart_q = Depart(base, "question")
-        except ImportError as erreur:
-            print(f"départ sur la question seule : impossible, intellect/depart.py manque ({erreur})")
-            depart_q = None
-        if depart_q is not None:
-            t_q = time.time()
-            entites_q = {p_["question"]: depart_q.entites(p_["question"]) for p_ in test}
-            ev_question = evaluer(marcheur, test, compose_justes, detail=Path(f"{args.jeu}.marcheur{args.etiquette}.test.question.jsonl"),
-                                  entites_par_question=entites_q)
-            ev_question["duree_depart_s"] = round(time.time() - t_q)
-            print(f"départ sur la question seule : marcheur {ev_question['marcheur']:.1%} (fondées {ev_question['fondees']:.1%}) · refus {ev_question['refus']}"
-                  f" · causes {ev_question['causes']}")
+        r = epoque_renforcement(marcheur, optimiseur, train, exemples, args.lot_renforcement, appareil, ligne_de_base, tenseurs=tenseurs)
+        ev = evaluer(marcheur, validation, None)
+        journal.append({"phase": "renforcement", "epoque": epoque + 1, **r, "validation_fondees": ev["fondees"], "validation_exact": ev["marcheur"]})
+        if ev["fondees"] > meilleur_rl["fondees"]:
+            meilleur_rl = {"fondees": ev["fondees"], "epoque": epoque + 1, "etat": copy.deepcopy(marcheur.reseau.state_dict())}
+        tb.add_scalar("renforcement/recompense", r["recompense_moyenne"], epoque + 1)
+        tb.add_scalar("renforcement/validation_fondees", ev["fondees"], epoque + 1)
+        tb.add_scalar("renforcement/validation_exact", ev["marcheur"], epoque + 1)
+        print(f"renforcement {epoque + 1}: récompense {r['recompense_moyenne']:.3f} · validation : exact {ev['marcheur']:.1%} · fondées {ev['fondees']:.1%}"
+              f" (meilleur {meilleur_rl['fondees']:.1%} à l'époque {meilleur_rl['epoque']})", flush=True)
+    marcheur.reseau.load_state_dict(meilleur_rl["etat"])
+    duree_rl = time.time() - t_rl
+    profil_remettre()
+    t_test = time.time()
+    ev = test_final("test")
+    profil_test = {**profil_par_question(), "duree_s": round(time.time() - t_test, 1)}
+    print(f"profil du test, par question : takalaya {profil_test['takalaya_ms']} ms · encodage Python {profil_test['encodage_python_ms']} ms · carte {profil_test['carte_ms']} ms"
+          f" ({profil_test['duree_s']} s pour {profil_test['questions']:,} questions)", flush=True)
+    tb.add_text("profil_test", json.dumps(profil_test))
+    tb.close()
+    ev_question = ev if entites_q is not None else None
+    print(f"test final (imitation + renforcement, époque RL {meilleur_rl['epoque']}) : exact {ev['marcheur']:.1%} (strict {ev['marcheur_strict']:.1%}) · fondées {ev['fondees']:.1%}"
+          f" · compose {ev['compose']:.1%} · borne {ev['borne']:.1%} · refus {ev['refus']}", flush=True)
     ed = editabilite(marcheur, test, args.editabilite) if args.editabilite else None
-    rapport = {"borne": borne, "borne_test": mesurer_borne(prepares, seulement_test=True), "test": ev, "test_depart_question": ev_question,
-               "mode": args.mode, "sauts": args.sauts, "decision": args.decision, "editabilite": ed, "journal": journal,
-               "exemples_imitation": len(exemples), "apprentissage": len(train), "test_questions": len(test), "k": K, "h": H,
-               "parametres": sum(x.numel() for x in marcheur.reseau.parameters()), "carte": carte,
-               "duree_apprentissage_s": round(duree_app), "duree_s": round(time.time() - t0)}
+    rapport = {"borne": borne, "borne_test": mesurer_borne(prepares, seulement_test=True), "test": ev, "test_imitation_seule": ev_imitation,
+               "test_depart_question": ev_question, "depart": "question" if entites_q is not None else "titres",
+               "mode": args.mode, "sauts": args.sauts, "decision": args.decision, "d": args.d, "couches": args.couches, "lot": args.lot, "lr": args.lr,
+               "editabilite": ed, "journal": journal, "meilleure_epoque_imitation": meilleur["epoque"], "meilleure_epoque_renforcement": meilleur_rl["epoque"],
+               "exemples_imitation": len(exemples), "entrainement": len(train), "validation": len(validation), "test_questions": len(test), "k": K, "h": H,
+               "parametres": sum(x.numel() for x in marcheur.reseau.parameters()), "carte": carte, "memoire_carte_go": memoire_carte_go, "memoire_go": round(rss_go, 1),
+               "duree_imitation_s": round(duree_imitation), "duree_renforcement_s": round(duree_rl), "duree_s": round(time.time() - t0),
+               "profil_test": profil_test, "tensorboard": nom_run}
     if args.modele is None:
         torch.save({"etat": marcheur.reseau.state_dict(), "roles": enc.noms_roles,
-                    "forme": {"mode": args.mode, "sauts": args.sauts, "decision": args.decision}}, Path(f"{args.jeu}.marcheur{args.etiquette}.pt"))
+                    "forme": {"mode": args.mode, "sauts": args.sauts, "decision": args.decision, "d": args.d, "couches": args.couches}},
+                   Path(f"{args.jeu}.marcheur{args.etiquette}.pt"))
     Path(f"{args.jeu}.marcheur{args.etiquette}.json").write_text(json.dumps(rapport, indent=2, ensure_ascii=False), encoding="utf-8")
     print(json.dumps({k: v for k, v in ev.items() if k != "par_type"}, ensure_ascii=False))
     print(f"relations offertes par pas (mode relations) : {ev['relations_par_pas']} · cibles par second niveau : {ev['cibles_par_second_niveau']}")
@@ -561,7 +676,7 @@ def main(argv: list[str] | None = None) -> None:
         print(f"  {t:<18} marcheur {c['marcheur']:.1%} (fondées {c['fondees_taux']:.1%}) · compose {c['compose_taux']:.1%} · borne {c['borne_taux']:.1%} · causes {c['causes']}")
     if ed:
         print(f"éditabilité : {ed['suivent']} / {ed['total']} suivent · {ed['restent']} restent · {ed['autres']} autres")
-    print(f"durée totale {time.time() - t0:.0f} s (apprentissage {duree_app:.0f} s) sur {carte}")
+    print(f"durée totale {time.time() - t0:.0f} s (imitation {duree_imitation:.0f} s, renforcement {duree_rl:.0f} s) sur {carte} · carte {memoire_carte_go} Go · mémoire {rss_go:.1f} Go")
 
 
 if __name__ == "__main__":

@@ -879,6 +879,45 @@ titre. Fichiers : `dev.json.marcheur.tout2.{pt,json,test.jsonl,test.question.jso
 cache `dev.json.marcheur.demos.<mode>[.sauts].jsonl`. Tests : `tests/test_marcheur.py`, 6 verts (sorties, départ, recherche en largeur,
 apprentissage + marche, décision, relations + sauts + décision apprise), 93 verts sur `poc/tests`.
 
+**Au plateau de validation, et la largeur du réseau (la nuit du 25 au 26 octobre 2026 ; base extracteur2, tout activé, départ sur la
+question seule — la seule mesure rapportée désormais).** Trois parts par crc32 du texte : test = exactement les 2 474 questions de
+`au_test` (crc32 % 5 == 0), validation = 10 % (crc32 % 10 == 1, 1 263 questions), entraînement = 70 % (8 839 questions, 71 668 pas de
+démonstration) ; l'arrêt se décide sur les fondées de validation (patience 5 époques), jamais sur le test ; le pas d'apprentissage est divisé
+par 2 quand la validation stagne 2 époques (`ReduceLROnPlateau`) ; lot 512 ; le meilleur état par la validation est rejoué sur le test.
+Le renforcement (REINFORCE, 8 époques, lot 96 questions, pas d'apprentissage ÷ 3) vient après le plateau et garde lui aussi le meilleur
+état de validation : il est **mesuré seul** (test avant / après).
+
+| réseau | plateau (époque) | validation fondées | test après imitation seule : exact (strict) · fondées | test après renforcement : exact (strict) · fondées | éditabilité /100 | carte |
+|---|---|---|---|---|---|---|
+| d = 256, 2 couches (6,2 M) | 8 | 37,9 % | 44,8 (44,2) · 34,7 | **47,0 (46,6) · 34,6** | **98 / 0 / 2** | 3,6 Go |
+| d = 512, 2 couches (19,9 M) | 12 | 38,4 % | **46,1 (45,5) · 35,0** | (voir la ligne suivante, relancé) | — | 7,1 Go |
+| d = 256, 4 couches (9,9 M) | 9 | 37,8 % | 45,6 (45,2) · 34,1 | 46,7 (46,2) · 34,7 | 97 / 0 / 3 | 6,6 Go |
+
+La courbe (d = 256, 2 couches) : perte 1,570 → 1,038 → 0,944 → 0,907 → 0,881 → 0,859 → 0,837 → 0,816 (époque 8, le meilleur) → … →
+0,708 (époque 14) ; fondées de validation 17,0 → 25,7 → 26,5 → 25,9 → 27,7 → 28,7 → 36,2 → 36,6 → **37,8** (époque 9 du premier passage ;
+37,9 à l'époque 8 du second) puis 37,3 · 34,0 · 37,4 · 33,1 · 35,6 : la perte d'entraînement baisse encore quand la validation plafonne —
+le réseau commence à apprendre les démonstrations par cœur, les 12 à 20 époques fixes d'avant étaient trop. Le plateau est à **53 % de la
+borne** (34,7 / 64,9) : élargir (d = 512) ou approfondir (4 couches) ne déplace pas le plateau (35,0 et 34,1 fondées sur le test : le
+bruit), seul le point d'arrêt change (époque 12 contre 8). Le renforcement après le plateau : +0,7 point de fondées sur la validation
+(37,9 → 38,6), sur le test **exact +2,2 (44,8 → 47,0), fondées −0,1** — il règle la décision des comparaisons (la part « exact » qui n'est
+pas « fondée »), pas la marche. Compose sur les mêmes questions : 34,4 %. Les échecs (d = 256, après renforcement, 1 311) : sans chemin
+491, **mauvais pas 436 (33 %)**, coïncidence 3–4 pas 161, entité absente 74, hors des K 60, décision fausse 53, arrêt trop tard 17. Par type :
+comparison 76,4 (54,8) · compose 62,0 ; bridge 78,5 (53,2) · 53,5 ; compositional 23,0 (20,9) · 15,5 ; inference 13,9 (8,4) · 10,2.
+**L'éditabilité monte à 98 / 100** (0 restent) : les seuls « autres » sont un autre fait de la même personne.
+
+**Le rendement de la carte.** Pendant ces entraînements, la carte était à 14 % d'utilisation : l'époque était bornée par Python
+(`np.stack` + transfert de chaque lot, à chaque époque). Corrigé : tous les exemples sont empilés une fois en tenseurs résidents sur la carte
+(float16 pour les gros tableaux : 71 668 pas ≈ 3,4 Go pour les actions), un lot = une permutation d'indices et une conversion float16 →
+float32 sur la carte. Mesuré sur un essai de 3 924 pas : l'époque passe de ≈ 5 s à **1 s** ; sur les 71 668 pas, l'époque de calcul pur
+descend à quelques secondes et c'est la **validation** (la marche de 1 263 questions, en Python) qui devient le coût fixe par époque. Le
+profil d'une époque et de l'épreuve est dans TensorBoard (`poc/data/journaux/marcheur/<run>`, serveur sur le port 6006 : perte, fondées et
+exact de validation, pas d'apprentissage, temps par époque, mémoire de la carte, `eta_minutes`, récompense du renforcement) et dans le
+`.json` du run : pendant l'imitation, **aucun appel takalaya** (les tenseurs sont prêts) ; à l'épreuve, par question, le temps se répartit
+en appels takalaya (les sorties d'un nœud hors cache), encodage Python des états, calcul sur la carte — les chiffres du run final sont donnés
+avec l'étape grande base ci-dessous. Deux entraînements en parallèle sur la carte faisaient déborder la mémoire au renforcement (REINFORCE
+garde le graphe de toutes les marches du lot : 256 questions → 7,4 Go par processus) : un seul entraînement à la fois, lot de renforcement
+96, et le modèle d'imitation est sauvé avant le renforcement.
+
 **La quatrième campagne de l'extracteur (la nuit du 25 au 26 octobre 2026) : une graphie par fait, les autres en `alias`.** Point de
 départ : la base canonique de la troisième campagne (couverture stricte 72,9 %, compose 35,0 % — 4 399 — avec 548 réponses fausses, lecteurs
 passés à « moment »). Le mal : l'ingestion écrivait le même fait sous plusieurs graphies — `bono →nationalite→ ireland` ET `→nationalite→

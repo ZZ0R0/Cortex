@@ -47,6 +47,7 @@ import argparse
 import math
 import re
 import sys
+import time
 import zlib
 from collections import Counter, deque
 from dataclasses import dataclass, field
@@ -81,6 +82,22 @@ TRAITS_ACTION = 2 * DIM + 6 + len(GENRES) + 7
 TRAITS_ETAT = 2 * DIM + 8
 HIST = H + 1                                          # l'historique, plus une case : la relation en cours de choix
 PARENTHESE_FINALE = re.compile(r"\s*\([^)]*\)\s*$")
+
+# le profil : où passe le temps — dans les appels à takalaya (les sorties d'un nœud, hors cache), dans l'encodage Python des états (y compris
+# ces appels), dans le calcul sur la carte (le réseau, avec la synchronisation du choix) ; `questions` : le nombre de questions parcourues
+PROFIL: dict[str, float] = {"takalaya_s": 0.0, "encodage_s": 0.0, "carte_s": 0.0, "questions": 0}
+
+
+def profil_remettre() -> None:
+    for k in PROFIL:
+        PROFIL[k] = 0 if k == "questions" else 0.0
+
+
+def profil_par_question() -> dict[str, float]:
+    """Le temps par question, en millisecondes : takalaya (dans l'encodage), encodage Python hors takalaya, carte."""
+    n = max(1, PROFIL["questions"])
+    return {"takalaya_ms": round(1000 * PROFIL["takalaya_s"] / n, 2), "encodage_python_ms": round(1000 * (PROFIL["encodage_s"] - PROFIL["takalaya_s"]) / n, 2),
+            "carte_ms": round(1000 * PROFIL["carte_s"] / n, 2), "questions": PROFIL["questions"]}
 
 
 # ───────────────────────────── 1. le graphe : les sorties d'un nœud ─────────────────────────────
@@ -165,6 +182,7 @@ class Graphe:
         s = self._directes.get(noeud)
         if s is not None:
             return s
+        t0 = time.perf_counter()
         b = self.base
         fusion: dict[tuple, list] = {}
         for r, cible, compte in b.links_typed(noeud):
@@ -194,6 +212,7 @@ class Graphe:
              for cle, d in fusion.items()]
         s.sort(key=lambda x: (-x.compte, x.genre, x.cible))
         self._directes[noeud] = s
+        PROFIL["takalaya_s"] += time.perf_counter() - t0
         return s
 
     def sorties_de_saut(self, noeud: int) -> list[Sortie]:
@@ -203,6 +222,7 @@ class Graphe:
         if s is not None:
             return s
         import takalaya
+        t0 = time.perf_counter()
         b = self.base
         s = []
         if not b.is_compound(noeud):
@@ -220,6 +240,7 @@ class Graphe:
                 if cible != noeud:
                     s.append(Sortie(cible, "step", 0, None, None, 1, None, (), float(score)))
         self._sauts[noeud] = s
+        PROFIL["takalaya_s"] += time.perf_counter() - t0
         return s
 
     def relations(self, noeud: int) -> list[Relation]:
@@ -300,11 +321,13 @@ class Graphe:
         sur X sont dans l'article de X). La façade ne donne pas l'id d'un document par son titre : c'est l'approximation retenue."""
         if noeud in self._doc:
             return self._doc[noeud]
+        t0 = time.perf_counter()
         c: Counter = Counter()
         for ev in self.base.occurrences_all(noeud)[:200]:
             c.update(self.base.provenance(ev))
         d = c.most_common(1)[0][0] if c else None
         self._doc[noeud] = d
+        PROFIL["takalaya_s"] += time.perf_counter() - t0
         return d
 
     def alias(self, noeud: int) -> set[int]:
@@ -313,12 +336,14 @@ class Graphe:
         a = self._alias.get(noeud)
         if a is not None:
             return a
+        t0 = time.perf_counter()
         a = set()
         if self.role_alias is not None and not self.base.is_compound(noeud):
             a = {c for r, c, k in self.base.links_typed(noeud) if r == self.role_alias and k > 0}
             a.update(s for s, k in self.base.sources_all(noeud) if k > 0 and self.base.weight(s, self.role_alias, noeud))
             a.discard(noeud)
         self._alias[noeud] = a
+        PROFIL["takalaya_s"] += time.perf_counter() - t0
         return a
 
     def textes(self, noeud: int) -> list[str]:
@@ -598,8 +623,8 @@ class Exemple:
     mots_ids: np.ndarray        # [MOTS_MAX] hachés dans SEAUX_MOTS (0 = vide)
     etat: np.ndarray            # [TRAITS_ETAT]
     hist_roles: np.ndarray      # [HIST] indices de rôle (0 = vide) ; la dernière case : la relation en cours
-    hist_verbes: np.ndarray     # [HIST, DIM]
-    actions: np.ndarray         # [ACTIONS_MAX, TRAITS_ACTION]
+    hist_verbes: np.ndarray     # [HIST, DIM] (float16 : la mémoire — 80 000 exemples × 95 Ko en float32 feraient 8 Go)
+    actions: np.ndarray         # [ACTIONS_MAX, TRAITS_ACTION] (float16)
     actions_roles: np.ndarray   # [ACTIONS_MAX, 2] indices (rôle, rôle source)
     masque: np.ndarray          # [ACTIONS_MAX]
     justes: np.ndarray          # [ACTIONS_MAX]
@@ -702,7 +727,7 @@ class Encodeur:
                 masque[case] = 1.0
                 if bons_finaux and nom in bons_finaux:
                     j[case] = 1.0
-            return Exemple(vec, ids, e, hist_roles, hist_verbes, actions, roles, masque, j, [])
+            return Exemple(vec, ids, e, hist_roles, hist_verbes.astype(np.float16), actions.astype(np.float16), roles, masque, j, [])
         doc_depart, doc_courant = g.doc_principal(etat.depart), g.doc_principal(etat.courant)
         sorties = g.sorties(etat.courant)[:CASES_SORTIES]
         for i, s in enumerate(sorties):
@@ -711,7 +736,7 @@ class Encodeur:
             if justes and i in justes:
                 j[i] = 1.0
         self._repondre_ici(actions, masque, j, etat, justes)
-        return Exemple(vec, ids, e, hist_roles, hist_verbes, actions, roles, masque, j, list(sorties))
+        return Exemple(vec, ids, e, hist_roles, hist_verbes.astype(np.float16), actions.astype(np.float16), roles, masque, j, list(sorties))
 
     def _traits_decision(self, actions, a: int | None, b: int | None) -> None:
         """Les traits du pas de décision, écrits dans la case de la première finale puis recopiés : mode `compose` → l'égalité des noms par
@@ -759,7 +784,7 @@ class Encodeur:
             if i in bonnes:
                 j[i] = 1.0
         self._repondre_ici(actions, masque, j, etat, justes)
-        return Exemple(vec, ids, e, hist_roles, hist_verbes, actions, roles, masque, j, list(rels))
+        return Exemple(vec, ids, e, hist_roles, hist_verbes.astype(np.float16), actions.astype(np.float16), roles, masque, j, list(rels))
 
     def encoder_cibles(self, etat: Etat, relation: Relation, justes: set[int] | None = None) -> Exemple:
         """Second niveau du mode `relations` : les cibles de la relation choisie ; `justes` = indices (dans `sorties(n)`) des bonnes sorties."""
@@ -773,15 +798,54 @@ class Encodeur:
             masque[i] = 1.0
             if s in bonnes:
                 j[i] = 1.0
-        return Exemple(vec, ids, e, hist_roles, hist_verbes, actions, roles, masque, j, list(relation.cibles[:CASES_SORTIES]))
+        return Exemple(vec, ids, e, hist_roles, hist_verbes.astype(np.float16), actions.astype(np.float16), roles, masque, j, list(relation.cibles[:CASES_SORTIES]))
 
 
 def lots(exemples: list[Exemple], taille: int, appareil: str):
     """Les exemples par lots de tenseurs : (mots, mots_ids, etat, hist_roles, hist_verbes, actions, actions_roles, masque, justes)."""
     for i in range(0, len(exemples), taille):
         lot = exemples[i:i + taille]
-        yield tuple(torch.tensor(np.stack([getattr(e, champ) for e in lot])).to(appareil)
-                    for champ in ("mots", "mots_ids", "etat", "hist_roles", "hist_verbes", "actions", "actions_roles", "masque", "justes"))
+        tenseurs = []
+        for champ in ("mots", "mots_ids", "etat", "hist_roles", "hist_verbes", "actions", "actions_roles", "masque", "justes"):
+            t = torch.tensor(np.stack([getattr(e, champ) for e in lot])).to(appareil)
+            tenseurs.append(t.float() if t.dtype == torch.float16 else t)      # les exemples sont rangés en float16 (mémoire), calculés en float32
+        yield tuple(tenseurs)
+
+
+class Tenseurs:
+    """Tous les exemples empilés une fois en tenseurs résidents sur la carte (float16 pour les gros : 72 000 pas ≈ 4,5 Go), les lots tirés par
+    indexation sur la carte.
+
+    À quoi ça sert : `lots()` ré-empile les tableaux numpy et les transfère à chaque lot, à chaque époque — l'entraînement était borné par
+    Python (carte à 14 %). Ici l'empilement se fait une fois ; un lot = une permutation d'indices et une conversion float16 → float32 sur la
+    carte.
+    Exemple : `t = Tenseurs(exemples, "cuda")` ; `for lot in t.lots(512): scores = reseau(*lot[:8])`.
+    """
+
+    CHAMPS = ("mots", "mots_ids", "etat", "hist_roles", "hist_verbes", "actions", "actions_roles", "masque", "justes")
+
+    def __init__(self, exemples: list[Exemple], appareil: str) -> None:
+        self.n = len(exemples)
+        self.appareil = appareil
+        self.t: dict[str, torch.Tensor] = {}
+        for champ in self.CHAMPS:
+            morceaux = []
+            for i in range(0, self.n, 4096):                      # par morceaux : l'empilement numpy de 72 000 × 85 × 281 d'un coup prend 4 Go de plus
+                a = np.stack([getattr(e, champ) for e in exemples[i:i + 4096]])
+                if a.dtype == np.float32 and champ in ("mots", "hist_verbes", "actions"):
+                    a = a.astype(np.float16)
+                morceaux.append(torch.from_numpy(a).to(appareil))
+            self.t[champ] = torch.cat(morceaux)
+
+    def lots(self, taille: int, melanger: bool = True):
+        ordre = torch.randperm(self.n, device=self.appareil) if melanger else torch.arange(self.n, device=self.appareil)
+        for i in range(0, self.n, taille):
+            idx = ordre[i:i + taille]
+            yield tuple(self.t[c][idx].float() if self.t[c].dtype == torch.float16 else self.t[c][idx] for c in self.CHAMPS)
+
+    def lot_aleatoire(self, taille: int):
+        idx = torch.randint(0, self.n, (min(taille, self.n),), device=self.appareil)
+        return tuple(self.t[c][idx].float() if self.t[c].dtype == torch.float16 else self.t[c][idx] for c in self.CHAMPS)
 
 
 class ReseauMarcheur(nn.Module):
@@ -882,6 +946,7 @@ class Marcheur:
         self.appareil = appareil
 
     def _choisir(self, exemples: list[Exemple], echantillonner: bool) -> tuple[list[int], list[torch.Tensor]]:
+        t0 = time.perf_counter()
         choix: list[int] = []
         lps: list[torch.Tensor] = []
         for lot in lots(exemples, 256, self.appareil):
@@ -893,7 +958,14 @@ class Marcheur:
                 idx = logp.argmax(dim=1)
             choix += idx.tolist()
             lps += list(logp.gather(1, idx.unsqueeze(1)).squeeze(1))
+        PROFIL["carte_s"] += time.perf_counter() - t0
         return choix, lps
+
+    def _encoder(self, fonction, *args) -> Exemple:
+        t0 = time.perf_counter()
+        ex = fonction(*args)
+        PROFIL["encodage_s"] += time.perf_counter() - t0
+        return ex
 
     def _avancer(self, etat: Etat, marche: Marche, s: Sortie) -> None:
         marche.sorties.append(s)
@@ -907,6 +979,7 @@ class Marcheur:
         """`questions` : (question, contexte, entités déjà résolues) ; rend une `Reponse` par question, dans l'ordre."""
         reponses: list[Reponse] = []
         actifs: list[tuple[int, Etat, Marche]] = []
+        PROFIL["questions"] += len(questions)
         for qi, (q, _, entites) in enumerate(questions):
             ids = [e for _, e in entites if e is not None][:2]
             r = Reponse(q, entites, [])
@@ -923,9 +996,9 @@ class Marcheur:
             if not actifs:
                 break
             if self.g.mode == "relations":
-                exemples = [self.enc.encoder_relations(etat) for _, etat, _ in actifs]
+                exemples = [self._encoder(self.enc.encoder_relations, etat) for _, etat, _ in actifs]
             else:
-                exemples = [self.enc.encoder(etat) for _, etat, _ in actifs]
+                exemples = [self._encoder(self.enc.encoder, etat) for _, etat, _ in actifs]
             if pas == h:
                 for ex in exemples:                       # au dernier pas, seule « répondre ici » reste ouverte
                     ex.masque[:CASES_SORTIES] = 0.0
@@ -949,7 +1022,7 @@ class Marcheur:
                     self._avancer(etat, marche, ex.sorties[c])
                     suivants.append((qi, etat, marche))
             if second_niveau:
-                exemples2 = [self.enc.encoder_cibles(etat, rel) for _, etat, _, rel in second_niveau]
+                exemples2 = [self._encoder(self.enc.encoder_cibles, etat, rel) for _, etat, _, rel in second_niveau]
                 choix2, lps2 = self._choisir(exemples2, echantillonner)
                 for (qi, etat, marche, rel), ex, c, lp in zip(second_niveau, exemples2, choix2, lps2):
                     marche.log_probs.append(lp)
@@ -972,7 +1045,7 @@ class Marcheur:
                 fins = (r.marches[0].arret, r.marches[1].arret)
                 decisions.append((qi, Etat(r.question, r.marches[0].depart, r.marches[0].depart, [], k=0, n_entites=2, decision=True, fins=fins)))
         if decisions:
-            exemples = [self.enc.encoder(etat) for _, etat in decisions]
+            exemples = [self._encoder(self.enc.encoder, etat) for _, etat in decisions]
             choix, lps = self._choisir(exemples, echantillonner)
             for (qi, _), c, lp in zip(decisions, choix, lps):
                 r = reponses[qi]
@@ -1001,6 +1074,15 @@ class Marcheur:
 def au_test(question: str) -> bool:
     """La coupe apprentissage / test, la même à chaque lancement : 20 % des questions par le crc32 de leur texte."""
     return zlib.crc32(question.encode()) % 5 == 0
+
+
+def partage(question: str) -> str:
+    """Les trois parts, par le crc32 du texte : « test » (crc32 % 5 == 0 : 20 %, exactement les mêmes questions que `au_test`),
+    « validation » (crc32 % 10 == 1 : 10 %, pour décider l'arrêt), « entrainement » (le reste, 70 %). Le test ne décide jamais rien."""
+    h = zlib.crc32(question.encode())
+    if h % 5 == 0:
+        return "test"
+    return "validation" if h % 10 == 1 else "entrainement"
 
 
 def sous_buts(q: dict, entites: list[tuple[str, int | None]]) -> list[str | None]:
@@ -1070,9 +1152,9 @@ def exemples_de_demonstration(enc: Encodeur, question: str, demo: Demonstration,
 
 
 def charger(chemin_base: Path, chemin_modele: Path | None = None, k: int = K, mode: str = "plat", sauts: bool = False,
-            decision: str = "compose"):
+            decision: str = "compose", d: int = 256, couches: int = 2):
     """La base, le graphe, les plongements (`<base>.plongements.npz`, calculés avant par `plongements.py`), l'encodeur, le réseau. Un modèle
-    sauvé impose son mode, ses sauts et sa décision."""
+    sauvé impose son mode, ses sauts, sa décision et la forme du réseau (d, couches)."""
     import takalaya
     base = takalaya.Takalaya.load(str(chemin_base))
     pl = Plongements.charger(chemin_base.with_suffix(".plongements.npz"))
@@ -1082,12 +1164,12 @@ def charger(chemin_base: Path, chemin_modele: Path | None = None, k: int = K, mo
         forme = sauve.get("forme", {})
         graphe = Graphe(base, k=k, mode=forme.get("mode", mode), sauts=forme.get("sauts", sauts))
         enc = Encodeur(graphe, pl, sauve["roles"], decision=forme.get("decision", decision))
-        reseau = ReseauMarcheur(enc.n_roles).to(appareil)
+        reseau = ReseauMarcheur(enc.n_roles, d=forme.get("d", 256), couches=forme.get("couches", 2)).to(appareil)
         reseau.load_state_dict(sauve["etat"])
     else:
         graphe = Graphe(base, k=k, mode=mode, sauts=sauts)
         enc = Encodeur(graphe, pl, decision=decision)
-        reseau = ReseauMarcheur(enc.n_roles).to(appareil)
+        reseau = ReseauMarcheur(enc.n_roles, d=d, couches=couches).to(appareil)
     reseau.eval()
     return base, graphe, enc, Marcheur(graphe, enc, reseau, appareil)
 
