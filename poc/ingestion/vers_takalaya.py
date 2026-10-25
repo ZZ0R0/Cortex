@@ -153,6 +153,20 @@ def compter_groupes(documents: Iterable[list[Mot]], seuil: int) -> set[str]:
     return {forme for forme, n in compteur.items() if n >= seuil and forme_utile(forme)}
 
 
+# Les règles d'extraction par relation. Une règle est une fonction `(mots, titre) -> (evenements, liens)` où `evenements` est une
+# liste de `(verbe, [(rôle, mot), …], nié)` — écrits par `event`, hash-consés — et `liens` une liste de `(source, rôle, cible)` — écrits
+# par `accumulate`, une cible « d:… » étant une date (`lien_date`). Chaque module de `poc/ingestion/` qui apporte une relation s'inscrit
+# ici ; il reçoit la phrase APRÈS les dates, les noms propres, le titre, les pronoms et les groupes. Exemple : la parenté
+# (`parente.py`) rend `("parent", [("enfant", "xawery żuławski"), ("parent", "małgorzata braunek")], False)`.
+REGLES_RELATIONS: list = []
+
+
+def inscrire_regle(regle) -> None:
+    """Ajoute une règle d'extraction (voir `REGLES_RELATIONS`) ; les modules l'appellent à l'import."""
+    if regle not in REGLES_RELATIONS:
+        REGLES_RELATIONS.append(regle)
+
+
 class Ingestion:
     """L'écriture dans takalaya, avec ses caches (un mot → son id, un rôle → son id) et ses compteurs.
 
@@ -220,6 +234,17 @@ class Ingestion:
         for date, role, porteur in regles_dates(mots):
             if forme_utile(porteur) or est_date(porteur):
                 self.lien_date(porteur, role, date)
+        # les règles d'extraction par relation (REGLES_RELATIONS, ci-dessous) : chacune rend des événements et des liens à écrire
+        doc_node = self.base.intern_in(LANGUE_DOCUMENTS, titre) if titre else None
+        for regle in REGLES_RELATIONS:
+            evenements_regle, liens_regle = regle(mots, titre)
+            for verbe, parties, nie in evenements_regle:
+                self.evenement(verbe, parties, nie, doc_node)
+            for source, role, cible in liens_regle:
+                if est_date(cible):
+                    self.lien_date(source, role, cible)
+                elif forme_utile(source) and forme_utile(cible) and source != cible:
+                    self.lien(source, role, cible)
         # un événement par VERBE DE LA PHRASE (sa position), pas par lemme : deux phrases du même article qui emploient
         # « build » font deux événements
         evenements: dict[tuple[int, bool], tuple[str, list[tuple[str, str]]]] = {}
@@ -236,7 +261,6 @@ class Ingestion:
                 evenements.setdefault((t.position, t.negation), (t.cible, []))[1].append((t.role, t.source))
             else:
                 self.lien(t.source, t.role, t.cible)
-        doc_node = self.base.intern_in(LANGUE_DOCUMENTS, titre) if titre else None
         for (_, nie), (verbe, parties) in evenements.items():
             self.evenement(verbe, parties, nie, doc_node)
 
