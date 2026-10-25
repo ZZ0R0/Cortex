@@ -42,8 +42,8 @@ def test_lien_date_modifie_puis_defait():
 
 
 def test_evenement_realisateur_modifie_puis_defait():
-    """L'événement `direct{agent: charles brabin, patient: the mask of fu manchu}` : le nouveau réalisateur (li yang) est écrit avec un
-    compte supérieur ; la réponse suit ; l'ancien événement reste dans la base (la façade ne baisse pas un compte de composé)."""
+    """L'événement `direct{agent: charles brabin, patient: the mask of fu manchu}` est mis à zéro (`set_compound_count`), le nouveau
+    réalisateur (li yang) écrit ; la réponse suit ; défait : l'ancien compte revient, le nouveau tombe à zéro."""
     t = base_test()
     rep = RepondeurTrace(t)
     ed = Editeur(t, rep)
@@ -54,9 +54,12 @@ def test_evenement_realisateur_modifie_puis_defait():
     assert fait is not None and fait.genre == "evenement" and t.render(fait.evenement).startswith("direct{agent: charles brabin")
     m = ed.remplacer(fait, li_yang)
     assert rep.repondre(q)["reponse"] == "li yang"
-    assert t.compound_count(fait.evenement) == fait.compte            # l'ancien n'a pas bougé : c'est la limite de la façade
+    assert t.compound_count(fait.evenement) == 0                       # l'ancien ne pèse plus rien
+    nouveau = t.find(t.id("direct"), [(r, li_yang if p == brabin else p) for r, p in t.parts(fait.evenement)])
+    assert nouveau is not None and t.compound_count(nouveau) == 1
     assert rep.repondre("When was the director of film The Mask of Fu Manchu born?")["reponse"] == "1959-00-00"
     ed.defaire(m)
+    assert t.compound_count(fait.evenement) == fait.compte and t.compound_count(nouveau) == 0
     assert rep.repondre(q)["reponse"] == "charles brabin"
 
 

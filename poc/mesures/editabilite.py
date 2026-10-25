@@ -10,14 +10,19 @@ saut non vide : le lien `charles brabin →naissance→ date{valeur: 18820417}`,
 the mask of fu manchu}`), on le modifie EN MÉMOIRE (jamais `save`), on repose la question, et on compte les réponses qui suivent la
 modification. Réussi si au moins 95 sur 100 suivent.
 
-Comment on modifie un fait, avec la façade takalaya telle qu'elle est :
+Comment on modifie un fait, avec la façade takalaya :
 - un lien `source →rôle→ cible` : `base.replace(source, rôle, ancienne_cible, 0)` met le compte de l'ancien lien à zéro (l'arête
-  reste dans `links()`, avec un compte 0), puis `base.accumulate(source, rôle, nouvelle_cible, 1)` écrit le nouveau ; le répondeur
-  trie les cibles par compte décroissant, donc il lit la nouvelle ;
-- un événement `verbe{rôle: partie, …}` : la façade n'a AUCUNE méthode qui baisse ou retire le compte d'un composé
-  (`replace_in_family` refuse la famille des structures, `compound(tête, parties, n)` ne fait qu'ajouter n). On écrit donc le nouvel
-  événement (les mêmes parties, la partie visée remplacée) par `base.compound(tête, parties, ancien_compte_max + 1)` : il passe devant
-  l'ancien au tri par `compound_count`. L'ancien événement reste dans la base avec son compte : c'est la limite à retenir.
+  reste dans `links()`, avec un compte 0 : la façade n'a pas de méthode qui retire une arête), puis `base.accumulate(source, rôle,
+  nouvelle_cible, 1)` écrit le nouveau ; le répondeur trie les cibles par compte décroissant, donc il lit la nouvelle ;
+- un événement `verbe{rôle: partie, …}` : `base.set_compound_count(ancien, 0)` met le compte de l'ancien composé à zéro (il reste
+  dans `occurrences_all`, mais ne pèse plus rien : le répondeur trie les événements par compte décroissant), puis
+  `base.compound(tête, parties, 1)` écrit le nouvel événement (les mêmes parties, la partie visée remplacée) ; pour défaire :
+  `set_compound_count(ancien, ancien_compte)` et `set_compound_count(nouveau, 0)`.
+
+Un fait a parfois plusieurs porteurs dans la base, qu'on traite ensemble (ses « jumeaux ») : le même réalisateur dans deux événements
+`direct` du même film (deux phrases), ou un lieu écrit maillon par maillon (« sydney australia », « sydney », « australia » : la règle
+des lieux écrit la chaîne et chaque maillon). Deux valeurs différentes (deux dates de naissance) ne sont PAS le même fait : on ne
+remplace que celle que le répondeur a lue, et si l'autre est lue ensuite, c'est un échec expliqué (« second fait lu à la place »).
 
 Ce qu'elle rend : le tableau (total, suivent, restent, autres), les faits non localisables, et cinq exemples par cas d'échec avec la
 raison lisible. La base en mémoire est remise dans son état après chaque question (opérations inverses), et rechargée depuis le
@@ -37,7 +42,7 @@ from pathlib import Path
 RACINE_POC = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RACINE_POC))
 
-from intellect.compose import RepondeurCompose, meme_reponse  # noqa: E402
+from intellect.compose import AMBIGU, RepondeurCompose, meme_pays, meme_reponse, pays_canonique  # noqa: E402
 from intellect.sans_modele import normaliser  # noqa: E402
 
 DIX_ANS = 100000            # dans une valeur AAAAMMJJ, dix ans = +100000 : 19040408 → 19140408
@@ -49,7 +54,9 @@ VERBE_DU_SAUT = {"director": "direct", "performer": "perform", "composer": "comp
                  "naissance": "bear", "mort": "die", "publication": "release", "lieu_bear": "bear", "lieu_die": "die"}
 # un saut qui lit un lien → les rôles de lien qu'il essaie, dans l'ordre du répondeur
 ROLES_DU_SAUT = {"naissance": ["naissance"], "mort": ["mort"], "publication": ["publication", "temps"],
-                 "lieu_bear": ["lieu_naissance"], "lieu_die": ["lieu_mort"], "pays": ["nationalite", "pays", "lieu_naissance"]}
+                 "lieu_bear": ["lieu_naissance"], "lieu_die": ["lieu_mort"], "pays": ["nationalite", "pays"]}
+CATEGORIE_DU_SAUT = {**{s: "date" for s in SAUTS_DATE}, **{s: "lieu" for s in SAUTS_LIEU}, "pays": "pays", "director": "realisateur",
+                     "father": "parente", "mother": "parente", "parent": "parente", "child": "parente", "spouse": "parente", "sibling": "parente"}
 
 
 class RepondeurTrace(RepondeurCompose):
@@ -59,8 +66,8 @@ class RepondeurTrace(RepondeurCompose):
     qui le porte (le réalisateur dont on change la date de naissance) et l'id du résultat (l'ancienne date, l'ancien réalisateur).
     Exemple : « When was the director of film X born? » → sauts `[{saut: entite, id: 10149}, {saut: director, id: 2231,
     resultat: "john francis dillon"}, {saut: naissance, id: 18870000.0, resultat: 18870000.0}]`.
-    Ce qu'elle fait : la copie de `RepondeurCompose._chaine`, avec la clé `id` (un id de notion, ou la valeur de la date) ajoutée à
-    chaque saut.
+    Ce qu'elle fait : la copie de `RepondeurCompose._chaine`, avec la clé `id` (un id de notion, la valeur d'une date, ou le nom
+    canonique d'un pays — le saut `pays` rend un texte) ajoutée à chaque saut.
     """
 
     def _chaine(self, texte_entite: str, chaine: list[str], sauts: list[dict]):
@@ -68,10 +75,13 @@ class RepondeurTrace(RepondeurCompose):
         sauts.append({"saut": "entite", "texte": texte_entite, "id": e, "nom": self._nom(e)})
         if e is None:
             return None, "entité absente"
-        courant: int | float | None = e
-        for s in chaine:
-            courant = self._saut(courant, s)
-            sauts.append({"saut": s, "id": courant, "resultat": courant if isinstance(courant, float) else self._nom(courant)})
+        courant = e
+        for i, s in enumerate(chaine):
+            courant = self._saut(courant, s, dernier=(i == len(chaine) - 1))
+            sauts.append({"saut": s, "id": courant,
+                          "resultat": courant if isinstance(courant, (float, str)) else self._nom(courant)})
+            if courant is AMBIGU:
+                return None, f"ambigu : {s}"
             if courant is None:
                 return None, f"saut vide : {s}"
         return courant, ""
@@ -79,11 +89,13 @@ class RepondeurTrace(RepondeurCompose):
 
 @dataclass
 class Fait:
-    """Un fait de la base, localisé : un lien de profil ou une partie d'un événement.
+    """Un fait de la base, localisé : un lien de profil ou une partie d'un événement, avec ses jumeaux.
 
     Exemple (lien) : `Fait("lien", source=461, role=12, ancien=8536, compte=1)` pour `charles brabin →naissance→ date{valeur: 18820417}`.
     Exemple (événement) : `Fait("evenement", source=10149, role=agent, ancien=2231, compte=1, evenement=55021, tete=direct)` pour
     `direct{agent: john francis dillon, patient: the half way girl}` : la partie `agent` est ce qu'on remplacera.
+    `jumeaux` : les autres porteurs du même fait, (id, compte) — d'autres événements `direct` du film avec le même agent, ou les
+    maillons d'un lieu (`sydney`, `australia` pour `sydney australia`) ; mis à zéro et restaurés avec le fait.
     """
     genre: str
     source: int
@@ -92,6 +104,7 @@ class Fait:
     compte: int
     evenement: int | None = None
     tete: int | None = None
+    jumeaux: list[tuple[int, int]] = field(default_factory=list)
 
 
 @dataclass
@@ -122,14 +135,30 @@ class Editeur:
         puis les événements. Rien si aucun lien ni événement ne porte ce résultat (le répondeur l'a lu par un chemin non prévu ici)."""
         if saut in SAUTS_DATE:
             return self._localiser_date(porteur, saut, resultat)
+        if saut == "pays":   # le résultat est un nom canonique de pays (« germany ») : le lien `nationalite` / `pays` qui le donne
+            for nom_role in ROLES_DU_SAUT["pays"]:
+                f = self._lien(porteur, nom_role, None, lambda c: (pays_canonique(self.base.name(c)) or self.base.name(c)) == resultat)
+                if f is not None:   # le même pays sous ses autres formes (« german » et « germany », « american », « u.s. », « america »)
+                    f.jumeaux = [(c, n) for c, n in self.base.links(porteur, f.role)
+                                 if c != f.ancien and n > 0 and meme_pays(self.base.name(c), resultat)]
+                    return f
+            return None
         for nom_role in ROLES_DU_SAUT.get(saut, []):
             f = self._lien(porteur, nom_role, resultat)
             if f is not None:
+                if saut in SAUTS_LIEU:   # les maillons du même lieu, écrits au même moment par la règle des lieux
+                    mots = set(self.base.name(resultat).split())
+                    f.jumeaux = [(c, n) for c, n in self.base.links(porteur, f.role)
+                                 if c != resultat and n > 0 and set(self.base.name(c).split()) <= mots]
                 return f
         verbe = VERBE_DU_SAUT.get(saut)
         if verbe is None:
             return None
-        return self._partie_evenement(porteur, verbe, lambda partie: partie == resultat)
+        f = self._partie_evenement(porteur, verbe, lambda partie: partie == resultat)
+        if f is not None:   # le même fait dans d'autres événements du même verbe (deux phrases) : même rôle, même partie
+            f.jumeaux = [(ev, self.base.compound_count(ev) or 0) for ev in self.rep.evenements(porteur, verbe)
+                         if ev != f.evenement and (self.base.compound_count(ev) or 0) > 0 and (f.role, resultat) in self.base.parts(ev)]
+        return f
 
     def _localiser_date(self, porteur: int, saut: str, valeur: float) -> Fait | None:
         """Même ordre que `RepondeurCompose.date` : le lien du rôle, l'événement (`bear`, `die`, `release`) avec sa partie `temps`,
@@ -155,7 +184,7 @@ class Editeur:
         r = self.rep.roles.get(nom_role)
         if r is None:
             return None
-        for c, compte in self.base.links(porteur, r):
+        for c, compte in sorted(self.base.links(porteur, r), key=lambda x: -x[1]):
             if compte > 0 and (c == cible if critere is None else critere(c)):
                 return Fait("lien", porteur, r, c, compte)
         return None
@@ -176,32 +205,50 @@ class Editeur:
     def remplacer(self, fait: Fait, nouveau: int) -> Modification:
         """Remplace `fait.ancien` par `nouveau` dans la base, en mémoire, et rend ce qu'il faut pour défaire.
 
-        Un lien : `replace(source, rôle, ancien, 0)` puis `accumulate(source, rôle, nouveau, 1)`.
-        Un événement : `compound(tête, parties avec la partie remplacée, compte_max + 1)` — l'ancien événement reste (la façade
-        ne sait pas baisser le compte d'un composé) ; le nouveau passe devant au tri par compte.
+        Un lien : `replace(source, rôle, ancien, 0)` (et chaque jumeau à 0) puis `accumulate(source, rôle, nouveau, 1)`.
+        Un événement : `set_compound_count(ancien, 0)` (et chaque jumeau à 0) puis `compound(tête, parties avec la partie remplacée, 1)` ;
+        si le nouvel événement existait déjà (hash-consé), son compte monte de 1 et redescend à sa valeur au défaire.
         """
         b = self.base
         if fait.genre == "lien":
             b.replace(fait.source, fait.role, fait.ancien, 0)
+            for c, _ in fait.jumeaux:
+                b.replace(fait.source, fait.role, c, 0)
             compte_nouveau = b.weight(fait.source, fait.role, nouveau) or 0
             b.accumulate(fait.source, fait.role, nouveau, 1)
             inverses = [(b.replace, (fait.source, fait.role, fait.ancien, fait.compte)),
                         (b.replace, (fait.source, fait.role, nouveau, compte_nouveau))]
-            desc = f"lien {b.name(fait.source)} →{b.name(fait.role)}→ {b.render(fait.ancien)} (compte {fait.compte} → 0) ; nouveau : {b.render(nouveau)} (+1)"
+            inverses += [(b.replace, (fait.source, fait.role, c, n)) for c, n in fait.jumeaux]
+            desc = (f"lien {b.name(fait.source)} →{b.name(fait.role)}→ {b.render(fait.ancien)} (compte {fait.compte} → 0"
+                    + (f", {len(fait.jumeaux)} maillon(s) à 0" if fait.jumeaux else "") + f") ; nouveau : {b.render(nouveau)} (+1)")
             return Modification(fait, nouveau, desc, inverses)
         parties = b.parts(fait.evenement)
         parties_nouvelles = [(r, nouveau if (r == fait.role and p == fait.ancien) else p) for r, p in parties]
-        compte_max = max((b.compound_count(ev) or 0) for ev in b.occurrences_all(fait.source) if b.head(ev) == fait.tete)
-        ev_nouveau, _ = b.compound(fait.tete, parties_nouvelles, compte_max + 1)
-        # défaire : on ne peut pas baisser le compte du nouveau ; on remet l'ancien devant en le relevant au-dessus
-        inverses = [(b.compound, (fait.tete, parties, compte_max + 2))]
-        desc = f"événement {b.render(fait.evenement)} (compte {fait.compte}) ; nouveau : {b.render(ev_nouveau)} (compte {compte_max + 1})"
+        b.set_compound_count(fait.evenement, 0)
+        for ev, _ in fait.jumeaux:
+            b.set_compound_count(ev, 0)
+        ev_nouveau, cree = b.compound(fait.tete, parties_nouvelles, 1)
+        compte_nouveau_avant = 0 if cree else (b.compound_count(ev_nouveau) or 1) - 1
+        inverses = [(b.set_compound_count, (fait.evenement, fait.compte)),
+                    (b.set_compound_count, (ev_nouveau, compte_nouveau_avant))]
+        inverses += [(b.set_compound_count, (ev, n)) for ev, n in fait.jumeaux]
+        desc = (f"événement {b.render(fait.evenement)} (compte {fait.compte} → 0" + (f", {len(fait.jumeaux)} jumeau(x) à 0" if fait.jumeaux else "")
+                + f") ; nouveau : {b.render(ev_nouveau)} (compte {b.compound_count(ev_nouveau)})")
         return Modification(fait, nouveau, desc, inverses)
 
     def defaire(self, modification: Modification) -> None:
-        """Rejoue les opérations inverses : les comptes des liens reviennent à leur valeur ; l'ancien événement repasse devant."""
+        """Rejoue les opérations inverses : les comptes des liens et des composés reviennent à leur valeur."""
         for fonction, arguments in modification.inverses:
             fonction(*arguments)
+
+    def concurrents(self, fait: Fait, nouveau: int) -> list[str]:
+        """Ce que la base porte ENCORE, après la modification, au même rôle du même porteur et avec un compte > 0 : un second fait
+        (« date{valeur: 13110000} ×1 ») que le répondeur peut lire à la place du nouveau. Sert à expliquer un échec."""
+        b = self.base
+        if fait.genre == "lien":
+            return [f"{b.render(c)} ×{n}" for c, n in b.links(fait.source, fait.role) if n > 0 and c != nouveau]
+        return [f"{b.render(ev)} ×{b.compound_count(ev)}" for ev in b.occurrences_all(fait.source)
+                if b.head(ev) == fait.tete and (b.compound_count(ev) or 0) > 0 and nouveau not in [p for _, p in b.parts(ev)]]
 
 
 # ── la lecture d'une trace : les côtés d'une comparaison, le fait final ──
@@ -245,37 +292,35 @@ class Edition:
 
 
 def editions_possibles(q: dict) -> list[Edition]:
-    """Les faits modifiables d'une question répondue juste : le dernier saut (une date, un lieu, un pays), et le saut `director` s'il
-    y en a un (changer le réalisateur, la date lue ensuite doit être celle du nouveau)."""
+    """Les faits modifiables d'une question répondue juste : le dernier saut (une date, un lieu, un pays, un parent, un réalisateur),
+    et le saut `director` s'il y en a un avant (changer le réalisateur : la date lue ensuite doit être celle du nouveau)."""
     sauts = q["sauts"]
     out: list[Edition] = []
     dernier = sauts[-1]
-    if dernier["saut"] in SAUTS_DATE:
-        out.append(Edition(q, len(sauts) - 1, "date-comparaison" if len(cotes(sauts)) == 2 else "date-composition"))
-    elif dernier["saut"] in SAUTS_LIEU:
-        out.append(Edition(q, len(sauts) - 1, "lieu"))
-    elif dernier["saut"] == "pays":
-        out.append(Edition(q, len(sauts) - 1, "pays"))
-    elif dernier["saut"] == "director":   # « Who is the director of film X? » : le réalisateur est le fait final
-        out.append(Edition(q, len(sauts) - 1, "realisateur"))
-        return out
-    for i, s in enumerate(sauts):
-        if s["saut"] == "director":
-            out.append(Edition(q, i, "realisateur"))
-            break
+    cat = CATEGORIE_DU_SAUT.get(dernier["saut"])
+    if cat == "date":
+        cat = "date-comparaison" if len(cotes(sauts)) == 2 else "date-composition"
+    if cat is not None:
+        out.append(Edition(q, len(sauts) - 1, cat))
+    if dernier["saut"] != "director":
+        for i, s in enumerate(sauts):
+            if s["saut"] == "director":
+                out.append(Edition(q, i, "realisateur"))
+                break
     return out
 
 
-def choisir(questions: list[dict], nombre: int) -> list[Edition]:
-    """Prend `nombre` éditions, une question au plus une fois, en tournant sur les catégories (date-comparaison, date-composition, lieu,
-    realisateur, pays) pour varier : une catégorie épuisée laisse sa place aux autres."""
+def choisir(questions: list[dict], nombre: int | None = None) -> list[Edition]:
+    """Les éditions dans l'ordre où on les tente : une question au plus une fois, en tournant sur les catégories (date-comparaison,
+    date-composition, lieu, realisateur, parente, pays) pour varier ; une catégorie épuisée laisse sa place aux autres. `nombre`
+    borne la liste (sans borne : toutes, pour que la mesure continue quand un fait n'est pas localisable)."""
     par_categorie: dict[str, list[Edition]] = {}
     for q in questions:
         for e in editions_possibles(q):
             par_categorie.setdefault(e.categorie, []).append(e)
     choisies: list[Edition] = []
     vues: set[str] = set()
-    while len(choisies) < nombre and any(par_categorie.values()):
+    while (nombre is None or len(choisies) < nombre) and any(par_categorie.values()):
         for cat in list(par_categorie):
             file = par_categorie[cat]
             while file:
@@ -284,7 +329,7 @@ def choisir(questions: list[dict], nombre: int) -> list[Edition]:
                     vues.add(e.question["question"])
                     choisies.append(e)
                     break
-            if len(choisies) >= nombre:
+            if nombre is not None and len(choisies) >= nombre:
                 break
     return choisies
 
@@ -315,9 +360,15 @@ class Mesure:
                 r["attendu"] = d["attendu"]
                 r["type"] = d.get("type")
                 out.append(r)
-                for s in r["sauts"]:
-                    if s["saut"] != "entite" and isinstance(s["id"], int):
+                for i, s in enumerate(r["sauts"]):
+                    if s["saut"] == "entite":
+                        continue
+                    if isinstance(s["id"], int):
                         self.reservoirs.setdefault(s["saut"], []).append(s["id"])
+                    elif s["saut"] == "pays":   # le résultat est un texte : l'id de la cible du lien qui le porte
+                        fait = self.editeur.localiser(r["sauts"][i - 1]["id"], "pays", s["id"])
+                        if fait is not None and fait.ancien not in self.reservoirs.setdefault("pays", []):
+                            self.reservoirs["pays"].append(fait.ancien)
                 if limite and len(out) >= limite:
                     break
         return out
@@ -352,11 +403,11 @@ class Mesure:
         sauts, i = ed.question["sauts"], ed.indice
         saut = sauts[i]
         porteur = sauts[i - 1]["id"]
-        if saut["saut"] == "director":
+        if saut["saut"] == "director" and i < len(sauts) - 1:
             return self._preparer_realisateur(ed, porteur)
         fait = self.editeur.localiser(porteur, saut["saut"], saut["id"])
         if fait is None:
-            return None, None, None, "fait non localisé"
+            return None, None, None, f"fait non localisé : {saut['saut']}"
         if saut["saut"] in SAUTS_DATE:
             if ed.categorie == "date-comparaison":
                 r = self.nouvelle_date_comparaison(sauts, i)
@@ -369,19 +420,42 @@ class Mesure:
             if valeur <= 0:
                 return None, None, None, "date hors domaine"
             return fait, self.editeur.date(valeur), attendu, ""
-        # un lieu ou un pays : une autre notion existante, rencontrée comme résultat du même saut ailleurs
+        if saut["saut"] == "pays":
+            return self._preparer_pays(ed, fait, porteur)
+        # un lieu, un parent, un réalisateur final : une autre notion existante, rencontrée comme résultat du même saut ailleurs
         for candidat in self.reservoirs.get(saut["saut"], []):
-            if candidat not in (saut["id"], porteur):
+            if candidat not in (saut["id"], porteur) and candidat not in [c for c, _ in fait.jumeaux]:
                 return fait, candidat, self.base.name(candidat), ""
         return None, None, None, "pas d'autre notion pour ce saut"
 
+    def _preparer_pays(self, ed: Edition, fait: Fait, porteur: int):
+        """Un pays : pour « What nationality is X? », un autre pays de la base ; pour « Are A and B from the same country? », le pays de
+        B devient un autre pays (« yes » → « no ») ou celui de A (« no » → « yes »)."""
+        sauts = ed.question["sauts"]
+        ancien_texte = sauts[-1]["id"]
+        reponse = self.derniere_reponse
+        if reponse == "no":
+            cs = cotes(sauts)
+            if len(cs) != 2 or cs[0][1][-1][-1]["saut"] != "pays":
+                return None, None, None, "comparaison illisible"
+            seg_a = cs[0][1][-1]
+            fait_a = self.editeur.localiser(seg_a[-2]["id"], "pays", seg_a[-1]["id"])
+            if fait_a is None:
+                return None, None, None, "fait non localisé : pays de A"
+            return fait, fait_a.ancien, "yes", ""
+        for candidat in self.reservoirs.get("pays", []):
+            if candidat != fait.ancien and not meme_pays(self.base.name(candidat), ancien_texte):
+                attendu = "no" if reponse == "yes" else (pays_canonique(self.base.name(candidat)) or self.base.name(candidat))
+                return fait, candidat, attendu, ""
+        return None, None, None, "pas d'autre pays"
+
     def _preparer_realisateur(self, ed: Edition, film: int):
-        """Changer le réalisateur : le nouveau est un autre réalisateur de la base dont la suite des sauts (naissance, lieu…) se lit,
-        et, pour une comparaison, dont la valeur fait basculer le gagnant."""
+        """Changer le réalisateur quand un saut suit : le nouveau est un autre réalisateur de la base dont la suite des sauts (naissance,
+        lieu…) se lit, et, pour une comparaison, dont la valeur fait basculer le gagnant."""
         sauts, i = ed.question["sauts"], ed.indice
         fait = self.editeur.localiser(film, "director", sauts[i]["id"])
         if fait is None:
-            return None, None, None, "fait non localisé"
+            return None, None, None, "fait non localisé : director"
         suite: list[str] = []            # les sauts lus après le réalisateur, jusqu'à l'entité suivante : [naissance], [lieu_bear]…
         for s in sauts[i + 1:]:
             if s["saut"] == "entite":
@@ -391,10 +465,11 @@ class Mesure:
         for candidat in self.reservoirs.get("director", []):
             if candidat in (sauts[i]["id"], film):
                 continue
-            courant: int | float | None = candidat
-            for s in suite:
-                courant = self.rep._saut(courant, s)
-                if courant is None:
+            courant = candidat
+            for k, s in enumerate(suite):
+                courant = self.rep._saut(courant, s, dernier=(k == len(suite) - 1))
+                if courant is None or courant is AMBIGU:
+                    courant = None
                     break
             if courant is None or courant == sauts[-1]["id"]:
                 continue
@@ -402,8 +477,10 @@ class Mesure:
                 attendu = self._gagnant_si(sauts, i, courant)
                 if attendu is None or normaliser(attendu) == normaliser(self.derniere_reponse):
                     continue
+            elif isinstance(courant, float):
+                attendu = self.rep._date_texte(courant)
             else:
-                attendu = self.rep._date_texte(courant) if isinstance(courant, float) else self.base.name(courant)
+                attendu = courant if isinstance(courant, str) else self.base.name(courant)
             return fait, candidat, attendu, ""
         return None, None, None, "aucun autre réalisateur ne donne une réponse différente"
 
@@ -411,8 +488,7 @@ class Mesure:
         """Le texte de l'entité qui gagnerait la comparaison si le côté du saut `i` lisait `nouvelle_valeur`."""
         if not isinstance(nouvelle_valeur, float):
             return None
-        cs = cotes(sauts)
-        (texte_a, segs_a), (texte_b, segs_b) = cs
+        (texte_a, segs_a), (texte_b, segs_b) = cotes(sauts)
         ga, gb = grandeur(segs_a), grandeur(segs_b)
         if ga is None or gb is None or ga == gb:
             return None
@@ -421,17 +497,19 @@ class Mesure:
         sens_min = (gb < ga) if b_gagne else (ga < gb)
         cote_b = i >= len(sauts) - sum(len(seg) for seg in segs_b)
         ga2, gb2 = (ga, nouvelle_valeur) if cote_b else (nouvelle_valeur, gb)
-        if ga2 == gb2:
+        if ga2 == gb2 or not self.rep.comparables(ga2, gb2):
             return None
         return texte_a if ((ga2 < gb2) == sens_min) else texte_b
 
     # ── la boucle ──
     def mesurer(self, questions: list[dict], nombre: int) -> dict:
-        """Choisit les éditions, les applique une à une (modifier → reposer → classer → défaire), rend le tableau et les exemples."""
-        editions = choisir(questions, nombre)
+        """Tente les éditions dans l'ordre de `choisir` jusqu'à en avoir mesuré `nombre` (modifier → reposer → classer → défaire) ; les
+        faits non localisables sont comptés à part. Rend le tableau et les exemples."""
         tableau = {"total": 0, "suivent": 0, "restent": 0, "autres": 0, "non_restaures": 0, "ecartees": Counter(),
-                   "par_categorie": Counter(), "echecs": [], "exemples_suivent": []}
-        for ed in editions:
+                   "par_categorie": Counter(), "echecs": [], "exemples_suivent": [], "exemples_non_restaures": []}
+        for ed in choisir(questions):
+            if tableau["total"] >= nombre:
+                break
             self.derniere_reponse = ed.question["reponse"]
             fait, nouveau, attendu, raison = self.preparer(ed)
             if fait is None:
@@ -456,13 +534,22 @@ class Mesure:
             else:
                 cas = "autres"
             tableau[cas] += 1
+            if cas == "suivent":
+                tableau["par_categorie"][ed.categorie + " suivent"] += 1
+            raison = r["raison"]
+            if cas != "suivent" and not raison:
+                concurrents = self.editeur.concurrents(fait, nouveau)
+                raison = ("second fait lu à la place, encore dans la base : " + " ; ".join(concurrents[:3])) if concurrents \
+                    else "le répondeur ne lit pas le fait modifié"
             detail = {"cas": cas, "categorie": ed.categorie, "question": ed.question["question"], "ancienne": ed.question["reponse"],
-                      "attendu": attendu, "obtenu": obtenu, "modification": modification.description,
-                      "raison": r["raison"] or ("l'ancienne valeur est encore lue" if cas == "restent" else "")}
+                      "attendu": attendu, "obtenu": obtenu, "modification": modification.description, "raison": raison}
             (tableau["exemples_suivent"] if cas == "suivent" else tableau["echecs"]).append(detail)
             self.editeur.defaire(modification)
-            if not meme_reponse(self.rep.repondre(ed.question["question"])["reponse"], ed.question["reponse"]):
+            apres = self.rep.repondre(ed.question["question"])["reponse"]
+            if not meme_reponse(apres, ed.question["reponse"]):
                 tableau["non_restaures"] += 1
+                tableau["exemples_non_restaures"].append({"question": ed.question["question"], "ancienne": ed.question["reponse"],
+                                                          "apres": apres, "modification": modification.description})
         return tableau
 
 
@@ -472,9 +559,13 @@ def imprimer(tableau: dict) -> None:
     print(f"total {t['total']} · suivent {t['suivent']} · restent {t['restent']} · autres {t['autres']}"
           f" · non restaurées après annulation {t['non_restaures']}"
           f" · {'RÉUSSI' if t['total'] and t['suivent'] >= 0.95 * t['total'] else 'RATÉ'} (critère : ≥ 95 %)")
-    print("  par catégorie : " + ", ".join(f"{c} {n}" for c, n in t["par_categorie"].most_common()))
+    cats = [c for c in t["par_categorie"] if not c.endswith(" suivent")]
+    print("  par catégorie (suivent / total) : " + ", ".join(f"{c} {t['par_categorie'][c + ' suivent']} / {t['par_categorie'][c]}" for c in cats))
     if t["ecartees"]:
         print("  éditions écartées (hors total) : " + ", ".join(f"{r} {n}" for r, n in t["ecartees"].most_common()))
+    causes = Counter(e["raison"].split(" : ")[0] for e in t["echecs"])
+    if causes:
+        print("  causes des échecs : " + " ; ".join(f"{c} {n}" for c, n in causes.most_common()))
     for cas in ("restent", "autres"):
         exemples = [e for e in t["echecs"] if e["cas"] == cas][:5]
         if exemples:
@@ -482,6 +573,10 @@ def imprimer(tableau: dict) -> None:
         for e in exemples:
             print(f"  · {e['question']}\n    ancienne « {e.get('ancienne')} » · attendue « {e.get('attendu')} » · obtenue « {e.get('obtenu')} »"
                   f"\n    {e.get('modification', '')}\n    raison : {e['raison']}")
+    if t["exemples_non_restaures"]:
+        print(f"\nnon restaurées — {t['non_restaures']} cas, exemples :")
+        for e in t["exemples_non_restaures"][:5]:
+            print(f"  · {e['question']}\n    d'origine « {e['ancienne']} » · après annulation « {e['apres']} »\n    {e['modification']}")
     if t["exemples_suivent"]:
         print("\nsuivent — 3 exemples :")
         for e in t["exemples_suivent"][:3]:

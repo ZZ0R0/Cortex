@@ -343,9 +343,12 @@ par exemple le réalisateur d'*Inception* devient « X », et on repose les ques
 - **Réussi** si la réponse suit la modification dans au moins 95 cas sur 100.
 - En dessous, le modèle répond depuis ses poids : il a appris le fait au lieu d'apprendre à le chercher.
 
-`✅` mesuré le 25 octobre 2026 (`poc/mesures/editabilite.py`, répondeur sans modèle `intellect/compose.py`, base
-`2wiki-contextes.rkyv`) : **99 / 100 suivent**, 1 reste, 0 autre ; le cas qui reste est une personne avec deux dates de naissance de
-même compte dans la base (on n'en a remplacé qu'une) ; détail au §7.4. C'est la borne que la politique entraînée (§2.4) devra tenir.
+`✅` mesuré le 25 octobre 2026 (`poc/mesures/editabilite.py`, répondeur sans modèle `intellect/compose.py` à 27,6 %, base v10
+`2wiki-contextes.rkyv`, façade avec `set_compound_count`) : **79 / 100 suivent**, 12 restent, 9 autres, sur six catégories de faits ;
+**65 / 68 (95,6 %) sur les quatre du plan** (dates de comparaison, dates de composition, réalisateurs, lieux), les 3 échecs sont des
+seconds faits contradictoires dans la base (deux dates, deux réalisateurs) ; **9 / 17 sur la parenté et 5 / 15 sur les pays**, parce
+que le répondeur lit encore les arêtes et les composés mis à zéro (`parent()` et `pays_tous()` ne regardent pas les comptes) ; détail
+au §7.4. Première mesure (base précédente, compose à 5 %, quatre catégories) : 99 / 100.
 
 ## 4.4 — Le coût
 
@@ -657,25 +660,41 @@ produisent pas de candidats justes que la première n'a pas ; les 2,3 points qui
 candidats de rang 2 à 8 dans la première lecture, et au-delà ce sont les 17 % de questions sans candidat (le lecteur spaCy), pas la
 politique.
 
-**Le test d'éditabilité (§4.3), sans modèle (`poc/mesures/editabilite.py`, 25 octobre 2026)** : sur les 630 questions de 2Wiki
-auxquelles `compose.py` répond juste (base `2wiki-contextes.rkyv`), on prend 100 faits, un par question, en tournant sur quatre
-catégories pour varier : la date qui tranche une comparaison (28 : « Who is older, A or B? » — on déplace la date de B de l'autre côté
-de celle de A, à dix ans), le réalisateur (28 : l'événement `direct{agent: X, patient: film}` — X devient un autre réalisateur de la
-base dont la date ou le lieu lu ensuite change la réponse), le lieu de naissance ou de mort (27 : le lien `lieu_naissance` ou la partie
-`lieu` de l'événement `bear`), la date d'une composition (17 : « When was the director of film X born? » — la date +10 ans). Chaque
-fait est modifié en mémoire, jamais sauvé : un lien par `replace(source, rôle, ancien, 0)` puis `accumulate(source, rôle, nouveau, 1)`
-(l'ancienne arête reste à 0, la nouvelle passe devant au tri par compte) ; un événement par `compound(tête, parties avec la partie
-remplacée, compte_max + 1)`, parce que **la façade n'a aucune méthode qui baisse ou retire le compte d'un composé** (`replace_in_family`
-refuse la famille des structures) : l'ancien événement reste, le nouveau passe devant au tri par `compound_count` — c'est la méthode
-qui manque à takalaya pour une vraie correction (un `set_compound_count(ev, 0)`). Résultat : **99 / 100 suivent, 1 reste, 0 autre** ;
-après annulation (opérations inverses), 100 / 100 redonnent la réponse d'origine, et la base rechargée du disque aussi. Le cas qui
-reste : « Who was born later, Joseph J. Magliocco or Viktoriya Zeynep Güneş? » — la base porte deux dates de naissance pour Güneş,
-`date{valeur: 20140000}` (une année de médaille prise pour une naissance) et `date{valeur: 19980619}`, chacune de compte 1 ; on a mis
-la première à 0 et écrit 1957 ; la seconde, à égalité de compte avec la nouvelle, est lue d'abord et donne encore « Güneş ». Ce n'est
-pas une réponse apprise : c'est un second fait contradictoire dans la base, lu à sa place. **Ce que ça décide** : le répondeur sans
-modèle lit la base et rien d'autre, à 99 % (100 % quand le fait est unique) ; c'est la borne que la politique entraînée du §2.4 devra
-tenir au même test, avec le même script (il suffit de lui passer le répondeur) ; et la correction d'un fait demande, côté takalaya, de
-pouvoir mettre un composé à zéro et, côté extracteur, une seule date de naissance par personne.
+**Le test d'éditabilité (§4.3), sans modèle (`poc/mesures/editabilite.py`, 25 octobre 2026, deux mesures)** : on prend 100 faits, un
+par question répondue juste par `compose.py`, en tournant sur les catégories de faits pour varier : la date qui tranche une comparaison
+(« Who is older, A or B? » — on déplace la date de B de l'autre côté de celle de A, à dix ans), la date d'une composition (« When was
+the director of film X born? » — la date +10 ans), le réalisateur (l'événement `direct{agent: X, patient: film}` — X devient un autre
+réalisateur de la base dont la date ou le lieu lu ensuite change la réponse), le lieu de naissance ou de mort (le lien `lieu_naissance`
+ou la partie `lieu` de l'événement `bear`), et, depuis que compose les lit, la parenté (l'événement `parent{enfant: E, pere: P}`) et le
+pays (le lien `nationalite` / `pays`). Chaque fait est modifié en mémoire, jamais sauvé : un lien par `replace(source, rôle, ancien, 0)`
+puis `accumulate(source, rôle, nouveau, 1)` ; un événement par `set_compound_count(ancien, 0)` puis `compound(tête, parties avec la
+partie remplacée, 1)` (la méthode `set_compound_count` a été ajoutée à la façade pour ce test : avant elle, aucun moyen de baisser le
+compte d'un composé). Les porteurs multiples du même fait sont traités ensemble (« jumeaux ») : le même réalisateur dans deux
+événements `direct`, un lieu écrit maillon par maillon (« sydney australia », « sydney », « australia »), un pays sous ses formes
+(« german », « germany »). Après chaque question, les opérations inverses, puis la base rechargée du disque à la fin (intacte).
+**Première mesure** (base précédente, compose à 5 %, 630 questions justes, quatre catégories : 28 dates de comparaison, 17 de
+composition, 28 réalisateurs, 27 lieux) : **99 / 100 suivent**, 1 reste. **Deuxième mesure** (base v10, compose à 27,6 %, 3 468 questions
+justes, six catégories) : **79 / 100 suivent, 12 restent, 9 autres** — par catégorie : dates de comparaison 16 / 17, dates de
+composition 16 / 17, réalisateurs 16 / 17, lieux 17 / 17 (soit **65 / 68, 95,6 %, sur les quatre catégories du plan**), parenté 9 / 17,
+pays 5 / 15. Les 21 échecs ont trois causes, 7 chacune. (1) **Un second fait contradictoire dans la base, lu à la place** (7, dont les 3
+des quatre catégories du plan) : Viktoriya Zeynep Güneş a deux dates de naissance de compte 1, `date{valeur: 20140000}` (une année de
+médaille prise pour une naissance) et `date{valeur: 19980619}` ; on met 2014 à 0 et on écrit 1947 ; la seconde, à égalité de compte avec
+la nouvelle, est triée d'abord et donne encore « Güneş » — dans les deux mesures ; de même Maria dalle Carceri (morte en 1323 ×2 et
+1311 ×1), « Adam's Rib » (deux films sous une notion : DeMille 1923 et Cukor 1949), Lester James Peries (deux notions, « dr. lester
+james peries » et « lester james peries », donc deux événements `conjoint`), et trois pays (« u.s. » n'est pas reconnu par
+`pays_canonique`, qui retire le point final avant de chercher dans la table). Ce ne sont pas des réponses apprises : la base se
+contredit et le répondeur lit l'autre fait. (2) **`ambigu`** (7, toute la parenté) : `compose.parent()` collecte les parents de TOUS
+les événements `parent` de l'enfant sans regarder leur compte ; l'ancien, à 0, reste un candidat, le nouveau en est un autre, les deux
+noms sont incompatibles → `AMBIGU` → pas de réponse ; et après annulation, le nouveau à 0 reste candidat : 12 questions ne redonnent pas
+la réponse d'origine (7 parenté, 5 pays). (3) **Le répondeur ne lit pas le fait modifié** (7, tous des pays) : `pays_tous()` prend les
+cibles des liens `nationalite` / `pays` à compte 0 comme les autres, et « même pays » répond oui dès qu'un pays est commun aux deux
+listes ; l'ancien pays, à 0, y est toujours. **Ce que ça décide** : quand le répondeur trie par compte et prend le premier (dates,
+réalisateurs, lieux), il lit la base et rien d'autre : 95,6 %, et 100 % hors contradictions de la base ; quand il collecte tout
+(parenté, pays), un compte à zéro ne suffit pas à retirer un fait. Deux corrections à faire, hors de ce script : côté takalaya,
+`replace(…, 0)` et `set_compound_count(…, 0)` devraient retirer l'arête de `links()` et le composé de `occurrences_all()` (un compte
+nul = un fait qui n'existe plus) ; sinon, côté compose, `liens()`, `parent()` et `pays_tous()` doivent ignorer les comptes nuls. Côté
+extracteur : une seule date de naissance par personne, et « u.s. » dans `pays_canonique`. La borne pour la politique entraînée du §2.4
+est celle du répondeur sans modèle au même test, avec le même script (il suffit de lui passer un répondeur qui rend les `sauts`).
 
 **La deuxième campagne de l'extracteur (le soir du 25 octobre 2026, avec trois agents en parallèle)**, chaque pas mesuré par la
 couverture stricte des 31 120 triplets de 2Wiki et par le répondeur composé (`compose.py`) sur les 12 576 questions du dev :
