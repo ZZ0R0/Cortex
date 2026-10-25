@@ -405,7 +405,9 @@ se font ensuite, en parallèle des entraînements.
 > **Faite le 25 octobre 2026** (`poc/ingestion/vers_takalaya.py`, test `poc/tests/test_ingestion.py`). Wikipédia simplifié, 241 787
 > articles : analyse spaCy 23 s sur 15 processus (parts gardées), ingestion dans takalaya d'abord 1 h 51 (fusion des groupes du POC,
 > lente), puis ~10 min avec la fusion contiguë ; 2,04 M d'événements distincts, 9,2 M de liens, 849 000 notions, 785 Mo. Le corpus
-> des paragraphes de 2Wiki (54 957) : 35 s d'ingestion, 239 000 événements distincts, 130 Mo. `to_text` est remplacé par un
+> des paragraphes de 2Wiki (54 957) : 35 s d'ingestion, 239 000 événements distincts, 130 Mo. Wikipédia simplifié réingéré avec les
+> règles d'entités (v3) : 6,5 min d'ingestion, 2,26 M d'événements distincts, 8,95 M de liens, 1,38 M de notions (les noms propres
+> fusionnés en font 530 000 de plus), 950 Mo ; le répondeur sans modèle y fait 76,7 % sur 4 489 questions générées. `to_text` est remplacé par un
 > échantillon lisible (`<base>.txt`) : la base entière ferait des centaines de Mo. Deux règles d'entités ajoutées devant l'extracteur
 > (`poc/ingestion/entites.py`) : les suites de noms propres liées deviennent une notion, « he / she / it » renvoie au titre de
 > l'article. Wikipédia anglais (11,6 Go) n'a pas été ingéré : la mesure de la phase 4 dit d'abord de corriger l'extracteur.
@@ -495,6 +497,7 @@ pour qu'on voie l'effet de chaque réglage :
 | paragraphes de 2Wiki, v2 | + noms propres fusionnés, pronoms → titre | souple | 3 | 44,8 % | 89,5 % |
 | paragraphes de 2Wiki, v3 | + fusion contiguë des groupes | **stricte** | **2** | **5,1 %** | 44,8 % |
 | Wikipédia simplifié (v1) | extracteur du POC seul | stricte | 2 | 1,8 % | 53,0 % |
+| Wikipédia simplifié (v3) | les trois règles d'entités | stricte | 2 | 2,8 % | 33,2 % |
 
 Lecture : avec la résolution souple, « Del Norte, Colorado » se rabat sur le mot commun « colorado », et avec trois sauts à travers
 des mots très connectés (« film », « director »), presque toute paire de mots est reliée : d'où un 52 % identique sur deux bases qui
