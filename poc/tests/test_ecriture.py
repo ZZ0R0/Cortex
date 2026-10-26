@@ -177,17 +177,9 @@ def test_titre_sujet_d_une_copule_sans_sujet():
     assert ("lien_date", "laurent tirard", "naissance", "d:1967-02-18") in ops, ops
 
 
-def test_noms_contenus_chaines_et_titres():
-    """« Okemah, Oklahoma » (la virgule perdue : un seul nom propre) donne « okemah » comme notion ; « U.S. Representative Chuck Schumer »
-    donne « chuck schumer » ; sans lien répété quand la règle des lieux l'a déjà écrit."""
-    from ingestion.entites import liens_des_titres_de_personne
-    from ingestion.regles.lieux import liens_des_chaines_de_lieux
-    chaine = [Mot("Okemah", "okemah oklahoma", "PROPN", "pobj", -1)]
-    assert set(liens_des_chaines_de_lieux(chaine)) == {("okemah oklahoma", "alias", "okemah"), ("okemah oklahoma", "dans", "oklahoma")}
-    assert liens_des_chaines_de_lieux([Mot("Paris", "paris", "PROPN", "pobj", -1)]) == []
-    titres = [Mot("Schumer", "u.s. representative chuck schumer", "PROPN", "pobj", -1), Mot("Shizong", "emperor shizong", "PROPN", "pobj", -1),
-              Mot("George", "king george", "PROPN", "pobj", -1)]
-    assert liens_des_titres_de_personne(titres) == [("u.s. representative chuck schumer", "alias", "chuck schumer"),
-                                                    ("emperor shizong", "alias", "shizong")]
-    ops = _operations("Woody Guthrie was brought up by middle-class parents in Okemah, Oklahoma, until he was 14.", "Woody Guthrie")
-    assert ops.count(("lien", "okemah oklahoma", "alias", "okemah")) == 1, ops
+def test_alias_de_sortie():
+    """« The Working Class Goes to Heaven (released in the US as Lulu the Tool) is a 1971 political drama film directed by Elio Petri » :
+    le titre de sortie est un alias du titre."""
+    titre = "The Working Class Goes to Heaven"
+    ops = _operations(titre + " (released in the US as Lulu the Tool) is a 1971 political drama film directed by Elio Petri.", titre)
+    assert ("lien", "the working class goes to heaven", "alias", "lulu the tool") in ops, [o for o in ops if o[0] == "lien"]

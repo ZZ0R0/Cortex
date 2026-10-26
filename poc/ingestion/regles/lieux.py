@@ -563,31 +563,6 @@ def _liens_lieu(porteurs: list[str], role: str, base_lieu: str, liens: list[tupl
             liens.append((cible, ROLE_ALIAS, cible.replace("-", " ")))
 
 
-def liens_des_chaines_de_lieux(mots: list[Mot]) -> list[tuple[str, str, str]]:
-    """Chaque nom propre fusionné qui est une chaîne de lieux (« okemah oklahoma ») donne ses liens `alias` et `dans`, quel que soit son rôle.
-
-    À quoi ça sert : la virgule n'est pas un mot de l'analyse, et « Guthrie was brought up … in Okemah, Oklahoma », « born Ogdensburg, New
-    York », « found dead at his home in Goring-on-Thames, Oxfordshire » font un seul nom propre « okemah oklahoma » ; sans lien `alias`
-    vers « okemah », la ville n'est pas une notion (l'objet n'est pas une notion : 347 faits du banc, le 26 octobre 2026, la plupart des
-    lieux). `_liens_lieu` ne posait ces liens que pour un lieu de naissance ou de mort reconnu.
-    Exemple : [guthrie, bring, up, in, okemah oklahoma(PROPN), …] → [("okemah oklahoma", "alias", "okemah"), ("okemah oklahoma", "dans",
-    "oklahoma")] ; « fukuoka fukuoka prefecture » → alias « fukuoka », dans « fukuoka prefecture ».
-    Ce qu'elle fait : pour chaque mot PROPN de plusieurs mots, `decouper_chaine` ; s'il y a au moins deux maillons et que le dernier est un
-    lieu connu ou une division nommée par son type, les liens comme `_liens_lieu` sans porteur, une fois par chaîne.
-    """
-    sortie: list[tuple[str, str, str]] = []
-    vues: set[str] = set()
-    for m in mots:
-        if m.categorie != "PROPN" or " " not in m.base or m.base in vues or est_date(m.base):
-            continue
-        vues.add(m.base)
-        maillons = decouper_chaine(m.base)
-        if len(maillons) < 2 or not (maillons[-1] in LIEUX_CONNUS or maillons[-1].split(" ")[-1] in TYPES_DE_DIVISION):
-            continue
-        _liens_lieu([], ROLE_LIEU_NAISSANCE, m.base, sortie)   # sans porteur : seulement l'alias, les `dans` et les formes sans tiret
-    return sortie
-
-
 def _liens_pays(porteurs: list[str], role: str, adjectif: str, liens: list[tuple[str, str, str]]) -> None:
     """Pour chaque porteur : UN lien vers le nom du pays (« canada ») ; l'adjectif (« canadian ») et les autres noms du pays (« america »,
     « u.s. ») sont des `alias` du pays. Avant, chacun recevait son propre lien `nationalite` (jusqu'à quatre faits jumeaux pour un pays)."""

@@ -1557,6 +1557,59 @@ différents : le père de Louis IV, Count of Chiny lu sur Louis II), et 231 « n
 vrai rappel et la vraie précision ci-dessus sont estimés sur les verdicts d'avant correction (ceux de l'échantillon lu) ; les questions du
 test sans chemin (§8.1.2) : extracteur 73,7 %, plafond du jeu 7,8 %.
 
+**Les entités et l'écriture (26 octobre 2026 ; `poc/cortex/comptage.py`, `poc/ingestion/dates.py`, `poc/ingestion/entites.py`,
+`poc/ingestion/regles/lieux.py`, `poc/ingestion/vers_takalaya.py`, `poc/tests/test_ecriture.py`, 13 tests) — décidé.** Le but : qu'aucun
+fait lu dans la phrase ne se perde avant la base. *Ce qui se perdait à l'écriture*, compté opération par opération sur l'ingestion de
+2wiki-contextes : takalaya refusait 359 liens (tous « lien réflexif » : un alias X → X posé par l'identité) et tronquait 500 événements à
+8 parties (« Time Bandits … starring » neuf acteurs : le neuvième perdu) ; l'ingestion écartait en silence, par `forme_utile` (« pas de
+chiffre »), 3 126 dates de naissance ou de mort (« alexandre louis philippe marie berthier 4th prince of wagram →naissance→ 1883-07-20 »),
+416 dates de publication (« 45 fathers →publication→ 1937 »), 2 289 liens de lieu ou de pays, 2 945 alias de parenté, 2 738 triplets dont
+la source est le titre de l'article. *Après* : 0 refus de takalaya (le lien réflexif est compté à part, `liens_reflexifs_ignores`, 342 ;
+chaque refus est désormais compté par son message avec trois exemples, `refus_par_motif` du rapport), 493 événements découpés et 15
+tronqués (plus de 8 parties de rôles tous différents), triplets écartés 69 874 → 51 541 (ce qui reste : pronoms et mots de moins de 3
+lettres, ordinaux seuls « 9th », réflexifs « film →conjonction→ film »). *La mesure* : témoin et variante ingérés coup sur coup, sans
+lecteur, le témoin par `CORTEX_SANS_CORRECTION=<noms>` (`comptage.correction_active` ; les noms sont dans `vers_takalaya.CORRECTIONS`),
+banc de l'extracteur par fait (écrit juste / écrit faux), toutes les mesures refaites après la correction des parts (24bb165). Les
+corrections, chacune contre son témoin :
+- **chiffres** (`comptage.est_nom_a_chiffres`) : un titre d'article du corpus qui contient un chiffre (2 612 sur 2wiki ; tous les titres du
+  corpus, déclarés une fois par `vers_takalaya.main`) ou un nom suivi d'un titre de noblesse numéroté (« james cecil 4th earl of
+  salisbury ») est une notion ; « 9th », « 2nd duke », « 99 » restent écartés : juste +442, faux −23 (director +154, date of death +90,
+  publication +77, date of birth +51) ;
+- **titres** (`entites.fusionner_titre` compare les mots sans ponctuation, `mots_comparables`) : « Diagnosis: Death », « Strangers'
+  Meeting », « My General's Women », « Help! Help! Police! » deviennent une notion ; « (Otto) » garde « otto » : +350, −25 ;
+- **sujet_copule** (`entites._sujet_de_la_copule_au_titre`) : le titre écrit avant la première copule, le sujet de la copule est un autre nom
+  propre → il prend la forme du titre, l'ancien nom devient alias (« Adieu Bonaparte or Bonaparte in Egypt (translit. Weda'an Bonapart)
+  is », « Gérard Oury( born Max-Gérard Houry Tannenbaum; …) was », « Violette, Lady Gardiner(…), known professionally as Muriel Box,
+  was ») ; la copule sans sujet prend le titre (« Wearing Velvet Slippers under a Golden Umbrella (Pronounced as …) is a 1970 Burmese film
+  directed by Maung Wunna »), sauf si elle est l'auxiliaire d'un verbe dont le titre est déjà sujet (« Laurent Tirard( born …) is ») :
+  +264, 0 ;
+- **colles** (`dates.reparer_nombres_colles`) : « 1926- », « 1916may », « 1914–2001 », « 110210 » (« 1102 – 10 ») redeviennent des mots
+  séparés (comptés sur les contextes : 2 832 intervalles, 1 720 tirets collés, 354 année+jour, 51 année+mois) : +180, −10 ;
+- **titre_approche** (`entites._titre_approche_en_tete`) : « For Love of an Enemy is » sous « For the Love of an Enemy », « Unity railway
+  station is » sous « Unity station » : +15, 0 ;
+- **annees** : années de 32 à 999 après un mois (« 3 August 979 »), un ou deux nombres juste après le sujet (« Josephus (37 – 100) ») :
+  +5, +8 — les « faux » sont presque tous justes (« Josephus →naissance→ 0037 » : le banc ne lit pas une année seule sous 1000,
+  `analyser_date_texte("37")` reste `None` parce que `supervision_distante` compte sur « 851 » → rien) ;
+- **marques** (« (d. 20 March 851) » est une mort) : +2, 0 ; **decoupe** : +1, 0 ; **nommant** (après « better known as », pas de lieu :
+  « madame pasca →lieu_mort→ alix marie pasquier ») : −1, −13 ;
+- **lieux_communs** (`vers_takalaya.lieu_plausible` : le `lieu` de bear / die / bury qui n'est pas un lieu devient `circonstance` ;
+  « family », « line », « time »… ajoutés aux non-lieux de `regles/lieux.py`) : −3, −58 (place of death faux 90 → 48) ;
+- **alias_sortie** (`entites.alias_de_la_premiere_phrase` : « (released in the US as Lulu the Tool) » → alias du titre, deux mots au
+  moins) : +6, 0.
+*Essayés et retirés* : un alias pour chaque chaîne de lieux fusionnée (« okemah oklahoma →alias→ okemah ») et pour chaque nom sans son
+titre (« emperor shizong →alias→ shizong ») — +123 et +14 justes au banc, mais faux : la mesure suit `alias` dans les deux sens, « paris
+france → paris ← paris texas » rend deux villes identiques, « haile gerima →nationalite→ ethiopia » comptait juste pour « United States »,
+la couverture passait de 18 s à 400 s sur 1 000 questions et ses triplets « de longueur 0 » (sujet et objet confondus) de 6 à 62. Les
+chaînes que `regles/lieux.py` pose déjà pour un lieu de naissance ou de mort ont le même défaut, en plus petit (ouvert, côté banc :
+l'alias d'un lieu ne devrait pas être traversé vers un autre englobant). **Le total**, témoin toutes corrections coupées → variante, même
+état de l'arbre : banc écrit juste 73,3 → **77,2 %** (22 815 → 24 027), faux 2,93 → **2,57 %** (912 → 799), non écrit 22,1 → 18,8 % ;
+couverture stricte 77,0 → **81,0 %** ; compose 36,4 → **42,4 %** (4 575 → 5 334 sur 12 576). *Ce qui reste, côté entités* : la date
+seule sans marque dans la parenthèse (« Thietmar (II) (– 3 August 979) » : le tiret est perdu par l'analyse, la date devient `moment` ; 249
+parenthèses « (– date) » contre 494 « (date) » dans les contextes, d'où pas de règle par défaut), les titres coupés autrement que par la
+ponctuation (« Holocaust 2000 (also released as The Chosen…) » : « the chosen » lu comme verbe), les objets fusionnés dans un nom plus
+long (« okemah oklahoma », « representative chuck schumer » : 111 des 348 objets « pas une notion » — à traiter par l'identité,
+pas par un alias).
+
 **La supervision distante (§8.3.1, la nuit du 25 au 26 octobre 2026 : `poc/jeux/supervision_distante.py`,
 `tests/test_supervision_distante.py`, données dans `poc/data/jeux/2wiki/supervision/`).** Le lecteur appris (§8.3.2) est un classifieur
 « phrase avec deux entités marquées → relation ou aucune » ; il lui faut des phrases étiquetées. On les tire des faits de preuve de 2Wiki

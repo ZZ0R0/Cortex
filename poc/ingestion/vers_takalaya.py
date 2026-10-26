@@ -71,8 +71,7 @@ CORRECTIONS = {
     "titre_approche": "entites._titre_approche_en_tete : « For Love of an Enemy is … » sous le titre « For the Love of an Enemy »",
     "sujet_copule": "entites._sujet_de_la_copule_au_titre : « Adieu Bonaparte or … (translit. Weda'an Bonapart) is » : le sujet est le titre",
     "lieux_communs": "lieu_plausible : `die{lieu: age}` devient `die{circonstance: age}` (born / die / bury)",
-    "chaines": "lieux.liens_des_chaines_de_lieux : tout nom propre « okemah oklahoma » donne alias « okemah » et dans « oklahoma »",
-    "prefixe_titre": "entites.liens_des_titres_de_personne : « u.s. representative chuck schumer →alias→ chuck schumer »",
+    "alias_sortie": "entites.alias_de_la_premiere_phrase : « (released in the US as Lulu the Tool) » → alias du titre",
 }
 
 SOURCES = {
@@ -308,16 +307,16 @@ def operations_du_document(mots: list[Mot], titre: str | None, groupes_connus: s
                 operations.append(("lien_date", source, role, cible))
             elif forme_utile(source) and forme_utile(cible) and source != cible:
                 operations.append(("lien", source, role, cible))
-    # les noms qui en contiennent un autre : « okemah oklahoma →alias→ okemah, →dans→ oklahoma » (regles/lieux.py), « u.s. representative
-    # chuck schumer →alias→ chuck schumer » (entites.py) — après les règles, sans redire un lien qu'une règle a déjà écrit
+    # les autres noms du titre donnés dans la première phrase — après les règles, sans redire un lien qu'une règle a déjà écrit. Essayés et
+    # retirés le 26 octobre 2026 : un alias de chaque chaîne de lieux (« okemah oklahoma →alias→ okemah ») et de chaque nom sans son titre
+    # (« emperor shizong →alias→ shizong ») ; le banc montait (+123, +14 justes) mais par confusion : la mesure suit `alias` dans les deux
+    # sens, « paris france → paris ← paris texas » rend deux villes identiques, et « haile gerima →nationalite→ ethiopia » comptait juste
+    # pour « United States » ; la couverture passait de 18 s à 400 s sur 1 000 questions, les triplets « de longueur 0 » de 6 à 62
     deja = {o for o in operations if o[0] == "lien"}
     supplementaires: list[tuple[str, str, str]] = []
-    if correction_active("chaines"):
-        from ingestion.regles.lieux import liens_des_chaines_de_lieux
-        supplementaires += liens_des_chaines_de_lieux(mots)
-    if correction_active("prefixe_titre"):
-        from ingestion.entites import liens_des_titres_de_personne
-        supplementaires += liens_des_titres_de_personne(mots)
+    if correction_active("alias_sortie"):
+        from ingestion.entites import alias_de_la_premiere_phrase   # « released in the US as Lulu the Tool » : un alias du titre
+        supplementaires += alias_de_la_premiere_phrase(mots, titre)
     for source, role, cible in supplementaires:
         if ("lien", source, role, cible) not in deja and forme_utile(source) and forme_utile(cible) and source != cible:
             deja.add(("lien", source, role, cible))

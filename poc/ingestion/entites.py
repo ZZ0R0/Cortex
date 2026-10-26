@@ -527,38 +527,59 @@ TITRES_DE_PERSONNE = {"king", "queen", "prince", "princess", "emperor", "empress
                       "grand", "sultan", "shah", "tsar", "khan", "the", "of", "and", "de", "von", "van", "jr.", "sr.", "dr.", "mr.", "mrs."}
 
 
-PREFIXES_DE_NOM = {"sir", "dame", "lady", "lord", "king", "queen", "prince", "princess", "emperor", "empress", "pope", "saint", "st.",
-                   "sultan", "shah", "tsar", "donna", "don", "dr.", "doctor", "professor", "judge", "mayor", "governor", "senator",
-                   "representative", "president", "general", "colonel", "captain", "admiral", "u.s.", "us", "congressman", "congresswoman"}
-PREFIXES_DE_MONARQUE = {"emperor", "empress", "pope", "sultan", "shah", "tsar"}   # « emperor shizong » : le nom seul suffit, même d'un mot
+VERBES_D_AUTRE_NOM = {"release", "know", "title", "retitle", "rename", "call", "distribute", "translate", "market", "show", "screen",
+                      "publish", "air", "broadcast", "refer", "credit", "bill", "name"}
 
 
-def liens_des_titres_de_personne(mots: list[Mot]) -> list[tuple[str, str, str]]:
-    """Un nom propre fusionné précédé d'un titre (« U.S. Representative Chuck Schumer », « Sir Henry Wellcome », « Queen Yi Jiang ») →
-    un `alias` vers le nom sans le titre.
+def alias_de_la_premiere_phrase(mots: list[Mot], titre: str | None) -> list[tuple[str, str, str]]:
+    """Les autres noms du sujet donnés dans la première phrase (« released in the US as Lulu the Tool », « also known as … ») → des liens
+    `alias` depuis le titre.
 
-    À quoi ça sert : la fusion des noms propres garde le titre dans la notion, et « Chuck Schumer », « Henry Wellcome » ne sont pas des
-    notions (l'objet n'est pas une notion : 37 faits du banc dont la notion de la phrase porte des mots en tête, 26 octobre 2026).
-    Exemple : [u.s. representative chuck schumer(PROPN)] → [("u.s. representative chuck schumer", "alias", "chuck schumer")] ;
-    « emperor shizong » → alias « shizong » ; « king george » → rien (un prénom seul n'est pas un nom sûr).
-    Ce qu'elle fait : pour chaque PROPN de plusieurs mots, retire en tête les mots de `PREFIXES_DE_NOM` ; le reste doit avoir deux mots au
-    moins (un seul après un titre de `PREFIXES_DE_MONARQUE`) ; un lien par nom.
+    À quoi ça sert : « The Working Class Goes to Heaven (released in the US as Lulu the Tool) is a 1971 political drama film directed by Elio
+    Petri », « Holocaust 2000 (also released as The Chosen and Rain of Fire) is a 1977 horror film » : le jeu peut nommer le film par son
+    titre de sortie, et la base n'avait aucun lien entre les deux noms (coréférence : ≈ 830 vrais manques de l'audit, 26 octobre 2026).
+    Exemple : [the working class goes to heaven(nsubj→be), release(advcl), in, the, us, as, lulu(pobj→as), the, tool(appos→lulu), be(ROOT),
+    …] → [("the working class goes to heaven", "alias", "lulu")] — avec la fusion des noms propres faite avant, « lulu the tool ».
+    Ce qu'elle fait : la première copule (« be ») dans les `COPULE_PREMIERE_PHRASE_MAX` premiers mots ; le titre écrit avant elle ; tout
+    nom propre placé entre le titre et la copule, objet de « as » sous un verbe de `VERBES_D_AUTRE_NOM` (ou coordonné à un tel objet), d'une
+    autre base que le titre, prolongé de ses appositions, donne un alias s'il a deux mots au moins (sans ce filtre, le 26 octobre 2026 :
+    +12 juste, +6 faux au banc, les faux venant d'alias d'un mot, « george », « red », « adela » ; avec : +6, +0).
     """
+    if not titre:
+        return []
+    forme = forme_du_titre(titre)
+    copule = next((i for i, m in enumerate(mots[:COPULE_PREMIERE_PHRASE_MAX]) if m.base == "be" and m.categorie in ("AUX", "VERB")), None)
+    if copule is None:
+        return []
+    t = next((i for i in range(copule) if mots[i].categorie == "PROPN" and mots[i].base == forme), None)
+    if t is None:
+        return []
     sortie: list[tuple[str, str, str]] = []
-    vus: set[str] = set()
-    for m in mots:
-        if m.categorie != "PROPN" or " " not in m.base or m.base in vus or m.base.startswith("d:"):
+    noms: set[int] = set()
+    for k in range(t + 1, copule):
+        m = mots[k]
+        if m.categorie != "PROPN" or m.base == forme or len(m.base) < 3:
             continue
-        vus.add(m.base)
-        morceaux = m.base.split(" ")
-        k = 0
-        while k < len(morceaux) - 1 and morceaux[k] in PREFIXES_DE_NOM:
-            k += 1
-        reste = morceaux[k:]
-        if k == 0 or not reste:
+        g = m.gouverneur
+        if m.relation == "conj" and g in noms:
+            noms.add(k)
+        elif 0 <= g < len(mots) and mots[g].base == "as" and 0 <= mots[g].gouverneur < len(mots) \
+                and mots[mots[g].gouverneur].base in VERBES_D_AUTRE_NOM:
+            noms.add(k)
+        else:
             continue
-        if len(reste) >= 2 or (len(reste) == 1 and morceaux[k - 1] in PREFIXES_DE_MONARQUE and len(reste[0]) >= 3):
-            sortie.append((m.base, "alias", " ".join(reste)))
+        # « Lulu the Tool » : l'analyse coupe sur l'article (« lulu », puis « the tool » apposé) ; le nom reprend les mots qui suivent et qui
+        # dépendent de lui (apposition nom propre, son déterminant)
+        morceaux, j = [m.base], k + 1
+        while j < copule and mots[j].categorie in ("DET", "PROPN") and (mots[j].gouverneur == k or
+                                                                         (j + 1 < copule and mots[j + 1].gouverneur == k and mots[j].gouverneur == j + 1)):
+            morceaux.append(mots[j].base)
+            j += 1
+        if morceaux[-1] in MOTS_OUTILS_DU_TITRE:
+            morceaux = morceaux[:1]
+        alias = " ".join(morceaux)
+        if " " in alias:   # un seul mot (« known as George », « Red ») : un prénom ou un mot commun, l'alias attirerait d'autres articles
+            sortie.append((forme, "alias", alias))
     return sortie
 
 
