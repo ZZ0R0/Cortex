@@ -290,6 +290,63 @@ def forme_du_titre(titre: str) -> str:
     return re.sub(r"\s+", " ", titre).strip().strip(".,;:?!").lower()   # « Why Does Herr R. Run Amok? » : le « ? » n'est jamais un mot
 
 
+# Les formes courtes (`forme_du_titre`) que plusieurs titres du corpus ingéré partagent : « thomas jefferson » pour « Thomas Jefferson » et
+# « Thomas Jefferson (film) ». Rempli une fois par `declarer_cles_partagees` (vers_takalaya.main, puis chaque ouvrier) ; vide → aucun
+# article n'a de clé à parenthèse (les tests, le traceur sans déclaration : la règle d'avant le 26 octobre 2026 au soir).
+CLES_PARTAGEES: set[str] = set()
+
+
+def cle_d_article(titre: str) -> str:
+    """Le titre d'un article sous la forme d'une notion, AVEC sa parenthèse finale : ce qui distingue deux articles homonymes.
+
+    À quoi ça sert : `forme_du_titre` retire la parenthèse, donc « The Uninvited Guest (1923 film) » et « The Uninvited Guest (1925 film) »
+    donnaient le même nœud, et les deux réalisateurs s'y écrivaient ensemble (3 431 articles en 1 453 nœuds dans les contextes du dev de 2Wiki).
+    Exemple : « Thomas Jefferson (film) » → `thomas jefferson (film)` ; « Princess Elisabeth of Saxe-Altenburg (1826–1896) » → `princess
+    elisabeth of saxe altenburg (1826–1896)` ; « Thomas Jefferson » → `thomas jefferson` (sans parenthèse : la forme du titre) ; « (Otto) »
+    → `otto` (un titre qui n'est qu'une parenthèse garde sa forme).
+    Ce qu'elle fait : la forme du titre (`forme_du_titre`), suivie de la parenthèse finale du titre en minuscules, espaces repliées.
+    """
+    forme = forme_du_titre(titre)
+    parenthese = re.search(r"\(([^()]*)\)\s*$", titre)
+    if not parenthese or not forme or not re.sub(r"\s*\([^)]*\)\s*$", "", titre).strip():
+        return forme
+    dedans = re.sub(r"\s+", " ", parenthese.group(1)).strip().lower()
+    return f"{forme} ({dedans})" if dedans else forme
+
+
+def declarer_cles_partagees(titres) -> int:
+    """Pose `CLES_PARTAGEES` : les formes courtes que deux titres ou plus du corpus partagent ; rend leur nombre.
+
+    Exemple : `declarer_cles_partagees(["Fame (1936 film)", "Fame (2009 film)", "Gas (1981 film)"])` → 1 (`fame`) : « Gas (1981 film) »
+    est seul, sa clé reste `gas` (rien à séparer, et ses mentions dans d'autres articles, « directed Gas », restent sur son nœud).
+    """
+    comptes: dict[str, int] = {}
+    for titre in titres:
+        titre = (titre or "").strip()
+        if titre:
+            forme = forme_du_titre(titre)
+            comptes[forme] = comptes.get(forme, 0) + 1
+    CLES_PARTAGEES.clear()
+    CLES_PARTAGEES.update(f for f, n in comptes.items() if n >= 2 and f)
+    return len(CLES_PARTAGEES)
+
+
+def cle_du_sujet(titre: str | None) -> str:
+    """Le nœud d'un article — le sujet de ses faits : sa clé à parenthèse (`cle_d_article`) si sa forme courte est partagée par plusieurs
+    articles du corpus (`CLES_PARTAGEES`), sinon la forme du titre.
+
+    Exemple (corpus avec « Fame (1936 film) » et « Fame (2009 film) ») : « Fame (1936 film) » → `fame (1936 film)` ; « Gas (1981 film) », seul
+    de sa forme → `gas` ; « John Carpenter », titre nu à côté de « John Carpenter (archbishop of Dublin) » → `john carpenter` (inchangé).
+    Avec `CORTEX_SANS_CORRECTION=cle_article` (la mesure témoin) : toujours la forme du titre.
+    """
+    if not titre:
+        return ""
+    forme = forme_du_titre(titre)
+    if forme not in CLES_PARTAGEES or not correction_active("cle_article"):
+        return forme
+    return cle_d_article(titre)
+
+
 def titre_est_une_oeuvre(mots: list[Mot], titre: str) -> bool:
     """L'article parle-t-il d'une œuvre (film, album, roman…) ? Vrai si la parenthèse du titre le dit (« Fly Away Home (2016 film) »,
     « Later (song) ») ou si la première phrase le dit : son premier verbe racine est « be » et l'un de ses attributs finit par un mot

@@ -50,9 +50,56 @@ sys.path.insert(0, str(RACINE_POC))
 from cortex.analyse import analyseur  # noqa: E402
 from cortex.extraction import CATEGORIES_NOTION  # noqa: E402
 from ingestion.dates import analyser_date_texte, valeur_de_date  # noqa: E402
-from ingestion.entites import forme_du_titre  # noqa: E402
+from ingestion.entites import cle_d_article, forme_du_titre  # noqa: E402
 
 CHIFFRES = re.compile(r"\d")
+
+
+def est_lien_d_homonyme(nom_court: str | None, nom_cle: str | None) -> bool:
+    """Le lien `alias` va-t-il d'une forme courte partagée vers la clé d'UN de ses articles (`vers_takalaya.operations_a_la_cle`) ?
+
+    À quoi ça sert : « fame →alias→ fame (1936 film) » et « fame →alias→ fame (2009 film) » relient des homonymes, pas deux graphies d'une
+    même chose ; un lecteur qui traverse `alias` gratuitement (`Chemins.gratuits`, `Resolveur.canoniques`) referait des deux films un seul nœud.
+    Exemple : (« fame », « fame (1936 film) ») → vrai ; (« charles saunders », « charles joel saunders ») → faux.
+    """
+    return bool(nom_court and nom_cle) and nom_cle.startswith(nom_court + " (") and nom_cle.endswith(")")
+
+
+def cles_du_contexte(texte: str, titres: list[str] | None, question: str | None = None, autre_que_la_question: bool = False) -> list[str]:
+    """Les clés d'articles qu'un nom désigne, lues dans le nom lui-même, puis dans la question, puis dans les titres des paragraphes donnés
+    avec la question.
+
+    À quoi ça sert : 2Wiki écrit souvent la preuve sous le nom court (« The Uninvited Guest », director, « George Dewhurst ») alors que la
+    question dit « The Uninvited Guest (1923 Film) » et que le paragraphe s'intitule ainsi ; la base écrit les faits de cet article sous sa clé
+    `the uninvited guest (1923 film)` (`entites.cle_du_sujet`), et le nœud court est partagé par les quatre films.
+    Exemple : (« Fame (1936 film) », …) → [« fame (1936 film) »] ; (« Follow Your Heart », [« Follow Your Heart (1996 film) », « Follow Your
+    Heart », « Follow Your Heart (1936 film) »], « … director of film Follow Your Heart (1936 Film)? ») → [« follow your heart (1936 film) »] ;
+    sans la question → les trois : [« follow your heart », « follow your heart (1996 film) », « follow your heart (1936 film) »] ; un nom
+    qu'aucun titre à parenthèse ne partage → []. `autre_que_la_question` : le nom est une entité intermédiaire, pas celle que la question
+    cite (« When was Gerald Drummond (Athlete)'s father born? », preuve « Gerald Drummond », date of birth : le père) → les homonymes que la
+    question ne cite pas, [« gerald drummond »].
+    Ce qu'elle fait : la clé du nom s'il a une parenthèse ; sinon les titres du contexte de même forme courte que le nom ; s'il n'y en a
+    aucun à parenthèse, rien (la forme courte est la clé) ; si la question écrit l'un d'eux en entier (casse ignorée), lui seul ; sinon tous,
+    le titre nu (sa clé est la forme courte) en tête.
+    """
+    cle = cle_d_article(texte)
+    forme = forme_du_titre(texte)
+    if cle != forme:
+        return [cle]
+    homonymes = [t for t in dict.fromkeys(titres or []) if forme_du_titre(t) == forme]
+    if not any(cle_d_article(t) != forme for t in homonymes):
+        return []
+    if question:
+        q = re.sub(r"\s+", " ", question.lower())
+        cites = [t for t in homonymes if cle_d_article(t) != forme and re.sub(r"\s+", " ", t.lower()) in q]
+        if cites and autre_que_la_question:
+            autres = [t for t in homonymes if t not in cites]
+            if autres:
+                return list(dict.fromkeys(cle_d_article(t) for t in autres))
+        elif cites:
+            return [cle_d_article(t) for t in cites]
+    # le titre nu d'abord (« Fast Five » avant « Fast Five (soundtrack) ») : un lecteur qui ne prend que le premier prend le sens premier
+    return list(dict.fromkeys(sorted((cle_d_article(t) for t in homonymes), key=lambda k: k != forme)))
 
 
 class Resolveur:
@@ -89,7 +136,8 @@ class Resolveur:
         while frontiere:
             n = frontiere.pop()
             for source, _ in self.base.sources_all(n)[:200]:
-                if source not in vus and self.base.weight(source, self.role_alias, n):
+                if source not in vus and self.base.weight(source, self.role_alias, n) \
+                        and not est_lien_d_homonyme(self.base.name(source), self.base.name(n)):   # « fame » n'est pas une graphie de « fame (1936 film) »
                     vus.add(source)
                     trouves.append(source)
                     frontiere.append(source)
@@ -109,9 +157,30 @@ class Resolveur:
         texte = re.sub(r"\s*\([^)]*\)\s*$", "", texte).replace("-", " ")  # sans la parenthèse finale ; le tiret sépare (entites.py)
         return [t.lemma_.lower() for t in self.nlp(texte) if t.pos_ in CATEGORIES_NOTION and not t.is_punct]
 
+    def resoudre_dans_le_contexte(self, texte: str, titres: list[str] | None = None, question: str | None = None,
+                                  autre_que_la_question: bool = False) -> tuple[list[int], str]:
+        """`resoudre`, mais d'abord les clés d'articles que le nom désigne dans le contexte (`cles_du_contexte`) quand la base les a.
+
+        Exemple : (« The Uninvited Guest », [« The Uninvited Guest (1923 film) », …], « … The Uninvited Guest (1923 Film) … ») → [id de `the
+        uninvited guest (1923 film)`] ; sur une base sans clés à parenthèse (le témoin), aucune clé n'existe et le nom est résolu comme avant
+        (`resoudre`).
+        """
+        cles = cles_du_contexte(texte, titres, question, autre_que_la_question)
+        if not any(self.base.id(k) is not None for k in cles if k != forme_du_titre(texte)):
+            return self.resoudre(texte)
+        ids = [i for i in (self.base.id(k) for k in cles) if i is not None]
+        return ids + [c for c in self.canoniques(ids) if c not in ids], ""
+
     def resoudre(self, texte: str) -> tuple[list[int], str]:
         if texte in self.cache:
             return self.cache[texte]
+        cle = cle_d_article(texte) if texte else ""
+        if cle and cle != forme_du_titre(texte) and self.base.id(cle) is not None:
+            # « Fame (1936 film) » : la clé complète de l'article d'abord (entites.cle_du_sujet), puis la forme courte (le nœud partagé)
+            ids = [self.base.id(cle)]
+            resultat = (ids + [c for c in self.canoniques(ids) if c not in ids], "")
+            self.cache[texte] = resultat
+            return resultat
         titre = self.base.id(forme_du_titre(texte)) if texte else None
         if titre is not None and CHIFFRES.search(texte):
             # « 45 Fathers », « Blanche of Portugal (1259–1321) », « Red 2 (film) » : un nom qui contient un chiffre mais qui est une notion
@@ -189,6 +258,8 @@ class Chemins:
                     if role is None:
                         continue
                     for cible, _ in self.base.links(n, role):
+                        if role == self.role_alias and est_lien_d_homonyme(self.base.name(n), self.base.name(cible)):
+                            continue    # « fame →alias→ fame (1936 film) » : un homonyme, pas une graphie
                         if cible not in g:
                             g.add(cible)
                             haut.append(cible)
@@ -197,7 +268,8 @@ class Chemins:
                 while bas:
                     n = bas.pop()
                     for source, _ in self.base.sources_all(n)[:200]:
-                        if source not in vus and self.base.weight(source, self.role_alias, n):
+                        if source not in vus and self.base.weight(source, self.role_alias, n) \
+                                and not est_lien_d_homonyme(self.base.name(source), self.base.name(n)):
                             vus.add(source)
                             g.add(source)
                             bas.append(source)
@@ -303,8 +375,9 @@ def mesurer(base, questions: list[dict], sauts: int, largeur: int, souple: bool 
         tout_couvert = True
         for sujet, relation, objet in q.get("evidences", []):
             total += 1
-            ids_s, cause_s = resolveur.resoudre(sujet)
-            ids_o, cause_o = resolveur.resoudre(objet)
+            titres = [t for t, _ in q.get("context", [])]
+            ids_s, cause_s = resolveur.resoudre_dans_le_contexte(sujet, titres, q.get("question"))
+            ids_o, cause_o = resolveur.resoudre_dans_le_contexte(objet, titres, q.get("question"))
             if not ids_s or not ids_o:
                 cause = cause_o if cause_o == "valeur numérique" else (cause_s or cause_o)
                 couvert = False

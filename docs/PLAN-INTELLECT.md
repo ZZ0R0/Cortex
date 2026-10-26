@@ -2000,6 +2000,60 @@ des 6 autres, `stratonice of macedon` perd seulement `stratonice` (un fragment d
 par deux sans perte de justes » est tenue pour les ambigus (÷ 2,09) et les justes du répondeur (+301), pas pour le banc (juste −39, faux +36) ;
 le levier suivant est la source des pères faux eux-mêmes (le lecteur appris pour 46 % des vrais faux selon l'audit 2), pas leur choix après coup.
 
+**La clé d'article (26 octobre 2026, §8.8 étape 1 ; `entites.cle_d_article`, `cle_du_sujet`, `declarer_cles_partagees` ;
+`vers_takalaya.operations_a_la_cle` ; `couverture.cles_du_contexte`, `est_lien_d_homonyme` ; `tests/test_cle_article.py`, 5 tests) — décidé.**
+*Le défaut, sur un cas* : `forme_du_titre` retire la parenthèse finale, et c'est cette forme qui est le nœud de l'article ; les quatre articles
+« The Uninvited Guest (1923 film) », « (1924 film) », « (1925 film) », « (2004 film) » étaient le nœud `the uninvited guest`, qui portait huit
+réalisateurs (Ralph Ince, George Dewhurst, Max Mack… au compte 2 chacun) ; le banc disait « juste ambigu » pour George Dewhurst. Dans les
+contextes du dev, 3 431 articles partagent ainsi 1 453 formes courtes. *La mesure d'abord*, sur la canonique (verdicts du banc
+`banc_extracteur.canonique3.faits.jsonl`) : 8 341 faits ont un sujet à plusieurs valeurs ; 803 d'entre eux (9,6 %) ont pour sujet une forme
+courte partagée — 418 « juste ambigu », 112 « juste non lu », 273 « juste et lu » ; director 332, country of origin 84, publication date 80,
+father 67. Trente lus (graine 1) : dans 24, une valeur fausse est celle d'un homonyme (Şah Sultan, trois filles de trois sultans, avec leurs
+trois pères ; « Liam Lynch » musicien américain et républicain irlandais ; « John Carpenter » né en 1948 et en 1729, l'archevêque ; « Princess
+Elisabeth of Saxe-Altenburg (1826–1896) » et « (1865–1927) », deux femmes sous une forme) ; dans 6, les autres valeurs sont des fautes de
+lecture (« Mill Run » →pays→ `south branch`, « Howe House » →pays→ `cambridge massachusetts`). *La règle* : quand deux titres ou plus du
+corpus ingéré ont la même forme courte (`declarer_cles_partagees`, sur tous les titres, une fois dans `main` puis dans chaque ouvrier), le
+nœud de chacun de ces articles est son titre complet, `the uninvited guest (1923 film)` (`cle_du_sujet` ; un titre nu, « John Carpenter »
+à côté de « John Carpenter (archbishop of Dublin) », garde `john carpenter`) ; la forme courte reçoit `fame →alias→ fame (1936 film)` vers
+chaque clé : c'est un nœud partagé. Toute la chaîne (fusion du titre, pronoms, sujet au titre, identité, règles, lecteur appris,
+extracteur) continue d'écrire `forme_du_titre(titre)` — c'est sous cette forme qu'elle trouve le titre dans le texte et que les règles
+reconnaissent le sujet — et `operations_a_la_cle` remplace, à la fin d'`operations_du_document`, chaque nom égal à la forme courte par la
+clé (liens, dates, parties d'événements ; pas les verbes ni les rôles) : les candidats du lecteur appris ne changent pas (0 candidat sans
+prédiction), la passe de lecture n'est pas à refaire. Une mention dans un AUTRE article (« He directed Fame ») reste sur la forme courte,
+puisque deux articles s'y disputent ; l'identité (`identite.py`) la rattache déjà à l'article courant s'il en fait partie, et la
+substitution la porte alors sur la clé. Un titre seul de sa forme (« Gas (1981 film) ») garde la forme courte : la clé complète n'y
+séparerait rien et éloignerait ses mentions de sa biographie (essayé en idée, pas mesuré). Un mot commun de même forme dans l'article
+(« rose to fame » dans « Fame (1936 film) ») suit la substitution : 51 des 3 431 articles, compté sur les parts d'analyse. *Les lecteurs*
+(`couverture.Resolveur`, que le banc, `compose.py` et `depart.py` emploient) : un nom à parenthèse se résout d'abord en sa clé complète ;
+`resoudre_dans_le_contexte` lit aussi les titres des paragraphes de la question — le titre que la question écrit en entier (« … director of
+film Follow Your Heart (1936 Film)? », 2 122 questions du dev ont une parenthèse), sinon tous les homonymes du contexte, le titre nu en tête ;
+pour le banc, un sujet qui est l'objet d'une preuve précédente (« Gerald Drummond », père de « Gerald Drummond (Athlete) ») prend les homonymes
+que la question NE cite pas ; un objet est cherché sous sa clé et sous sa forme courte (les mentions y restent : « written by Prince » pour
+« Prince (musician) ») ; si la clé du sujet n'a pas le fait, le banc relit avec le nœud partagé (juste à graphie différente). Un lien
+d'homonyme (`est_lien_d_homonyme` : la cible est la source suivie d'une parenthèse) n'est jamais traversé comme une graphie : ni par
+`Chemins.gratuits`, ni par `Resolveur.canoniques`, ni par `compose.meme_par_alias` dans le sens court → clé (sinon `fame` redonnerait les deux
+films). `compose.py` reçoit les titres du contexte et la question (`titres_contexte`, `question_en_cours`), pour la résolution des noms
+seulement ; sur une base sans clé, tout se résout comme avant. *La mesure*, même état de l'arbre, 2wiki-contextes réingéré coup sur coup
+(8 processus, 25 s), témoin `CORTEX_SANS_CORRECTION=cle_article` (`2wiki-contextes.cle-temoin.rkyv`, identique à la canonique : 422 875
+événements, consolidation père 10 057 / mère 837) → variante (`2wiki-contextes.cle.rkyv` : 291 071 notions contre 288 429, 1 120 444 liens
+contre 1 117 805, consolidation 10 138 / 842) : *banc* écrit juste 27 289 → 27 286 (87,69 → 87,68 %), écrit faux 932 → 922, **juste et lu
+23 684 → 23 945 (76,11 → 76,94 %)**, ambigus 2 872 → 2 673, non lus 717 → 652, **faits dont le sujet a plusieurs valeurs 8 341 → 8 057** ;
+par relation, juste et lu : director 84,5 → 86,7 % (plusieurs valeurs 3 021 → 2 893), country of origin 66,8 → 68,3 %, performer 63,4 →
+65,3 %, mother 65,5 → 66,6 %, date of birth 95,8 → 96,1 %, father 69,0 → 69,5 %, publication date 86,1 → 86,4 % ; country 70,9 → 70,6 %
+(−2) ; place of birth, place of death, educated at inchangés. Sur les 1 034 faits « écrit juste » dont le sujet est une forme partagée :
+juste et lu 504 → 743 (48,7 → 71,9 %). Les trois « écrit juste » perdus étaient justes par l'homonyme : « The Three from the Filling Station
+(1955 film) » →pays→ `germany` venait du film de 1930 (le sien écrit `west germany`), « North River (Cacapon River) » →pays→ `united states`
+d'une autre North River (la sienne lit `cacapon`). *compose* justes 6 923 → **7 009** (55,0 → 55,7 %), fausses 854 → 812, ambigus 725 → 668
+(« ambigu : father » 681 → 639) ; 121 questions gagnées, 35 perdues — dont 12 « saut vide : comparaison » et 8 « saut vide : lieu_bear » :
+le réalisateur est une mention dans l'article du film (`charles davis`), forme courte partagée, et sa biographie est sur la clé de son article ;
+et des coïncidences (« Shadow of the Law (1926 film) » n'a pas de réalisateur dans son paragraphe, celui du film nu de 1930 répondait). *Couverture*
+stricte 87,1 → 86,9 % (27 097 → 27 037) : les chemins qui passaient par la fusion. **Ouvert** : (1) une mention d'un homonyme dans un autre
+article reste sur le nœud partagé — la lier à la bonne clé est l'étape 3 (§8.8 : le candidat dont le paragraphe confirme la relation) ; (2)
+531 des 803 faits mesurés ont encore plusieurs valeurs (la relecture par le nœud partagé, et de vraies fautes de lecture que la fusion
+masquait par le vote des homonymes : « Laram Quta (Sud Yungas) » →pays→ `bolivia` 1 contre une fausse 1, quand les cinq Laram Quta donnaient
+`bolivia` 5) ; (3) la canonique `2wiki-contextes.rkyv` et `2wiki-tout.rkyv` ne sont pas reconstruites (la variante est à côté) ; 2wiki-tout a
+49 977 articles en 19 064 formes partagées.
+
 ## 7.3 — Le calendrier, et les points de décision
 
 | Phase | Durée estimée | Décision à prendre avant |
@@ -2163,7 +2217,8 @@ même nœud — 3 431 articles fusionnés en 1 453 nœuds dans les contextes du 
 **Décidé (l'utilisateur : « le lecteur doit comprendre de quelle entité il s'agit et le propager » ; « les composés s'imbriquent, et
 passer d'un nom à un nom plus long qui le contient est un saut »), dans cet ordre :**
 1. **La clé d'un article est son titre complet** (parenthèse comprise) ; la forme courte devient un nœud partagé relié par `alias` à
-   chaque homonyme. Mesure : sujets à plusieurs valeurs, verdict strict.
+   chaque homonyme. Mesure : sujets à plusieurs valeurs, verdict strict. *Fait le 26 octobre (§7.4 « La clé d'article ») : juste et lu
+   76,11 → 76,94 %, faits à plusieurs valeurs 8 341 → 8 057, écrit juste 27 289 → 27 286, compose 6 923 → 7 009.*
 2. **Les liens `précise` / `généralise`** entre noms (le saut entre un nom et un nom plus long qui le contient) : au moins deux mots
    dans le nom court, un rang différent (2nd / 3rd, II / III) ne se relie jamais, pas de passage court → long → autre court, nombre de
    cibles borné. D'abord en liens (sans changer takalaya) ; en composés imbriqués si la mesure montre que le saut sert. Mesure : les

@@ -38,7 +38,7 @@ sys.path.insert(0, str(RACINE_POC))
 
 from ingestion.dates import analyser_date_texte, valeur_de_date  # noqa: E402
 from intellect.sans_modele import normaliser  # noqa: E402
-from mesures.couverture import Resolveur  # noqa: E402
+from mesures.couverture import Resolveur, est_lien_d_homonyme  # noqa: E402
 
 try:   # les pays et les régions connus de la règle des lieux (« panama », « california », « bavaria »…) ; la règle peut bouger : on s'en passe
     from ingestion.regles.lieux import PAYS as PAYS_DE_L_INGESTION, REGIONS as REGIONS_DE_L_INGESTION  # noqa: E402
@@ -255,6 +255,10 @@ class RepondeurCompose:
     def __init__(self, base) -> None:
         self.base = base
         self.resolveur = Resolveur(base, souple=False)
+        # les titres des paragraphes de la question en cours (posés par `main`) : ils ne servent qu'à choisir, pour un nom court partagé par
+        # plusieurs articles (« The Uninvited Guest »), la clé de celui que le jeu donne (`couverture.cles_du_contexte`) ; vide → comme avant
+        self.titres_contexte: list[str] = []
+        self.question_en_cours: str | None = None
         self.roles = {r: base.vocabulary_id(r) for r in ("agent", "patient", "lieu", "moment", "naissance", "mort", "publication", "valeur",
                                                         "enfant", "pere", "mere", "parent", "epoux", "membre",
                                                         "lieu_naissance", "lieu_mort", "nationalite", "pays", "dans", "alias")}
@@ -274,7 +278,9 @@ class RepondeurCompose:
         return [ev for ev in self.base.occurrences_all(e) if (self.base.compound_count(ev) or 0) > 0]
 
     def entite(self, texte: str) -> int | None:
-        ids, _ = self.resolveur.resoudre(texte.strip(" .?,"))
+        """L'id d'un nom de la question : la clé de l'article que les titres du contexte désignent s'il y en a une (« The Uninvited Guest » →
+        `the uninvited guest (1924 film)`), sinon la notion du nom (`Resolveur.resoudre`)."""
+        ids, _ = self.resolveur.resoudre_dans_le_contexte(texte.strip(" .?,"), self.titres_contexte, self.question_en_cours)
         return ids[0] if ids else None
 
     def evenements(self, e: int, tete: str) -> list[int]:
@@ -859,7 +865,9 @@ def meme_par_alias(obtenu: str, attendu: str, base) -> bool:
         n = frontiere.pop()
         if normaliser_nom(base.name(n)) == cible:
             return True
-        voisins = [c for c, _ in base.links(n, role)] + [s for s, _ in base.sources_all(n)[:200] if base.weight(s, role, n)]
+        # pas d'une forme courte partagée vers un autre homonyme (« fame →alias→ fame (2009 film) ») ; la clé vers sa forme courte, oui
+        voisins = ([c for c, _ in base.links(n, role) if not est_lien_d_homonyme(base.name(n), base.name(c))]
+                   + [s for s, _ in base.sources_all(n)[:200] if base.weight(s, role, n)])
         for v in voisins:
             if v not in vus:
                 vus.add(v)
@@ -891,6 +899,7 @@ def main(argv: list[str] | None = None) -> None:
     justes = 0
     with open(sortie, "w", encoding="utf-8") as f:
         for q in questions:
+            rep.titres_contexte, rep.question_en_cours = [t for t, _ in q.get("context", [])], q["question"]
             r = rep.repondre(q["question"])
             juste = meme_reponse(r["reponse"], q["answer"], base)
             justes += juste

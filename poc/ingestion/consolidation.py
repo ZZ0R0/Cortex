@@ -50,7 +50,7 @@ RACINE_POC = Path(__file__).resolve().parents[1]
 if str(RACINE_POC) not in sys.path:
     sys.path.insert(0, str(RACINE_POC))
 
-from ingestion.entites import forme_du_titre  # noqa: E402
+from ingestion.entites import cle_du_sujet  # noqa: E402
 from ingestion.identite import normaliser  # noqa: E402
 
 LANGUE_DOCUMENTS = "doc"
@@ -105,7 +105,7 @@ class Valeur:
     nom: str
     compte: int
     evenements: list[int] = field(default_factory=list)   # les événements `parent` qui la portent (vide pour un lien)
-    documents: set[str] = field(default_factory=set)      # les formes (`forme_du_titre`) des articles qui l'ont écrite
+    documents: set[str] = field(default_factory=set)      # les nœuds sujets (`cle_du_sujet`) des articles qui l'ont écrite
     date: str = ""                                        # « 19040408 » pour une date
 
 
@@ -177,10 +177,11 @@ class Consolidation:
 
     # ── la lecture ──
     def forme_document(self, document: int) -> str:
-        """La forme du titre d'un document (`forme_du_titre`), en cache : « Philip of Ibelin (died 1318) » → « philip of ibelin »."""
+        """Le nœud du sujet d'un document (`entites.cle_du_sujet` : la forme du titre, ou la clé complète d'un article homonyme), en cache :
+        « Philip of Ibelin (died 1318) » → « philip of ibelin (died 1318) » si « philip of ibelin » est partagée, « philip of ibelin » sinon."""
         forme = self.formes_documents.get(document)
         if forme is None:
-            forme = forme_du_titre(self.base.name_in(document, LANGUE_DOCUMENTS) or "")
+            forme = cle_du_sujet(self.base.name_in(document, LANGUE_DOCUMENTS) or "")
             self.formes_documents[document] = forme
         return forme
 

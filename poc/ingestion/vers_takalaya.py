@@ -48,7 +48,8 @@ from cortex.comptage import NOMS_A_CHIFFRES, correction_active, declarer_noms_a_
 from cortex.corpus import nettoyer_balisage  # noqa: E402
 from cortex.extraction import Mot, fusionner_groupes, groupes, index_groupes, triplets  # noqa: E402
 from ingestion.dates import ROLE_TEMPS, detecter_dates, est_date, liens_de_la_parenthese, regles_dates, valeur_de_date  # noqa: E402
-from ingestion.entites import (fusionner_groupes_contigus, fusionner_noms_propres, fusionner_titre, forme_du_titre,  # noqa: E402
+from ingestion.entites import (CLES_PARTAGEES, cle_du_sujet, declarer_cles_partagees,  # noqa: E402
+                               fusionner_groupes_contigus, fusionner_noms_propres, fusionner_titre, forme_du_titre,
                                propager_sujet_relatives, ramener_pronoms, ramener_sujet_au_titre)
 
 ROLE_ALIAS = "alias"   # « charles saunders →alias→ charles joel saunders » : le nom long du sujet de l'article (entites.ramener_sujet_au_titre)
@@ -78,6 +79,7 @@ CORRECTIONS = {
     "partition": "entites.ramener_type : « The original music score was composed by Michel Colombier » → le titre (article d'œuvre)",
     "pays_lieu": "lieux._pays_par_la_premiere_phrase : « Pleshkovo is a rural locality … Altai Krai, Russia » → pays",
     "cause_mort": "die{possession | origine: X} → die{cause: X} (« died of a heart attack »)",
+    "cle_article": "entites.cle_du_sujet : l'article dont la forme courte est partagée a pour nœud son titre complet, « fame (1936 film) »",
 }
 
 SOURCES = {
@@ -353,7 +355,42 @@ def operations_du_document(mots: list[Mot], titre: str | None, groupes_connus: s
         operations.append(("ecartes", ecartes))
     for (_, nie), (verbe, parties) in evenements.items():
         operations.append(("evenement", verbe, parties, nie))
-    return operations
+    return operations_a_la_cle(operations, titre)
+
+
+def operations_a_la_cle(operations: list[tuple], titre: str | None) -> list[tuple]:
+    """Les opérations d'un article homonyme réécrites sur sa clé : la forme courte du titre devient la clé complète, et la forme courte
+    reçoit un lien `alias` vers la clé (le nœud partagé, un lien par homonyme).
+
+    À quoi ça sert : toute la chaîne (fusion du titre, pronoms, sujet au titre, identité, règles, extracteur) écrit le sujet de l'article sous
+    `forme_du_titre(titre)` — c'est sous cette forme qu'elle le trouve dans le texte. Pour « The Uninvited Guest (1923 film) », c'était aussi le
+    nœud des trois autres « The Uninvited Guest » : la base leur donnait huit réalisateurs. La substitution se fait une fois, à la fin, sur les
+    chaînes écrites, pour que les règles qui comparent un mot à `forme_du_titre(titre)` restent justes.
+    Exemple : titre « Fame (1936 film) », `fame` partagée → `("evenement", "direct", [("agent", "leslie s. hiscott"), ("patient", "fame")],
+    False)` devient `… ("patient", "fame (1936 film)") …`, et `("lien", "fame", "alias", "fame (1936 film)")` est ajouté à la fin.
+    Ce qu'elle fait : rien si la clé du sujet (`entites.cle_du_sujet`) est la forme du titre ; sinon remplace chaque nom (pas les verbes ni
+    les rôles) égal à la forme courte par la clé, dans les liens, les dates et les parties d'événements. Un mot commun de même forme dans le
+    texte (« rose to fame » dans « Fame (1936 film) ») suit aussi : 51 des 3 431 articles homonymes des contextes du dev, comme avant la clé.
+    """
+    if not titre:
+        return operations
+    cle, courte = cle_du_sujet(titre), forme_du_titre(titre)
+    if cle == courte:
+        return operations
+    def nom(x):
+        return cle if x == courte else x
+    sortie: list[tuple] = []
+    for o in operations:
+        if o[0] == "lien":
+            o = ("lien", nom(o[1]), o[2], nom(o[3]))
+        elif o[0] == "lien_date":
+            o = ("lien_date", nom(o[1]), o[2], o[3])
+        elif o[0] == "evenement":
+            o = ("evenement", o[1], [(r, nom(p)) for r, p in o[2]], o[3])
+        sortie.append(o)
+    if forme_utile(courte):
+        sortie.append(("lien", courte, ROLE_ALIAS, cle))      # « it » (« It (2017 film) ») n'est pas une notion : pas de nœud partagé
+    return sortie
 
 
 class Ingestion:
@@ -662,11 +699,15 @@ def compter_groupes_parallele(dossier_parts: Path, seuil: int, processus: int,
     return {forme for forme, n in compteur.items() if n >= seuil and forme_utile(forme)}, documents_par_part, pic
 
 
-def _init_operations(groupes_connus: set[str], noms_a_chiffres: set[str] | None = None) -> None:
+def _init_operations(groupes_connus: set[str], noms_a_chiffres: set[str] | None = None, cles_partagees: set[str] | None = None) -> None:
     """Prépare un ouvrier de la passe 2 : les règles inscrites, l'index des groupes connus, les titres à chiffres (`comptage.NOMS_A_CHIFFRES`,
-    pour `forme_utile`) — une fois par processus, pas par part."""
+    pour `forme_utile`), les formes courtes partagées (`entites.CLES_PARTAGEES`, pour la clé d'article) — une fois par processus, pas par part."""
     if noms_a_chiffres:
         declarer_noms_a_chiffres(noms_a_chiffres)
+    if cles_partagees and cles_partagees is not CLES_PARTAGEES:   # par fork, c'est le même objet : le vider le perdrait
+        nouvelles = set(cles_partagees)
+        CLES_PARTAGEES.clear()
+        CLES_PARTAGEES.update(nouvelles)
     charger_regles()
     connus, index = index_groupes(groupes_connus)
     _CONTEXTE_INGESTION.update(groupes_connus=connus, lg_max=index["lg_max"])
@@ -732,7 +773,7 @@ def ingerer_parallele(base, dossier_parts: Path, titres: list[str] | None, group
         debut += n
     pic = 0.0
     ecrits = 0
-    with mp.Pool(processus, initializer=_init_operations, initargs=(groupes_connus, NOMS_A_CHIFFRES)) as pool:
+    with mp.Pool(processus, initializer=_init_operations, initargs=(groupes_connus, NOMS_A_CHIFFRES, CLES_PARTAGEES)) as pool:
         for (operations_part, memoire), (_, titres_part) in zip(
                 _resultats_en_ordre(pool, _travail_operations, taches, TACHES_EN_VOL_PAR_PROCESSUS * processus), taches):
             pic = max(pic, memoire)
@@ -842,6 +883,13 @@ def main(argv: list[str] | None = None) -> None:
     # lues, pour qu'un objet nommé dans une part et décrit dans une autre soit écrit pareil (`comptage.est_nom_a_chiffres`)
     declarer_noms_a_chiffres(forme_du_titre(t) for t in titres_fichier.read_text(encoding="utf-8").split("\n")
                              if t and any(c.isdigit() for c in t))
+    # la clé d'un article homonyme est son titre complet (« fame (1936 film) ») : les formes courtes partagées, sur TOUS les titres du corpus
+    # (entites.cle_du_sujet) ; les clés à chiffres sont des notions comme les titres
+    tous_les_titres = [t for t in titres_fichier.read_text(encoding="utf-8").split("\n") if t]
+    cles_partagees = declarer_cles_partagees(tous_les_titres)
+    declarer_noms_a_chiffres(cle_du_sujet(t) for t in tous_les_titres if any(c.isdigit() for c in t))
+    print(f"│  clés       {cles_partagees:,} formes courtes partagées par plusieurs titres"
+          + ("" if correction_active("cle_article") else " (clé d'article coupée : CORTEX_SANS_CORRECTION=cle_article)"))
     parts_max, parts_debut = args.parts_max, args.parts_debut
     processus_ingestion = processus_pour_ingestion(args.processus_ingestion)
     # les titres commencent à la ligne d_K = n_0 + … + n_{K−1} : les comptes de documents par part, en cache (comptes.json)

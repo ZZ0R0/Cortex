@@ -456,8 +456,17 @@ class Banc:
         return None
 
     def verdict(self, question: dict, sujet: str, relation: str, objet: str) -> dict:
-        ids_s, _ = self.resolveur.resoudre(sujet)
-        ids_o, _ = self.resolveur.resoudre(objet)
+        # « The Uninvited Guest » quand le paragraphe est « The Uninvited Guest (1924 film) » : la clé de l'article d'abord (couverture.cles_du_contexte)
+        # ; un sujet qui est l'objet d'une preuve précédente (« Gerald Drummond » père de « Gerald Drummond (Athlete) ») n'est pas l'article que
+        # la question cite ; un objet est aussi cherché sous sa forme courte (une mention dans un autre article y reste : « written by Prince »)
+        titres_contexte = [t for t, _ in question.get("context", [])]
+        preuves = [list(e) for e in question.get("evidences", [])]
+        rang = preuves.index([sujet, relation, objet]) if [sujet, relation, objet] in preuves else len(preuves)
+        intermediaire = any(e[2] == sujet for e in preuves[:rang])
+        ids_s, _ = self.resolveur.resoudre_dans_le_contexte(sujet, titres_contexte, question.get("question"), intermediaire)
+        ids_s_court = [i for i in self.resolveur.resoudre(sujet)[0] if i not in ids_s]
+        ids_o, _ = self.resolveur.resoudre_dans_le_contexte(objet, titres_contexte, question.get("question"))
+        ids_o = ids_o + [i for i in self.resolveur.resoudre(objet)[0] if i not in ids_o]
         est_date = bool(RELATIONS_TAKALAYA.get(relation, {}).get("date")) or (variantes_date(objet) is not None and CHIFFRES.search(objet) is not None)
         # les titres du contexte qui écrivent le même nom autrement (« John Stuart » / « John Stuart, Lord Mount Stuart ») : atteints aussi, à
         # graphie différente
@@ -491,6 +500,17 @@ class Banc:
                                 graphie=precision == "graphie" or (cible not in ids_o and precision == "exact") or s not in ids_s)
                 resultat.update(lecture_stricte(faits, precision_de))
                 return resultat
+        if ids_s_court:
+            # la clé de l'article n'a pas le fait : la forme courte partagée (« the naked man ») porte les mentions des autres articles
+            # (« He directed The Naked Man ») — juste à graphie différente, lu parmi les valeurs de la clé ET du nœud partagé
+            sujets_court = sujets | self.etendre(ids_s_court, sujet)
+            faits_court = self.faits_du_role(sujets_court, relation)
+            for cible, texte, s, _, _ in faits_court:
+                precision = precision_de(cible)
+                if precision:
+                    resultat.update(verdict="écrit juste", precision=precision, base=[texte], graphie=True)
+                    resultat.update(lecture_stricte(faits_court, precision_de))
+                    return resultat
         if generique and sujets and objets:
             lien = self.relies_autrement(sujets, objets)
             if lien:
