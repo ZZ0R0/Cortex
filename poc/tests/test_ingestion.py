@@ -208,3 +208,41 @@ def test_exporter_contextes_2wiki_plusieurs_fichiers(tmp_path):
     assert (tmp_path / "t.txt").read_text(encoding="utf-8").splitlines() == ["A", "B", "C"]          # dev d'abord, puis le train
     assert (tmp_path / "c.txt").read_text(encoding="utf-8").splitlines() == ["Phrase a1. Phrase a2.", "Phrase b.", "Phrase c."]
     assert exporter_contextes_2wiki(dev, tmp_path / "c2.txt", tmp_path / "t2.txt") == 2                  # un seul fichier : comme avant
+
+
+def test_parts_debut_titres_alignes_par_le_cache(tmp_path):
+    """`--parts-debut K` : les parts K.. sont lues, et leurs titres commencent à la ligne d_K donnée par `comptes_par_part` (cache comptes.json)."""
+    from cortex.analyse import ecrire_analyse
+    from ingestion.vers_takalaya import (FICHIER_COMPTES, LANGUE_DOCUMENTS, compter_groupes_parallele, comptes_par_part, documents_analyses,
+                                         ingerer_parallele, parts_a_lire)
+    dossier = tmp_path / "analyse"
+    dossier.mkdir()
+    ecrire_analyse(["The Mask of Fu Manchu is a 1932 adventure film directed by Charles Brabin.", "Cats do not eat vegetables."],
+                   dossier / "part0000.gz")
+    ecrire_analyse(["Xawery Żuławski is a Polish film director. He is the son of actress Małgorzata Braunek."], dossier / "part0001.gz")
+    ecrire_analyse(["Paris is the capital of France.", "Berlin is the capital of Germany."], dossier / "part0002.gz")
+    titres = ["The Mask of Fu Manchu", "Cat", "Xawery Żuławski", "Paris", "Berlin"]
+    comptes = comptes_par_part(dossier, 2)
+    assert comptes == [2, 1, 2] and (dossier / FICHIER_COMPTES).exists()
+    assert comptes_par_part(dossier) == [2, 1, 2]                                           # relu du cache
+    assert [p.name for p in parts_a_lire(dossier, 2, 1)] == ["part0001.gz", "part0002.gz"]
+    assert len(list(documents_analyses(dossier, 2, 1))) == 3
+    groupes, documents_par_part, _ = compter_groupes_parallele(dossier, 2, 2, parts_max=2, parts_debut=1)
+    assert documents_par_part == comptes[1:3]
+    base = takalaya.Takalaya("en", **FAMILLES)
+    decalage = sum(comptes[:1])
+    rapport = ingerer_parallele(base, dossier, titres[decalage:], groupes, documents_par_part, 2, parts_max=2, parts_debut=1)
+    assert rapport["documents"] == 3
+    titres_dans_la_base = {base.name_in(i, LANGUE_DOCUMENTS) for i in range(base.allocated())} - {None}
+    assert titres_dans_la_base == {"Xawery Żuławski", "Paris", "Berlin"}
+    assert base.weight(base.id("xawery żuławski"), base.vocabulary_id("identite"), base.id("son")) == 1   # le bon titre sur le bon document
+
+
+def test_wikipedia_par_etapes_tranches():
+    """Les 512 parts en bases de 24 : 22 tranches, la dernière de 8 parts ; la sélection `--bases`."""
+    from ingestion.wikipedia_par_etapes import nom_base, numeros_demandes, tranches
+    t = tranches(512, 24)
+    assert len(t) == 22 and t[0] == (0, 0, 24) and t[2] == (2, 48, 24) and t[-1] == (21, 504, 8)
+    assert sum(n for _, _, n in t) == 512
+    assert nom_base(2) == "wikipedia-02"
+    assert numeros_demandes(None, 22) == list(range(22)) and numeros_demandes("3-5", 22) == [3, 4, 5] and numeros_demandes("0,4,30", 22) == [0, 4]

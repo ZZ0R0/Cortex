@@ -1378,6 +1378,31 @@ notions 1 879 555 → 1 868 862, liens de profil 8 146 974 → 8 119 520, 2 486 
 au-dessus des 76,8 % de la base du dev seul), questions entièrement couvertes 55,4 → 54,3 %, ancres 72,4 → 71,8 % (8 574 / 11 945),
 compose 4 429 → **4 432 justes** (35,2 %). `2wiki-tout.rkyv` est depuis cette version celle des règles commitées.
 
+**Wikipédia anglais par étapes (26 octobre 2026, `poc/ingestion/wikipedia_par_etapes.py`, `vers_takalaya.py --parts-debut`).** L'analyse
+spaCy de Wikipédia anglais est complète : 512 parts, 27 Go, dans `poc/data/analyse/wikipedia/`. La base entière ne tient pas en mémoire
+pendant l'ingestion (mesuré par étapes : 4 parts → principal 4,1 Go au pic ; 24 parts → 18,8 Go), donc **22 bases de 24 parts**
+(`poc/data/takalaya/wikipedia/wikipedia-00.rkyv` … `wikipedia-21.rkyv`, la dernière de 8 parts), que `takalaya.Archives` lit ensuite comme
+une seule (D60). **L'alignement des titres** : `--parts-debut K` avec `--parts-max N` ingère les parts K..K+N−1 ; les titres de ces parts
+commencent à la ligne d_K = n_0 + … + n_{K−1} du fichier de titres, les n_k venant d'un cache `comptes.json` dans le dossier des parts
+(`comptes_par_part` : les lignes de chaque part gzip, comptées sur les octets, 16 processus, 59 s pour les 512 parts) ; la somme des 512
+comptes est **6 407 814 = le nombre de lignes du fichier de titres**, et la passe 1 de chaque base revérifie ses comptes contre le cache (une
+différence arrête l'ingestion). Les parts sont inégales (1 763 à 23 449 documents : des plages d'octets égales, des articles de longueur
+variable) ; les 24 premières font 210 030 documents. **Le script** construit les bases l'une après l'autre, chacune dans un sous-processus
+(la mémoire du principal est rendue entre deux bases), saute une base dont le `.rapport.json` existe (reprise), s'arrête avant une base si
+la mémoire disponible est sous 8 Go ou le disque libre sous 20 Go, et écrit `journal.jsonl` (durées, mémoires, tailles). Seuil de groupe
+20 par base (le régime du simplifié : une base fait 910 Mo de texte, 3,5 fois le simplifié ; 200 valait pour le corpus entier).
+**La première base** (`wikipedia-00`, parts 0–23, 12 processus) : 210 030 documents, 173 493 groupes retenus (76 s), **11 744 348
+événements** (10 426 894 distincts), 34 748 103 liens, 4 716 083 notions, en 1 059 s d'ingestion, **1 197 s en tout** ; **4,86 Go sur
+disque** ; **principal 18 816 Mo au pic**, ouvrier jusqu'à 2 815 Mo (il garde toutes les opérations d'une part de 12 500 longs articles
+avant de les renvoyer). Vérifié : `takalaya.Archive.open(wikipedia-00.rkyv)` ouvre la base sans la charger (0,00 s, 10 Mo de RSS),
+`id("paris")` = 7114, `links_typed` rend 5 033 liens en 1,2 ms (`paris →destination→ move` 224, `paris →lieu→ die` 187, `→lieu→ live`
+155, `→lieu→ bear` 145). **Estimation** : les parts sont des plages d'octets égales, donc ~20 min par base : **22 bases ≈ 7 h 20**,
+**≈ 103 Go sur disque** — le disque (1,8 To, 110 Go libres au lancement) finira à ~10–20 Go libres : le garde-fou à 20 Go arrêtera
+probablement le script avant la ou les deux dernières bases ; libérer de la place (les anciennes versions `2wiki-contextes.v1…v10`,
+`.extracteur*`, `simple.v1` dans `poc/data/takalaya/`) puis relancer la même commande reprend là où il s'est arrêté. Commande lancée le
+26 octobre 2026 à 02:15 : `nohup .venv/bin/python poc/ingestion/wikipedia_par_etapes.py > poc/data/takalaya/wikipedia/par_etapes.log &`.
+Tests : `test_parts_debut_titres_alignes_par_le_cache`, `test_wikipedia_par_etapes_tranches`.
+
 **Le marcheur repris en main (nuit du 25 au 26 octobre 2026, décision de l'utilisateur : « plusieurs chemins en parallèle, garder le
 meilleur, et une option quand la base n'a pas le fait »).** Le diagnostic, conservé dans `poc/data/jeux/2wiki/dev.json.marcheur.erreurs.md`
 (127 cas de figure = type 2Wiki + chaîne de relations des preuves, taux de réussite de chacun, échecs lus un par un avec le chemin
