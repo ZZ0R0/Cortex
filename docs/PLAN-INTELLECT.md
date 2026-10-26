@@ -1605,6 +1605,49 @@ la phase 0** ; les étapes 7, 8 et 9 de takalaya se font pendant les phases 6 et
 
 ---
 
+**La coréférence au-delà des pronoms (26 octobre 2026, §8.2.2 ; `entites.ramener_references`, appelée dans `operations_du_document` après
+`propager_sujet_relatives` ; `poc/tests/test_entites_coreference.py`, 10 tests sur des paragraphes réels).** Avant : seuls « he / she / it »
+sujets et « his / her / its » possessifs étaient ramenés au titre (`ramener_pronoms`). **Le comptage** sur les 54 957 paragraphes du dev
+(202 051 phrases) : **168 sujets de phrase sur 1 000 sont un nom commun défini** — « the film » 1 552 fois encore non ramené (989 dans un
+paragraphe sans phrase « X is a … film », 170 parce que `ramener_pronoms` tourne AVANT `ramener_sujet_au_titre` et ne voit pas encore la
+copule : « The Working Class Goes to Heaven( released in the US as Lulu the Tool) is a 1971 … film »), « his father » 786, « his brother »
+547, « his son » 442, « the song » 368, « the band » 239, « his husband / her wife » 456, « the couple » 217, « the company » 214 ; **75 noms de
+famille seuls sujets sur 1 000 phrases** (15 148 ; 11 200 où le nom complet est le titre : « Hamasaki moved to Tokyo », « Lincoln married
+Mary Eunice Harlan »), 210 sur 1 000 toutes positions. **Les cas, chacun une fonction, chacun mesuré seul** contre un témoin ingéré au même
+pipeline juste avant (`2wiki-contextes.coref0b.rkyv` : couverture 76,6 % = 23 854 triplets ; compose 36,1 % = 4 539 justes, 485 fausses) —
+une première série de mesures était faussée : `identite.py` changeait entre deux ingestions (les mêmes 46 questions perdues quel que soit le
+cas), d'où le témoin refait d'un seul tenant :
+- **(d) le nom de famille seul → le titre** (`ramener_nom_de_famille`, 13 300 remplacements) : titres de 2 à 4 mots sans chiffre, virgule ni
+  « of » (« Richard of Shrewsbury, Duke of York » finit par un lieu), dernier mot en majuscule et pas un nom commun (`PAS_UN_NOM_DE_FAMILLE` :
+  « Wheeling High School »), article pas une œuvre ; le titre gagne même quand un autre nom du paragraphe finit pareil (sur 15 cas ambigus
+  lus, 14 renvoyaient au titre — « Lincoln » après « Abraham Lincoln » et « Mary Todd Lincoln » est Robert Todd Lincoln) ; le seul faux lu,
+  « his brother Savile », est épargné (nom seul apposé à un mot de parenté possédé). **+82 triplets (76,6 → 76,9 %)** : spouse 745 → 756,
+  educated at 47 → 57, place of burial 49 → 57, employer 25 → 31, director 6 111 → 6 120, date of birth 4 617 → 4 625 ; **compose +12 justes,
+  0 perdue, 485 fausses inchangées**. Gardé.
+- **(a)+(e) « the <type du titre> » → le titre** (`types_du_titre`, `ramener_type`, 2 806 remplacements) : le type est la tête de chaque
+  attribut de la première copule dont le sujet est le titre (« Telus Communications is a Canadian national telecommunications company » →
+  company ; « was a Polish film director » → director : « the director died during the shoot » est Leszczyński) ou un mot de la parenthèse
+  (« Jessamine (band) ») ; « the <type> » nu (son seul dépendant est « the »), sujet, objet ou complément ; 12 remplacements lus sur 12 justes.
+  **+41 triplets** (inception 69 → 82, director +7, publication date +7), **compose +3 justes, 0 perdue**. Gardé.
+- **(c) « his father / mother / wife / husband » → le parent déjà écrit** (`ramener_parents`, 336 remplacements) : la règle de parenté est
+  rejouée sur le préfixe du paragraphe (les phrases d'avant), il faut un seul nom pour le rôle ; « his father Thadu » (apposition) et « his
+  father was <Nom> » sont laissés à la règle de parenté. Mesuré (première série, même dérive pour tous les cas) : **−27 triplets, −22
+  justes** ; 10 remplacements lus sur 12 justes, les deux faux héritent d'un événement de parenté faux (« pere: roman catholic »). Écarté
+  (`CORTEX_COREF=type,parent,famille` pour le rejouer).
+- **(d′) le nom seul → les autres noms vus dans le paragraphe** (`famille_vus`, 13 234 remplacements de plus) : 7 lus sur 12 justes — les lieux
+  fusionnés par la virgule (« Ada, Oklahoma » → « oklahoma » devient « ada oklahoma »), un homonyme (« Barclay » → le frère). **+6 fausses.**
+  Écarté.
+- **(a′) « the film » dans un paragraphe sans copule** (`sans_copule`, 140 remplacements, 10 lus sur 12 justes) : trop peu pour mesurer ; la
+  première série montrait +253 triplets, mais 125 d'entre eux étaient des chemins de longueur 0 entre un père et son fils de même titre
+  (« 3rd Prince of Wagram » / « 2nd Prince of Wagram ») — un rattachement d'`identite.py` à cette heure-là, pas cette règle. Écarté (à
+  remesurer avec 8.2.1 stabilisé).
+- **(b) « the couple », « they »** : 217 « the couple » (140 avec un `conjoint` connu dans le paragraphe, mais les verbes portés — « had N
+  children » 102, divorce, separate, move — ne sont aucune relation de 2Wiki) ; « they » 2 961 fois, 4 après un `conjoint`. Rien d'écrit.
+
+Défaut : `type,famille`. Ce qui reste : les 989 « the film » des paragraphes sans copule (le type de l'article viendra de l'index 8.2.1 — le
+titre « Invasion of the Neptune Men » est un film, le paragraphe ne le dit pas) ; « his brother / son / daughter » (1 500 sujets) ; le nom
+de famille des titres à « of » ou virgule (4 596 + 2 808 titres) ; « the album » dans l'article d'une chanteuse (la dernière œuvre nommée).
+
 # 8. Le plan pour un système solide (26 octobre 2026, à la demande de l'utilisateur : « pas de triche, du solide »)
 
 **Le constat chiffré qui fonde ce plan.** Sur le test de 2Wiki (2 474 questions), le marcheur fait 49 % ; la base ne permet que 63 % (un
