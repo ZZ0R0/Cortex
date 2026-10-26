@@ -2149,3 +2149,28 @@ nos seuls chemins → phrases, soumis au test d'éditabilité. Pas avant que 8.5
 Chaque chantier : tests verts, mesure de fin dans `journal.jsonl`, commit, push, une ligne dans §7.4. Les chantiers 8.1, 8.2 et 8.3.1
 peuvent partir en parallèle (agents sur des fichiers disjoints), l'assistant garde 8.3.2 et 8.5. Ordre proposé : 8.1 → 8.2.1 + 8.3.1 →
 8.3.2 → 8.4.1 → 8.5.2 → 8.4.2.
+
+## 8.8 — L'identité des entités et les chaînes coupées (décidé avec l'utilisateur le 26 octobre 2026 après-midi)
+
+**Le constat.** Sur les 6 557 questions du dev dont tous les faits sont écrits justes et lus sans ambiguïté, 5 976 (91,1 %) ont une
+chaîne continue dans la base, 5 487 (83,7 %) une chaîne qui suit les preuves bond par bond ; au total **5 976 questions sur 12 576
+sont « au vert » (47,5 %)**. Les coupures, paire de faits par paire : 547 où les deux faits sont sur le même nœud (un défaut de l'outil
+de démonstrations guidées, pas de la base), ≈ 325 vraies coupures d'identité (le nœud atteint n'est pas celui qui porte le fait suivant :
+`napoléon alexandre berthier` contre `napoléon alexandre berthier 2nd prince of wagram`), 137 non lues par le script. Et un défaut
+nouveau : **la clé d'un article retire la parenthèse de son titre**, donc « Thomas Jefferson » et « Thomas Jefferson (film) » sont le
+même nœud — 3 431 articles fusionnés en 1 453 nœuds dans les contextes du dev, 49 977 en 19 064 dans 2wiki-tout (13 %).
+
+**Décidé (l'utilisateur : « le lecteur doit comprendre de quelle entité il s'agit et le propager » ; « les composés s'imbriquent, et
+passer d'un nom à un nom plus long qui le contient est un saut »), dans cet ordre :**
+1. **La clé d'un article est son titre complet** (parenthèse comprise) ; la forme courte devient un nœud partagé relié par `alias` à
+   chaque homonyme. Mesure : sujets à plusieurs valeurs, verdict strict.
+2. **Les liens `précise` / `généralise`** entre noms (le saut entre un nom et un nom plus long qui le contient) : au moins deux mots
+   dans le nom court, un rang différent (2nd / 3rd, II / III) ne se relie jamais, pas de passage court → long → autre court, nombre de
+   cibles borné. D'abord en liens (sans changer takalaya) ; en composés imbriqués si la mesure montre que le saut sert. Mesure : les
+   ≈ 325 coupures, la part au vert.
+3. **Le lecteur au niveau du paragraphe** : regroupe les mentions d'une entité dans l'article (titre, pronoms, nom de famille, « the
+   film »), lie l'entité à un article par le contexte (le candidat dont le paragraphe confirme la relation en retour), écrit chaque fait sur
+   le nœud lié. Mesure : banc strict, coupures.
+4. **L'outil de démonstrations guidées** réparé (les 547 chaînes continues qu'il ne trouve pas). Mesure : l'écart « un chemin existe » /
+   « suit les preuves » se ferme.
+Les étapes 1, 3 et 4 partent en parallèle ; la 2 après la 1. La mesure « au vert » par question entre au banc.
