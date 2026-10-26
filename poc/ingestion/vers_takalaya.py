@@ -66,6 +66,11 @@ CORRECTIONS = {
     "nommant": "dates.parenthese_du_sujet : après « better known as », les noms propres ne sont pas des lieux",
     "annees": "dates : les années sous 1000 (« 3 August 979 », « Josephus (37 – 100) »)",
     "colles": "dates.reparer_nombres_colles : « 1926- », « 1916may », « 1914–2001 », « 110210 » redeviennent des mots séparés",
+    "marques": "dates.parenthese_du_sujet : « (d. 20 March 851) » est une mort, « (b. …) » une naissance",
+    "titres": "entites.fusionner_titre compare sans ponctuation (« Diagnosis: Death », « Strangers' Meeting ») ; « (Otto) » garde sa forme",
+    "titre_approche": "entites._titre_approche_en_tete : « For Love of an Enemy is … » sous le titre « For the Love of an Enemy »",
+    "sujet_copule": "entites._sujet_de_la_copule_au_titre : « Adieu Bonaparte or … (translit. Weda'an Bonapart) is » : le sujet est le titre",
+    "lieux_communs": "lieu_plausible : `die{lieu: age}` devient `die{circonstance: age}` (born / die / bury)",
 }
 
 SOURCES = {
@@ -315,7 +320,10 @@ def operations_du_document(mots: list[Mot], titre: str | None, groupes_connus: s
             ecartes += 1
             continue
         if 0 <= t.position < len(mots) and mots[t.position].categorie == "VERB":
-            evenements.setdefault((t.position, t.negation), (t.cible, []))[1].append((t.role, t.source))
+            role = t.role
+            if role == "lieu" and t.cible in VERBES_DU_LIEU_NOMME and correction_active("lieux_communs") and not lieu_plausible(t.source, mots):
+                role = "circonstance"     # « died at the age of 53 », « died in a car crash » : `die{lieu: age}` était un lieu de mort faux
+            evenements.setdefault((t.position, t.negation), (t.cible, []))[1].append((role, t.source))
         else:
             operations.append(("lien", t.source, t.role, t.cible))
     if ecartes:
@@ -481,6 +489,22 @@ class Ingestion:
     def rapport(self) -> dict:
         return {**self.compteurs, "evenements_distincts": len(self.evenements_distincts),
                 "notions_internees": len(self.notions), "roles": len(self.roles), "refus_par_motif": self.refus}
+
+
+VERBES_DU_LIEU_NOMME = frozenset({"bear", "die", "bury"})   # leur `lieu` est lu comme lieu de naissance, de mort, de sépulture (le banc)
+
+
+def lieu_plausible(source: str, mots: list[Mot]) -> bool:
+    """La partie `lieu` d'un verbe de naissance, de mort ou de sépulture est-elle un lieu nommé ? (`regles.lieux._est_lieu` sur le mot.)
+
+    À quoi ça sert : l'extracteur fait de tout complément « in / at » un `lieu` ; sur 87 lieux de mort « écrit faux » du banc (26 octobre
+    2026), 22 étaient « age » (« died at the age of 53 »), d'autres « car crash », « home », « same city », « evening ».
+    Exemple : « age » (NOUN) → faux ; « dundee » (PROPN) → vrai ; « northwestern syria » (NOUN qui finit par un lieu connu) → vrai.
+    Ce qu'elle fait : retrouve le mot de base `source` dans la phrase et lui applique `_est_lieu` ; un mot introuvable est gardé.
+    """
+    from ingestion.regles.lieux import _est_lieu
+    mot = next((m for m in mots if m.base == source), None)
+    return mot is None or _est_lieu(mot)
 
 
 def decouper_parties(parts_ids: list[tuple[int, int]], parties_max: int) -> list[list[tuple[int, int]]]:

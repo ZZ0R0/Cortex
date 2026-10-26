@@ -58,6 +58,7 @@ from __future__ import annotations
 import os
 import sys
 
+from cortex.comptage import correction_active
 from cortex.extraction import Mot
 from ingestion.dates import OEUVRES, ROLE_ALIAS, VERBES_MORT, VERBES_NAISSANCE, est_date, parenthese_du_sujet
 from ingestion.entites import forme_du_titre
@@ -315,6 +316,11 @@ def decouper_chaine(base: str) -> list[str]:
 # « died at his home », « died in a road accident », « died at the age of 80 », « killed in World War I », « born on a farm » : pas des lieux
 NON_LIEUX = frozenset({"home", "accident", "age", "battle", "war", "crash", "farm", "exile", "custody", "sleep", "bed", "office", "way",
                        "fire", "duel", "action", "combat", "poverty", "obscurity", "childbirth", "infancy", "captivity"})
+# « born into a musical family », « of the Habsburg line », « died at the time », « in the evening » : relevés parmi les « écrit faux » du
+# banc (lieu de naissance ou de mort), 26 octobre 2026 ; témoin : CORTEX_SANS_CORRECTION=lieux_communs
+NON_LIEUX_AJOUTES = frozenset({"family", "line", "branch", "time", "term", "evening", "morning", "night", "outskirt", "residence",
+                               "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"})
+_NON_LIEUX_TOUS = NON_LIEUX | NON_LIEUX_AJOUTES if correction_active("lieux_communs") else NON_LIEUX
 
 
 def _est_lieu(m: Mot) -> bool:
@@ -323,7 +329,7 @@ def _est_lieu(m: Mot) -> bool:
     if est_date(m.base):
         return False
     mots_base = m.base.split(" ")
-    if mots_base[-1] in NON_LIEUX or any(w in ("war", "battle", "accident") for w in mots_base):
+    if mots_base[-1] in _NON_LIEUX_TOUS or any(w in ("war", "battle", "accident") for w in mots_base):
         return False
     if m.categorie == "PROPN":
         return True

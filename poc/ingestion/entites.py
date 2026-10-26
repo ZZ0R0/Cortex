@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import re
 
+from cortex.comptage import correction_active
 from cortex.extraction import Mot
 from ingestion.dates import OEUVRES
 
@@ -281,7 +282,9 @@ def forme_du_titre(titre: str) -> str:
 
     Exemple : « Charles Saunders (director) » → `charles saunders` ; « Polish-Russian War (film) » → `polish russian war`.
     """
-    titre = re.sub(r"\s*\([^)]*\)\s*$", "", titre)
+    sans_parenthese = re.sub(r"\s*\([^)]*\)\s*$", "", titre)
+    # « (Otto) » : un titre qui n'est qu'une parenthèse garde son contenu (sinon la forme est vide et l'article n'a pas de notion)
+    titre = sans_parenthese if sans_parenthese.strip() or not correction_active("titres") else titre.strip().strip("()")
     titre = titre.replace("-", " ")  # « Polish-Russian » : l'analyse sépare les mots sur le tiret, la forme fusionnée est « polish russian »
     titre = titre.replace(",", " ")  # « Siemowit III, Duke of Masovia » : la virgule n'est pas un mot de l'analyse
     return re.sub(r"\s+", " ", titre).strip().strip(".,;:?!").lower()   # « Why Does Herr R. Run Amok? » : le « ? » n'est jamais un mot
@@ -377,6 +380,10 @@ def ramener_sujet_au_titre(mots: list[Mot], titre: str | None) -> tuple[list[Mot
     rattache = _rattacher_titre_a_la_racine(mots, racine, forme)
     if rattache is not None:
         return rattache
+    if correction_active("sujet_copule"):
+        rattache = _sujet_de_la_copule_au_titre(mots, forme)
+        if rattache is not None:
+            return rattache
     sujet = next((i for i, m in enumerate(mots) if m.gouverneur == racine and m.relation in ("nsubj", "nsubjpass")), None)
     if sujet is None:
         return mots, None
@@ -393,6 +400,54 @@ def ramener_sujet_au_titre(mots: list[Mot], titre: str | None) -> tuple[list[Mot
     sortie[sujet] = Mot(forme=m.forme, base=forme, categorie="PROPN", relation=m.relation, gouverneur=m.gouverneur,
                         traits=m.traits, prefixe=m.prefixe)
     return sortie, (nettoyer_alias(m.base) if alias_plausible(m.base, forme) else None)
+
+
+COPULE_PREMIERE_PHRASE_MAX = 40   # la copule de la première phrase est dans ses 40 premiers mots ; au-delà, ce n'est plus la phrase d'ouverture
+
+
+def _sujet_de_la_copule_au_titre(mots: list[Mot], forme: str) -> tuple[list[Mot], str | None] | None:
+    """Le titre est écrit au début de la première phrase, mais l'analyse a donné à sa copule un autre sujet : ce sujet est le titre.
+
+    À quoi ça sert : « Adieu Bonaparte or Bonaparte in Egypt (translit. Weda'an Bonapart) is a 1985 Egyptian-French historical drama film
+    directed by Youssef Chahine » (le sujet de « is » est « weda'an bonapart », le titre est une racine à part), « Gérard Oury( born
+    Max-Gérard Houry Tannenbaum; 29 April 1919 – 20 July 2006) was a French film director » (sujet « gérard houry tannenbaum », les dates
+    lui vont), « Domènec Balmanya i Perera( 29 December 1914 – …) » (sujet « perera ») : le film ou la personne de l'article n'a ni
+    réalisateur ni dates (coréférence, ≈ 830 vrais manques de l'audit du banc, 26 octobre 2026).
+    Exemple : [adieu bonaparte(PROPN, ROOT), or, bonaparte, in, egypt, translit, weda'an bonapart(nsubj→be), be(ROOT), …] → le sujet
+    de « be » prend la base « adieu bonaparte », l'alias rendu est « weda'an bonapart ».
+    Ce qu'elle fait : la première copule C (« be ») dans les `COPULE_PREMIERE_PHRASE_MAX` premiers mots ; le titre T (un nom propre de
+    base `forme`) placé avant C ; le sujet S de C (`nsubj` / `nsubjpass`), un nom propre placé après T et avant C, d'une autre base. S
+    prend la base du titre (même relation, même gouverneur) ; son ancienne base est l'alias si elle est plausible (`alias_plausible`).
+    Rend `None` si l'un des trois manque.
+    """
+    copule = next((i for i, m in enumerate(mots[:COPULE_PREMIERE_PHRASE_MAX]) if m.base == "be" and m.categorie in ("AUX", "VERB")), None)
+    if copule is None:
+        return None
+    titre = next((i for i in range(copule) if mots[i].categorie == "PROPN" and mots[i].base == forme), None)
+    if titre is None:
+        return None
+    # le sujet de la copule, ou d'une proposition qui dépend d'elle (« Domènec Balmanya i Perera( …), also referred to as …, was » : « perera »
+    # est le sujet de « referred », advcl de « was »)
+    tetes = {copule} | {g for g in range(copule) if mots[g].gouverneur == copule and mots[g].categorie in ("VERB", "AUX")}
+    nomme = _nomme_comme(mots, titre)
+    debut = 0 if nomme else titre + 1
+    sujet = next((i for i in range(debut, copule) if i != titre and mots[i].gouverneur in tetes and mots[i].relation in ("nsubj", "nsubjpass")),
+                 None)
+    if sujet is None or mots[sujet].categorie != "PROPN" or mots[sujet].base == forme:
+        return None
+    ancien = mots[sujet].base
+    sortie = list(mots)
+    sortie[sujet] = Mot(**{**_champs(mots[sujet]), "base": forme})
+    return sortie, (nettoyer_alias(ancien) if alias_plausible(ancien, forme) else None)
+
+
+def _nomme_comme(mots: list[Mot], k: int) -> bool:
+    """Le mot `k` est-il le nom donné par « known as », « called », « referred to as » ? « Violette, Lady Gardiner( …), known
+    professionally as Muriel Box, was … » : « muriel box » (pobj de « as », lui-même sous « known ») → vrai."""
+    g = mots[k].gouverneur
+    if 0 <= g < len(mots) and mots[g].base == "as":
+        g = mots[g].gouverneur
+    return 0 <= g < len(mots) and mots[g].categorie == "VERB" and mots[g].base in {"know", "call", "name", "refer", "credit", "bill"}
 
 
 def alias_plausible(nom: str, forme_titre: str) -> bool:
@@ -533,6 +588,17 @@ def _forme_ecrite(m: Mot) -> list[str]:
     return texte.split() or [m.base]
 
 
+def mots_comparables(texte: str) -> list[str]:
+    """Les mots d'un texte tels qu'on les compare au titre : minuscules, le tiret comme un espace, sans ponctuation sauf l'apostrophe au
+    milieu d'un mot.
+
+    Exemple : « diagnosis: death » → ["diagnosis", "death"] ; « strangers' meeting » → ["strangers", "meeting"] ; « my general's women » →
+    ["my", "general's", "women"] ; « listen... tanks » → ["listen", "tanks"] ; « frank r. strayer » → ["frank", "r", "strayer"].
+    """
+    texte = re.sub(r"[^\w\s']", " ", texte.lower().replace("-", " "))
+    return [w for w in (m.strip("'") for m in texte.split()) if w]
+
+
 def fusionner_titre(mots: list[Mot], titre: str | None) -> list[Mot]:
     """Le titre de l'article, écrit tel quel dans la phrase, devient une seule notion — même s'il n'est pas une suite de noms propres.
 
@@ -558,7 +624,12 @@ def fusionner_titre(mots: list[Mot], titre: str | None) -> list[Mot]:
                 sortie[i] = Mot(forme=m.forme, base=forme, categorie="PROPN", relation=m.relation, gouverneur=m.gouverneur,
                                 traits=m.traits, prefixe=m.prefixe)
         return sortie
-    cible = forme.split(" ")
+    # la comparaison se fait sur les mots sans ponctuation (`mots_comparables`) : « Diagnosis: Death », « Strangers' Meeting », « Help! Help!
+    # Police! » n'étaient jamais retrouvés (le « : » du titre n'est pas un mot de l'analyse) et le sujet de l'article n'était pas une notion
+    # (121 faits du banc, sujet à ponctuation, le 26 octobre 2026) ; la notion posée garde la forme du titre (« diagnosis: death »)
+    nouvelle = correction_active("titres")
+    cible = mots_comparables(forme) if nouvelle else forme.split(" ")
+    comparer = (lambda liste: [w for x in liste for w in mots_comparables(x)]) if nouvelle else (lambda liste: liste)
     n = len(mots)
     pris: dict[int, int] = {}
     formes: dict[int, str] = {}
@@ -577,10 +648,12 @@ def fusionner_titre(mots: list[Mot], titre: str | None) -> list[Mot]:
             else:
                 morceaux.extend(mots[j].base.split(" "))
                 ecrits.extend(_forme_ecrite(mots[j]))
-            if morceaux == cible or ecrits == cible:
+            bases_c, ecrits_c = comparer(morceaux), comparer(ecrits)
+            if bases_c == cible or ecrits_c == cible:
                 trouve = j
                 break
-            if morceaux != cible[: len(morceaux)] and ecrits != cible[: len(ecrits)]:
+            clitique_suit = nouvelle and j + 1 < n and mots[j + 1].forme.startswith("'")   # « general » puis « 's » : « general's »
+            if bases_c != cible[: len(bases_c)] and ecrits_c != cible[: len(ecrits_c)] and not clitique_suit:
                 break
             j += 1
         if trouve is None:
@@ -593,9 +666,71 @@ def fusionner_titre(mots: list[Mot], titre: str | None) -> list[Mot]:
         formes[tete] = forme
         categorie[tete] = "PROPN"
         i = trouve + 1
+    racine = next((k for k, m in enumerate(mots) if m.gouverneur == -1), None)
+    if nouvelle and racine is not None and not any(k < racine for k in pris) and correction_active("titre_approche"):
+        plage = _titre_approche_en_tete(mots, cible, racine)
+        if plage is not None:
+            debut, fin = plage
+            tete = next((k for k in range(debut, fin) if not (debut <= mots[k].gouverneur < fin)), fin - 1)
+            for k in range(debut, fin):
+                pris[k] = tete
+            formes[tete] = forme
+            categorie[tete] = "PROPN"
     if not formes:
         return mots
     return _refaire_indices(mots, pris, formes, categorie)
+
+
+MOTS_OUTILS_DU_TITRE = {"the", "a", "an", "of", "and", "in", "on", "for", "to", "at", "by", "with", "de", "la", "le", "les", "du", "des",
+                        "el", "los", "las", "il", "di", "da", "von", "van", "der", "den", "&"}
+
+
+CATEGORIES_DU_TITRE = {"NOUN", "PROPN", "ADJ", "DET", "ADP", "CCONJ", "PART", "NUM", "PRON", "VERB", "ADV"}
+
+
+def _titre_approche_en_tete(mots: list[Mot], cible: list[str], racine: int) -> tuple[int, int] | None:
+    """Le début de la première phrase écrit le titre à peu près : la plage [0, fin) à fusionner en titre, ou `None`.
+
+    À quoi ça sert : « For Love of an Enemy is a one-reel 1911 American motion picture … directed by Sidney Olcott » (article « For the Love
+    of an Enemy »), « Unity railway station is on the Canadian National Railway mainline » (article « Unity station »), « The Roadrunners
+    were a band » (article « The Liverpool Roadrunners ») : le titre exact n'est pas dans la phrase, le sujet de l'article n'est pas une
+    notion et ses faits ne sont pas écrits (99 faits du banc, sujet « autre », le 26 octobre 2026).
+    Exemple : cible ["for", "the", "love", "of", "an", "enemy"], [for, love, of, an, enemy, be(ROOT), …] → (0, 5).
+    Ce qu'elle fait : à partir du premier mot, prend les mots dont tous les mots écrits sont des mots du titre ou des mots outils
+    (`MOTS_OUTILS_DU_TITRE`), avec au plus un mot plein étranger au titre (« railway ») ; s'arrête au premier autre mot. La plage est
+    gardée si elle s'arrête juste avant la racine, une date ou un nombre, finit par un nom (NOUN, PROPN), contient tous les mots pleins
+    du titre sauf un au plus (et au moins un), et n'est pas un nom propre complet avec un mot de plus (le cas de `ramener_sujet_au_titre`).
+    """
+    pleins_titre = [w for w in cible if w not in MOTS_OUTILS_DU_TITRE]
+    if not pleins_titre:
+        return None
+    vus: set[str] = set()
+    etrangers = 0
+    fin = 0
+    while fin < racine:
+        if mots[fin].base.startswith("d:") or mots[fin].categorie not in CATEGORIES_DU_TITRE:
+            break      # « Raoul A. Walsh (March 11, 1887 – …) » : la date n'est jamais un mot du titre, même si sa forme écrite est « march »
+        ecrits = [w for w in mots_comparables(" ".join(_forme_ecrite(mots[fin])))]
+        if not ecrits:
+            break
+        nouveaux = [w for w in ecrits if w not in MOTS_OUTILS_DU_TITRE and w not in pleins_titre]
+        if etrangers + len(nouveaux) > 1:
+            break
+        etrangers += len(nouveaux)
+        vus.update(w for w in ecrits if w in pleins_titre)
+        fin += 1
+    if fin == 0 or mots[fin - 1].categorie not in ("NOUN", "PROPN"):
+        return None
+    suivant = mots[fin] if fin < len(mots) else None
+    if suivant is None or not (fin == racine or suivant.base.startswith("d:") or suivant.categorie == "NUM"):
+        return None
+    if len(vus) < max(1, len(set(pleins_titre)) - 1):
+        return None
+    if etrangers and all(mots[k].categorie == "PROPN" for k in range(fin)):
+        # « Charles Joel Saunders (8 April 1904 – …) » sous « Charles Saunders (director) » : un nom propre plus long que le titre est le nom
+        # complet ; `ramener_sujet_au_titre` le ramène au titre et en fait un alias — la fusion ici perdrait l'alias
+        return None
+    return 0, fin
 
 
 # les noms communs qui désignent une personne et dont le nom propre apposé est la vraie partie de l'événement : « directed by his older

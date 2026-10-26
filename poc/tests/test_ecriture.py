@@ -117,3 +117,49 @@ def test_refus_comptes_par_motif():
     assert ing.compteurs["liens_reflexifs_ignores"] == 1 and ing.compteurs["erreurs_lien"] == 0
     ing.lien("cat", "polarité", "dog")     # un rôle réservé n'accepte que son vocabulaire
     assert ing.compteurs["erreurs_lien"] == 1 and len(ing.rapport()["refus_par_motif"]) == 1, ing.rapport()["refus_par_motif"]
+
+
+def _operations(phrase, titre):
+    import ingestion.vers_takalaya as vt
+    return vt.operations_du_document(next(iter(analyser([phrase]))), titre, set())
+
+
+def test_titres_a_ponctuation_et_titre_approche():
+    """Le titre écrit avec sa ponctuation (« Diagnosis: Death », « Strangers' Meeting », « (Otto) ») ou à peu près (« For Love of an Enemy »
+    sous « For the Love of an Enemy ») devient le sujet : le réalisateur est écrit pour lui."""
+    from ingestion.entites import forme_du_titre
+    assert forme_du_titre("(Otto)") == "otto" and forme_du_titre("Charles Saunders (director)") == "charles saunders"
+    cas = [("Diagnosis: Death is a 2009 horror comedy film made in New Zealand, directed by Jason Stutter.", "Diagnosis: Death",
+            "diagnosis: death", "jason stutter"),
+           ("Strangers' Meeting is a 1957 crime drama film directed by Robert Day and starring Peter Arne.", "Strangers' Meeting",
+            "strangers' meeting", "robert day"),
+           ("(Otto) is a 2015 Dutch animated short film directed by Job Roggeveen.", "(Otto)", "otto", "job roggeveen"),
+           ("For Love of an Enemy is a one-reel 1911 American motion picture produced by Kalem Company and directed by Sidney Olcott.",
+            "For the Love of an Enemy", "for the love of an enemy", "sidney olcott")]
+    for phrase, titre, sujet, realisateur in cas:
+        evenements = [o for o in _operations(phrase, titre) if o[0] == "evenement" and o[1] == "direct"]
+        assert any(("patient", sujet) in o[2] and ("agent", realisateur) in o[2] for o in evenements), (phrase, evenements)
+
+
+def test_sujet_de_la_copule_au_titre():
+    """« Adieu Bonaparte or Bonaparte in Egypt (translit. Weda'an Bonapart) is a 1985 … film directed by Youssef Chahine », « Gérard Oury(
+    born Max-Gérard Houry Tannenbaum; 29 April 1919 – 20 July 2006) was … », « Violette, Lady Gardiner( …), known professionally as Muriel
+    Box, was … » : les faits vont au titre, l'autre nom devient un alias."""
+    ops = _operations("Adieu Bonaparte or Bonaparte in Egypt (translit. Weda'an Bonapart) is a 1985 Egyptian-French historical drama film "
+                      "directed by Youssef Chahine.", "Adieu Bonaparte")
+    assert ("lien_date", "adieu bonaparte", "publication", "d:1985-00-00") in ops, ops
+    ops = _operations("Gérard Oury( born Max- Gérard Houry Tannenbaum; 29 April 1919 – 20 July 2006) was a French film director, actor and "
+                      "writer.", "Gérard Oury")
+    assert ("lien_date", "gérard oury", "naissance", "d:1919-04-29") in ops, ops
+    ops = _operations("Violette, Lady Gardiner( 22 September 1905 – 18 May 1991), known professionally as Muriel Box, was an English "
+                      "screenwriter and director.", "Muriel Box")
+    assert ("lien_date", "muriel box", "mort", "d:1991-05-18") in ops, ops
+
+
+def test_marques_et_lieux_communs():
+    """« (d. 20 March 851) » est une mort ; « died at the age of 53 » n'est pas un lieu de mort, « died in Dundee » en est un."""
+    ops = _operations("Ermengarde of Tours (d. 20 March 851) was the daughter of Hugh of Tours.", "Ermengarde of Tours")
+    assert ("lien_date", "ermengarde of tours", "mort", "d:0851-03-20") in ops, ops
+    ops = _operations("John Smith died in Dundee at the age of 53.", "John Smith")
+    morts = [o[2] for o in ops if o[0] == "evenement" and o[1] == "die"]
+    assert morts and all(("lieu", "age") not in p for p in morts) and any(("lieu", "dundee") in p for p in morts), morts

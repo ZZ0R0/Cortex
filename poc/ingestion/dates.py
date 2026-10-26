@@ -355,9 +355,12 @@ def parenthese_du_sujet(mots: list[Mot]) -> tuple[int, int | None, int | None, l
         naissance, mort = dates[0], dates[1]
     else:
         avant = {mots[k].base for k in fenetre if k < dates[0] and mots[k].categorie == "VERB"}
-        if "bear" in avant:
+        # « Ermengarde of Tours (d. 20 March 851) », « Anastasia of Serbia (d. 22 June 1200) » : l'abréviation vaut le verbe (983 dates dont
+        # le porteur était « d. » sur 2wiki-contextes, 26 octobre 2026)
+        marques = {mots[k].base.lower() for k in fenetre if k < dates[0]} if correction_active("marques") else set()
+        if "bear" in avant or marques & {"b.", "b", "born"}:
             naissance = dates[0]
-        elif "die" in avant:
+        elif "die" in avant or marques & {"d.", "d", "died"}:
             mort = dates[0]
         else:
             return None
