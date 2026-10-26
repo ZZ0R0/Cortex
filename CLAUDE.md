@@ -111,6 +111,16 @@ petit.
   précision à mesure qu'on avance.
 - Chaque point porte son état : décidé, proposé, ou ouvert.
 
+## Périmètre actuel (décision de l'utilisateur, 26 octobre 2026)
+
+**On ne travaille que sur l'ingestion : 100 % des faits écrits dans les paragraphes doivent être en base, proprement, avant tout
+autre chantier** (marcheur, Wikipédia, interface générative : en pause). La mesure : `poc/mesures/banc_extracteur.py` sur les 31 120
+faits de preuve du dev de 2Wiki (verdict par fait : écrit juste / écrit faux / non écrit / absent des paragraphes) ; cible : écrit
+juste = 100 % des faits que les paragraphes expriment, écrit faux = 0. Point de départ (base canonique 64 bits du 26 octobre) : écrit
+juste 72,7 %, faux 3,9 %, non écrit 21,7 %, absent 1,7 %. Pourquoi c'est le levier : une question demande deux ou trois faits, donc
+0,73² ≈ 53 % des questions ont tous leurs faits — c'est le plafond observé du marcheur, qui convertit déjà 78 % de ce que la base permet.
+Les agents de ce chantier tournent sur Opus ; attribution des commits : `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
+
 ## Reprise — état au 25 octobre 2026
 
 **Où est le code.** Les deux dépôts sont côte à côte : `/home/zyx/Documents/Cortex/` et `/home/zyx/Documents/takalaya/`
