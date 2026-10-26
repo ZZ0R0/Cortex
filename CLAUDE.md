@@ -146,35 +146,22 @@ dump Wikidata complet** (un fait Wikidata du sujet entre au corrigé quand son o
 par un audit lu, filtré par relation ; partage par article 98/1/1 ; articles des évaluations — dev 2Wiki, dev MuSiQue, validation
 HotpotQA, sujets PopQA — exclus du train). La correction à la main sert au test, pas à l'entraînement (1 500 h pour 213 000 faits).
 Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8 « Le jeu V2 Wikipédia × Wikidata ».
-## POINT DE REPRISE — mis en pause par l'utilisateur le 26 octobre 2026 vers midi
+## POINT DE REPRISE — état au 26 octobre 2026, 21 h
 
-Rien ne tourne. Où on en est, et la suite exacte :
-
-1. **Ce qui est acquis** (base canonique `poc/data/takalaya/2wiki-contextes.rkyv`, commit 5eb85b1) : écrit juste 87,7 %, juste et lu
-   76,1 % ; rapporté aux faits que les paragraphes disent vraiment (≈ 29 274 sur 31 120, estimé par les deux audits lus) : **ingestion
-   souple ≈ 92,3 %, stricte ≈ 80,1 %**.
-2. **Le jeu d'évaluation « sachable »** (décision : une question est atteignable par logique simple si TOUS ses faits de preuve sont
-   écrits justes ET lus sans ambiguïté) : `poc/data/jeux/2wiki/dev.sachable.json` (6 557 questions sur 12 576) et
-   `dev.sachable-souple.json` (9 108 : faits en base mais à égalité avec une fausse valeur). Sur le jeu sachable, le programme écrit à la
-   main (`compose.py`) ne fait que 81,7 % : les 18 % restants sont la LECTURE de la base (graphies, « ambigu : father », relations absentes
-   de sa grammaire), pas l'ingestion — c'est la matière de la discussion sur l'architecture du marcheur, que l'utilisateur veut avoir
-   APRÈS le filtrage du jeu d'entraînement.
-3. **À reprendre : le filtrage du jeu d'entraînement** (`train.json`, 167 454 questions). Les commandes, dans l'ordre (≈ 1 h 30) :
-   ```
-   .venv/bin/python poc/ingestion/passe_lecteur.py --source 2wiki-tout --processus 7      # reprend : 126/512 parts faites
-   .venv/bin/python poc/ingestion/vers_takalaya.py --source 2wiki-tout --sortie poc/data/takalaya/2wiki-tout.rkyv --processus-ingestion 20
-   .venv/bin/python poc/mesures/banc_extracteur.py --base poc/data/takalaya/2wiki-tout.rkyv --jeu poc/data/jeux/2wiki/train.json \
-       --demos /nonexistant --sortie poc/data/mesures/banc_extracteur.train --faits poc/data/mesures/banc_extracteur.train.faits.jsonl
-   ```
-   puis écrire `train.sachable.json` avec la même règle que le dev (tous les faits « écrit juste » et `strict == "juste et lu"`, par le
-   champ `q` des faits). La passe avait figé une première fois (98 min) : un titre « (Otto) » faisait planter une règle et tuait un
-   ouvrier ; corrigé (`operations_sures`, commit 5eb85b1) — si elle refige, regarder `documents_en_erreur` dans le rapport.
-4. **Ensuite** : la discussion sur l'architecture du marcheur, sur `dev.sachable.json`. Puis, côté ingestion, la troisième vague (la
-   pollution : 2 872 faits ambigus, 717 où une mauvaise valeur domine ; le lecteur au niveau du paragraphe proposé à l'utilisateur, pas
-   encore décidé). Wikipédia et le marcheur restent en pause jusque-là.
-
-Les agents de cette journée sont tous arrêtés ; leurs travaux sont commités. Agents à lancer sur Opus, attribution des commits :
-`Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
+1. **Base canonique** (`poc/data/takalaya/2wiki-contextes.rkyv`, commit 67820dc : homonymes §8.8.5, valeurs fausses sur le bon sujet
+   §8.10, non écrit §8.11) : écrit juste 28 331 (91,0 %), faux 687, non écrit 1 854, absent 248 ; **juste et lu 26 626 (85,6 %)** ;
+   compose 62,5 %. Rapporté aux faits que les paragraphes disent vraiment (≈ 29 650 à 29 870 : l'audit §8.11 de 520 « non écrit » lus
+   trouve 34 à 46 % dits) : **stricte ≈ 89–90 %, souple ≈ 95 %**. Banc : `poc/data/mesures/banc_extracteur.canonique6.*`.
+2. **Jeux sachables refaits** : `dev.sachable.json` 8 674 questions strictes sur 12 576 (69,0 %), souples 9 990 ; `train.sachable.json`
+   137 720 sur 167 454 (82,2 %, optimiste : les lecteurs ont vu train), souples 153 130. Base de train : `2wiki-tout.rkyv` (1,3 Go).
+3. **Ce qui reste sur 2Wiki** : vraies valeurs multiples comptées contre la base (double nationalité ≈ 1/3 des pollués, mariages
+   multiples, coréalisateurs) — question de verdict du banc, ouverte ; coréférence ; noms coupés au « of » (`fusionner_noms_propres`) ;
+   rôles faux des lecteurs appris (lecteur par phrase surtout) ; ranger à part au banc les ≈ 1 100 faits cités sans être dits.
+4. **Hors de 2Wiki (banc MuSiQue, §8.9)** : à relation égale, −18 points d'écrit juste ; le lecteur par phrase écrit surtout du faux
+   (`direct` 2 justes sur 30 tirés dans la base). D'où le **jeu V2** (Wikipédia × Wikidata, avec négatifs) : agent en cours, worktree
+   `../Cortex-wikidata` branche `jeu-v2`, dump Wikidata truthy 43,6 Go en téléchargement dans `poc/data/jeux/wikidata/`.
+5. **Ensuite** : réentraîner les lecteurs sur le jeu V2 (décision à prendre), puis la discussion sur l'architecture du marcheur
+   (règle « je ne sais pas » décidée, PLAN §8.5.7). Wikipédia et le marcheur restent en pause.
 
 ## Reprise — état au 25 octobre 2026
 
