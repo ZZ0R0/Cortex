@@ -1,4 +1,4 @@
-"""Tests du corrigé V2 par alignement Wikidata (poc/jeux/wikidata_aligner.py, PLAN-INTELLECT §8.11).
+"""Tests du corrigé V2 par alignement Wikidata (poc/jeux/wikidata_aligner.py, PLAN-INTELLECT §8.12).
 
 Une petite base SQLite au schéma de `wikidata_extraire.construire_base` : Xawery Żuławski (Q8061542), Varsovie (Q270), la Pologne
 (Q36, gentilé « Polish »), Małgorzata Braunek (Q263234, absente du texte), Andrzej Żuławski (Q55303, père), l'université de Varsovie

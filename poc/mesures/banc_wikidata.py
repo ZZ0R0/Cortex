@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Le banc de l'ingestion sur le corrigé V2 : les faits Wikidata alignés de la source `wikidata-test`, contre sa base ingérée (PLAN §8.11).
+"""Le banc de l'ingestion sur le corrigé V2 : les faits Wikidata alignés de la source `wikidata-test`, contre sa base ingérée (PLAN §8.12).
 
     .venv/bin/python poc/mesures/banc_wikidata.py --base poc/data/takalaya/wikidata-test.rkyv --sortie poc/data/mesures/banc_wikidata
 

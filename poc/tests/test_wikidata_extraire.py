@@ -1,4 +1,4 @@
-"""Tests de l'extraction Wikidata (poc/jeux/wikidata_extraire.py, PLAN-INTELLECT §8.11 étapes 1 et 2) et du téléchargement par morceaux.
+"""Tests de l'extraction Wikidata (poc/jeux/wikidata_extraire.py, PLAN-INTELLECT §8.12 étapes 1 et 2) et du téléchargement par morceaux.
 
 Les cas : un n-uplet SQL avec apostrophes échappées, une chaîne N-Triples en \\uXXXX, un morceau du dump (un fait gardé, un fait d'un
 élément sans article écarté, un identifiant externe écarté, un libellé anglais, un alias « mul », un libellé allemand écarté), la coupe

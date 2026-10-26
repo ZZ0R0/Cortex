@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""L'avant-goût du jeu V2 (PLAN-INTELLECT §8.11, étape 6) : 20 000 articles du partage test, en source `wikidata-test` de l'ingestion.
+"""L'avant-goût du jeu V2 (PLAN-INTELLECT §8.12, étape 6) : 20 000 articles du partage test, en source `wikidata-test` de l'ingestion.
 
     .venv/bin/python poc/jeux/wikidata_source_test.py --articles 20000
 

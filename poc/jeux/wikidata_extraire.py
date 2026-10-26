@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Extrait de Wikidata (dump « truthy ») et des tables de Wikipédia anglais ce qu'il faut pour aligner les faits sur le texte
-(PLAN-INTELLECT §8.11 « Le jeu V2 Wikipédia × Wikidata », étapes 1 et 2).
+(PLAN-INTELLECT §8.12 « Le jeu V2 Wikipédia × Wikidata », étapes 1 et 2).
 
     .venv/bin/python poc/jeux/wikidata_extraire.py titres            # tables enwiki → titre ↔ élément Wikidata (≈ 5 min)
     .venv/bin/python poc/jeux/wikidata_extraire.py proprietes        # type et libellé anglais de chaque propriété (SPARQL, 10 s)

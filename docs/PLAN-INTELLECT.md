@@ -2745,3 +2745,159 @@ University » / « Fine Arts ») — dans `entites.fusionner_noms_propres` ; (c)
 d'analyse (« (Moscow – , Bugulma) », « (b. Kraków, … – d. Poznań, …) ») : il faudrait le texte brut ; (d) les rôles faux des lecteurs appris
 (l'autre chantier) ; (e) les 1 030 à 1 270 « non écrit » que la phrase ne dit pas : le banc devrait les classer à part (« cité sans être
 dit ») pour que la cible « 100 % des faits dits » se lise.
+
+## 8.12 — Le jeu V2 Wikipédia × Wikidata : le corrigé d'ingestion fabriqué par alignement (décidé par l'utilisateur le 26 octobre 2026 au soir ; état : **fait** — préparé et mesuré, aucun lecteur entraîné, l'ingestion n'est pas modifiée)
+
+**La décision.** Les lecteurs appris (§8.3) n'ont vu que 2Wiki ; hors de 2Wiki ils écrivent surtout du faux (§8.9 : 2 événements `direct`
+justes sur 30 dans la base de MuSiQue). Leur jeu d'entraînement V2 est un corrigé d'ingestion fabriqué sur TOUT Wikipédia anglais à partir
+de TOUT Wikidata, par alignement à distance (la méthode de T-REx, 2Wiki, MuSiQue) : pour chaque article (sujet S, son élément Wikidata Q),
+chaque fait Wikidata (Q, relation r, objet O) est cherché dans le texte de l'article ; trouvé, il entre au corrigé avec sa phrase et son
+paragraphe ; pas trouvé, le texte ne le dit pas et il reste dehors. Exemple réel (partage train) : « Adolph Frederik Munthe (12 July 1817 –
+7 September 1884) was a Norwegian military officer and government official. » ; Wikidata : date of birth 1817-07-12, date of death
+1884-09-07, country of citizenship Norway (gentilé « Norwegian »), occupation military officer → quatre faits alignés, chacun avec sa
+position dans la phrase ; la phrase suivante, « He was the Norwegian Minister of the Army … », n'aligne pas Norway une deuxième fois :
+« Norwegian » y est dans le nom propre plus long « Norwegian Minister ».
+
+### 8.12.1 — Les données (étapes 1 et 2)
+
+- **Le dump** : `wikidata-20261023-truthy-BETA.nt.bz2` (le « latest-truthy » du 24 octobre 2026, `dateModified` 2026-10-23T09:01:41Z),
+  43 585 365 041 octets, SHA-1 publié par Wikimedia vérifié (159a2ed3…), licence **CC0 1.0** (écrite dans l'en-tête même du dump :
+  `cc:license <…/publicdomain/zero/1.0/>`). « Truthy » = les seules déclarations de meilleur rang, en N-Triples (`wdt:P19`), sans
+  qualificatifs ni références. Téléchargé en 43 min (8 connexions, miroir accum.se + serveur de Wikimedia, ~17 Mo/s ; une connexion seule
+  au serveur de Wikimedia donnait 3,8 Mo/s), `poc/jeux/telecharger.py wikidata` (source « http-fichiers » du catalogue, par morceaux de
+  128 Mio avec reprise), `poc/data/jeux/wikidata/` avec son `MANIFEST.json`.
+- **Ce que le dump n'a pas** (vérifié en lisant son début en flux) : les liens élément → article (sitelinks) et la précision des dates (une
+  année seule y est écrite « 1971-01-01 »), et l'unité des quantités. Les liens viennent des tables de Wikipédia anglais du 1er octobre
+  2026 : `page` (2,4 Go : titre ↔ numéro de page), `page_props` (484 Mo : numéro → élément, propriété `wikibase_item`) et `redirect`
+  (188 Mo). Les types des 14 016 propriétés et leurs libellés anglais : une requête SPARQL (`extrait/proprietes.tsv`) — 10 683 sont des
+  identifiants externes (VIAF, GND…), jamais écrits dans une phrase, écartés avec les URL, fichiers, coordonnées ; les propriétés de service
+  (catégories, modèles, portails, « described by source ») aussi : 2 863 propriétés gardées.
+- **Nos titres reliés** (`poc/jeux/wikidata_extraire.py titres`, 21 min) : **6 362 632 des 6 407 814 titres du corpus (99,3 %)** —
+  6 132 940 directement, 229 692 par une redirection (l'article a été renommé depuis l'instantané du 1er novembre 2023), 44 932 sans page
+  aujourd'hui (supprimées), 250 pages sans élément. 7 243 673 articles anglais ont un élément.
+- **Le dump lu en flux** (`wikidata_extraire.py dump`, jamais décompressé sur disque) : 1 072 Go décompressés en 27 min 30 s (645 Mo/s) —
+  `indexed_bzip2` (24 fils) verse le flux dans 48 cases de mémoire partagée, 40 ouvriers lisent chacun un morceau de 64 Mio (la première
+  version passait les morceaux par les tuyaux du bassin et plafonnait à 150 Mo/s). Sur 1 744 017 434 déclarations, **74 560 619 gardées**
+  (sujet à article anglais, propriété d'un type qu'une phrase peut écrire : élément, date, quantité, chaîne, texte), 113 907 695 libellés
+  et 15 848 034 alias anglais (`@en`, et `@mul`, le libellé « toutes langues » des noms de personnes depuis 2024).
+- **La base** `poc/data/jeux/wikidata/wikidata_enwiki.sqlite` (5,1 Go, 8 min, `wikidata_extraire.py base`) : 70 573 275 faits (sans les
+  propriétés de service), 17 289 417 écritures (libellé L, alias A, titre T, gentilé D par P1549 : « Polish » pour la Pologne) des
+  10 274 273 éléments utiles (sujets ou objets), et `titre_unique` : 6 665 035 titres d'article qui ne sont le nom d'aucun autre élément à
+  article et pas une page d'homonymie — le seul cas où un nom écrit hors des faits du sujet désigne une entité sans ambiguïté.
+
+### 8.12.2 — L'alignement (étape 3, `poc/jeux/wikidata_aligner.py`)
+
+Par article, en 512 parts sur 40 processus (8 min) :
+- **paragraphes et phrases** : le corpus exporté a remplacé chaque saut de ligne par une espace ; deux espaces ou plus séparent deux
+  morceaux ; un morceau sans ponctuation de fin est recollé au suivant s'il continue la phrase (« William Grut (17 September 1914  – 20
+  November 2012) was… »), sinon écarté (titre de section, liste, ligne des catégories « 1984 births Living people People from Yeongju » :
+  sur l'essai de 60 articles, les catégories alignaient « instance of: human » sur « people ») ;
+- **le sujet** : titre, libellé, alias, le nom de famille seul dans l'article d'une personne, « he » / « she » selon le sexe Wikidata (P21) ;
+- **l'objet** : un élément par son libellé, ses alias, son titre, son gentilé — pas une occurrence comprise dans un nom propre plus long
+  (« Warsaw » dans « University of Warsaw ») ; une date par les dates écrites (une année seule seulement si la phrase l'annonce : « born »,
+  parenthèse, « is a 1986 film ») ; une quantité de 100 ou plus (ou à décimales) par son nombre ; la première occurrence de l'article ;
+- **non cherchés** : le sexe, le prénom, le nom de famille, « instance of: human » (P21, P735, P734, P31 = Q5) ;
+- **entre tiers** : deux entités résolues d'une même phrase (objet d'un fait du sujet, ou titre unique) et un fait Wikidata entre elles ;
+- **les négatifs** (« aucune relation », demandés en cours de route) : deux entités résolues d'une même phrase sans aucun fait Wikidata
+  entre elles, dans aucun sens ; pour une paire qui a un fait, les autres relations sont négatives par construction (le format liste les
+  relations de la paire).
+
+**Résultats** (`poc/data/jeux/wikidata-aligne/stats.json`) : 55 806 698 faits Wikidata des articles reliés cherchés, **21 783 605 alignés
+sur le sujet (39,0 %)**, 7 132 605 entre tiers, 20 885 801 négatifs ; 5 429 593 articles ont au moins un fait ; 9 895 662 paragraphes alignés.
+Par relation (alignés / cherchés) : occupation 1 771 926 / 3 164 494 (56 %), instance of 1 557 736 (33 %), country 1 470 190 (69 %), date
+of birth 1 409 396 (82 %), country of citizenship 1 214 067 (72 %), located in the administrative territorial entity 981 131 (66 %), place
+of birth 783 411 (59 %), date of death 705 259 (85 %), educated at 630 893 (65 %), sport 485 495 (47 %), member of sports team 471 126
+(41 %), publication date 392 276 (75 %), place of death 321 211 (64 %), cast member 319 956 (33 %), performer 204 359 (88 %), employer
+200 146 (68 %), director 136 038 (80 %) ; 1 952 relations ont au moins un fait aligné.
+
+**Les deux motifs du banc MuSiQue** (§8.9), comptés sur tous les faits alignés : « S est un N <préposition> Y » (« Campbell is a city in
+Santa Clara County ») **1 598 077** — located in the administrative territorial entity 467 029, country 192 703, contains the administrative
+territorial entity 167 653, country of citizenship 45 018, headquarters location 28 771 ; « <œuvre> by X » (« an oil painting by Titian »,
+« a 1933 film directed by ») **293 220** — director 72 886, performer 25 498, author 24 839, country of origin 23 867, screenwriter 19 055.
+
+### 8.12.3 — Le bruit mesuré, les filtres (étape 4, `poc/mesures/audit_wikidata.py`)
+
+- **Première vague** (`poc/mesures/audit_wikidata.vague1.jugements.tsv`) : 300 faits tirés (8 par relation pour les 30 plus fréquentes, 60
+  relations rares) et 100 négatifs, lus un par un : « la phrase dit-elle la relation ? ». **Bruit 21 %** (63 non, 28 douteux, 209 oui) :
+  fait du sujet nommé dans la phrase 10 %, repris par un pronom 27 %, absent 29 % ; **entre tiers 35 %** (« an American thrash metal band »
+  n'est pas l'origine du thrash metal) ; au-dessus de 20 % : place of death 6 sur 8 (« was born in Belgrade »), languages spoken 6 sur 8
+  (« a Russian former ice hockey player » est une nationalité), country of origin 4, shares border with 4, sport 3, subclass of 3.
+  **Négatifs : 17 faux sur 100** — 16 sur 28 quand un côté est le sujet (« He worked for … Fox Film » : Wikidata n'a pas l'employeur),
+  1 sur 72 entre tiers.
+- **Les filtres** (`wikidata_aligner.garder`, `garder_negatif`) : le sujet nommé ou repris dans la phrase ; des mots par relation (lieu
+  de naissance : born / birth / native ; lieu de mort : died / death / killed / buried ; langue : language / spoke / wrote / translated ;
+  études, sport, parenté, mariage, inhumation, cause de mort, « has part » ; employeur : un mot de métier ; métier : « is a / was a / became /
+  as » juste avant ; équipe : pas « against », « manager » juste avant ; pays d'origine : pas un gentilé suivi de singer / band / director) ;
+  entre tiers, seulement l'appartenance d'un lieu dite par une chaîne (« Chennai, Tamil Nadu, India ») ; les négatifs du sujet écartés.
+- **Deuxième vague, version filtrée** (`audit_wikidata.vague2.jugements.tsv`) : 150 faits gardés et 50 négatifs gardés, tirés ailleurs.
+  **Bruit 6,7 %** (10 non, 18 douteux, 122 oui ; relations fréquentes 5 %, rares 13 %) ; **négatifs faux 6 %** (3 sur 50 : « Zepho was an
+  angel », « Her Imperial Highness », « organised by the AVC » ; 4 douteux). Les filtres employeur et pays d'origine ont été ajoutés
+  d'après cette vague (« earned her Ph.D. at Stanford » pour un employeur) : sur l'échantillon même, 4,8 %.
+- **Les deux versions sont gardées** : chaque fait et chaque négatif porte `garde_par_filtre`. Version filtrée : 17 405 037 faits du sujet,
+  1 650 496 entre tiers, 15 371 580 négatifs.
+
+### 8.12.4 — Les partages (étape 5)
+
+Par article, hachage blake2b du titre : 1 sur 100 en dev, 1 sur 100 en test, le reste en train. **`eval-externes`** : tout article dont le
+titre est un paragraphe de contexte du dev de 2Wiki (54 957 titres), du dev de MuSiQue (17 629), de la validation de HotpotQA (66 581), ou un
+sujet de PopQA (12 244) — 147 240 titres, dont 20 341 absents de notre corpus sous ce nom (renommés : 18 179 retrouvés par l'API de
+Wikipédia), soit 144 121 éléments ; un article du corpus dont l'élément est exclu y va aussi, sous un autre titre. Comptes (articles / faits,
+dont gardés / négatifs, dont gardés / paragraphes) :
+
+| partage | articles | faits | gardés | négatifs | gardés | paragraphes |
+|---|---|---|---|---|---|---|
+| train | 5 193 970 | 27 221 116 | 18 020 396 | 19 437 839 | 14 250 712 | 9 355 906 |
+| dev | 52 995 | 276 086 | 182 563 | 196 908 | 144 370 | 95 235 |
+| test | 52 636 | 275 660 | 182 874 | 196 376 | 144 005 | 94 645 |
+| eval-externes | 129 992 | 1 143 348 | 669 700 | 1 054 678 | 832 493 | 349 876 |
+
+Sorties (`poc/data/jeux/wikidata-aligne/<partage>/`, 6,1 Go) : `faits-partNNNN.jsonl.gz` (un fait par ligne : titre, qid du sujet, rang du
+paragraphe et de la phrase, la phrase, relation et Pid, objet {qid, libellé} ou {valeur}, la forme écrite, sa position, sorte sujet / tiers,
+sujet dans la phrase, motifs, `garde_par_filtre`), `negatifs-partNNNN.jsonl.gz`, `paragraphes-partNNNN.jsonl.gz` (le format de
+`supervision_paragraphe.py`, entité 0 = le titre, plus `negatifs` : triplets [h, t, gardé] explicites — les paires non listées ne sont PAS
+des négatifs — et, dans chaque fait, le Pid et le drapeau du filtre après les sept champs habituels).
+
+### 8.12.5 — L'avant-goût (étape 6)
+
+20 000 articles du partage test tirés par un hachage stable de leur titre (`poc/jeux/wikidata_source_test.py`), en source `wikidata-test`
+de l'ingestion (`vers_takalaya.py`, une entrée sans export : le corpus est écrit d'avance), 61 Mo de texte, 105 055 faits alignés. La
+chaîne commitée au moment de la mesure (commit ebde885 de main pour les lecteurs et l'ingestion) : index d'identité
+`poc/data/corpus/wikidata-test.identite` (ses titres, avec le monde de Wikipédia), analyse spaCy (96 s), lecteur par phrase (1 934 854
+candidats, 6 min), lecteur au paragraphe (`--lot 4` : par 64 articles entiers la carte manque de mémoire ; 12 401 documents lus, 107 594
+faits, 7 min 40 s), ingestion (193 s) : `poc/data/takalaya/wikidata-test.rkyv`, 469 Mo, 855 153 événements distincts, 564 977 notions. Le
+banc (`poc/mesures/banc_wikidata.py`, le verdict du banc de MuSiQue sur chaque fait aligné gardé par le filtre, contexte = son paragraphe ;
+`poc/data/mesures/wikidata-test.banc.{json,txt,faits.jsonl}`) : **63 830 faits du sujet jugés**.
+
+- **Relations de 2Wiki** (33 117 faits, 27 relations de la table) : **écrit juste 80,4 %, juste et lu 66,9 %**, écrit faux 7,9 %, non écrit
+  4,5 %, absent du paragraphe 5,7 % (l'objet a été aligné par un alias ou un gentilé que le banc ne tolère pas : « footballer » pour
+  « association football player »), objet non résolu 1,3 %. Par relation (écrit juste / juste et lu) : date of birth 99,0 / 98,5 % (5 117),
+  date of death 99,2 / 97,9 %, country 94 / 82 %, country of citizenship 94 / 80 %, publication date 95 / 89 %, director 94 / 89 %, country of
+  origin 94 / 82 %, spouse 90 / 62 %, place of burial 87 / 76 %, father 86 / 72 %, place of birth 83 / 71 % (2 016), place of death 80 / 71 %,
+  inception 71 / 71 % (non écrit 29 %), performer 71 / 52 %, composer 71 / 54 %, child 65 / 39 %, sibling 66 / 51 %, mother 65 / 53 %, educated
+  at 64 / 34 % (faux 18 %), employer 50 / 49 % (non écrit 35 %), cause of death 48 / 40 %, occupation 47 / 16 % (5 912 faits ; « faux » 30 % :
+  la base a un AUTRE métier vrai — une personne en a plusieurs, le verdict strict ne le sait pas), award received 41 / 34 %, creator 21 %
+  (non écrit 70 %), producer 20 % (non écrit 67 %).
+- **Autres relations** (30 713 faits) : **relié non typé 36,7 %**, non relié 39,3 %, objet non résolu 12,2 %, absent du paragraphe 11,7 %.
+  Par relation (relié non typé) : taxon rank 88 %, country for sport 96 %, point in time 66 %, cast member 65 %, parent taxon 62 %, instance of
+  42 %, located in the administrative territorial entity 21 % (non relié 66 %), sport 12 % (non relié 82 %), member of sports team 31 %.
+- Comparaison : sur MuSiQue (§8.9) les relations de 2Wiki faisaient 59 % écrit juste et 51 % juste et lu, les autres 31 % reliées ; ici
+  80 / 67 % et 37 %. Le mélange n'est pas le même : ici les dates de naissance et de mort, le pays et la nationalité — la première phrase — font la moitié des faits de la table (16 512 sur 33 117).
+
+### 8.12.6 — Ce qui reste pour entraîner le lecteur V2 (ouvert)
+
+- **Le lecteur V2 n'est pas entraîné** (hors du périmètre de ce chantier). Pour l'entraîner : (1) choisir les relations qu'il apprend —
+  le lecteur actuel connaît 26 relations (`ingestion/lecteur.RELATIONS`), le jeu en a 1 952 alignées ; une relation hors de la table n'a
+  pas de rôle takalaya (décision à prendre : les 26 + « autre », ou les N plus fréquentes avec un rôle chacune) ; (2) adapter
+  `ingestion/entrainer_lecteur_paragraphe.py` au format V2 : les négatifs sont EXPLICITES (`negatifs`, triplets [h, t, gardé]) — l'ancien
+  format prenait toute paire non listée pour « aucune », ce qui serait faux ici (une paire d'entités non résolues n'est pas un négatif) ;
+  les entités ont un `qid` (None pour un nom propre non résolu) ; les pronoms ne sont posés que pour une personne de sexe connu, sans les
+  descriptions (« the film ») de la V1 ; (3) le volume : 18 millions de faits gardés en train, dominés par occupation, instance of, country,
+  date of birth — un tirage équilibré par relation est à décider ; (4) la longueur : un paragraphe d'article est plus long qu'un paragraphe
+  de 2Wiki (la passe au paragraphe a manqué de mémoire par 64 articles) ; (5) valider sur `dev` (182 563 faits gardés), mesurer sur
+  `test` et sur `eval-externes` (2Wiki dev, MuSiQue dev, HotpotQA validation, PopQA, jamais vus).
+- **Pas mesuré** : le rappel de l'alignement (un fait dit par le texte mais écrit sous une forme qu'aucun libellé ni alias ne donne : « the
+  Big Apple ») — il faudrait lire des phrases de faits non alignés ; le bruit des relations rares après filtre (13 % sur 30 lus) repose sur
+  peu de lectures ; les « douteux » (12 % de la deuxième vague) sont surtout des nationalités prises pour l'origine, l'équipe nationale ou la
+  langue.
+- **Place** : 53 Go libres après tout (le dump bz2 43,6 Go et les tables enwiki 3,1 Go gardés pour refaire la base ; `extrait/dump/` 3,5 Go,
+  la base SQLite 5,1 Go, le jeu aligné 6,1 Go).

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Aligne les faits Wikidata sur le texte de Wikipédia anglais : le corrigé d'ingestion V2 (PLAN-INTELLECT §8.11, étapes 3 et 5).
+"""Aligne les faits Wikidata sur le texte de Wikipédia anglais : le corrigé d'ingestion V2 (PLAN-INTELLECT §8.12, étapes 3 et 5).
 
     .venv/bin/python poc/jeux/wikidata_aligner.py exclus                 # les articles des jeux d'évaluation (2Wiki, MuSiQue, HotpotQA, PopQA)
     .venv/bin/python poc/jeux/wikidata_aligner.py aligner --processus 40 # les 512 parts du corpus, reprise par part
