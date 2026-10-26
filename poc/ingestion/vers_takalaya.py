@@ -71,6 +71,8 @@ CORRECTIONS = {
     "titre_approche": "entites._titre_approche_en_tete : « For Love of an Enemy is … » sous le titre « For the Love of an Enemy »",
     "sujet_copule": "entites._sujet_de_la_copule_au_titre : « Adieu Bonaparte or … (translit. Weda'an Bonapart) is » : le sujet est le titre",
     "lieux_communs": "lieu_plausible : `die{lieu: age}` devient `die{circonstance: age}` (born / die / bury)",
+    "chaines": "lieux.liens_des_chaines_de_lieux : tout nom propre « okemah oklahoma » donne alias « okemah » et dans « oklahoma »",
+    "prefixe_titre": "entites.liens_des_titres_de_personne : « u.s. representative chuck schumer →alias→ chuck schumer »",
 }
 
 SOURCES = {
@@ -306,6 +308,20 @@ def operations_du_document(mots: list[Mot], titre: str | None, groupes_connus: s
                 operations.append(("lien_date", source, role, cible))
             elif forme_utile(source) and forme_utile(cible) and source != cible:
                 operations.append(("lien", source, role, cible))
+    # les noms qui en contiennent un autre : « okemah oklahoma →alias→ okemah, →dans→ oklahoma » (regles/lieux.py), « u.s. representative
+    # chuck schumer →alias→ chuck schumer » (entites.py) — après les règles, sans redire un lien qu'une règle a déjà écrit
+    deja = {o for o in operations if o[0] == "lien"}
+    supplementaires: list[tuple[str, str, str]] = []
+    if correction_active("chaines"):
+        from ingestion.regles.lieux import liens_des_chaines_de_lieux
+        supplementaires += liens_des_chaines_de_lieux(mots)
+    if correction_active("prefixe_titre"):
+        from ingestion.entites import liens_des_titres_de_personne
+        supplementaires += liens_des_titres_de_personne(mots)
+    for source, role, cible in supplementaires:
+        if ("lien", source, role, cible) not in deja and forme_utile(source) and forme_utile(cible) and source != cible:
+            deja.add(("lien", source, role, cible))
+            operations.append(("lien", source, role, cible))
     # un événement par VERBE DE LA PHRASE (sa position), pas par lemme : deux phrases du même article qui emploient
     # « build » font deux événements
     evenements: dict[tuple[int, bool], tuple[str, list[tuple[str, str]]]] = {}

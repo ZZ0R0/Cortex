@@ -433,6 +433,19 @@ def _sujet_de_la_copule_au_titre(mots: list[Mot], forme: str) -> tuple[list[Mot]
     debut = 0 if nomme else titre + 1
     sujet = next((i for i in range(debut, copule) if i != titre and mots[i].gouverneur in tetes and mots[i].relation in ("nsubj", "nsubjpass")),
                  None)
+    if sujet is None and not any(m.gouverneur == copule and m.relation in ("nsubj", "nsubjpass") for m in mots) \
+            and mots[titre].relation not in ("poss", "nsubj", "nsubjpass") and not mots[titre].prefixe \
+            and mots[copule].relation not in ("aux", "auxpass"):
+        # (« Laurent Tirard( born 18 February 1967) is » : « is » est l'auxiliaire de « born », dont le titre est déjà le sujet — rien à faire)
+        # « Wearing Velvet Slippers under a Golden Umbrella (Pronounced as Katipa Phanat See Shwe Htee Hsaung) is a 1970 Burmese film
+        # directed by Maung Wunna » : la copule n'a pas de sujet (la parenthèse est lue comme une proposition sujet, `csubj`) ; le titre
+        # devient son sujet, la proposition devient une apposition du titre
+        sortie = list(mots)
+        sortie[titre] = Mot(**{**_champs(mots[titre]), "relation": "nsubj", "gouverneur": copule})
+        for i in range(titre + 1, copule):
+            if mots[i].gouverneur == copule and mots[i].relation in ("csubj", "csubjpass", "dep", "npadvmod"):
+                sortie[i] = Mot(**{**_champs(mots[i]), "relation": "appos", "gouverneur": titre})
+        return sortie, None
     if sujet is None or mots[sujet].categorie != "PROPN" or mots[sujet].base == forme:
         return None
     ancien = mots[sujet].base
@@ -512,6 +525,41 @@ def nettoyer_alias(nom: str) -> str:
 TITRES_DE_PERSONNE = {"king", "queen", "prince", "princess", "emperor", "empress", "duke", "duchess", "count", "countess", "earl", "baron",
                       "baroness", "lord", "lady", "sir", "dame", "saint", "st.", "pope", "archduke", "archduchess", "infante", "infanta",
                       "grand", "sultan", "shah", "tsar", "khan", "the", "of", "and", "de", "von", "van", "jr.", "sr.", "dr.", "mr.", "mrs."}
+
+
+PREFIXES_DE_NOM = {"sir", "dame", "lady", "lord", "king", "queen", "prince", "princess", "emperor", "empress", "pope", "saint", "st.",
+                   "sultan", "shah", "tsar", "donna", "don", "dr.", "doctor", "professor", "judge", "mayor", "governor", "senator",
+                   "representative", "president", "general", "colonel", "captain", "admiral", "u.s.", "us", "congressman", "congresswoman"}
+PREFIXES_DE_MONARQUE = {"emperor", "empress", "pope", "sultan", "shah", "tsar"}   # « emperor shizong » : le nom seul suffit, même d'un mot
+
+
+def liens_des_titres_de_personne(mots: list[Mot]) -> list[tuple[str, str, str]]:
+    """Un nom propre fusionné précédé d'un titre (« U.S. Representative Chuck Schumer », « Sir Henry Wellcome », « Queen Yi Jiang ») →
+    un `alias` vers le nom sans le titre.
+
+    À quoi ça sert : la fusion des noms propres garde le titre dans la notion, et « Chuck Schumer », « Henry Wellcome » ne sont pas des
+    notions (l'objet n'est pas une notion : 37 faits du banc dont la notion de la phrase porte des mots en tête, 26 octobre 2026).
+    Exemple : [u.s. representative chuck schumer(PROPN)] → [("u.s. representative chuck schumer", "alias", "chuck schumer")] ;
+    « emperor shizong » → alias « shizong » ; « king george » → rien (un prénom seul n'est pas un nom sûr).
+    Ce qu'elle fait : pour chaque PROPN de plusieurs mots, retire en tête les mots de `PREFIXES_DE_NOM` ; le reste doit avoir deux mots au
+    moins (un seul après un titre de `PREFIXES_DE_MONARQUE`) ; un lien par nom.
+    """
+    sortie: list[tuple[str, str, str]] = []
+    vus: set[str] = set()
+    for m in mots:
+        if m.categorie != "PROPN" or " " not in m.base or m.base in vus or m.base.startswith("d:"):
+            continue
+        vus.add(m.base)
+        morceaux = m.base.split(" ")
+        k = 0
+        while k < len(morceaux) - 1 and morceaux[k] in PREFIXES_DE_NOM:
+            k += 1
+        reste = morceaux[k:]
+        if k == 0 or not reste:
+            continue
+        if len(reste) >= 2 or (len(reste) == 1 and morceaux[k - 1] in PREFIXES_DE_MONARQUE and len(reste[0]) >= 3):
+            sortie.append((m.base, "alias", " ".join(reste)))
+    return sortie
 
 
 def _rattacher_titre_a_la_racine(mots: list[Mot], racine: int, forme: str) -> tuple[list[Mot], str | None] | None:

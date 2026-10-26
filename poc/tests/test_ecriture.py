@@ -163,3 +163,31 @@ def test_marques_et_lieux_communs():
     ops = _operations("John Smith died in Dundee at the age of 53.", "John Smith")
     morts = [o[2] for o in ops if o[0] == "evenement" and o[1] == "die"]
     assert morts and all(("lieu", "age") not in p for p in morts) and any(("lieu", "dundee") in p for p in morts), morts
+
+
+def test_titre_sujet_d_une_copule_sans_sujet():
+    """« Wearing Velvet Slippers under a Golden Umbrella (Pronounced as Katipa Phanat See Shwe Htee Hsaung) is a 1970 Burmese film directed
+    by Maung Wunna » : la parenthèse prise pour une proposition sujet laissait `direct` sans patient. « Laurent Tirard( born 18 February
+    1967) is … » : « is » auxiliaire de « born », rien ne change."""
+    titre = "Wearing Velvet Slippers under a Golden Umbrella"
+    ops = _operations(titre + " (Pronounced as Katipa Phanat See Shwe Htee Hsaung) is a 1970 Burmese film directed by Maung Wunna.", titre)
+    directs = [o[2] for o in ops if o[0] == "evenement" and o[1] == "direct"]
+    assert any(("patient", titre.lower()) in p and ("agent", "maung wunna") in p for p in directs), directs
+    ops = _operations("Laurent Tirard( born 18 February 1967) is a French film director and screenwriter.", "Laurent Tirard")
+    assert ("lien_date", "laurent tirard", "naissance", "d:1967-02-18") in ops, ops
+
+
+def test_noms_contenus_chaines_et_titres():
+    """« Okemah, Oklahoma » (la virgule perdue : un seul nom propre) donne « okemah » comme notion ; « U.S. Representative Chuck Schumer »
+    donne « chuck schumer » ; sans lien répété quand la règle des lieux l'a déjà écrit."""
+    from ingestion.entites import liens_des_titres_de_personne
+    from ingestion.regles.lieux import liens_des_chaines_de_lieux
+    chaine = [Mot("Okemah", "okemah oklahoma", "PROPN", "pobj", -1)]
+    assert set(liens_des_chaines_de_lieux(chaine)) == {("okemah oklahoma", "alias", "okemah"), ("okemah oklahoma", "dans", "oklahoma")}
+    assert liens_des_chaines_de_lieux([Mot("Paris", "paris", "PROPN", "pobj", -1)]) == []
+    titres = [Mot("Schumer", "u.s. representative chuck schumer", "PROPN", "pobj", -1), Mot("Shizong", "emperor shizong", "PROPN", "pobj", -1),
+              Mot("George", "king george", "PROPN", "pobj", -1)]
+    assert liens_des_titres_de_personne(titres) == [("u.s. representative chuck schumer", "alias", "chuck schumer"),
+                                                    ("emperor shizong", "alias", "shizong")]
+    ops = _operations("Woody Guthrie was brought up by middle-class parents in Okemah, Oklahoma, until he was 14.", "Woody Guthrie")
+    assert ops.count(("lien", "okemah oklahoma", "alias", "okemah")) == 1, ops
