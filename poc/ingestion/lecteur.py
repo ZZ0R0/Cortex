@@ -438,7 +438,8 @@ class Lecteur:
         appareil = appareil or os.environ.get("CORTEX_LECTEUR_APPAREIL") or ("cuda" if torch.cuda.is_available() else "cpu")
         sauve = torch.load(chemin, map_location="cpu", weights_only=False)
         if sauve["genre"] == "petit":
-            table = TablePlongements(sauve["table_mots"], np.asarray(sauve["table_vecteurs"], np.float16))
+            # `table_vecteurs` est `TablePlongements.vecteurs`, ligne 0 (le vide) comprise : le constructeur la remet
+            table = TablePlongements(sauve["table_mots"], np.asarray(sauve["table_vecteurs"], np.float16)[1:])
             reseau = PetitLecteur.construire(table, **sauve.get("config", {}))
             tokenizer = None
         else:
