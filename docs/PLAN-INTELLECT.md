@@ -1499,6 +1499,18 @@ annoncé par un déclencheur a été retiré) : la précision du lecteur sur ces
 Le mode de sujet (`sujet_mode`), la façon de reconnaître l'objet (`appariement`) et l'appartenance à `supporting_facts` (`phrase_de_preuve`)
 sont dans chaque ligne : le lecteur pourra s'entraîner sur le sous-ensemble sûr (sujet écrit, phrase de preuve) et se mesurer sur le reste.
 
+**Mesures de la nuit du 25 au 26 octobre, marcheur repris en main** (base extracteur2, test 2 474 questions, départ sur la question) :
+démonstrations guidées + liens génériques + voisinage, marche gloutonne : **48,2 % exact / 37,6 % fondées**, éditabilité 93 / 100 (avant :
+47,5 / 35,0 / 84). Le même modèle au faisceau 8 choisi par la probabilité seule : 49,0 / 38,6. L'alias gratuit : borne ≤ 4 pas 63,3 → 65,5 %,
+modèle 47,5 / 37,3 (dans le bruit : la borne gagnée n'est pas convertie). Le renforcement n'apporte rien sur le test (état d'imitation
+gardé) : retiré des passages. Le vérificateur v1 (oui/non par candidat, tronc gelé, 98 540 candidats dont 13,4 % justes) ne juge pas mieux
+que la probabilité (validation 46,8 / 32,7 contre 46,6 / 35,0) ; comme filtre de refus, précision 48 % → 69 % en refusant 1 172 questions
+sur 2 474 (718 justifiées : la base n'avait pas le chemin ; 454 non), exact 38,5 %, éditabilité 62 / 100 (le refus après édition compte
+« autre »). Remplacé par le vérificateur v2 (classement par marche avec « aucun », traits du chemin), en mesure. Deux défauts corrigés :
+le cache des démonstrations ne distinguait pas l'alias gratuit (indices de sorties faux : 46,6 % au lieu de 49,3) ; le vérificateur
+empilait 140 000 états sur la carte (16 Go) → en flux. Vitesse : encodage Python par question au faisceau 158 → 40 ms (cache des blocs
+par nœud), validation 269 → 8 s (gloutonne pendant l'imitation).
+
 ## 7.3 — Le calendrier, et les points de décision
 
 | Phase | Durée estimée | Décision à prendre avant |
