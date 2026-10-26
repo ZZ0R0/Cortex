@@ -124,7 +124,11 @@ Le journal de toutes les mesures : `poc/mesures/tableau.py --afficher`.
 (compte le plus haut) est la bonne. Le verdict « écrit juste » compte juste dès qu'UNE valeur est la bonne et cache la pollution :
 sur la canonique, 87,6 % écrit juste mais 74,5 % juste et lu (3 311 ambigus, 727 où la mauvaise valeur domine) ; avec la consolidation
 du père et de la mère : 76,0 % (father 58 → 68 %). Réserves les plus lourdes : director (2 964 faits avec une valeur fausse en plus de la
-juste), country of citizenship 63 %, place of birth 56 %, spouse 65 %. Pourquoi c'est le levier : une question demande deux ou trois faits, donc
+juste), country of citizenship 63 %, place of birth 56 %, spouse 65 %.
+**Deuxième vague (26 octobre, entités v2, consolidation père/mère, lecteur v2) : écrit juste 87,7 %, faux 3,0 %, non écrit 8,2 % ;
+juste et lu 76,1 % (ambigu 2 872, non lu 717, 8 341 faits dont le sujet a plusieurs valeurs) ; compose 55,0 %, ambigus 725.**
+L'audit 2 (400 faits lus) : vrai rappel 91,9 %, vraie précision 97,1 % (par la mesure souple) ; 70 à 80 % des « non écrit » de lieu de
+naissance ou de mort sont des phrases qui ne disent pas la relation. Pourquoi c'est le levier : une question demande deux ou trois faits, donc
 0,73² ≈ 53 % des questions ont tous leurs faits — c'est le plafond observé du marcheur, qui convertit déjà 78 % de ce que la base permet.
 Les agents de ce chantier tournent sur Opus ; attribution des commits : `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 
