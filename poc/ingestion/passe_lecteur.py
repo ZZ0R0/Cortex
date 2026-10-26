@@ -17,7 +17,8 @@ tour 1 (seuils appliqués, comme à l'ingestion) et prédit les candidats nouvea
 
 Exemple : `passe_lecteur.py --source 2wiki-contextes` → `data/analyse/2wiki-contextes/lecteur/part0000.jsonl.gz` … `part0511.jsonl.gz`, puis
 `vers_takalaya.py --source 2wiki-contextes …` ingère avec ces prédictions. Reprenable : une part dont les deux tours sont notés dans
-`lecteur/seuils.json` pour le même modèle (chemin, taille, date) n'est pas refaite ; un autre modèle refait tout.
+`lecteur/seuils.json` pour le même modèle (chemin, taille, date) et le même code d'ingestion (`empreinte_du_code`) n'est pas
+refaite ; un autre modèle ou un autre code refait tout.
 """
 
 from __future__ import annotations
@@ -51,6 +52,19 @@ def identite_du_modele(chemin: Path) -> dict:
     """Ce qui distingue un fichier de modèle d'un autre pour la reprise : chemin résolu, taille, date de modification."""
     st = chemin.stat()
     return {"chemin": str(chemin.resolve()), "taille": st.st_size, "mtime": int(st.st_mtime)}
+
+
+def empreinte_du_code() -> str:
+    """L'empreinte du code qui forme les candidats : tous les `.py` de `poc/ingestion/` et `poc/cortex/` (blake2b de leurs contenus).
+    Une correction des entités change les mots avant les règles, donc les candidats et leurs empreintes : les prédictions d'avant ne se
+    retrouvent plus (26 octobre 2026 : 430 parts sur 512 avec des candidats sans prédiction après le commit c443914). La reprise refait
+    tout quand cette empreinte change."""
+    import hashlib
+    h = hashlib.blake2b(digest_size=8)
+    for chemin in sorted(list((RACINE_POC / "ingestion").rglob("*.py")) + list((RACINE_POC / "cortex").rglob("*.py"))):
+        h.update(str(chemin.relative_to(RACINE_POC)).encode())
+        h.update(chemin.read_bytes())
+    return h.hexdigest()
 
 
 def lire_etat(dossier: Path) -> dict:
@@ -172,8 +186,9 @@ def passe(source: str, chemin_modele: Path, processus: int, parts_max: int | Non
     parts = vers_takalaya.parts_a_lire(dossier, parts_max, parts_debut)
     identite = identite_du_modele(chemin_modele)
     etat = lire_etat(dossier)
-    if refaire or etat.get("modele") != identite:
-        etat = {"modele": identite, "seuils": {}, "parts": {}}
+    code = empreinte_du_code()
+    if refaire or etat.get("modele") != identite or etat.get("code") != code:
+        etat = {"modele": identite, "code": code, "seuils": {}, "parts": {}}
     t_debut = time.time()
     # les groupes nominaux connus et les documents par part : la même passe 1 que l'ingestion, sur les mêmes parts
     comptes = vers_takalaya.comptes_par_part(dossier, processus) if parts_debut else []

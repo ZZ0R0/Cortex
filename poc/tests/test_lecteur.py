@@ -301,3 +301,35 @@ def test_declencheurs_surs():
     film = exemples_par_declencheurs("Blue River (film)", ["Blue River is a 1950 film.", "The film's score was composed by Ivo Petrov.",
                                                            "The music was composed by Lea Fontaine."])
     assert [(e["relation"], e["objet"], e["sujet_mode"]) for e in film] == [("composer", "Ivo Petrov", "explicite")]
+
+
+def test_contraintes_d_ecriture_du_lecteur():
+    """Les contraintes de la règle : sens (« his son X »), sexe (prénom ou titre), type de lieu, carrefour, génération, pronom."""
+    from cortex.extraction import Mot
+    from ingestion.regles.lecteur_appris import (ordinal, parente_possible, relation_corrigee, sexe_du_nom, sujet_compatible,
+                                                 est_un_lieu, lexiques)
+    def mot(base, forme=None):
+        return Mot(forme or base, base, "NOUN", "dep", -1)
+    mots = [mot("his"), mot("son"), mot("lamberto bava")]
+    assert relation_corrigee("father", mots, 2, "lamberto bava", "nom", "mario bava") == "child"
+    assert sexe_du_nom("queen rania") == "f" and sexe_du_nom("king edward") == "m"
+    if lexiques()["present"]:
+        assert sexe_du_nom("constance") == "f"
+        assert relation_corrigee("father", [mot("of"), mot("constance")], 1, "constance", "nom", "ermengol iii") == "mother"
+        assert not est_un_lieu("festival paris cinéma") and est_un_lieu("paris") and est_un_lieu("eridge castle")
+    assert not parente_possible("father", "president", "john smith") and not parente_possible("father", "duke savoy", "amadeus")
+    assert parente_possible("father", "tiye", "yuya", sujet_de_l_article=True)
+    assert ordinal("henry iii") == 3 and ordinal("2nd earl of x") == 2 and ordinal("john") is None
+    assert not parente_possible("father", "adolf iii of the marck", "adolf iii von der mark")
+    assert parente_possible("father", "bermudo iii of león", "alfonso v of león")
+    assert not sujet_compatible("director", [mot("x", "he")], 0) and sujet_compatible("father", [mot("x", "he")], 0)
+    assert not sujet_compatible("father", [mot("x", "it")], 0)
+
+
+def test_phrase_coupee_au_tiret_recollee():
+    """« … a 1945 black- and- white American spy film directed by Henry Hathaway » : la coupure de l'analyse après « black- » est recollée."""
+    from cortex.extraction import Mot
+    from ingestion.lecteur import phrases_recollees
+    mots = [Mot("film", "film", "NOUN", "ROOT", -1), Mot("black-", "black-", "ADJ", "amod", 0),
+            Mot("white", "white", "ADJ", "ROOT", -1), Mot("directed", "direct", "VERB", "acl", 2)]
+    assert phrases_recollees(mots) == [(0, 4)]

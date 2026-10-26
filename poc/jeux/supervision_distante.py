@@ -870,6 +870,73 @@ def construire_declencheurs(dossier_jeu: Path, sortie: Path, processus: int = 4,
     return stats
 
 
+# ---------------------------------------------------------------------------------------------------------------------------------
+# Les lexiques du lecteur (26 octobre 2026) : ce qu'est un lieu, un pays, un prénom d'homme ou de femme, d'après les faits de train
+#
+# Le banc tracé (audit 2) attribue au lecteur ≈ 305 vrais faux sur la base canonique : la mère écrite comme père (« pere: constance »), une
+# nationalité vers une région (« bengal »), un lieu de naissance vers ce qui n'est pas un lieu (« festival paris cinéma », « future »,
+# « collins english dictionary »). Le lecteur n'a pas de sens du type de l'objet ; ces lexiques le lui donnent à l'écriture. Ils sont tirés
+# des faits de preuve de train.json (jamais de dev) : tous les objets de place of birth / death / burial (et chacun de leurs maillons
+# séparés par une virgule : « Plainfield, New Jersey » donne « plainfield new jersey », « plainfield », « new jersey ») sont des lieux ;
+# ceux des trois relations de pays sont des pays ; le premier prénom des objets de father et de mother (sans les titres « King »,
+# « Princess ») est compté de chaque côté.
+
+TITRES_DE_PRENOM = frozenset({"king", "queen", "prince", "princess", "duke", "duchess", "count", "countess", "lord", "lady", "sir", "dame",
+                              "emperor", "empress", "baron", "baroness", "marquess", "marquis", "earl", "grand", "archduke",
+                              "archduchess", "saint", "st", "dr", "don", "doña", "madame", "mrs", "mr", "infante", "infanta", "margrave",
+                              "landgrave", "sultan", "shah", "tsar", "pharaoh", "consort", "crown", "the", "of", "elector", "electress",
+                              "viscount", "viscountess", "general", "rabbi", "chief", "noble", "nobleman", "noblewoman"})
+
+
+def normaliser_lexique(texte: str) -> str:
+    """« St. Austell, Cornwall » → « st austell cornwall » : minuscules, ponctuation en espaces, espaces simples."""
+    return " ".join(re.sub(r"[^\w\s]", " ", texte.lower()).split())
+
+
+def premier_prenom(nom: str) -> str | None:
+    """Le premier mot d'un nom qui n'est pas un titre : « Queen Rania » → « rania » ; « Prince Aly Khan » → « aly »."""
+    for mot in normaliser_lexique(nom).split():
+        if mot not in TITRES_DE_PRENOM:
+            return mot
+    return None
+
+
+def construire_lexiques(dossier_jeu: Path, sortie: Path) -> dict:
+    """Écrit `lexiques.json` dans `sortie` : {"lieux": [...], "pays": [...], "prenoms": {prénom: [fois père, fois mère]}} ; rend les
+    tailles. Exemple : « Bernice Layne Brown » mère de Jerry Brown → prenoms["bernice"] = [0, 1] (et plus avec les autres faits)."""
+    lieux: set[str] = set()
+    pays: set[str] = set()
+    prenoms: dict[str, list[int]] = defaultdict(lambda: [0, 0])
+    for question in lire_questions(dossier_jeu / "train.json"):
+        for _, relation, objet in question["evidences"]:
+            if relation in ("place of birth", "place of death", "place of burial"):
+                lieux.add(normaliser_lexique(objet))
+                lieux.update(normaliser_lexique(m) for m in objet.split(",") if m.strip())
+            elif relation in ("country of citizenship", "country", "country of origin"):
+                pays.add(normaliser_lexique(objet))
+            elif relation in ("father", "mother"):
+                prenom = premier_prenom(objet)
+                if prenom:
+                    prenoms[prenom][0 if relation == "father" else 1] += 1
+    # les objets des exemples de lieux de la supervision de train (faits de preuve et déclencheurs sûrs), chaîne comprise
+    from ingestion.lecteur import fin_de_la_chaine_de_lieux
+    for fichier in ("train.jsonl", "train.declencheurs.jsonl"):
+        chemin = sortie / fichier
+        if not chemin.exists():
+            continue
+        with open(chemin, encoding="utf-8") as f:
+            for ligne in f:
+                d = json.loads(ligne)
+                if d["relation"] in ("place of birth", "place of death", "place of burial"):
+                    chaine = d["phrase"][d["debut_objet"]:fin_de_la_chaine_de_lieux(d["phrase"], d["fin_objet"])]
+                    lieux.add(normaliser_lexique(chaine))
+                    lieux.update(normaliser_lexique(m) for m in chaine.split(",") if m.strip())
+    lieux.discard("")
+    resultat = {"lieux": sorted(lieux), "pays": sorted(pays), "prenoms": dict(sorted(prenoms.items()))}
+    (sortie / "lexiques.json").write_text(json.dumps(resultat, ensure_ascii=False), encoding="utf-8")
+    return {"lieux": len(lieux), "pays": len(pays), "prenoms": len(prenoms)}
+
+
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     p.add_argument("--jeu", type=Path, default=RACINE_POC / "data/jeux/2wiki", help="le dossier qui contient train.json et dev.json")
@@ -879,7 +946,11 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--graine", type=int, default=0)
     p.add_argument("--declencheurs", action="store_true",
                    help="n'écrire que train.declencheurs.jsonl (les positifs des déclencheurs sûrs, à côté de train.jsonl)")
+    p.add_argument("--lexiques", action="store_true", help="n'écrire que lexiques.json (lieux, pays, prénoms des faits de train)")
     a = p.parse_args(argv)
+    if a.lexiques:
+        print(construire_lexiques(a.jeu, a.sortie))
+        return
     if a.declencheurs:
         stats = construire_declencheurs(a.jeu, a.sortie, a.processus, graine=a.graine)
         print(json.dumps(stats, ensure_ascii=False, indent=1))

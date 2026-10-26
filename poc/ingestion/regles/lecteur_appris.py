@@ -28,14 +28,16 @@ from __future__ import annotations
 import gzip
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
 from cortex.extraction import Mot
 from ingestion.dates import MOIS, ROLE_MORT, ROLE_NAISSANCE, ROLE_PUBLICATION, ROLE_TEMPS
+from ingestion.entites import forme_du_titre
 from ingestion.lecteur import AUCUNE, RELATIONS_DATE, candidats, cle_entree
-from ingestion.regles.lieux import (AUTRES_NOMS_DU_PAYS, PAYS_DE_L_ADJECTIF, ROLE_LIEU_MORT, ROLE_LIEU_NAISSANCE, ROLE_NATIONALITE,
-                                    ROLE_PAYS, _liens_lieu, _liens_pays)
+from ingestion.regles.lieux import (AUTRES_NOMS_DU_PAYS, LIEUX_CONNUS, PAYS, PAYS_DE_L_ADJECTIF, ROLE_LIEU_MORT, ROLE_LIEU_NAISSANCE,
+                                    ROLE_NATIONALITE, ROLE_PAYS, TYPES_DE_DIVISION, _liens_lieu, _liens_pays, decouper_chaine)
 from ingestion.vers_takalaya import inscrire_regle
 
 Evenement = tuple[str, list[tuple[str, str]], bool]
@@ -228,6 +230,184 @@ def ecrire(relation: str, sujet: str, objet: str, nature: str, evenements: list[
         evenements.append((verbe, parties, False))
 
 
+# le sujet d'une relation d'œuvre est une œuvre (« it »), celui d'une relation de personne une personne (« he », « she ») : un pronom ramené
+# au titre qui ne va pas avec la relation est un pronom mal ramené (« he hopes … marry Ah Chi » dans l'article du film The Spooky Bunch :
+# le lecteur y lisait « director » à 0,98)
+RELATIONS_D_OEUVRE = frozenset({"director", "performer", "composer", "producer", "publisher", "publication date", "country of origin"})
+RELATIONS_DE_PERSONNE = frozenset({"father", "mother", "child", "spouse", "sibling", "date of birth", "date of death", "place of birth",
+                                   "place of death", "place of burial", "educated at", "employer", "country of citizenship", "cause of death"})
+PRONOMS_DE_PERSONNE = frozenset({"he", "she", "his", "her", "him", "himself", "herself"})
+PRONOMS_DE_CHOSE = frozenset({"it", "its"})
+# un objet de personne fait seulement de titres, d'ordinaux ou de mots de lieu n'est pas une personne : « 1st prince », « 2nd earl »,
+# « county mark », « duke archipelago » (des morceaux de « son of the tenth Duke Francesco I Crispo », banc du 26 octobre 2026)
+RELATIONS_VERS_UNE_PERSONNE = frozenset({"father", "mother", "child", "spouse", "sibling", "director", "performer", "composer", "producer"})
+MOTS_SANS_PERSONNE = frozenset({"prince", "princess", "earl", "duke", "duchess", "count", "countess", "king", "queen", "lord", "lady", "baron",
+                                "baroness", "marquess", "marquis", "emperor", "empress", "sultan", "county", "archipelago", "kingdom", "r.",
+                                "bc", "ad", "viscount", "margrave", "landgrave", "elector", "pope", "tsar", "khan", "shah", "of", "the",
+                                "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth"})
+
+
+def sujet_compatible(relation: str, mots: list[Mot], position_sujet: int | None) -> bool:
+    """Faux si le sujet est un pronom qui ne va pas avec la relation : « he » pour director, « it » pour father."""
+    if position_sujet is None:
+        return True
+    pronom = (mots[position_sujet].forme or "").lower()
+    if relation in RELATIONS_D_OEUVRE and pronom in PRONOMS_DE_PERSONNE:
+        return False
+    if relation in RELATIONS_DE_PERSONNE and pronom in PRONOMS_DE_CHOSE:
+        return False
+    return True
+
+
+def objet_compatible(relation: str, objet: str) -> bool:
+    """Faux si l'objet d'une relation vers une personne n'a que des titres, des ordinaux (« 1st », « iii ») ou des mots vides."""
+    if relation not in RELATIONS_VERS_UNE_PERSONNE:
+        return True
+    return not all(m in MOTS_SANS_PERSONNE or re.fullmatch(r"\d+(?:st|nd|rd|th)|[ivxlc]+", m) for m in objet.split())
+
+
+def apres_une_preposition_de_lieu(mots: list[Mot], o: int) -> bool:
+    """Vrai si le mot avant l'objet (sans « the ») est « in », « at », « near » ou « from »."""
+    k = o - 1
+    while k >= 0 and mots[k].base == "the":
+        k -= 1
+    return k >= 0 and mots[k].base in ("in", "at", "near", "from")
+
+
+CHEMIN_LEXIQUES = Path(__file__).resolve().parents[2] / "data" / "jeux" / "2wiki" / "supervision" / "lexiques.json"
+TITRES_FEMININS = frozenset({"queen", "princess", "duchess", "countess", "lady", "empress", "baroness", "dame", "madame", "mrs", "doña",
+                             "infanta", "archduchess", "viscountess", "electress", "marchioness", "margravine", "landgravine", "tsarina"})
+TITRES_MASCULINS = frozenset({"king", "prince", "duke", "count", "lord", "sir", "emperor", "baron", "earl", "marquess", "archduke", "don",
+                              "infante", "mr", "viscount", "margrave", "landgrave", "elector", "tsar", "sultan", "shah", "pharaoh"})
+TETES_DE_LIEU = frozenset({"city", "town", "village", "castle", "palace", "hospital", "abbey", "cathedral", "church", "cemetery", "house",
+                           "manor", "island", "islands", "monastery", "chapel", "churchyard", "park", "hall", "court", "estate", "valley",
+                           "mount", "fort", "camp", "prison", "home", "suburb", "quarter"})
+_LEXIQUES: dict = {}
+
+
+def lexiques() -> dict:
+    """Les lexiques tirés des faits de train (`supervision_distante.py --lexiques`) : lieux, pays, prénoms ; lus une fois par processus.
+    Sans fichier, des lexiques vides : les contraintes qui en dépendent ne s'appliquent pas (et c'est dit une fois)."""
+    if not _LEXIQUES:
+        if CHEMIN_LEXIQUES.exists():
+            d = json.loads(CHEMIN_LEXIQUES.read_text(encoding="utf-8"))
+            _LEXIQUES.update(lieux=frozenset(d["lieux"]), pays=frozenset(d["pays"]), prenoms=d["prenoms"], present=True)
+        else:
+            _dire_une_fois(f"pas de lexiques à {CHEMIN_LEXIQUES} : ni contrainte de lieu, ni de pays, ni de sexe")
+            _LEXIQUES.update(lieux=frozenset(), pays=frozenset(), prenoms={}, present=False)
+    return _LEXIQUES
+
+
+def _normaliser(texte: str) -> str:
+    return " ".join(re.sub(r"[^\w\s]", " ", texte.lower()).split())
+
+
+def est_un_lieu(objet: str) -> bool:
+    """Vrai si l'objet est un lieu connu : dans le lexique des lieux de train (lui ou un de ses maillons, `lieux.decouper_chaine`), un pays
+    ou une région connus (`lieux.LIEUX_CONNUS`), ou un nom dont le dernier mot est un type de division (« butler county ») ou une tête de
+    lieu (« eridge castle », « ullevaal hospital »). Exemple : « festival paris cinéma », « future », « collins english dictionary » → faux."""
+    lx = lexiques()
+    if not lx["present"]:
+        return True
+    norme = _normaliser(objet)
+    maillons = [norme] + [_normaliser(m) for m in decouper_chaine(objet)]
+    if any(m in lx["lieux"] or m in LIEUX_CONNUS for m in maillons):
+        return True
+    dernier = norme.split()[-1] if norme else ""
+    return dernier in TYPES_DE_DIVISION or dernier in TETES_DE_LIEU
+
+
+def est_un_pays(objet: str) -> bool:
+    """Vrai si l'objet d'une nationalité est un pays : du lexique des pays de train (« kingdom of prussia », « qing dynasty ») ou de
+    `lieux.PAYS`. « award », « silver condor », « new wave » → faux."""
+    lx = lexiques()
+    return not lx["present"] or _normaliser(objet) in lx["pays"] or pays_canonique(objet) in PAYS
+
+
+def sexe_du_nom(objet: str) -> str | None:
+    """« f », « m » ou rien : le titre en tête (« queen rania » → f), sinon le prénom compté dans les pères et les mères de train
+    (« constance » : 0 fois père, 21 fois mère → f) — au moins 3 fois et 5 fois plus d'un côté que de l'autre."""
+    mots = _normaliser(objet).split()
+    if not mots:
+        return None
+    if mots[0] in TITRES_FEMININS:
+        return "f"
+    if mots[0] in TITRES_MASCULINS:
+        return "m"
+    prenom = next((m for m in mots if m not in TITRES_FEMININS | TITRES_MASCULINS | {"the", "of", "grand", "crown"}), None)
+    pere, mere = lexiques()["prenoms"].get(prenom, (0, 0)) if prenom else (0, 0)
+    if mere >= 3 and mere >= 5 * pere:
+        return "f"
+    if pere >= 3 and pere >= 5 * mere:
+        return "m"
+    return None
+
+
+ROMAINS = {"i": 1, "ii": 2, "iii": 3, "iv": 4, "v": 5, "vi": 6, "vii": 7, "viii": 8, "ix": 9, "x": 10, "xi": 11, "xii": 12, "xiii": 13,
+           "xiv": 14, "xv": 15, "xvi": 16, "xvii": 17, "xviii": 18}
+
+
+def ordinal(nom: str) -> int | None:
+    """Le rang écrit dans un nom : « henry iii » → 3, « 2nd earl of x » → 2, « john » → rien."""
+    for mot in _normaliser(nom).split():
+        m = re.fullmatch(r"(\d+)(?:st|nd|rd|th)", mot)
+        if m:
+            return int(m.group(1))
+        if mot in ROMAINS and mot != "i" or mot == "i" and len(nom.split()) > 1:
+            return ROMAINS[mot]
+    return None
+
+
+def parente_possible(relation: str, sujet: str, objet: str, sujet_de_l_article: bool = False) -> bool:
+    """Faux quand un parent ne peut pas être écrit : le sujet est un carrefour — un nom d'un seul mot (« president », « jan »), un titre
+    suivi d'un seul mot (« duke savoy ») — où se rejoindraient les pères de plusieurs personnes (consolidation du 26 octobre 2026 :
+    10 295 des 22 240 sujets qui ont un père en ont au moins deux) ; ou la génération est impossible : le père d'un « 3rd earl » ne peut pas
+    être de rang 3 ou plus dans la même lignée (« adolf iv » → « adolf iv von der mark »), l'enfant d'un rang 2 ne peut pas être de rang 2 ou moins."""
+    mots = _normaliser(sujet).split()
+    if not sujet_de_l_article and (len(mots) <= 1 or (len(mots) == 2 and mots[0] in TITRES_MASCULINS | TITRES_FEMININS)):
+        return False   # un nom d'un mot qui est le titre de l'article (« Tiye », « Hoelun ») désigne l'article : pas un carrefour
+    rang_sujet, rang_objet = ordinal(sujet), ordinal(objet)
+    premier = lambda nom: next((m for m in _normaliser(nom).split() if m not in TITRES_MASCULINS | TITRES_FEMININS), None)  # noqa: E731
+    # les rangs ne se comparent que dans une même lignée de noms (« bermudo iii » / « vermudo iii » non, mais « adolf iv » / « adolf iii »
+    # oui) ou de titres (« 9th earl » / « 8th earl ») : Alfonso V peut être le père de Bermudo III
+    meme_lignee = premier(sujet) == premier(objet) or any(t in _normaliser(sujet).split() and t in _normaliser(objet).split()
+                                                           for t in ("earl", "duke", "baron", "marquess", "count", "viscount"))
+    if rang_sujet is not None and rang_objet is not None and meme_lignee:
+        if relation in ("father", "mother") and rang_objet >= rang_sujet:
+            return False
+        if relation == "child" and rang_objet <= rang_sujet:
+            return False
+    return True
+
+
+def relation_corrigee(relation: str, mots: list[Mot], o: int, objet: str, nature: str, sujet: str = "",
+                      sujet_de_l_article: bool = False) -> str | None:
+    """La relation lue, corrigée par ce que la phrase et le nom disent, ou `None` (ne rien écrire).
+
+    - le sens : « His son, Lamberto Bava » — le mot juste avant l'objet est « son / daughter / child » : l'objet est l'enfant, pas le père
+      (`parent{enfant: mario bava, pere: lamberto bava}` était écrit) ; « his father X » lu « child » → father ;
+    - le sexe : « father » vers un nom de femme (« constance », « hester thrale », « queen rania ») → mother, et réciproquement ;
+    - le type : un lieu de naissance, de mort ou de sépulture qui n'est pas un lieu (`est_un_lieu`) → rien. (La nationalité restreinte aux
+      pays du lexique, `est_un_pays`, mesurée le 26 octobre 2026 : 32 justes de moins pour 8 faux de moins — non appliquée.)
+    """
+    avant = mots[o - 1].base if o > 0 else ""
+    if relation in ("father", "mother") and avant in ("son", "daughter", "child", "children", "sons", "daughters"):
+        relation = "child"
+    elif relation == "child" and avant in ("father", "mother"):
+        relation = avant
+    if relation in ("father", "mother", "child") and not parente_possible(relation, sujet, objet, sujet_de_l_article):
+        return None
+    if relation in ("father", "mother"):
+        sexe = sexe_du_nom(objet)
+        if sexe == "f":
+            relation = "mother"
+        elif sexe == "m":
+            relation = "father"
+    if relation in ROLE_DU_LIEU and not est_un_lieu(objet):
+        return None
+    return relation
+
+
 def regle(mots: list[Mot], titre: str | None) -> tuple[list[Evenement], list[Lien]]:
     """La règle inscrite dans `REGLES_RELATIONS` : les faits lus par le lecteur dans le paragraphe, dédoublonnés.
 
@@ -243,10 +423,17 @@ def regle(mots: list[Mot], titre: str | None) -> tuple[list[Evenement], list[Lie
     evenements: list[Evenement] = []
     liens: list[Lien] = []
     for e, (relation, _) in zip(entrees, lecteur.lire(entrees)):
+        if relation == AUCUNE or not sujet_compatible(relation, mots, e.infos["position_sujet"]) \
+                or not objet_compatible(relation, e.infos["objet"]):
+            continue
         o = e.infos["position_objet"]
+        if relation in ROLE_DU_LIEU and not apres_une_preposition_de_lieu(mots, o):
+            continue   # précision d'abord sur les lieux : « Gershwin moved to Hollywood » n'est pas écrit (voir `apres_une_preposition_de_lieu`)
         if relation in ROLE_DU_LIEU and o > 0 and mots[o - 1].base in ("bear", "born") and mots[o - 1].forme.lower() == "born":
             continue   # « Dany Boon (born Daniel Faid Hamidou; …) » : le nom de naissance, pas le lieu (qui vient après « in »)
-        if relation != AUCUNE:
+        relation = relation_corrigee(relation, mots, o, e.infos["objet"], e.infos["nature"], e.infos["sujet"],
+                                     bool(titre) and e.infos["sujet"] == forme_du_titre(titre))
+        if relation is not None and relation != AUCUNE:
             ecrire(relation, e.infos["sujet"], e.infos["objet"], e.infos["nature"], evenements, liens)
     vus: set = set()
     uniques_e = []

@@ -567,6 +567,25 @@ def phrases_du_paragraphe(mots: list[Mot]) -> list[tuple[int, int]]:
     return plages
 
 
+def phrases_recollees(mots: list[Mot]) -> list[tuple[int, int]]:
+    """Les phrases du paragraphe (`phrases_du_paragraphe`), une phrase coupée par l'analyse étant recollée à la précédente : une « phrase »
+    dont la précédente finit par un mot à tiret final (« black- ») n'en est pas une (les formes de l'analyse sont en minuscules : la casse
+    du premier mot ne dit rien).
+
+    Exemple : 2Wiki écrit « The House on 92nd Street is a 1945 black- and- white American spy film directed by Henry Hathaway. » ; spaCy
+    coupe après « black- » : [the house on 92nd street is a 1945 black and] [white american spy film directed by henry hathaway] — la
+    seconde n'a pas de sujet, et « Henry Hathaway » n'était le candidat d'aucune paire (le banc du 26 octobre 2026 comptait le fait « écrit
+    faux » : seuls les réalisateurs lus ailleurs étaient écrits). Recollées, la paire (the house on 92nd street, henry hathaway) existe.
+    """
+    plages: list[tuple[int, int]] = []
+    for debut, fin in phrases_du_paragraphe(mots):
+        if plages and (mots[plages[-1][1] - 1].forme or "").endswith(("-", "–")):
+            plages[-1] = (plages[-1][0], fin)
+        else:
+            plages.append((debut, fin))
+    return plages
+
+
 def est_groupe_nomme(m: Mot) -> bool:
     """Un groupe nominal connu fusionné qui a l'air d'un nom (« University of Oxford » → base « university oxford », forme « University ») :
     plusieurs mots dans la base et une majuscule à la forme écrite."""
@@ -589,7 +608,7 @@ def candidats(mots: list[Mot], titre: str | None, adjectifs_pays: dict[str, str]
     jetons_tous, etendues = jetons_des_mots(mots)
     titre_jetons = [j for j, _, _ in jetons(forme)] if forme else []
     sortie: list[Entree] = []
-    for numero, (debut, fin) in enumerate(phrases_du_paragraphe(mots)):
+    for numero, (debut, fin) in enumerate(phrases_recollees(mots)):
         if not any(mots[k].est_notion() for k in range(debut, fin)):
             continue
         base_jetons = etendues[debut][0]
