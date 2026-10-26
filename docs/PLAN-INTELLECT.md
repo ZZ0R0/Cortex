@@ -1446,6 +1446,59 @@ fondées / borne / précision quand il répond / refus justifiés / éditabilit�
 (commit cb3b2b8, base 2wiki-contextes) : couverture 76,4 %, compose 35,2 %, banc 72,3 %, marcheur « guidees » exact 48,2 %, fondées 37,6 %,
 borne 62,8 %, précision quand il répond 49,7 %, refus justifiés 74 / 74, éditabilité 93 / 100.
 
+**La supervision distante (§8.3.1, la nuit du 25 au 26 octobre 2026 : `poc/jeux/supervision_distante.py`,
+`tests/test_supervision_distante.py`, données dans `poc/data/jeux/2wiki/supervision/`).** Le lecteur appris (§8.3.2) est un classifieur
+« phrase avec deux entités marquées → relation ou aucune » ; il lui faut des phrases étiquetées. On les tire des faits de preuve de 2Wiki
+sans les lire : pour le fait (Polish-Russian War, director, Xawery Żuławski), on cherche dans les paragraphes de la question la phrase
+qui contient le sujet et l'objet — « Polish-Russian War is a 2009 Polish film directed by Xawery Żuławski » — et on suppose qu'elle dit la
+relation. Un exemple = la phrase, le titre de l'article, le sujet et l'objet avec leurs positions en caractères, la relation, la source
+(train ou dev), la question. **Les tolérances** : le sujet écrit (189 167 cas sur train), ou un pronom he/she/it dans l'article du sujet
+(16 890), ou sous-entendu — le titre — dans la première phrase de l'article ou dans une phrase de `supporting_facts` (36 449 : « Charles
+Peckham Day( born February 9, 1976) is an American actor » pour le sujet « Charlie Day ») ; l'objet écrit tel quel (181 573), par une date
+sous une autre écriture (50 813 : « May 13, 1877 » / « 13 May 1877 » / « 1877 », comparées par `analyser_date_texte`, les années de 3
+chiffres en plus), par l'adjectif du pays (5 980 : « American » pour « United States », tables `PAYS_DE_L_ADJECTIF` et `pays_canonique`
+lues), par le nom court quand il ne désigne que lui dans le paragraphe (2 275 : « Bradbury »), sans titre de noblesse (509). **Les
+négatifs** : dans la phrase d'un positif, un autre nom propre ou une autre date, qui n'est fait de preuve de ce sujet nulle part dans 2Wiki
+(toutes les paires des 410 000 faits sont retenues à la première passe), un au plus par positif, relation « aucune ». Les relations
+gardées : les 26 à ≥ 200 faits (train + dev) ; écartées creator 117, editor 85, presenter 73, has part 32, place of detention 13, student of
+13, doctoral advisor 8, manufacturer 5. `train.json` (708 Mo) est lu en flux par blocs de 16 Mo (`lire_questions`) : 194 s en tout à 4
+processus (première passe 39 s, train 140 s, dev 15 s).
+
+**Le résultat** : train 242 506 positifs et 177 143 négatifs (250 Mo), dev 28 316 et 18 279 (jamais mélangés : dev est l'évaluation de
+8.3.2). Par relation sur train : director 62 418, country of citizenship 36 104, country 33 010, date of birth 26 354, country of origin
+17 857, publication date 12 837, date of death 12 300, father 8 569, place of birth 6 958, performer 6 702, spouse 5 066, composer 5 048,
+mother 2 475, place of death 2 255, inception 719, educated at 590, occupation 568, award received 469, founded by 394, cause of death 390,
+producer 306, sibling 269, employer 250, place of burial 208, child 195, publisher 195. **La part des faits de preuve sans aucune phrase**
+(une mesure du jeu lui-même) : 2,3 % sur train, 3,8 % sur dev ; par relation, place of burial 20,5 %, father 16,6 %, mother 16,2 %, spouse
+13,2 %, sibling 11,1 %, contre director 1,1 %, les dates 1,2 à 1,3 %, country 0,2 %. Deux causes lues sur dev : le contexte n'a pas
+d'article du sujet sous la graphie de la preuve (« Alexander » pour « Alexander, Count Palatine of Zweibrücken » : le fait n'est écrit
+que dans l'article du père, sans le nom du fils), et — corrigé — le nom court du sujet pris dans le père du même nom (« Benjamin Lewis
+Vulliamy … his father Benjamin Vulliamy » : la recherche du sujet évite maintenant la position de l'objet ; father est passé de 18,2 % à
+16,6 % de faits sans phrase sur train, 17,1 % à 14,3 % sur dev).
+
+**L'audit, trois lectures de 100 positifs et 50 négatifs tirés au sort, chacune suivie d'un filtre mesuré sur le fichier entier.**
+Lecture 1 (première construction) : positifs 87 / 100, négatifs 38 / 50. Les positifs faux : la nationalité d'un réalisateur lue sur la
+phrase du film (« Zero Days is a 2016 American documentary film directed by Alex Gibney » : 37,5 % des positifs « country of citizenship »
+venaient d'un autre article que celui du sujet) et le pays cité en passant (« umpired the match between Australia and South Africa »). Les
+négatifs faux : l'année d'une œuvre (« is a 2019 comedy film » : c'est la date de publication — 40 053 des 52 992 négatifs-dates, 76 %),
+« produced by Oliver Morosco » (producer), la parenthèse biographique, « December 30, 1958 in Brooklyn » (lieu de mort). Filtres : les trois
+relations de pays ne se lisent que dans l'article du sujet ; un candidat négatif annoncé par un déclencheur (« son of », « his mother, »,
+« produced by », « born », une parenthèse, un tiret, « is a … <année> <œuvre> ») est écarté. Lecture 2 : positifs 92 / 100, négatifs
+45 / 50. Les positifs faux : la nationalité par pronom hors phrase de preuve (« He was president of the Royal Society of New Zealand » :
+7 099 exemples, 4 faux sur 5 lus → écartés), le père dont le nom est un morceau du nom complet du sujet (« Michael Joseph Jackson » → « Joseph
+Jackson » : 89 exemples, tous faux → écartés). Lecture 3 : **positifs 94 / 100, négatifs 44 / 50**. Les positifs faux qui restent : une
+phrase qui cite le sujet et le pays sans dire la relation (« its U.S. theatrical run » pour le pays d'origine, « MNS candidate from Mumbai
+North West » pour le lieu de naissance : 4 sur 6), une phrase cassée par le découpage de 2Wiki. Les négatifs faux qui restent : la région
+dans le lieu de naissance (« born in St Austell, Cornwall » : 3 sur 6 → la fenêtre de « born » élargie à six mots, « interred » ajouté :
+2 754 négatifs de moins), le second nom d'une coordination (« produced by Arthur A. Jacobs and Marc Frederic », « duo Sumitra Bhave – Sunil
+Sukthankar »), « ashes were interred … at Columbarium of Memory » à huit mots du déclencheur. Après ces derniers filtres, 20 positifs
+father / mother relus : 18 justes (« the heir-apparent to Emperor Aurangzeb » pris pour un père ; « Samsam al-Dawla » pris par le nom court
+« al-Dawla »). **Ce que ça dit pour 8.3.2** : les positifs sont à ≈ 94 % justes, le bruit restant est le bruit classique de la supervision
+distante (les deux noms sans la relation), surtout sur les relations de pays ; les négatifs sont « faciles » par construction (tout candidat
+annoncé par un déclencheur a été retiré) : la précision du lecteur sur ces candidats-là ne se mesurera pas ici mais sur le banc 8.1.1.
+Le mode de sujet (`sujet_mode`), la façon de reconnaître l'objet (`appariement`) et l'appartenance à `supporting_facts` (`phrase_de_preuve`)
+sont dans chaque ligne : le lecteur pourra s'entraîner sur le sous-ensemble sûr (sujet écrit, phrase de preuve) et se mesurer sur le reste.
+
 ## 7.3 — Le calendrier, et les points de décision
 
 | Phase | Durée estimée | Décision à prendre avant |
