@@ -117,7 +117,9 @@ petit.
 autre chantier** (marcheur, Wikipédia, interface générative : en pause). La mesure : `poc/mesures/banc_extracteur.py` sur les 31 120
 faits de preuve du dev de 2Wiki (verdict par fait : écrit juste / écrit faux / non écrit / absent des paragraphes) ; cible : écrit
 juste = 100 % des faits que les paragraphes expriment, écrit faux = 0. Point de départ (base canonique 64 bits du 26 octobre) : écrit
-juste 72,7 %, faux 3,9 %, non écrit 21,7 %, absent 1,7 %. Pourquoi c'est le levier : une question demande deux ou trois faits, donc
+juste 72,7 %, faux 3,9 %, non écrit 21,7 %, absent 1,7 %. **Après la première vague (26 octobre, entités et écriture, identité, lecteur
+appris intégré en passe séparée, banc corrigé) : écrit juste 87,6 %, faux 3,2 %, non écrit 8,2 %, absent 1,1 % ; compose 51,8 %.**
+Le journal de toutes les mesures : `poc/mesures/tableau.py --afficher`. Pourquoi c'est le levier : une question demande deux ou trois faits, donc
 0,73² ≈ 53 % des questions ont tous leurs faits — c'est le plafond observé du marcheur, qui convertit déjà 78 % de ce que la base permet.
 Les agents de ce chantier tournent sur Opus ; attribution des commits : `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 
