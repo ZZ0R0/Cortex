@@ -1,0 +1,288 @@
+# Jugements des « non écrit » du banc (base 2wiki-contextes.homonymes, commit 0dee32a), lus à la main le 26 octobre 2026 : 281 faits
+# tirés au hasard par relation (graine 2610) parmi les 1 327 faits uniques que les audits 1 et 2 n'avaient pas lus ; les 239 jugements
+# de audit_banc.jugements.tsv et audit_banc2.jugements.tsv dont le fait est encore « non écrit » sont repris tels quels (520 faits en tout).
+# Jugement : oui = la phrase (avec son paragraphe) dit le fait tel que le jeu le pose ; partiel = à moitié ou par inférence ; non = elle
+# cite l'objet sans dire le fait. Étape (faits oui / partiel) : la première étape où le fait est perdu, par tracer_fait.tracer.
+# Verdict après : celui du banc sur la base 2wiki-contextes.non-ecrit (cette campagne, PLAN-INTELLECT §8.11).
+# id	jugement	justification	sujet	relation	objet	sous-cause	étape	verdict après
+ne-000	oui	« inducted into the WWE Hall of Fame »	Booker T	award received	WWE Hall of Fame	l'objet n'est pas une notion	fusion	écrit juste
+ne-001	oui	« an inductee of … Canada's Walk of Fame »	Corey Hart	award received	Canada's Walk of Fame	l'objet n'est pas une notion	fusion	non écrit
+ne-002	oui	« declared a National Artist of the Philippines »	Fernando Poe Jr.	award received	National Artist of the Philippines	l'objet n'est pas une notion	fusion	non écrit
+ne-003	oui	« won an Academy Award for Best Documentary Short Subject »	Jessica Yu	award received	Academy Award for Best Documentary Short Subject	l'objet n'est pas une notion	fusion	non écrit
+ne-004	partiel	ce sont « Linda's projects » qui ont reçu 7 Emmys	Linda Yellen	award received	Emmys	aucun lien direct entre les deux notions	règle	non écrit
+ne-005	oui	« awarded the President's Pride of Performance »	Shafqat Amanat Ali	award received	Pride of Performance	aucun lien direct entre les deux notions	règle	écrit juste
+ne-006	partiel	tué à la bataille : la bataille comme cause de mort est une inférence	George Armstrong Custer	cause of death	Battle of the Little Bighorn	reliés par un autre rôle	règle	non écrit
+ne-007	oui	« ultimately hanged, drawn and quartered »	Hugh Despenser the younger	cause of death	hanged, drawn and quartered	l'objet n'est pas une notion	fusion	non écrit
+ne-008	oui	« the disease claimed her life »	Katherine Mansfield	cause of death	tuberculosis	reliés par un autre rôle	rôle	non écrit
+ne-009	oui	« died after a short illness »	Nora Brockstedt	cause of death	illness	aucun lien direct entre les deux notions	rôle	écrit juste
+ne-010	oui	« dying of pneumonia »	Toussaint Louverture	cause of death	pneumonia	aucun lien direct entre les deux notions	règle	écrit juste
+ne-011	partiel	« forced to take poison » : la mort n'est pas dite dans la phrase	Vladimir of Staritsa	cause of death	poison	aucun lien direct entre les deux notions	règle	non écrit
+ne-012	oui	« mother of G. V. Prakash Kumar »	A. R. Reihana	child	G. V. Prakash Kumar	aucun lien direct entre les deux notions	règle	non écrit
+ne-013	non	la phrase parle de son oncle Joseph Smith, pas de son fils	Joseph F. Smith	child	Joseph Fielding Smith	l'objet n'est pas une notion		non écrit
+ne-014	oui	« They had one child, Lady Henrietta Cavendish Holles »	Margaret Holles, Duchess of Newcastle-upon-Tyne	child	Lady Henrietta Cavendish Holles	aucun lien direct entre les deux notions	coréférence	non écrit
+ne-015	oui	« Chao's six daughters … including … Elaine Chao »	Ruth Mulan Chu Chao	child	Elaine Chao	aucun lien direct entre les deux notions	règle	non écrit
+ne-016	non	la phrase ne nomme pas l'enfant	Stanisław Antoni Potocki	child	Jan Nepomucen Potocki	aucun lien direct entre les deux notions		non écrit
+ne-017	oui	« by whom he had Grimoald and Swanachild »	Tassilo II of Bavaria	child	Swanachild	reliés par un autre rôle	rôle	non écrit
+ne-018	partiel	la bande-son reprend un Kyrie de Mozart : pas un compositeur du film	A Man Escaped	composer	Mozart	aucun lien direct entre les deux notions	coréférence	non écrit
+ne-019	non	label de Glenn Danzig, pas compositeur	Bullet	composer	Glenn Danzig	reliés par un autre rôle		non écrit
+ne-020	non	réalisé par Gainsbourg ; la musique n'est pas dite	Charlotte for Ever	composer	Serge Gainsbourg	reliés par un autre rôle		non écrit
+ne-021	partiel	« a song by Donovan » : auteur ou interprète, pas dit	Hey Gyp (Dig the Slowness)	composer	Donovan	reliés par un autre rôle	rôle	non écrit
+ne-022	non	« features vocals from Jay Z » : interprète	Know Bout Me	composer	Jay Z	aucun lien direct entre les deux notions		non écrit
+ne-023	oui	« The musical score … are by Pablo Sorozábal »	Miracle of Marcelino	composer	Pablo Sorozábal	aucun lien direct entre les deux notions	coréférence	non écrit
+ne-024	non	« starring P. Ramlee »	Sarjan Hassan	composer	P. Ramlee	reliés par un autre rôle		non écrit
+ne-025	non	US Airways, pas le pays	Arnold Palmer Regional Airport	country	US	aucun lien direct entre les deux notions		non écrit
+ne-026	non	duc de Saxe : pas une nationalité	Albert the Bear	country of citizenship	Saxony	aucun lien direct entre les deux notions		non écrit
+ne-027	oui	« is a British-Iranian composer » (écrit sous Ashkan Kooshanejad)	Ash Koosha	country of citizenship	British-Iranian	l'objet n'est pas une notion	fusion	non écrit
+ne-028	partiel	roi d'Ossory « in south-east Ireland »	Cerball mac Dúnlainge	country of citizenship	Ireland	aucun lien direct entre les deux notions	règle	non écrit
+ne-029	oui	« was a Breton princess »	Constance of Penthièvre	country of citizenship	Breton	aucun lien direct entre les deux notions	règle	non écrit
+ne-030	partiel	roi d'Assyrie : nationalité par inférence	Ikunum	country of citizenship	Assyria	aucun lien direct entre les deux notions	règle	non écrit
+ne-031	partiel	« a magnate and poet in Ancient Rome »	Iullus Antonius	country of citizenship	ancient Rome	aucun lien direct entre les deux notions	règle	non écrit
+ne-032	oui	« a Venetian mathematician »	Jacopo Riccati	country of citizenship	Venetian	aucun lien direct entre les deux notions	règle	non écrit
+ne-033	partiel	monarque du Siam : nationalité par inférence	Mongkut	country of citizenship	Siam	aucun lien direct entre les deux notions	règle	non écrit
+ne-034	non	phrase sur le territoire, pas sur lui	Reginald I, Count of Bar	country of citizenship	France	aucun lien direct entre les deux notions		non écrit
+ne-035	oui	« performer from Singapore » (écrit pays au lieu de nationalite)	Shabir	country of citizenship	Singapore	reliés par un autre rôle	rôle	non écrit
+ne-036	non	« US soldiers » : pas le pays du film	Buffalo Soldiers (2001 film)	country of origin	US	aucun lien direct entre les deux notions		non écrit
+ne-037	non	« Hindustan Times » : un journal	EMI (film)	country of origin	Hindustan	aucun lien direct entre les deux notions		non écrit
+ne-038	oui	« a 2012 British drama film »	Everyday (film)	country of origin	British	aucun lien direct entre les deux notions	règle	non écrit
+ne-039	non	montré dans des universités américaines	Inauguration of the Pleasure Dome	country of origin	American	aucun lien direct entre les deux notions		non écrit
+ne-040	oui	« a 1955 Soviet drama film »	Road to Life (1955 film)	country of origin	Soviet	aucun lien direct entre les deux notions	coréférence	non écrit
+ne-041	partiel	produit par l'armée américaine	The Crime of Korea	country of origin	US	aucun lien direct entre les deux notions	écriture	non écrit
+ne-042	non	« featured Ayumi Hamasaki » : invitée	Ayuready?	creator	Ayumi Hamasaki	aucun lien direct entre les deux notions		non écrit
+ne-043	non	spin-off avec Leo Laporte	Call for Help	creator	Leo Laporte	reliés par un autre rôle		non écrit
+ne-044	non	présentatrice, pas créatrice	Giada in Paradise	creator	Giada De Laurentiis	aucun lien direct entre les deux notions		non écrit
+ne-045	non	adaptation de l'émission de Tyra Banks	Holland's Next Top Model	creator	Tyra Banks	aucun lien direct entre les deux notions		non écrit
+ne-046	non	« stars Mike Ward »	L'Gros Show	creator	Mike Ward	aucun lien direct entre les deux notions		non écrit
+ne-047	non	juge principale	Miss Seventeen	creator	Atoosa Rubenstein	reliés par un autre rôle		non écrit
+ne-048	oui	« born Frances Howard » (date sous l'autre nom de l'article)	Frances Howard	date of birth	31 May 1590	aucun lien direct entre les deux notions	fusion	écrit juste
+ne-049	oui	« 21 June 1971 in Sofia » (écrit moment au lieu de naissance)	Katrin Aladjova	date of birth	21 June 1971	reliés par un autre rôle	rôle	non écrit
+ne-050	oui	« ( 899 – August 15, 932) »	Ma Xisheng	date of birth	899	la date n'est pas dans la base	spaCy	écrit juste
+ne-051	oui	« (ca. 910 – 10 April 963) »	Oda of Metz	date of birth	910	la date n'est pas dans la base	spaCy	écrit juste
+ne-052	oui	parenthèse de l'article « Princess Sophie of Albania »	Princess Sophie of Schönburg-Waldenburg	date of birth	21 May 1885	aucun lien direct entre les deux notions	fusion	écrit juste
+ne-053	oui	« styled Viscount Morpeth » ; date dans la parenthèse	Viscount Morpeth	date of birth	8 March 1867	aucun lien direct entre les deux notions	fusion	non écrit
+ne-054	oui	« Asin of Baekje (died 405) »	Asin	date of death	405	la date n'est pas dans la base	spaCy	non écrit
+ne-055	partiel	« (– after 1146) »	Isaac Komnenos	date of death	1146	reliés par un autre rôle	rôle	non écrit
+ne-056	oui	« Jelena Zrinska » nom croate de l'article ; date dans la parenthèse	Jelena Zrinska	date of death	18 February 1703	aucun lien direct entre les deux notions	fusion	écrit juste
+ne-057	oui	« until he was assassinated in 1028 »	Nuno Alvites	date of death	1028	reliés par un autre rôle	rôle	non écrit
+ne-058	oui	« (30 BC or 29 BC – 38) »	Pythodorida of Pontus	date of death	38	la date n'est pas dans la base	spaCy	non écrit
+ne-059	oui	« Richard de Clare, 5th Earl of Hertford, … (… – 14 July 1262) »	Richard de Clare, 5th Earl of Hertford	date of death	14 July 1262	le sujet n'est pas une notion	fusion	écrit juste
+ne-060	oui	« directed and written by José A. Ferreyra » (article sous son titre anglais)	El Cantar de mi ciudad	director	José A. Ferreyra	aucun lien direct entre les deux notions	spaCy	écrit juste
+ne-061	non	« featuring … Ray J » : acteur	Kim Kardashian, Superstar	director	Ray J	reliés par un autre rôle		non écrit
+ne-062	oui	« (also known as Mistress of the Devil) … directed by Juan Luis Buñuel »	Mistress of the Devil	director	Juan Luis Buñuel	le sujet n'est pas une notion	fusion	écrit juste
+ne-063	oui	« written and directed by former actress Jayachitra »	Naane Ennul Illai	director	Jayachitra	aucun lien direct entre les deux notions	fusion	non écrit
+ne-064	partiel	« featuring work by directors … Mick Garris » : film à sketches	Nightmare Cinema	director	Mick Garris	reliés par un autre rôle	rôle	non écrit
+ne-065	oui	« a Czech language film by Karel Kachyňa »	Ucho	director	Karel Kachyňa	aucun lien direct entre les deux notions	règle	non écrit
+ne-066	oui	« Katie Grand, who remains editor-in-chief »	 Love	editor	Katie Grand	reliés par un autre rôle	rôle	non écrit
+ne-067	non	publié par Mencken, pas rédacteur	Black Mask	editor	H. L. Mencken	reliés par un autre rôle		non écrit
+ne-068	non	« created by … Sean Aaberg »	PORK	editor	Sean Aaberg	reliés par un autre rôle		non écrit
+ne-069	oui	« who remained its principal editor »	Scrutiny	editor	F. R. Leavis	reliés par un autre rôle	rôle	non écrit
+ne-070	non	contributeur	The Texas Ranger	editor	Robert C. Eckhardt	reliés par un autre rôle		non écrit
+ne-071	non	« published by Nikolay Novikov »	Truten	editor	Nikolay Novikov	reliés par un autre rôle		non écrit
+ne-072	oui	« fellow UCLA School of Theater, Film and Television graduate »	Allison Anders	educated at	UCLA School of Theater, Film and Television	l'objet n'est pas une notion	fusion	non écrit
+ne-073	partiel	« sent to Oxford in 1905 »	Brijlal Nehru	educated at	Oxford	aucun lien direct entre les deux notions	fusion	non écrit
+ne-074	oui	« became a commoner of St. John's College, Oxford »	Edward Bulstrode	educated at	St. John's College	aucun lien direct entre les deux notions	fusion	non écrit
+ne-075	non	origine sociale à Brooklyn	Jerry Della Femina	educated at	Brooklyn	aucun lien direct entre les deux notions		non écrit
+ne-076	oui	« After receiving a B.A. from the City College of New York »	Manfred Kirchheimer	educated at	City College of New York	aucun lien direct entre les deux notions	règle	écrit juste
+ne-077	non	professeur à Harvard Medical School : employeur, pas études	Walter Bradford Cannon	educated at	Harvard Medical School	aucun lien direct entre les deux notions		non écrit
+ne-078	partiel	« a member of the St. Petersburg Academy of Sciences »	August Johann Gottfried Bielenstein	employer	St. Petersburg Academy of Sciences	l'objet n'est pas une notion	fusion	non écrit
+ne-079	partiel	« her contract with Warner Brothers »	Bette Davis	employer	Warner Brothers	aucun lien direct entre les deux notions	règle	non écrit
+ne-080	oui	« where he was professor … at San Diego State University »	Denis Sanders	employer	San Diego State University	aucun lien direct entre les deux notions	règle	écrit juste
+ne-081	non	propriétaire d'Uralkali	Dmitry Rybolovlev	employer	Uralkali	reliés par un autre rôle		non écrit
+ne-082	oui	« military commander … of the Varangian Guard »	Harald Hardrada	employer	Varangian Guard	aucun lien direct entre les deux notions	coréférence	non écrit
+ne-083	non	a créé la Gestapo	Hermann Göring	employer	Gestapo	aucun lien direct entre les deux notions		non écrit
+ne-084	oui	« professor … at the UCLA Herb Alpert School of Music »	Kenny Burrell	employer	UCLA	aucun lien direct entre les deux notions	fusion	non écrit
+ne-085	oui	« Chair of the Department of Sociology at the University of Virginia »	Krishan Kumar	employer	University of Virginia	aucun lien direct entre les deux notions	règle	écrit juste
+ne-086	oui	« worked as an executive secretary at the Paris office of IG Farben »	Prince Bernhard of Lippe-Biesterfeld	employer	IG Farben	aucun lien direct entre les deux notions	règle	écrit juste
+ne-087	oui	« educator at High Courses for Scriptwriters and Film Directors »	Rolan Bykov	employer	High Courses for Scriptwriters and Film Directors	l'objet n'est pas une notion	fusion	écrit juste
+ne-088	partiel	président et cofondateur d'Igloolik Isuma Productions	Zacharias Kunuk	employer	Isuma	l'objet n'est pas une notion	règle	non écrit
+ne-089	oui	« taught twenty years at the Mimar Sinan University of Fine Arts »	Ömer Lütfi Akad	employer	Mimar Sinan University of Fine Arts	l'objet n'est pas une notion	fusion	écrit juste
+ne-090	non	le père n'est pas nommé	Araripe Júnior	father	Tristão de Alencar Araripe	aucun lien direct entre les deux notions		non écrit
+ne-091	non	le père n'est pas nommé	Aspar	father	Ardabur	l'objet n'est pas une notion		non écrit
+ne-092	non	le père n'est pas nommé	Boghos Nubar	father	Nubar Pasha	aucun lien direct entre les deux notions		non écrit
+ne-093	non	« member of the Elder House of Welf »	Hemma	father	Welf	aucun lien direct entre les deux notions		non écrit
+ne-094	oui	« son of King John I of Portugal » (article sous un autre nom)	Infante D. Pedro, Duke of Coimbra	father	John I of Portugal	le sujet n'est pas une notion	fusion	non écrit
+ne-095	oui	« eldest daughter of Byzantine emperor Michael VIII Palaiologos »	Irene Palaiologina	father	Michael VIII Palaiologos	aucun lien direct entre les deux notions	fusion	non écrit
+ne-096	oui	« a younger son of Charles II of Naples »	John of Gravina	father	Charles II of Naples	aucun lien direct entre les deux notions	fusion	écrit juste
+ne-097	oui	« eldest son of Theodore Eustace »	Joseph Charles, Hereditary Prince of Sulzbach	father	Theodore Eustace	le sujet n'est pas une notion	fusion	écrit juste
+ne-098	non	« Father of the Nation »	Mahatma Gandhi	father	Karamchand Gandhi	l'objet n'est pas une notion		non écrit
+ne-099	non	le père n'est pas nommé	Stephen Spender	father	Harold Spender	l'objet n'est pas une notion		non écrit
+ne-100	oui	« (FLMNE) … founded by Jean-Pierre Willem »	FLMNE	founded by	Jean-Pierre Willem	le sujet n'est pas une notion	fusion	non écrit
+ne-101	non	« edited by Ramananda Chatterjee »	Prabasi	founded by	Ramananda Chatterjee	reliés par un autre rôle		non écrit
+ne-102	non	le ranch de George Lucas	Skywalker Sound	founded by	George Lucas	aucun lien direct entre les deux notions		non écrit
+ne-103	oui	« a company set up by tycoon Mike Ashley » (écrit parent au lieu de found)	St James Holdings	founded by	Mike Ashley	reliés par un autre rôle	rôle	non écrit
+ne-104	oui	« the founder of the company, Yasuyoshi Tokuma »	Tokuma Shoten	founded by	Yasuyoshi Tokuma	aucun lien direct entre les deux notions	coréférence	non écrit
+ne-105	partiel	fondateur de la maison Versace, pas de Versus	Versus	founded by	Gianni Versace	aucun lien direct entre les deux notions	règle	non écrit
+ne-106	oui	« It was formed by Frankie Gavin »	De Dannan	has part	Frankie Gavin	aucun lien direct entre les deux notions	résolution	non écrit
+ne-107	oui	« Luca Prodan was the lead singer of both bands »	Hurlingham Reggae Band	has part	Luca Prodan	aucun lien direct entre les deux notions	coréférence	non écrit
+ne-108	oui	« founded in 2002 by Djeli Moussa Diawara »	Kora Jazz Trio	has part	Djeli Moussa Diawara	aucun lien direct entre les deux notions	fusion	non écrit
+ne-109	oui	« The group was composed of … drummer Ed Blackwell »	Old and New Dreams	has part	Ed Blackwell	aucun lien direct entre les deux notions	règle	non écrit
+ne-110	oui	« David Yow … joined the band as vocalist »	Qui	has part	David Yow	aucun lien direct entre les deux notions	règle	non écrit
+ne-111	oui	« consisting of Ståle Storløkken »	Veslefrekk	has part	Ståle Storløkken	aucun lien direct entre les deux notions	fusion	non écrit
+ne-112	oui	« established by virtue of Republic Act No. 3987 … approved on June 18, 1964 »	Amaya School of Home Industries	inception	1964	aucun lien direct entre les deux notions	règle	non écrit
+ne-113	partiel	« touring … since 1911 »	Circus Herman Renz	inception	1911	reliés par un autre rôle	rôle	non écrit
+ne-114	oui	« founded … in 1992 »	Ecrans d'Afrique	inception	1992	aucun lien direct entre les deux notions	fusion	non écrit
+ne-115	oui	« The first issue came out in April 2007 »	Kuhinjica	inception	2007	aucun lien direct entre les deux notions	coréférence	non écrit
+ne-116	oui	« Created in 1989 »	Pnai Plus	inception	1989	aucun lien direct entre les deux notions	coréférence	non écrit
+ne-117	partiel	« when the UN began operations » en 1945	United Nations	inception	1945	aucun lien direct entre les deux notions	coréférence	non écrit
+ne-118	partiel	« sold by Nestlé »	Bottle Caps	manufacturer	Nestlé	aucun lien direct entre les deux notions	coréférence	non écrit
+ne-119	oui	« invented in 1969 by the Haribo Company »	Fraise Tagada	manufacturer	Haribo	aucun lien direct entre les deux notions	fusion	non écrit
+ne-120	non	la mère n'est pas nommée	Archambaud VIII of Bourbon	mother	Mathilde of Bourbon	aucun lien direct entre les deux notions		non écrit
+ne-121	oui	« Pepin's mistress, a noblewoman named Alpaida »	Charles Martel	mother	Alpaida	l'objet n'est pas une notion	règle	non écrit
+ne-122	oui	« daughter of Philip II by Audata »	Cynane	mother	Audata	aucun lien direct entre les deux notions	règle	non écrit
+ne-123	oui	« son of Emperor Taizong and Empress Zhangsun »	Gaozong	mother	Empress Zhangsun	aucun lien direct entre les deux notions	fusion	non écrit
+ne-124	oui	« son of Eric the Victorious and … Sigrid the Haughty »	Olof Skötkonung	mother	Sigrid the Haughty	aucun lien direct entre les deux notions	fusion	non écrit
+ne-125	oui	« a son of George XII … by his second marriage to Mariam Tsitsishvili » (écrit conjoint)	Prince Ilia of Georgia	mother	Mariam Tsitsishvili	reliés par un autre rôle	règle	écrit juste
+ne-126	oui	« née Princess Elisabeth of Saxe-Altenburg »	Prince Ioann Konstantinovich of Russia	mother	Princess Elisabeth of Saxe-Altenburg	le sujet n'est pas une notion	fusion	écrit juste
+ne-127	oui	« daughter of Gilbert de Bourbon … by Clara Gonzaga »	Renée of Bourbon	mother	Clara Gonzaga	aucun lien direct entre les deux notions	règle	écrit juste
+ne-128	oui	« Born … to Japanese parents, … Utada Teruzane and singer Keiko Fuji »	Utada Hikaru	mother	Keiko Fuji	aucun lien direct entre les deux notions	spaCy	non écrit
+ne-129	oui	« a Tamil poet and dramatist »	Inbakavi	occupation	dramatist	aucun lien direct entre les deux notions	règle	non écrit
+ne-130	oui	« a Tamil poet and dramatist »	Inbakavi	occupation	poet	aucun lien direct entre les deux notions	règle	non écrit
+ne-131	oui	« The best-known recording of the song was done by Jimmie Rodgers »	Are You Really Mine?	performer	Jimmie Rodgers	aucun lien direct entre les deux notions	règle	non écrit
+ne-132	oui	« versions … by Billy Murray, who recorded »	Bon Bon Buddy	performer	Billy Murray	aucun lien direct entre les deux notions	coréférence	non écrit
+ne-133	non	« written by Gilles Vigneault »	Il me reste un pays	performer	Gilles Vigneault	reliés par un autre rôle		non écrit
+ne-134	non	« lyrics and music by Gullan Bornemark »	Lillebror	performer	Gullan Bornemark	reliés par un autre rôle		non écrit
+ne-135	partiel	« composed by Tim Buckley … released … from his second studio album »	Phantasmagoria in Two	performer	Tim Buckley	reliés par un autre rôle	rôle	non écrit
+ne-136	oui	« the second Kevin Ayers single »	Star	performer	Kevin Ayers	aucun lien direct entre les deux notions	résolution	non écrit
+ne-137	non	« Raised in … Taos »	 Ouray	place of birth	Taos	aucun lien direct entre les deux notions		non écrit
+ne-138	non	guerres dans l'empire mongol	Abaqa Khan	place of birth	Mongol Empire	aucun lien direct entre les deux notions		non écrit
+ne-139	non	ordynat de Nieśwież	Aleksander Ludwik Radziwiłł	place of birth	Nieśwież	l'objet n'est pas une notion		non écrit
+ne-140	non	nationalité, pas lieu de naissance (le jeu se trompe)	Andrew Rossi	place of birth	American	reliés par un autre rôle		non écrit
+ne-141	non	le domaine de Maihar	Annapurna Devi	place of birth	Maihar	l'objet n'est pas une notion		non écrit
+ne-142	non	« an aristocratic family of Brescia »	Ansa, Queen of the Lombards	place of birth	Brescia	reliés par un autre rôle		non écrit
+ne-143	partiel	« born in Baraguru village in … Tumkur district »	Baraguru Ramachandrappa	place of birth	Tumkur	aucun lien direct entre les deux notions	règle	non écrit
+ne-144	non	nationalité, pas lieu de naissance	Brent Maddock	place of birth	American	reliés par un autre rôle		non écrit
+ne-145	non	« Roman dictator »	Caesar	place of birth	Roman	aucun lien direct entre les deux notions		non écrit
+ne-146	non	installée à Manhattan	Caroline Kennedy	place of birth	Manhattan	aucun lien direct entre les deux notions		non écrit
+ne-147	oui	« (b. Kraków, 25 July 1016 – d. Poznań …) »	Casimir I the Restorer	place of birth	Kraków	aucun lien direct entre les deux notions	règle	non écrit
+ne-148	non	« Pepin of Herstal » : le nom du père	Charles Martel	place of birth	Herstal	aucun lien direct entre les deux notions		non écrit
+ne-149	non	menace de bombarder Athènes	Constantine I of Greece	place of birth	Athens	aucun lien direct entre les deux notions		non écrit
+ne-150	non	nationalité, pas lieu de naissance	Cornel Wilde	place of birth	Hungarian	reliés par un autre rôle		non écrit
+ne-151	non	Chase Manhattan Corporation	David Rockefeller	place of birth	Manhattan	aucun lien direct entre les deux notions		non écrit
+ne-152	non	il prend le Wessex	Edmund Ironside	place of birth	Wessex	aucun lien direct entre les deux notions		non écrit
+ne-153	oui	« built in Stevenage (the town of his birth) »	Edward Gordon Craig	place of birth	Stevenage	aucun lien direct entre les deux notions	coréférence	non écrit
+ne-154	non	couronnement à Westminster	Empress Matilda	place of birth	Westminster	aucun lien direct entre les deux notions		non écrit
+ne-155	non	Marquis de Villafranca	García de Toledo Osorio, 4th Marquis of Villafranca	place of birth	Villafranca del Bierzo	aucun lien direct entre les deux notions		non écrit
+ne-156	non	fragment sur Lucasfilm à Modesto	George Lucas	place of birth	Modesto, California	aucun lien direct entre les deux notions		non écrit
+ne-157	non	directeur de théâtres à Düsseldorf	Gustaf Gründgens	place of birth	Düsseldorf	aucun lien direct entre les deux notions		non écrit
+ne-158	non	« Hunsur » : un élément du nom	H. R. Bhargava	place of birth	Hunsur	l'objet n'est pas une notion		non écrit
+ne-159	non	« Henry of Antioch » : le nom du père	Hugh III of Cyprus	place of birth	Antioch	aucun lien direct entre les deux notions		non écrit
+ne-160	non	terres dans le Herefordshire	Hugh de Lacy, Lord of Meath	place of birth	Herefordshire	aucun lien direct entre les deux notions		non écrit
+ne-161	non	nationalité, pas lieu de naissance	Hugo Gernsback	place of birth	Luxembourgish	reliés par un autre rôle		non écrit
+ne-162	non	église restaurée à Constantinople	Isaac Komnenos	place of birth	Constantinople	aucun lien direct entre les deux notions		non écrit
+ne-163	non	emprisonné à la Tour de Londres	James Cecil, 4th Earl of Salisbury	place of birth	London	aucun lien direct entre les deux notions		non écrit
+ne-164	non	nationalité, pas lieu de naissance	Jerry Rees	place of birth	American	reliés par un autre rôle		non écrit
+ne-165	non	école près d'Oxford	Jonny Greenwood	place of birth	Oxford	aucun lien direct entre les deux notions		non écrit
+ne-166	non	titre de film « An American Werewolf in Paris »	Julie Delpy	place of birth	Paris	aucun lien direct entre les deux notions		non écrit
+ne-167	non	« the L.A. punk scene »	Kurt Voss	place of birth	L.A.	aucun lien direct entre les deux notions		non écrit
+ne-168	non	maire de Varsovie	Lech Kaczyński	place of birth	Warsaw	aucun lien direct entre les deux notions		non écrit
+ne-169	non	retour des Lorraine à Florence	Leopold II, Grand Duke of Tuscany	place of birth	Florence	reliés par un autre rôle		non écrit
+ne-170	non	circonscription de Pala	Mani C. Kappan	place of birth	Pala	aucun lien direct entre les deux notions		non écrit
+ne-171	non	« raised on the Sunshine Coast »	Mirrah Foulkes	place of birth	Queensland	aucun lien direct entre les deux notions		non écrit
+ne-172	non	émir de Diriyah	Muhammad bin Saud	place of birth	Diriyah	l'objet n'est pas une notion		non écrit
+ne-173	non	marquis de Ferrare	Niccolò III d'Este	place of birth	Ferrara	aucun lien direct entre les deux notions		non écrit
+ne-174	oui	« Krejca was born in Skrýšov »	Otomar Krejča	place of birth	Skrýšov	l'objet n'est pas une notion	coréférence	non écrit
+ne-175	non	film tourné à Téhéran	Parisa Bakhtavar	place of birth	Tehran	aucun lien direct entre les deux notions		non écrit
+ne-176	oui	« (born 20 March 1937, Lavras do Sul, Rio Grande do Sul) »	Paulo José	place of birth	Lavras do Sul	l'objet n'est pas une notion	fusion	non écrit
+ne-177	non	nationalité, pas lieu de naissance	Peter Locke	place of birth	American	reliés par un autre rôle		non écrit
+ne-178	non	nationalité, pas lieu de naissance	Peter of Salerno	place of birth	Italian	reliés par un autre rôle		non écrit
+ne-179	non	études à Mississauga	Richie Mehta	place of birth	Mississauga	aucun lien direct entre les deux notions		non écrit
+ne-180	non	nationalité, pas lieu de naissance	S. S. Wilson	place of birth	American	reliés par un autre rôle		non écrit
+ne-181	non	« He died in London » : lieu de mort	Scott Sidney	place of birth	London	reliés par un autre rôle		non écrit
+ne-182	partiel	« originally from Mong Mao »	Sukaphaa	place of birth	Mong Mao	aucun lien direct entre les deux notions	règle	non écrit
+ne-183	partiel	« in honor of his hometown »	Tony Bettenhausen	place of birth	Tinley Park	l'objet n'est pas une notion	règle	non écrit
+ne-184	non	« Madison Hubbell » : une partenaire	Zachary Donohue	place of birth	Madison	aucun lien direct entre les deux notions		non écrit
+ne-185	non	le trône de l'Empire ottoman	Şehzade Ahmet	place of birth	Ottoman Empire	reliés par un autre rôle		non écrit
+ne-186	non	« styled Viscount Trentham »	Earl Gower	place of burial	Trentham	l'objet n'est pas une notion		non écrit
+ne-187	non	Déclaration de Virginie	George Mason	place of burial	Virginia	reliés par un autre rôle		non écrit
+ne-188	non	chevauchée dans Coventry	Godgifu	place of burial	Coventry	aucun lien direct entre les deux notions		non écrit
+ne-189	non	a grandi en Californie	John Wayne	place of burial	California	aucun lien direct entre les deux notions		non écrit
+ne-190	non	Louisiana Music Hall of Fame	Johnny Horton	place of burial	Louisiana	aucun lien direct entre les deux notions		non écrit
+ne-191	non	lieu de mort dans la parenthèse, pas d'inhumation	Maria Anna of Bavaria	place of burial	Graz	reliés par un autre rôle		non écrit
+ne-192	oui	« his tomb, the Pyramid of Menkaure »	Menkaure	place of burial	Pyramid of Menkaure	l'objet n'est pas une notion	fusion	non écrit
+ne-193	non	dynastie Chakri du Siam	Rama I	place of burial	Siam	aucun lien direct entre les deux notions		non écrit
+ne-194	oui	« was buried … at St. Michael's Church at Chenies »	Wriothesley Russell, 2nd Duke of Bedford	place of burial	Chenies	aucun lien direct entre les deux notions	coréférence	non écrit
+ne-195	non	dynastie de Kandahar	Abdul Aziz Hotak	place of death	Kandahar	aucun lien direct entre les deux notions		non écrit
+ne-196	oui	« (Moscow – , Bugulma) » : naissance – mort	Aleksandr Bibikov	place of death	Bugulma	l'objet n'est pas une notion	fusion	non écrit
+ne-197	non	comte de Barcelone	Alfonso IV of Aragon	place of death	Barcelona	aucun lien direct entre les deux notions		non écrit
+ne-198	partiel	« killed by an arrow while besieging … Viseu »	Alfonso V of León	place of death	Viseu	aucun lien direct entre les deux notions	règle	non écrit
+ne-199	oui	« Anna died and was buried in Breda »	Anna van Egmont	place of death	Breda	reliés par un autre rôle	spaCy	non écrit
+ne-200	non	« moved to Moscow »	Aram Khachaturian	place of death	Moscow	reliés par un autre rôle		non écrit
+ne-201	non	famille régnant sur Huahine	Ari'imate	place of death	Huahine	aucun lien direct entre les deux notions		non écrit
+ne-202	non	Münchner Kammerspiele	Axel von Ambesser	place of death	Münchner	l'objet n'est pas une notion		non écrit
+ne-203	non	« He was born in New York City » : lieu de naissance	Barry O'Neil	place of death	New York	aucun lien direct entre les deux notions		non écrit
+ne-204	non	« He founded Salt Lake City »	Brigham Young	place of death	Salt Lake	aucun lien direct entre les deux notions		non écrit
+ne-205	partiel	« died … and was buried on Mount Herzl, Jerusalem » : inhumation	Chaim Herzog	place of death	Jerusalem	aucun lien direct entre les deux notions	rôle	non écrit
+ne-206	partiel	« assassinated at the Paris Opera »	Charles Ferdinand, Duke of Berry	place of death	Paris	aucun lien direct entre les deux notions	rôle	écrit juste
+ne-207	non	Festival de Cannes	Charles Vanel	place of death	Cannes	aucun lien direct entre les deux notions		non écrit
+ne-208	oui	« (18 May 1777 – 1 January 1852 in Halstead, Kent) »	Children	place of death	Halstead, Kent	aucun lien direct entre les deux notions	fusion	non écrit
+ne-209	non	subdivision de Lüneburg-Celle	Ernest I, Duke of Brunswick-Lüneburg	place of death	Celle	aucun lien direct entre les deux notions		non écrit
+ne-210	non	domaine de Söğüt	Ertuğrul	place of death	Söğüt	aucun lien direct entre les deux notions		non écrit
+ne-211	non	« He was born in Kristiania » : lieu de naissance	Fredrik Monsen	place of death	Kristiania	reliés par un autre rôle		non écrit
+ne-212	non	siège familial à Weston Park	George Bridgeman, 2nd Earl of Bradford	place of death	Weston Park	l'objet n'est pas une notion		non écrit
+ne-213	non	camps dans l'État de Washington	George Marshall	place of death	Washington	aucun lien direct entre les deux notions		non écrit
+ne-214	non	études à Erevan	Henrik Malyan	place of death	Yerevan	aucun lien direct entre les deux notions		non écrit
+ne-215	non	« Robert II of France »	Henry of Burgundy	place of death	France	aucun lien direct entre les deux notions		non écrit
+ne-216	oui	« with whom he was slain at the Battle of Bosworth »	John Howard, 1st Duke of Norfolk	place of death	Battle of Bosworth	reliés par un autre rôle	rôle	non écrit
+ne-217	non	« Born in Lisbon » : lieu de naissance	John VI of Portugal	place of death	Lisbon	reliés par un autre rôle		non écrit
+ne-218	non	études au Collège de Genève	Jorge Luis Borges	place of death	Genève	l'objet n'est pas une notion		non écrit
+ne-219	non	titres de Cracovie	Krzysztof Szydłowiecki	place of death	Kraków	reliés par un autre rôle		non écrit
+ne-220	oui	« executed by firing squad in Pest »	Lajos Batthyány	place of death	Pest	aucun lien direct entre les deux notions	règle	écrit juste
+ne-221	non	Prince de Chengdu	Li Xiong	place of death	Chengdu	aucun lien direct entre les deux notions		non écrit
+ne-222	non	royaume d'Ayutthaya	Maha Chakkraphat	place of death	Ayutthaya	aucun lien direct entre les deux notions		non écrit
+ne-223	non	assistant à Moscou	Mark Donskoy	place of death	Moscow	reliés par un autre rôle		non écrit
+ne-224	non	prise de Smyrne	Martino Zaccaria	place of death	Smyrna	aucun lien direct entre les deux notions		non écrit
+ne-225	non	« moved his family to Sarasota »	Milton Rubenfeld	place of death	Sarasota, Florida	reliés par un autre rôle		non écrit
+ne-226	non	« Taruk-Pyay » : un surnom	Narathihapate	place of death	Pyay	aucun lien direct entre les deux notions		non écrit
+ne-227	oui	« (Gura Humorului – , Palos Verdes Estates, California, USA) »	Nathan Juran	place of death	Palos Verdes	l'objet n'est pas une notion	rôle	non écrit
+ne-228	non	sa tombe : inhumation	Nefertari	place of death	Valley of the Queens	aucun lien direct entre les deux notions		non écrit
+ne-229	non	la chute d'Amarna	Nefertiti	place of death	Amarna	aucun lien direct entre les deux notions		non écrit
+ne-230	non	gouverneur de New York	Nelson A. Rockefeller	place of death	New York	aucun lien direct entre les deux notions		non écrit
+ne-231	partiel	« the plane crashed outside of Camden, Tennessee, killing all those on board »	Patsy Cline	place of death	Camden	aucun lien direct entre les deux notions	coréférence	non écrit
+ne-232	non	conflit sur la Syrie	Ptolemy VI	place of death	Syria	aucun lien direct entre les deux notions		non écrit
+ne-233	non	dynastie d'Ibérie	Rhadamistus	place of death	Kingdom of Iberia	reliés par un autre rôle		non écrit
+ne-234	non	théâtre de Londres	Richard Brinsley Sheridan	place of death	London	aucun lien direct entre les deux notions		non écrit
+ne-235	non	Los Angeles Times	Richard Schickel	place of death	Los Angeles	aucun lien direct entre les deux notions		non écrit
+ne-236	non	concert au London Palladium	Robin Gibb	place of death	London	aucun lien direct entre les deux notions		non écrit
+ne-237	non	sultan de Mascate	Said bin Sultan	place of death	Muscat	aucun lien direct entre les deux notions		non écrit
+ne-238	oui	« died peacefully at his Encino home »	Sam White	place of death	Encino	reliés par un autre rôle	rôle	écrit juste
+ne-239	non	royaume d'Ava (Inwa)	Soe Min Kodawgyi	place of death	Inwa	l'objet n'est pas une notion		non écrit
+ne-240	partiel	« died in a fire aboard Air Canada Flight 797 on the ground at the Greater Cincinnati Airport »	Stan Rogers	place of death	Greater Cincinnati Airport	aucun lien direct entre les deux notions	règle	non écrit
+ne-241	non	« Roman Emperor Vespasian »	Titus Flavius Clemens	place of death	Roman	aucun lien direct entre les deux notions		non écrit
+ne-242	non	colonie de Virginie	William Randolph	place of death	Colony of Virginia	aucun lien direct entre les deux notions		non écrit
+ne-243	non	University of California, Riverside	William Rotsler	place of death	California	aucun lien direct entre les deux notions		non écrit
+ne-244	non	Montclair State University	Yogi Berra	place of death	Montclair	aucun lien direct entre les deux notions		non écrit
+ne-245	non	« Zhu moved to Hong Kong »	Zhu Shilin	place of death	Hong Kong	aucun lien direct entre les deux notions		non écrit
+ne-246	non	Princesse de Commercy	Élisabeth Charlotte d'Orléans	place of death	Commercy	aucun lien direct entre les deux notions		non écrit
+ne-247	oui	« Tim Tebow serves as the main host »	Million Dollar Mile	presenter	Tim Tebow	aucun lien direct entre les deux notions	coréférence	non écrit
+ne-248	oui	« The two hosts, Wigald Boning and Bernhard Hoëcker »	Nicht nachmachen!	presenter	Wigald Boning	aucun lien direct entre les deux notions	coréférence	non écrit
+ne-249	oui	« Jack Schwarz was producer »	Baby Face Morgan	producer	Jack Schwarz	aucun lien direct entre les deux notions	coréférence	non écrit
+ne-250	non	« co-written by … Karl Freund »	Berlin: Symphony of a Metropolis	producer	Karl Freund	aucun lien direct entre les deux notions		non écrit
+ne-251	non	« starring Pierce Brosnan »	Butterfly on a Wheel	producer	Pierce Brosnan	aucun lien direct entre les deux notions		non écrit
+ne-252	partiel	« the original "Planet of the Apes" series produced by Arthur P. Jacobs » (écrit direct)	Conquest of the Planet of the Apes	producer	Arthur P. Jacobs	reliés par un autre rôle	rôle	non écrit
+ne-253	oui	« produced by Val Lewton » (écrit direct)	The Seventh Victim	producer	Val Lewton	reliés par un autre rôle	rôle	non écrit
+ne-254	non	« starring Harry Langdon »	Tramp, Tramp, Tramp	producer	Harry Langdon	reliés par un autre rôle		non écrit
+ne-255	oui	« aired on January 21, 2019 »	Bixler High Private Eye	publication date	2019	aucun lien direct entre les deux notions	règle	non écrit
+ne-256	partiel	« peaked … in September 1996 »	Me and You Versus the World	publication date	1996	aucun lien direct entre les deux notions	rôle	non écrit
+ne-257	oui	« released across theaters in Pakistan in January 2006 »	Pehla Pehla Pyaar	publication date	2006	aucun lien direct entre les deux notions	règle	non écrit
+ne-258	oui	« an Italian drama film from 1962 »	Pontius Pilate (film)	publication date	1962	aucun lien direct entre les deux notions	règle	non écrit
+ne-259	oui	« first screened in 2009 »	The 7th Hunt	publication date	2009	aucun lien direct entre les deux notions	règle	non écrit
+ne-260	partiel	« featured at the … Film Festival … in 2009 »	The Path of Torment	publication date	2009	aucun lien direct entre les deux notions	règle	non écrit
+ne-261	partiel	« journal of the Science Fiction Poetry Association »	Eye to the Telescope	publisher	Science Fiction Poetry Association	aucun lien direct entre les deux notions	règle	non écrit
+ne-262	partiel	« bought by the Doğan Media Group »	Hürriyet Daily News	publisher	Doğan Media	l'objet n'est pas une notion	coréférence	non écrit
+ne-263	non	méthode adoptée par le ministère	National Institutional Ranking Framework	publisher	Ministry of Human Resource Development	aucun lien direct entre les deux notions		non écrit
+ne-264	partiel	« sold to Europapress Holding »	Slobodna Dalmacija	publisher	Europapress Holding	reliés par un autre rôle	rôle	non écrit
+ne-265	partiel	« an official periodical of The Church of Jesus Christ of Latter-day Saints »	The Seer	publisher	Church of Jesus Christ of Latter-day Saints	aucun lien direct entre les deux notions	fusion	non écrit
+ne-266	partiel	« under the auspices of the American Indian Higher Education Consortium »	Tribal College Journal	publisher	American Indian Higher Education Consortium	aucun lien direct entre les deux notions	fusion	non écrit
+ne-267	oui	« the death of her father and brother, Guy II »	Adelaide, Countess of Soissons	sibling	Guy II, Count of Soissons	aucun lien direct entre les deux notions	règle	non écrit
+ne-268	non	« father of King Cassander » (le jeu se trompe)	Antipater	sibling	Cassander	reliés par un autre rôle		non écrit
+ne-269	oui	« He had two older brothers Nigel Tangye »	Derek Tangye	sibling	Nigel Tangye	reliés par un autre rôle	rôle	non écrit
+ne-270	non	« son of Sir James Kennedy » : le père	Gilbert Kennedy, 1st Lord Kennedy	sibling	James Kennedy	reliés par un autre rôle		non écrit
+ne-271	non	aucun frère nommé	James Roosevelt	sibling	Franklin Delano Roosevelt	reliés par un autre rôle		non écrit
+ne-272	non	aucun frère nommé	Leicester Devereux, 6th Viscount Hereford	sibling	Walter Devereux	aucun lien direct entre les deux notions		non écrit
+ne-273	oui	« one of two principal queens of King Bayin Htwe »	Chit Mi of Prome	spouse	Bayin Htwe	aucun lien direct entre les deux notions	règle	non écrit
+ne-274	oui	« princess consort … by marriage to Peter IV Rareș »	Elena Ecaterina Rareş	spouse	Peter IV Rareș	le sujet n'est pas une notion	fusion	non écrit
+ne-275	oui	« the consort of King Pōmare V »	Johanna Marau	spouse	Pōmare V	le sujet n'est pas une notion	fusion	non écrit
+ne-276	partiel	« the mistress of … Prince Rupert of the Rhine » (écrit parent)	Margaret Hughes	spouse	Prince Rupert of the Rhine	reliés par un autre rôle	rôle	non écrit
+ne-277	non	« a suicide note to Taslima Nasrin »	Rudra Mohammad Shahidullah	spouse	Taslima	l'objet n'est pas une notion		non écrit
+ne-278	non	enregistrement avec Jessi Colter	Waylon Jennings	spouse	Jessi Colter	aucun lien direct entre les deux notions		non écrit
+ne-279	oui	« an advanced student of Max Bruch »	Eduard Künneke	student of	Max Bruch	aucun lien direct entre les deux notions	règle	non écrit
+ne-280	oui	« continued his studies in composition with Antonio Salieri »	Franz Schubert	student of	Antonio Salieri	aucun lien direct entre les deux notions	règle	non écrit

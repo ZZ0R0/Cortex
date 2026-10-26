@@ -86,6 +86,13 @@ CORRECTIONS = {
     "voisinage_lieu": "regles/voisinage : un lieu de mort lu dans un paragraphe dont aucune phrase qui le nomme ne parle de mort n'est pas écrit",
     "voisinage_sexe": "regles/voisinage : le sexe d'un parent par les mots autour (« A and her second husband B » : A est la mère)",
     "lieu_englobant": "regles/lieux : « born in A, B in C » — un seul lieu de naissance (A), les autres en englobants `dans`",
+    "mort_donnee": "lieux._mort_donnee_ou_accidentelle : « was executed … in Pest », « died in a plane crash near Monterrey » → lieu_mort",
+    "mere_par": "parente._parents_par_qui : « daughter of Philip II by Audata », « and his queen, Gaudiosa » → mere",
+    "carriere": "regles/carriere.py : « professor at X » → work, « a B.A. from X » → study, « the recipient of D » → receive",
+    "cause_deces": "regles/deces.py : « dying of pneumonia », « died after a short illness » → die{cause}",
+    "annees_designation": "dates.annees_anciennes_apres_le_sujet : « Oda of Metz (ca. 910 – …) » saute « of Metz » ; « (899 – August 15, 932) »",
+    "annees_mort": "dates.annees_anciennes_de_la_mort : « (died 834) », « (d. c. 998) », « killed in 802 » → une année",
+    "autres_noms": "autres_noms.py : le nom qui ouvre la première phrase, « born X », « also known as X » → alias de la clé de l'article",
 }
 
 SOURCES = {
@@ -332,6 +339,7 @@ def operations_du_document(mots: list[Mot], titre: str | None, groupes_connus: s
     écritures de l'ancienne méthode `Ingestion.document`.
     """
     operations: list[tuple] = []
+    bruts = mots                                                       # les mots avant toute fusion (autres_noms.py)
     mots = detecter_dates(mots)                                        # les dates d'abord (ingestion/dates.py) : « may » d'une date
     mots = ramener_pronoms(fusionner_titre(fusionner_noms_propres(mots), titre), titre)  # puis les entités (entites.py)
     mots, alias = ramener_sujet_au_titre(mots, titre)                  # le sujet de la première phrase est l'article
@@ -370,6 +378,9 @@ def operations_du_document(mots: list[Mot], titre: str | None, groupes_connus: s
     if correction_active("alias_sortie"):
         from ingestion.entites import alias_de_la_premiere_phrase   # « released in the US as Lulu the Tool » : un alias du titre
         supplementaires += alias_de_la_premiere_phrase(mots, titre)
+    if titre and correction_active("autres_noms"):
+        from ingestion.autres_noms import autres_noms_de_l_article   # « Infante D. Pedro, Duke of Coimbra » dans « Peter, Duke of Coimbra »
+        supplementaires += [(forme_du_titre(titre), ROLE_ALIAS, nom) for nom in autres_noms_de_l_article(bruts, titre)]
     for source, role, cible in supplementaires:
         if ("lien", source, role, cible) not in deja and forme_utile(source) and forme_utile(cible) and source != cible:
             deja.add(("lien", source, role, cible))

@@ -94,17 +94,56 @@ def annees_anciennes_apres_le_sujet(mots: list[Mot], pris: set[int]) -> list[int
     k = sujet + 1
     while k < racine and mots[k].categorie == "PROPN" and mots[k].gouverneur == sujet:
         k += 1
+    if correction_active("annees_designation"):
+        # « Oda of Metz (ca. 910 – 10 April 963) », « Asin of Baekje (died 405) » : la désignation « of X » du sujet est sautée aussi
+        while k + 1 < racine and mots[k].base == "of" and mots[k].gouverneur == sujet and mots[k + 1].categorie == "PROPN":
+            k += 2
     annees: list[int] = []
     fin = min(racine, k + 6)
     while k < fin:
         m = mots[k]
-        voisin_mois = any(0 <= j < len(mots) and mots[j].base.lower() in MOIS for j in (k - 1, k + 1))
+        # un mois voisin dit que le nombre est un jour (« 3 August 979 ») — sauf si ce mois appartient déjà à une date lue sans ce nombre
+        # (« Ma Xisheng (899 – August 15, 932) » : « August 15, 932 » est la mort, 899 la naissance)
+        voisin_mois = any(0 <= j < len(mots) and mots[j].base.lower() in MOIS and not (correction_active("annees_designation") and j in pris)
+                          for j in (k - 1, k + 1))
         if k not in pris and m.categorie == "NUM" and est_annee_ancienne(m.base, 1) and not voisin_mois:
             annees.append(k)
-        elif not (k in pris or m.base.lower() in MARQUES_D_ANNEE):
+        elif not (k in pris or m.base.lower() in MARQUES_D_ANNEE
+                  or (correction_active("annees_designation") and m.base.lower() in ("after", "before"))):   # « (770 – after 823) »
             break
         k += 1
     return annees if 1 <= len(annees) <= 2 else []
+
+
+VERBES_DE_LA_MORT_DATEE = frozenset({"die", "kill", "murder", "execute", "assassinate", "slay"})
+MARQUES_AVANT_L_ANNEE = frozenset({"in", "c.", "c", "ca.", "ca", "circa", "before", "after", "around", "about"})
+
+
+def annees_anciennes_de_la_mort(mots: list[Mot], pris: set[int]) -> list[int]:
+    """Les nombres de 1 à 999 qui suivent un verbe de mort ou la marque « d. » : « Wang Tingcou (… ; died 834) », « Æthelweard (… ; d. c.
+    998) », « He was killed in 802 at the Battle of Kempsford », « (died before 953) ».
+
+    À quoi ça sert : la date de mort sous l'an 1000 n'était lue que dans la parenthèse « (37 – 100) » (`annees_anciennes_apres_le_sujet`) ;
+    « died 834 » laissait le nombre seul, et la mort n'était pas dans la base (la sous-cause « la date n'est pas dans la base » du banc).
+    Exemple : [wang tingcou, died(VERB), 834(NUM), …] → [2] ; « He died at 80 » → [] (« at » n'introduit pas une année) ; « He killed 3
+    soldiers » → [] (le nombre compte un nom).
+    Ce qu'elle fait : après un verbe de `VERBES_DE_LA_MORT_DATEE` (ou « d. »), on saute au plus deux marques (`MARQUES_AVANT_L_ANNEE`) ;
+    le nombre suivant, de 1 à 999, non pris, qui ne compte pas un nom (pas suivi d'un nom commun), est une année ; un nombre précédé de
+    « r. » (le règne : « (r. 405–420) ») n'en est jamais une.
+    """
+    sortie: list[int] = []
+    for v, m in enumerate(mots):
+        if not ((m.categorie == "VERB" and m.base in VERBES_DE_LA_MORT_DATEE) or m.base in ("d.", "d")):
+            continue
+        k, sauts = v + 1, 0
+        while k < len(mots) and sauts < 2 and mots[k].base.lower() in MARQUES_AVANT_L_ANNEE:
+            k, sauts = k + 1, sauts + 1
+        if k >= len(mots) or k in pris or mots[k].categorie != "NUM" or not est_annee_ancienne(mots[k].base, 1):
+            continue
+        if k + 1 < len(mots) and mots[k + 1].categorie == "NOUN" or any(mots[j].base == "r." for j in range(max(0, v - 2), v)):
+            continue
+        sortie.append(k)
+    return sortie
 
 
 def base_date(annee: int, mois: int = 0, jour: int = 0) -> str:
@@ -284,6 +323,10 @@ def detecter_dates(mots: list[Mot]) -> list[Mot]:
         for i in annees_anciennes_apres_le_sujet(mots, pris):
             dates[i] = base_date(int(mots[i].base))
             pris.add(i)
+    if correction_active("annees_mort"):
+        for i in annees_anciennes_de_la_mort(mots, pris):
+            dates[i] = base_date(int(mots[i].base))
+            pris.add(i)
     if not dates:
         return mots
     reindex: dict[int, int] = {}
@@ -416,6 +459,20 @@ def _est_un_lieu(base: str) -> bool:
     return bool(maillons) and (maillons[-1] in LIEUX_CONNUS or len(maillons) > 1)
 
 
+MOTS_DE_TITRE_OU_DE_LANGUE = frozenset({"prince", "princess", "king", "queen", "emperor", "empress", "duke", "duchess", "crown", "sanskrit",
+                                        "latin", "greek", "chinese", "arabic", "persian", "hebrew", "nickname"})
+MOTS_QUI_ANNONCENT_UN_NOM = frozenset({"formally", "name", "courtesy name", "nickname", "called", "known", "styled", "titled"})
+
+
+def _pas_un_lieu_de_parenthese(mots: list[Mot], k: int) -> bool:
+    """Un nom de la parenthèse qui n'est pas un lieu : un titre ou un nom de langue dans sa base (« crown prince yin »), ou un nom annoncé
+    par « formally », « courtesy name », « nickname » (le mot d'avant, ou un dépendant)."""
+    if any(w in MOTS_DE_TITRE_OU_DE_LANGUE for w in mots[k].base.split(" ")):
+        return True
+    voisins = [k - 1] + [i for i, m in enumerate(mots) if m.gouverneur == k]
+    return any(0 <= i < len(mots) and mots[i].base in MOTS_QUI_ANNONCENT_UN_NOM for i in voisins)
+
+
 def liens_de_la_parenthese(mots: list[Mot]) -> list[tuple[str, str, str]]:
     """Les liens (porteur, rôle, cible) que la parenthèse du sujet apporte en plus des dates : lieux de naissance et de mort, nom de
     naissance.
@@ -445,6 +502,11 @@ def liens_de_la_parenthese(mots: list[Mot]) -> list[tuple[str, str, str]]:
         return [(mots[sujet].base, ROLE_ALIAS, mots[nom].base)]
     sujet, _, _, lieux_naissance, lieux_mort, nom = paren
     porteur = mots[sujet].base
+    if correction_active("annees_designation"):
+        # « Li Jiancheng (589 – July 2, 626, formally Crown Prince Yin …, nickname Pishamen (Sanskrit: …)) » : depuis que 589 est une date,
+        # la parenthèse a deux dates, et le nom propre qui suit la mort était pris pour son lieu
+        lieux_naissance = [k for k in lieux_naissance if not _pas_un_lieu_de_parenthese(mots, k)]
+        lieux_mort = [k for k in lieux_mort if not _pas_un_lieu_de_parenthese(mots, k)]
     sortie = [(porteur, ROLE_LIEU_NAISSANCE, mots[k].base) for k in lieux_naissance]
     sortie += [(porteur, ROLE_LIEU_MORT, mots[k].base) for k in lieux_mort]
     if nom is not None and mots[nom].base != porteur:

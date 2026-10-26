@@ -43,6 +43,7 @@ import os
 import re
 import sys
 
+from cortex.comptage import correction_active
 from cortex.extraction import Mot
 from ingestion.dates import OEUVRES, ROLE_ALIAS, est_date
 from ingestion.entites import PROFESSIONS, forme_du_titre
@@ -51,6 +52,11 @@ from ingestion.vers_takalaya import inscrire_regle
 ENFANTS = {"son", "daughter", "child", "stepson", "stepdaughter"}
 PARENTS = {"father": "pere", "mother": "mere", "parent": "parent"}
 CONJOINTS = {"wife": "mere", "consort": "mere", "widow": "mere", "husband": "pere", "widower": "pere", "spouse": "parent"}
+# Dans « daughter of King Pelagius and his queen, Gaudiosa », « daughter of Emperor Pedro I and his mistress, Domitila » : la compagne du père,
+# nommée dans la filiation, est la mère. Pas des mots de parenté ailleurs (« X was the queen of Y » n'est pas un mariage à coup sûr).
+COMPAGNES_DU_PERE = frozenset({"queen", "mistress", "concubine", "khatun"})
+# « a son of George XII … by his second marriage to Mariam Tsitsishvili » : le « by » mène au mariage, le mariage à la mère
+MOTS_DU_MARIAGE = frozenset({"marriage", "union", "relationship", "liaison"})
 FRATRIE = {"brother", "sister", "sibling", "twin"}
 MOTS_PARENTE = ENFANTS | set(PARENTS) | set(CONJOINTS) | FRATRIE
 VERBES_MARIAGE = {"marry", "wed"}
@@ -676,6 +682,68 @@ def _sexe_de_la_designation(formes: list[str]) -> str:
     return "parent"
 
 
+def _parents_par_qui(mots: list[Mot], k: int, candidats: list[int]) -> list[int]:
+    """L'autre parent d'une filiation, quand la phrase ne le coordonne pas au premier : « by Y », « by his marriage to Y », « and his queen,
+    Y », « and a wealthy heiress, Y » accroché au titre du père.
+
+    À quoi ça sert : 81 à 91 des 97 mères « non écrit » du banc (26 octobre 2026) sont dites par leur phrase ; la forme « son of X and Y »
+    est lue, celles-ci non.
+    Exemple : « She was a daughter of Gilbert de Bourbon, Count of Montpensier by Clara Gonzaga » → [position de « clara gonzaga »] ;
+    « She was the daughter of King Pelagius of Asturias and his queen, Gaudiosa » → [position de « queen »] (la personne est son apposition) ;
+    « the daughter of Miles de Gloucester, 1st Earl of Hereford, and a wealthy heiress, Sibyl de Neufmarché » → [position de « heiress »].
+    Ce qu'elle fait : seulement si la filiation a déjà un parent (`candidats` non vide : le « of ») ; les « by » du nom de parenté, de la
+    tête où il est attribut ou apposé (en remontant les appositions et coordinations, trois crans), et des parents du « of » : leur
+    complément s'il est une personne, ou la personne du « to / with » d'un mot de mariage (`MOTS_DU_MARIAGE`) ; les compagnes possédées
+    (`COMPAGNES_DU_PERE`) coordonnées aux parents du « of » ; les noms communs coordonnés à une apposition du nom de parenté, s'ils ont
+    une personne en apposition. Témoin : `CORTEX_SANS_CORRECTION=mere_par`.
+    """
+    if not candidats or mots[k].base.split(" ")[-1] in ("children", "child") and mots[k].forme.lower() == "children":
+        return []        # « one of the illegitimate children of William IV and his mistress » : l'enfant n'est pas nommé
+    tetes = [k]
+    g = k
+    for _ in range(3):
+        if mots[g].relation in ("conj", "appos", "attr", "acomp") and 0 <= mots[g].gouverneur < len(mots) and mots[g].gouverneur != g:
+            g = mots[g].gouverneur
+            tetes.append(g)
+            if mots[g].categorie in ("VERB", "AUX"):
+                break
+        else:
+            break
+    tetes += [c for c in candidats if c not in tetes]
+    sortie: list[int] = []
+    for t in tetes:
+        for prep in _enfants(mots, t, ("prep",)):
+            if mots[prep].base != "by":
+                continue
+            for q in _pobj_de(mots, prep):
+                if _parente(mots[q].base) in CONJOINTS:
+                    continue                                   # « by his wife Z » : déjà pris par `_parents_de`
+                if mots[q].base.split(" ")[-1] in MOTS_DU_MARIAGE:
+                    if _possesseur(mots, q) is None:
+                        continue                               # « Electress of the Palatinate by marriage to Rupert I » : son mariage à elle
+                    for p2 in _enfants(mots, q, ("prep",)):
+                        if mots[p2].base in ("to", "with"):
+                            sortie += [z for z in _pobj_de(mots, p2) if _est_personne(mots, z)]
+                elif mots[q].base.split(" ")[-1] in COMPAGNES_DU_PERE and _possesseur(mots, q) is not None:
+                    sortie.append(q)
+                elif any(w in CONJOINTS or w in COMPAGNES_DU_PERE or w in ENFANTS for w in mots[q].base.split(" ")) \
+                        or any(_parente(mots[c].base) is not None for c in _enfants(mots, q, ("appos",))):
+                    continue        # « by his second wife Salomea », « by Dorothy Beresford Rowley daughter of … » fusionnés : forme fausse
+                elif (_est_personne(mots, q) or (_nom_propre(mots, q) and not _est_lieu_connu(mots[q].base))) and q not in candidats:
+                    sortie.append(q)               # « by Audata » : un seul mot, mais le « by » d'une filiation nomme une personne
+    for c in candidats:
+        for z in _conjoints_de(mots, c):
+            if mots[z].base.split(" ")[-1] in COMPAGNES_DU_PERE and _possesseur(mots, z) is not None:
+                sortie.append(z)
+    premier = min(candidats)
+    for a in _enfants(mots, k, ("appos",)):
+        for z in _conjoints_de(mots, a):
+            if z > premier and mots[z].categorie == "NOUN" and _parente(mots[z].base) is None \
+                    and any(_est_personne(mots, x) for x in _enfants(mots, z, ("appos",))):
+                sortie.append(z)
+    return [z for z in dict.fromkeys(sortie) if z != k]
+
+
 def _parents_de(mots: list[Mot], k: int, consommes: set[int], candidats_donnes: list[int] | None = None) -> tuple[list[tuple[int, str, int | None]], list[int]]:
     """Les parents nommés par « son/daughter of … » : des triplets (position, rôle `pere`/`mere`/`parent`, position du mot « wife »
     qui l'introduit ou None) ; et les positions consommées (les « his wife » pris ici ne feront pas un `conjoint` à part).
@@ -738,6 +806,8 @@ def _parents_de(mots: list[Mot], k: int, consommes: set[int], candidats_donnes: 
             g = mots[g].gouverneur
         else:
             break
+    par_qui = _parents_par_qui(mots, k, candidats) if candidats_donnes is None and correction_active("mere_par") else []
+    candidats += par_qui
     parents: list[tuple[int, str, int | None]] = []
     vus: set[int] = set()
     consommes_ici: set[int] = set()
@@ -748,6 +818,12 @@ def _parents_de(mots: list[Mot], k: int, consommes: set[int], candidats_donnes: 
             continue
         vus.add(c)
         mot = _parente(mots[c].base)
+        if c in par_qui and mots[c].base.split(" ")[-1] in COMPAGNES_DU_PERE and _possesseur(mots, c) is not None:
+            nommee = next((z for z in _personne_nommee(mots, c, {k}) if z not in vus), None)
+            if nommee is not None:
+                parents.append((nommee, "mere", None))
+                vus.add(nommee)
+            continue
         if mot in CONJOINTS and _possesseur(mots, c) is not None:
             # « his wife Z » → mère ; « her husband Z » → père ; « her consort Z » : le mot ne dit pas le sexe, le pronom le dit
             pronom = mots[_possesseur(mots, c)].forme.lower()
@@ -764,7 +840,7 @@ def _parents_de(mots: list[Mot], k: int, consommes: set[int], candidats_donnes: 
             continue
         if mot is not None:
             continue
-        if not _est_personne(mots, c):
+        if not _est_personne(mots, c) and not (c in par_qui and _nom_propre(mots, c)):
             # « daughter of Professor of music, Gro Shetelig Kruse » : un nom commun dont la personne est l'apposition
             if mots[c].categorie == "NOUN" and _possesseur(mots, c) is None:
                 # « the son of the actor Richard Harris and socialite Elizabeth Rees-Williams » : la seconde personne est coordonnée à
@@ -778,6 +854,9 @@ def _parents_de(mots: list[Mot], k: int, consommes: set[int], candidats_donnes: 
             sexe = _sexe_de_la_designation(formes_c)
         parents.append((c, sexe, None))
         file += [x for x in coordonnes if x not in vus]
+    # « daughter of Philip II by Audata » : la personne du « by » est la mère, celle du « of » le père
+    if par_qui and any(p in par_qui for p, _, _ in parents) and not any(r == "mere" and p not in par_qui for p, r, _ in parents):
+        parents = [(p, ("mere" if p in par_qui else "pere") if r == "parent" else r, w) for p, r, w in parents]
     # deux parents, un seul sexe connu : l'autre est de l'autre sexe
     if len(parents) == 2:
         roles = [r for _, r, _ in parents]

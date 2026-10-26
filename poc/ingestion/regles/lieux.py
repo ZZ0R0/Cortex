@@ -427,10 +427,11 @@ def _lieux_apres_la_date(mots: list[Mot], verbe: int) -> list[int]:
     premiere = min(dates)
     sortie: list[int] = []
     for k in _dependants(mots, verbe, frozenset({"npadvmod", "appos", "dep", "conj", "nmod"})):
-        if k > premiere and _est_lieu(mots[k]):
+        if k > premiere and _est_lieu(mots[k]) and not _nom_qui_n_est_pas_un_lieu(mots, k):
             sortie.append(k)
     for d in dates:
-        sortie += [k for k in _dependants(mots, d, frozenset({"appos", "conj", "dep", "nmod", "npadvmod"})) if _est_lieu(mots[k])]
+        sortie += [k for k in _dependants(mots, d, frozenset({"appos", "conj", "dep", "nmod", "npadvmod"}))
+                   if _est_lieu(mots[k]) and not _nom_qui_n_est_pas_un_lieu(mots, k)]
     return sortie
 
 
@@ -637,6 +638,143 @@ def _naissance_et_mort_par_le_verbe(mots: list[Mot], ctx: _Contexte, liens: list
         _ecrire_les_lieux(porteurs, role, mots, lieux, parents, liens)
 
 
+# Les verbes d'une mort donnée : au passif, leur sujet est mort à l'endroit de la phrase (« he was executed by firing squad in Pest »). Pas
+# « shoot » ni « wound » (« was shot in Dallas » ne dit pas qu'il en est mort), ni « burn » (« his works were burned in Berlin »).
+VERBES_MORT_DONNEE = frozenset({"execute", "kill", "slay", "assassinate", "murder", "behead", "decapitate", "hang", "guillotine",
+                                "lynch", "martyr", "strangle", "massacre", "stone"})
+# Les événements dans lesquels on meurt : « died in a plane crash near Monterrey » — le lieu est celui de l'événement.
+EVENEMENTS_DE_MORT = frozenset({"crash", "accident", "fire", "explosion", "collision", "shipwreck", "bombing", "attack", "earthquake",
+                                "massacre", "raid", "ambush", "skirmish", "shooting", "avalanche", "flood", "storm", "sinking"})
+PREPOSITIONS_DE_L_EVENEMENT = frozenset({"in", "at", "near", "outside", "off", "over"})
+# « died from a heart attack in San Diego » : le lieu pend à la maladie
+MALADIES_DE_MORT = frozenset({"attack", "illness", "cancer", "stroke", "pneumonia", "disease", "failure", "complication", "injury", "wound",
+                              "fever", "infection", "overdose", "tuberculosis", "hemorrhage", "haemorrhage", "aneurysm"})
+
+
+def _au_passif(mots: list[Mot], v: int, profondeur: int = 0) -> bool:
+    """Le verbe est-il au passif ? Un `auxpass` ou un `nsubjpass` le dit ; un verbe coordonné sans sujet (« was shot and killed ») hérite du
+    passif de celui dont il dépend."""
+    if any(m.gouverneur == v and m.relation in ("auxpass", "nsubjpass") for m in mots):
+        return True
+    g = mots[v].gouverneur
+    return profondeur < 4 and mots[v].relation == "conj" and 0 <= g < len(mots) and g != v and mots[g].categorie == "VERB" \
+        and not any(m.gouverneur == v and m.relation in ("nsubj", "nsubjpass") for m in mots) and _au_passif(mots, g, profondeur + 1)
+
+
+def _lieux_de_la_mort_donnee(mots: list[Mot], v: int) -> list[int]:
+    """Les lieux d'un verbe de mort donnée : ses prépositions de lieu (`_lieux_par_preposition`) et celles de son complément d'agent
+    (« executed by firing squad IN Pest », « executed by firing squad AT Akershus Fortress » : spaCy pend le lieu au peloton)."""
+    lieux = _lieux_par_preposition(mots, v, PREPOSITIONS_DE_LIEU)
+    for a in _dependants(mots, v, frozenset({"agent"})):
+        for o in _objets(mots, a):
+            if not _est_lieu(mots[o]):
+                lieux += _lieux_par_preposition(mots, o, PREPOSITIONS_DE_LIEU, profondeur=2)
+    return lieux
+
+
+def _lieux_de_l_evenement(mots: list[Mot], v: int) -> list[int]:
+    """« died in a plane crash near Monterrey » → [monterrey] : `die` → « in » → un événement de `EVENEMENTS_DE_MORT` → sa préposition de
+    lieu (`PREPOSITIONS_DE_L_EVENEMENT`) → un lieu ; de même `die` → « from / of / after » → une maladie de `MALADIES_DE_MORT` (« died from a
+    heart attack in San Diego »). Un seul cran : « died in a fire aboard Air Canada Flight 797 » ne donne pas le vol."""
+    sortie: list[int] = []
+    for p in _dependants(mots, v, frozenset({"prep"})):
+        if mots[p].base not in ("in", "during", "from", "of", "after"):
+            continue
+        for e in _objets(mots, p):
+            if mots[e].categorie == "NOUN" and mots[e].base.split(" ")[-1] in (EVENEMENTS_DE_MORT if mots[p].base in ("in", "during")
+                                                                               else MALADIES_DE_MORT):
+                sortie += _lieux_par_preposition(mots, e, PREPOSITIONS_DE_L_EVENEMENT, profondeur=2)
+    return sortie
+
+
+VERBES_DE_DEPLACEMENT = frozenset({"move", "settle", "return", "retire", "go", "live", "flee", "travel", "emigrate", "relocate", "arrive",
+                                   "come", "withdraw", "escape", "exile", "remain", "stay", "reside", "spend"})
+
+
+def _lieu_du_where(mots: list[Mot], v: int) -> list[int]:
+    """« … moved to Florence, where he died in 1580 » : `die` est la relative (`relcl`) d'un lieu et porte « where » → [florence] ;
+    « at Dillenburg castle, …, where she died » : le nom commun de lieu (`LIEUX_COMMUNS`) donne son nom propre composé (« dillenburg »).
+    « at his Encino home » : de même, le nom propre composé d'un lieu commun complément de `die`."""
+    sortie: list[int] = []
+    g = mots[v].gouverneur
+    if mots[v].relation == "relcl" and 0 <= g < len(mots) and any(m.gouverneur == v and m.base == "where" for m in mots):
+        h = mots[g].gouverneur
+        deplacement = mots[g].relation == "pobj" and 0 <= h < len(mots) and mots[h].base in ("to", "in", "at", "near") \
+            and 0 <= mots[h].gouverneur < len(mots) and mots[mots[h].gouverneur].base in VERBES_DE_DEPLACEMENT
+        # « belonging to her son John, where she died » : l'antécédent est une personne — seul un lieu connu, une chaîne de lieux, ou le
+        # complément d'un verbe de déplacement (« moved to Florence, where he died ») est pris
+        if _est_lieu(mots[g]) and (deplacement or mots[g].base in LIEUX_CONNUS or len(decouper_chaine(mots[g].base)) > 1):
+            sortie.append(g)
+        elif mots[g].categorie == "NOUN" and mots[g].base.split(" ")[-1] in LIEUX_COMMUNS:
+            sortie += [c for c in _dependants(mots, g, frozenset({"compound"})) if _est_lieu(mots[c])]
+    for p in _dependants(mots, v, frozenset({"prep"})):
+        if mots[p].base in ("at", "in"):
+            for o in _objets(mots, p):
+                if mots[o].categorie == "NOUN" and mots[o].base.split(" ")[-1] in ("home", "house", "residence", "apartment", "estate"):
+                    sortie += [c for c in _dependants(mots, o, frozenset({"compound"})) if _est_lieu(mots[c]) and c < o]
+    return sortie
+
+
+def _mort_donnee_ou_accidentelle(mots: list[Mot], ctx: _Contexte, liens: list) -> None:
+    """Forme 1 bis : le lieu d'une mort que le verbe `die` ne porte pas.
+
+    À quoi ça sert : le lieu de mort est la relation la moins écrite du banc (473 « non écrit » sur 1 015, 26 octobre 2026) ; parmi les
+    phrases qui le disent vraiment, une sur quatre emploie un autre verbe que « die » (« was executed by firing squad in Pest », « was put to
+    death at Pharnacia ») ou met le lieu sous l'événement (« died in a plane crash near Monterrey »).
+    Exemple : « He was executed by firing squad at Akershus Fortress, Oslo, on 24 October 1945. » (titre « Vidkun Quisling ») →
+    (vidkun quisling, lieu_mort, akershus fortress oslo) ; « Rivera, along with six others, died in a plane crash near Monterrey » →
+    (jenni rivera, lieu_mort, monterrey).
+    Ce qu'elle fait : (1) pour un verbe de `VERBES_MORT_DONNEE` AU PASSIF (`_au_passif` : « he killed a man in Paris » ne dit rien de sa
+    mort à lui) et pour « put to death » au passif, les lieux de `_lieux_de_la_mort_donnee` ; (2) pour `die`, les lieux de l'événement
+    (`_lieux_de_l_evenement`) et du « where » (`_lieu_du_where`) ; (3) « was found dead at … » comme `die`. Le sujet est celui du verbe
+    (`_sujet`) et doit être un nom propre (un pronom ramené au titre l'est) ; un film ne reçoit pas la mort d'un personnage ; les liens
+    `lieu_mort` comme la forme 1 (`_liens_lieu`). Témoin : `CORTEX_SANS_CORRECTION=mort_donnee`.
+    """
+    if not correction_active("mort_donnee"):
+        return
+    from ingestion.regles.parente import _titre_est_une_oeuvre   # ici : parente importe les règles de lieux par le même paquet
+    oeuvre = _titre_est_une_oeuvre(mots, ctx.titre or None)
+    for v, m in enumerate(mots):
+        if m.categorie != "VERB":
+            continue
+        mise_a_mort = m.base == "put" and any(mots[o].base == "death" for p in _dependants(mots, v, frozenset({"prep"}))
+                                              if mots[p].base == "to" for o in _objets(mots, p))
+        if m.base in VERBES_MORT_DONNEE or mise_a_mort:
+            if not _au_passif(mots, v):
+                continue
+            lieux = _lieux_de_la_mort_donnee(mots, v)
+        elif m.base in VERBES_MORT:
+            lieux = _lieux_de_l_evenement(mots, v) + _lieu_du_where(mots, v)
+        elif m.base == "find" and _au_passif(mots, v) and any(x.gouverneur == v and x.base == "dead" for x in mots):
+            lieux = _lieux_par_preposition(mots, v, PREPOSITIONS_DE_LIEU) + _lieu_du_where(mots, v)   # « was found dead at his home in X »
+        else:
+            continue
+        if not lieux:
+            continue
+        s = _sujet(mots, v)
+        if s is not None and mots[s].categorie != "PROPN":
+            continue
+        porteurs = [p for p in ctx.porteurs(s) if not (oeuvre and p == ctx.titre)]   # un film : la mort d'un personnage
+        for o in lieux:
+            if mots[o].base not in porteurs:
+                _liens_lieu(porteurs, ROLE_LIEU_MORT, mots[o].base, liens)
+
+
+def _nom_qui_n_est_pas_un_lieu(mots: list[Mot], j: int) -> bool:
+    """Un nom propre voisin d'une date qui n'est pas un lieu : un titre ou un nom de langue (« (589 – July 2, 626, formally Crown Prince Yin
+    …, nickname Pishamen (Sanskrit: …)) »), ou un nom précédé de « name » (« (died 255–259), courtesy name Zhongquan »). Témoin :
+    CORTEX_SANS_CORRECTION=mort_donnee."""
+    if not correction_active("mort_donnee"):
+        return False
+    if any(w in MOTS_QUI_NE_SONT_PAS_DES_LIEUX for w in mots[j].base.split(" ")):
+        return True
+    return any(mots[c].base.split(" ")[-1] in ("name", "nickname") for c in [j - 1] + _dependants(mots, j) if 0 <= c < len(mots))
+
+
+MOTS_QUI_NE_SONT_PAS_DES_LIEUX = frozenset({"prince", "princess", "king", "queen", "emperor", "empress", "duke", "duchess", "crown",
+                                            "sanskrit", "latin", "greek", "chinese", "arabic", "persian", "hebrew", "nickname"})
+
+
 def _voisin_lieu(mots: list[Mot], k: int, pas: int) -> int | None:
     """Le lieu immédiatement voisin d'une date (en sautant une préposition « in »), ou rien : « (1925, Rome, Italy – … » → rome italy."""
     j = k + pas
@@ -644,6 +782,10 @@ def _voisin_lieu(mots: list[Mot], k: int, pas: int) -> int | None:
         j += pas
     if 0 <= j < len(mots) and _est_lieu(mots[j]) and not nationalites_du_texte(mots[j].base) \
             and mots[j].relation in ("appos", "npadvmod", "pobj", "nmod", "conj", "dep", "nsubj", "compound", "ROOT", "parataxis"):
+        # « (589 – July 2, 626, formally Crown Prince Yin …, nickname Pishamen (Sanskrit: …)) » : un titre ou un nom de langue n'est pas un
+        # lieu (témoin : CORTEX_SANS_CORRECTION=mort_donnee)
+        if _nom_qui_n_est_pas_un_lieu(mots, j):
+            return None
         return j
     return None
 
@@ -904,6 +1046,7 @@ def regle(mots: list[Mot], titre: str | None) -> tuple[list, list[tuple[str, str
     ctx = _Contexte(mots, titre)
     liens: list[tuple[str, str, str]] = []
     _naissance_et_mort_par_le_verbe(mots, ctx, liens)
+    _mort_donnee_ou_accidentelle(mots, ctx, liens)
     _naissance_et_mort_par_la_parenthese(mots, ctx, liens)
     _nationalite_et_pays_par_l_attribut(mots, ctx, liens)
     _pays_par_la_premiere_phrase(mots, ctx, liens)

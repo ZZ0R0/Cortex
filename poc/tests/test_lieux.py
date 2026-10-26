@@ -179,3 +179,21 @@ def test_ingestion_et_resolution():
     shaft, _ = r.resoudre("Blind Shaft")
     china, _ = r.resoudre("China")
     assert t.weight(shaft[0], t.vocabulary_id("pays"), china[0]) == 1
+
+
+def test_mort_donnee_ou_accidentelle():
+    """Forme 1 bis : le lieu d'une mort que `die` ne porte pas (exécution, assassinat au passif ; accident ; « where » ; « found dead »)."""
+    liens = _liens("Vidkun Quisling was a Norwegian politician. He was executed by firing squad at Akershus Fortress, Oslo, on 24 October 1945.",
+                   "Vidkun Quisling")
+    assert any(s == "vidkun quisling" and r == "lieu_mort" and "akershus" in c for s, r, c in liens), liens
+    liens = _liens("Jenni Rivera was an American singer. Rivera, along with six others, died in a plane crash near Monterrey, on December 9, 2012.",
+                   "Jenni Rivera")
+    assert any(r == "lieu_mort" and c == "monterrey" for _, r, c in liens), liens
+    liens = _liens("Juliana was a German countess. In 1550 she moved to Dillenburg, where she died in 1580.", "Juliana of Stolberg")
+    assert any(r == "lieu_mort" and c == "dillenburg" for _, r, c in liens), liens
+    # à l'actif, le sujet a tué : rien sur sa propre mort
+    liens = _liens("John Smith was an English soldier. In 1650 he killed a man in Paris.", "John Smith")
+    assert not any(r == "lieu_mort" for _, r, _ in liens), liens
+    # « belonging to her son John, where she died » : l'antécédent de « where » est une personne
+    liens = _liens("Anna was a German countess. She lived at the castle belonging to her son John, where she died in 1580.", "Anna of Nassau")
+    assert not any(r == "lieu_mort" and c == "john" for _, r, c in liens), liens

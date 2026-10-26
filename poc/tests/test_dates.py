@@ -135,3 +135,21 @@ def test_une_seule_date_de_mort_par_personne():
         morts = [(d, p) for d, r, p in dates if r == "mort"]
         assert morts == [("d:1996-04-09", "paul leder")], dates
         assert [(d, p) for d, r, p in dates if r == "naissance"] == [("d:1926-03-25", "paul leder")]
+
+
+def test_annees_anciennes_designation_et_mort():
+    """Sous l'an 1000 : la désignation « of X » du sujet sautée (« Oda of Metz (ca. 910 – …) »), un nombre devant une date complète
+    (« (899 – August 15, 932) »), « after 823 », et « died 834 » ; « (r. 405–420) » (un règne) ne donne pas de mort."""
+    phrases = ["Oda of Metz (ca. 910 – 10 April 963) was a German noblewoman.",
+               "Ma Xisheng (899 – August 15, 932) was the second ruler of Chu.",
+               "Maria of Amnia (770 – after 823) was a Byzantine empress.",
+               "Wang Tingcou (died 834) was a general of the Chinese dynasty Tang."]
+    titres = ["Oda of Metz", "Ma Xisheng", "Maria of Amnia", "Wang Tingcou"]
+    attendus = [("d:0910-00-00", "naissance"), ("d:0899-00-00", "naissance"), ("d:0823-00-00", "mort"), ("d:0834-00-00", None)]
+    for phrase, titre, (date, role), mots in zip(phrases, titres, attendus, analyser(phrases)):
+        mots = ramener_pronoms(fusionner_titre(fusionner_noms_propres(detecter_dates(mots)), titre), titre)
+        assert date in {m.base for m in mots}, (phrase, [m.base for m in mots])
+        if role is not None:
+            assert (date, role) in {(d, r) for d, r, _ in regles_dates(mots)}, (phrase, regles_dates(mots))
+    mots = detecter_dates(next(analyser(["Jeonji of Baekje (died 420) (r. 405–420) was the eighteenth king of Baekje."])))
+    assert "d:0405-00-00" not in {m.base for m in mots}

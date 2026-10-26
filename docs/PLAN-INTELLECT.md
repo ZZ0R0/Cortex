@@ -2651,3 +2651,97 @@ consolidation du père choisit autrement quand une valeur fausse disparaît).
 **Ouvert** : la nationalité double (un fait de 2Wiki sur trois des « pollués » restants) — rien à corriger côté lecture, c'est une
 question de verdict ; les personnes quelconques que le lecteur par phrase écrit père ou réalisateur (« Ravi Chopra … was an Indian film
 producer » père d'Aditya Chopra) — sans motif dans la phrase, la voie est le réentraînement ; les mariages multiples réels (spouse).
+
+## 8.11 — Les faits « non écrit » : ce que les paragraphes disent, et ce que l'ingestion en perd (26 octobre 2026 au soir)
+
+**De quoi on parle.** Le banc (`banc_extracteur.py`) range un fait de preuve en « non écrit » quand une phrase du contexte contient les
+deux noms et que la base n'a rien du rôle attendu pour le sujet. Sur la base `2wiki-contextes.homonymes.rkyv` (commit 0dee32a) : 1 913
+faits (1 566 distincts). Un fait est **connaissable** si sa phrase, avec son paragraphe (un pronom qui renvoie au sujet compte), dit la
+relation telle que le jeu la pose : « He was executed by firing squad in Pest » dit le lieu de mort de Lajos Batthyány ; « Nemtsov
+criticized … the Sochi Olympics » ne dit pas que Boris Nemtsov est né à Sotchi.
+
+**Le constat (lecture, état : mesuré).** 520 faits distincts lus (703 occurrences) : 281 tirés au hasard par relation parmi ceux que les
+audits 1 et 2 n'avaient pas lus, plus les 239 jugements de ces audits dont le fait est encore « non écrit » ; jugements dans
+`poc/mesures/audit_non_ecrit.jugements.tsv`. Extrapolé par relation, pondéré par les occurrences (intervalle bootstrap à 95 %) : **646
+faits dits clairement [570 – 721], 882 avec les « partiel » [812 – 959]** — soit 34 % à 46 % des 1 913 ; le reste, 1 030 à 1 270, est
+cité sans être dit, et doit rester non écrit. Par relation (dits / avec partiels) : lieu de mort 18 / 23 % (84 / 109 faits), lieu de
+naissance 9 / 18 % (42 / 80), employeur 73 / 93 % (95 / 121), mère 84 / 94 % (81 / 91), lieu d'inhumation 13 / 16 %, nationalité 20 /
+73 %, père 50 %, études 59 / 72 %, compositeur 13 / 44 %, cause de mort 63 / 100 %, distinction 80 / 90 %, réalisateur 75 / 83 %.
+Par sous-cause du banc : « aucun lien direct » 35 / 47 % dits, « reliés par un autre rôle » 26 / 43 % seulement (la plupart sont des
+nationalités lues comme lieu de naissance, des rôles de lecteur faux), « le sujet n'est pas une notion » 88 %, « la date n'est pas dans
+la base » 83 %.
+
+**Les causes chiffrées (état : mesuré).** `tracer_fait.tracer` sur les 260 faits lus « oui » ou « partiel » (336 occurrences) : **règle
+102** (les deux noms sont dans la même phrase de l'arbre, aucune règle ne les relie — « professor at the University of Virginia »,
+« daughter of Philip II by Audata », « dying of pneumonia »), **fusion 59** (un nom coupé ou absorbé : « Mimar Sinan University » et « Fine
+Arts » séparés au « of », « Academy Award » et « Best Documentary Short Subject », et le sujet nommé autrement que l'article — « Infante
+D. Pedro, Duke of Coimbra » pour l'article « Peter, Duke of Coimbra »), **rôle 54** (une opération relie les deux, sous un autre rôle :
+`execute`, `slay`, `assassinate` au lieu de `die` ; et surtout des lecteurs appris — `direct{agent: sam white, patient: encino}`,
+`conjoint` pour une mère, `parent{pere: mike ashley}` pour une société), **coréférence 32** (« Rivera, along with six others, died … » non
+ramené à « Jenni Rivera »), spaCy 8, écriture 3, résolution 2. Contrôle de la part « nom » : sur 159 faits « non écrit » dont le sujet est
+nommé dans la question autrement que le titre de son article, 84 sont écrits justes sous ce titre — seul le nom manque (banc rejoué avec
+le titre pour sujet, base intermédiaire).
+
+**Ce qui est fait (état : décidé et fait, 26 octobre 2026 au soir ; un témoin `CORTEX_SANS_CORRECTION=<nom>` par correction).**
+1. `lieux._mort_donnee_ou_accidentelle` (`mort_donnee`) : le lieu d'une mort que `die` ne porte pas — un verbe de mort donnée AU PASSIF
+   (`execute`, `kill`, `slay`, `assassinate`, `murder`, `behead`, `hang`… ; « put to death »), y compris sous son complément d'agent
+   (« executed by firing squad in Pest ») ; l'événement de la mort (« died in a plane crash near Monterrey », « died from a heart attack in
+   San Diego ») ; « where » (« moved to Florence, where he died » : un lieu connu ou le complément d'un verbe de déplacement, jamais une
+   personne) ; « was found dead at … ». Garde-fous : un film (`parente._titre_est_une_oeuvre`) ne reçoit pas la mort d'un personnage ; un
+   titre, une langue ou un nom annoncé par « courtesy name » n'est pas un lieu (`_nom_qui_n_est_pas_un_lieu`).
+2. `parente._parents_par_qui` (`mere_par`) : l'autre parent que la phrase ne coordonne pas — « daughter of Philip II by Audata », « by his
+   second marriage to Mariam Tsitsishvili » (avec possesseur : « Electress … by marriage to Rupert I » est son mariage à elle), « and his
+   queen / mistress / khatun, Y », « and a wealthy heiress, Sibyl de Neufmarché » ; jamais sur « one of the children of » (l'enfant n'est pas
+   nommé) ni sur un nom fusionné avec « wife » ou « daughter ».
+3. `regles/carriere.py` (`carriere`) : `work{agent: P, lieu: O}` (« professor / fellow / correspondent / faculty member at / for / of O »,
+   « taught at O ») ; `study{agent: P, lieu: O}` (« a B.A. from O », « a graduate of O », « his alma mater, O », « After graduating from O »
+   sans sujet propre) ; `receive{agent: P, patient: D}` (« the recipient of D », « was awarded D », « was inducted into D »). Garde-fous :
+   pas un pays, pas une personne (« clerk for Circuit Judge Henry Friendly »), pas une discipline (« Chair of the Department of Sociology »),
+   pas un nom coupé (« Institut d'études politiques de Paris » lu « paris », « Rain or Shine »), pas un mot générique seul (« news », « high
+   school », « prize »), « fellow » seulement d'un établissement d'enseignement (« Fellow of the Royal Society of Medicine » est une
+   distinction).
+4. `regles/deces.py` (`cause_deces`) : `die{agent: P, cause: C}` — « dying of pneumonia » (sujet par remontée), « died after a short
+   illness », « died after suffering a stroke », « due to complications from a stroke », « his death by euthanasia », « executed by firing
+   squad ». Une cause seulement après le verbe, jamais « complication » ou « consequences » seuls.
+5. `ingestion/autres_noms.py` (`autres_noms`) : les autres noms de l'article, lus dans les mots bruts (avant fusion) de sa première phrase,
+   écrits en `alias` de la clé — le sujet qui ouvre la phrase et ses désignations (« infante d. pedro duke of coimbra »), « born X », « known
+   as X » (chaque coordonné à part), un nom après un nom de langue (« Croatian: Jelena Zrinska »), et pour une œuvre son titre dans une autre
+   langue (« El Cantar de mi ciudad », « Pasaporte a Río »). Pas « styled X » ni un titre de pairie seul (« Earl Gower » a été porté par le
+   père et le fils : en faire l'alias du fils rendait juste, au banc, un père faux).
+6. `dates.annees_anciennes_apres_le_sujet` (`annees_designation`) : la désignation « of X » du sujet est sautée (« Oda of Metz (ca. 910 – …) »),
+   un nombre devant une date complète est une année (« Ma Xisheng (899 – August 15, 932) »), « after 823 » ; `dates.annees_anciennes_de_la_mort`
+   (`annees_mort`) : « (died 834) », « (d. c. 998) », « killed in 802 » ; « (r. 405–420) » n'est jamais une mort. La parenthèse ne prend plus
+   pour lieu un titre ou un nom annoncé (« formally Crown Prince Yin »).
+7. Tests : `test_carriere.py`, `test_deces.py`, `test_autres_noms.py`, et un test par forme dans `test_lieux.py`, `test_parente.py`,
+   `test_dates.py` (238 verts).
+
+**Mesuré** (base `2wiki-contextes.non-ecrit.rkyv` ; témoin reconstruit du même arbre sans ces changements, identique octet pour octet à
+`2wiki-contextes.homonymes.rkyv`) : **non écrit 1 913 → 1 754** ; **écrit juste 28 160 → 28 380** (90,5 → 91,2 %) ; **écrit faux 749 →
+732** ; absent des paragraphes 298 → 254 ; **juste et lu 26 294 → 26 496** (84,5 → 85,1 %) ; compose 7 780 → 7 805 (61,9 → 62,1 %). Par
+relation, écrit juste : employeur 15 → 59, études 146 → 169, cause de mort 33 → 48, lieu de mort 429 → 460, mère 985 → 1 006, père 2 866
+→ 2 896, réalisateur 7 504 → 7 520, distinction 79 → 85, date de mort 2 514 → 2 524. **Avec le voisinage du §8.10** (rebasé sur le commit 997e606), contre un témoin au même code où ces sept corrections sont retirées
+(`CORTEX_SANS_CORRECTION=mort_donnee,mere_par,carriere,cause_deces,autres_noms,annees_designation,annees_mort`, qui redonne exactement le
+banc de 997e606) : non écrit 2 019 → 1 854, écrit juste 28 109 → 28 331, écrit faux 699 → 687, absent 293 → 248, **juste et lu 26 422 →
+26 626 (84,9 → 85,6 %)**, compose 7 828 → 7 854 (62,2 → 62,5 %) ; 249 tests verts. Ce que chaque correction apporte (base complète moins elle, `CORTEX_SANS_CORRECTION=<nom>`, en écrit juste / juste et lu / écrit faux) :
+`autres_noms` +86 / +70 / −7 (et « absent des paragraphes » 290 → 254 : le nom de la question atteint enfin l'article) ; `carriere` +72 /
++73 / −2 ; `mort_donnee` +29 / +25 / −8 ; `cause_deces` +15 / +15 / +1 ; `mere_par` +10 / +11 / 0 ; `annees_designation` et `annees_mort`
++8 / +8 / −1. Les 260 faits connaissables lus : 57 écrits justes (81 occurrences). Revers : 9 faits « juste et lu » deviennent « juste ambigu » (une seconde valeur vraie — « Andover Theological Seminary »
+pour Nathan Lord — ou un alias qui rapproche deux homonymes : « abu kalijar marzuban ») ; 2 « non écrit » deviennent « écrit faux »
+(la valeur écrite est celle de la phrase, la preuve en dit une autre : « illness » pour « edema », West Point pour « Army »).
+
+**Précision lue.** 60 faits devenus « écrit juste », tirés au hasard : 57 lisent la valeur de la phrase ; les 3 autres — « paris » pour
+l'Institut d'études politiques, un père « Earl Gower » atteint par un titre de courtoisie, un grand-père écrit en parent (fait antérieur,
+rendu atteignable par un alias) — : les deux premiers sont corrigés (garde-fous des points 3 et 5). Sur les opérations nouvelles de tout
+le corpus (quatre lectures de 50 à 87 opérations tirées sur 1 500 à 2 000 documents, chaque erreur de forme corrigée avant la suivante ; la
+dernière, 60 opérations alias compris) : 52 justes et bien écrites, 7 justes mais sous un nom coupé par la fusion (« new york new haven »
+pour le « New York, New Haven and Hartford Railroad », « inns » pour « Inns of Court », « a.k.a the legend of bigfoot » — ce dernier écarté
+depuis), 1 fausse (« died … from the Manchu Plain Yellow Banner Fuca clan » lu comme une cause — « from » n'accepte plus qu'une maladie).
+La cible de 95 % est tenue sur les faits du banc (57 / 60), pas encore sur les noms écrits (52 / 60) ; les erreurs restantes connues
+viennent d'un pronom mal ramené en amont (« he » de Dafydd ramené à « Emma of Anjou » : `lieu_mort england`) ou d'une ville prise pour
+employeur (« secretary at Turin »).
+
+**Ouvert.** (a) La coréférence (32 des 260 lus) ; (b) la fusion des noms à « of » — établissements, distinctions (« Mimar Sinan
+University » / « Fine Arts ») — dans `entites.fusionner_noms_propres` ; (c) les parenthèses dont la ponctuation est perdue par le cache
+d'analyse (« (Moscow – , Bugulma) », « (b. Kraków, … – d. Poznań, …) ») : il faudrait le texte brut ; (d) les rôles faux des lecteurs appris
+(l'autre chantier) ; (e) les 1 030 à 1 270 « non écrit » que la phrase ne dit pas : le banc devrait les classer à part (« cité sans être
+dit ») pour que la cible « 100 % des faits dits » se lise.

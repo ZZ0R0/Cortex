@@ -190,3 +190,19 @@ def test_ingestion_et_chemin():
     assert t.find(t.id("parent"), [(enfant, t.id("xawery żuławski")), (pere, t.id("andrzej żuławski"))]) is not None
     r = Resolveur(t)
     assert Chemins(t, 50).relies(r.resoudre("Xawery Żuławski")[0], r.resoudre("Małgorzata Braunek")[0], 2) == 2
+
+
+def test_mere_par_qui():
+    """L'autre parent que la phrase ne coordonne pas au premier : « by Y », « and his queen, Y » ; pas « by marriage to Y » sans possesseur
+    (c'est le mariage de l'article, pas celui du père)."""
+    cas = [("Renée of Bourbon", "Renée of Bourbon was a French noblewoman. She was a daughter of Gilbert de Bourbon, Count of Montpensier by "
+            "Clara Gonzaga, and sister of Charles de Bourbon, Duke of Bourbon.", "clara gonzaga"),
+           ("Ermesinda", "Ermesinda was a queen of Asturias. She was the daughter of King Pelagius of Asturias and his queen, Gaudiosa.", "gaudiosa")]
+    for (titre, phrase, mere), mots in zip(cas, analyser([p for _, p, _ in cas])):
+        evenements, _ = regle(preparer(mots, titre), titre)
+        meres = {dict(p).get("mere") for v, p, _ in evenements if v == "parent"}
+        assert mere in meres, (titre, evenements)
+    phrase = ("Beatrix of Berg was a German noblewoman. Beatrix of Berg was the daughter of Duke William II of Berg and Electress of the "
+              "Palatinate by marriage to Rupert I, Elector Palatine.")
+    evenements, _ = regle(preparer(next(analyser([phrase])), "Beatrix of Berg"), "Beatrix of Berg")
+    assert not any("rupert" in (dict(p).get("pere", "") + dict(p).get("mere", "")) for v, p, _ in evenements if v == "parent"), evenements
