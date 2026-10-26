@@ -20,7 +20,8 @@ def test_marquer():
 def test_mesurer(tmp_path, monkeypatch):
     monkeypatch.setattr(audit, "DOSSIER_AUDIT", tmp_path)
     monkeypatch.setattr(audit, "JUGEMENTS", tmp_path)
-    fait = {"pid": "P19", "relation": "place of birth", "sorte": "sujet", "sujet_dans_la_phrase": "nom", "phrase": "x"}
+    fait = {"pid": "P19", "relation": "place of birth", "sorte": "sujet", "sujet_dans_la_phrase": "nom", "phrase": "Smith was born in Warsaw",
+            "position": {"debut": 18, "fin": 24}}
     fiches = [{"id": "a", "strate": "frequente", "fait": fait}, {"id": "b", "strate": "frequente", "fait": dict(fait, sujet_dans_la_phrase="aucun")},
               {"id": "c", "strate": "frequente", "fait": fait}, {"id": "n1", "strate": "negatif"}, {"id": "n2", "strate": "negatif"}]
     (tmp_path / "vague1.fiches.jsonl").write_text("\n".join(json.dumps(x) for x in fiches), encoding="utf-8")

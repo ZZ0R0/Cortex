@@ -127,3 +127,15 @@ def test_filtres():
     assert garder(fait("P17", "He was born and raised in Chennai, Tamil Nadu, India.", "India", "tiers", "tiers", "Tamil Nadu"))
     assert not garder(fait("P495", "Mantic Ritual is an American thrash metal band.", "American", "tiers", "tiers", "thrash metal"))
     assert garder_negatif({"a": {"qid": "Q1", "nom": "Cullen Landis"}}) and not garder_negatif({"a": {"qid": "Q2", "sujet": True}})
+
+
+def test_filtres_de_la_deuxieme_vague():
+    from jeux.wikidata_aligner import garder
+
+    def fait(pid, phrase, objet):
+        d = phrase.index(objet)
+        return {"pid": pid, "phrase": phrase, "position": {"debut": d, "fin": d + len(objet)}, "sorte": "sujet", "sujet_dans_la_phrase": "nom"}
+    assert not garder(fait("P108", "George proceeded to Stanford University where she earned her Ph.D.", "Stanford University"))
+    assert garder(fait("P108", "Cook was an associate professor at the University of Texas at Austin.", "University of Texas at Austin"))
+    assert not garder(fait("P495", "The Sons of Odin is a 2006 EP by the American heavy metal band Manowar.", "American"))
+    assert garder(fait("P495", "María Belén is a Mexican children's telenovela.", "Mexican"))

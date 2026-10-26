@@ -646,10 +646,21 @@ FILTRES_PAR_RELATION: dict[str, re.Pattern] = {
     "P25": _mots("sons?", "daughters?", "child(?:ren)?", "mother", "born to", "parents?", "heir"),
     "P40": _mots("sons?", "daughters?", "child(?:ren)?", "father", "mother", "fathered", "had", "heir", "parents?"),
     "P3373": _mots("brothers?", "sisters?", "siblings?", "twins?", "half-brother", "half-sister"),
+    # ajouté après la deuxième vague (2 employeurs faux sur 4 : « earned her Ph.D. at Stanford », « played Rugby fives for Oxford »)
+    "P108": _mots("professor", "professorship", "lecturer", "lectured", "taught", "teach(?:es|ing)?", "work(?:ed|s|ing)?", "employ\\w*",
+                  "joined", "hired", "director", "fellow", "faculty", "staff", "research(?:er)?", "appointed", "position", "chair",
+                  "dean", "curator", "engineer", "career", "emeritus", "editor", "reporter", "correspondent", "columnist", "manager",
+                  "president", "executive", "officer", "served", "head", "founded", "consultant", "analyst", "designer"),
 }
 AVANT: dict[str, re.Pattern] = {
     # le métier dit en attribut ou en apposition : « is an American actor », « became a lawyer », « worked as a journalist »
     "P106": _mots("is", "was", "are", "were", "became", "becomes", "become", "as", "worked", "works", "served", "career", "turned"),
+}
+# ajouté après la deuxième vague : le gentilé du pays d'origine qualifie une personne (« by the American heavy metal band Manowar »,
+# « recorded by American country music artist George Strait ») — l'origine de l'œuvre n'est pas dite
+INTERDITS_APRES: dict[str, re.Pattern] = {
+    "P495": _mots("singers?", "bands?", "artists?", "musicians?", "rappers?", "groups?", "actors?", "actress(?:es)?", "directors?",
+                  "composers?", "writers?", "authors?", "novelists?", "poets?", "songwriters?", "producers?", "duo", "DJ", "comedians?"),
 }
 INTERDITS_AVANT: dict[str, re.Pattern] = {
     # « a 4–1 loss against RB Leipzig », « assistant manager of FC Den Bosch »
@@ -667,7 +678,8 @@ def garder(fait: dict) -> bool:
     """Le filtre de la version filtrée (voir les comptes de l'audit ci-dessus).
 
     Un fait du sujet est gardé si la phrase nomme le sujet ou le reprend par un pronom, et, pour une relation de `FILTRES_PAR_RELATION`,
-    si la phrase a l'un de ses mots (`AVANT` : juste avant l'objet ; `INTERDITS_AVANT` : pas juste avant). Un fait entre tiers est gardé
+    si la phrase a l'un de ses mots (`AVANT` : juste avant l'objet ; `INTERDITS_AVANT` / `INTERDITS_APRES` : pas juste avant / juste
+    après). Un fait entre tiers est gardé
     si c'est l'appartenance d'un lieu (`RELATIONS_TIERS_GARDEES`) et que les deux noms ne sont séparés que par une chaîne de lieux.
     Exemple : « He was born in Warsaw » → gardé ; « Simic-Mitrovic was born in Belgrade » pour un lieu de mort → écarté (ni « died », ni
     « death ») ; « … in Chennai, Tamil Nadu, India » (Tamil Nadu, country, India) → gardé ; « an American thrash metal band » (thrash
@@ -688,6 +700,9 @@ def garder(fait: dict) -> bool:
     avant = phrase[max(0, debut_objet - 60):debut_objet]
     motif = AVANT.get(fait["pid"])
     if motif is not None and not motif.search(avant):
+        return False
+    motif = INTERDITS_APRES.get(fait["pid"])
+    if motif is not None and motif.search(phrase[fait["position"]["fin"]:fait["position"]["fin"] + 40]):
         return False
     motif = INTERDITS_AVANT.get(fait["pid"])
     return motif is None or not motif.search(phrase[max(0, debut_objet - 40):debut_objet])

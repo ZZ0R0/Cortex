@@ -35,7 +35,7 @@ RACINE_POC = Path(__file__).resolve().parents[1]
 if str(RACINE_POC) not in sys.path:
     sys.path.insert(0, str(RACINE_POC))
 
-from jeux.wikidata_aligner import SORTIE, garder  # noqa: E402
+from jeux.wikidata_aligner import SORTIE, garder, garder_negatif  # noqa: E402
 
 DOSSIER_AUDIT = SORTIE / "audit"
 JUGEMENTS = RACINE_POC / "mesures"
@@ -62,8 +62,10 @@ def lire_faits(chemins: list[Path]):
                 yield json.loads(ligne)
 
 
-def tirer(vague: int, parts: int = 24, graine: int = 7, partage: str = "train", condition=None) -> dict:
-    """Le tirage de l'audit (voir l'en-tête). `condition(fait)` : ne tirer que les faits qui la vérifient (la réaudit filtrée)."""
+def tirer(vague: int, parts: int = 24, graine: int = 7, partage: str = "train", condition=None, par_relation: int = 8, rares: int = 60,
+          nombre_negatifs: int = 100, condition_negatif=None) -> dict:
+    """Le tirage de l'audit (voir l'en-tête). `condition(fait)` : ne tirer que les faits qui la vérifient (la réaudit filtrée) ;
+    `condition_negatif` de même pour les négatifs ; `par_relation` faits par relation fréquente, `rares` relations rares."""
     hasard = random.Random(graine + vague)
     fichiers = sorted((SORTIE / partage).glob("faits-part*.jsonl.gz"))
     choisis = hasard.sample(fichiers, min(parts, len(fichiers)))
@@ -84,17 +86,19 @@ def tirer(vague: int, parts: int = 24, graine: int = 7, partage: str = "train", 
     classement = [cle for cle, _ in vus.most_common()]
     fiches = []
     for cle in classement[:30]:
-        for fait in hasard.sample(reservoirs[cle], min(8, len(reservoirs[cle]))):
+        for fait in hasard.sample(reservoirs[cle], min(par_relation, len(reservoirs[cle]))):
             fiches.append(("frequente", cle, fait))
-    rares = classement[30:300]
-    for cle in hasard.sample(rares, min(60, len(rares))):
+    relations_rares = classement[30:300]
+    for cle in hasard.sample(relations_rares, min(rares, len(relations_rares))):
         fiches.append(("rare", cle, hasard.choice(reservoirs[cle])))
     negatifs = []
     for chemin in choisis[:4]:
         with gzip.open(str(chemin).replace("/faits-", "/negatifs-"), "rt", encoding="utf-8") as f:
             for ligne in f:
-                negatifs.append(json.loads(ligne))
-    negatifs = hasard.sample(negatifs, min(100, len(negatifs)))
+                n = json.loads(ligne)
+                if condition_negatif is None or condition_negatif(n):
+                    negatifs.append(n)
+    negatifs = hasard.sample(negatifs, min(nombre_negatifs, len(negatifs)))
     DOSSIER_AUDIT.mkdir(parents=True, exist_ok=True)
     with open(DOSSIER_AUDIT / f"vague{vague}.fiches.jsonl", "w", encoding="utf-8") as f, \
             open(DOSSIER_AUDIT / f"vague{vague}.a_juger.tsv", "w", encoding="utf-8") as g:
@@ -173,7 +177,11 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--filtres", action="store_true", help="tirer seulement des faits gardés par le filtre (réaudit)")
     a = p.parse_args(argv)
     if a.etape == "tirer":
-        print(json.dumps(tirer(a.vague, a.parts, condition=garder if a.filtres else None), ensure_ascii=False))
+        if a.filtres:   # la réaudit : 4 faits par relation fréquente, 30 relations rares, 50 négatifs, tous gardés par les filtres
+            r = tirer(a.vague, a.parts, condition=garder, par_relation=4, rares=30, nombre_negatifs=50, condition_negatif=garder_negatif)
+        else:
+            r = tirer(a.vague, a.parts)
+        print(json.dumps(r, ensure_ascii=False))
     else:
         r = mesurer(a.vague)
         (DOSSIER_AUDIT / f"vague{a.vague}.mesure.json").write_text(json.dumps(r, ensure_ascii=False, indent=1), encoding="utf-8")

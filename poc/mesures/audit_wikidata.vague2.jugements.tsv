@@ -1,0 +1,204 @@
+# Jugements de la deuxième vague de l'audit du corrigé V2 (audit_wikidata.py tirer --vague 2 --filtres), lus le 26 octobre 2026 sur
+# poc/data/jeux/wikidata-aligne/audit/vague2.fiches.jsonl : 150 faits GARDÉS par les filtres de la première vague (4 par relation pour les
+# 30 plus fréquentes, 30 relations rares) et 50 négatifs gardés (entre tiers). Mêmes règles que la première vague.
+# id	oui|non|douteux	justification
+v2fait-000	oui	
+v2fait-001	oui	
+v2fait-002	oui	
+v2fait-003	oui	
+v2fait-004	oui	
+v2fait-005	oui	
+v2fait-006	oui	
+v2fait-007	oui	
+v2fait-008	oui	
+v2fait-009	oui	
+v2fait-010	oui	
+v2fait-011	oui	
+v2fait-012	oui	
+v2fait-013	oui	
+v2fait-014	oui	
+v2fait-015	oui	
+v2fait-016	douteux	« A rural settlement in the area of Assiano has probably existed » : la nature dite en passant
+v2fait-017	oui	
+v2fait-018	oui	
+v2fait-019	oui	
+v2fait-020	douteux	a représenté l'Autriche aux Jeux : nationalité impliquée
+v2fait-021	oui	
+v2fait-022	oui	
+v2fait-023	oui	
+v2fait-024	oui	
+v2fait-025	oui	
+v2fait-026	oui	
+v2fait-027	oui	
+v2fait-028	oui	
+v2fait-029	oui	
+v2fait-030	oui	
+v2fait-031	oui	
+v2fait-032	oui	
+v2fait-033	oui	
+v2fait-034	douteux	« Born near St. Clairsville » : près de
+v2fait-035	douteux	« a politician from Barbados » : origine, pas lieu de naissance dit
+v2fait-036	oui	
+v2fait-037	oui	
+v2fait-038	oui	
+v2fait-039	oui	
+v2fait-040	oui	
+v2fait-041	oui	
+v2fait-042	oui	
+v2fait-043	oui	
+v2fait-044	oui	
+v2fait-045	oui	
+v2fait-046	oui	
+v2fait-047	oui	
+v2fait-048	oui	
+v2fait-049	oui	
+v2fait-050	oui	
+v2fait-051	oui	
+v2fait-052	oui	
+v2fait-053	oui	
+v2fait-054	oui	
+v2fait-055	oui	
+v2fait-056	oui	
+v2fait-057	oui	
+v2fait-058	douteux	le défilé de la collection a lieu le 3 mars 2006 : création impliquée
+v2fait-059	oui	
+v2fait-060	douteux	album d'un groupe de hardcore punk : genre de l'album impliqué
+v2fait-061	oui	
+v2fait-062	oui	
+v2fait-063	oui	
+v2fait-064	non	sortie au Japon d'un jeu publié d'abord ailleurs : pas le pays d'origine
+v2fait-065	douteux	EP d'un groupe américain : origine impliquée par le groupe
+v2fait-066	non	chanson d'un Anglais, single d'une chanteuse américaine : origine non dite
+v2fait-067	douteux	chanson enregistrée par un artiste américain : origine impliquée
+v2fait-068	oui	
+v2fait-069	non	« written and directed by Funke Akindele » : réalisatrice, pas actrice
+v2fait-070	oui	
+v2fait-071	oui	
+v2fait-072	non	M.A. et Ph.D. à Stanford : études, pas employeur
+v2fait-073	non	joue au rugby fives pour l'université : pas employeur
+v2fait-074	oui	
+v2fait-075	oui	
+v2fait-076	oui	
+v2fait-077	oui	
+v2fait-078	oui	
+v2fait-079	douteux	« music scored by » : compositeur plutôt qu'interprète
+v2fait-080	oui	
+v2fait-081	oui	
+v2fait-082	oui	
+v2fait-083	oui	
+v2fait-084	oui	
+v2fait-085	oui	
+v2fait-086	oui	
+v2fait-087	oui	
+v2fait-088	oui	
+v2fait-089	oui	
+v2fait-090	douteux	le genre est nommé par une autre espèce (Coregonus albula)
+v2fait-091	oui	
+v2fait-092	oui	
+v2fait-093	douteux	la vallée de Dolores, pas la commune
+v2fait-094	oui	
+v2fait-095	oui	
+v2fait-096	oui	
+v2fait-097	oui	
+v2fait-098	oui	
+v2fait-099	oui	
+v2fait-100	douteux	l'année vient du nom de la saison « 2016 NASCAR … Series »
+v2fait-101	oui	
+v2fait-102	oui	
+v2fait-103	oui	
+v2fait-104	oui	
+v2fait-105	oui	
+v2fait-106	oui	
+v2fait-107	oui	
+v2fait-108	oui	
+v2fait-109	oui	
+v2fait-110	oui	
+v2fait-111	oui	
+v2fait-112	oui	
+v2fait-113	oui	
+v2fait-114	oui	
+v2fait-115	oui	
+v2fait-116	oui	
+v2fait-117	non	l'histoire de l'oxygénateur en général : rien sur l'oxygénateur à membrane
+v2fait-118	oui	
+v2fait-119	oui	
+v2fait-120	non	« a song by … Vanity » : interprète, pas parolière
+v2fait-121	non	le quartier est au sud de Copenhague : rien sur le propriétaire
+v2fait-122	oui	
+v2fait-123	oui	
+v2fait-124	oui	
+v2fait-125	non	« the story of a young Sydney garage band » : lieu du récit, pas de tournage
+v2fait-126	oui	
+v2fait-127	douteux	« a Kumyk state » : langue officielle impliquée
+v2fait-128	oui	
+v2fait-129	oui	
+v2fait-130	oui	
+v2fait-131	douteux	fondé par Natsios : fondateur, pas président dit
+v2fait-132	oui	
+v2fait-133	oui	
+v2fait-134	oui	
+v2fait-135	oui	
+v2fait-136	douteux	« developed by » : pas producteur délégué dit
+v2fait-137	oui	
+v2fait-138	oui	
+v2fait-139	douteux	la gare de Jiangmen dans une liste de gares reliées : terminus non dit
+v2fait-140	oui	
+v2fait-141	douteux	date de mise en ligne sur Netflix ; la première diffusion est le 25 juillet
+v2fait-142	oui	
+v2fait-143	oui	
+v2fait-144	oui	
+v2fait-145	non	« animated Belgian film » : origine, pas lieu du récit
+v2fait-146	douteux	« Finnish professional ice hockey winger » : nationalité
+v2fait-147	oui	
+v2fait-148	oui	
+v2fait-149	oui	
+v2neg-000	douteux	« at the 1983 ICF … Championships in Tampere » : le lieu de l'édition 1983, pas de la série
+v2neg-001	non	
+v2neg-002	non	
+v2neg-003	oui	« Zepho was an angel » : nature
+v2neg-004	oui	« Her Imperial Highness » : son titre
+v2neg-005	non	
+v2neg-006	douteux	a concouru aux Jeux de 2014 pour la Suisse : pays participant
+v2neg-007	non	
+v2neg-008	non	
+v2neg-009	non	
+v2neg-010	douteux	l'équipe de baseball du lycée : sport de l'équipe
+v2neg-011	non	
+v2neg-012	non	
+v2neg-013	non	
+v2neg-014	non	
+v2neg-015	non	
+v2neg-016	non	
+v2neg-017	non	
+v2neg-018	non	
+v2neg-019	non	
+v2neg-020	non	
+v2neg-021	non	
+v2neg-022	non	
+v2neg-023	non	
+v2neg-024	non	
+v2neg-025	douteux	a représenté les États-Unis aux Jeux de la jeunesse : pays participant
+v2neg-026	non	
+v2neg-027	non	
+v2neg-028	non	
+v2neg-029	non	
+v2neg-030	non	
+v2neg-031	oui	« organised by the Asian Volleyball Confederation » : organisateur
+v2neg-032	non	
+v2neg-033	non	
+v2neg-034	non	
+v2neg-035	non	
+v2neg-036	non	
+v2neg-037	non	
+v2neg-038	non	
+v2neg-039	non	
+v2neg-040	non	
+v2neg-041	non	
+v2neg-042	non	
+v2neg-043	non	
+v2neg-044	non	
+v2neg-045	non	
+v2neg-046	non	
+v2neg-047	non	
+v2neg-048	non	
+v2neg-049	non	
