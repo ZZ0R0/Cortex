@@ -160,6 +160,33 @@ JEUX: dict[str, dict] = {
         "compte": "parquet",
         "attendu": 5_810,
     },
+    # ---- Wikidata (ajouté le 26 octobre 2026, PLAN-INTELLECT §8 « Le jeu V2 Wikipédia × Wikidata ») : le corrigé
+    # ---- d'ingestion fabriqué par alignement des faits Wikidata sur le texte de Wikipédia anglais.
+    "wikidata": {
+        "source": "http-fichiers",
+        "version": "wikidata-20261023-truthy-BETA (dateModified 2026-10-23T09:01:41Z) ; tables enwiki du 1er octobre 2026",
+        "fichiers_http": [
+            {"fichier": "enwiki-latest-page_props.sql.gz", "connexions": 1,
+             "urls": ["https://dumps.wikimedia.org/enwiki/latest/enwiki-latest-page_props.sql.gz"]},
+            {"fichier": "enwiki-latest-redirect.sql.gz", "connexions": 1,
+             "urls": ["https://dumps.wikimedia.org/enwiki/latest/enwiki-latest-redirect.sql.gz"]},
+            {"fichier": "enwiki-latest-page.sql.gz", "connexions": 2,
+             "urls": ["https://dumps.wikimedia.org/enwiki/latest/enwiki-latest-page.sql.gz"]},
+            {"fichier": "latest-truthy.nt.bz2", "connexions": 8, "sha1": "159a2ed352169dc7a7e00bf2849d7c72c4842675",
+             "urls": ["https://mirror.accum.se/mirror/wikimedia.org/other/wikibase/wikidatawiki/latest-truthy.nt.bz2",
+                      "https://mirror.accum.se/mirror/wikimedia.org/other/wikibase/wikidatawiki/latest-truthy.nt.bz2",
+                      "https://dumps.wikimedia.org/wikidatawiki/entities/latest-truthy.nt.bz2"]},
+        ],
+        "licence": "Wikidata : CC0 1.0 (en-tête du dump : cc:license publicdomain/zero/1.0 ; page Wikidata:Database_download) ; "
+                   "tables enwiki (titres, redirections, lien page → élément Wikidata) : métadonnées de Wikipédia, "
+                   "CC BY-SA 4.0 / GFDL, vérifié le 26 octobre 2026",
+        "description": "Wikidata « truthy » en N-Triples bz2 (43,6 Go compressé, ~760 Go décompressé, jamais décompressé sur "
+                       "disque) : les déclarations de meilleur rang (wdt:P…), libellés et alias dans toutes les langues ; "
+                       "SANS les liens vers les articles Wikipédia (sitelinks), d'où les trois tables de Wikipédia anglais : "
+                       "page (titre ↔ numéro de page), page_props (numéro de page → élément Wikidata, wikibase_item), "
+                       "redirect (titre redirigé → titre cible). Matière du corrigé d'ingestion V2 (poc/jeux/wikidata_*.py).",
+        "compte": "aucun",
+    },
     "simplequestions": {
         "source": "http",
         "url": "https://www.dropbox.com/s/tohrsllcfy7rch4/SimpleQuestions_v2.tgz?dl=1",

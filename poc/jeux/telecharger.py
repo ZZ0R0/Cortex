@@ -35,6 +35,8 @@ from catalogue_jeux import JEUX  # noqa: E402
 
 DOSSIER_PAR_DEFAUT = Path(__file__).resolve().parents[1] / "data" / "jeux"
 MORCEAU = 8 << 20  # 8 Mio par lecture HTTP
+# Wikimedia répond 403 à l'agent par défaut de `requests` (règle : un User-Agent qui dit qui on est et comment joindre)
+ENTETES = {"User-Agent": "Cortex-POC/0.1 (recherche ; robinfelez@gmail.com) python-requests"}
 
 
 def sha256_fichier(chemin: Path) -> str:
@@ -102,7 +104,7 @@ def telecharger_http(url: str, destination: Path) -> None:
     partiel = destination.with_name(destination.name + ".part")
     deja = partiel.stat().st_size if partiel.exists() else 0
     entetes = {"Range": f"bytes={deja}-"} if deja else {}
-    with requests.get(url, headers=entetes, stream=True, timeout=60, allow_redirects=True) as reponse:
+    with requests.get(url, headers={**ENTETES, **entetes}, stream=True, timeout=60, allow_redirects=True) as reponse:
         if reponse.status_code == 416:  # le fichier partiel est déjà complet
             partiel.rename(destination)
             return
@@ -121,12 +123,142 @@ def telecharger_http(url: str, destination: Path) -> None:
     partiel.rename(destination)
 
 
+def morceaux_a_faire(octets_total: int, taille_morceau: int, faits: set[int]) -> list[tuple[int, int, int]]:
+    """Les morceaux d'un fichier qui restent à télécharger : (numéro, premier octet, dernier octet inclus).
+
+    Exemple : un fichier de 300 octets, morceaux de 128, morceau 1 déjà fait → [(0, 0, 127), (2, 256, 299)].
+    """
+    morceaux = []
+    for numero, debut in enumerate(range(0, octets_total, taille_morceau)):
+        if numero not in faits:
+            morceaux.append((numero, debut, min(debut + taille_morceau, octets_total) - 1))
+    return morceaux
+
+
+def telecharger_http_par_morceaux(urls: list[str], destination: Path, octets_total: int, connexions: int = 8,
+                                  taille_morceau: int = 128 << 20) -> None:
+    """Télécharge un gros fichier en plusieurs connexions à la fois, par morceaux, sur plusieurs miroirs, avec reprise.
+
+    À quoi ça sert : le dump Wikidata « truthy » fait 43,6 Go ; une seule connexion au serveur de Wikimedia donne 3,8 Mo/s
+    (3 h 10), le miroir accum.se 8 Mo/s par connexion, et six connexions ensemble ~20 Mo/s (mesuré le 26 octobre 2026).
+
+    Exemple : `telecharger_http_par_morceaux([miroir, wikimedia], Path("latest-truthy.nt.bz2"), 43_585_365_041, 8)` →
+    325 morceaux de 128 Mio ; la connexion k prend ses morceaux au miroir `urls[k % len(urls)]` (au suivant si une erreur).
+
+    Ce qu'elle fait : crée `destination.part` à la taille finale (fichier creux : la place n'est prise qu'à l'écriture),
+    écrit chaque morceau à sa place (`os.pwrite`), note les morceaux finis dans `destination.part.morceaux` (un numéro par
+    ligne) ; à la relance, les morceaux notés sont sautés. Un morceau dont la taille reçue n'est pas la bonne est refait.
+    À la fin, `.part` est renommé.
+    """
+    import os
+    import queue
+    import threading
+    import time
+
+    import requests
+
+    partiel = destination.with_name(destination.name + ".part")
+    journal = destination.with_name(destination.name + ".part.morceaux")
+    with open(partiel, "ab") as f:
+        if f.tell() < octets_total:
+            f.truncate(octets_total)
+    faits = {int(l) for l in journal.read_text().split()} if journal.exists() else set()
+    file_attente: queue.Queue = queue.Queue()
+    for m in morceaux_a_faire(octets_total, taille_morceau, faits):
+        file_attente.put(m)
+    verrou = threading.Lock()
+    recus = [0]
+    debut_horloge = time.time()
+    descripteur = os.open(partiel, os.O_WRONLY)
+
+    def ouvrier(rang: int) -> None:
+        essais = 0
+        while True:
+            try:
+                numero, premier, dernier = file_attente.get_nowait()
+            except queue.Empty:
+                return
+            url = urls[(rang + essais) % len(urls)]
+            try:
+                position = premier
+                with requests.get(url, headers={**ENTETES, "Range": f"bytes={premier}-{dernier}"}, stream=True, timeout=60) as r:
+                    if r.status_code != 206:
+                        raise IOError(f"réponse {r.status_code} au lieu de 206")
+                    for bloc in r.iter_content(chunk_size=1 << 20):
+                        os.pwrite(descripteur, bloc, position)
+                        position += len(bloc)
+                        with verrou:
+                            recus[0] += len(bloc)
+                if position != dernier + 1:
+                    raise IOError(f"morceau {numero} incomplet : {position - premier} octets sur {dernier + 1 - premier}")
+                with verrou, open(journal, "a") as j:
+                    j.write(f"{numero}\n")
+                essais = 0
+            except Exception as erreur:  # noqa: BLE001 — réseau : on remet le morceau et on change de miroir
+                print(f"\n      connexion {rang}, morceau {numero} : {erreur} ; on recommence", file=sys.stderr)
+                file_attente.put((numero, premier, dernier))
+                essais += 1
+                time.sleep(min(60, 5 * essais))
+
+    fils = [threading.Thread(target=ouvrier, args=(k,), daemon=True) for k in range(connexions)]
+    for t in fils:
+        t.start()
+    while any(t.is_alive() for t in fils):
+        time.sleep(30)
+        with verrou:
+            vitesse = recus[0] / max(1.0, time.time() - debut_horloge)
+            fini = len(journal.read_text().split()) if journal.exists() else 0
+        print(f"      {fini} morceaux finis, {recus[0] / 1e9:,.1f} Go reçus cette fois, {vitesse / 1e6:,.1f} Mo/s",
+              file=sys.stderr, flush=True)
+    os.close(descripteur)
+    reste = morceaux_a_faire(octets_total, taille_morceau, {int(l) for l in journal.read_text().split()})
+    if reste:
+        raise SystemExit(f"{len(reste)} morceaux manquent encore : relancer pour reprendre")
+    partiel.rename(destination)
+    journal.unlink()
+
+
+def sha1_fichier(chemin: Path) -> str:
+    """La somme SHA-1 d'un fichier (Wikimedia publie des SHA-1 et des MD5 de ses dumps, pas de SHA-256)."""
+    h = hashlib.sha1()
+    with open(chemin, "rb") as f:
+        for bloc in iter(lambda: f.read(MORCEAU), b""):
+            h.update(bloc)
+    return h.hexdigest()
+
+
+def telecharger_fichiers_http(jeu: dict, dossier: Path) -> None:
+    """Télécharge chaque fichier de `jeu["fichiers_http"]` (plusieurs fichiers, plusieurs miroirs, morceaux en parallèle),
+    et vérifie la somme SHA-1 publiée par Wikimedia quand le catalogue la donne.
+
+    Exemple : le jeu « wikidata » → les trois tables de Wikipédia anglais (`page`, `page_props`, `redirect`), puis
+    `latest-truthy.nt.bz2` (43,6 Go, 8 connexions, SHA-1 159a2ed3…). Un fichier déjà là, à la bonne taille, n'est pas
+    retéléchargé.
+    """
+    for fichier in jeu["fichiers_http"]:
+        destination = dossier / fichier["fichier"]
+        total = taille_http(fichier["urls"][0])
+        if not total:
+            raise SystemExit(f"{fichier['urls'][0]} : pas de taille annoncée (serveur injoignable ou refus)")
+        if destination.exists() and destination.stat().st_size == total:
+            continue
+        print(f"   {fichier['fichier']} : {total / 1e9:,.1f} Go, {fichier.get('connexions', 1)} connexion(s)")
+        telecharger_http_par_morceaux(fichier["urls"], destination, total, fichier.get("connexions", 1))
+        if fichier.get("sha1"):
+            somme = sha1_fichier(destination)
+            if somme != fichier["sha1"]:
+                destination.rename(destination.with_name(destination.name + ".corrompu"))
+                raise SystemExit(f"{fichier['fichier']} : SHA-1 {somme} au lieu de {fichier['sha1']}")
+
+
 def taille_http(url: str) -> int:
     """La taille annoncée par le serveur (en-tête Content-Length), 0 s'il ne la donne pas."""
     import requests
 
     try:
-        with requests.get(url, stream=True, timeout=60, allow_redirects=True) as r:
+        with requests.get(url, headers=ENTETES, stream=True, timeout=60, allow_redirects=True) as r:
+            if r.status_code != 200:
+                return 0
             return int(r.headers.get("Content-Length", 0))
     except requests.RequestException:
         return 0
@@ -217,7 +349,7 @@ def ecrire_manifeste(nom: str, jeu: dict, dossier: Path, version: str) -> dict:
     manifeste = {
         "nom": nom,
         "source": jeu["source"],
-        "origine": jeu.get("depot") or jeu.get("url"),
+        "origine": jeu.get("depot") or jeu.get("url") or [f["urls"] for f in jeu.get("fichiers_http", [])],
         "version": version,
         "licence": jeu["licence"],
         "description": jeu["description"],
@@ -254,6 +386,10 @@ def telecharger(nom: str, racine: Path, forcer: bool = False, marge_go: float = 
             decompresser(destination, dossier)
         supprimer_inutiles(jeu, dossier)
         version = jeu["url"]
+    elif jeu["source"] == "http-fichiers":
+        verifier_place(dossier, sum(taille_http(f["urls"][0]) for f in jeu["fichiers_http"]), marge_go)
+        telecharger_fichiers_http(jeu, dossier)
+        version = jeu["version"]
     else:
         raise SystemExit(f"source inconnue : {jeu['source']}")
     manifeste = ecrire_manifeste(nom, jeu, dossier, version)

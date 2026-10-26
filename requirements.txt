@@ -14,3 +14,4 @@ numpy>=2                 # le POC existant (graphe.npz)
 pytest>=8                # les tests : cd poc && ../.venv/bin/python -m pytest tests -q
 tensorboard>=2.17  # le suivi des entraînements du marcheur (poc/intellect/entrainer_marcheur.py), port 6006
 transformers>=4.50  # le lecteur appris (poc/ingestion/lecteur.py), modèle ouvert MiniLM-L12-H384-uncased (licence MIT) comparé au petit modèle à nous
+indexed_bzip2==1.7.0  # la décompression parallèle du dump Wikidata en flux (poc/jeux/wikidata_extraire.py), jamais décompressé sur disque

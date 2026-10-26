@@ -93,6 +93,8 @@ def compter(manifeste: dict, dossier: Path) -> int:
         return compter_lignes([p for p in choisis if p.suffix in (".tsv", ".csv", ".txt")], entete=True)
     if methode == "lignes":
         return compter_lignes(choisis)
+    if methode == "aucun":  # un dump (Wikidata : ~8 milliards de triplets) : pas d'exemples à compter, les sommes suffisent
+        return 0
     raise ValueError(f"méthode de comptage inconnue : {methode}")
 
 
