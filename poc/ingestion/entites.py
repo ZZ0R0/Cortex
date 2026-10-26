@@ -701,3 +701,303 @@ def _agents_partages(mots: list[Mot], de: int, vers: int) -> list[Mot]:
                     copies.append(Mot(forme=o.forme, base=o.base, categorie=o.categorie, relation="pobj", gouverneur=vers,
                                       traits=o.traits, prefixe="\x00agent"))
     return copies
+
+
+# ───────────────────────────── La coréférence au-delà des pronoms (§8.2.2 du plan) ─────────────────────────────
+#
+# Mesuré le 26 octobre 2026 sur les 54 957 paragraphes du dev de 2Wiki (202 051 phrases) : 168 sujets de phrase sur 1 000 sont un nom
+# commun défini (« the film » 1 552 fois encore non ramené, « his father » 786, « his brother » 547, « the couple » 217, « the band »
+# 239, « the company » 214) et 75 sur 1 000 sont un nom de famille seul (« Hamasaki moved to Tokyo », 11 200 fois le dernier mot du
+# titre). Chaque fait porté par ces phrases était perdu ou rattaché à un nom commun du corpus entier. Quatre cas, chacun une fonction,
+# chacun mesuré seul (couverture stricte et répondeur composé, avant / après) ; `CORTEX_COREF` choisit les cas actifs
+# (`CAS_COREFERENCE_DEFAUT` sinon) pour refaire ces mesures.
+
+import os  # noqa: E402
+
+# « the one », « the name », « the part » : des têtes d'attribut qui ne désignent pas l'article ; et les mots de parenté : « X was the son of
+# Y » fait de « son » le type du titre, mais « the son » dans la suite du paragraphe est souvent un autre fils
+TYPES_EXCLUS = {"one", "name", "part", "member", "kind", "type", "form", "term", "result", "version", "half", "subject", "example",
+                "son", "daughter", "child", "wife", "husband", "father", "mother", "brother", "sister", "parent", "spouse", "widow",
+                "widower", "consort", "heir", "heiress", "successor", "predecessor"}
+# les derniers mots de titre qui ne sont pas un nom de famille : « Wheeling High School », « Fleetwood Mac Live », « Jesus of Nazareth »
+PAS_UN_NOM_DE_FAMILLE = OEUVRES | PROFESSIONS | INTERFIXES | TITRES_DE_PERSONNE | {
+    "school", "college", "university", "band", "company", "group", "team", "club", "church", "station", "airport", "river", "lake", "island",
+    "county", "city", "town", "village", "park", "street", "road", "bridge", "castle", "palace", "house", "hall", "museum", "library",
+    "hospital", "festival", "award", "prize", "season", "cup", "league", "war", "battle", "treaty", "act", "day", "night", "live", "ii",
+    "iii", "iv", "vi", "vii", "viii", "ix", "xi", "xii", "jr", "sr", "junior", "senior", "the", "a", "an"}
+PARENTE_VERS_ROLE = {"father": ("pere",), "mother": ("mere",), "wife": ("epoux",), "husband": ("epoux",)}
+
+
+def _dependants(mots: list[Mot]) -> dict[int, list[int]]:
+    """Pour chaque position, les positions des mots qui en dépendent (dans l'ordre de la phrase)."""
+    dependants: dict[int, list[int]] = {}
+    for i, m in enumerate(mots):
+        if m.gouverneur >= 0:
+            dependants.setdefault(m.gouverneur, []).append(i)
+    return dependants
+
+
+def _racines(mots: list[Mot]) -> list[int]:
+    """Pour chaque mot, la position de la racine de sa phrase (le mot de gouverneur -1 qu'on atteint en remontant).
+
+    Exemple : [the, film(→2), be(ROOT), release(→2), he(→5), die(ROOT)] → [2, 2, 2, 2, 5, 5] : deux phrases dans le même paragraphe.
+    Un paragraphe analysé est UNE liste de mots ; ce tableau sert à savoir dans quelle phrase on est, et quelles phrases sont avant.
+    """
+    racines = [0] * len(mots)
+    for i in range(len(mots)):
+        j, vus = i, set()
+        while 0 <= mots[j].gouverneur < len(mots) and j not in vus:
+            vus.add(j)
+            j = mots[j].gouverneur
+        racines[i] = j
+    return racines
+
+
+def _au_titre(m: Mot, forme: str) -> Mot:
+    """Le même mot, devenu le sujet de l'article : nom propre de base `forme`, même relation, même gouverneur, mêmes traits."""
+    return Mot(forme=m.forme, base=forme, categorie="PROPN", relation=m.relation, gouverneur=m.gouverneur, traits=m.traits, prefixe=m.prefixe)
+
+
+def types_du_titre(mots: list[Mot], titre: str) -> set[str]:
+    """Les noms communs par lesquels le paragraphe désigne le sujet de l'article.
+
+    Exemple : titre « Jessamine (band) », « Jessamine was an American post-rock band, that recorded … » → {"band"} ; titre « Telus »,
+    « Telus Communications is a Canadian national telecommunications company that … » → {"company"} ; « Fly Away Home (2016 film) » →
+    {"film"} par la parenthèse ; « Björk is an Icelandic singer, songwriter and actress » → {"singer", "songwriter", "actress"}.
+    Ce qu'elle fait : les mots en minuscules de la parenthèse du titre (« (2016 film) » → film ; « (Dubuque) » → rien) ; puis, si la
+    première racine est « be » et qu'un de ses sujets est le titre (`forme_du_titre` : `ramener_sujet_au_titre` a déjà fait ce
+    travail), le dernier mot de chaque attribut nominal (NOUN, relation attr) et de ce qui lui est coordonné (conj), sauf `TYPES_EXCLUS`.
+    """
+    types: set[str] = set()
+    parenthese = re.search(r"\(([^)]*)\)\s*$", titre)
+    if parenthese:
+        types |= {w for w in parenthese.group(1).split() if w.isalpha() and w == w.lower()}
+    forme = forme_du_titre(titre)
+    racine = next((i for i, m in enumerate(mots) if m.gouverneur == -1), None)
+    if racine is None or mots[racine].base != "be":
+        return types - TYPES_EXCLUS
+    dependants = _dependants(mots)
+    if not any(mots[d].relation in ("nsubj", "nsubjpass") and mots[d].base == forme for d in dependants.get(racine, [])):
+        return types - TYPES_EXCLUS
+    attributs = [a for a in dependants.get(racine, []) if mots[a].relation == "attr"]
+    for a in list(attributs):
+        attributs += [c for c in dependants.get(a, []) if mots[c].relation == "conj"]
+    for a in attributs:
+        if mots[a].categorie == "NOUN":
+            types.add(mots[a].base.split(" ")[-1])
+    return types - TYPES_EXCLUS
+
+
+def ramener_type(mots: list[Mot], titre: str, types: set[str]) -> list[Mot]:
+    """Cas (a) et (e) : « the <type du titre> », sujet, objet ou complément (« by the band »), nu (son seul dépendant est « the »), devient
+    le sujet de l'article.
+
+    Exemple : titre « Telus » (type {company}), « The company is based in the Vancouver area » → [the, `telus`(PROPN, nsubjpass), …] ;
+    titre « Jessamine (band) », « These singles were later collected by the band » → `jessamine` ; titre « Witold Leszczyński » (type
+    {director}, « … was a Polish film director »), « the director died during the shoot » → `witold leszczyński`. « The production
+    company », « the band's native Seattle » (un possessif a d'autres dépendants) et « the album » dans l'article d'une chanteuse (le type
+    est « singer ») ne sont pas touchés. C'est `ramener_pronoms` (« the film » dans l'article d'une œuvre) étendu à tout type, et appliqué
+    APRÈS `ramener_sujet_au_titre` : dans « The Working Class Goes to Heaven( released in the US …) is a 1971 … film », la racine n'est
+    « be » qu'une fois le titre rattaché, et `ramener_pronoms`, qui tourne avant, n'y voyait pas une œuvre (170 « the film » sur le dev).
+    """
+    if not types:
+        return mots
+    forme = forme_du_titre(titre)
+    dependants = _dependants(mots)
+    sortie = list(mots)
+    for i, m in enumerate(mots):
+        if m.categorie == "NOUN" and m.base in types and m.relation in ("nsubj", "nsubjpass", "dobj", "pobj") and m.base != forme \
+                and [mots[d].base for d in dependants.get(i, [])] == ["the"]:
+            sortie[i] = _au_titre(m, forme)
+    return sortie
+
+
+def ramener_oeuvre_sans_copule(mots: list[Mot], titre: str, types: set[str]) -> list[Mot]:
+    """Variante du cas (a) pour un paragraphe qui n'est pas le premier de l'article : « The film was released in 1961 in Japan … » (titre
+    « Invasion of the Neptune Men », aucune phrase « X is a … »). Le nom d'œuvre (`OEUVRES_ANAPHORE`) nu, sujet ou objet, renvoie au
+    titre si le paragraphe ne dit pas le type du titre (`types` vide) et si le mot n'a pas été employé avant dans le paragraphe autrement
+    que nu (« her debut album "A Song for XX" … The album debuted » : « album » a déjà servi avec un autre déterminant, on ne touche pas).
+    Mesurée seule (cas « sans_copule ») : gardée seulement si elle fait monter la couverture sans faire monter les réponses fausses.
+    """
+    if types:
+        return mots
+    forme = forme_du_titre(titre)
+    dependants = _dependants(mots)
+    sortie = list(mots)
+    employes_autrement: set[str] = set()
+    for i, m in enumerate(mots):
+        if m.categorie != "NOUN" or m.base not in OEUVRES_ANAPHORE:
+            continue
+        nu = [mots[d].base for d in dependants.get(i, [])] == ["the"]
+        if nu and m.relation in ("nsubj", "nsubjpass", "dobj") and m.base not in employes_autrement and m.base != forme:
+            sortie[i] = _au_titre(m, forme)
+        elif not nu:
+            employes_autrement.add(m.base)
+    return sortie
+
+
+def ramener_parents(mots: list[Mot], titre: str, faits_avant) -> list[Mot]:
+    """Cas (c) : « his father / mother / wife / husband » sujet (le « his » déjà ramené au titre par `ramener_pronoms`) devient la personne
+    que la règle de parenté a déjà écrite pour le titre dans les phrases d'avant du paragraphe.
+
+    Exemple : titre « James Fox-Lane », « He was the oldest son of Sackville Fox of East Horsley, Surrey, and his wife Ann Holloway. His
+    father died in 1760 and left him his estate » → dans la seconde phrase, `father` devient `sackville fox …` (PROPN, nsubj de die) :
+    l'événement est `die{agent: sackville fox, moment: 1760}` et non `die{agent: father}`. Sans cette règle, « father » est UNE notion pour
+    tout le corpus.
+    Ce qu'elle fait : `faits_avant(fin)` rend les événements des règles par relation (`REGLES_RELATIONS` de `vers_takalaya`) sur les mots
+    d'avant la position `fin` — appelé une fois par phrase concernée, seulement si le paragraphe en a une (≈ 2 500 paragraphes sur 55 000).
+    Le parent est le `pere` / la `mere` d'un événement `parent{enfant: titre}`, l'époux l'autre `epoux` d'un `conjoint` du titre ; il faut
+    UN seul nom pour ce rôle (deux graphies ou deux mariages : on ne touche pas). Pas touché non plus : le nom suivi d'une apposition nom
+    propre (« his father Thadu was a director » : la règle de parenté s'en occupe) et « his father was <Nom> » (une copule à attribut nom
+    propre : c'est la phrase qui NOMME le parent, la règle de parenté la lit).
+    """
+    if faits_avant is None:
+        return mots
+    forme = forme_du_titre(titre)
+    dependants = _dependants(mots)
+    racines = None
+    sortie = list(mots)
+    for i, m in enumerate(mots):
+        if m.categorie != "NOUN" or m.base not in PARENTE_VERS_ROLE or m.relation not in ("nsubj", "nsubjpass"):
+            continue
+        deps = [mots[d] for d in dependants.get(i, [])]
+        if not any(d.relation == "poss" and d.base == forme for d in deps):
+            continue
+        if any(d.relation == "appos" and d.categorie == "PROPN" for d in deps):
+            continue
+        verbe = mots[m.gouverneur] if m.gouverneur >= 0 else None
+        if verbe is not None and verbe.base == "be" and any(mots[d].relation in ("attr", "appos") and mots[d].categorie == "PROPN"
+                                                             for d in dependants.get(m.gouverneur, [])):
+            continue
+        if racines is None:
+            racines = _racines(mots)
+        debut = min(j for j in range(len(mots)) if racines[j] == racines[i])
+        if debut == 0:
+            continue
+        noms: set[str] = set()
+        for verbe_fait, parties, _ in faits_avant(debut):
+            d = dict(parties)
+            if verbe_fait == "parent" and d.get("enfant") == forme:
+                noms |= {d[r] for r in PARENTE_VERS_ROLE[m.base] if r in d}
+            elif verbe_fait == "conjoint" and "epoux" in PARENTE_VERS_ROLE[m.base]:
+                epoux = [valeur for role, valeur in parties if role == "epoux"]
+                if forme in epoux:
+                    noms |= {e for e in epoux if e != forme}
+        if len(noms) == 1:
+            sortie[i] = _au_titre(m, noms.pop())
+    return sortie
+
+
+def nom_de_famille_du_titre(mots: list[Mot], titre: str) -> str | None:
+    """Le nom de famille du sujet de l'article, si le titre a la forme d'un nom de personne : son dernier mot.
+
+    Exemple : « Ayumi Hamasaki » → "hamasaki" ; « Joe Jackson (musician) » → "jackson" ; « Edwin William Gruffydd Richards » → "richards".
+    Rien pour : un seul mot (« Telus »), plus de quatre, un chiffre (« 1994–95 Orlando Magic season »), une virgule ou un « of » (« Richard
+    of Shrewsbury, Duke of York » : le dernier mot est un lieu), un dernier mot en minuscule, un dernier mot de `PAS_UN_NOM_DE_FAMILLE`
+    (« Wheeling High School »), ou un article qui parle d'une œuvre (`titre_est_une_oeuvre` : « The Blood of Fu Manchu »).
+    Mesuré : 25 643 des 54 957 titres du dev passent (et 9 102 autres sont des œuvres).
+    """
+    brut = re.sub(r"\s*\([^)]*\)\s*$", "", titre).strip()
+    forme = forme_du_titre(titre)
+    mots_forme = forme.split(" ")
+    if not 2 <= len(mots_forme) <= 4 or re.search(r"\d", brut) or "," in brut or re.search(r"\s(of|de|del|della|von|van|der)\s", brut.lower()):
+        return None
+    dernier_brut = brut.split()[-1]
+    dernier = mots_forme[-1]
+    if not dernier_brut[:1].isupper() or len(dernier) < 3 or dernier in PAS_UN_NOM_DE_FAMILLE or dernier in MOIS_ANGLAIS or dernier in LANGUES:
+        return None
+    if titre_est_une_oeuvre(mots, titre):
+        return None
+    return dernier
+
+
+def ramener_nom_de_famille(mots: list[Mot], titre: str, deja_vus: list[str] | None = None, autres_noms: bool = False) -> list[Mot]:
+    """Cas (d) : un nom propre d'UN mot qui est le dernier mot du titre devient le titre ; avec `autres_noms`, aussi le dernier mot d'un nom
+    propre complet déjà vu dans le paragraphe (le titre d'abord, puis les noms dans l'ordre où ils sont apparus).
+
+    Exemple : titre « Ayumi Hamasaki », « Born and raised in Fukuoka, Hamasaki moved to Tokyo at fourteen » → `ayumi hamasaki`(PROPN, nsubj
+    de move) ; titre « Robert Todd Lincoln », « After the war, Lincoln married Mary Eunice Harlan » → `robert todd lincoln`, bien que
+    « Abraham Lincoln » et « Mary Todd Lincoln » soient nommés avant : sur 15 cas ambigus lus (un autre nom du paragraphe finit par le
+    même mot), 14 renvoyaient au titre. Le quinzième : « his brother Savile » — le nom seul apposé à un mot de parenté avec possessif
+    est un parent, pas le titre : il n'est pas touché (ni quand `promouvoir_appositions` a inversé l'apposition).
+    Ce qu'elle fait : rien si le titre n'a pas la forme d'un nom de personne (`nom_de_famille_du_titre`) — sauf avec `autres_noms`, qui
+    n'exige rien du titre ; `deja_vus` est la liste des noms complets vus (le titre en tête ; elle est complétée au fil du paragraphe par
+    chaque nom propre de deux mots ou plus dont le dernier mot n'est pas dans `PAS_UN_NOM_DE_FAMILLE`) ; chaque PROPN d'un seul mot égal au
+    dernier mot d'un nom de `deja_vus` prend ce nom (le premier qui convient).
+    """
+    forme = forme_du_titre(titre)
+    nom_titre = nom_de_famille_du_titre(mots, titre)
+    if nom_titre is None and not autres_noms:
+        return mots
+    vus: list[str] = list(deja_vus or [])
+    if nom_titre is not None and forme not in vus:
+        vus.insert(0, forme)
+    dependants = _dependants(mots)
+    sortie = list(mots)
+
+    def parent_appose(i: int) -> bool:
+        """« his brother Savile » : le nom seul est apposé à un nom de parenté possédé — ou, après `promouvoir_appositions`, le nom de
+        parenté possédé lui est apposé."""
+        m = mots[i]
+        candidats = [m.gouverneur] if m.relation == "appos" and m.gouverneur >= 0 else []
+        candidats += [d for d in dependants.get(i, []) if mots[d].relation == "appos"]
+        for c in candidats:
+            if mots[c].categorie == "NOUN" and mots[c].base.split(" ")[-1] in PERSONNES_COMMUNES - PROFESSIONS \
+                    and any(mots[d].relation == "poss" for d in dependants.get(c, [])):
+                return True
+        return False
+
+    for i, m in enumerate(mots):
+        if m.categorie != "PROPN" or m.base.startswith("d:"):
+            continue
+        if " " in m.base:
+            dernier = m.base.split(" ")[-1]
+            if autres_noms and m.base not in vus and len(dernier) >= 3 and dernier not in PAS_UN_NOM_DE_FAMILLE \
+                    and m.base.split(" ")[0] not in TITRES_DE_PERSONNE:
+                vus.append(m.base)
+            continue
+        if m.base == forme or len(m.base) < 3:
+            continue
+        cible = next((nom for nom in vus if nom.split(" ")[-1] == m.base and (autres_noms or nom == forme)), None)
+        if cible is None or parent_appose(i):
+            continue
+        sortie[i] = _au_titre(m, cible)
+    if deja_vus is not None:
+        deja_vus[:] = vus
+    return sortie
+
+
+CAS_COREFERENCE_DEFAUT = "type,famille"   # « parent » et « famille_vus » mesurés et écartés (voir le PLAN §7.4, 26 octobre 2026)
+
+
+def ramener_references(mots: list[Mot], titre: str | None, deja_vus: list[str] | None = None, faits_avant=None,
+                       cas: set[str] | None = None) -> list[Mot]:
+    """Les références au-delà des pronoms, ramenées à l'entité qu'elles désignent — à appeler après `ramener_sujet_au_titre` et
+    `propager_sujet_relatives`, avant les règles de dates et les règles par relation.
+
+    Exemple : titre « Robert Todd Lincoln », paragraphe « Robert Todd Lincoln (…) was an American politician, lawyer, and businessman. (…)
+    After the war, Lincoln married Mary Eunice Harlan » → le second « Lincoln » est `robert todd lincoln` ; les mots qui suivent le titre
+    (« politician », « lawyer », « businessman ») sont ses types : « the politician » le désignerait aussi.
+    Ce qu'elle fait : rien sans titre ; sinon, dans l'ordre, les cas actifs — « type » (`types_du_titre` + `ramener_type` : cas a et e),
+    « sans_copule » (`ramener_oeuvre_sans_copule`), « parent » (`ramener_parents`, cas c ; il faut `faits_avant`), « famille »
+    (`ramener_nom_de_famille`, cas d), « famille_vus » (la même avec les autres noms du paragraphe). `cas` vaut par défaut la variable
+    d'environnement `CORTEX_COREF` (liste séparée par des virgules), sinon `CAS_COREFERENCE_DEFAUT`.
+    """
+    if not titre:
+        return mots
+    forme = forme_du_titre(titre)
+    if not forme or len(forme) < 3:
+        return mots
+    if cas is None:
+        cas = set(os.environ.get("CORTEX_COREF", CAS_COREFERENCE_DEFAUT).split(","))
+    if "type" in cas or "sans_copule" in cas:
+        types = types_du_titre(mots, titre)
+        if "type" in cas:
+            mots = ramener_type(mots, titre, types)
+        if "sans_copule" in cas:
+            mots = ramener_oeuvre_sans_copule(mots, titre, types)
+    if "parent" in cas:
+        mots = ramener_parents(mots, titre, faits_avant)
+    if "famille" in cas or "famille_vus" in cas:
+        mots = ramener_nom_de_famille(mots, titre, deja_vus, autres_noms="famille_vus" in cas)
+    return mots

@@ -228,6 +228,7 @@ def operations_du_document(mots: list[Mot], titre: str | None, groupes_connus: s
     if groupes_connus:
         mots = fusionner_groupes_contigus(mots, groupes_connus, lg_max)
     mots = propager_sujet_relatives(mots)                              # « X is a film directed by Y » : X est le patient de direct
+    from ingestion.entites import ramener_references; mots = ramener_references(mots, titre, faits_avant=lambda fin, m=mots: [e for regle in REGLES_RELATIONS for e in regle(m[:fin], titre)[0]])  # noqa: E702  « the band », « his father », « Hamasaki » → l'entité désignée (entites.py §8.2.2)
     if alias and titre and forme_utile(alias):
         operations.append(("lien", forme_du_titre(titre), ROLE_ALIAS, alias))   # « charles saunders →alias→ charles joel saunders »
     # les dates : des liens explicites (naissance, mort, publication, temps) vers leur porteur, en quantités
