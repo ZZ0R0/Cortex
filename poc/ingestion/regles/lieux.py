@@ -60,7 +60,7 @@ import sys
 
 from cortex.comptage import correction_active
 from cortex.extraction import Mot
-from ingestion.dates import OEUVRES, ROLE_ALIAS, VERBES_MORT, VERBES_NAISSANCE, est_date, parenthese_du_sujet
+from ingestion.dates import OEUVRES, ROLE_ALIAS, VERBES_MORT, VERBES_NAISSANCE, VERBES_QUI_NOMMENT, est_date, parenthese_du_sujet
 from ingestion.entites import forme_du_titre
 from ingestion.vers_takalaya import inscrire_regle
 
@@ -650,7 +650,10 @@ def _naissance_et_mort_par_la_parenthese(mots: list[Mot], ctx: _Contexte, liens:
         nom_de_naissance = paren[5] if paren is not None else None      # « Willi Forst (born Wilhelm Anton Frohs; …) » : un alias, pas un lieu
         if avant_a is not None and avant_a != porteur and avant_a != nom_de_naissance and not ctx.mot_commun_avec_le_titre(mots[avant_a].base) \
                 and not (a + 1 < len(mots) and mots[a + 1].categorie == "ADP") \
-                and not (avant_a > 0 and mots[avant_a - 1].base == "bear"):
+                and not (avant_a > 0 and mots[avant_a - 1].base == "bear") \
+                and not (correction_active("lieu_avant_date") and any(mots[j].categorie == "VERB" and mots[j].base in VERBES_QUI_NOMMENT
+                                                                    for j in range(max(0, avant_a - 4), avant_a))):
+            # (« Binnya U (also known as Hsinbyushin; 1323–1384) » : le nom après « known as » n'est pas un lieu de naissance)
             naissances.append(mots[avant_a].base)
         entre = _voisin_lieu(mots, a, +1) if (b is None or b - a > 1) else None
         morts: list[str] = []
@@ -668,6 +671,50 @@ def _naissance_et_mort_par_la_parenthese(mots: list[Mot], ctx: _Contexte, liens:
             _liens_lieu(porteurs, ROLE_LIEU_NAISSANCE, base, liens)
         for base in morts:
             _liens_lieu(porteurs, ROLE_LIEU_MORT, base, liens)
+
+
+VERBES_DE_SITUATION = frozenset({"be", "locate", "situate", "lie", "base", "flow", "sit", "stand", "headquarter"})
+
+
+def _pays_par_la_premiere_phrase(mots: list[Mot], ctx: _Contexte, liens: list) -> None:
+    """Forme 4 : « Pleshkovo is a rural locality … Zonalny District, Altai Krai, Russia », « Gosarji railway station is located in Gosarji
+    village, Sukkur district of Sindh province of the Pakistan », « The Gaulier River is a river of Grenada » → le titre `pays` le pays.
+
+    À quoi ça sert : « country » était la relation la moins écrite du banc (325 « non écrit » sur 657, 26 octobre 2026) : la première phrase
+    d'un article de lieu, de bâtiment ou d'entreprise nomme son pays au bout d'une suite de lieux, et aucune règle ne le lisait.
+    Exemple : titre « Glött (river) », « Glött is a river of Bavaria, Germany. » → [("glött", "pays", "germany")].
+    Ce qu'elle fait : la première phrase (jusqu'à la racine suivante) ; sa racine est « be » ou un verbe de situation
+    (`VERBES_DE_SITUATION`) et son sujet est le titre ; l'article n'est ni une personne (attribut dans `PERSONNES`, ou une date avant la
+    racine : la parenthèse biographique) ni une œuvre (attribut dans `OEUVRES`) ; chaque mot après la racine qui est un pays, ou une chaîne
+    de lieux qui finit par un pays (« punjab province pakistan »), donne le lien vers ce pays, deux pays au plus.
+    """
+    if not ctx.titre or not correction_active("pays_lieu"):
+        return
+    racine = next((i for i, m in enumerate(mots) if m.gouverneur == -1), None)
+    if racine is None or mots[racine].base not in VERBES_DE_SITUATION:
+        return
+    fin = next((i for i in range(racine + 1, len(mots)) if mots[i].gouverneur == -1), len(mots))
+    sujet = next((i for i in range(racine) if mots[i].gouverneur == racine and mots[i].relation in ("nsubj", "nsubjpass")), None)
+    if sujet is None or mots[sujet].base != ctx.titre or any(est_date(mots[i].base) for i in range(racine)):
+        return
+    attribut = next((i for i in range(racine, fin) if mots[i].gouverneur == racine and mots[i].relation == "attr"), None)
+    if attribut is not None:
+        tete = mots[attribut].base.split(" ")[-1]
+        if tete in PERSONNES or tete in OEUVRES:
+            return
+    trouves: list[str] = []
+    for k in range(racine + 1, fin):
+        m = mots[k]
+        if m.categorie not in ("PROPN", "NOUN") or est_date(m.base):
+            continue
+        pays = m.base if m.base in PAYS else None
+        if pays is None and m.categorie == "PROPN" and " " in m.base:
+            maillons = decouper_chaine(m.base)
+            pays = maillons[-1] if maillons and maillons[-1] in PAYS else None
+        if pays is not None and pays not in trouves and pays != ctx.titre:
+            trouves.append(pays)
+    for pays in trouves[:2]:
+        liens.append((ctx.titre, ROLE_PAYS, pays))
 
 
 def _attributs(mots: list[Mot]) -> list[tuple[int | None, int, int | None]]:
@@ -810,6 +857,7 @@ def regle(mots: list[Mot], titre: str | None) -> tuple[list, list[tuple[str, str
     _naissance_et_mort_par_le_verbe(mots, ctx, liens)
     _naissance_et_mort_par_la_parenthese(mots, ctx, liens)
     _nationalite_et_pays_par_l_attribut(mots, ctx, liens)
+    _pays_par_la_premiere_phrase(mots, ctx, liens)
     vus: set[tuple[str, str, str]] = set()
     uniques = []
     for lien in liens:

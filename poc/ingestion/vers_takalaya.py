@@ -72,6 +72,12 @@ CORRECTIONS = {
     "sujet_copule": "entites._sujet_de_la_copule_au_titre : « Adieu Bonaparte or … (translit. Weda'an Bonapart) is » : le sujet est le titre",
     "lieux_communs": "lieu_plausible : `die{lieu: age}` devient `die{circonstance: age}` (born / die / bury)",
     "alias_sortie": "entites.alias_de_la_premiere_phrase : « (released in the US as Lulu the Tool) » → alias du titre",
+    "lieu_avant_date": "dates.parenthese_du_sujet, lieux : « (Latacunga, 1903 – Caracas, 2002) » : le lieu devant la naissance, l'autre à la mort",
+    "reste_du_nom": "entites.ramener_sujet_au_titre : « Abner Benaim (Panamá, 1971) » : le lieu collé au nom redevient un mot",
+    "ce_film": "entites.ramener_type : « This film was … directed by Giuseppe Vari » → le titre",
+    "partition": "entites.ramener_type : « The original music score was composed by Michel Colombier » → le titre (article d'œuvre)",
+    "pays_lieu": "lieux._pays_par_la_premiere_phrase : « Pleshkovo is a rural locality … Altai Krai, Russia » → pays",
+    "cause_mort": "die{possession | origine: X} → die{cause: X} (« died of a heart attack »)",
 }
 
 SOURCES = {
@@ -338,6 +344,8 @@ def operations_du_document(mots: list[Mot], titre: str | None, groupes_connus: s
             role = t.role
             if role == "lieu" and t.cible in VERBES_DU_LIEU_NOMME and correction_active("lieux_communs") and not lieu_plausible(t.source, mots):
                 role = "circonstance"     # « died at the age of 53 », « died in a car crash » : `die{lieu: age}` était un lieu de mort faux
+            elif role in ("possession", "origine") and t.cible == "die" and correction_active("cause_mort"):
+                role = "cause"            # « Cooper died of a heart attack » : `die{possession: heart attack}`, la cause de la mort (audit 2, rôle)
             evenements.setdefault((t.position, t.negation), (t.cible, []))[1].append((role, t.source))
         else:
             operations.append(("lien", t.source, t.role, t.cible))

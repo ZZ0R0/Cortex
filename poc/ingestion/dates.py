@@ -381,6 +381,22 @@ def parenthese_du_sujet(mots: list[Mot]) -> tuple[int, int | None, int | None, l
     if nommant is not None and correction_active("nommant"):
         lieux_naissance = [k for k in lieux_naissance if k < nommant]
         lieux_mort = [k for k in lieux_mort if k < nommant]
+    # « Alfonso Rumazo González (Latacunga, 1903 – Caracas, 2002) », « (…; Vienna, 20 March 1901 – Salzburg, 22 October 1987) » : un lieu
+    # juste devant la date de naissance est le lieu de naissance, et alors le lieu entre les deux dates est celui de la mort (avant, il
+    # devenait un second lieu de naissance : « rumazo gonzález →lieu_naissance→ caracas », 12 des 21 vrais faux de place of birth de
+    # l'audit 2 venaient de là ou de la règle des lieux, 26 octobre 2026)
+    k = (naissance if naissance is not None else -1) - 1
+    # la forme symétrique seulement, « (Lieu, date – Lieu, date) » : un nom propre devant chacune des deux dates, sans mot commun avec le sujet
+    # ni nom de mois (sans cette condition : +15 faux au banc, « dorothy stafford →lieu_naissance→ lady stafford », « … →lieu_naissance→ october »)
+    symetrique = mort is not None and mots[mort - 1].categorie == "PROPN" and mort - 1 > naissance if naissance is not None else False
+    if symetrique and not (set(mots[k].base.split(" ")) & set(mots[sujet].base.split(" "))) and mots[k].base not in MOIS \
+            and correction_active("lieu_avant_date") and k > sujet and mots[k].categorie == "PROPN" and k != nom_de_naissance \
+            and not any(mots[j].categorie == "VERB" and mots[j].base in VERBES_QUI_NOMMENT for j in range(sujet + 1, k)) \
+            and not any(mots[j].base == "bear" for j in range(sujet + 1, k)):
+        lieux_mort = sorted(set(lieux_mort) | {j for j in lieux_naissance})
+        lieux_naissance = [k]
+        if mort is None:
+            lieux_mort = []
     return sujet, naissance, mort, lieux_naissance, lieux_mort, nom_de_naissance
 
 

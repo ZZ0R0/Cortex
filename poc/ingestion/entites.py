@@ -399,7 +399,27 @@ def ramener_sujet_au_titre(mots: list[Mot], titre: str | None) -> tuple[list[Mot
     sortie = list(mots)
     sortie[sujet] = Mot(forme=m.forme, base=forme, categorie="PROPN", relation=m.relation, gouverneur=m.gouverneur,
                         traits=m.traits, prefixe=m.prefixe)
+    reste = m.base[len(forme) + 1:] if m.base.startswith(forme + " ") else ""
+    if reste and suivi_date and correction_active("reste_du_nom") and reste.split(" ")[0] not in POST_NOMINALES | SUFFIXES_DE_NOM:
+        # « Abner Benaim (Panamá, 1971) », « Alfonso Rumazo González (Latacunga, 1903 – Caracas, 2002) » : la virgule perdue, la fusion des
+        # noms propres colle le lieu au nom (« abner benaim panamá ») ; ramené au titre, le lieu disparaissait (audit 2 : « Panamá effacé ») —
+        # il redevient un mot à part, apposé au sujet, devant la date
+        return _inserer_apres(sortie, sujet, Mot(forme=reste, base=reste, categorie="PROPN", relation="appos", gouverneur=sujet)), None
     return sortie, (nettoyer_alias(m.base) if alias_plausible(m.base, forme) else None)
+
+
+SUFFIXES_DE_NOM = {"jr.", "jr", "sr.", "sr", "ii", "iii", "iv", "v", "vi", "the", "of", "de", "von", "van"}
+
+
+def _inserer_apres(mots: list[Mot], k: int, nouveau: Mot) -> list[Mot]:
+    """Insère `nouveau` juste après la position `k` et renumérote les gouverneurs (le gouverneur de `nouveau` est donné dans l'ancienne
+    numérotation). Exemple : [abner benaim(nsubj→2), d:1971, be] avec « panamá » après 0 → [abner benaim(nsubj→3), panamá(appos→0), d:1971,
+    be]."""
+    def renumero(g: int) -> int:
+        return g + 1 if g > k else g
+    sortie = [Mot(**{**_champs(m), "gouverneur": renumero(m.gouverneur) if m.gouverneur >= 0 else -1}) for m in mots]
+    sortie.insert(k + 1, Mot(**{**_champs(nouveau), "gouverneur": renumero(nouveau.gouverneur) if nouveau.gouverneur >= 0 else -1}))
+    return sortie
 
 
 COPULE_PREMIERE_PHRASE_MAX = 40   # la copule de la première phrase est dans ses 40 premiers mots ; au-delà, ce n'est plus la phrase d'ouverture
@@ -1009,11 +1029,23 @@ def ramener_type(mots: list[Mot], titre: str, types: set[str]) -> list[Mot]:
     forme = forme_du_titre(titre)
     dependants = _dependants(mots)
     sortie = list(mots)
+    determinants = [["the"], ["this"]] if correction_active("ce_film") else [["the"]]   # « This film was written by … and directed by …
+    oeuvre = bool(types & OEUVRES_ANAPHORE) and correction_active("partition")
     for i, m in enumerate(mots):
+        deps = [mots[d].base for d in dependants.get(i, [])]
         if m.categorie == "NOUN" and m.base in types and m.relation in ("nsubj", "nsubjpass", "dobj", "pobj") and m.base != forme \
-                and [mots[d].base for d in dependants.get(i, [])] == ["the"]:
+                and deps in determinants:
+            sortie[i] = _au_titre(m, forme)
+        elif oeuvre and m.categorie == "NOUN" and m.base.split(" ")[-1] in PARTITIONS and m.relation == "nsubjpass" and "the" in deps \
+                and 0 <= m.gouverneur < len(mots) and mots[m.gouverneur].base in VERBES_DE_PARTITION:
+            # « The original music score was composed by Michel Colombier » dans l'article d'un film : la partition du film, c'est le film
+            # pour `compose` (8 des 15 manques « composer » tracés de l'audit 2, 26 octobre 2026, étaient de cette forme)
             sortie[i] = _au_titre(m, forme)
     return sortie
+
+
+PARTITIONS = {"score", "music", "soundtrack"}
+VERBES_DE_PARTITION = {"compose", "write", "provide", "create", "arrange"}
 
 
 def ramener_oeuvre_sans_copule(mots: list[Mot], titre: str, types: set[str]) -> list[Mot]:

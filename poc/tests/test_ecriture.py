@@ -183,3 +183,47 @@ def test_alias_de_sortie():
     titre = "The Working Class Goes to Heaven"
     ops = _operations(titre + " (released in the US as Lulu the Tool) is a 1971 political drama film directed by Elio Petri.", titre)
     assert ("lien", "the working class goes to heaven", "alias", "lulu the tool") in ops, [o for o in ops if o[0] == "lien"]
+
+
+def _liens(phrase, titre, roles):
+    return {o[1:] for o in _operations(phrase, titre) if o[0] == "lien" and o[2] in roles}
+
+
+def test_lieu_devant_la_date_de_naissance():
+    """« (Latacunga, 1903 – Caracas, 2002) » : Latacunga est la naissance, Caracas la mort (avant : deux lieux de naissance, Latacunga
+    collé au nom puis effacé) ; « (also known as Hsinbyushin; 1323–1384) » : un nom, pas un lieu."""
+    liens = _liens("Alfonso Rumazo González (Latacunga, 1903 – Caracas, 2002) was an Ecuadorian writer, historian and literary critic.",
+                   "Alfonso Rumazo González", ("lieu_naissance", "lieu_mort"))
+    assert liens == {("alfonso rumazo gonzález", "lieu_naissance", "latacunga"), ("alfonso rumazo gonzález", "lieu_mort", "caracas")}, liens
+    assert ("abner benaim", "lieu_naissance", "panamá") in _liens("Abner Benaim (Panamá, 1971) is a Panamanian film director.",
+                                                                  "Abner Benaim", ("lieu_naissance",))
+    assert not _liens("Binnya U (also known as Hsinbyushin; 1323–1384) was king of Martaban–Hanthawaddy from 1348 to 1384.", "Binnya U",
+                      ("lieu_naissance",))
+
+
+def test_ce_film_la_partition_et_la_cause():
+    """« This film was written by … and directed by Giuseppe Vari », « The original music score was composed by Michel Colombier » (article
+    d'un film) : le titre ; « died of a heart attack » : `die{cause: heart attack}`."""
+    t = "Attack of the Normans"
+    ops = _operations(t + " is a 1962 Italian film set in England. This film was written by Nino Stresa and directed by Giuseppe Vari.", t)
+    assert any(o[1] == "direct" and ("patient", t.lower()) in o[2] for o in ops if o[0] == "evenement"), ops
+    t = "How Stella Got Her Groove Back"
+    ops = _operations(t + " is a 1998 American romantic comedy-drama film directed by Kevin Rodney Sullivan. The original music score was "
+                      "composed by Michel Colombier.", t)
+    assert any(o[1] == "compose" and ("patient", t.lower()) in o[2] and ("agent", "michel colombier") in o[2]
+               for o in ops if o[0] == "evenement"), ops
+    ops = _operations("On 15 April 1984, Tommy Cooper died of a heart attack live on television.", "Tommy Cooper")
+    assert any(o[1] == "die" and ("cause", "attack") in o[2] for o in ops if o[0] == "evenement"), ops   # « heart attack » : un groupe hors corpus
+
+
+def test_pays_par_la_premiere_phrase():
+    """« Glött is a river of Bavaria, Germany », « Gosarji railway station is located in … Sindh province of the Pakistan » → pays ; une
+    personne ou une œuvre n'en reçoit pas par cette règle."""
+    assert ("glött", "pays", "germany") in _liens("Glött is a river of Bavaria, Germany.", "Glött (river)", ("pays",))
+    assert ("gosarji railway station", "pays", "pakistan") in _liens(
+        "Gosarji railway station is located in Gosarji village, Sukkur district of Sindh province of the Pakistan.", "Gosarji railway station",
+        ("pays",))
+    assert not _liens("Alfred Hitchcock was an English film director and producer who worked in the United States.", "Alfred Hitchcock",
+                      ("pays",))
+    assert ("attack of the normans", "pays", "england") not in _liens("Attack of the Normans is a 1962 Italian film set in England.",
+                                                                      "Attack of the Normans", ("pays",))
