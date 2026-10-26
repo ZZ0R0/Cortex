@@ -408,6 +408,13 @@ def relation_corrigee(relation: str, mots: list[Mot], o: int, objet: str, nature
     return relation
 
 
+def ecrit_par_la_phrase(relation: str, sujet: str | None = None, titre: str | None = None) -> bool:
+    """Cette règle écrit-elle ce fait, à côté du lecteur au niveau du paragraphe (`regles/lecteur_paragraphe.ecrit_par_la_phrase`, selon
+    `CORTEX_LECTEURS`) ? Oui si ce module-là n'est pas chargé."""
+    module = sys.modules.get("ingestion.regles.lecteur_paragraphe")
+    return True if module is None else module.ecrit_par_la_phrase(relation, sujet, titre)
+
+
 def regle(mots: list[Mot], titre: str | None) -> tuple[list[Evenement], list[Lien]]:
     """La règle inscrite dans `REGLES_RELATIONS` : les faits lus par le lecteur dans le paragraphe, dédoublonnés.
 
@@ -433,7 +440,7 @@ def regle(mots: list[Mot], titre: str | None) -> tuple[list[Evenement], list[Lie
             continue   # « Dany Boon (born Daniel Faid Hamidou; …) » : le nom de naissance, pas le lieu (qui vient après « in »)
         relation = relation_corrigee(relation, mots, o, e.infos["objet"], e.infos["nature"], e.infos["sujet"],
                                      bool(titre) and e.infos["sujet"] == forme_du_titre(titre))
-        if relation is not None and relation != AUCUNE:
+        if relation is not None and relation != AUCUNE and ecrit_par_la_phrase(relation, e.infos["sujet"], titre):
             ecrire(relation, e.infos["sujet"], e.infos["objet"], e.infos["nature"], evenements, liens)
     vus: set = set()
     uniques_e = []

@@ -255,6 +255,19 @@ def cases_de_preuve(paragraphes: list, qui: list[tuple[int, int, int]]) -> np.nd
     return sortie
 
 
+def precisions_aux_seuils(probabilites: np.ndarray, etiquettes: np.ndarray, cases: np.ndarray, seuils: dict[str, float]) -> dict:
+    """Par relation, sur la validation, la précision par case de preuve au seuil calé et le nombre de paires jugées au-dessus.
+    Exemple : director → {"precision": 0.95, "juges": 2 410} ; publisher (seuil 2,0 : jamais écrit) → {"precision": 0.0, "juges": 0}.
+    À quoi ça sert : l'arbitrage entre les deux lecteurs à l'ingestion (`regles/lecteur_paragraphe.py`) donne une relation au lecteur au
+    niveau du paragraphe là où cette précision est ≥ 90 % sur assez de paires."""
+    sortie = {}
+    for k, r in enumerate(RELATIONS):
+        garde = cases[:, k] & (probabilites[:, k] >= seuils.get(r, 2.0))
+        n = int(garde.sum())
+        sortie[r] = {"precision": round(float((etiquettes[garde, k] > 0).mean()) if n else 0.0, 4), "juges": n}
+    return sortie
+
+
 def caler_seuils(probabilites: np.ndarray, etiquettes: np.ndarray, precision_voulue: float = 0.90, minimum: float = 0.5,
                  cases: np.ndarray | None = None) -> dict[str, float]:
     """Le seuil par relation : les paires triées par probabilité décroissante de la relation, le plus petit seuil (au moins `minimum`) tel que
@@ -507,6 +520,8 @@ def main(argv: list[str] | None = None) -> None:
         finale = mesurer_validation(lecteur.reseau, lire_lignes(a.donnees / "validation.jsonl"), lecteur.table, appareil)
         sauve["seuils"] = caler_seuils(finale["probabilites"], finale["etiquettes_paires"], minimum=a.seuil_minimum, cases=finale["cases"])
         sauve.setdefault("infos", {})["calage"] = {"minimum": a.seuil_minimum, "par_case": True}
+        sauve["infos"]["precision_validation"] = precisions_aux_seuils(finale["probabilites"], finale["etiquettes_paires"], finale["cases"],
+                                                                       sauve["seuils"])
         torch.save(sauve, a.sortie)
         journal(f"seuils recalés : {json.dumps({r: round(v, 3) for r, v in sauve['seuils'].items()})}")
     elif not a.evaluer_seulement:
@@ -522,13 +537,15 @@ def main(argv: list[str] | None = None) -> None:
                                        journal=journal, poids_positifs=poids)
         finale = mesurer_validation(reseau, validation, table, appareil)
         seuils = caler_seuils(finale["probabilites"], finale["etiquettes_paires"], minimum=a.seuil_minimum, cases=finale["cases"])
+        precision_validation = precisions_aux_seuils(finale["probabilites"], finale["etiquettes_paires"], finale["cases"], seuils)
         journal(f"seuils : {json.dumps({r: round(s, 3) for r, s in seuils.items()})}")
         a.sortie.parent.mkdir(parents=True, exist_ok=True)
         torch.save({"etat": reseau.state_dict(), "config": {"d": a.d, "couches": a.couches, "tetes": a.tetes}, "seuils": seuils,
                     "table_mots": table.mots, "table_vecteurs": table.vecteurs,
                     "infos": {"historique": historique, "train": len(train), "validation": len(validation), "epoques": a.epoques,
                               "lot": a.lot, "lr": a.lr, "duree_entrainement_s": round(time.time() - t0, 1),
-                              "poids_positifs": None if poids is None else [round(float(w), 3) for w in poids]}}, a.sortie)
+                              "poids_positifs": None if poids is None else [round(float(w), 3) for w in poids],
+                              "precision_validation": precision_validation}}, a.sortie)
         journal(f"modèle écrit : {a.sortie} ({time.time() - t0:.0f} s)")
     rapport = evaluer_dev(a.sortie, a.donnees / "dev.jsonl", a.sortie, a.limite_dev)
     print(rapport_lisible(rapport))

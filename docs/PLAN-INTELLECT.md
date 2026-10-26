@@ -2242,13 +2242,49 @@ View ») ; 11 scissions — un autre nom du titre laissé à part (« also known
 Krishnan », « Don Shebib »).
 *Vitesse et taille* : 577 paragraphes/s sur la carte (dev : 23 809 en 41 s, lots de 64 triés par longueur), soit ≈ 3 h pour 6,4 M de
 paragraphes de la longueur de ceux de 2Wiki (un article entier de Wikipédia est plus long) ; 24,9 M de paramètres appris, 111 Mo ; entraînement 8 époques en 32 min (lots de 32, 6 ouvriers de chargement).
-**Ouvert** : (1) l'intégration à l'ingestion (après la clé d'article, §8.8 étape 1 : le fait est écrit sur le nœud de l'article ; lier une
-entité autre que le titre à un article par le contexte est la suite de l'étape 3) ; (2) les relations rares (employer, award received, cause of
+**Ouvert** : (1) l'intégration à l'ingestion — faite, voir le paragraphe suivant ; (2) les relations rares (employer, award received, cause of
 death, place of burial, educated at : moins de 400 faits de train chacune) et place of death (R 0,22) ; (3) la précision sur dev reste sous
 90 % pour father (0,61), place of birth (0,70), spouse (0,69), place of death (0,56), alors que les seuils la donnent à 90 % sur la validation —
 dev est un autre tirage de questions (2 692 faits father sur 27 701 dans dev, 5 760 sur 213 258 dans train) ; (4) MiniLM n'est pas essayé : au niveau de la phrase
 il ne gagnait que 0,7 à 1,2 point pour 6 fois moins de débit (§7.4, « Le lecteur intégré, deuxième vague »), et le plafond observé ici tient aux
 étiquettes (graphies de 2Wiki, chaînes de générations) plus qu'à la taille.
+
+**Le lecteur au niveau du paragraphe, branché sur l'ingestion (26 octobre 2026 ; `poc/ingestion/passe_lecteur_paragraphe.py`,
+`poc/ingestion/regles/lecteur_paragraphe.py`, `regles/lecteur_appris.ecrit_par_la_phrase`, une ligne dans `vers_takalaya.operations_du_document` ;
+`tests/test_lecteur_paragraphe.py` 10 tests).** Décidé : mode « union ». *La passe* : un seul processus sur la carte lit le texte brut de
+chaque document (`data/corpus/<source>.txt`, aligné sur les parts par `comptes.json`) et écrit `lecteur_paragraphe/partNNNN.jsonl.gz` (une ligne
+par document : ses faits dès 0,3 de confiance) et `lecteur_paragraphe/seuils.json` (seuils et précision de validation par relation) ;
+2wiki-contextes : 54 957 documents, 192 483 faits gardés, 89 s. Pas d'ouvriers : ce lecteur ne refait pas le chemin de l'ingestion (pas de
+spaCy, pas de règles), aucun document ne peut le figer. *L'écriture* (la règle, dans les ouvriers de l'ingestion, document retrouvé par son
+titre dans la part en cours) : l'entité 0, ou une entité qui s'écrit comme le titre → `forme_du_titre(titre)`, que `operations_a_la_cle`
+change en clé d'article ; une autre entité → sa mention la plus longue sous la forme de `forme_du_titre`, rattachée par `identite.rattacher_detail`
+quand l'identité tranche (la graphie lue en `alias`) ; une date → `d:…` ; un adjectif de pays → `lieux._liens_pays` ; le format est celui du
+lecteur par phrase (`lecteur_appris.ecrire`), avec ses filtres de nom (`objet_compatible`, `parente_possible`, sexe du prénom, `est_un_lieu`).
+La règle n'est pas donnée à `ramener_references` (attribut `sans_references`, la ligne de `vers_takalaya`) : ses faits changeraient les mots, donc
+les candidats du lecteur par phrase prédits d'avance. *Les cinq bases*, même arbre, coup sur coup (`CORTEX_LECTEURS`), banc strict sur dev
+(31 120 faits), compose sur 12 576 questions, questions strictes (`jeu_sachable.py`), chaîne continue avec `precise` sur le jeu sachable fixe
+(6 717 questions) :
+- *phrase* (le témoin = la base canonique) : juste 27 286, faux 922, **juste et lu 23 945 (76,9 %)**, plusieurs valeurs 8 057 ; compose
+  7 009 justes / 812 fausses ; strictes 6 717 ; chaîne 6 278 (93,5 %) ;
+- *paragraphe seul* : juste 27 451, faux 779, juste et lu 24 890 (80,0 %), plusieurs valeurs 5 670 ; compose 7 553 / 801 ; strictes 7 331 ;
+  chaîne 6 113 (91,0 %) ;
+- **union** (chacun écrit tout) : juste 28 164, **faux 764**, **juste et lu 25 307 (81,3 %)**, plusieurs valeurs 9 527 ; **compose 7 792
+  (62,0 %) / 897** ; **strictes 7 626 (60,6 %)** ; chaîne 6 338 (94,4 %) ;
+- *arbitrage* (une relation dont la précision de validation est ≥ 90 % sur au moins 30 paires va au paragraphe seul ; la validation donne
+  ≥ 90 % à toutes celles qui ont assez de paires, l'arbitrage ne rend au lecteur par phrase que award received, cause of death, employer,
+  founded by, producer, publisher) : juste 27 490, faux 769, juste et lu 24 923 (80,1 %) ; compose 7 553 / 801 ; strictes 7 363 ; chaîne 91,5 % ;
+- *priorité par case* (le lecteur par phrase n'écrit que les cases (sujet, relation) que le paragraphe laisse vides) : juste 28 006, faux 859,
+  juste et lu 25 085 (80,6 %) ; compose 7 750 / 955 ; strictes 7 469 ; chaîne 93,8 % — une case remplie à tort par le paragraphe bloque la
+  bonne valeur du lecteur par phrase.
+L'union gagne +1 362 « juste et lu » (+4,4 points) et fait baisser le faux du banc (922 → 764) ; elle augmente les sujets à plusieurs
+valeurs (+1 470) et les réponses fausses de compose (+85, pour +783 justes). Par relation, témoin → union (juste / faux) : director 7 331 / 98
+→ 7 505 / 44 ; father 2 816 / 172 → 2 872 / 149 ; mother 870 / 47 → 981 / 38 ; country of citizenship 1 866 / 142 → 1 928 / 125 ; spouse
+1 053 / 67 → 1 092 / 46 ; place of birth 1 024 / 117 → 1 087 / 106 ; country 602 / 25 → 649 / 6 ; composer 158 / 20 → 191 / 16 ; child 50 / 14 →
+64 / 12 ; sibling 70 / 5 → 87 / 2 ; **place of death 369 / 45 → 426 / 79** (le faux monte : le paragraphe écrit le lieu où la personne a vécu).
+Bases : `poc/data/takalaya/2wiki-contextes.lp-{phrase,paragraphe,union,arbitrage,priorite}.rkyv`, bancs `poc/data/mesures/banc_extracteur.lp-*`.
+**Ouvert** : la base canonique n'est pas refaite (à faire avec `CORTEX_LECTEURS=union`, le défaut, après `passe_lecteur_paragraphe.py`) ; la
+consolidation devrait réduire les 9 527 sujets à plusieurs valeurs (les deux lecteurs écrivent la même personne sous deux graphies) ;
+place of death, à resserrer côté paragraphe (seuil ou filtre de lieu).
 
 ## 7.3 — Le calendrier, et les points de décision
 

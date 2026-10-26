@@ -145,3 +145,29 @@ def test_comparer_et_juger():
     assert elp.juger(paragraphes, ecrits)["tous"]["par_relation"]["publication date"]["juges"] == 0     # case hors preuve : pas jugée
     seuils = elp.caler_seuils(np.array([[0.9] * 26, [0.8] * 26, [0.7] * 26]), np.array([[1] * 26, [1] * 26, [0] * 26]), minimum=0.1)
     assert seuils["director"] == pytest.approx(0.8)
+
+
+def test_regle_ecrit_les_faits_du_paragraphe(monkeypatch):
+    from ingestion import identite
+    from ingestion.regles import lecteur_paragraphe as rlp
+    monkeypatch.setenv("CORTEX_LECTEURS", "union")
+    faits = [["titre", "director", "Giuseppe Vari", "nom", 0.98], ["titre", "publication date", "1961", "date", 0.97],
+             ["titre", "country of origin", "Italian", "nom", 0.95], ["titre", "composer", "Nino Rota", "nom", 0.2]]
+    seuils = {"director": 0.5, "publication date": 0.5, "country of origin": 0.5, "composer": 0.5}
+    rlp.forcer_documents({"Il ladro di Bagdad (film)": {"faits": faits}}, seuils, {"director": {"precision": 0.98, "juges": 500}})
+    try:
+        with identite.avec_index(None):
+            evenements, liens = rlp.regle([], "Il ladro di Bagdad (film)")
+        assert ("direct", [("agent", "giuseppe vari"), ("patient", "il ladro di bagdad")], False) in evenements
+        assert ("il ladro di bagdad", "publication", "d:1961-00-00") in liens
+        assert any(lien[:2] == ("il ladro di bagdad", "pays") for lien in liens)
+        assert not any(ev[0] == "compose" for ev in evenements)                 # sous le seuil
+        monkeypatch.setenv("CORTEX_LECTEURS", "arbitrage")
+        assert not rlp.ecrit_par_la_phrase("director") and rlp.ecrit_par_la_phrase("composer")
+        with identite.avec_index(None):
+            evenements, liens = rlp.regle([], "Il ladro di Bagdad (film)")
+        assert evenements and not liens                                         # seul director lui est confié
+        monkeypatch.setenv("CORTEX_LECTEURS", "phrase")
+        assert rlp.regle([], "Il ladro di Bagdad (film)") == ([], [])
+    finally:
+        rlp.forcer_documents(None)
