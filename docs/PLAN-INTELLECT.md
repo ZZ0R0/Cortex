@@ -1609,6 +1609,17 @@ parenthèses « (– date) » contre 494 « (date) » dans les contextes, d'où 
 ponctuation (« Holocaust 2000 (also released as The Chosen…) » : « the chosen » lu comme verbe), les objets fusionnés dans un nom plus
 long (« okemah oklahoma », « representative chuck schumer » : 111 des 348 objets « pas une notion » — à traiter par l'identité,
 pas par un alias).
+*Deuxième vague (même jour, audit 2 af9eb19 ; commit c443914, 16 tests) — décidé.* Mesurée sans lecteur : avec lui, une correction qui
+change les mots change les candidats, et la règle du lecteur signale des candidats sans prédiction (la passe de lecture est à relancer
+après ces corrections). Chacune contre son témoin : **pays_lieu** (`lieux._pays_par_la_premiere_phrase` : la première phrase d'un article
+de lieu ou d'organisation, « Pleshkovo is a rural locality … Altai Krai, Russia », « Glött is a river of Bavaria, Germany », donne
+`pays` ; pas pour une personne ni une œuvre) +187 / +7, country écrit juste 321 → 499 ; **reste_du_nom** (« Abner Benaim (Panamá,
+1971) » : le lieu que la fusion colle au nom n'est plus effacé par `ramener_sujet_au_titre`) +23 / −9 ; **partition** (« The original
+music score was composed by Michel Colombier » → le film) +21 / +1 ; **lieu_avant_date** (« (Latacunga, 1903 – Caracas, 2002) » : la forme
+symétrique seulement ; sans elle +6 / +15, « →lieu_naissance→ lady stafford ») +8 / −3 ; **ce_film** (« This film was … directed by »)
++5 / 0 ; **cause_mort** (`die{possession: attack}` → `die{cause: attack}`) +5 / 0. Ensemble, témoin des six → variante : banc écrit
+juste 24 026 → 24 273 (78,0 %), faux 800 → 795 ; couverture 80,7 → 81,2 % ; compose 42,4 → 43,6 % (5 337 → 5 485). Pas traité :
+`possession` pour « his queen Gaudiosa » (le conjoint : règle de parenté), les vrais faux du lecteur (≈ 304 dans l'audit 2).
 
 **Le banc tracé, deuxième vague (26 octobre 2026 ; base canonique reconstruite avec entités, écriture, identité et lecteur appris :
 juste 27 250, faux 982, non écrit 2 552, absent 336 ; `audit_banc.py --vague 2`, jugements dans `poc/mesures/audit_banc2.jugements.tsv`,
