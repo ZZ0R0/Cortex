@@ -67,7 +67,8 @@ def documents_par_part(source: str) -> tuple[list[Path], list[list[tuple[str, st
     """Les parts d'analyse d'une source et, pour chacune, ses documents (titre, texte) dans l'ordre, depuis le corpus et `comptes.json`.
     Exemple : 2wiki-contextes → 512 parts ; la part 0 a 106 documents, le premier (« Xawery Żuławski », « Xawery Żuławski (born … »)."""
     dossier = DONNEES / "analyse" / source
-    comptes = json.loads((dossier / "comptes.json").read_text(encoding="utf-8"))
+    from ingestion.vers_takalaya import comptes_par_part   # calcule et met en cache comptes.json s'il manque (2wiki-tout n'en avait pas)
+    comptes = comptes_par_part(dossier, processus=32)
     titres = (DONNEES / "corpus" / f"{source}.titres.txt").read_text(encoding="utf-8").split("\n")
     parts = [dossier / f"part{k:04d}.gz" for k in range(len(comptes))]
     sortie: list[list[tuple[str, str]]] = []
