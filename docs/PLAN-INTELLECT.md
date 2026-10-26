@@ -1908,6 +1908,60 @@ en écrit 18 juste (« directed by J. Walter Ruben », « son of Lugaid Íardonn
 même enfant (graphies non rattachées, ou un faux), et compose refuse ; c'est le prochain levier, côté identité. **Ouvert** : la cible « juste ≥
 90 % par relation » n'est atteinte que pour director, dates, country of origin ; « faux sans hausse » n'est pas tenu (+217).
 
+**La consolidation (26 octobre 2026 ; `poc/ingestion/consolidation.py`, `tests/test_consolidation.py`, une ligne dans `vers_takalaya.main`
+après l'ingestion et avant `base.sleep()`).** Décidé pour le père et la mère ; mesuré et non retenu pour les dates et les lieux. *Le
+problème, sur un cas* : la base canonique 2wiki-contextes donne à `joan ii of navarre` cinq pères — `louis x`, `louis x france`,
+`louis x france king france` (trois graphies du même homme), `philip v` et `joan` (deux erreurs de lecture, la seconde est le sujet lui-même) ;
+le répondeur composé refuse alors de choisir : « ambigu : father » sur 1 475 questions du dev, « ambigu : mother » sur 71. *La mesure
+d'abord* — un sujet « à plusieurs valeurs » a deux valeurs ou plus à compte non nul pour une relation qui n'en admet qu'une : père 10 295
+sujets sur 22 240, mère 1 045 / 5 604, naissance 1 825 / 31 810, mort 3 090 / 24 945, publication 6 789 / 24 598, lieu de naissance
+1 911 / 10 844, lieu de mort 629 / 3 910 ; nationalité 6 082 / 31 269 et pays 4 097 / 20 364 (là, plusieurs valeurs sont souvent vraies :
+`otto von habsburg` a six nationalités ; non consolidés). Échantillons de 50 lus (tirés au hasard, graine 1) : *père* — 7 seulement des
+graphies de la même personne (`gundioc` / `gundioc of burgundy`), 28 avec au moins une valeur fausse (`louis of lower lorraine` : `charles duke
+of lower lorraine` au compte 2, `louis`, `king lothair`, `hugh capet`), 15 sujets qui ne sont pas une personne mais un carrefour (`duke savoy`,
+`berlin`, `solicitor`, `laodice` : plusieurs hommes sous une notion), 0 avec deux pères vrais ; *mère* — 21 graphies (`renée saint- cyr` /
+`renée saint cyr`), 23 fausses, 6 carrefours ; *naissance* — 3 dates compatibles (1892 et 1892-06-20), 26 incompatibles pour une personne,
+21 carrefours (`president` : 37 dates) ; *mort* — 10 compatibles, 22 incompatibles, 18 carrefours ; *publication* — 5 compatibles, ≈ 20
+fausses, ≈ 25 œuvres homonymes (`wuthering heights` : 1920, 1948, 1959) ; *lieu de naissance* — ≈ 12 une chaîne et son maillon ou son
+englobant (`winnipeg manitoba` et `canada`), 3 graphies (`berlin` / `berlin-`), ≈ 30 fausses (`district`, `mary montagu`), 5 carrefours ;
+*nationalité* (30 lus) — 18 légitimes ou État et nation, 8 fausses (`citadel`, `cavalier`), 4 carrefours. **Les règles**, pour chaque sujet
+et relation à plusieurs valeurs. Les valeurs sont rangées en *grappes* : une valeur maximale et ses formes réduites (pour une personne, une
+graphie dont les mots sont dans ceux de la maximale, après `identite.normaliser` ; pour une date, la même moins précise). (a) *graphies* :
+dans une grappe, une seule valeur reste lue — `identite.canonique_connue`, sinon la plus longue — et les autres passent à compte 0 avec un
+lien `canonique →alias→ autre` (pas d'alias vers un mot seul : « john →alias→ » ferait de tous les John un seul homme). (b) *dates* : la
+plus précise reste. (c) *choix* entre grappes incompatibles : une grappe faite seulement de fragments du nom du sujet perd (`robert count`
+et `robert` pour père de `robert count of eu` : le sujet mal lu ; mais `george nevill` reste candidat pour `george nevill 12th baron
+bergavenny`, un père porte souvent le nom du fils) ; puis celle écrite dans l'article du sujet (provenance de l'événement dont le titre a la
+forme du sujet ; un lien de profil n'a pas de provenance) ; puis la plus comptée (le compte de la maximale plus celui de ses graphies de
+deux mots ou plus) ; à égalité, toutes restent. Un sujet dont les événements viennent de deux articles homonymes (`philip of ibelin` :
+« (died 1318) », « (died 1304) », « (1180–1227) ») n'est pas tranché. Rien n'est supprimé : les perdants sont à compte 0 (`set_compound_count`,
+`replace`), visibles, ignorés des lecteurs. **Chaque règle seule**, appliquée à la base canonique chargée (banc écrit juste / faux ; compose
+justes / fausses / ambigus ; avant : banc 27 250 / 982, father 2 865 / 148 ; compose 6 519 / 869 / 1 546) : graphies sur père et mère →
+banc 27 244 / 993 (father 2 855 / 158), compose 6 525 / 848 / 1 519 ; dates sur naissance, mort, publication → banc inchangé, compose
+6 517 / 872 / 1 546 ; choix sur père et mère → banc 27 220 / 1 007 (father 2 837 / 173), compose 6 809 / 988 / 813 ; choix sur les dates →
+banc juste −24, compose inchangé (il lit déjà la date la plus comptée) ; choix sur les lieux → banc juste −27, compose −3. D'où le défaut :
+graphies, dates et choix, sur le père et la mère seulement (`CORTEX_CONSOLIDATION_RELATIONS` rouvre les autres). Le score de la règle (c),
+mesuré en trois versions (père et mère, banc father juste / compose justes / ambigus) : somme de toute la grappe et des événements
+`parent{parent: …}` du même nom 2 803 / 6 890 / 551 ; le compte de la maximale plus ses graphies de deux mots 2 825 / 6 813 / 750 (gardé) ;
+le plus grand compte de la grappe 2 834 / 6 742 / 1 013. Les événements `parent` (sexe inconnu) ne comptent pas : c'est souvent la mère
+(`caterina sforza` faisait perdre `girolamo riario`). **De bout en bout**, 2wiki-contextes réingéré coup sur coup dans le même état de l'arbre
+(mêmes comptes à l'ingestion : 436 807 événements, 1 119 993 liens), 6 processus, témoin `CORTEX_SANS_CONSOLIDATION=1` → consolidé (14 549
+faits de père et 974 de mère mis à 0, 4 s) : *banc* écrit juste 27 342 → 27 303, écrit faux 915 → 951 (father 2 866 / 140 → 2 824 / 176,
+mother 873 / 49 → 877 / 48, les autres relations inchangées à ±1) ; *compose* justes 6 630 → 6 931 (+301), fausses 795 → 865 (+70),
+ambigus 1 532 → 733 (father 1 443 → 687, mother 89 → 46). **Ce que le banc peut et ne peut pas montrer** : il dit « écrit juste » dès
+qu'UNE valeur de la base est la bonne, et « écrit faux » seulement quand aucune ne l'est. Sur les 982 faux de la canonique, 587 n'ont qu'une
+valeur (fausse) et 395 en ont plusieurs, toutes fausses : une consolidation, qui ne garde que des valeurs déjà écrites, ne peut faire baisser
+aucun des deux ; elle ne peut que déplacer des « juste » vers « faux » quand elle met le bon père à 0. Les pères perdus, lus (36, la même règle appliquée à la canonique) : 8 sont la
+même personne sous une graphie que le banc ne rapproche pas (`guang emperor yiwu` gardé pour « Lü Guang », `charles ii of navarre` pour
+« Charles the Bad », `sixth mughal emperor aurangzeb`) ; 13 sont un prénom seul que le banc acceptait (`raoul` pour « Raoul I of
+Lusignan », `stefan`, `louis`) battu par un nom complet faux ; 2 sont des carrefours (`charles i`, `otto iii`) ; 13 sont un vrai père battu
+par un faux plus compté (`amrita singh`, la mère, écrite deux fois comme père de `sara ali khan` ; `prussian general` au compte 2). Les fiches de l'audit 2 (`audit_banc2.jsonl`, 27 « écrit
+faux » de père et de mère) : la consolidation n'en change le verdict d'aucune — 21 n'ont qu'une valeur (`inanna` pour père d'`enheduanna`) ;
+des 6 autres, `stratonice of macedon` perd seulement `stratonice` (un fragment du sujet) et garde à égalité `stratonice of syria` (la mère
+écrite père) et `seleucus ii callinicus` ; les 5 dernières restent à égalité. **Ouvert** : la cible « faux et ambigus divisés
+par deux sans perte de justes » est tenue pour les ambigus (÷ 2,09) et les justes du répondeur (+301), pas pour le banc (juste −39, faux +36) ;
+le levier suivant est la source des pères faux eux-mêmes (le lecteur appris pour 46 % des vrais faux selon l'audit 2), pas leur choix après coup.
+
 ## 7.3 — Le calendrier, et les points de décision
 
 | Phase | Durée estimée | Décision à prendre avant |
