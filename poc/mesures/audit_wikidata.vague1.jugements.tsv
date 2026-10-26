@@ -1,0 +1,406 @@
+# Jugements de la première vague de l'audit du corrigé V2 (poc/mesures/audit_wikidata.py tirer --vague 1), lus le 26 octobre 2026 sur
+# poc/data/jeux/wikidata-aligne/audit/vague1.fiches.jsonl (300 faits alignés : 8 par relation pour les 30 plus fréquentes, 60 relations rares,
+# puis 100 négatifs). Question pour un fait : la phrase dit-elle la relation ? Pour un négatif : la phrase dit-elle QUAND MÊME une relation
+# entre les deux entités ? (oui = négatif faux). La nationalité n'est ni une langue, ni une équipe nationale ; une chaîne de lieux
+# « A, B, C » dit l'appartenance.
+# id	oui|non|douteux	justification
+v1fait-000	oui	
+v1fait-001	oui	
+v1fait-002	oui	
+v1fait-003	non	l'adjectif dit la nationalité du joueur, pas le pays du club
+v1fait-004	oui	
+v1fait-005	oui	
+v1fait-006	douteux	« honour achievements in Canadian television » : prix canadiens par implication
+v1fait-007	oui	
+v1fait-008	oui	
+v1fait-009	oui	
+v1fait-010	douteux	« oldest living England Test cricketer » après la mort de Gover : métier impliqué
+v1fait-011	oui	
+v1fait-012	oui	
+v1fait-013	non	il a entraîné des karatékas : la phrase ne dit pas qu'il en est un
+v1fait-014	oui	
+v1fait-015	non	« the writer » désigne l'auteur de la lettre, pas Nelly Blair (une servante)
+v1fait-016	oui	
+v1fait-017	non	« season » est la saison de la NCAA, pas la nature du sujet
+v1fait-018	oui	
+v1fait-019	oui	
+v1fait-020	oui	
+v1fait-021	oui	
+v1fait-022	oui	
+v1fait-023	douteux	« the hurricane weakened » : description du sujet, nature dite en passant
+v1fait-024	oui	
+v1fait-025	oui	
+v1fait-026	oui	
+v1fait-027	oui	
+v1fait-028	oui	
+v1fait-029	oui	
+v1fait-030	non	le film est américain ; rien sur la nationalité de l'actrice
+v1fait-031	oui	
+v1fait-032	oui	
+v1fait-033	oui	
+v1fait-034	oui	
+v1fait-035	oui	
+v1fait-036	oui	
+v1fait-037	oui	
+v1fait-038	oui	
+v1fait-039	oui	
+v1fait-040	oui	
+v1fait-041	oui	
+v1fait-042	oui	
+v1fait-043	oui	
+v1fait-044	oui	
+v1fait-045	oui	
+v1fait-046	oui	
+v1fait-047	oui	
+v1fait-048	douteux	« born near Bayeux » : près de, pas à
+v1fait-049	oui	
+v1fait-050	oui	
+v1fait-051	non	« social standing in Havana high society » : pas une naissance
+v1fait-052	oui	
+v1fait-053	oui	
+v1fait-054	oui	
+v1fait-055	oui	
+v1fait-056	non	la salle de sport accueille du MMA : ne dit pas son sport
+v1fait-057	douteux	la section de football joue dans la ligue : sport de la ligue impliqué
+v1fait-058	oui	
+v1fait-059	non	« Similar games are bocce and bowls »
+v1fait-060	non	arbitre de saut à ski après sa carrière : ne dit pas son sport
+v1fait-061	oui	
+v1fait-062	oui	
+v1fait-063	oui	
+v1fait-064	oui	
+v1fait-065	oui	
+v1fait-066	oui	
+v1fait-067	non	corps rapatrié fin septembre : pas la date de mort
+v1fait-068	oui	
+v1fait-069	oui	
+v1fait-070	oui	
+v1fait-071	oui	
+v1fait-072	non	professeure à Keio : employeur, pas études
+v1fait-073	oui	
+v1fait-074	non	travailler avec Karplus à Harvard : employeur, pas études
+v1fait-075	oui	
+v1fait-076	oui	
+v1fait-077	oui	
+v1fait-078	oui	
+v1fait-079	oui	
+v1fait-080	oui	
+v1fait-081	oui	
+v1fait-082	oui	
+v1fait-083	oui	
+v1fait-084	oui	
+v1fait-085	oui	
+v1fait-086	non	entraîneur adjoint du club : pas joueur
+v1fait-087	non	une défaite contre le RB Leipzig
+v1fait-088	oui	
+v1fait-089	oui	
+v1fait-090	oui	
+v1fait-091	oui	
+v1fait-092	douteux	né à Hambourg, élevé à Schönberg… Allemagne : l'appartenance de Hambourg n'est pas dite directement
+v1fait-093	oui	
+v1fait-094	oui	
+v1fait-095	oui	
+v1fait-096	non	le groupe est américain, pas l'origine du thrash metal
+v1fait-097	oui	
+v1fait-098	non	le joueur est américain, pas l'origine du baseball
+v1fait-099	oui	
+v1fait-100	non	l'armée des États-Unis, puis un journal : rien sur le pays du journal
+v1fait-101	non	le groupe est américain, pas l'origine du rock
+v1fait-102	oui	
+v1fait-103	douteux	diffusé depuis le NHK Hall au Japon : pays d'origine impliqué
+v1fait-104	oui	
+v1fait-105	oui	
+v1fait-106	douteux	l'année est celle de l'album qui contient la chanson
+v1fait-107	oui	
+v1fait-108	oui	
+v1fait-109	oui	
+v1fait-110	oui	
+v1fait-111	oui	
+v1fait-112	oui	
+v1fait-113	oui	
+v1fait-114	oui	
+v1fait-115	oui	
+v1fait-116	oui	
+v1fait-117	oui	
+v1fait-118	oui	
+v1fait-119	douteux	Thompson cité parmi les saxophonistes de jazz : genre impliqué
+v1fait-120	non	fondateur de l'oligarchie d'Amsterdam : pas un lieu de mort
+v1fait-121	non	une autre personne part au Mexique avec Remedios Varo
+v1fait-122	non	« born in Belgrade » : lieu de naissance, pas de mort
+v1fait-123	non	« Leipzig 1838–1847. » : une ligne de liste
+v1fait-124	non	passait ses hivers à Los Angeles
+v1fait-125	oui	
+v1fait-126	oui	
+v1fait-127	non	la famille émigre à Portland : pas un lieu de mort
+v1fait-128	oui	
+v1fait-129	oui	
+v1fait-130	non	« April 19, 2004. » seule : rien n'est dit
+v1fait-131	oui	
+v1fait-132	oui	
+v1fait-133	oui	
+v1fait-134	oui	
+v1fait-135	oui	
+v1fait-136	oui	
+v1fait-137	non	« English singer-songwriter David Bowie » : nationalité d'un autre
+v1fait-138	non	« Russian » : nationalité, pas langue parlée
+v1fait-139	douteux	manuel publié en anglais : il écrit en anglais, par implication
+v1fait-140	non	« Turkish » : nationalité, pas langue
+v1fait-141	non	« Japanese kugyō » : nationalité, pas langue
+v1fait-142	non	les avis d'impôt étaient en anglais
+v1fait-143	non	« Ph.D. in English » : discipline
+v1fait-144	non	deux communes de la liste des voisines du sujet : leur frontière commune n'est pas dite
+v1fait-145	non	dix communes dont les frontières se rejoignent au sommet : pas une frontière entre ces deux-là
+v1fait-146	non	deux voisines du sujet, l'une au sud, l'autre à l'ouest
+v1fait-147	douteux	la ville est à cheval sur les deux comtés : voisinage impliqué
+v1fait-148	oui	
+v1fait-149	non	deux voisines du sujet dans une liste
+v1fait-150	oui	
+v1fait-151	oui	
+v1fait-152	oui	
+v1fait-153	oui	
+v1fait-154	oui	
+v1fait-155	oui	
+v1fait-156	oui	
+v1fait-157	oui	
+v1fait-158	oui	
+v1fait-159	oui	
+v1fait-160	oui	
+v1fait-161	oui	
+v1fait-162	oui	
+v1fait-163	oui	
+v1fait-164	oui	
+v1fait-165	oui	
+v1fait-166	oui	
+v1fait-167	oui	
+v1fait-168	oui	
+v1fait-169	oui	
+v1fait-170	douteux	« inflammation that results from a urinary tract infection » : sous-classe impliquée
+v1fait-171	non	« information ethics » : un autre domaine
+v1fait-172	non	le High Sheriff en général, pas celui de Durham
+v1fait-173	non	un jeu vidéo et un « crime boss » géorgien : rien sur le sujet
+v1fait-174	oui	
+v1fait-175	douteux	médicaments à effets de corticoïdes : classe impliquée
+v1fait-176	oui	
+v1fait-177	oui	
+v1fait-178	oui	
+v1fait-179	oui	
+v1fait-180	oui	
+v1fait-181	oui	
+v1fait-182	oui	
+v1fait-183	douteux	liste de singles, puis « Radiohead's first top-five entry » : interprète impliqué
+v1fait-184	oui	
+v1fait-185	oui	
+v1fait-186	oui	
+v1fait-187	non	un autre a étudié à Tama ; Takenaka est cofondateur d'un groupe
+v1fait-188	oui	
+v1fait-189	oui	
+v1fait-190	douteux	une adresse de département seule
+v1fait-191	douteux	étudier au RAM avec Piers Lane : il y enseigne, par implication
+v1fait-192	douteux	« American technology news website » : nationalité plutôt que lieu
+v1fait-193	non	fragment « Taiwan under its current format. »
+v1fait-194	oui	
+v1fait-195	non	joué pour la Suède et à l'Euro 1992 : rien sur le lieu de l'Euro
+v1fait-196	oui	
+v1fait-197	oui	
+v1fait-198	douteux	une église de l'Église d'Angleterre en Cornouailles, UK : lieu de l'Église impliqué
+v1fait-199	oui	
+v1fait-200	non	« Site 132 » est le sujet lui-même
+v1fait-201	douteux	l'entrée du 14 juillet dans l'article « July 1944 » : partie par la forme de l'article
+v1fait-202	oui	
+v1fait-203	oui	
+v1fait-204	oui	
+v1fait-205	douteux	l'entrée du 14 avril dans l'article « April 1945 »
+v1fait-206	non	organisateur local : pas membre de Badminton Europe
+v1fait-207	oui	
+v1fait-208	oui	
+v1fait-209	oui	
+v1fait-210	non	président du conseil qui a les pouvoirs du président : pas « President of Yemen »
+v1fait-211	oui	
+v1fait-212	oui	
+v1fait-213	oui	
+v1fait-214	oui	
+v1fait-215	oui	
+v1fait-216	oui	
+v1fait-217	oui	
+v1fait-218	oui	
+v1fait-219	oui	
+v1fait-220	oui	
+v1fait-221	oui	
+v1fait-222	oui	
+v1fait-223	oui	
+v1fait-224	oui	
+v1fait-225	douteux	« American » : nationalité, l'équipe nationale n'est pas dite
+v1fait-226	non	grandi au pays de Galles : pas une équipe nationale
+v1fait-227	oui	
+v1fait-228	oui	
+v1fait-229	douteux	« Paraguayan footballer » : nationalité, l'équipe nationale n'est pas dite
+v1fait-230	douteux	« Ethiopian long-distance runner » : nationalité
+v1fait-231	non	le championnat a lieu en Chine
+v1fait-232	oui	
+v1fait-233	oui	
+v1fait-234	oui	
+v1fait-235	oui	
+v1fait-236	oui	
+v1fait-237	oui	
+v1fait-238	oui	
+v1fait-239	oui	
+v1fait-240	oui	
+v1fait-241	oui	
+v1fait-242	oui	
+v1fait-243	oui	
+v1fait-244	non	vainqueur de la course, pas la pole position
+v1fait-245	non	une fonction injective est un monomorphisme : pas « different from »
+v1fait-246	oui	
+v1fait-247	douteux	l'aéroport porte le nom de la ville qu'il dessert : « named after » impliqué
+v1fait-248	oui	
+v1fait-249	oui	
+v1fait-250	oui	
+v1fait-251	oui	
+v1fait-252	oui	
+v1fait-253	oui	
+v1fait-254	oui	
+v1fait-255	douteux	les Red Sox et un record de l'American League : équipe participante impliquée
+v1fait-256	non	le mont Nikkō-Shirane est de l'autre côté de la préfecture : pas son point culminant
+v1fait-257	non	un voyage de Liverpool à New York, puis la White Star Line
+v1fait-258	oui	
+v1fait-259	oui	
+v1fait-260	douteux	chaîne centrée sur la Turquie et les Balkans
+v1fait-261	oui	
+v1fait-262	oui	
+v1fait-263	oui	
+v1fait-264	non	un autre titre de la franchise, pas le sujet
+v1fait-265	non	« English … H. G. Wells » : nationalité, pas langue maternelle
+v1fait-266	oui	
+v1fait-267	oui	
+v1fait-268	non	« the Danish realm » : une loi islandaise, pas le sujet
+v1fait-269	oui	
+v1fait-270	oui	
+v1fait-271	oui	
+v1fait-272	oui	
+v1fait-273	non	réalisateur, pas monteur
+v1fait-274	oui	
+v1fait-275	non	développeur, pas éditeur
+v1fait-276	non	l'estuaire rejoint l'Atlantique : pas le point le plus bas du département
+v1fait-277	non	distributeur, pas société de production
+v1fait-278	oui	
+v1fait-279	oui	
+v1fait-280	non	organisé par Valencia CF : pas vainqueur
+v1fait-281	oui	
+v1fait-282	oui	
+v1fait-283	non	réalisateur finlandais : la langue du film n'est pas dite
+v1fait-284	non	le drapeau de l'Iowa : rien sur la Louisiane française
+v1fait-285	oui	
+v1fait-286	oui	
+v1fait-287	non	la crise cardiaque de sa sœur Eliana, pas la sienne
+v1fait-288	oui	
+v1fait-289	oui	
+v1fait-290	non	la chanteuse est sino-malaisienne : pas un groupe ethnique de la Malaisie
+v1fait-291	douteux	le jeu de la série est développé par Hudson Soft : développeur de la série impliqué
+v1fait-292	oui	
+v1fait-293	oui	
+v1fait-294	douteux	« northwest of Kanchanaburi town » : un repère
+v1fait-295	oui	
+v1fait-296	oui	
+v1fait-297	oui	
+v1fait-298	non	une liste d'auteurs d'un article
+v1fait-299	oui	
+v1neg-000	non	
+v1neg-001	douteux	des parties de Fluberg rejoignent Nordre Land : remplacement / frontière
+v1neg-002	non	
+v1neg-003	oui	« worked for … Fox Film » : employeur
+v1neg-004	oui	« with the Houston Buffaloes » : membre de l'équipe
+v1neg-005	oui	« played college basketball for the Oregon Ducks » : membre de l'équipe
+v1neg-006	non	
+v1neg-007	non	
+v1neg-008	non	
+v1neg-009	oui	apprend l'aviron au Monmouth Rowing Club : membre
+v1neg-010	non	
+v1neg-011	non	
+v1neg-012	non	
+v1neg-013	douteux	chaîne de lieux : le district rural est dans le comté de Karaj par transitivité
+v1neg-014	oui	rejoint la guérilla pendant la révolution : participant
+v1neg-015	non	
+v1neg-016	oui	entraîneur de Caucaia
+v1neg-017	non	
+v1neg-018	non	
+v1neg-019	non	
+v1neg-020	non	
+v1neg-021	non	
+v1neg-022	non	
+v1neg-023	non	
+v1neg-024	douteux	« Sydney architect » : lieu de travail
+v1neg-025	non	
+v1neg-026	douteux	joue Broberg : rôle
+v1neg-027	non	
+v1neg-028	oui	« endemic to … Vanuatu »
+v1neg-029	non	
+v1neg-030	oui	quarterback des Missouri Tigers : membre de l'équipe
+v1neg-031	oui	« He joined the Colonial Service » : employeur
+v1neg-032	douteux	chaîne de lieux : dans la zone de Kosi par transitivité
+v1neg-033	non	
+v1neg-034	non	
+v1neg-035	non	
+v1neg-036	non	
+v1neg-037	non	
+v1neg-038	non	
+v1neg-039	non	
+v1neg-040	non	
+v1neg-041	non	
+v1neg-042	non	
+v1neg-043	non	
+v1neg-044	non	
+v1neg-045	non	
+v1neg-046	non	
+v1neg-047	non	
+v1neg-048	non	
+v1neg-049	non	
+v1neg-050	oui	une portion de la côte de la péninsule Antarctique : partie de
+v1neg-051	douteux	le traité met fin à l'état de guerre issu de la guerre des îles Chincha
+v1neg-052	non	
+v1neg-053	non	
+v1neg-054	non	
+v1neg-055	non	
+v1neg-056	douteux	programme du WEF : fondé par / partie de
+v1neg-057	oui	professeure à l'université du Mississippi : employeur
+v1neg-058	non	
+v1neg-059	non	
+v1neg-060	oui	la course a lieu au Phoenix Raceway : lieu
+v1neg-061	oui	script réécrit par Willard Huyck : scénariste
+v1neg-062	non	
+v1neg-063	non	
+v1neg-064	non	
+v1neg-065	non	
+v1neg-066	non	
+v1neg-067	oui	élu au Sénat australien : fonction
+v1neg-068	non	
+v1neg-069	non	
+v1neg-070	non	
+v1neg-071	douteux	port quand le fjord gèle : au bord de l'eau
+v1neg-072	oui	a joué dans la ligue AAGPBL : membre
+v1neg-073	non	
+v1neg-074	non	
+v1neg-075	non	
+v1neg-076	non	
+v1neg-077	non	
+v1neg-078	non	
+v1neg-079	douteux	couvertures de Detective Comics : contribution
+v1neg-080	douteux	gène niché dans un intron de CLASP1 : partie de
+v1neg-081	non	
+v1neg-082	non	
+v1neg-083	non	
+v1neg-084	non	
+v1neg-085	non	
+v1neg-086	non	
+v1neg-087	non	
+v1neg-088	non	
+v1neg-089	non	
+v1neg-090	non	
+v1neg-091	oui	les phases finales à l'O2 Arena : lieu
+v1neg-092	oui	professeure à Howard University : employeur
+v1neg-093	non	
+v1neg-094	non	
+v1neg-095	non	
+v1neg-096	non	
+v1neg-097	non	
+v1neg-098	non	
+v1neg-099	non	

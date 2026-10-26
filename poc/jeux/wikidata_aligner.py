@@ -37,7 +37,8 @@ Sorties, par partage et par part (`poc/data/jeux/wikidata-aligne/<partage>/`) :
   objet {libelle, qid} ou {valeur}, forme (telle qu'écrite), position {debut, fin} dans la phrase, sorte (« sujet » ou « tiers »), …} ;
 - `negatifs-partNNNN.jsonl.gz` : une paire sans fait par ligne {titre, qid_sujet, paragraphe, phrase, a, b} ;
 - `paragraphes-partNNNN.jsonl.gz` : le format de `supervision_paragraphe.py` (entité 0 = le titre), un paragraphe aligné par ligne, avec
-  en plus `negatifs` (paires [h, t] « aucune relation », explicites : les autres paires non listées ne sont PAS des négatifs) et, dans
+  en plus `negatifs` (triplets [h, t, gardé par le filtre] « aucune relation », explicites : les autres paires non listées ne sont PAS
+  des négatifs) et, dans
   chaque fait, après les sept champs de supervision_paragraphe, le Pid et le drapeau du filtre.
 """
 
@@ -598,6 +599,8 @@ def aligner_article(titre: str, q: int, texte: str, fiches: Fiches) -> dict:
                                               "objet_partage": False, "motifs": motifs_de(phrase, dt - a)})
     for x in faits_alignes:
         x["garde_par_filtre"] = garder(x)
+    for x in negatifs:
+        x["garde_par_filtre"] = garder_negatif(x)
     comptes["faits_alignes"] = len(faits_alignes)
     comptes["negatifs"] = len(negatifs)
     lignes_paragraphes = [paragraphe_au_format(titre, q, texte, paragraphes[i], phrases_par_paragraphe[i], mentions_s, pronoms_s,
@@ -611,18 +614,90 @@ def aligner_article(titre: str, q: int, texte: str, fiches: Fiches) -> dict:
 # ---------------------------------------------------------------------------------------------------------------------------------
 # Les filtres (étape 4 : réglés par l'audit)
 
-# Les filtres par relation, posés après l'audit (PLAN §8.11) : une relation dont le bruit lu dépasse 20 % exige ici un mot dans la phrase.
-FILTRES_PAR_RELATION: dict[str, re.Pattern] = {}
+# Les filtres de la version filtrée, posés après la première vague de l'audit (26 octobre 2026, 300 faits lus,
+# poc/mesures/audit_wikidata.vague1.jugements.tsv) : bruit global 21 % ; faits du sujet nommé dans la phrase 10 %, repris par un pronom
+# 27 %, absent 29 % ; faits entre tiers 35 % ; négatifs dont un côté est le sujet 57 % faux (Wikidata n'a pas l'employeur, l'équipe…),
+# négatifs entre tiers 1 % faux. Une relation dont le bruit dépassait 20 % reçoit ici les mots qui doivent être dans la phrase (ou, `AVANT`,
+# juste avant l'objet ; `INTERDITS_AVANT` : ce qui ne doit pas y être).
+def _mots(*mots: str) -> re.Pattern:
+    return re.compile(r"(?<!\w)(?:" + "|".join(mots) + r")(?!\w)", re.IGNORECASE)
+
+
+MOTS_DE_LANGUE = _mots("languages?", "speaks?", "spoke", "spoken", "speaking", "fluent(?:ly)?", "wr(?:o|i)tes?", "written", "writing",
+                       "published", "translat\\w*", "dialects?", "tongue", "dubbed", "subtitled", "native", "lyrics", "sung", "sings?")
+FILTRES_PAR_RELATION: dict[str, re.Pattern] = {
+    "P19": _mots("born", "birth", "birthplace", "native", "b\\.", "natives?"),
+    "P20": _mots("died", "dies", "death", "killed", "murdered", "executed", "assassinated", "passed away", "perished", "drowned",
+                 "buried", "suicide", "d\\."),
+    "P119": _mots("buried", "burial", "interred", "grave", "cemetery", "tomb", "laid to rest", "mausoleum", "entombed"),
+    "P509": _mots("died", "dies", "death", "killed", "succumbed", "suffered", "complications"),
+    "P1412": MOTS_DE_LANGUE, "P103": MOTS_DE_LANGUE, "P364": MOTS_DE_LANGUE, "P407": MOTS_DE_LANGUE,
+    "P69": _mots("stud(?:y|ied|ies|ying|ent|ents)", "attend(?:ed|s|ing)?", "graduat\\w*", "alumn\\w*", "alma mater", "degree",
+                 "educated", "education", "enrolled", "train(?:ed|ing)?", "ph\\.?d\\.?", "b\\.a\\.", "m\\.a\\.", "doctorate",
+                 "school", "schooling", "college", "university", "academy", "pupil", "scholarship", "master's", "bachelor's"),
+    "P641": _mots("players?", "teams?", "clubs?", "leagues?", "play(?:s|ed|ing)?", "compet\\w*", "athletes?", "championships?",
+                  "seasons?", "career", "coach\\w*", "professional", "international", "olympics?", "olympian", "tournaments?",
+                  "matche?s?", "cups?", "medal\\w*", "sportsm[ae]n", "records?", "events?", "races?", "racing", "world"),
+    "P1532": _mots("national", "represent\\w*", "international", "capped", "caps", "for"),
+    "P527": _mots("includ\\w*", "consists?", "consisting", "compris\\w*", "composed", "made up", "members?", "led by", "formed by",
+                  "divided", "contains?", "containing", "parts?", "line-?up"),
+    "P26": _mots("married", "marriage", "wife", "husband", "spouse", "widow\\w*", "wed", "wedding", "consort", "divorced", "remarried"),
+    "P22": _mots("sons?", "daughters?", "child(?:ren)?", "father", "born to", "parents?", "heir", "fathered", "sired?"),
+    "P25": _mots("sons?", "daughters?", "child(?:ren)?", "mother", "born to", "parents?", "heir"),
+    "P40": _mots("sons?", "daughters?", "child(?:ren)?", "father", "mother", "fathered", "had", "heir", "parents?"),
+    "P3373": _mots("brothers?", "sisters?", "siblings?", "twins?", "half-brother", "half-sister"),
+}
+AVANT: dict[str, re.Pattern] = {
+    # le métier dit en attribut ou en apposition : « is an American actor », « became a lawyer », « worked as a journalist »
+    "P106": _mots("is", "was", "are", "were", "became", "becomes", "become", "as", "worked", "works", "served", "career", "turned"),
+}
+INTERDITS_AVANT: dict[str, re.Pattern] = {
+    # « a 4–1 loss against RB Leipzig », « assistant manager of FC Den Bosch »
+    "P54": _mots("against", "versus", "vs\\.?", "defeat\\w*", "beat", "beating", "lost to", "over", "manager", "coach\\w*",
+                 "chairman", "president", "owner"),
+}
+# les faits entre tiers gardés : l'appartenance d'un lieu, dite par une chaîne « A, B » ou « A in B » (« Chennai, Tamil Nadu, India ») ;
+# les autres relations entre tiers étaient fausses une fois sur trois (« American thrash metal band » n'est pas l'origine du thrash metal)
+RELATIONS_TIERS_GARDEES = frozenset({"P131", "P17", "P150", "P361", "P276", "P706", "P206", "P30", "P527"})
+ENTRE_UNE_CHAINE_DE_LIEUX = re.compile(r"^(?:[\s,()–-]|in|of|the|at|near|on|and|(?:north|south|east|west|central)(?:ern)?(?:-\w+)?|"
+                                        r"[A-ZÀ-Ý][\w'’.-]*)*$")
 
 
 def garder(fait: dict) -> bool:
-    """Le filtre de la version filtrée : un fait du sujet dont la phrase nomme le sujet ou le reprend par un pronom ; un fait entre
-    tiers ; et, pour les relations de `FILTRES_PAR_RELATION`, le mot qui dit la relation. Exemple : « He was born in Warsaw » (sujet en
-    pronom) → gardé ; « Warsaw is the capital of Poland » dans l'article d'une personne née à Varsovie → écarté (le sujet n'y est pas)."""
-    if fait["sorte"] == "sujet" and fait["sujet_dans_la_phrase"] == "aucun":
+    """Le filtre de la version filtrée (voir les comptes de l'audit ci-dessus).
+
+    Un fait du sujet est gardé si la phrase nomme le sujet ou le reprend par un pronom, et, pour une relation de `FILTRES_PAR_RELATION`,
+    si la phrase a l'un de ses mots (`AVANT` : juste avant l'objet ; `INTERDITS_AVANT` : pas juste avant). Un fait entre tiers est gardé
+    si c'est l'appartenance d'un lieu (`RELATIONS_TIERS_GARDEES`) et que les deux noms ne sont séparés que par une chaîne de lieux.
+    Exemple : « He was born in Warsaw » → gardé ; « Simic-Mitrovic was born in Belgrade » pour un lieu de mort → écarté (ni « died », ni
+    « death ») ; « … in Chennai, Tamil Nadu, India » (Tamil Nadu, country, India) → gardé ; « an American thrash metal band » (thrash
+    metal, country of origin, American) → écarté.
+    """
+    phrase = fait["phrase"]
+    debut_objet = fait["position"]["debut"]
+    if fait["sorte"] == "tiers":
+        if fait["pid"] not in RELATIONS_TIERS_GARDEES:
+            return False
+        a, b = sorted([(fait["sujet_tiers"]["debut"], fait["sujet_tiers"]["fin"]), (debut_objet, fait["position"]["fin"])])
+        return b[0] - a[1] <= 80 and bool(ENTRE_UNE_CHAINE_DE_LIEUX.match(phrase[a[1]:b[0]]))
+    if fait["sujet_dans_la_phrase"] == "aucun":
         return False
     motif = FILTRES_PAR_RELATION.get(fait["pid"])
-    return motif is None or bool(motif.search(fait["phrase"]))
+    if motif is not None and not motif.search(phrase):
+        return False
+    avant = phrase[max(0, debut_objet - 60):debut_objet]
+    motif = AVANT.get(fait["pid"])
+    if motif is not None and not motif.search(avant):
+        return False
+    motif = INTERDITS_AVANT.get(fait["pid"])
+    return motif is None or not motif.search(phrase[max(0, debut_objet - 40):debut_objet])
+
+
+def garder_negatif(negatif: dict) -> bool:
+    """Le filtre des négatifs : seulement ceux entre deux entités dont aucune n'est le sujet de l'article (1 faux sur 72 lus) ; ceux du
+    sujet face à une autre entité sont faux une fois sur deux (« He worked for … Fox Film » : Wikidata n'a pas l'employeur).
+    Exemple : (Cullen Landis, Alice Calhoun), deux acteurs d'un même film → gardé ; (sujet « He », Fox Film) → écarté."""
+    return not negatif["a"].get("sujet")
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------
@@ -698,7 +773,7 @@ def paragraphe_au_format(titre: str, q: int, texte: str, bornes_paragraphe: tupl
         h = 0 if n["a"].get("sujet") else rang_de_q.get(int(n["a"]["qid"][1:]))
         t = rang_de_q.get(int(n["b"]["qid"][1:]))
         if h is not None and t is not None:
-            paires_negatives.append([h, t])
+            paires_negatives.append([h, t, n["garde_par_filtre"]])
     paires_faits = {(h, t) for h, _, t, *_ in sortie_faits}
     ignorer = []
     for o, e in rang_de_q.items():
@@ -817,9 +892,11 @@ def _travail_part(i: int) -> dict:
             for m in x["motifs"]:
                 motifs_par_pid[m][p] += 1
             par_partage[partage + ":faits"] += 1
+            par_partage[partage + ":faits_gardes"] += x["garde_par_filtre"]
         for x in resultat["negatifs"]:
             ecrire(partage, "negatifs", x)
             par_partage[partage + ":negatifs"] += 1
+            par_partage[partage + ":negatifs_gardes"] += x["garde_par_filtre"]
         for x in resultat["paragraphes"]:
             ecrire(partage, "paragraphes", x)
             par_partage[partage + ":paragraphes"] += 1

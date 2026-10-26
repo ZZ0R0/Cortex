@@ -106,3 +106,24 @@ def test_partage():
     for i in range(20000):
         comptes[partage_de(f"Article {i}", set())] += 1
     assert 150 < comptes["dev"] < 250 and 150 < comptes["test"] < 250
+
+
+def test_filtres():
+    from jeux.wikidata_aligner import garder, garder_negatif
+
+    def fait(pid, phrase, objet, sujet="nom", sorte="sujet", tiers=None):
+        d = phrase.index(objet)
+        x = {"pid": pid, "phrase": phrase, "position": {"debut": d, "fin": d + len(objet)}, "sorte": sorte, "sujet_dans_la_phrase": sujet}
+        if tiers:
+            t = phrase.index(tiers)
+            x["sujet_tiers"] = {"debut": t, "fin": t + len(tiers)}
+        return x
+    assert garder(fait("P19", "He was born in Warsaw.", "Warsaw", "pronom"))
+    assert not garder(fait("P20", "Simic-Mitrovic was born in Belgrade.", "Belgrade"))
+    assert not garder(fait("P19", "Warsaw is the capital of Poland.", "Warsaw", "aucun"))
+    assert garder(fait("P106", "Ben Smith is an English professional squash player.", "squash player"))
+    assert not garder(fait("P106", "He has helped numerous Karateka through his training.", "Karateka", "pronom"))
+    assert not garder(fait("P54", "He played in a 4–1 loss against RB Leipzig.", "RB Leipzig", "pronom"))
+    assert garder(fait("P17", "He was born and raised in Chennai, Tamil Nadu, India.", "India", "tiers", "tiers", "Tamil Nadu"))
+    assert not garder(fait("P495", "Mantic Ritual is an American thrash metal band.", "American", "tiers", "tiers", "thrash metal"))
+    assert garder_negatif({"a": {"qid": "Q1", "nom": "Cullen Landis"}}) and not garder_negatif({"a": {"qid": "Q2", "sujet": True}})
