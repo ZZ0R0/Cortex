@@ -139,7 +139,13 @@ L'audit 2 (400 faits lus) : vrai rappel 91,9 %, vraie précision 97,1 % (par la 
 naissance ou de mort sont des phrases qui ne disent pas la relation. Pourquoi c'est le levier : une question demande deux ou trois faits, donc
 0,73² ≈ 53 % des questions ont tous leurs faits — c'est le plafond observé du marcheur, qui convertit déjà 78 % de ce que la base permet.
 Les agents de ce chantier tournent sur Opus ; attribution des commits : `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
-
+**Le corrigé d'ingestion hors de 2Wiki (décision de l'utilisateur, 26 octobre 2026 au soir)** : seuls 2Wiki (213 258 faits train, 31 120
+dev) et MuSiQue (17 946 train, 2 304 dev) ont des faits rattachés à leur texte ; HotpotQA, NQ-open, TriviaQA n'ont que question / réponse,
+PopQA et SimpleQuestions des faits sans texte. Décidé : **le jeu d'entraînement V2 des lecteurs = Wikipédia anglais entier aligné sur le
+dump Wikidata complet** (un fait Wikidata du sujet entre au corrigé quand son objet est écrit dans une phrase de l'article ; bruit mesuré
+par un audit lu, filtré par relation ; partage par article 98/1/1 ; articles des évaluations — dev 2Wiki, dev MuSiQue, validation
+HotpotQA, sujets PopQA — exclus du train). La correction à la main sert au test, pas à l'entraînement (1 500 h pour 213 000 faits).
+Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8 « Le jeu V2 Wikipédia × Wikidata ».
 ## POINT DE REPRISE — mis en pause par l'utilisateur le 26 octobre 2026 vers midi
 
 Rien ne tourne. Où on en est, et la suite exacte :
