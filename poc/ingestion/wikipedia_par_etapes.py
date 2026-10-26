@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -113,7 +114,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--dossier", type=Path, default=DOSSIER_BASES, help="où écrire les bases (défaut : data/takalaya/wikipedia/)")
     p.add_argument("--memoire-min-go", type=float, default=MEMOIRE_MIN_GO, help="ne pas lancer une base sous ce seuil de mémoire disponible")
     p.add_argument("--disque-min-go", type=float, default=DISQUE_MIN_GO, help="ne pas lancer une base sous ce seuil de disque libre")
+    p.add_argument("--sans-lecteur", action="store_true",
+                   help="ingérer sans la règle du lecteur appris (CORTEX_SANS_LECTEUR=1 pour les sous-processus) : pas de modèle torch "
+                        "dans les ouvriers, donc pas de carte graphique partagée avec un entraînement ; la base 00 a été construite ainsi")
     args = p.parse_args(argv)
+    if args.sans_lecteur:
+        os.environ["CORTEX_SANS_LECTEUR"] = "1"      # hérité par les sous-processus
 
     parts = parallele.parts_analysees(DOSSIER_PARTS)
     if len(parts) < parallele.PARTS_ANALYSE:
@@ -146,7 +152,10 @@ def main(argv: list[str] | None = None) -> int:
                  "duree_ingestion_s": rapport.get("duree_ingestion_s"), "memoire_principal_pic_mo": rapport.get("memoire_principal_pic_mo"),
                  "memoire_ouvrier_mo": rapport.get("memoire_ouvrier_mo"), "taille_octets": rapport.get("taille_octets"),
                  "evenements": rapport.get("evenements"), "liens": rapport.get("liens"), "notion_count": rapport.get("notion_count"),
-                 "groupes_retenus": rapport.get("groupes_retenus"), "fin": time.strftime("%Y-%m-%d %H:%M:%S")}
+                 "groupes_retenus": rapport.get("groupes_retenus"), "seuil_groupe": args.seuil_groupe,
+                 # ce qui change le contenu d'une base et doit être le même pour les 22 : la règle du lecteur appris et son appareil
+                 "sans_lecteur": bool(os.environ.get("CORTEX_SANS_LECTEUR")), "lecteur_appareil": os.environ.get("CORTEX_LECTEUR_APPAREIL"),
+                 "fin": time.strftime("%Y-%m-%d %H:%M:%S")}
         with open(journal, "a", encoding="utf-8") as f:
             f.write(json.dumps(ligne, ensure_ascii=False) + "\n")
         faites += 1

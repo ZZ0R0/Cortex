@@ -1400,8 +1400,15 @@ avant de les renvoyer). Vérifié : `takalaya.Archive.open(wikipedia-00.rkyv)` o
 **≈ 103 Go sur disque** — le disque (1,8 To, 110 Go libres au lancement) finira à ~10–20 Go libres : le garde-fou à 20 Go arrêtera
 probablement le script avant la ou les deux dernières bases ; libérer de la place (les anciennes versions `2wiki-contextes.v1…v10`,
 `.extracteur*`, `simple.v1` dans `poc/data/takalaya/`) puis relancer la même commande reprend là où il s'est arrêté. Commande lancée le
-26 octobre 2026 à 02:15 : `nohup .venv/bin/python poc/ingestion/wikipedia_par_etapes.py > poc/data/takalaya/wikipedia/par_etapes.log &`.
-Tests : `test_parts_debut_titres_alignes_par_le_cache`, `test_wikipedia_par_etapes_tranches`.
+26 octobre 2026 à 02:15, **arrêtée à la base 01 par un manque de mémoire GPU** : la règle du lecteur appris (`regles/lecteur_appris.py`,
+arrivée à 01:56) charge un modèle torch sur la carte dans chaque ouvrier d'ingestion (12 × 690 Mo) à côté d'un entraînement qui en
+occupait 7,8 Go sur 15,6 ; la base 00 avait été construite SANS ce lecteur (son modèle `poc/data/modeles/lecteur.pt` n'existait pas
+encore à 01:55 : « pas de modèle, la règle n'écrit rien » dans ses 12 ouvriers). Pour que les 22 bases soient homogènes et sans carte
+graphique partagée, relance à 02:40 avec `--sans-lecteur` (`CORTEX_SANS_LECTEUR=1` hérité par les sous-processus, noté dans chaque ligne
+de `journal.jsonl`) : `nohup .venv/bin/python poc/ingestion/wikipedia_par_etapes.py --sans-lecteur > poc/data/takalaya/wikipedia/
+par_etapes.log &`. Une campagne AVEC le lecteur appris est une autre série de bases, à lancer quand la carte est libre (ou avec
+`CORTEX_LECTEUR_APPAREIL=cpu`, vitesse à mesurer). Tests : `test_parts_debut_titres_alignes_par_le_cache`,
+`test_wikipedia_par_etapes_tranches`.
 
 **Le marcheur repris en main (nuit du 25 au 26 octobre 2026, décision de l'utilisateur : « plusieurs chemins en parallèle, garder le
 meilleur, et une option quand la base n'a pas le fait »).** Le diagnostic, conservé dans `poc/data/jeux/2wiki/dev.json.marcheur.erreurs.md`
