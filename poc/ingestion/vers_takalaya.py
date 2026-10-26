@@ -92,6 +92,9 @@ SOURCES = {
     # Tous les paragraphes de contexte de 2Wiki, dev PUIS train (dédoublonnés par titre) : dix fois plus de démonstrations pour le
     # marcheur ; dev en premier, pour que `--parts-max` sur les premières parts redonne la base du dev.
     "2wiki-tout": {"json": [DONNEES / "jeux" / "2wiki" / "dev.json", DONNEES / "jeux" / "2wiki" / "train.json"], "seuil_groupe": 3},
+    # Les paragraphes du dev de MuSiQue (21 100 paragraphes distincts par (titre, texte), 17 629 titres) : des paragraphes que les lecteurs
+    # appris n'ont jamais vus, pour mesurer l'ingestion HORS de 2Wiki (`mesures/banc_musique.py`, PLAN §8.9).
+    "musique-dev": {"jsonl_musique": DONNEES / "jeux" / "musique" / "musique_ans_v1.0_dev.jsonl", "seuil_groupe": 3},
 }
 
 
@@ -162,6 +165,42 @@ def exporter_contextes_2wiki(fichier_json: Path | list[Path], corpus_texte: Path
                 if limite is not None and n >= limite:
                     break
             del questions
+            if limite is not None and n >= limite:
+                break
+    provisoire_c.replace(corpus_texte)
+    provisoire_t.replace(titres)
+    return n
+
+
+def exporter_paragraphes_musique(fichier_jsonl: Path, corpus_texte: Path, titres: Path, limite: int | None = None) -> int:
+    """Les paragraphes des questions de MuSiQue deviennent un corpus : un paragraphe par ligne, son titre à côté, dans le même ordre.
+
+    À quoi ça sert : mesurer l'ingestion sur des paragraphes que les lecteurs appris (entraînés sur 2Wiki) n'ont jamais vus.
+    Exemple : la première question du dev apporte vingt paragraphes, dont « Grant's First Stand is the debut album by American jazz guitarist
+    Grant Green … » sous le titre « Grant's First Stand ».
+    Ce qu'elle fait : lit le fichier ligne par ligne (une question par ligne), écrit chaque paragraphe (`title`, `paragraph_text`) une seule
+    fois par couple (titre, texte) — un même titre peut revenir avec un autre texte (un autre paragraphe du même article : 1 090 titres du dev
+    sont dans ce cas, jusqu'à 42 paragraphes) et il est alors écrit une fois par texte ; écriture atomique comme `exporter_corpus`.
+    """
+    corpus_texte.parent.mkdir(parents=True, exist_ok=True)
+    provisoire_c, provisoire_t = corpus_texte.with_suffix(".partiel"), titres.with_suffix(".partiel")
+    vus: set[tuple[str, str]] = set()
+    n = 0
+    with open(fichier_jsonl, encoding="utf-8") as f, open(provisoire_c, "w", encoding="utf-8") as fc, \
+            open(provisoire_t, "w", encoding="utf-8") as ft:
+        for ligne in f:
+            if not ligne.strip():
+                continue
+            for paragraphe in json.loads(ligne).get("paragraphs", []):
+                titre, texte = paragraphe.get("title", ""), paragraphe.get("paragraph_text", "")
+                if (titre, texte) in vus:
+                    continue
+                vus.add((titre, texte))
+                fc.write(texte.replace("\n", " ").replace("\r", " ") + "\n")
+                ft.write(titre.replace("\n", " ") + "\n")
+                n += 1
+                if limite is not None and n >= limite:
+                    break
             if limite is not None and n >= limite:
                 break
     provisoire_c.replace(corpus_texte)
@@ -870,6 +909,8 @@ def main(argv: list[str] | None = None) -> None:
         t0 = time.time()
         if "json" in spec:
             n = exporter_contextes_2wiki(spec["json"], corpus_texte, titres_fichier, args.limite)
+        elif "jsonl_musique" in spec:
+            n = exporter_paragraphes_musique(spec["jsonl_musique"], corpus_texte, titres_fichier, args.limite)
         else:
             n = exporter_corpus(spec["parquet"], corpus_texte, titres_fichier, args.limite)
         print(f"│  corpus     {n:,} articles exportés en {time.time() - t0:.0f} s → {corpus_texte}")

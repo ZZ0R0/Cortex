@@ -1,0 +1,63 @@
+# Jugements de l'audit du banc de MuSiQue (audit_musique.py), lus à la main le 26 octobre 2026 sur poc/data/mesures/audit_musique.fiches.txt
+# (base poc/data/takalaya/musique-dev.rkyv, chaîne du commit 2898c02).
+# id	oui|non|partiel	étape (spaCy, fusion, coréférence, règle absente, relation hors des vingt, lecteur, résolution, — si rien n'est perdu)	justification	source du faux (« écrit faux » seulement)
+nonecrit-000	non	—	« Live from Austin, TX is Eric Johnson's first live album » : un titre d'album, pas un lieu de naissance (T-REx aligne le triplet sur les deux noms)
+nonecrit-001	non	—	distribution du film Pulse : « Joseph Lawrence, and Matthew Lawrence » ne dit pas qu'ils sont frères
+nonecrit-002	oui	règle absente	« an oil painting by Italian late Renaissance painter Titian » : aucune règle ne lit « painting by X » en creator ; en plus l'objet est fusionné dans « late renaissance painter titian »
+nonecrit-003	oui	lecteur	« a 1943 painting by the British painter Laura Knight » : le lecteur par phrase écrit direct{agent: laura knight} (réalisatrice) au lieu de creator
+nonecrit-004	non	—	« film starring Robert De Niro » : acteur, pas producteur ; la base a en plus direct{agent: robert de niro, patient: mistress}, faux (le film est de Barry Primus), écrit par le lecteur par phrase
+nonecrit-005	non	—	paragraphe de Sekou Lumumba « based in Toronto » ; Serena Ryder n'y est qu'une artiste de la liste
+nonecrit-006	partiel	résolution	« The Alas people … inhabits … Aceh, Indonesia » : la base a « alas people →pays→ indonesia » ; le corrigé nomme le sujet « Alas »
+nonecrit-007	non	—	« The reunion took place at Fran Drescher's oceanside home » : lieu de tournage, pas créatrice
+nonecrit-008	non	—	« the John Houseman Award, presented … by The Acting Company » : un prix qui porte son nom, pas le fondateur
+nonecrit-009	non	—	« directed by and starring Rob Schneider » : réalisateur et acteur ; producteur non dit (la base a direct{agent: rob schneider}, juste)
+nonecrit-010	non	—	le paragraphe de Saint Sava ne nomme pas Stefan Nemanja
+nonecrit-011	partiel	fusion	« Michael Jackson The One is the DVD release of a CBS special » : le nom de l'artiste est collé au titre ; la base a compose{agent: michael jackson, patient: the one} (autre rôle)
+nonecrit-012	non	—	« a 1558 painting by Titian, now in the church of I Gesuiti in Venice » : lieu du tableau, pas de la mort
+nonecrit-013	non	—	Beckford's Tower « just outside Bath » : le lieu d'un bâtiment, pas de la mort
+nonecrit-014	oui	règle absente	« Night Rocker is the debut studio album by the American actor David Hasselhoff » : « album by X » n'est lu par aucune règle (performer = perform / sing / record seulement)
+nonecrit-015	oui	lecteur	« an oil painting attributed to Titian » : le lecteur par phrase écrit « violante →pays→ titian »
+nonecrit-016	non	—	distribution du film Five Days from Home : rien ne dit le mariage
+nonecrit-017	oui	règle absente	« is a professor of Sociology at Florida International University » : « professor at X » n'est pas un employeur pour les règles (work / serve / join / employ)
+nonecrit-018	non	—	« Lorenzo Costa the Younger … active in his native city of Mantua » : un autre Lorenzo Costa, et une ville natale, pas de mort ; la base a « →nationalite→ mantua », faux, du lecteur par phrase
+nonecrit-019	oui	règle absente	« the second studio album and major-label debut by the American rock band Papa Roach » : « album by X » non lu
+nonecrit-020	oui	règle absente	« Chynna Phillips, the daughters, respectively, of Brian Wilson … and of John and Michelle Phillips » : la construction « respectively » n'est lue ni par parente.py ni par les lecteurs
+nonecrit-021	non	—	« He contributed to much of Bangkok's architectural heritage » : pas un lieu de mort ; la base a parent{enfant: ercole manfredi, pere: bangkok}, faux, du lecteur par phrase
+nonecrit-022	oui	règle absente	« the fourth studio album from Christian rock band Hawk Nelson » : « album from X » non lu ; l'objet est en plus fusionné dans « christian rock band hawk nelson »
+nonecrit-023	non	—	« film starring John Wayne » : acteur, pas producteur
+nonecrit-024	non	—	« directed by Adrian Edmondson and written by Jennifer Saunders » : rien ne dit le mariage
+ecritfaux-000	non	règle absente	la base a graduate / study vers Shawnee High School, vrai (il y a étudié) ; la bonne valeur « earn a radio journalism degree at the University of Oklahoma » n'est pas lue	aucune
+ecritfaux-001	oui	—	« norair sisakian →nationalite→ president » est faux (« Vice-President of the International Academy ») ; « armenia » se défend (RSS d'Arménie) ; « Academy of Sciences of the USSR » ne dit pas la citoyenneté	lecteur_appris
+ecritfaux-002	oui	coréférence	conjoint{epoux: liza and david, epoux: david gest} : le titre de l'émission pris pour l'épouse ; « featuring Liza Minnelli and her then-husband, David Gest » n'est pas lu	lecteur_appris
+ecritfaux-003	oui	règle absente	« claudia cardinale →lieu_naissance→ gela sicily » est faux (lecteur par phrase) ; « tunisia » est le pays ; « La Goulette native Claudia Cardinale » (X native Y) n'est lu par aucune règle	lecteur_appris
+ecritfaux-004	non	résolution	perform{agent: michael bublé, patient: crazy love} est vrai pour l'album homonyme de Bublé : un seul titre « Crazy Love (Hawk Nelson album) » dans le corpus, donc pas de clé à parenthèse, les deux albums sur le nœud « crazy love » ; « album from … band Hawk Nelson » non lu	homonyme
+ecritfaux-005	non	résolution	la base a « oleg lomakin →nationalite→ soviet union » : USSR sous une autre graphie, le banc ne relie pas « USSR » à « soviet union » ; « russia » en plus, discutable	aucune
+ecritfaux-006	non	règle absente	produce{agent: happy madison productions} est vrai ; « co-written, produced by and starring Kevin James » (coordination de participes) n'est pas lu	aucune
+ecritfaux-007	non	résolution	graduate{… origine: blair international baccalaureate school} : le même lycée de Pasadena sous son autre nom ; le paragraphe de support parle du frère	aucune
+ecritfaux-008	non	résolution	« yuri bogatyryov →nationalite→ soviet union » : la bonne valeur sous une autre graphie ; « latvia » et « russia » en plus, tirées des lieux de naissance et de mort	aucune
+ecritfaux-009	oui	règle absente	compose{agent: scipione maffei} est faux (le librettiste), écrit par le lecteur au paragraphe ; « an opera by Antonio Vivaldi » n'est pas lu	lecteur_paragraphe
+nonrelie-000	oui	règle absente	« He began his career at Nottingham Forest » : begin{agent: craig westcarr, patient: career}, le complément « at Nottingham Forest » n'est pas écrit
+nonrelie-001	partiel	règle absente	« now produced by the Barton Brands division of the Sazerac Company » : produce{agent: division}, le complément du nom « of the Sazerac Company » reste sur « division »
+nonrelie-002	oui	règle absente	« an American television sitcom that aired on NBC » : la relative est rattachée à l'attribut « sitcom », pas au sujet
+nonrelie-003	oui	règle absente	« a five-volume book written by the Scottish reformer, John Knox » : write{agent: scottish reformer}, l'apposition à virgule n'est pas ramenée au nom
+nonrelie-004	partiel	règle absente	« one of 39 … ships built for the United States Navy » : rattaché à l'attribut ; la base a en plus « uss askari →nationalite→ united states navy world war ii », faux
+nonrelie-005	oui	règle absente	« Jackie Jackson, the eldest member of The Jackson 5 » : apposition et complément du nom non remontés ; l'album et la personne partagent le nœud « jackie jackson »
+nonrelie-006	non	—	« a farmer from Appleton, Wisconsin who served … from Outagamie County » ne dit pas qu'Appleton est dans le comté d'Outagamie
+nonrelie-007	oui	règle absente	« Bombardier Aerospace, aerospace division of … Bombardier Inc. » : apposition non lue
+nonrelie-008	oui	fusion	« released for the Nintendo Entertainment System and Game Boy consoles » : release{patient: yoshi, circonstance: console}, l'objet reste un modifieur de « consoles »
+nonrelie-009	oui	règle absente	« a municipality located in the province of Zaragoza, Aragon, Spain » : locate{lieu: province}, la tête « province » au lieu du nom, aucun lien `dans`
+nonrelie-010	non	—	« The Right Stuff Records … is based out of Santa Monica » : le siège du label, pas d'Universal
+nonrelie-011	oui	règle absente	« is a mountain in Columbia County, Pennsylvania » : le complément de l'attribut n'est pas écrit vers le sujet, aucun lien `dans`
+nonrelie-012	non	—	paragraphe « Sports league ranking » : rien sur la NFL
+nonrelie-013	partiel	règle absente	« who served as interim leader of the Conservative Party of Canada » : serve{…} sans le parti, le complément du nom perdu
+nonrelie-014	oui	règle absente	« Wittenberg is a district () in the east of Saxony-Anhalt, Germany » : complément de l'attribut non écrit, aucun lien `dans`
+nonrelie-015	partiel	relation hors des vingt	« founded in 1961 through the merger of Glenn L. Martin Company and American Marietta » : la succession se déduit d'une fusion ; aucune règle ni aucun rôle pour « followed by »
+nonrelie-016	partiel	règle absente	« The Free Software Directory (FSD) is a project of the Free Software Foundation » : complément de l'attribut « project » non remonté
+nonrelie-017	partiel	règle absente	« an Italian Cardinal of the Catholic Church » : complément de l'attribut non remonté ; la religion s'en déduit
+nonrelie-018	oui	règle absente	« located in the town of Digne-les-Bains, France » : locate{lieu: town} ; et « Digne-les-Bains » n'est pas une notion (résolu en « arrondissement of digne les bains »)
+nonrelie-019	partiel	règle absente	« Juba, the national capital of South Sudan and the state capital of Central Equatoria » : apposition non lue
+nonrelie-020	oui	règle absente	« Campbell is a city in Santa Clara County, California » : complément de l'attribut non écrit, aucun lien `dans`
+nonrelie-021	partiel	règle absente	« a college baseball stadium in Corvallis, Oregon, on the campus of Oregon State University » : complément de l'attribut
+nonrelie-022	oui	règle absente	« a municipality located in the province of Zaragoza, Aragon, Spain » : locate{lieu: province}, comme Bijuesca
+nonrelie-023	oui	règle absente	« She is a fellow of the ACM and the IEEE » : complément de l'attribut ; la base a en plus conjoint{epoux: popular science, epoux: deborah estrin}, faux
+nonrelie-024	oui	règle absente	« a 2001 American television adaptation of the play starring Julie Andrews » : le participe est rattaché à « play », pas au titre

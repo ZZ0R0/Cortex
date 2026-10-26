@@ -2518,3 +2518,66 @@ Les étapes 1, 3 et 4 partent en parallèle ; la 2 après la 1. La mesure « au 
    - *Ouvert* : le marcheur (`Marcheur.alias`) suit les alias dans les deux sens sans écarter les liens d'homonymes ; sur la nouvelle base,
      les 4 094 alias retirés et les 2 639 liens de clé deviennent des sorties `precise` / `generalise` ordinaires (un pas, à apprendre) —
      à mesurer quand le marcheur reprend. `compose.meme_par_alias` mêle les deux sens et lit les alias de compte 0 vers l'avant.
+
+## 8.9 — Le banc hors de 2Wiki : l'ingestion sur les paragraphes de MuSiQue (26 octobre 2026 au soir, état : **fait**, mesure seulement)
+
+**La question.** Les lecteurs appris (le lecteur par phrase et le lecteur au paragraphe, §8.3) sont entraînés sur 2Wiki, et les règles
+ont été écrites en lisant 2Wiki. Le banc de 2Wiki (§8.1.1) mesure donc l'ingestion sur les paragraphes qu'elle connaît. Ce banc pose la
+même question sur des paragraphes qu'elle n'a jamais vus : ceux du dev de MuSiQue (un autre jeu de questions à plusieurs sauts, construit
+sur Wikipédia ; ses sous-questions « SUJET >> relation » sont des triplets de Wikidata alignés sur un paragraphe par T-REx).
+
+- **La chaîne mesurée** (commit 2898c02, rien de modifié dans l'ingestion) : la source `musique-dev` de `vers_takalaya.py` (21 100
+  paragraphes distincts par (titre, texte), 17 629 titres ; un même titre revient avec plusieurs paragraphes, jusqu'à 42), l'index
+  d'identité `poc/data/corpus/musique-dev.identite` (ses titres, avec le monde de Wikipédia, comme celui de 2wiki-tout), puis l'analyse
+  (31 s), le lecteur par phrase (337 944 prédictions), le lecteur au paragraphe (38 974 faits, 33 s), l'ingestion (12 s) :
+  `poc/data/takalaya/musique-dev.rkyv`, 93 Mo, 150 854 notions, 143 476 événements distincts.
+- **Le banc** (`poc/mesures/banc_musique.py`, test `poc/tests/test_banc_musique.py`) : les 2 304 sous-questions à triplet du dev, « #k »
+  remplacé par la réponse du pas k, comptées en faits distincts (1 315 : MuSiQue pose plusieurs questions sur la même chaîne). Une relation
+  de la table du banc de 2Wiki (20 relations communes, mêmes noms de Wikidata) reçoit le verdict de `Banc` (écrit juste, juste et lu, écrit
+  faux, non écrit) ; une autre relation (« located in the administrative territorial entity », « author »…) reçoit le critère générique :
+  « relié non typé » si un lien ou un événement quelconque relie directement le sujet et l'objet. À part : sujet non résolu, objet non
+  résolu, objet absent du paragraphe de support. Sorties : `poc/data/mesures/banc_musique.{json,txt,faits.jsonl,libres.jsonl}`.
+- **Résultats, faits distincts.** Relations de 2Wiki (640) : écrit juste 59 %, juste et lu 51 %, écrit faux 5 %, non écrit 30 %, sujet
+  non résolu 4 %, objet non résolu 2 %. Autres relations (675) : relié non typé 31 %, non relié 57 %, sujet non résolu 6 %, objet non
+  résolu 5 %. Par relation : performer 83 % juste (151 faits), place of birth 68 % (97), country 73 % (85), spouse 36 % (45), place of
+  death 31 % (26), creator 10 % (29), employer 19 % (21) ; located in the administrative territorial entity 13 % relié (143), author 75 %
+  (53), cast member 79 % (33), member of sports team 38 % (42), headquarters location 31 % (29).
+- **La comparaison avec 2Wiki**, relations communes, faits distincts dont l'objet est écrit dans le texte (2Wiki :
+  `banc_extracteur.homonymes.faits.jsonl`) : écrit juste 89 % sur 2Wiki contre 59 % sur MuSiQue ; juste et lu 81 % contre 52 %. Le
+  mélange des relations n'est pas le même : 2Wiki repondéré par les effectifs de MuSiQue donne 77 % et 66 %. **Hors de 2Wiki, à relation
+  égale, l'ingestion perd environ 18 points d'écrit juste et 14 de juste et lu.** Les écarts les plus nets : spouse 93 → 36 %, father 92 →
+  50 %, country of citizenship 90 → 44 % (juste et lu 74 → 8 % : les Soviétiques ont « russia » ET « ussr » ou « soviet union », la
+  première domine), country 99 → 73 %. Tenus : performer 92 → 83 %, place of birth 64 → 69 %, director 99 → 100 % (9 faits).
+- **L'audit lu** (`poc/mesures/audit_musique.py`, jugements `poc/mesures/audit_musique.jugements.tsv`, 60 faits, graine 26) :
+  - 25 « non écrit » : **10 vrais manques (40 %)** ; les 15 autres sont des paragraphes qui citent les deux noms sans dire la relation
+    (« Live from Austin, TX is Eric Johnson's first live album » pour un lieu de naissance ; une distribution de film pour un mariage) —
+    l'alignement de T-REx, plus bruité que celui de 2Wiki. Les vrais manques : 6 sur 10 sont une œuvre « by X » (« the debut studio album by
+    the American actor David Hasselhoff », « an oil painting by … Titian ») qu'aucune règle ne lit en performer ou creator, et que le
+    lecteur par phrase écrit deux fois sous un autre rôle (`direct{agent: laura knight}` pour un tableau, `violante →pays→ titian`) ;
+  - 10 « écrit faux » : 4 vraiment faux (3 écrits par le lecteur par phrase : « norair sisakian →nationalite→ president », « claudia
+    cardinale →lieu_naissance→ gela sicily », le titre « Liza and David » pour épouse ; 1 par le lecteur au paragraphe : le librettiste pour
+    compositeur), 5 où la base a une autre valeur vraie ou la bonne sous une autre graphie (« soviet union » pour USSR), 1 homonyme (deux
+    albums « Crazy Love » sur un nœud : un seul titre au corpus, donc pas de clé à parenthèse) ;
+  - 25 « non relié » (autres relations) : **22 vrais manques (88 %)**, dont 19 ont la même forme : la phrase est « S est un N + complément »
+    et le complément reste sur le nom N au lieu de monter au sujet S (« Campbell is a city in Santa Clara County », « a municipality
+    located in the province of Zaragoza, Aragon » → `locate{lieu: province}`, « She is a fellow of the ACM », « an American television
+    sitcom that aired on NBC », l'apposition « the Scottish reformer, John Knox » → `write{agent: scottish reformer}`).
+  - Corrigé par l'audit, relations de 2Wiki : rappel ≈ 375 / (375 + 0,40 × 194 + 0,6 × 34) ≈ 79 % (2Wiki : 91,9 %, §8.1) ; autres
+    relations, au critère non typé : ≈ 206 / (206 + 0,88 × 387) ≈ 38 %.
+- **La pollution, que le banc ne voit pas** (`poc/mesures/audit_musique.pollution.tsv`) : le banc ne juge que les faits du corrigé. 30
+  événements `direct{…}` de la base tirés au sort : **2 justes (7 %)** — 29 sont écrits par le lecteur par phrase (« direct{agent: sean
+  patrick flanery, patient: jane two} » pour un roman, un acteur et son rôle, un père et son fils) ; la base en a 9 074 pour 21 100
+  paragraphes, surtout non cinématographiques. 30 `parent{…}` : 11 justes sur 29 jugés (38 %) ; écrits par le lecteur par phrase seul : 1
+  juste sur 13 ; avec la règle de parenté `parente.regle` parmi les sources : 9 sur 11. **Le lecteur par phrase, hors de 2Wiki, écrit
+  surtout du faux** : il a appris sur des paires d'entités de 2Wiki (films, biographies) et n'a pas vu de paires sans relation de ce type.
+- **Les sous-questions libres** (1 505 distinctes, mesure faible : la réponse est une notion reliée directement à une entité nommée de la
+  sous-question) : reliée 26 %, non reliée 31 %, aucune entité résolue 28 %, réponse non résolue 15 %.
+- **Ce qu'il faudrait pour couvrir les relations hors des vingt** (proposé, non décidé) : (1) une règle générale de l'attribut — dans
+  « S est un N <prép> Y », écrire S →<rôle de la préposition>→ Y (`dans` pour « in » vers un lieu, comme la chaîne à virgules le fait déjà),
+  et ramener l'apposition à virgule au nom propre : c'est 19 des 22 vrais manques lus ; (2) une règle « œuvre by X » (album, painting,
+  novel, opera by X → un rôle d'auteur que performer, creator, composer, author lisent selon le type de l'œuvre) : 6 des 10 vrais manques
+  typés ; (3) des négatifs hors domaine pour le lecteur par phrase (paires d'entités de MuSiQue ou de Wikipédia sans relation), avant
+  toute ingestion de Wikipédia : sans eux, la précision de `direct` mesurée ici est 7 % ; (4) pour les relations typées hors des vingt
+  (headquarters location, member of sports team, record label, operator…), la supervision distante de §8.3.1 sur MuSiQue train (19 938
+  questions) — en filtrant l'alignement de T-REx, dont 60 % des « non écrit » lus ne disent pas la relation. Mesure de fin de chacun : ce
+  banc, relancé (`banc_musique.py`, 15 s) ; journal : `tableau.py --banc poc/data/mesures/banc_musique.famille2wiki.json`.

@@ -1,0 +1,63 @@
+# La pollution de la base musique-dev (audit_musique.py, conclure_pollution) : 30 événements direct{…} et 30 parent{…} tirés au sort (graine 26)
+# dans poc/data/takalaya/musique-dev.rkyv, lus dans leur paragraphe le 26 octobre 2026. Sources : les règles du rejeu (tracer_fait) qui émettent le fait.
+# id	fait	juste|faux|incertain	sources	justification
+direct-000	direct{agent: fayetteville women, patient: clinic}	faux	lecteur_appris.regle	« His Fayetteville Women's Clinic was … picketed » : pas un film
+direct-001	direct{agent: raw, patient: nexus}	faux	lecteur_appris.regle	catch : Raw et Nexus, pas une réalisation
+direct-002	direct{agent: toombs county hs lyons georgia, patient: vince faison san diego padres}	faux	lecteur_appris.regle	tableau de la draft de baseball
+direct-003	direct{agent: west buddhism, patient: buddhism}	faux	lecteur_appris.regle	« Two major extant branches of Buddhism » : pas une réalisation
+direct-004	direct{agent: archana, patient: veedu}	faux	lecteur_appris.regle	« Archana was first honoured in 1988 for the Tamil film Veedu » : actrice primée, pas réalisatrice
+direct-005	direct{agent: sean patrick flanery, patient: jane two}	faux	lecteur_appris.regle	« he released his first novel, Jane Two » : un roman écrit
+direct-006	direct{agent: israelite, patient: power rangers (film)}	juste	lecteur_appris.regle	« Dean Israelite was in negotiations to direct the film » (il l'a réalisé ; nœud court « israelite »)
+direct-007	direct{agent: sima daozi, patient: sima yuanxian}	faux	lecteur_appris.regle	« the son of Sima Daozi » : un père
+direct-008	direct{agent: location manhattan, patient: ncaa tournament final}	faux	lecteur_appris.regle	fiche de l'équipe de basket de Kansas State
+direct-009	direct{agent: karel halíř, patient: königliche kapelle}	faux	lecteur_appris.regle	un violoniste et la Königliche Kapelle
+direct-010	direct{agent: hotel mario, patient: wand}	faux	lecteur_appris.regle	jeu vidéo Hotel Mario
+direct-011	direct{agent: krystian martinek, patient: ludwig von lahnstein}	faux	lecteur_appris.regle	« The character is played by actor Krystian Martinek » : acteur
+direct-012	direct{agent: william michals, patient: harold hill}	faux	lecteur_appris.regle	acteur de comédie musicale et son rôle
+direct-013	direct{agent: felix mendelssohn, patient: violin concerto (mendelssohn)}	faux	lecteur_appris.regle	le concerto est COMPOSÉ par Mendelssohn
+direct-014	direct{agent: siberia, patient: b. priscus}	faux	lecteur_appris.regle	paléontologie du bison
+direct-015	direct{agent: sadie robertson, patient: red nosed reindeer}	faux	lecteur_appris.regle	liste des pistes d'un album de Noël
+direct-016	direct{agent: gilligan, patient: island}	faux	lecteur_appris.regle	« her role … on the CBS sitcom Gilligan's Island »
+direct-017	direct{agent: lucy, patient: we bare bears}	faux	lecteur_appris.regle	« Lucy (voiced by Ellie Kemper) » : un personnage
+direct-018	direct{agent: robert c. fitzsimmons, patient: m3}	faux	lecteur_appris.regle	l'article Asphalt
+direct-019	direct{agent: shiva naipaul, patient: love and death in a hot country}	faux	lecteur_appris.regle	« the last novel to be written by Shiva Naipaul » : un roman
+direct-020	direct{agent: years active, patient: manhattan new york city}	faux	lecteur_appris.regle	fiche d'acteur (« Years active »)
+direct-021	direct{agent: wells, patient: the war to end war}	faux	lecteur_appris.regle	« The war to end war » : un livre de H. G. Wells
+direct-022	direct{agent: edward summer, patient: pressman}	faux	lecteur_appris.regle	« Pressman and associate producer Edward Summer » : producteurs
+direct-023	direct{agent: international socialist woman, patient: conference}	faux	lecteur_appris.regle	Journée internationale des femmes
+direct-024	direct{agent: robbie williams, patient: we will rock you}	faux	lecteur_paragraphe.regle	« performed by Robbie Williams and Queen » : interprète
+direct-025	direct{agent: frank, patient: harmonica}	faux	lecteur_appris.regle	deux personnages du film
+direct-026	direct{agent: john carpenter, patient: the thing, conjonction: star}	juste	extracteur,lecteur_appris.regle,lecteur_paragraphe.regle	« directed by John Carpenter »
+direct-027	direct{agent: century christianity, patient: st paul}	faux	lecteur_appris.regle	article Greeks
+direct-028	direct{agent: clement clarke moore, patient: the night before christmas}	faux	lecteur_appris.regle	« an adaptation of Clement Clarke Moore's poem » : l'auteur du poème
+direct-029	direct{agent: robert mcclure, patient: northwest passage}	faux	lecteur_appris.regle	exploration du passage du Nord-Ouest
+parent-000	parent{enfant: high king, pere: fëanor}	faux	lecteur_appris.regle,lecteur_paragraphe.regle	« He was the eldest son of Finwë, the High King » : enfant et parent inversés, « high king » pour enfant
+parent-001	parent{enfant: constance of burgundy, mere: helie de semur}	juste	lecteur_paragraphe.regle	« the daughter of Duke Robert I … and Helie de Semur-en-Brionnais » (graphie coupée)
+parent-002	parent{enfant: al powell paul gleason, pere: john}	faux	lecteur_appris.regle	liste de distribution de Die Hard
+parent-003	parent{enfant: elizabeth hurley, pere: michael michele}	faux	lecteur_paragraphe.regle	distribution de Gossip Girl
+parent-004	parent{enfant: marshall wellman, mere: flora wellman}	faux	lecteur_appris.regle,lecteur_paragraphe.regle,parente.regle	« Flora Wellman, was the … child of … Marshall Wellman » : inversé
+parent-005	parent{enfant: albert, parent: henry cavill}	faux	lecteur_appris.regle	« their son, Albert (Henry Cavill) » : l'acteur pris pour le parent
+parent-006	parent{enfant: jibrell ali salad, pere: jibrell ali salaad aadan garaad awl}	incertain	lecteur_appris.regle	le nom long du père ressemble à celui du fils ; non vérifiable dans le paragraphe
+parent-007	parent{enfant: mary princess royal and countess of harewood, pere: king george v}	juste	lecteur_appris.regle,lecteur_paragraphe.regle,parente.regle	« the third child … of King George V and Queen Mary »
+parent-008	parent{enfant: tahmasp i, parent: ismail i.}	juste	lecteur_appris.regle,lecteur_paragraphe.regle,parente.regle	« He was the son and successor of Ismail I. »
+parent-009	parent{enfant: we bare bears, pere: clifford}	faux	lecteur_appris.regle	« We Bare Bears » (une série) pour enfant
+parent-010	parent{enfant: sisters of st joseph of nazareth, pere: st joseph}	faux	lecteur_appris.regle	une congrégation religieuse pour enfant
+parent-011	parent{enfant: weltzheimer/johnson house, pere: charles weltzheimer residence}	faux	lecteur_appris.regle	une maison pour enfant
+parent-012	parent{enfant: jacob folkema, pere: johann jakob folkema}	juste	lecteur_appris.regle,lecteur_paragraphe.regle,parente.regle	« He was first instructed by his father, Johann Jakob Folkema »
+parent-013	parent{enfant: 1689 boston revolt, pere: sir edmund andros}	faux	lecteur_appris.regle	un événement (1689 Boston revolt) pour enfant
+parent-014	parent{enfant: normal people scare me, mere: keri bowers}	faux	lecteur_appris.regle,lecteur_paragraphe.regle	le film pour enfant : Keri Bowers est la mère de Taylor Cross
+parent-015	parent{enfant: alexander windsor, pere: prince richard duke}	juste	lecteur_appris.regle	« Prince Richard, Duke of Gloucester and his son Alexander Windsor » (graphie coupée)
+parent-016	parent{enfant: charles taylor, pere: nigeria transitional government}	faux	lecteur_appris.regle	un gouvernement de transition pour père
+parent-017	parent{enfant: john bloome, pere: henry nurse}	faux	lecteur_appris.regle	liste de gouverneurs successifs
+parent-018	parent{enfant: douglas fairbairn, pere: jean melissa missy}	faux	lecteur_appris.regle	« to Jean Melissa "Missy" … and Martin E. » : la mère écrite père
+parent-019	parent{enfant: eric penn, pere: william penn}	juste	lecteur_appris.regle,lecteur_paragraphe.regle,parente.regle	« the eldest son of William Penn »
+parent-020	parent{enfant: michael gerald ford, mere: betty ford}	juste	lecteur_paragraphe.regle,parente.regle	fils de Gerald et Betty Ford
+parent-021	parent{enfant: karl popper, pere: pädagogisches institut}	faux	lecteur_appris.regle	un institut pour père
+parent-022	parent{enfant: pilar primo de rivera, pere: general miguel primo de rivera 2nd marquis of estella}	juste	lecteur_appris.regle,lecteur_paragraphe.regle,parente.regle	fille du général Miguel Primo de Rivera
+parent-023	parent{enfant: moses, parent: the prince of egypt}	faux	lecteur_paragraphe.regle	le film « The Prince of Egypt » pour parent
+parent-024	parent{enfant: edward, mere: elizabeth}	faux	parente.regle	Edward Cullen et Elizabeth : sa mère s'appelle Elizabeth Masen, mais le paragraphe ne le dit pas
+parent-025	parent{enfant: mary roberts, pere: frank lloyd wright}	faux	lecteur_appris.regle	« from the studio of Frank Lloyd Wright … for Isabel Roberts and her widowed mother » : l'architecte pris pour père
+parent-026	parent{enfant: duncan kenneth mactavish, pere: prime ministers william lyon mackenzie king}	faux	lecteur_appris.regle	un Premier ministre pour père
+parent-027	parent{enfant: jujhar singh, mere: mata jito}	juste	lecteur_appris.regle,lecteur_paragraphe.regle,parente.regle	« born to Mata Jito »
+parent-028	parent{enfant: zhang xuanjing, pere: zhang chonghua duke jinglie}	juste	lecteur_appris.regle,lecteur_paragraphe.regle,parente.regle	« his father Zhang Chonghua »
+parent-029	parent{enfant: edward of middleham prince of wales, pere: king richard iii}	juste	lecteur_appris.regle,parente.regle	« the heir apparent of King Richard III »
