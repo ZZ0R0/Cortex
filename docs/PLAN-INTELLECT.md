@@ -1644,7 +1644,10 @@ cas), d'où le témoin refait d'un seul tenant :
 - **(b) « the couple », « they »** : 217 « the couple » (140 avec un `conjoint` connu dans le paragraphe, mais les verbes portés — « had N
   children » 102, divorce, separate, move — ne sont aucune relation de 2Wiki) ; « they » 2 961 fois, 4 après un `conjoint`. Rien d'écrit.
 
-Défaut : `type,famille`. Ce qui reste : les 989 « the film » des paragraphes sans copule (le type de l'article viendra de l'index 8.2.1 — le
+**Défaut : `type,famille`**, mesuré d'un tenant contre un témoin refait (`coref0e`, après la bascule de takalaya en pointeurs 64 bits qui rend
+les anciens `.rkyv` illisibles) : **couverture 76,6 → 77,0 % (23 852 → 23 979, +127 triplets)** — director 6 110 → 6 129, inception 69 → 82,
+publication date 1 807 → 1 818, spouse 745 → 756, educated at 47 → 57, place of burial 49 → 57, award received 30 → 36 ; **compose 36,3 → 36,5 %
+(4 569 → 4 586 : +17 justes, 0 perdue), fausses 518 → 517**. Ce qui reste : les 989 « the film » des paragraphes sans copule (le type de l'article viendra de l'index 8.2.1 — le
 titre « Invasion of the Neptune Men » est un film, le paragraphe ne le dit pas) ; « his brother / son / daughter » (1 500 sujets) ; le nom
 de famille des titres à « of » ou virgule (4 596 + 2 808 titres) ; « the album » dans l'article d'une chanteuse (la dernière œuvre nommée).
 
