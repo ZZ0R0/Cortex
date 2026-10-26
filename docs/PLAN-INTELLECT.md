@@ -2581,3 +2581,73 @@ sur Wikipédia ; ses sous-questions « SUJET >> relation » sont des triplets de
   (headquarters location, member of sports team, record label, operator…), la supervision distante de §8.3.1 sur MuSiQue train (19 938
   questions) — en filtrant l'alignement de T-REx, dont 60 % des « non écrit » lus ne disent pas la relation. Mesure de fin de chacun : ce
   banc, relancé (`banc_musique.py`, 15 s) ; journal : `tableau.py --banc poc/data/mesures/banc_musique.famille2wiki.json`.
+
+## 8.10 — Les valeurs fausses sur le bon sujet : les erreurs de lecture (26 octobre 2026 au soir, état : **fait** ; l'ordre des mesures ci-dessous)
+
+**De quoi on parle.** Un fait de preuve est « pollué » quand la base a la bonne valeur ET une fausse au moins aussi comptée sur le même
+nœud sujet (banc strict : « juste ambigu » / « juste non lu »), ou seulement une fausse (« écrit faux »). Exemple : Alix de Montmorency,
+père : la base avait `bouchard v de montmorency` (juste) et `baldwin iv count of hainaut` (faux), un compte chacun ; la phrase dit « Her
+parents were Bouchard V de Montmorency and Laurette, daughter of Baldwin IV, Count of Hainaut » — Baldwin IV est le père de la mère.
+Le §8.8 point 5 traite le cas où la fausse est portée par un AUTRE sujet (homonymes absorbés par `alias`) ; ici, le même sujet.
+
+**La provenance (mesurée).** Instrumentation de l'ingestion (diagnostic, base `2wiki-contextes.lecture-diag.rkyv` identique octet pour
+octet à la canonique) : chaque opération utile au banc reçoit sa source (règle, lecteur par phrase, lecteur au paragraphe, extracteur, dates,
+parenthèse). Sur la base canonique (commit a1526b4) : 2 495 faits pollués sur le même sujet (1 752 ambigus ou non lus, 743 écrits faux).
+Source principale de la valeur fausse : lecteur par phrase 1 961 faits (toutes relations, y compris autre sujet), règle des lieux 540,
+lecteur au paragraphe 490, dates 371, extracteur 86, parenthèse 78, parenté 67. Par relation et motif (classement automatique sur la phrase
+source, contrôlé par lecture) :
+- country of citizenship 477 : surtout des nationalités doubles réelles (« Canadian-American », « Hungarian-born American »,
+  « Russian and Soviet ») — 2Wiki n'en garde qu'une, au hasard : sur les 64 faits du dev en « X-born Y », la preuve dit Y 40 fois, X 24 fois ;
+  73 « lieu d'action » du lecteur par phrase (« moved to France », « ambassador to Poland ») ; **pas corrigé** (écrire les deux est vrai) ;
+- father 447 : autre parenté accolée (« older brother Barry », « his third son, Aurangzeb ») ≈ 170, parent d'un autre — grand-parent,
+  beau-parent (« Laurette, daughter of Baldwin IV », « by his wife Cordula, daughter of Albert III ») ≈ 100, la mère prise pour le père
+  (« the son of Angela de' Rossi and her second husband Alessandro Vitelli ») ≈ 25, personnes quelconques du paragraphe (lecteur par phrase) ;
+- director 262 : coréalisateurs réels 36, acteur / producteur / auteur pour réalisateur (« The film stars Sanjeev Kumar », « produced by
+  Al Christie », « based on Ken Bruen's novel ») ≈ 85, réalisateur d'une autre version (« remade in 1991 by Martin Scorsese ») 15 ;
+- spouse 237 : mariages multiples réels (Billy Joel, Jacques Rivette) ≈ 120 ; **pas corrigé** ;
+- place of birth 221 : la ville et son englobant écrits comme deux lieux (« born in Xi'an, Shaanxi in the People's Republic of China »,
+  « in Glen Cove, Long Island, New York ») ≈ 80, graphies de chaîne 23 ;
+- place of death 141 : le lecteur au paragraphe écrit un lieu du paragraphe sans phrase de mort (George Gershwin → Paris, « An American in
+  Paris » ; Gerald Ames → London, « born in Blackheath, London ») : 81.
+
+**La régression place of death (45 → 79 faux, phrase → union).** 39 faits faux nouveaux (25 distincts) ; tous écrits par le lecteur au
+paragraphe, aucun d'une phrase qui dise la mort. Après la correction : 27 ne sont plus écrits, 10 restent (Bigas Luna → Barcelona, le lieu de
+naissance de la parenthèse non retrouvé ; Peter Godfrey → London).
+
+**Ce qui est fait** (`poc/ingestion/regles/voisinage.py`, appelé par les deux lecteurs ; `regles/lieux.py` ; témoins par
+`CORTEX_SANS_CORRECTION`, inscrits dans `vers_takalaya.CORRECTIONS` ; `tests/test_voisinage.py`, 7 tests) — empêcher l'écriture, pas filtrer
+en aval :
+1. `voisinage_parente` — un père ou une mère lu n'est pas écrit quand l'objet est le parent d'un autre (« X, daughter of O » avec X un nom
+   propre autre que le sujet, nommé comme parent ou conjoint ; « grandson / sister / wife of O ») ou accolé à une autre parenté (« brother
+   Barry », « His uncle was Bartolomeo Ruspoli ») ; le lecteur au paragraphe, qui n'a pas de positions, est jugé sur TOUTES les mentions de
+   l'objet dans le paragraphe (une seule mention neutre suffit à garder le fait) ;
+2. `voisinage_sexe` — quand le prénom ne dit pas le sexe : « A and her (second) husband B » → A mère ; « son of A and B » avec le sexe de B
+   connu → A de l'autre sexe ; un titre ou « wife » / « husband » accolé ;
+3. `voisinage_realisateur` — un réalisateur lu dont la première fonction à gauche est une autre (« starring », « produced by », « edited
+   by », « remade by ») n'est pas écrit, sauf dans une grappe qui contient la réalisation (« written, directed and starring X », « directed
+   by and starring X ») ou quand l'objet est sujet de « directed » ;
+4. `voisinage_lieu` — un lieu de mort lu n'est écrit que si une phrase qui le nomme parle de mort (die, death, kill…) ou s'il touche la
+   deuxième date de la parenthèse biographique (« (1226/30 in Santpoort – 3 June 1285 in Velsen) ») ; essayé aussi pour le lieu de
+   naissance : 28 justes perdus, 0 faux retiré — pas appliqué ;
+5. `lieu_englobant` — dans la règle des lieux, un lieu trouvé par un autre lieu (son coordonné, son apposition, l'objet de son « in » /
+   « of », « the poorest part of Hamburg ») n'est plus une deuxième valeur du rôle : il devient l'englobant `dans` du premier
+   (`xi'an shaanxi →dans→ republic china`) ; le banc et la couverture remontent `dans` sans coût. Essayé et retiré : la même chose dans les
+   deux lecteurs appris (+3 juste et lu, +3 faux : la racine de la chaîne est parfois un nom de naissance fusionné).
+
+**Mesuré** (base `2wiki-contextes.lecture.rkyv` contre un témoin construit dans le même état du code, les cinq corrections coupées ;
+témoin = la base des homonymes du §8.8 point 5) : écrit juste 28 160 → 28 109 (−51, −0,16 point) ; **écrit faux 749 → 699** ; **juste et
+lu 26 294 → 26 422 (84,49 → 84,90 %)** ; ambigu 1 290 → 1 165 ; non lu 559 → 505 ; compose 7 780 → 7 827 (61,9 → 62,2 %), réponses
+fausses 909 → 850. Par relation, juste et lu : father 2 499 → 2 585, place of birth 970 → 1 011, director 7 278 → 7 289, mother 921 → 920,
+place of death 367 → 358 (faux 75 → 48). Apport de chaque correction coupée seule (juste / faux / juste et lu) : parente +5 / −17 / +75 ;
+englobant +5 / −5 / +45 ; réalisateur −20 / +2 / +11 ; sexe +1 / −1 / +9 ; lieu de mort −43 / −28 / −13. Les justes perdus par le lieu de
+mort et le réalisateur sont des valeurs devinées que la phrase ne dit pas (« Gershwin moved to Hollywood » pour le lieu de mort ;
+« edited by Edith Carlmar », « starring Matt Reaves », « produced by Al Christie » pour le réalisateur). 30 faits devenus « juste et lu »
+lus à la main : 19 corrections de lecture (grand-parents et beaux-parents retirés : Heraclius II pour Solomon II d'Iméréthie, Richard
+Henry Cox pour Charles Mills ; la mère prise pour le père : Izabela Czartoryska ; producteurs retirés : Charles H. Schneer pour 20 Million
+Miles to Earth ; lieux sans mort : Arduin of Ivrea → Rome), 5 englobants (Gu Changwei → `republic china`, André Grétry → `belgium`,
+Pharoahe Monch → `jamaica` sous Queens), 1 retrait d'une bonne graphie (Sibyllenort, l'autre nom de Szczodre), 5 sans valeur retirée (la
+consolidation du père choisit autrement quand une valeur fausse disparaît).
+
+**Ouvert** : la nationalité double (un fait de 2Wiki sur trois des « pollués » restants) — rien à corriger côté lecture, c'est une
+question de verdict ; les personnes quelconques que le lecteur par phrase écrit père ou réalisateur (« Ravi Chopra … was an Indian film
+producer » père d'Aditya Chopra) — sans motif dans la phrase, la voie est le réentraînement ; les mariages multiples réels (spouse).

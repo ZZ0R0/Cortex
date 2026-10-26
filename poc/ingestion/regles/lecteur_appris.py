@@ -32,6 +32,7 @@ import re
 import sys
 from pathlib import Path
 
+from cortex.comptage import correction_active
 from cortex.extraction import Mot
 from ingestion.dates import MOIS, ROLE_MORT, ROLE_NAISSANCE, ROLE_PUBLICATION, ROLE_TEMPS
 from ingestion.entites import forme_du_titre
@@ -386,7 +387,9 @@ def relation_corrigee(relation: str, mots: list[Mot], o: int, objet: str, nature
 
     - le sens : « His son, Lamberto Bava » — le mot juste avant l'objet est « son / daughter / child » : l'objet est l'enfant, pas le père
       (`parent{enfant: mario bava, pere: lamberto bava}` était écrit) ; « his father X » lu « child » → father ;
-    - le sexe : « father » vers un nom de femme (« constance », « hester thrale », « queen rania ») → mother, et réciproquement ;
+    - le sexe : « father » vers un nom de femme (« constance », « hester thrale », « queen rania ») → mother, et réciproquement ; quand le
+      prénom ne tranche pas, les mots autour (`voisinage.sexe_par_le_voisinage` : « A and her second husband B » → A est la mère ; témoin
+      `CORTEX_SANS_CORRECTION=voisinage_sexe`) ;
     - le type : un lieu de naissance, de mort ou de sépulture qui n'est pas un lieu (`est_un_lieu`) → rien. (La nationalité restreinte aux
       pays du lexique, `est_un_pays`, mesurée le 26 octobre 2026 : 32 justes de moins pour 8 faux de moins — non appliquée.)
     """
@@ -399,6 +402,9 @@ def relation_corrigee(relation: str, mots: list[Mot], o: int, objet: str, nature
         return None
     if relation in ("father", "mother"):
         sexe = sexe_du_nom(objet)
+        if sexe is None and correction_active("voisinage_sexe") and 0 <= o < len(mots):
+            from ingestion.regles.voisinage import sexe_par_le_voisinage
+            sexe = sexe_par_le_voisinage(mots, o)     # « the son of Angela de' Rossi and her second husband Alessandro Vitelli »
         if sexe == "f":
             relation = "mother"
         elif sexe == "m":
@@ -406,6 +412,31 @@ def relation_corrigee(relation: str, mots: list[Mot], o: int, objet: str, nature
     if relation in ROLE_DU_LIEU and not est_un_lieu(objet):
         return None
     return relation
+
+
+def contredit_par_le_voisinage(relation: str, mots: list[Mot], o: int, sujet: str) -> bool:
+    """Le fait lu (relation, objet en position o) est-il contredit par les mots autour de l'objet (`regles/voisinage.py`) ?
+
+    À quoi ça sert : sur la base canonique du 26 octobre 2026, ce lecteur écrivait père « baldwin iv » pour Alix de Montmorency (« Laurette,
+    daughter of Baldwin IV » : le grand-père), père « humayun » pour Hindal Mirza (« the younger half-brother of … Humayun »), réalisateur
+    « sanjeev kumar » pour Biwi-O-Biwi (« The film stars Sanjeev Kumar »), lieu de mort « soissons » pour Stephen (une phrase sur son frère).
+    Exemple : ("father", mots de « … Laurette, daughter of Baldwin IV … », position de baldwin iv, "alix de montmorency") → vrai.
+    Ce qu'elle fait : father / mother → le parent d'un autre (`parent_d_un_autre`) ou une autre parenté accolée (`autre_parente`) ; director →
+    une autre fonction à gauche (`autre_fonction_que_realiser`) ; place of death → la phrase ne parle pas de mort (`phrase_parle_de`). (Le
+    même filtre pour place of birth, mesuré le 26 octobre 2026 : 28 faits justes de moins pour aucun faux de moins — les phrases « grew up in
+    Birmingham, Michigan », « from Venice, California » donnent le bon lieu de naissance plus souvent qu'un faux : pas appliqué.)
+    Témoins : `CORTEX_SANS_CORRECTION=voisinage_parente`, `voisinage_realisateur`, `voisinage_lieu`.
+    """
+    from ingestion.regles import voisinage as v
+    if not (0 <= o < len(mots)):
+        return False
+    if relation in ("father", "mother") and correction_active("voisinage_parente"):
+        return v.parent_d_un_autre(mots, o, sujet or "") or v.autre_parente(mots, o) is not None
+    if relation == "director" and correction_active("voisinage_realisateur"):
+        return v.autre_fonction_que_realiser(mots, o) is not None
+    if relation == "place of death" and correction_active("voisinage_lieu"):
+        return not v.phrase_parle_de(mots, o, v.MOTS_DE_MORT)
+    return False
 
 
 def ecrit_par_la_phrase(relation: str, sujet: str | None = None, titre: str | None = None) -> bool:
@@ -440,6 +471,8 @@ def regle(mots: list[Mot], titre: str | None) -> tuple[list[Evenement], list[Lie
             continue   # « Dany Boon (born Daniel Faid Hamidou; …) » : le nom de naissance, pas le lieu (qui vient après « in »)
         relation = relation_corrigee(relation, mots, o, e.infos["objet"], e.infos["nature"], e.infos["sujet"],
                                      bool(titre) and e.infos["sujet"] == forme_du_titre(titre))
+        if relation is not None and contredit_par_le_voisinage(relation, mots, o, e.infos["sujet"]):
+            continue
         if relation is not None and relation != AUCUNE and ecrit_par_la_phrase(relation, e.infos["sujet"], titre):
             ecrire(relation, e.infos["sujet"], e.infos["objet"], e.infos["nature"], evenements, liens)
     vus: set = set()

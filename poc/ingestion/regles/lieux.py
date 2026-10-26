@@ -364,7 +364,8 @@ def _objets(mots: list[Mot], p: int) -> list[int]:
     return objets
 
 
-def _lieux_par_preposition(mots: list[Mot], position: int, prepositions: frozenset[str], profondeur: int = 0) -> list[int]:
+def _lieux_par_preposition(mots: list[Mot], position: int, prepositions: frozenset[str], profondeur: int = 0,
+                           parents: dict[int, int] | None = None) -> list[int]:
     """Les lieux introduits par une des prépositions données et rattachés à `position`.
 
     Exemple : « died in 1038 at Jerusalem » → [jerusalem] (la date est écartée) ; « died, aged 63, in Stockholm » → [stockholm] (la
@@ -372,6 +373,8 @@ def _lieux_par_preposition(mots: list[Mot], position: int, prepositions: frozens
     « a tributary of the river Bârzava in Romania » → [bârzava, romania] (le lieu trouvé porte lui-même un « in »).
     Ce qu'elle fait : pour chaque préposition demandée, ses objets (`_objets`) ; un objet lieu est pris, avec ses coordonnés et ses
     appositions ; un objet nom commun de `LIEUX_COMMUNS` fait descendre d'un cran (deux au plus) par ses propres prépositions et appositions.
+    Avec `parents` (un dictionnaire), chaque lieu trouvé PAR un autre lieu (son coordonné ou son apposition dans la chaîne, le lieu de son
+    « in » / « of », le lieu dont il est « the poorest part ») y reçoit ce lieu comme parent : `_ecrire_les_lieux` en fait un englobant.
     """
     sortie: list[int] = []
     tetes = [position] + [k for k in _dependants(mots, position, frozenset({"advcl", "prt"})) if mots[k].base == "age"]
@@ -392,15 +395,25 @@ def _lieux_par_preposition(mots: list[Mot], position: int, prepositions: frozens
                             if _est_lieu(mots[c]) and c not in sortie:
                                 sortie.append(c)
                                 frontiere.append(c)
+                                if parents is not None:
+                                    parents.setdefault(c, g)
                     if profondeur < 2:
                         # « St. Pauli, the poorest PART of Hamburg » : une apposition nom commun qui situe le lieu
                         for c in _dependants(mots, o, frozenset({"appos"})):
                             if mots[c].categorie == "NOUN" and mots[c].base.split(" ")[-1] in LIEUX_COMMUNS:
-                                sortie += _lieux_par_preposition(mots, c, PREPOSITIONS_DE_DESCENTE, profondeur + 1)
+                                dessous = _lieux_par_preposition(mots, c, PREPOSITIONS_DE_DESCENTE, profondeur + 1, parents)
+                                if parents is not None:
+                                    for x in dessous:
+                                        parents.setdefault(x, o)
+                                sortie += dessous
                         # « the river Bârzava IN Romania », « the Far Eastern Federal District OF Russia »
-                        sortie += _lieux_par_preposition(mots, o, frozenset({"in", "of"}), profondeur + 1)
+                        dessous = _lieux_par_preposition(mots, o, frozenset({"in", "of"}), profondeur + 1, parents)
+                        if parents is not None:
+                            for x in dessous:
+                                parents.setdefault(x, o)
+                        sortie += dessous
                 elif mots[o].categorie == "NOUN" and profondeur < 2 and mots[o].base.split(" ")[-1] in LIEUX_COMMUNS:
-                    sortie += _lieux_par_preposition(mots, o, PREPOSITIONS_DE_DESCENTE, profondeur + 1)
+                    sortie += _lieux_par_preposition(mots, o, PREPOSITIONS_DE_DESCENTE, profondeur + 1, parents)
                     sortie += [c for c in _dependants(mots, o, frozenset({"appos"})) if _est_lieu(mots[c])]
     return sortie
 
@@ -563,6 +576,42 @@ def _liens_lieu(porteurs: list[str], role: str, base_lieu: str, liens: list[tupl
             liens.append((cible, ROLE_ALIAS, cible.replace("-", " ")))
 
 
+def _canon_du_lieu(base_lieu: str) -> str | None:
+    """La graphie canonique qu'écrit `_liens_lieu` : la chaîne entière si elle a plusieurs maillons, le maillon sinon ; rien sans maillon."""
+    maillons = decouper_chaine(base_lieu)
+    if not maillons:
+        return None
+    return base_lieu if len(maillons) > 1 else maillons[0]
+
+
+def _ecrire_les_lieux(porteurs: list[str], role: str, mots: list[Mot], lieux: list[int], parents: dict[int, int],
+                      liens: list[tuple[str, str, str]]) -> None:
+    """Les lieux d'un même verbe : un lien de rôle vers chaque lieu premier, un lien `dans` du lieu parent vers chaque lieu qu'il englobe.
+
+    À quoi ça sert : « Gu was born in Xi'an, Shaanxi in the People's Republic of China » donnait deux lieux de naissance, `xi'an shaanxi` et
+    `republic china` ; « Jim Wynorski (born August 14, 1950 in Glen Cove, Long Island, New York) » en donnait trois. La preuve de 2Wiki nomme
+    l'un ou l'autre (Xi'an ; New York) : la valeur lue était un tirage, et le banc comptait les autres comme fausses. Avec l'englobant en
+    `dans`, la personne a UN lieu de naissance, et le banc comme le marcheur remontent à l'englobant par `dans` (sans coût : `Chemins.gratuits`).
+    Exemple : lieux [xi'an shaanxi, republic china], parents {republic china: xi'an shaanxi} → `(gu changwei, lieu_naissance, xi'an shaanxi)`,
+    `(xi'an shaanxi, dans, republic china)`. Témoin : `CORTEX_SANS_CORRECTION=lieu_englobant` (chaque lieu reçoit le rôle, comme avant).
+    """
+    if not correction_active("lieu_englobant"):
+        parents = {}
+    vus: set[int] = set()
+    for o in lieux:
+        if o in vus or mots[o].base in porteurs:
+            continue
+        vus.add(o)
+        p = parents.get(o)
+        if p is not None and p in lieux and p != o:
+            canon_p, canon_o = _canon_du_lieu(mots[p].base), _canon_du_lieu(mots[o].base)
+            _liens_lieu([], role, mots[o].base, liens)          # la structure du lieu englobé (ses maillons), sans porteur
+            if canon_p and canon_o and canon_p != canon_o:
+                liens.append((canon_p, ROLE_DANS, canon_o))
+            continue
+        _liens_lieu(porteurs, role, mots[o].base, liens)
+
+
 def _liens_pays(porteurs: list[str], role: str, adjectif: str, liens: list[tuple[str, str, str]]) -> None:
     """Pour chaque porteur : UN lien vers le nom du pays (« canada ») ; l'adjectif (« canadian ») et les autres noms du pays (« america »,
     « u.s. ») sont des `alias` du pays. Avant, chacun recevait son propre lien `nationalite` (jusqu'à quatre faits jumeaux pour un pays)."""
@@ -579,14 +628,13 @@ def _naissance_et_mort_par_le_verbe(mots: list[Mot], ctx: _Contexte, liens: list
     for v, m in enumerate(mots):
         if m.categorie != "VERB" or m.base not in VERBES_NAISSANCE | VERBES_MORT:
             continue
-        lieux = _lieux_par_preposition(mots, v, PREPOSITIONS_DE_LIEU) + _lieux_apres_la_date(mots, v)
+        parents: dict[int, int] = {}
+        lieux = _lieux_par_preposition(mots, v, PREPOSITIONS_DE_LIEU, parents=parents) + _lieux_apres_la_date(mots, v)
         if not lieux:
             continue
         porteurs = ctx.porteurs(_sujet(mots, v))
         role = ROLE_LIEU_NAISSANCE if m.base in VERBES_NAISSANCE else ROLE_LIEU_MORT
-        for o in lieux:
-            if mots[o].base not in porteurs:
-                _liens_lieu(porteurs, role, mots[o].base, liens)
+        _ecrire_les_lieux(porteurs, role, mots, lieux, parents, liens)
 
 
 def _voisin_lieu(mots: list[Mot], k: int, pas: int) -> int | None:
@@ -831,8 +879,9 @@ def _nationalite_et_pays_par_l_attribut(mots: list[Mot], ctx: _Contexte, liens: 
         else:
             # forme 5 : « an American singer from Rossville, Georgia »
             for k in famille:
-                for o in _lieux_par_preposition(mots, k, frozenset({"from"})):
-                    _liens_lieu(porteurs, ROLE_LIEU_NAISSANCE, mots[o].base, liens)
+                parents_k: dict[int, int] = {}
+                lieux_k = _lieux_par_preposition(mots, k, frozenset({"from"}), parents=parents_k)
+                _ecrire_les_lieux(porteurs, ROLE_LIEU_NAISSANCE, mots, lieux_k, parents_k, liens)
     # forme 4, par le verbe : « X is located in Vaughan, Ontario, Canada »
     for v, m in enumerate(mots):
         if m.categorie != "VERB" or m.base not in VERBES_LOCALISATION:

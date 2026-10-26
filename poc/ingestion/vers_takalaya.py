@@ -81,6 +81,11 @@ CORRECTIONS = {
     "cause_mort": "die{possession | origine: X} → die{cause: X} (« died of a heart attack »)",
     "cle_article": "entites.cle_du_sujet : l'article dont la forme courte est partagée a pour nœud son titre complet, « fame (1936 film) »",
     "cle_precise": "operations_a_la_cle : la forme courte partagée et la clé sont reliées par precise / generalise, plus par alias (deux entités)",
+    "voisinage_parente": "regles/voisinage : un père / une mère lu qui est le parent d'un autre (« Laurette, daughter of X ») ou accolé à une autre parenté n'est pas écrit",
+    "voisinage_realisateur": "regles/voisinage : un réalisateur lu qui suit une autre fonction (« starring X », « produced by X ») n'est pas écrit",
+    "voisinage_lieu": "regles/voisinage : un lieu de mort lu dans un paragraphe dont aucune phrase qui le nomme ne parle de mort n'est pas écrit",
+    "voisinage_sexe": "regles/voisinage : le sexe d'un parent par les mots autour (« A and her second husband B » : A est la mère)",
+    "lieu_englobant": "regles/lieux : « born in A, B in C » — un seul lieu de naissance (A), les autres en englobants `dans`",
 }
 
 SOURCES = {

@@ -178,6 +178,41 @@ def nom_ecrit(nom: str, titre: str | None, liens: list[Lien]) -> str:
     return forme
 
 
+def sexe_dans_le_paragraphe(mots: list[Mot], objet: str) -> str | None:
+    """Le sexe d'un parent lu, d'après les mots autour de ses mentions (`voisinage.sexe_par_le_voisinage`), quand toutes les mentions qui en
+    disent quelque chose s'accordent. Exemple : « Angela de' Rossi » dans « He was the son of Angela de' Rossi and her second husband
+    Alessandro Vitelli » → « f ». Rien si aucune ne dit rien, si elles se contredisent, ou avec `CORTEX_SANS_CORRECTION=voisinage_sexe`."""
+    from cortex.comptage import correction_active
+    from ingestion.regles import voisinage as v
+    if not correction_active("voisinage_sexe"):
+        return None
+    sexes = {v.sexe_par_le_voisinage(mots, g[0]) for g in v.mentions_du_nom(mots, objet)} - {None}
+    return sexes.pop() if len(sexes) == 1 else None
+
+
+def contredit_dans_le_paragraphe(relation: str, mots: list[Mot], objet: str, sujet: str) -> bool:
+    """Le fait lu (sujet, relation, objet) est-il contredit par TOUTES les mentions de l'objet dans le paragraphe (`voisinage.py`) ?
+
+    À quoi ça sert : ce lecteur dit ses faits sans positions ; sur la base canonique du 26 octobre 2026 il écrivait père « baldwin iv count
+    of hainaut » pour Alix de Montmorency (« Laurette, daughter of Baldwin IV, Count of Hainaut » : le père de la mère), lieu de mort « paris »
+    pour George Gershwin (« An American in Paris ») et « london » pour Gerald Ames (« born in Blackheath, London ») — 73 faits de lieu de mort
+    faux du banc venaient de lui seul. Exemple : ("place of death", mots de l'article George Gershwin, "Paris", "george gershwin") → vrai.
+    Ce qu'elle fait : retrouve les mentions de l'objet (`voisinage.mentions_du_nom`) ; father / mother : chacune est le parent d'un autre
+    ou accolée à une autre parenté ; director : chacune suit une autre fonction (« starring ») ; place of death : aucune n'est dans une
+    phrase qui parle de mort (pas place of birth : voir `lecteur_appris.contredit_par_le_voisinage`). Sans mention retrouvée, rien n'est contredit. Mêmes témoins que
+    `lecteur_appris.contredit_par_le_voisinage`.
+    """
+    from cortex.comptage import correction_active
+    from ingestion.regles import voisinage as v
+    if relation in ("father", "mother") and correction_active("voisinage_parente"):
+        return v.toutes_les_mentions(mots, objet, lambda k: v.parent_d_un_autre(mots, k, sujet) or v.autre_parente(mots, k) is not None)
+    if relation == "director" and correction_active("voisinage_realisateur"):
+        return v.toutes_les_mentions(mots, objet, lambda k: v.autre_fonction_que_realiser(mots, k) is not None)
+    if relation == "place of death" and correction_active("voisinage_lieu"):
+        return v.toutes_les_mentions(mots, objet, lambda k: not v.phrase_parle_de(mots, k, v.MOTS_DE_MORT))
+    return False
+
+
 def regle(mots: list[Mot], titre: str | None) -> tuple[list[Evenement], list[Lien]]:
     """La règle inscrite dans `REGLES_RELATIONS` : les faits du document au-dessus de leur seuil, écrits, dédoublonnés ; rien en mode
     « phrase », sans prédictions, ou pour une relation confiée au lecteur par phrase (mode « arbitrage »)."""
@@ -211,9 +246,11 @@ def regle(mots: list[Mot], titre: str | None) -> tuple[list[Evenement], list[Lie
         if relation in ("father", "mother", "child") and not parente_possible(relation, s, o, de_l_article):
             continue
         if relation in ("father", "mother"):
-            sexe = sexe_du_nom(o)
+            sexe = sexe_du_nom(o) or sexe_dans_le_paragraphe(mots, objet)
             relation = "mother" if sexe == "f" else "father" if sexe == "m" else relation
         if relation in ROLE_DU_LIEU and not est_un_lieu(o):
+            continue
+        if genre != "date" and contredit_dans_le_paragraphe(relation, mots, objet, s):
             continue
         ecrire(relation, s, o, nature, evenements, liens)
     vus: set = set()
