@@ -570,6 +570,33 @@ def regrouper(scores: np.ndarray, genres: list[int]) -> list[int]:
     return entites
 
 
+def cle_de_nom(nom: str) -> str:
+    """Minuscules, ponctuation en espaces : « John Tuchet, 6th Baron Audley » → « john tuchet 6th baron audley »."""
+    return " ".join(re.sub(r"[^\w\s]", " ", (nom or "").lower()).split())
+
+
+def formes_du_titre(titre: str) -> set[str]:
+    """Les écritures du titre qui, écrites dans l'article, le désignent : entier, sans la parenthèse, avant la virgule.
+    Exemple : « John Tuchet, 6th Baron Audley » → {john tuchet 6th baron audley, john tuchet} ; « Rush (1991 film) » → {rush 1991 film,
+    rush}."""
+    sans = re.sub(r"\s*\([^)]*\)\s*$", "", titre)
+    return {c for c in (cle_de_nom(titre), cle_de_nom(sans), cle_de_nom(sans.split(",")[0])) if c}
+
+
+def rattacher_au_titre(p: Paragraphe, entites: list[int]) -> list[int]:
+    """Une entité dont une mention « nom » est écrite comme le titre (`formes_du_titre`) EST le titre : toutes ses mentions passent à
+    l'entité 0. Exemple : l'article « John Tuchet, 6th Baron Audley » où le regroupement a fait de « John Tuchet, 6th Baron Audley, 3rd
+    Baron » une autre entité → rattachée. Rend la nouvelle liste des entités par mention."""
+    formes = formes_du_titre(p.titre)
+    vers_titre = set()
+    for (a, z, g, _), e in zip(p.mentions, entites):
+        if e > 0 and GENRES[g] == "nom":
+            d, f = p.jetons[a - p.decalage][1], p.jetons[z - 1 - p.decalage][2]
+            if cle_de_nom(p.texte[d:f]) in formes:
+                vers_titre.add(e)
+    return [0 if e in vers_titre else e for e in entites]
+
+
 class LecteurParagraphe:
     """Un modèle entraîné, chargé depuis son fichier, qui lit des paragraphes par lots.
 
@@ -681,6 +708,7 @@ class LecteurParagraphe:
                 n = len(p.mentions)
                 entites = regrouper(scores[ligne:ligne + n - 1], [g for _, _, g, _ in p.mentions])
                 ligne += n - 1
+                entites = rattacher_au_titre(p, entites)
                 p.mentions = [(a, z, g, e) for (a, z, g, _), e in zip(p.mentions, entites)]
                 genres = {}
                 for a, z, g, e in p.mentions:
@@ -704,6 +732,9 @@ class LecteurParagraphe:
         seuils = np.array([self.seuils.get(r, 0.5) for r in RELATIONS])
         for ligne, k in zip(*np.nonzero(probabilites >= seuils[None, :])):
             b, hh, tt = t["r_qui"][ligne]
+            noms = lectures[b].entites
+            if cle_de_nom(noms[hh]["nom"]) == cle_de_nom(noms[tt]["nom"]):
+                continue            # « John Tuchet, 6th Baron Audley » père de lui-même : deux entités du même nom
             lectures[b].faits.append((hh, RELATIONS[k], tt, float(probabilites[ligne, k])))
         self.dernieres_probabilites = (t["r_qui"], probabilites)
         return lectures

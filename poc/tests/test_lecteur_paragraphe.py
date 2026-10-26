@@ -59,6 +59,19 @@ def test_noms_propres_et_rattachement():
     assert m["Ptolemy VI"] == 0                                                 # un nom qui ouvre le titre est le titre
     assert m["Egypt"] != m["Cleopatra I of Egypt"]                              # « Egypt » n'est pas le nom court de Cléopâtre
     assert ligne["faits"][0][:3] == [0, "place of death", m["Syria"]]
+    texte = "He was the son of James Tuchet, 5th Baron Audley, born in Paris, France, under Caliph al-Walid I."
+    noms = [texte[d:f] for d, f in sp.noms_propres(texte)]
+    assert "James Tuchet, 5th Baron Audley" in noms and "Paris" in noms and "France" in noms and "Caliph al-Walid I" in noms
+
+
+def test_nom_de_famille_du_titre():
+    ligne = sp.aligner_paragraphe("Adolph Menzel", ["Adolph Friedrich Erdmann von Menzel (1815 – 1905) was a German artist.",
+                                                    "Later known as Adolph von Menzel, he was knighted.", "Menzel lived in Berlin."], [], set())
+    m = _texte_des_mentions(ligne)
+    assert m["Menzel"] == 0 and m["Adolph von Menzel"] == 0 and m["Adolph Friedrich Erdmann von Menzel"] == 0
+    ligne = sp.aligner_paragraphe("Mario Bava", ["Mario Bava was an Italian director.", "His son, Lamberto Bava, was a director.",
+                                                 "Bava died in Rome."], [], set())
+    assert _texte_des_mentions(ligne)["Bava"] != 0                              # deux Bava : le nom seul reste ambigu
 
 
 @pytest.fixture(scope="module")

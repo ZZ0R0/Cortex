@@ -54,8 +54,8 @@ if str(RACINE_POC) not in sys.path:
 
 from ingestion.lecteur import RELATIONS  # noqa: E402
 from ingestion.regles.lieux import PAYS_DE_L_ADJECTIF  # noqa: E402
-from jeux.supervision_distante import (DATES, LIAISONS, NOMS_PROPRES, RELATIONS_DANS_SON_ARTICLE, annonce_une_relation,  # noqa: E402
-                                       base_de_date, cle_objet, cles_de_lentite, ecritures_du_pays, est_son_article, lire_questions,
+from jeux.supervision_distante import (DATES, LIAISONS, NOMS_PROPRES, RELATIONS_DANS_SON_ARTICLE, TITRES, annonce_une_relation,  # noqa: E402
+                                       SUFFIXES, base_de_date, cle_objet, cles_de_lentite, ecritures_du_pays, est_son_article, lire_questions,
                                        motif, nom_court, nom_court_unique, premiere_passe, sans_parenthese, sans_titre_de_noblesse)
 
 DOSSIER_SORTIE = RACINE_POC / "data" / "jeux" / "2wiki" / "supervision_paragraphe"
@@ -179,16 +179,32 @@ def occurrences_de_la_date(texte: str, objet: str, bornes: list[tuple[int, int]]
     return sortie
 
 
+# entre deux morceaux d'un même nom : « Orry- Kelly », « Caliph al-Walid I », « Hajjaj ibn Yusuf »
+ENTRE_DEUX_MORCEAUX = re.compile(r"[-–]\s?|\s+(?:al|el|ad|ar|as|at|an|ash|az|ul)[-–]\s?|\s+(?:ibn|bin|bint|ben|abu|bar|ap|mac|mc)\s+")
+# « James Tuchet, 5th Baron Audley », « Sir Arthur Gore, 2nd Baronet », « Johann VI, Count of Nassau-Dillenburg » : un nom suivi d'une virgule,
+# d'un ordinal facultatif et d'un titre (« … of Lieu » quand il n'y a pas d'ordinal) est UN nom — celui que 2Wiki écrit dans ses preuves
+ORDINAL = re.compile(r",\s*(?:the\s+)?(\d+(?:st|nd|rd|th)\s+)?$")
+TITRES_DE_RANG = frozenset(TITRES) | {"baronet", "lord", "lady", "elector", "margrave", "landgrave", "marquess", "viscount", "chief", "sultan"}
+
+
 def noms_propres(texte: str, debut: int = 0) -> list[tuple[int, int]]:
-    """Les noms propres d'un texte (`_noms_propres_bruts`), deux morceaux séparés par « - » recollés (2Wiki écrit « Orry- Kelly », « Tim
-    Berners- Lee »). Exemple : « costume designer Orry- Kelly. » → [« Orry- Kelly »]."""
+    """Les noms propres d'un texte (`_noms_propres_bruts`), recollés quand deux morceaux forment un nom : séparés par « - » (2Wiki écrit
+    « Orry- Kelly », « Tim Berners- Lee ») ou par une particule (« Caliph al-Walid I », « Hajjaj ibn Yusuf ») ; un nom suivi de
+    « , 5th Baron Audley » ou « , Count of Nassau-Dillenburg » (`ORDINAL`, `TITRES_DE_RANG`).
+    Exemple : « son of James Tuchet, 5th Baron Audley (c. 1398) » → [« James Tuchet, 5th Baron Audley »] ; « born in Paris, France » →
+    [« Paris », « France »] (« France » n'est pas un titre)."""
     bruts = _noms_propres_bruts(texte)
     sortie: list[tuple[int, int]] = []
     for d, f in bruts:
-        if sortie and re.fullmatch(r"[-–]\s?", texte[sortie[-1][1]:d]):
-            sortie[-1] = (sortie[-1][0], f)
-        else:
-            sortie.append((d, f))
+        if sortie:
+            entre = texte[sortie[-1][1]:d]
+            premier = texte[d:f].split()[0].strip(".,").lower() if texte[d:f].split() else ""
+            rang = ORDINAL.fullmatch(entre)
+            titre_suit = premier in TITRES_DE_RANG and (bool(rang and rang.group(1)) or " of " in texte[d:f])
+            if ENTRE_DEUX_MORCEAUX.fullmatch(entre) or (rang and titre_suit):
+                sortie[-1] = (sortie[-1][0], f)
+                continue
+        sortie.append((d, f))
     return [(debut + d, debut + f) for d, f in sortie]
 
 
@@ -332,6 +348,9 @@ def aligner_paragraphe(titre: str, phrases: list[str], faits: list[tuple[str, st
                 f -= 1
             if not chevauche(d, f, occupes) and f - d >= 3:
                 ajouter(d, f, "nom", 0)
+    for d, f in noms_courts_du_titre(titre, texte, bornes, [(m[0], m[1]) for m in mentions if m[3] == 0]):
+        if not chevauche(d, f, occupes):
+            ajouter(d, f, "nom", 0)
 
     # (2) les noms et les dates des faits
     faits = [(s, r, o) for s, r, o in faits if r in RELATIONS]
@@ -469,6 +488,28 @@ def aligner_paragraphe(titre: str, phrases: list[str], faits: list[tuple[str, st
     mentions.sort()
     return {"titre": titre, "texte": texte, "phrases": bornes, "mentions": mentions, "entites": entites, "faits": sortie_faits,
             "ignorer": paires_ignorees(texte, bornes, mentions, entites, sortie_faits, paires_connues or {}), "genre_article": genre}
+
+
+def noms_courts_du_titre(titre: str, texte: str, bornes: list[tuple[int, int]], du_titre: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    """Les noms propres du texte qui contiennent le nom court du titre (`supervision_distante.nom_court` : le nom de famille), quand TOUS
+    ceux qui le contiennent sont le titre : une mention déjà rattachée au titre, ou un nom fait des seuls mots du titre (et de liaisons).
+    `nom_court_unique` refuse le nom de famille dès qu'un nom plus long le contient, même quand ce nom plus long est le titre écrit en entier.
+    Exemple : article « Adolph Menzel », texte « Adolph Friedrich Erdmann von Menzel (1815 – 1905) … known as Adolph von Menzel … Menzel spent
+    most of his life in Berlin » → « Adolph von Menzel » et « Menzel » (la première est déjà le titre) ; article « Mario Bava » avec « His son,
+    Lamberto Bava » → rien (« Lamberto » n'est pas du titre)."""
+    court = nom_court(titre)
+    if not court:
+        return []
+    motif_court = motif(court)
+    if motif_court is None:
+        return []
+    mots_du_titre = {x.lower() for x in re.findall(r"\w+", sans_parenthese(titre))} | LIAISONS | SUFFIXES
+    noms = [(d, f) for a, b in bornes for d, f in noms_propres(texte[a:b], a) if motif_court.search(texte[d:f])]
+    for d, f in noms:
+        dedans = any(d >= d2 and f <= f2 for d2, f2 in du_titre)
+        if not dedans and not {x.lower() for x in re.findall(r"\w+", texte[d:f])} <= mots_du_titre:
+            return []
+    return [(d, f) for d, f in noms if not any(d >= d2 and f <= f2 for d2, f2 in du_titre)]
 
 
 def _rattacher_les_noms_courts(texte: str, mentions: list[list], entites: list[dict], premiere: int = 1) -> None:

@@ -193,7 +193,7 @@ def entrainer(lignes_train: list[str], lignes_validation: list[str], table: Tabl
                 cumul = Counter()
         mesure = mesurer_validation(reseau, lignes_validation, table, appareil)
         mesure.update(epoque=epoque + 1, duree_s=round(time.time() - t0, 1))
-        historique.append({k: v for k, v in mesure.items() if k not in ("probabilites", "etiquettes_paires")})
+        historique.append({k: v for k, v in mesure.items() if k not in ("probabilites", "etiquettes_paires", "cases")})
         journal(f"époque {epoque + 1} : validation {json.dumps(historique[-1], ensure_ascii=False)}")
     return reseau, historique
 
