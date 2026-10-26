@@ -132,6 +132,36 @@ naissance ou de mort sont des phrases qui ne disent pas la relation. Pourquoi c'
 0,73² ≈ 53 % des questions ont tous leurs faits — c'est le plafond observé du marcheur, qui convertit déjà 78 % de ce que la base permet.
 Les agents de ce chantier tournent sur Opus ; attribution des commits : `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 
+## POINT DE REPRISE — mis en pause par l'utilisateur le 26 octobre 2026 vers midi
+
+Rien ne tourne. Où on en est, et la suite exacte :
+
+1. **Ce qui est acquis** (base canonique `poc/data/takalaya/2wiki-contextes.rkyv`, commit 5eb85b1) : écrit juste 87,7 %, juste et lu
+   76,1 % ; rapporté aux faits que les paragraphes disent vraiment (≈ 29 274 sur 31 120, estimé par les deux audits lus) : **ingestion
+   souple ≈ 92,3 %, stricte ≈ 80,1 %**.
+2. **Le jeu d'évaluation « sachable »** (décision : une question est atteignable par logique simple si TOUS ses faits de preuve sont
+   écrits justes ET lus sans ambiguïté) : `poc/data/jeux/2wiki/dev.sachable.json` (6 557 questions sur 12 576) et
+   `dev.sachable-souple.json` (9 108 : faits en base mais à égalité avec une fausse valeur). Sur le jeu sachable, le programme écrit à la
+   main (`compose.py`) ne fait que 81,7 % : les 18 % restants sont la LECTURE de la base (graphies, « ambigu : father », relations absentes
+   de sa grammaire), pas l'ingestion — c'est la matière de la discussion sur l'architecture du marcheur, que l'utilisateur veut avoir
+   APRÈS le filtrage du jeu d'entraînement.
+3. **À reprendre : le filtrage du jeu d'entraînement** (`train.json`, 167 454 questions). Les commandes, dans l'ordre (≈ 1 h 30) :
+   ```
+   .venv/bin/python poc/ingestion/passe_lecteur.py --source 2wiki-tout --processus 7      # reprend : 126/512 parts faites
+   .venv/bin/python poc/ingestion/vers_takalaya.py --source 2wiki-tout --sortie poc/data/takalaya/2wiki-tout.rkyv --processus-ingestion 20
+   .venv/bin/python poc/mesures/banc_extracteur.py --base poc/data/takalaya/2wiki-tout.rkyv --jeu poc/data/jeux/2wiki/train.json \
+       --demos /nonexistant --sortie poc/data/mesures/banc_extracteur.train --faits poc/data/mesures/banc_extracteur.train.faits.jsonl
+   ```
+   puis écrire `train.sachable.json` avec la même règle que le dev (tous les faits « écrit juste » et `strict == "juste et lu"`, par le
+   champ `q` des faits). La passe avait figé une première fois (98 min) : un titre « (Otto) » faisait planter une règle et tuait un
+   ouvrier ; corrigé (`operations_sures`, commit 5eb85b1) — si elle refige, regarder `documents_en_erreur` dans le rapport.
+4. **Ensuite** : la discussion sur l'architecture du marcheur, sur `dev.sachable.json`. Puis, côté ingestion, la troisième vague (la
+   pollution : 2 872 faits ambigus, 717 où une mauvaise valeur domine ; le lecteur au niveau du paragraphe proposé à l'utilisateur, pas
+   encore décidé). Wikipédia et le marcheur restent en pause jusque-là.
+
+Les agents de cette journée sont tous arrêtés ; leurs travaux sont commités. Agents à lancer sur Opus, attribution des commits :
+`Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
+
 ## Reprise — état au 25 octobre 2026
 
 **Où est le code.** Les deux dépôts sont côte à côte : `/home/zyx/Documents/Cortex/` et `/home/zyx/Documents/takalaya/`
