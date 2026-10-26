@@ -14,6 +14,7 @@ le corpus de son côté et ne lit que sa tranche. Seuls les compteurs remontent.
 
 from __future__ import annotations
 
+import re
 import multiprocessing as mp
 import shutil
 import os
@@ -158,9 +159,16 @@ def analyser_corpus(
     return total
 
 
+PART_D_ANALYSE = re.compile(r"^part\d+\.gz$")
+
+
 def parts_analysees(dossier: Path) -> list[Path]:
-    """Les parts du corpus analysé, dans l'ordre."""
-    return sorted(dossier.glob("part*.gz"))
+    """Les parts du corpus analysé, dans l'ordre : seulement `partNNNN.gz`.
+
+    Un fichier comme `part0001.lecteur.jsonl.gz` (les prédictions du lecteur appris, 26 octobre 2026) n'est pas une part : pris pour
+    tel, il doublait le nombre de parts et décalait tous les titres de l'ingestion (constaté par le banc tracé).
+    """
+    return sorted(p for p in dossier.glob("part*.gz") if PART_D_ANALYSE.match(p.name))
 
 
 def _travail_formes(args: tuple):
