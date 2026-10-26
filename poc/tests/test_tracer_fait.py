@@ -69,3 +69,16 @@ def test_parts_d_analyse_sans_les_fichiers_du_lecteur(tmp_path):
     for nom in ("part0000.gz", "part0001.gz", "part0000.lecteur.jsonl.gz"):
         (tmp_path / nom).write_bytes(b"")
     assert [p.name for p in parts_d_analyse(tmp_path)] == ["part0000.gz", "part0001.gz"]
+
+
+def test_rejoueur_declare_les_noms_a_chiffres(tmp_path):
+    from cortex import comptage
+    titres = tmp_path / "titres.txt"
+    titres.write_text("45 Fathers\nBlind Shaft\n", encoding="utf-8")
+    avant = set(comptage.NOMS_A_CHIFFRES)
+    try:
+        Rejoueur(dossier_parts=Path("/inexistant"), fichier_titres=titres, groupes=set())
+        assert comptage.forme_utile("45 fathers")
+    finally:
+        comptage.NOMS_A_CHIFFRES.clear()
+        comptage.NOMS_A_CHIFFRES.update(avant)

@@ -53,7 +53,7 @@ RACINE_POC = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RACINE_POC))
 
 from cortex import analyse  # noqa: E402
-from cortex.comptage import forme_utile  # noqa: E402
+from cortex.comptage import declarer_noms_a_chiffres, forme_utile  # noqa: E402
 from cortex.extraction import Mot, index_groupes, triplets  # noqa: E402
 from ingestion import vers_takalaya as vt  # noqa: E402
 from ingestion.dates import est_date, liens_de_la_parenthese, regles_dates  # noqa: E402
@@ -271,6 +271,9 @@ class Rejoueur:
         if fichier_titres.exists():
             for i, t in enumerate(fichier_titres.read_text(encoding="utf-8").split("\n")):
                 self.rang_titre.setdefault(t, i)
+            # comme `vers_takalaya.main` : les titres d'articles à chiffres sont des notions (« 45 fathers », `comptage.NOMS_A_CHIFFRES`),
+            # sinon `forme_utile` les écarte dans le rejeu et non dans l'ingestion
+            declarer_noms_a_chiffres(forme_du_titre(t) for t in self.rang_titre if t and any(c.isdigit() for c in t))
         self.parts = parts_d_analyse(dossier_parts) if dossier_parts.exists() else []
         self.cache_part: tuple[int, list[list[Mot]]] | None = None
 

@@ -168,16 +168,21 @@ class Chemins:
         transitivement), et les lieux qui l'englobent (`dans`, vers l'englobant seulement : « plainfield new jersey » vaut « new jersey »
         pour une question sur le New Jersey, l'inverse serait faux).
 
-        Exemple : pour « irish » → {irish, ireland} ; pour « plainfield new jersey » → {plainfield new jersey, plainfield, new jersey}.
+        Exemple : pour « irish » → {irish, ireland} ; pour « plainfield new jersey » → {plainfield new jersey, plainfield, new jersey} ; pour
+        « paris france » → {paris france, paris, france}, sans « paris texas » (alias de « paris » lui aussi : on ne redescend pas).
         """
         if not self.alias:
             return {node_id}
         g = self.cache_gratuits.get(node_id)
         if g is None:
+            # deux remontées qui ne se croisent pas (corrigé le 26 octobre 2026) : vers le haut (alias sortants et `dans`, transitivement)
+            # et vers le bas (alias entrants, transitivement), toutes deux depuis la notion seule. Avant, un alias sortant puis un alias
+            # entrant faisaient de deux chaînes de lieux la même chose par leur maillon commun : « paris france →alias→ paris ←alias←
+            # paris texas » rendait les deux villes identiques.
             g = {node_id}
-            frontiere = [node_id]
-            while frontiere:
-                n = frontiere.pop()
+            haut = [node_id]
+            while haut:
+                n = haut.pop()
                 if self.base.is_compound(n):
                     continue
                 for role in (self.role_alias, self.role_dans):
@@ -186,12 +191,16 @@ class Chemins:
                     for cible, _ in self.base.links(n, role):
                         if cible not in g:
                             g.add(cible)
-                            frontiere.append(cible)
-                if self.role_alias is not None:
+                            haut.append(cible)
+            if self.role_alias is not None and not self.base.is_compound(node_id):
+                bas, vus = [node_id], {node_id}
+                while bas:
+                    n = bas.pop()
                     for source, _ in self.base.sources_all(n)[:200]:
-                        if source not in g and self.base.weight(source, self.role_alias, n):
+                        if source not in vus and self.base.weight(source, self.role_alias, n):
+                            vus.add(source)
                             g.add(source)
-                            frontiere.append(source)
+                            bas.append(source)
             self.cache_gratuits[node_id] = g
         return g
 

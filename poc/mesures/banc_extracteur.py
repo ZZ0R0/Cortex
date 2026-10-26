@@ -49,7 +49,7 @@ from pathlib import Path
 RACINE_POC = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RACINE_POC))
 
-from ingestion.dates import MOIS, analyser_date_texte  # noqa: E402
+from ingestion.dates import MOIS, analyser_date_texte, base_date  # noqa: E402
 from ingestion.entites import forme_du_titre  # noqa: E402
 from mesures.couverture import Chemins, Resolveur  # noqa: E402
 
@@ -194,20 +194,39 @@ def titres_apparentes(nom: str, question: dict) -> list[str]:
     return [t for t, _ in question.get("context", []) if forme_du_titre(t) != forme and meme_nom_a_peu_pres(nom, t)]
 
 
-def variantes_date(texte: str) -> tuple[str, int] | None:
-    """L'année et le mois (0 si inconnu) d'une date écrite : « March 20, 1995 » → ("1995", 3) ; « 2003 » → ("2003", 0) ; un nom → None."""
+ANNEE_SEULE = re.compile(r"\s*(\d{1,3})\s*")
+
+
+def date_de_preuve(texte: str, annee_seule: bool = False) -> str | None:
+    """La base de date d'une preuve (« d:1921-08-28 »), ou None. Avec `annee_seule` (la relation est une date : date of birth, inception…), un
+    nombre seul de 1 à 999 est une année : « 37 » → « d:0037-00-00 », « 888 » → « d:0888-00-00 ».
+
+    Pourquoi ici et pas dans `dates.analyser_date_texte` : celle-ci rend None pour un nombre seul, à dessein (`supervision_distante` compte
+    sur « 851 » → rien) ; le banc, lui, sait par la relation que l'objet est une date. Avant (26 octobre 2026), ces faits comptaient « écrit
+    faux » : la base avait la bonne date, le banc ne lisait pas la preuve."""
     d = analyser_date_texte(texte)
+    if d is None and annee_seule:
+        m = ANNEE_SEULE.fullmatch(texte)
+        if m and int(m.group(1)) > 0:
+            d = base_date(int(m.group(1)))
+    return d
+
+
+def variantes_date(texte: str, annee_seule: bool = False) -> tuple[str, int] | None:
+    """L'année et le mois (0 si inconnu) d'une date écrite : « March 20, 1995 » → ("1995", 3) ; « 2003 » → ("2003", 0) ; un nom → None ;
+    « 37 » → None, ou ("0037", 0) avec `annee_seule` (`date_de_preuve`)."""
+    d = date_de_preuve(texte, annee_seule)
     if d is None:
         return None
     annee, mois, _ = d[2:].split("-")
     return annee, int(mois)
 
 
-def phrase_contient(phrase: str, objet: str, strict: bool = False) -> bool:
+def phrase_contient(phrase: str, objet: str, strict: bool = False, annee_seule: bool = False) -> bool:
     """La phrase (en minuscules) porte-t-elle l'objet ? Une date : son année, et le nom de son mois s'il est connu (en entier, abrégé, ou en
     chiffres « 1995-03 ») ; un nom : l'une de ses variantes, bornée par des non-lettres — sans le nom de famille seul quand `strict` (hors de
     l'article du sujet, « Flores » seul alignerait « Lola Flores » et « Antonio González Flores » sur n'importe quelle phrase)."""
-    date = variantes_date(objet) if CHIFFRES.search(objet) else None
+    date = variantes_date(objet, annee_seule) if CHIFFRES.search(objet) else None
     if date is not None:
         annee, mois = date
         annee = annee.lstrip("0") or "0"   # « 1 August 10 » : la base de date écrit « 0010 », la phrase « 10 BC »
@@ -261,10 +280,11 @@ def phrase_porteuse(question: dict, sujet: str, objet: str, relation: str = "") 
     forme_sujet, forme_objet = forme_du_titre(sujet), forme_du_titre(objet)
     contexte = question.get("context", [])
     declencheurs = DECLENCHEURS.get(relation, ())
+    annee_seule = bool(RELATIONS_TAKALAYA.get(relation, {}).get("date"))
     for titre, phrases in contexte:
         if forme_du_titre(titre) != forme_sujet:
             continue
-        candidates = [p for p in phrases if phrase_contient(p.lower(), objet)]
+        candidates = [p for p in phrases if phrase_contient(p.lower(), objet, annee_seule=annee_seule)]
         if candidates:
             phrase = next((p for p in candidates if any(d in p.lower() for d in declencheurs)), candidates[0])
             bas = phrase.lower()
@@ -273,7 +293,7 @@ def phrase_porteuse(question: dict, sujet: str, objet: str, relation: str = "") 
     for titre, phrases in contexte:
         for phrase in phrases:
             bas = phrase.lower()
-            if phrase_contient(bas, sujet, strict=True) and phrase_contient(bas, objet, strict=True):
+            if phrase_contient(bas, sujet, strict=True) and phrase_contient(bas, objet, strict=True, annee_seule=annee_seule):
                 return titre, phrase, "même phrase, autre article"
     for titre, phrases in contexte:
         if forme_du_titre(titre) != forme_objet:
@@ -418,7 +438,7 @@ class Banc:
         # 1. écrit juste ?
         valeur_preuve = None
         if est_date:
-            d = analyser_date_texte(objet)
+            d = date_de_preuve(objet, annee_seule=True)
             valeur_preuve = d[2:].replace("-", "") if d else None
         for cible, texte, s, _ in faits:
             precision = ""
@@ -429,7 +449,7 @@ class Banc:
             elif valeur_preuve is not None:
                 m = VALEUR_DATE.search(self.base.render(cible))
                 if m:
-                    precision = self.meme_date(m.group(1), valeur_preuve) or ""
+                    precision = self.meme_date(m.group(1).zfill(8), valeur_preuve) or ""   # « 370000 » : l'an 37 sans ses zéros
             if precision:
                 resultat.update(verdict="écrit juste", precision=precision, base=[texte],
                                 graphie=precision == "graphie" or (cible not in ids_o and precision == "exact") or s not in ids_s)

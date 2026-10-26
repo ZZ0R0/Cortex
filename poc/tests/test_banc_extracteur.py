@@ -155,3 +155,24 @@ def test_corrections_de_l_audit():
                                          "Compton was the second son of George Compton, 4th Earl of Northampton."]]]}
     _, phrase, _ = phrase_porteuse(q, "George Compton", "George Compton, 4th Earl of Northampton", "father")
     assert phrase.startswith("Compton was the second son")
+
+
+def test_alias_sans_chaine_de_lieu_a_chaine_de_lieu():
+    """« paris france →alias→ paris ←alias← paris texas » : les deux villes ne sont pas la même chose (corrigé le 26 octobre 2026)."""
+    from mesures.couverture import Chemins
+    t = takalaya.Takalaya("en", **FAMILLES)
+    alias = t.role("alias")
+    for source in ("paris france", "paris texas"):
+        t.accumulate(t.intern(source), alias, t.intern("paris"), 1)
+    c = Chemins(t, 50)
+    nom = lambda ids: {t.name(i) for i in ids}  # noqa: E731
+    assert nom(c.gratuits(t.id("paris france"))) == {"paris france", "paris"}
+    assert nom(c.gratuits(t.id("paris"))) == {"paris", "paris france", "paris texas"}
+
+
+def test_annee_seule_sous_mille():
+    from mesures.banc_extracteur import date_de_preuve, variantes_date
+    assert date_de_preuve("37") is None and date_de_preuve("37", annee_seule=True) == "d:0037-00-00"
+    assert date_de_preuve("888", annee_seule=True) == "d:0888-00-00" and date_de_preuve("Paris", annee_seule=True) is None
+    assert variantes_date("888", annee_seule=True) == ("0888", 0)
+    assert phrase_contient("he was born in 888 in aachen.", "888", annee_seule=True)
