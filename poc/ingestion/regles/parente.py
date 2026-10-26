@@ -202,6 +202,21 @@ def _morceau_du_titre(mots: list[Mot], x: int, titre: str | None) -> bool:
     return bool(forme) and set(morceaux) <= set(forme.replace(",", "").split(" "))
 
 
+def _distingue_du_titre(formes: list[str], forme_titre: str) -> bool:
+    """Une des désignations porte-t-elle un ordinal, un numéral régnal ou une marque de génération absent du titre de l'article ?
+
+    À quoi ça sert : « george compton » est un morceau du titre « George Compton, 6th Earl of Northampton », mais la désignation lue est « george
+    compton 4th earl of northampton » — une autre personne (le père) ; le « 4th » le dit.
+    Exemple : `_distingue_du_titre(["george compton", "george compton 4th earl of northampton"], "george compton 6th earl of northampton")` → True ;
+    `_distingue_du_titre(["george compton"], "george compton 6th earl of northampton")` → False.
+    Ce qu'elle fait : un mot d'une désignation qui est un ordinal (`identite.ORDINAL`), un numéral régnal ou une marque de génération
+    (`identite.GENERATIONS`) et qui n'est pas un mot du titre."""
+    from ingestion.identite import GENERATIONS, NUMERAL_REGNAL, ORDINAL
+    mots_titre = set(forme_titre.split(" "))
+    return any((ORDINAL.match(w) or (NUMERAL_REGNAL.match(w) and w != "i") or w in GENERATIONS) and w not in mots_titre
+               for f in formes for w in f.split(" "))
+
+
 def _est_personne_x(mots: list[Mot], x: int, titre: str | None) -> bool:
     """La personne dont parle la phrase : une personne au sens de `_est_personne`, un morceau du titre de l'article, ou le titre lui-même
     (`TITRE`, quand la phrase ne nomme pas son sujet)."""
@@ -551,8 +566,14 @@ def _forme_propre(forme: str) -> str:
 
 
 def canonique(formes: list[str]) -> str:
-    """La graphie canonique d'une personne parmi ses désignations : la plus longue (en mots, puis en caractères) — « john ii prince of
-    anhalt zerbst » plutôt que « john ii » ; « king edward iv of england » plutôt que « edward iv ». Les autres formes sont ses alias."""
+    """La graphie canonique d'une personne parmi ses désignations : celle qui est le titre d'un article de l'index d'identité s'il y en a une
+    (`identite.canonique_connue` : « edward iv of england » plutôt que « edward iv of england king of england », l'apposition absorbée — sinon le
+    même père avait deux événements vers deux nœuds), sinon la plus longue (en mots, puis en caractères) — « john ii prince of anhalt zerbst »
+    plutôt que « john ii » ; « king edward iv of england » plutôt que « edward iv ». Les autres formes sont ses alias."""
+    from ingestion.identite import canonique_connue
+    connue = canonique_connue(formes)
+    if connue:
+        return connue
     return max((f for f in formes if f), key=lambda f: (len(f.split(" ")), len(f)), default="")
 
 
@@ -804,7 +825,9 @@ def regle(mots: list[Mot], titre: str | None) -> tuple[list[Evenement], list[tup
         f, _, _ = designations(mots, p, exclus)
         # un morceau de plusieurs mots seulement : « Dillon » dans « John Francis Dillon » est un frère qui porte le même nom, pas l'article
         # (avec le titre en tête, la graphie canonique du frère devenait celle de l'article, et le fait disparaissait)
-        if " " in mots[p].base and _morceau_du_titre(mots, p, titre):
+        # et jamais quand une désignation porte un ordinal, un numéral ou une marque de génération que le titre n'a pas : « George Compton,
+        # 4th Earl of Northampton » dans l'article du 6e comte est son père (le titre en tête faisait enfant = parent, et le fait disparaissait)
+        if " " in mots[p].base and _morceau_du_titre(mots, p, titre) and not _distingue_du_titre(f, forme_du_titre(titre)):
             f = [forme_du_titre(titre)] + [x for x in f if x != forme_du_titre(titre)]
         return f
 

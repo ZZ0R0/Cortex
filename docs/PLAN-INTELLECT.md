@@ -1697,6 +1697,56 @@ comme monde, les couvrirait en partie — à mesurer avec le même protocole) ; 
 rechargement, monde, sexe ; l'ingestion d'un paragraphe où le père est écrit « Edward IV » puis « King Edward IV of England » dans l'article
 « Richard of Shrewsbury, Duke of York » : `parent{…, pere: edward iv of england}` et l'alias) ; 128 verts sur `poc/tests`.
 
+**Suite (26 octobre 2026, nuit) — trois corrections.** Protocole : un instantané du code de `poc/` (le même pour toutes les variantes, seuls
+`identite.py` et `regles/parente.py` changent), ingestion sans lecteur appris (`CORTEX_SANS_LECTEUR=1`, la carte est à l'agent du lecteur), le
+nombre de documents vérifié à 54 957 (une première série était fausse : les fichiers de prédictions du lecteur à la racine des parts doublaient
+les parts, 1 127 376 documents), puis le banc corrigé (`banc_extracteur.py`, commit 7dc9d6c), `couverture.py`, `compose.py`. Témoin T = sans
+identité ; H = `identite.py` et `parente.py` du commit 66c5a3c avec leur index ; V = l'état ci-dessous.
+- **(1) L'ordinal et la marque de génération distinguent deux personnes.** Le défaut : « Alexandre Berthier, 3rd Prince of Wagram » donnait la
+  forme « alexandre berthier » (coupure à la virgule), le même nœud que son père le 2e prince — des chemins de longueur 0 père → fils. Fait :
+  aucune forme dérivée ne retire un ordinal (« 3rd »), un numéral (« II ») ou une marque de génération (« Jr. », « Senior », « the Younger /
+  Elder ») ; une mention suivie d'une telle marque est tronquée (« pieter brueghel [the elder] », laissée à la règle de parenté) ; une mention
+  n'est jamais l'article courant quand il ne lui manque qu'un ordinal (« stephen moore » n'est pas « Stephen Moore, 1st Earl Mount Cashell »).
+  La forme coupée (« john grey » pour « John Grey, 1st Baron Grey of Codnor ») est gardée au **niveau 3** : jamais une cible, seulement la preuve
+  que le nom en désigne plusieurs (« sir john grey » n'est plus rattaché à l'article « John Grey » : compose répondait 1459 pour la mort du père
+  d'Edmund Grey, 1er comte de Kent, au lieu de 1439). Dans la règle de parenté, un morceau du titre suivi d'un ordinal que le titre n'a pas
+  n'est plus l'article : « Compton was the second son of George Compton, 4th Earl of Northampton » (article du 6e comte) écrivait enfant =
+  parent, donc rien ; maintenant `parent{george compton 6th earl…, pere: george compton 4th earl of northampton}`. **Chemins de longueur 0 :
+  T 38, H 51, V 38** — ce que la base avait sans identité.
+- **(2) Un seul événement de parenté par parent.** `parente.canonique` prend la désignation qui est le titre d'un article
+  (`identite.canonique_connue`) : « edward iv of england king of england » → « edward iv of england », les autres en `alias`. Trois gardes,
+  chacune posée sur une mesure : un mot seul n'est jamais pris (sans elle, « charles » devenait le père de tous les Charles : compose 487 → 519
+  fausses, « ambigu : father » 63 → 72) ; une forme plus courte n'est prise que si les désignations plus longues ne lui ajoutent que des titres
+  (« john grey 1st baron grey of codnor » ne devient pas « john grey ») et si le nom n'a pas d'homonyme dans l'index ou le monde. Effet propre,
+  mesuré contre la même identité sans `canonique_connue` : compose +12 justes, +7 fausses, « ambigu : father » 65 → 66, chemins de longueur 0
+  41 → 38. **Les « ambigu : father / mother » ne tombent pas** (T 63 / 13, H 62 / 15, V 66 / 15) : les 6 nouveaux sont des événements
+  contradictoires déjà écrits, que le rattachement amène sur le même nœud (« engelbert count of nevers » : mère « elizabeth of nevers » et
+  « elisabeth countess of never », la seconde lemmatisée ; « louis xii of france » : un `pere: marie of cleves` écrit dans un autre article).
+- **(3) Wikipédia entier comme index principal : écarté.** Index des 6 407 814 titres plus ceux de 2wiki-tout (5 784 730 canoniques, 97 s) :
+  4 790 rattachements au lieu de 3 156 sur 2wiki-contextes (+1 715, « inconnue » 317 209 → 119 790). Lus à la main sur 200 des rattachements
+  en plus : **environ 125 justes (≈ 62 %)**, cible 95 %. Les faux : les noms régnaux nus (« king henry ii » → la page « Henry II », que le dump
+  HF garde sans « (disambiguation) » : une trentaine), « lady margaret hamilton » → l'actrice, « dr. john watson » → un homonyme, « part iv » →
+  « Part IV of the Albanian Constitution ». En base : chemins de longueur 0 47 (au lieu de 38). L'index reste celui de 2wiki-tout, avec
+  Wikipédia comme monde.
+
+| même instantané | T (sans identité) | H (66c5a3c) | V |
+|---|---|---|---|
+| banc écrit juste / faux | 23 663 / 846 | 23 652 / 859 | **23 694 / 853** |
+| banc father juste / faux | 2 372 / 59 | 2 330 / 67 | **2 374 / 62** |
+| banc mother / spouse (juste / faux) | 734 / 31 · 777 / 73 | 752 / 35 · 774 / 73 | 752 / 35 · 773 / 73 |
+| banc child / sibling (juste / faux) | 48 / 4 · 67 / 4 | 48 / 4 · 67 / 4 | 48 / 4 · 67 / 4 |
+| chemins de longueur 0 / couverture stricte | 38 / 79,62 % | 51 / 79,83 % | **38** / 79,78 % |
+| compose justes / fausses | 5 000 / 476 | 5 096 / 502 | **5 125 / 509** |
+
+Contre la cible : écrit faux baisse contre H (859 → 853) mais pas contre T (846 → 853 : mother +4, father +3) ; écrit juste monte sur
+father (+2) et mother (+18), pas sur spouse (−4), child et sibling (égaux). Compose : +125 justes, +33 fausses contre T. Les 40 fausses
+nouvelles, classées (`fausses.py` de la session) : 17 sont la bonne personne sous une graphie à titres que la comparaison refuse (« peter i
+duke of bourbon » pour « Peter I », « louis x france king france »), 18 un fait d'aval faux (le lieu ou la date du parent maintenant atteint :
+« dresden » pour Munich), 5 étaient justes dans T — 2 « aunt » (la sœur rendue est l'autre : William Aigret au lieu d'Eleanor of Aquitaine), 3
+où la réponse est la même mais l'alias qui la validait a changé de nœud. L'index par défaut (`poc/data/corpus/2wiki-tout.identite/`) est
+reconstruit avec ce code (404 672 formes, monde 6 270 457). Tests : `test_identite.py` (ordinaux, générations, niveau 3, `canonique_connue`),
+`test_parente.py` (le cas Compton).
+
 ## 7.3 — Le calendrier, et les points de décision
 
 | Phase | Durée estimée | Décision à prendre avant |

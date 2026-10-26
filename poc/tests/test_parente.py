@@ -36,6 +36,9 @@ CAS = [
     ("Anna Wilhelmine of Anhalt-Dessau", "She was the third (but second surviving) daughter of Leopold I, Prince of Anhalt-Dessau, by his morganatic wife Anna Louise Föhse.",
      {("parent", "enfant", "anna wilhelmine of anhalt dessau", "pere", "leopold i prince anhalt dessau"),
       ("parent", "enfant", "anna wilhelmine of anhalt dessau", "mere", "anna louise föhse")}),
+    # le père porte le nom du fils à l'ordinal près : « George Compton » est un morceau du titre, mais « 4th » dit que c'est une autre personne
+    ("George Compton, 6th Earl of Northampton", "Compton was the second son of George Compton, 4th Earl of Northampton, and Jane, daughter of Sir Stephen Fox of Farley, Wiltshire.",
+     {("parent", "enfant", "george compton 6th earl of northampton", "pere", "george compton 4th earl of northampton")}),
     # le sujet est un morceau du titre (« Yuen ») ; le parent est décrit par une apposition avec déterminant (pas un titre)
     ("Yuen Woo-ping", "Yuen is also a son of Yuen Siu-tien, a renowned martial arts film actor.",
      {("parent", "enfant", "yuen woo ping", "parent", "yuen siu tien")}),

@@ -52,6 +52,48 @@ def test_index_et_rattachement(tmp_path):
     assert rattacher("edward iv", monde) == "Edward IV of England"
     assert rattacher_detail("richard ii", monde).cause.startswith("homonyme dans le monde")
     assert monde.monde.chercher("sigismund iii") != []                 # la forme régnale sans « of » : « Sigismund III Vasa »
+    # un ordinal distingue des personnes : aucune forme dérivée ne le perd (le père « 2nd Prince » et le fils « 3rd Prince » restent deux nœuds)
+    wagram = Index.construire(["Alexandre Berthier, 3rd Prince of Wagram", "Napoléon Alexandre Berthier, 2nd Prince of Wagram", "Philip II of Spain",
+                               "Philip III of Spain", "Humphrey I de Bohun"])
+    assert formes_du_titre("Alexandre Berthier, 3rd Prince of Wagram") == [("alexandre berthier 3rd prince of wagram", 0), ("alexandre berthier", 3)]
+    assert rattacher("alexandre berthier", wagram, contexte="Alexandre Berthier, 3rd Prince of Wagram") is None
+    assert rattacher("napoléon alexandre berthier", wagram, contexte="Alexandre Berthier, 3rd Prince of Wagram") is None
+    assert rattacher("philip ii", wagram) == "Philip II of Spain" and rattacher("philip iii", wagram) == "Philip III of Spain"
+    assert rattacher("king philip ii of spain", wagram) == "Philip II of Spain"
+    assert rattacher("humphrey", wagram, contexte="Humphrey I de Bohun") is None
+    assert rattacher("humphrey i", wagram, contexte="Humphrey I de Bohun") == "Humphrey I de Bohun"
+    assert rattacher("philip ii", wagram) != rattacher("philip iii", wagram)
+    # les marques de génération comme l'ordinal : « john smith » (le père) n'est pas « John Smith Jr. », « pieter brueghel » n'est pas « the Younger »
+    generations = Index.construire(["John Smith Jr.", "Pieter Brueghel the Younger", "John Henry Smith Junior", "Stephen Moore, 1st Earl Mount Cashell"])
+    assert rattacher("john smith", generations, contexte="John Smith Jr.") is None
+    assert rattacher("pieter brueghel", generations, contexte="Pieter Brueghel the Younger") is None
+    assert rattacher("stephen moore", generations, contexte="Stephen Moore, 1st Earl Mount Cashell") is None
+    assert rattacher("john smith jr.", generations) == "John Smith Jr."
+    assert sans_deuxieme_prenom("john henry smith junior") is None and ("john junior", 2) not in formes_du_titre("John Henry Smith Junior")
+    assert formes_du_titre("Sammy Davis, Jr.") == [("sammy davis jr", 0), ("sammy davis", 3)]
+    assert ("pieter brueghel", 3) in formes_du_titre("Pieter Brueghel the Younger")
+    # le niveau 3 n'est jamais une cible, mais il dit qu'il y a d'autres John Grey : « sir john grey » n'est pas rattaché à l'article « John Grey »
+    greys = Index.construire(["John Grey", "John Grey, 1st Baron Grey of Codnor"])
+    assert rattacher("john grey", greys) == "John Grey"
+    assert rattacher_detail("sir john grey", greys).cause.startswith("homonyme")
+    assert rattacher("alexandre berthier", wagram) is None
+    with avec_index(greys):
+        from ingestion.regles.parente import canonique
+        assert canonique(["sir john grey", "john grey"]) == "sir john grey"
+    # la mention coupée avant sa marque de génération est laissée à la règle de parenté (« pieter brueghel [the elder] »)
+    from cortex.extraction import Mot
+    from ingestion.identite import suite_incomplete
+    phrase = [Mot(forme=f, base=f.lower(), categorie=c, relation="", gouverneur=-1, traits="", prefixe="")
+              for f, c in [("Pieter Brueghel", "PROPN"), ("the", "DET"), ("Elder", "PROPN"), ("painted", "VERB")]]
+    assert suite_incomplete(phrase, [0]) and not suite_incomplete(phrase, [2])
+    # une œuvre n'est pas un prénom-nom : « star wars » n'est pas l'article « Star Wars: Clone Wars », même dans cet article
+    assert sans_deuxieme_prenom("star wars: clone wars") is None
+    assert rattacher("star wars", Index.construire(["Star Wars: Clone Wars (2003 TV series)"]), contexte="Star Wars: Clone Wars (2003 TV series)") is None
+    assert rattacher("johann christoph", Index.construire(["Johann Christoph Bach", "Johann Christoph, Count of Hohenzollern-Haigerloch"]),
+                     contexte="Johann Christoph Bach") == "Johann Christoph Bach"
+    assert formes_du_titre("Grand Prize of the Danish Academy") == [("grand prize of the danish academy", 0)]
+    assert formes_du_titre("Carol II of Romania's cult of personality") == [("carol ii of romania's cult of personality", 0)]
+    assert all(n != 1 for _, n in variantes_de_la_mention("sajid ali khan"))   # « khan » est un nom, pas un titre en bout
     # le sexe des titres : « prince michael of kent » n'est pas l'article « Princess Michael of Kent » (sa femme)
     kent = Index.construire(["Princess Michael of Kent", "Lord William Paget"])
     assert rattacher_detail("prince michael of kent", kent).cause.startswith("autre sexe")
@@ -100,6 +142,20 @@ def test_ingestion_pere_vers_la_graphie_de_son_article():
         operations = operations_du_document(mots, "Walter Aston, 2nd Lord Aston of Forfar", set())
     parents = [dict(op[2]) for op in operations if op[0] == "evenement" and op[1] == "parent"]
     assert not any(v == "walter aston 2nd lord aston of forfar" for d in parents for k, v in d.items() if k != "enfant"), parents
+    # la règle de parenté écrit vers la canonique connue de l'index, pas vers la désignation la plus longue
+    from ingestion.identite import canonique_connue
+    from ingestion.regles.parente import canonique
+    with avec_index(index):
+        assert canonique_connue(["edward iv of england king of england", "edward iv of england", "edward iv"]) == "edward iv of england"
+        assert canonique(["edward iv of england king of england", "edward iv of england"]) == "edward iv of england"
+        assert canonique(["john ii", "john ii prince of anhalt zerbst"]) == "john ii prince of anhalt zerbst"   # inconnue de l'index : la plus longue
+    # jamais un mot seul ni une forme qui perd l'ordinal d'une désignation plus longue
+    with avec_index(Index.construire(["Charles", "John Grey", "Edward IV of England"])):
+        assert canonique(["charles x of france", "charles"]) == "charles x of france"
+        assert canonique(["john grey 1st baron grey of codnor", "john grey"]) == "john grey 1st baron grey of codnor"
+        assert canonique(["king edward iv of england", "edward iv of england"]) == "edward iv of england"
+    with avec_index(None):
+        assert canonique(["edward iv of england king of england", "edward iv of england"]) == "edward iv of england king of england"
     # sans index : rien ne change
     mots = next(iter(analyser([textes[0]])))
     with avec_index(None):

@@ -16,7 +16,9 @@ Trois morceaux :
 1. **l'index des articles** (`Index`) : forme normalisée → forme canonique (`forme_du_titre`) → titre. Les formes d'un titre, par niveau :
    0 — le titre normalisé (« edward iv of england ») ; 1 — les formes dérivées sûres : le titre coupé à sa première virgule (« Siemowit III,
    Duke of Masovia » → « siemowit iii »), la forme régnale (« philip ii of spain » → « philip ii »), sans le titre de personne devant
-   (« Pope John Paul II » → « john paul ii ») ; 2 — sans le deuxième prénom (« Charles Joel Saunders » → « charles saunders »). Deux titres de
+   (« Pope John Paul II » → « john paul ii ») ; 2 — sans le deuxième prénom (« Charles Joel Saunders » → « charles saunders ») ; 3 — les
+   homonymes : la coupure qui perdrait un ordinal ou une marque de génération (« John Grey, 1st Baron Grey of Codnor » → « john grey », « Pieter
+   Brueghel the Younger » → « pieter brueghel »), jamais une cible, seulement la preuve qu'un nom désigne plusieurs personnes. Deux titres de
    même forme canonique (« Charles Saunders (director) », « Charles Saunders (footballer) ») sont UNE entrée : la base ne les distingue pas
    non plus. Sauvé en tableaux numpy (`<nom>.identite/` : un bloc d'octets trié et ses décalages), rechargé par mmap en quelques
    millisecondes, partagé entre les processus ouvriers de l'ingestion par le cache de pages.
@@ -32,7 +34,10 @@ Trois morceaux :
    mesurer sans identité ; absente, l'index de `2wiki-tout` s'il existe (`poc/data/corpus/2wiki-tout.identite/`), sinon rien.
 
 Ce qu'on ne fait pas (26 octobre 2026) : les redirections de Wikipédia (le dump `enwiki-latest-redirect.sql.gz`, 150 Mo, donne des ids de
-pages ; les titres de ces ids demandent `page.sql.gz`, 2 Go) — seules les formes dérivables du titre sont dans l'index.
+pages ; les titres de ces ids demandent `page.sql.gz`, 2 Go) — seules les formes dérivables du titre sont dans l'index. Wikipédia entier
+comme index principal (`--construire wikipedia.titres.txt --plus 2wiki-tout.titres.txt`) : essayé et écarté le 26 octobre 2026 — 1 715
+rattachements de plus sur 2wiki-contextes, mais environ 62 % justes sur 200 lus (« king henry ii » → la page « Henry II », que le dump garde
+sans « (disambiguation) » ; « lady margaret hamilton » → l'actrice), et 47 chemins de longueur 0 au lieu de 38 ; il reste le monde.
 """
 
 from __future__ import annotations
@@ -81,13 +86,28 @@ TITRES_CIVILS = {"general", "captain", "colonel", "major", "admiral", "president
 # of Milan » dont la virgule a été retirée par l'analyse)
 TITRES_DERRIERE = {"king", "queen", "prince", "princess", "emperor", "empress", "duke", "duchess", "count", "countess", "earl", "baron",
                    "baroness", "lord", "lady", "margrave", "landgrave", "elector", "viscount", "marquess", "marquis", "archduke", "archduchess",
-                   "infante", "infanta", "sultan", "tsar", "khan", "regent"}
+                   "infante", "infanta", "sultan", "tsar", "regent"}
 # Ce qui peut suivre la virgule d'un titre de PERSONNE (« Siemowit III, Duke of Masovia », « Robert Cullen, Lord Cullen », « Henry III, Holy Roman
 # Emperor », « John FitzGerald, de facto 12th Earl of Desmond ») : la coupure à la virgule ne vaut que là — « Plainfield, New Jersey » ou « St.
 # Mary, Star of the Sea » ne donnent pas « plainfield » ni « st. mary »
 TITRES_APPOSES = TITRES_DEVANT | TITRES_DERRIERE | {"holy", "de", "abbess", "abbot", "steward", "jr.", "sr.", "baronet", "esquire", "knight",
                                                    "mp", "qc", "bishop", "archbishop", "cardinal", "pope", "jure", "titular", "count", "countess"}
 ORDINAL = re.compile(r"^\d{1,2}(?:st|nd|rd|th)$")
+# Les marques de génération : comme l'ordinal, elles distinguent deux personnes de même nom, souvent le père et le fils (« John Smith Jr. » /
+# « John Smith Sr. », « Pieter Brueghel the Younger » / « the Elder ») — aucune forme dérivée ne les retire, aucune mention ne les gagne
+GENERATIONS = {"jr", "jr.", "sr", "sr.", "junior", "senior", "younger", "elder"}
+
+
+def marque_de_generation(suite: list[str]) -> bool:
+    """La suite de mots commence-t-elle par une marque de génération ? « jr. » oui ; « the younger » oui ; « the duke » non.
+
+    À quoi ça sert : « pieter brueghel » suivi de « the elder » n'est pas l'article « Pieter Brueghel the Younger » ; la mention tronquée avant
+    la marque désigne un autre homme du même nom.
+    Exemple : `marque_de_generation(["the", "younger"])` → True ; `marque_de_generation(["bach"])` → False.
+    Ce qu'elle fait : le premier mot dans `GENERATIONS`, ou « the » suivi d'un mot de `GENERATIONS`."""
+    if not suite:
+        return False
+    return suite[0] in GENERATIONS or (suite[0] == "the" and len(suite) > 1 and suite[1] in GENERATIONS)
 MOTS_OUTILS_EN_TETE = {"of", "and", "or", "the", "a", "an", "in", "on", "at", "for", "to", "by", "with", "from", "de", "von", "van", "du", "des",
                        "del", "della", "di", "da", "le", "la", "les", "y", "e"}
 # Les mots de parenté : « X's father John Barrymore », « the cousin of Sir Paul Methuen » — la mention qui les complète est un PARENT du sujet,
@@ -103,6 +123,10 @@ MOTS_NON_NOMS = {"of", "the", "and", "de", "von", "van", "da", "di", "du", "del"
                  "mountain", "mountains", "valley", "bay", "beach", "park", "street", "road", "avenue", "square", "bridge", "castle", "church",
                  "cathedral", "abbey", "university", "college", "school", "hospital", "station", "airport", "stadium", "museum", "theatre",
                  "theater", "hotel", "house", "hall", "palace", "tower", "fort", "state", "province", "district", "region", "republic",
+                 "company", "manufacturing", "corporation", "inc", "ltd", "limited", "pictures", "studios", "records", "press", "championship",
+                 "championships", "duchy", "county", "kingdom", "principality", "electorate", "march", "bishopric", "archbishopric", "see",
+                 "cathedral", "basilica", "monastery", "convent", "island", "islands", "peninsula", "strait", "sea", "ocean", "canal", "harbour",
+                 "harbor", "port", "town", "village", "borough", "parish", "territory", "colony", "line", "railway", "street", "market",
                  "kingdom", "empire", "union", "united", "national", "international", "royal", "new", "old", "north", "south", "east", "west",
                  "upper", "lower", "great", "little", "saint", "st.", "san", "santa", "santo", "los", "las", "el", "al", "film", "films",
                  "movie", "album", "song", "band", "club", "team", "party", "company", "group", "war", "battle", "treaty", "act", "list",
@@ -134,6 +158,24 @@ def _sexe_du_titre(forme: str) -> str | None:
     return None
 
 
+# Les mots qui disent qu'une forme est un lieu, une organisation ou une œuvre, pas une personne : un titre de personne retiré devant eux (« Saint
+# Lawrence River », « Prince Edward Island », « Pope Manufacturing Company », « Grand Duchy of Tuscany ») ne laisse pas un nom de personne
+MOTS_DE_CHOSE = {"city", "county", "river", "island", "islands", "lake", "mountain", "mountains", "valley", "bay", "beach", "park", "street", "road",
+                 "avenue", "square", "bridge", "castle", "church", "cathedral", "abbey", "university", "college", "school", "hospital", "station",
+                 "airport", "stadium", "museum", "theatre", "theater", "hotel", "house", "hall", "palace", "tower", "fort", "state", "province",
+                 "district", "region", "republic", "kingdom", "empire", "company", "manufacturing", "corporation", "inc", "ltd", "limited", "pictures",
+                 "studios", "records", "press", "championship", "championships", "duchy", "principality", "electorate", "bishopric", "archbishopric",
+                 "basilica", "monastery", "convent", "peninsula", "strait", "sea", "ocean", "canal", "harbour", "harbor", "port", "town", "village",
+                 "borough", "parish", "territory", "colony", "line", "railway", "market", "film", "films", "movie", "album", "song", "band", "club",
+                 "team", "party", "group", "war", "battle", "treaty", "act", "list", "history", "award", "awards", "festival", "cup", "league",
+                 "season", "series", "episode", "game", "games", "national", "international", "royal", "united", "new", "north", "south", "east",
+                 "west", "upper", "lower", "central", "greater", "little", "old", "mount", "cape", "point", "san", "santa", "santo", "academy",
+                 "grammar", "foundation", "institute", "trust", "society", "library", "gallery", "dock", "docks", "barracks", "centre", "center",
+                 "building", "memorial", "cemetery", "mine", "mines", "mill", "mills", "farm", "estate", "manor", "inn", "pub", "bar", "cafe",
+                 "bibliography", "discography", "filmography", "stomp", "off", "prize", "medal", "trophy", "tournament", "open", "cult", "personality"}
+# Le niveau des formes qui ne mènent à aucun article mais disent qu'un nom en désigne plusieurs : la coupure qui perdrait un ordinal (« john grey »
+# pour « John Grey, 1st Baron Grey of Codnor »), le nom sans sa marque de génération (« pieter brueghel » pour « Pieter Brueghel the Younger »)
+NIVEAU_HOMONYME = 3
 NUMERAL_REGNAL = re.compile(r"^(?:[ivxl]{1,5}|\d{1,2}(?:st|nd|rd|th)?)$")
 INITIALE = re.compile(r"^[a-z]\.?$")
 
@@ -152,6 +194,8 @@ def sans_titre_devant(forme: str) -> str:
     « frederick » ; un mot seul ou une forme qui n'est que des titres (« king », « grand duke ») est rendue telle quelle."""
     morceaux = forme.split(" ")
     while len(morceaux) > 1 and morceaux[0] in TITRES_DEVANT:
+        if morceaux[0] == "grand" and morceaux[1] not in TITRES_DEVANT:   # « grand duke paul » oui ; « grand national pictures », « grand duchy » non
+            break
         morceaux = morceaux[1:]
     return " ".join(morceaux)
 
@@ -170,7 +214,8 @@ def forme_regnale(forme: str) -> str | None:
     seule désignerait n'importe qui)."""
     morceaux = forme.split(" ")
     if len(morceaux) >= 3 and NUMERAL_REGNAL.match(morceaux[1]) and morceaux[1] != "i" and morceaux[0] not in MOTS_NON_NOMS \
-            and morceaux[0] not in TITRES_DEVANT and morceaux[2] not in ("part", "episode", "season", "volume", "chapter", "act"):
+            and morceaux[0] not in TITRES_DEVANT and not any("'" in m or "’" in m or m in MOTS_DE_CHOSE for m in morceaux[2:]) \
+            and ((morceaux[2] == "of" and len(morceaux) <= 6) or len(morceaux) <= 4 or (morceaux[2] == "the" and len(morceaux) <= 5)):
         return " ".join(morceaux[:2])
     if len(morceaux) >= 3 and morceaux[1] == "i" and morceaux[2] == "of" and morceaux[0] not in MOTS_NON_NOMS:   # « peter i of portugal »
         return " ".join(morceaux[:2])
@@ -184,9 +229,9 @@ def sans_deuxieme_prenom(forme: str) -> str | None:
     morceaux = [m for m in forme.split(" ") if m]
     if not 3 <= len(morceaux) <= 4 or INITIALE.match(morceaux[0]) or INITIALE.match(morceaux[-1]):
         return None
-    if any(m in MOTS_NON_NOMS or any(c.isdigit() for c in m) or not m[0].isalpha() for m in morceaux):
+    if any(m in MOTS_NON_NOMS or not re.fullmatch(r"[^\W\d_][^\W\d_'’.-]*\.?", m) for m in morceaux):   # des lettres, une initiale « s. » ; pas « wars: »
         return None
-    if any(NUMERAL_REGNAL.match(m) for m in morceaux):
+    if any(NUMERAL_REGNAL.match(m) or m in GENERATIONS for m in morceaux):   # « john henry smith junior » ne devient pas « john junior »
         return None
     return f"{morceaux[0]} {morceaux[-1]}"
 
@@ -201,6 +246,8 @@ def _designe_une_personne(forme: str, reduit: str) -> bool:
     trois mots au moins (« gilbert lawrence chandler »). « King Kung Fu » → « kung fu » : non (deux mots, ni « of » ni numéral)."""
     titre = forme.split(" ")[0]
     morceaux = reduit.split(" ")
+    if any(m in MOTS_DE_CHOSE for m in morceaux) or morceaux[0] in MOTS_OUTILS_EN_TETE:   # « Pope Manufacturing Company », « Saint Lawrence River »
+        return False
     return titre in TITRES_TOUJOURS_PERSONNE or " of " in f" {reduit} " or any(NUMERAL_REGNAL.match(m) for m in morceaux[1:]) or len(morceaux) >= 3
 
 
@@ -224,17 +271,36 @@ def formes_du_titre(titre: str) -> list[tuple[str, int]]:
             niveaux[forme] = niveau
 
     sans_parenthese = re.sub(r"\s*\([^)]*\)\s*$", "", titre)
-    coupure = None
+    coupure = homonyme = None
     if "," in sans_parenthese:
         avant, apres = sans_parenthese.split(",", 1)
         premier = normaliser(apres).split(" ")[0] if normaliser(apres) else ""
-        if premier in TITRES_APPOSES or ORDINAL.match(premier):
+        # « Siemowit III, Duke of Masovia » → « siemowit iii » ; mais PAS « Alexandre Berthier, 3rd Prince of Wagram » → « alexandre berthier » : l'ordinal
+        # distingue le père (2nd) du fils (3rd), une forme qui le perd les confond (125 chemins de longueur 0 père → fils dans une base du 26 octobre)
+        distinctif = ORDINAL.match(premier) or any(ORDINAL.match(m) for m in normaliser(apres).split(" ")[:3]) \
+            or marque_de_generation(normaliser(apres).split(" "))
+        if premier in TITRES_APPOSES and not distinctif:
             coupure = normaliser(avant)
+        elif distinctif:
+            homonyme = normaliser(avant)
+    elif marque_de_generation(canonique.split(" ")[-1:]) or " the younger" in canonique or " the elder" in canonique:
+        homonyme = re.sub(r"\s+(?:the\s+)?(?:jr\.?|sr\.?|junior|senior|younger|elder)$", "", canonique)   # « pieter brueghel the younger »
     ajouter(coupure, 1)
+    # la coupure qui perdrait l'ordinal (« John Grey, 1st Baron Grey of Codnor » → « john grey ») n'est jamais une cible, mais elle dit que d'autres
+    # John Grey existent : niveau 3, lu seulement par la garde des homonymes (`homonyme_connu`, `monde_ambigu`)
+    if homonyme and homonyme != canonique:
+        ajouter(homonyme, NIVEAU_HOMONYME)
+        if sans_titre_devant(homonyme) != homonyme and " " in sans_titre_devant(homonyme):
+            ajouter(sans_titre_devant(homonyme), NIVEAU_HOMONYME)
     for base in [canonique, coupure]:
         if not base:
             continue
         ajouter(forme_regnale(base), 1)
+        morceaux = base.split(" ")
+        if morceaux[0] in TITRES_DEVANT - {"grand", "crown", "hereditary", "dowager"} and " of " in base and len(morceaux) >= 3:
+            court = morceaux[:morceaux.index("of")]                  # « prince emmanuel of belgium » → « prince emmanuel »
+            if len(court) == 2 and court[1].isalpha() and court[1] not in MOTS_DE_CHOSE and court[1] not in MOTS_NON_NOMS:
+                ajouter(" ".join(court), 1)
         reduit = sans_titre_devant(base)
         if reduit != base and _designe_une_personne(base, reduit):
             ajouter(reduit, 1)
@@ -259,7 +325,9 @@ def variantes_de_la_mention(mention: str) -> list[tuple[str, int]]:
     while len(morceaux) > 1 and morceaux[0] in TITRES_CIVILS:      # « general lord frederick cavendish » → « lord frederick cavendish »
         morceaux = morceaux[1:]
     v1 = sans_titre_derriere(sans_titre_devant(" ".join(morceaux)))
-    if v1 != v0 and " " in v1 and v1.split(" ")[0] not in MOTS_OUTILS_EN_TETE:   # « prince max » ne donne pas « max » : un mot seul désigne n'importe qui
+    # « prince max » ne donne pas « max » (un mot seul désigne n'importe qui) ; « saint lawrence river », « prince edward island » ne perdent pas leur
+    # titre : ce qui reste est un lieu, pas une personne
+    if v1 != v0 and " " in v1 and v1.split(" ")[0] not in MOTS_OUTILS_EN_TETE and not any(m in MOTS_DE_CHOSE for m in v1.split(" ")):
         variantes.append((v1, 1))
     v2 = sans_deuxieme_prenom(v1)
     if v2 and v2 not in (v0, v1):
@@ -289,9 +357,13 @@ class Index:
     """
 
     def __init__(self, formes: np.ndarray, formes_pos: np.ndarray, debut: np.ndarray, cibles: np.ndarray, niveaux: np.ndarray,
-                 canoniques: np.ndarray, canoniques_pos: np.ndarray, titres: np.ndarray, titres_pos: np.ndarray) -> None:
+                 canoniques: np.ndarray, canoniques_pos: np.ndarray, titres: np.ndarray, titres_pos: np.ndarray,
+                 nus: np.ndarray | None = None) -> None:
         self.formes, self.formes_pos, self.debut, self.cibles, self.niveaux = formes, formes_pos, debut, cibles, niveaux
         self.canoniques, self.canoniques_pos, self.titres, self.titres_pos = canoniques, canoniques_pos, titres, titres_pos
+        # nus[c] = 1 si la canonique c a au moins un titre SANS parenthèse (« Edward IV of England ») ; 0 si tous ses titres en ont une
+        # (« Edward IV (play) » : le nom désigne d'abord autre chose, que l'index n'a pas) ; absent dans un index ancien → tous nus
+        self.nus = nus if nus is not None else np.ones(len(canoniques_pos) - 1, dtype=np.int8)
         self.monde: Index | None = None
         self.n_formes = len(formes_pos) - 1
         self.cache: dict[str, list[tuple[int, int]]] = {}
@@ -300,12 +372,13 @@ class Index:
         """Le « monde » : l'index d'un corpus plus large (les 6,4 M de titres de Wikipédia), posé sur l'index du corpus ingéré. Il sert à voir
         qu'une mention est ambiguë même quand le corpus ingéré n'a qu'un candidat : « richard ii » dans le corpus ne mène qu'à « Richard II,
         Duke of Normandy », mais le monde a aussi « Richard II of England » — la mention n'est pas rattachée (`monde_ambigu`)."""
-        self.monde = titres if isinstance(titres, Index) else Index.construire(titres, niveau_max=1)
+        self.monde = titres if isinstance(titres, Index) else Index.construire(titres, niveau_max=NIVEAU_HOMONYME)
 
     def monde_ambigu(self, forme: str, canonique: str) -> str | None:
         """Le monde connaît-il, pour `forme`, un article autre que `canonique` ? Rend le nom de cet autre article, ou `None`.
 
-        Ce qu'elle fait : les candidats du monde pour la forme, aux niveaux 0 et 1 (exact, coupure à la virgule, régnal, sans titre de personne) ;
+        Ce qu'elle fait : les candidats du monde pour la forme, aux niveaux 0, 1 (exact, coupure à la virgule, régnal, sans titre de personne) et
+        3 (la coupure qui perdrait un ordinal : « John Grey, 1st Baron Grey of Codnor » pour « john grey ») ;
         un titre entre parenthèses (« Edward IV (play) ») ne compte pas : la parenthèse dit que le nom désigne d'abord autre chose. S'il reste une
         canonique différente de `canonique`, c'est elle. Sans monde posé : `None`.
         """
@@ -318,25 +391,26 @@ class Index:
         for f in formes:
             regnal = NUMERAL_REGNAL.match(f.split(" ")[-1]) is not None
             for c, n in self.monde.chercher(f):
-                if n > 1:
+                if n == 2:
                     continue
                 titre = self.monde.titre(c)
-                parenthese = re.search(r"\(([^)]*)\)\s*$", titre)
-                if parenthese and "disambiguation" in parenthese.group(1).lower():
-                    return titre                               # « Patrick Stewart (disambiguation) » : le nom désigne plusieurs articles
-                if parenthese and regnal:
-                    continue                                   # « Edward IV (play) » : une œuvre sur la personne, pas un homonyme
+                if not self.monde.nu(c):
+                    if "disambiguation" in titre.lower():
+                        return titre                           # « Patrick Stewart (disambiguation) » : le nom désigne plusieurs articles
+                    if regnal:
+                        continue                               # « Edward IV (play) » : une œuvre sur la personne, pas un homonyme
                 autre = self.monde.canonique(c)
                 if autre != canonique:
                     return autre
         return None
 
     @classmethod
-    def construire(cls, titres: Iterable[str], niveau_max: int = 2) -> "Index":
+    def construire(cls, titres: Iterable[str], niveau_max: int = NIVEAU_HOMONYME) -> "Index":
         """Depuis les titres (un par article, dans l'ordre du corpus) : toutes leurs formes (`formes_du_titre`), triées ; par forme, les
         canoniques distinctes au meilleur niveau. 384 857 titres (2wiki-tout) → 1,5 s ; 6 407 814 (Wikipédia) → mesuré par `--construire`."""
         canon_id: dict[str, int] = {}
         canon_titres: list[str] = []
+        nus: list[int] = []
         entrees: list[tuple[bytes, int, int]] = []
         for titre in titres:
             titre = titre.strip()
@@ -346,10 +420,15 @@ class Index:
             if not formes:
                 continue
             canonique = formes[0][0]            # le niveau 0 est trié en tête
+            nu = 0 if re.search(r"\)\s*$", titre) else 1
             c = canon_id.get(canonique)
             if c is None:
                 c = canon_id[canonique] = len(canon_titres)
                 canon_titres.append(titre)
+                nus.append(nu)
+            elif nu and not nus[c]:
+                nus[c] = 1
+                canon_titres[c] = titre         # le titre nu représente la canonique (« Edward VII » plutôt que « Edward VII (album) »)
             for forme, niveau in formes:
                 if niveau <= niveau_max:
                     entrees.append((forme.encode("utf-8"), c, niveau))
@@ -383,9 +462,10 @@ class Index:
         canoniques, canoniques_pos = _bloc(list(canon_id))
         titres_bloc, titres_pos = _bloc(canon_titres)
         return cls(np.frombuffer(b"".join(formes_octets), dtype=np.uint8), pos, np.asarray(debut, dtype=np.int64),
-                   np.asarray(cibles, dtype=np.int32), np.asarray(niveaux, dtype=np.int8), canoniques, canoniques_pos, titres_bloc, titres_pos)
+                   np.asarray(cibles, dtype=np.int32), np.asarray(niveaux, dtype=np.int8), canoniques, canoniques_pos, titres_bloc, titres_pos,
+                   np.asarray(nus, dtype=np.int8))
 
-    CHAMPS = ("formes", "formes_pos", "debut", "cibles", "niveaux", "canoniques", "canoniques_pos", "titres", "titres_pos")
+    CHAMPS = ("formes", "formes_pos", "debut", "cibles", "niveaux", "canoniques", "canoniques_pos", "titres", "titres_pos", "nus")
 
     def sauver(self, dossier: Path) -> None:
         """Un fichier `.npy` par tableau dans `dossier` (écrit dans un dossier provisoire renommé à la fin : un dossier présent est complet)."""
@@ -445,6 +525,25 @@ class Index:
     def titre(self, c: int) -> str:
         return self.titres[self.titres_pos[c]:self.titres_pos[c + 1]].tobytes().decode("utf-8")
 
+    def homonyme_connu(self, forme: str, canonique: str) -> str | None:
+        """L'index lui-même connaît-il, au niveau des homonymes (`NIVEAU_HOMONYME`), un autre article pour `forme` ? Rend son titre, ou `None`.
+
+        À quoi ça sert : « sir john grey » → « john grey » trouvait l'article « John Grey » ; mais « John Grey, 1st Baron Grey of Codnor » et d'autres
+        John Grey existent, et le père d'Edmund Grey, 1st Earl of Kent est l'un d'eux (compose répondait sa date de mort à lui : 1459 au lieu de 1439).
+        Exemple : index de « John Grey » et « John Grey, 1st Baron Grey of Codnor » : `homonyme_connu("john grey", "john grey")` → le titre du baron."""
+        for c, n in self.chercher(forme):
+            if n == NIVEAU_HOMONYME and self.canonique(c) != canonique:
+                return self.titre(c)
+        return None
+
+    def nu(self, c: int) -> bool:
+        """Vrai si la canonique a un titre sans parenthèse (voir `nus`)."""
+        return bool(self.nus[c])
+
+    def est_canonique(self, forme: str) -> bool:
+        """Vrai si `forme` est exactement la forme canonique d'un article (niveau 0) : « edward iv of england » oui, « king edward iv of england » non."""
+        return any(n == 0 and self.canonique(c) == forme for c, n in self.chercher(forme))
+
     def formes_de(self, canonique: str) -> set[str]:
         """Toutes les formes de l'index qui mènent à cette canonique — par les formes du titre (pas un parcours de l'index)."""
         cibles = self.chercher(canonique)
@@ -470,14 +569,29 @@ class Rattachement:
         return self.canonique is not None and self.canonique != normaliser(self.mention)
 
 
-PARTICULES = {"of", "de", "von", "van", "der", "den", "da", "di", "du", "del", "della", "le", "la", "d'", "af", "zu", "y"}
+# les particules de NOM (« humphrey i de bohun », « charles de rohan ») — pas « of » : « grand prize of the danish academy », « part iv of the
+# albanian constitution », « aryan brotherhood of texas » ne sont pas la suite d'un nom de personne
+PARTICULES = {"de", "von", "van", "der", "den", "da", "di", "du", "del", "della", "le", "la", "d'", "af", "zu", "y"}
+
+
+def _titre_de_lieu(titre: str) -> bool:
+    """« Falmouth, Cornwall », « Plainfield, New Jersey » : une virgule dont la suite n'est pas un titre apposé ni un ordinal — un lieu (ou une œuvre),
+    pas une personne. « Siemowit III, Duke of Masovia » : non."""
+    sans_parenthese = re.sub(r"\s*\([^)]*\)\s*$", "", titre)
+    if "," not in sans_parenthese:
+        return False
+    apres = normaliser(sans_parenthese.split(",", 1)[1])
+    premier = apres.split(" ")[0] if apres else ""
+    return not (premier in TITRES_APPOSES or ORDINAL.match(premier))
 
 
 def _partie_du_titre(variante: str, canonique: str) -> bool:
-    """« johann christoph » dans l'article « Johann Christoph Bach », « humphrey i » dans « Humphrey I de Bohun », « stephen moore » dans « Stephen
-    Moore, 1st Earl Mount Cashell » : la mention (deux mots au moins, dont un qui n'est pas un titre) est un PRÉFIXE du titre, et ce qui suit est la
-    suite d'une désignation de personne — un ordinal, un titre, une particule, un numéral, ou un seul mot (le nom de famille) derrière trois mots au
-    moins. « kansas city » n'est pas « Kansas City Stomp », « sherlock holmes » n'est pas « Tom and Jerry Meet Sherlock Holmes »."""
+    """« johann christoph » dans l'article « Johann Christoph Bach », « humphrey i » dans « Humphrey I de Bohun », « robert cullen » dans « Robert
+    Cullen, Lord Cullen » : la mention (deux mots au moins, dont un qui n'est pas un titre) est un PRÉFIXE du titre, et ce qui suit est la
+    suite d'une désignation de personne — un titre, une particule, ou un seul mot (le nom de famille) derrière trois mots au
+    moins. « kansas city » n'est pas « Kansas City Stomp », « sherlock holmes » n'est pas « Tom and Jerry Meet Sherlock Holmes » ; et jamais quand
+    ce qui suit est un ordinal, un numéral ou une marque de génération : « stephen moore » n'est pas « Stephen Moore, 1st Earl Mount Cashell »
+    (son père s'appelle aussi Stephen Moore), « alexandre berthier » n'est pas « Alexandre Berthier, 3rd Prince of Wagram »."""
     mots_v, mots_c = variante.split(" "), canonique.split(" ")
     if len(mots_v) < 2 or len(mots_c) <= len(mots_v) or mots_c[:len(mots_v)] != mots_v:
         return False
@@ -485,11 +599,16 @@ def _partie_du_titre(variante: str, canonique: str) -> bool:
         return False
     reste = mots_c[len(mots_v):]
     suivant = reste[0]
-    if suivant in TITRES_APPOSES - {"saint", "st.", "st", "holy"} or suivant in PARTICULES or ORDINAL.match(suivant):
+    if marque_de_generation(reste):
+        return False                                    # « john smith » n'est pas « John Smith Jr. » : le père porte le même nom
+    if suivant in TITRES_APPOSES - {"saint", "st.", "st", "holy"} or suivant in PARTICULES:
         return True
-    if re.fullmatch(r"[ivxl]{1,5}", suivant):          # « humphrey i de bohun » ; pas « star wars episode i journal series » ni « pitch perfect 3 »
-        return len(reste) == 1 or reste[1] in PARTICULES or reste[1] in TITRES_APPOSES
-    return len(reste) == 1 and len(mots_v) >= 3 and not any(m in MOTS_NON_NOMS for m in mots_v)   # « thomas pierre joseph [taschereau] »
+    if re.fullmatch(r"[ivxl]{1,5}", suivant) or ORDINAL.match(suivant):
+        return False                                    # « humphrey » n'est pas « Humphrey I de Bohun » : le numéral manque à la mention
+    # « johann christoph [bach] », « thomas pierre joseph [taschereau] » ; pas « jawani phir nahi ani [2] », « kansas city [stomp] », « william s.
+    # burroughs [bibliography] »
+    return (len(reste) == 1 and reste[0].isalpha() and reste[0] not in MOTS_DE_CHOSE and reste[0] not in MOTS_NON_NOMS
+            and not any(m in MOTS_NON_NOMS or m in MOTS_DE_CHOSE or not m.isalpha() for m in mots_v))
 
 
 def rattacher_detail(mention: str, index: Index, contexte: str | None = None) -> Rattachement:
@@ -504,43 +623,59 @@ def rattacher_detail(mention: str, index: Index, contexte: str | None = None) ->
     if not variantes or est_date(mention) or variantes[0][0].startswith("d:"):
         return Rattachement(mention, None, None, cause="pas un nom")
     un_mot = " " not in variantes[0][0]
+    # « st. mary », « st john of jerusalem » : une église, un ordre, une école portent le nom du saint — la mention d'un saint n'est rattachée que
+    # par sa forme exacte, comme un mot seul
+    if variantes[0][0].split(" ")[0] in ("saint", "st.", "st"):
+        un_mot = True
     canon_courant = forme_du_titre(contexte) if contexte else None
-    formes_courant = {f for f, _ in formes_du_titre(contexte)} if contexte else set()
-    for variante, niveau_mention in variantes:
-        if un_mot and niveau_mention > 0:
-            break
-        if canon_courant and not un_mot and (variante in formes_courant or _partie_du_titre(variante, canon_courant)):
-            return Rattachement(mention, contexte, canon_courant, variante, niveau_mention, 0 if variante == canon_courant else 1)
-        candidats = index.chercher(variante)
-        if not candidats:
-            continue
-        meilleur = min(n for _, n in candidats)
-        if un_mot and meilleur > 0:
-            return Rattachement(mention, None, None, variante, niveau_mention, meilleur, "un seul mot")
-        retenus = sorted({c for c, n in candidats if n == meilleur})
-        if len(retenus) > 1 and canon_courant is not None:
-            retenus = [c for c in retenus if index.canonique(c) == canon_courant] or retenus
-        if len(retenus) == 1:
-            c = retenus[0]
-            canonique = index.canonique(c)
-            if niveau_mention > 0 and meilleur > 0:
-                sexe_mention, sexe_titre = _sexe_du_titre(normaliser(mention)), _sexe_du_titre(forme_du_titre(index.titre(c)))
-                if sexe_mention and sexe_titre and sexe_mention != sexe_titre:
-                    return Rattachement(mention, None, None, variante, niveau_mention, meilleur, f"autre sexe : {index.titre(c)}")
-            if canonique != canon_courant:
-                # vers un AUTRE article : jamais par un deuxième prénom retiré (« frank baden powell » n'est pas « Frank Powell ») ; un titre entre
-                # parenthèses (« Richard Cayley (Royal Navy officer) ») n'est atteint que par la mention exacte — la parenthèse dit qu'il y a d'autres
-                # Richard Cayley ; et jamais quand le monde connaît un autre article pour cette forme (« richard ii » : Richard II of England)
-                if niveau_mention > 1 or meilleur > 1:
-                    return Rattachement(mention, None, None, variante, niveau_mention, meilleur, "deuxième prénom hors de l'article")
-                if (niveau_mention > 0 or meilleur > 0) and re.search(r"\)\s*$", index.titre(c)):
-                    return Rattachement(mention, None, None, variante, niveau_mention, meilleur, f"titre désambiguïsé : {index.titre(c)}")
-                autre = index.monde_ambigu(variante, canonique)
-                if autre is not None:
-                    return Rattachement(mention, None, None, variante, niveau_mention, meilleur, f"homonyme dans le monde : {autre}")
-            return Rattachement(mention, index.titre(c), canonique, variante, niveau_mention, meilleur)
-        noms = " | ".join(index.canonique(c) for c in retenus[:4])
-        return Rattachement(mention, None, None, variante, niveau_mention, meilleur, f"ambiguë : {noms}")
+    formes_courant = {f for f, n in formes_du_titre(contexte) if n <= 1} if contexte else set()   # pas le niveau 2 : « star wars » n'est pas « Star Wars: Clone Wars »
+    # la variante de la mention qui est exactement un titre (niveau 0) vaut mieux qu'une forme dérivée d'un autre titre : « sir philip hoby » →
+    # « Philip Hoby » (le titre nu) avant « Sir Philip Hoby, 5th Baronet » (la coupure à la virgule)
+    for niveau_index_max in (0, 1, 2):
+      for variante, niveau_mention in variantes:
+          if un_mot and niveau_mention > 0:
+              break
+          if canon_courant and not un_mot and (variante in formes_courant or _partie_du_titre(variante, canon_courant)):
+              return Rattachement(mention, contexte, canon_courant, variante, niveau_mention, 0 if variante == canon_courant else 1)
+          candidats = [(c, n) for c, n in index.chercher(variante) if n <= niveau_index_max]
+          if candidats and NUMERAL_REGNAL.match(variante.split(" ")[-1]):
+              # « edward iv » dans l'index de Wikipédia : « Edward IV (play) » (niveau 0, sans titre nu) et « Edward IV of England » (niveau 1) — la
+              # parenthèse dit que le nom désigne d'abord autre chose : le roi ; une page « (disambiguation) » dit qu'il en désigne plusieurs
+              if any(n == 0 and not index.nu(c) and "disambiguation" in index.titre(c).lower() for c, n in candidats):
+                  return Rattachement(mention, None, None, variante, niveau_mention, 0, "ambiguë : page d'homonymie")
+              candidats = [(c, n) for c, n in candidats if not (n == 0 and not index.nu(c))]
+          if not candidats:
+              continue
+          meilleur = min(n for _, n in candidats)
+          if un_mot and meilleur > 0:
+              return Rattachement(mention, None, None, variante, niveau_mention, meilleur, "un seul mot")
+          retenus = sorted({c for c, n in candidats if n == meilleur})
+          if len(retenus) > 1 and canon_courant is not None:
+              retenus = [c for c in retenus if index.canonique(c) == canon_courant] or retenus
+          if len(retenus) == 1:
+              c = retenus[0]
+              canonique = index.canonique(c)
+              if niveau_mention > 0 and meilleur > 0:
+                  sexe_mention, sexe_titre = _sexe_du_titre(normaliser(mention)), _sexe_du_titre(forme_du_titre(index.titre(c)))
+                  if sexe_mention and sexe_titre and sexe_mention != sexe_titre:
+                      return Rattachement(mention, None, None, variante, niveau_mention, meilleur, f"autre sexe : {index.titre(c)}")
+              if niveau_mention > 0 and _titre_de_lieu(index.titre(c)):
+                  return Rattachement(mention, None, None, variante, niveau_mention, meilleur, f"un lieu : {index.titre(c)}")
+              if canonique != canon_courant:
+                  # vers un AUTRE article : jamais par un deuxième prénom retiré (« frank baden powell » n'est pas « Frank Powell ») ; un titre entre
+                  # parenthèses (« Richard Cayley (Royal Navy officer) ») n'est atteint que par la mention exacte — la parenthèse dit qu'il y a d'autres
+                  # Richard Cayley ; et jamais quand le monde connaît un autre article pour cette forme (« richard ii » : Richard II of England)
+                  if niveau_mention > 1 or meilleur > 1:
+                      return Rattachement(mention, None, None, variante, niveau_mention, meilleur, "deuxième prénom hors de l'article")
+                  if (niveau_mention > 0 or meilleur > 0) and re.search(r"\)\s*$", index.titre(c)):
+                      return Rattachement(mention, None, None, variante, niveau_mention, meilleur, f"titre désambiguïsé : {index.titre(c)}")
+                  autre = ((index.homonyme_connu(variante, canonique) if niveau_mention > 0 or meilleur > 0 else None)
+                           or index.monde_ambigu(variante, canonique))
+                  if autre is not None:
+                      return Rattachement(mention, None, None, variante, niveau_mention, meilleur, f"homonyme dans le monde : {autre}")
+              return Rattachement(mention, index.titre(c), canonique, variante, niveau_mention, meilleur)
+          noms = " | ".join(index.canonique(c) for c in retenus[:4])
+          return Rattachement(mention, None, None, variante, niveau_mention, meilleur, f"ambiguë : {noms}")
     return Rattachement(mention, None, None, cause="inconnue")
 
 
@@ -596,6 +731,55 @@ class avec_index:
     def __exit__(self, *exc) -> None:
         _INDEX_COURANT.clear()
         _INDEX_COURANT.update(self.avant)
+
+
+def _ajout_neutre(longue: str, mots_courte: set[str]) -> bool:
+    """La désignation `longue` n'ajoute-t-elle à la courte que des titres et des mots outils ? « edward iv of england king of england » sur
+    « edward iv of england » : oui (« king », « of », « england » déjà là) ; « john grey 1st baron grey of codnor » sur « john grey » : non — l'ordinal
+    distingue une personne (le père de quelqu'un s'appelle aussi John Grey) ; « john grey earl of tankerville » : non (« tankerville » est un nom)."""
+    for m in longue.split(" "):
+        if m in mots_courte:
+            continue
+        if ORDINAL.match(m) or NUMERAL_REGNAL.match(m) or m in GENERATIONS:
+            return False
+        if m not in TITRES_DEVANT and m not in TITRES_DERRIERE and m not in TITRES_APPOSES and m not in MOTS_OUTILS_EN_TETE:
+            return False
+    return True
+
+
+def canonique_connue(formes: list[str]) -> str | None:
+    """Parmi les désignations d'une personne, celle qui est exactement la forme canonique d'un article de l'index courant, quand les désignations
+    plus longues ne lui ajoutent que des titres et des mots outils (`_ajout_neutre`) ; `None` sans index, ou si aucune ne convient.
+
+    À quoi ça sert : la règle de parenté choisissait la désignation la plus longue (« edward iv of england king of england », l'apposition absorbée)
+    pendant que l'identité avait posé « edward iv of england » ; deux événements `parent` vers deux nœuds pour le même père. Avec cette fonction, la
+    règle écrit vers la canonique de l'article et met les autres formes en alias.
+    Exemple : `canonique_connue(["edward iv of england king of england", "edward iv of england", "edward iv"])` → « edward iv of england » ;
+    `canonique_connue(["charles x of france", "charles"])` → None (un mot seul n'est jamais choisi : « charles » est l'article d'un prénom, et
+    le père de tous les Charles en devenait un seul nœud — compose 487 → 519 réponses fausses, « ambigu : father » 63 → 72, mesuré le
+    26 octobre 2026) ; `canonique_connue(["john grey
+    1st baron grey of codnor", "john grey"])` → None (l'ordinal se perdrait) ; `canonique_connue(["sir john grey", "john grey"])` → None quand
+    l'index ou le monde connaît d'autres John Grey.
+    Ce qu'elle fait : les désignations de deux mots au moins, des plus longues aux plus courtes ; la première qui est une canonique de l'index
+    (niveau 0) et que toutes les désignations plus longues n'étendent que de titres.
+    """
+    index = index_courant()
+    if index is None:
+        return None
+    normales = [(f, normaliser(f)) for f in formes if f]
+    for forme, normale in sorted(normales, key=lambda fn: (-len(fn[1].split(" ")), -len(fn[1]))):
+        if " " not in normale or not index.est_canonique(normale):
+            continue
+        mots = set(normale.split(" "))
+        plus_longues = [autre for _, autre in normales if len(autre.split(" ")) > len(mots)]
+        if not all(_ajout_neutre(autre, mots) for autre in plus_longues):
+            continue
+        # une forme plus courte que la désignation lue n'est prise que si le nom ne désigne qu'un article : « sir john grey » ne devient pas
+        # « john grey » (l'article « John Grey » ; mais « John Grey, 1st Baron Grey of Codnor » existe, et le père d'Edmund Grey est un autre)
+        if plus_longues and (index.homonyme_connu(normale, normale) or index.monde_ambigu(normale, normale)):
+            continue
+        return forme
+    return None
 
 
 def _etendues(mots: list[Mot]) -> Iterator[list[int]]:
@@ -671,13 +855,15 @@ def _recomposer(mots: list[Mot], groupes: list[tuple[list[int], str, str | None]
 
 def suite_incomplete(mots: list[Mot], positions: list[int]) -> bool:
     """La mention s'arrête-t-elle avant la fin de la désignation ? « walter aston [1st lord aston of forfar] », « countess matilda [i of
-    boulogne] », « frederick magnus count [of solms-laubach] », « richard neville [earl of warwick] » : le mot qui suit est un ordinal, un numéral
-    romain, un titre, ou un « of » suivi d'un nom propre. Rattacher la mention tronquée donnerait un autre homme du même nom (le père du 2e lord
+    boulogne] », « frederick magnus count [of solms-laubach] », « richard neville [earl of warwick] », « pieter brueghel [the elder] » : le mot qui
+    suit est une marque de génération, un ordinal, un numéral romain, un titre, ou un « of » suivi d'un nom propre. Rattacher la mention tronquée donnerait un autre homme du même nom (le père du 2e lord
     est le 1er) : on la laisse à la règle de parenté, qui lit la désignation entière."""
     s = positions[-1] + 1
     if s >= len(mots):
         return False
     suivant = mots[s].base.split(" ")[0]
+    if marque_de_generation([suivant] + ([mots[s + 1].base] if s + 1 < len(mots) else [])):
+        return True                                    # « pieter brueghel [the elder] », « john smith [jr.] »
     if ORDINAL.match(suivant) or NUMERAL_REGNAL.match(suivant) and suivant not in ("i",) or suivant in TITRES_DERRIERE or suivant in TITRES_DEVANT:
         return True
     if suivant == "i" and mots[s].categorie in ("PROPN", "NUM", "X", "ADJ"):   # « matilda i » : le « i » pronom est un PRON
@@ -697,11 +883,15 @@ def mention_de_parent(mots: list[Mot], positions: list[int]) -> bool:
     if d > 0 and mots[d - 1].base == "to" and any(mots[k].base in ("bear", "born") for k in range(max(0, d - 4), d)):
         return True                                    # « born to Edmund S. Newell and Sarah » : les parents
     for p in positions:
+        if mots[p].relation == "poss":          # « selim ii 's brother » : la mention est le sujet, le parent est l'autre
+            return False
         g = mots[p].gouverneur
         for _ in range(4):
             if not (0 <= g < len(mots)) or g in positions:
                 break
             if mots[g].base.split(" ")[-1] in MOTS_PARENTE:
+                return True
+            if g > 0 and mots[g - 1].base.split(" ")[-1] in MOTS_PARENTE and mots[g].categorie == "PROPN":   # « son Jean-François and Jean-Charles »
                 return True
             g = mots[g].gouverneur
     return False
@@ -778,12 +968,17 @@ def rattacher_document(mots: list[Mot], titre: str | None, operations: list[tupl
 
 # ──────────────────────────────────── 5. construire, mesurer ────────────────────────────────────
 
-def construire_index(titres_fichier: Path, sortie: Path | None = None, monde_fichier: Path | None = None) -> tuple[Index, Path, dict]:
-    """Construit l'index d'un fichier de titres et le sauve dans `<nom>.identite/` à côté (ou `sortie`) ; `monde_fichier` (les titres de Wikipédia)
-    pose le monde (`Index.poser_monde`). Rend l'index, le dossier, les mesures."""
+def construire_index(titres_fichier: Path, sortie: Path | None = None, monde_fichier: Path | None = None,
+                     plus: list[Path] | None = None) -> tuple[Index, Path, dict]:
+    """Construit l'index d'un fichier de titres et le sauve dans `<nom>.identite/` à côté (ou `sortie`) ; `plus` : d'autres fichiers de titres
+    ajoutés à la suite (les titres du corpus ingéré, que le dump de Wikipédia peut manquer : « Selim II », « Louis XIV ») ; `monde_fichier` (les
+    titres de Wikipédia) pose le monde (`Index.poser_monde`). Rend l'index, le dossier, les mesures."""
     t0 = time.time()
     with open(titres_fichier, encoding="utf-8") as f:
         titres = [ligne.rstrip("\n") for ligne in f]
+    for autre in plus or []:
+        with open(autre, encoding="utf-8") as f:
+            titres += [ligne.rstrip("\n") for ligne in f]
     index = Index.construire(titres)
     duree_monde = 0.0
     if monde_fichier is not None:
@@ -809,10 +1004,12 @@ def construire_index(titres_fichier: Path, sortie: Path | None = None, monde_fic
     return relu, dossier, mesures
 
 
-def mesurer(source: str, index: Index, n_echantillon: int = 200, graine: int = 0, parts_max: int | None = None) -> dict:
+def mesurer(source: str, index: Index, n_echantillon: int = 200, graine: int = 0, parts_max: int | None = None,
+            etiquette: str | None = None) -> dict:
     """Rejoue la préparation de l'ingestion sur les documents analysés d'une source et relève tous les rattachements ; écrit le journal
-    (`poc/data/mesures/identite.<source>.jsonl`) et un échantillon de `n_echantillon` rattachements tirés au sort (`.echantillon.jsonl`), à lire un
-    par un. Rend les compteurs."""
+    (`poc/data/mesures/identite.<source>[.<etiquette>].jsonl`) et un échantillon de `n_echantillon` rattachements tirés au sort
+    (`.echantillon.jsonl`), à lire un par un. `etiquette` distingue les fichiers de deux index mesurés sur la même source (« wikipedia »).
+    Rend les compteurs."""
     from cortex import analyse, parallele
     from ingestion.dates import detecter_dates
     from ingestion.entites import fusionner_noms_propres, fusionner_titre, ramener_pronoms, ramener_sujet_au_titre
@@ -837,23 +1034,24 @@ def mesurer(source: str, index: Index, n_echantillon: int = 200, graine: int = 0
     duree = time.time() - t0
     sortie = DONNEES / "mesures"
     sortie.mkdir(parents=True, exist_ok=True)
+    nom = f"{source}.{etiquette}" if etiquette else source
     rattaches = [j for j in JOURNAL if j.get("canonique")]
     non_rattaches = [j for j in JOURNAL if not j.get("canonique")]
-    with open(sortie / f"identite.{source}.jsonl", "w", encoding="utf-8") as f:
+    with open(sortie / f"identite.{nom}.jsonl", "w", encoding="utf-8") as f:
         for j in rattaches:
             f.write(json.dumps(j, ensure_ascii=False) + "\n")
     alea = random.Random(graine)
     echantillon = alea.sample(rattaches, min(n_echantillon, len(rattaches)))
-    with open(sortie / f"identite.{source}.echantillon.jsonl", "w", encoding="utf-8") as f:
+    with open(sortie / f"identite.{nom}.echantillon.jsonl", "w", encoding="utf-8") as f:
         for j in echantillon:
             f.write(json.dumps(j, ensure_ascii=False) + "\n")
     echantillon_non = alea.sample(non_rattaches, min(n_echantillon, len(non_rattaches)))
-    with open(sortie / f"identite.{source}.non-rattachees.jsonl", "w", encoding="utf-8") as f:
+    with open(sortie / f"identite.{nom}.non-rattachees.jsonl", "w", encoding="utf-8") as f:
         for j in echantillon_non:
             f.write(json.dumps(j, ensure_ascii=False) + "\n")
     causes = Counter(j["cause"].split(" :")[0] for j in non_rattaches)
     resultat = {"source": source, "documents": n, "duree_s": round(duree), **STATISTIQUES, "causes_non_rattachees": dict(causes),
-                "journal": str(sortie / f"identite.{source}.jsonl"), "echantillon": str(sortie / f"identite.{source}.echantillon.jsonl")}
+                "journal": str(sortie / f"identite.{nom}.jsonl"), "echantillon": str(sortie / f"identite.{nom}.echantillon.jsonl")}
     JOURNAL = None
     return resultat
 
@@ -863,18 +1061,20 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--construire", type=Path, default=None, help="un fichier de titres (un par ligne) → l'index <nom>.identite/ à côté")
     p.add_argument("--sortie", type=Path, default=None, help="le dossier de l'index (défaut : à côté du fichier de titres)")
     p.add_argument("--monde", type=Path, default=None, help="un fichier de titres plus large (Wikipédia) : la garde contre les homonymes hors corpus")
+    p.add_argument("--plus", type=Path, nargs="*", default=None, help="d'autres fichiers de titres ajoutés à l'index (les titres du corpus ingéré)")
     p.add_argument("--mesurer", default=None, help="une source analysée (2wiki-contextes…) : relever les rattachements et tirer un échantillon")
     p.add_argument("--index", type=Path, default=INDEX_PAR_DEFAUT, help="l'index à utiliser pour --mesurer")
+    p.add_argument("--etiquette", default=None, help="un suffixe des fichiers de --mesurer (deux index sur la même source)")
     p.add_argument("--n", type=int, default=200, help="la taille de l'échantillon à lire")
     p.add_argument("--graine", type=int, default=0)
     p.add_argument("--parts-max", type=int, default=None)
     args = p.parse_args(argv)
     if args.construire:
-        _, dossier, mesures = construire_index(args.construire, args.sortie, args.monde)
+        _, dossier, mesures = construire_index(args.construire, args.sortie, args.monde, args.plus)
         print(json.dumps(mesures, indent=2, ensure_ascii=False))
     if args.mesurer:
         index = Index.charger(args.index)
-        resultat = mesurer(args.mesurer, index, args.n, args.graine, args.parts_max)
+        resultat = mesurer(args.mesurer, index, args.n, args.graine, args.parts_max, args.etiquette)
         print(json.dumps(resultat, indent=2, ensure_ascii=False))
 
 
