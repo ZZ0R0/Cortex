@@ -2971,3 +2971,100 @@ Audit (40 cas reclassés lus à la main, 20 par défaut, `audit_valeurs_vraies.j
 television actor écrit « actress » : c'est l'alignement du corrigé qui pose l'égalité) ; B, 18 justes, 2 corrigés par la lecture elle-même :
 Lewis Milestone (« Russia », alias de l'Empire russe mais titre de la Russie → règle des alias titres d'un autre article) et The Cat's Meow
 (Germany absent des pays d'origine Wikidata → garde-fou de l'objet confirmé). Aucun cas indulgent après ces deux corrections.
+
+## 8.14 — Les métiers dans l'ingestion : le gentilé collé, la liste lue jusqu'au premier, la qualité prise pour une sorte (26 octobre 2026 au soir ; état : **fait**)
+
+Trois défauts d'ingestion trouvés sur le jeu V2 (§8.12) ; tous passaient par le lien `identite` que l'extracteur écrit pour « S is a N »
+(`cortex/extraction.normaliser_copules` : le sujet de la copule reçoit `cop_sujet`, donc `S →identite→ N`). Code : `poc/cortex/extraction.py`
+(`sujets_des_attributs_coordonnes`, `_attribut_de_sorte`, `Triplet.coordonne_a`, rôle `qualite`), `poc/ingestion/regles/lieux.py`
+(`metier_sans_gentile`, `designe_une_fonction`, `membre_de_liste_admis`, `GENTILES_QUI_QUALIFIENT`), `poc/ingestion/vers_takalaya.py`
+(`identites_sans_gentile`, cinq noms de témoin dans `CORRECTIONS`) ; tests `poc/tests/test_metiers.py` (14, phrases de wikidata-test).
+
+### 8.14.1 — Le gentilé collé au métier (décidé, fait ; témoins `metier_sans_gentile`, `gentile_qualifiant`)
+
+- **Le cas.** « Trenor William Park … was an American lawyer, political figure, and businessman » : la fusion des groupes récurrents fait un
+  seul nœud « american lawyer » (seuil 3 sur wikidata-test) et la base écrivait `trenor w. park →identite→ american lawyer` ; aucun lien
+  vers « lawyer ». De même `betinho →identite→ portuguese footballer`, `naheed shabbir →identite→ pakistani television actress`.
+- **La décision.** Le lien `identite` va vers le métier sans le gentilé de tête : `→identite→ lawyer`, `→identite→ television actress`. Le
+  qualificatif non national reste dans le nœud (« television actress », « film director », « baseball player » sont des métiers de
+  Wikidata ; écrire `television →qualifie→ actress` mettrait le qualificatif sur le nœud partagé « actress », pas sur la personne). La
+  nationalité n'est pas à ajouter : la règle de l'attribut (`_nationalite_et_pays_par_l_attribut`) l'écrit déjà depuis le même groupe —
+  mesuré : 2 549 des 2 561 liens `identite` à gentilé du sujet d'un article ont `→nationalite→` le pays dans le même article ; les 12 autres
+  sont des « Spanish-language telenovela », « English word », où le gentilé n'est pas une nationalité.
+- **Où.** Sur les opérations d'un document, à la fin (`identites_sans_gentile`) : les deux bouts de chaque lien `identite`, quelle que soit sa
+  source (copule, apposition, « occupation » du lecteur appris).
+- **Seulement devant un métier** (`designe_une_fonction` : la tête est dans `PERSONNES`, `FONCTIONS_EN_PLUS`, ou finit en -er, -or, -ist,
+  -ian, -ess, -ant, -man… sans être une chose de `CHOSES`, un gentilé, un nom en -ness). « italian surname », « english word », « chinese
+  film » restent entiers.
+- **Le gentilé qui qualifie autre chose** (`GENTILES_QUI_QUALIFIENT` : american / canadian football, australian rules, french / english
+  horn, british museum / library, dominican friar / order…, et tout groupe qui contient « league ») : ni retiré du métier, ni nationalité
+  écrite (`nationalites_du_texte`, et `_nationalites_du_mot` quand l'analyse a laissé « american » seul devant « football player »). Coût
+  mesuré sur wikidata-test : 203 liens `nationalite` et 42 `pays` de moins, presque tous vrais (des joueurs de football australien
+  australiens) ; au banc, 4 faits « country of citizenship » passent d'écrit juste à non écrit. C'est la règle demandée (le texte ne dit
+  pas la nationalité), pas un gain de mesure ; le témoin `gentile_qualifiant` la retire.
+- **Lu** : 40 réécritures tirées au hasard : 40 gentilés étaient bien des nationalités (« mexican singer songwriter », « french male
+  cyclist ») ; 3 qualifiaient une ligue (« english football league player ») → la garde « league » ajoutée.
+
+### 8.14.2 — La liste d'attributs lue jusqu'au premier élément (décidé, fait ; témoins `attributs_coordonnes`, `liste_en_nmod`)
+
+- **Le cas.** « Bogdan Smoleń … was a Polish comedian, singer and actor » → seulement `→identite→ comedian`. `normaliser_copules` fait de
+  l'attribut la racine (gouverneur -1) ; ses coordonnés en héritent (`propager_coordinations`) et ne produisent aucun triplet. Variante :
+  « a composer, pianist, violinist, and music teacher » est lu par spaCy `composer` en `nmod` de `music teacher`, les deux autres en `conj` de
+  `composer` → seul « music teacher ».
+- **La décision.** Chaque nom commun coordonné à l'attribut reçoit le même lien que le premier : le sujet de la copule est recopié sur lui
+  (comme `propager_sujets` le fait pour les verbes). Lu sur la phrase avant normalisation (« he was a member … and was featured in … » coordonne
+  `featured` à la copule, pas à `member`).
+- **Les gardes**, chacune lue sur un faux : sujet nom propre, pas « it » (« It is unclear whether … wound pain, development of fistulae ») ;
+  liste liée par « and » seulement ; pas de copule existentielle ou inversée ; pas de membre pluriel après un attribut singulier ni de membre à
+  possessif (« Mrs Neaves is a widow and her three unmarried daughters live with her », « a field study of severe thunderstorms and their
+  damaging winds ») ; un membre qui suit un complément prépositionnel de l'attribut doit avoir son article (« the son of Jérôme Bonaparte and
+  a nephew of Napoleon I » oui, « the chord of a rectangular wing with the same area and span » non) ; rien après une proposition `acl` /
+  `relcl` de l'attribut. Puis l'ingestion n'écrit que les listes de métiers ou de sortes de choses (`membre_de_liste_admis` : « artist,
+  portrait and figurative painter » → painter, pas portrait ; « a village and municipality » oui ; « station and hub » non) — l'extracteur
+  marque le membre (`Triplet.coordonne_a`), l'ingestion décide.
+- **Les autres rôles par le même chemin** : vérifiés, déjà justes par `propager_coordinations` (« directed by John Smith and Jane Doe »,
+  « starring A, B and C », « studied at the University of Paris and Harvard University », « written by Paul Simon and Art Garfunkel ») ; la
+  nationalité d'une liste d'attributs passe déjà par `_famille`. Les noms propres qui contiennent « and » (« Marks and Spencer », « Romeo and
+  Juliet ») ne sont pas touchés : l'attribut et ses membres doivent être des noms communs.
+- **Lu** : trois tirages de 40 liens ajoutés, un par version des gardes : 57 %, puis 77 %, puis **38 / 40 (95 %)** — les deux faux restants
+  héritent d'un sujet déjà faux (« daniel d. bruce united states marine →identite→ explorer », ligne d'une liste de personnalités) ou d'un
+  attribut mal lu (« reality television ») ; les 22 sujets personnes du deuxième tirage étaient tous justes.
+
+### 8.14.3 — La qualité prise pour une sorte (décidé, fait ; témoin `identite_non_attribut` ; demandé par l'agent du banc)
+
+- **Le cas.** Sur le banc à jour (§8.13), 1 695 métiers « vraiment faux », dont 648 où la base a AUSSI un métier vrai mais une valeur
+  `identite` qui n'en est pas un : member 109, married 62, able 57, active 54, know 38, part 29, old 29, son 14, stage name 6…
+- **La décision.** Ce que la copule dit du sujet sans dire de quelle sorte il est s'écrit `S →qualite→ V`, plus `identite` : un attribut
+  qui n'est pas un nom (« was married », « is known as », « was most notable ») — sauf l'adjectif à article indéfini, employé comme nom
+  (« an Israeli academic ») — et un nom de rapport suivi de « of » / « to » (`NOMS_DE_RAPPORT` : member, part, son, daughter, native,
+  graduate, recipient, name… : « a member of the Kabaret Tey », « the son of Y »). Le lien reste dans la base, sous son vrai nom.
+- **Lu** : 40 déplacements tirés au hasard (`identite` → `qualite`), 40 justes (insufficient, brother, part, necessary, married, member,
+  found member, liberal party member…). Sur wikidata-test 27 730 liens `identite` deviennent `qualite`.
+
+### 8.14.4 — Les mesures (avant = les cinq témoins coupés, même arbre, même banc commité 22ab263)
+
+Bases : `poc/data/takalaya/{wikidata-test,2wiki-contextes,musique-dev}.metiers.rkyv` (les témoins `.metiers-temoin` reproduisaient les
+canoniques au compte près, puis ont été supprimés). Verdicts : `poc/data/mesures/wikidata-test.metiers{,-temoin}.banc.*`,
+`banc_extracteur.metiers{,-temoin}.*`, `banc_musique.metiers{,-temoin}.*`.
+
+- **wikidata-test, relations de 2Wiki (33 117 faits)** : écrit juste **84,5 → 86,7 %** (27 976 → 28 696), écrit faux 8,6 → 6,2 % (2 855 →
+  2 060 ; vraiment faux 2 481 → 1 745), juste et lu 69,7 → 70,4 %, parmi les valeurs vraies 71,4 → 73,1 %, non écrit 5,2 → 5,5 %.
+- **occupation (5 912)** : écrit juste **61,7 → 74,0 %** (3 648 → 4 372), écrit faux 32,2 → 18,8 % (vraiment faux 1 695 → 959), juste et lu
+  24,6 → 28,6 %, non écrit 4,4 → 5,8 % (84 faits passent de faux à non écrit : la seule valeur était une qualité). Le reste du « juste
+  ambigu » : une personne a plusieurs métiers et la base les compte une fois chacun ; le strict prend la plus comptée.
+- country of citizenship 4 155 → 4 151 écrit juste (les 4 footballeurs australiens), country inchangé ; autres relations : relié non typé
+  44,9 → 45,1 % (des `identite` vers « third baseman », « mayor », « live album »).
+- Faits perdus (écrit juste → autre chose), toutes relations : **4** sur wikidata-test, les 4 footballeurs australiens (`gentile_qualifiant`) ;
+  une version intermédiaire en perdait 3 de plus (« an Israeli academic » lu ADJ par spaCy, passé en `qualite`) : d'où la règle de l'article.
+- **2Wiki** (`2wiki-contextes`, 31 120 faits) : écrit juste 28 331 → **28 334**, écrit faux 687 → **681**, juste et lu 26 626 → 26 621 (7 faits
+  d'occupation deviennent ambigus : Colin Will a maintenant poet ET publisher), compose 62,5 % → 62,4 % (7 854 → 7 852).
+- **MuSiQue** (`musique-dev`, 1 315 faits) : verdicts identiques fait pour fait (aucun fait d'occupation).
+
+### 8.14.5 — Ce qui reste (ouvert)
+
+- Les sujets faux hérités : les lignes de catégories de Wikipédia restées dans le texte de wikidata-test (« 1983 births 21st-century American
+  male singers … » donne `century american guitarist →identite→ male guitarist`), les titres de section collés au nom (« economy magnolia »).
+- « Juste et lu » d'occupation reste à 29 % : la lecture stricte d'une relation à plusieurs valeurs vraies n'a pas de sens (à mesurer par
+  « parmi les valeurs vraies », §8.13) ; et des métiers écrits sous un autre mot que Wikidata (« attorney » pour lawyer).
+- « male » / « former » / « professional » devant le métier (« male television actor », « former professional footballer ») ne sont pas
+  retirés ; les gentilés au milieu du groupe non plus (« african american actor »).

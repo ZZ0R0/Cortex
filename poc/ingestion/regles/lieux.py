@@ -133,6 +133,108 @@ PERSONNES: frozenset[str] = frozenset({
     "stuntman", "bodybuilder", "gymnast", "skater", "skier", "climber", "jockey", "golfer", "cricketer", "rugby", "tennis",
 })
 
+# Un gentilé qui qualifie le mot suivant, pas la personne : « an American football player » joue au football américain (il peut être
+# canadien), « a French horn player » joue du cor, « a British Museum curator » travaille au British Museum, « a Dominican friar » est de
+# l'ordre de saint Dominique. Ni nationalité écrite (`nationalites_du_texte`), ni gentilé retiré du métier (`metier_sans_gentile`).
+# Témoin : `CORTEX_SANS_CORRECTION=gentile_qualifiant`. (« english language film » était déjà écarté par « language ».)
+GENTILES_QUI_QUALIFIENT: frozenset[str] = frozenset({
+    "american football", "canadian football", "australian rules", "australian rule", "french horn", "english horn", "british museum",
+    "british library", "dominican friar", "dominican order", "dominican priest", "dominican nun", "dominican monk", "dominican sister",
+})
+
+# Les têtes de groupe qui désignent une personne par sa fonction sans être dans `PERSONNES` (lues sur les cibles de `identite` de
+# wikidata-test, 26 octobre 2026) ; et les mots en -er, -or, -ist… qui n'en désignent pas (« border », « business »).
+FONCTIONS_EN_PLUS: frozenset[str] = frozenset({
+    "poet", "judge", "coach", "king", "monk", "guard", "champion", "general", "athlete", "quarterback", "linebacker", "fullback",
+    "halfback", "cornerback", "receiver", "judoka", "samurai", "saint", "rabbi", "priest", "prelate", "knight", "official", "academic",
+    "expatriate", "refugee", "settler", "citizen", "emperor", "friar", "canoeist", "hurler", "fencer", "rower", "attorney", "jurist",
+    "landowner", "clergyman", "defenceman", "nobleman", "noblewoman", "pitcher", "catcher", "goalkeeper", "midfielder", "striker",
+    "defender", "winger", "forward", "tenor", "soprano", "baritone", "bass", "mezzo-soprano", "contralto", "viceroy",
+    "conquistador", "businesspeople", "businessperson", "personnel", "mp", "senator", "minister", "chancellor", "mayor", "governor",
+})
+SUFFIXES_DE_FONCTION = ("er", "or", "ist", "ian", "ess", "ant", "man", "woman", "eur", "ee")
+NON_FONCTIONS: frozenset[str] = frozenset({
+    "border", "order", "number", "letter", "water", "paper", "chapter", "corner", "matter", "winter", "tower", "computer", "river",
+    "career", "headquarter", "headquarters", "quarter", "cancer", "power", "flower", "silver", "member", "monster", "minor", "door",
+    "floor", "color", "colour", "honor", "honour", "error", "mirror", "terror", "sector", "factor", "motor", "harbor", "tractor",
+    "business", "press", "process", "access", "progress", "congress", "address", "success", "wilderness", "chess", "class", "mass",
+    "glass", "grass", "dress", "fortress", "mattress", "christian", "civilian", "woman", "man", "plant", "restaurant", "warrant",
+    "variant", "descent", "center", "centre", "tree", "committee", "jubilee", "coffee", "degree", "fee", "guarantee",
+})
+
+
+def designe_une_fonction(tete: str) -> bool:
+    """La tête d'un groupe nominal désigne-t-elle une personne par son métier ou sa fonction ? « lawyer », « actress », « politician »,
+    « quarterback » : oui ; « film », « surname », « word », « border », « people » : non.
+
+    À quoi ça sert : `metier_sans_gentile` ne retire le gentilé que d'un métier (« american lawyer » → « lawyer ») ; devant une chose, le
+    gentilé dit autre chose qu'une nationalité (« an English word », « a Polish-language surname ») et le groupe reste entier.
+    Ce qu'elle fait : vrai si la tête est dans `PERSONNES`, dans `FONCTIONS_EN_PLUS`, ou finit par un suffixe d'agent
+    (`SUFFIXES_DE_FONCTION` : -er, -or, -ist, -ian, -ess, -ant, -man…) sans être une chose (`CHOSES`), un mot de `NON_FONCTIONS`, un
+    gentilé (« german » finit par -man) ni un nom en -ness (« business », « illness ») ; « woman » et « man » seuls ne sont pas des métiers
+    (« an American woman » : une ligne de catégorie).
+    """
+    if tete in PERSONNES or tete in FONCTIONS_EN_PLUS:
+        return True
+    if tete in CHOSES or tete in NON_FONCTIONS or tete in PAYS_DE_L_ADJECTIF or len(tete) < 4 or tete.endswith("ness"):
+        return False
+    return tete.endswith(SUFFIXES_DE_FONCTION)
+
+
+def membre_de_liste_admis(attribut: str, membre: str) -> bool:
+    """Un nom coordonné à l'attribut d'une copule (`extraction.sujets_des_attributs_coordonnes`) est-il écrit en `identite` du sujet ?
+
+    À quoi ça sert : la liste d'attributs est fiable quand elle énumère des métiers (« a Polish comedian, singer and actor ») ou des sortes
+    de lieux et de choses (« a village and municipality », « a market town and civil parish ») ; ailleurs, l'analyse coordonne à l'attribut
+    des noms qui appartiennent à un complément (lu sur 40 liens de wikidata-test, 26 octobre 2026 : « Sara Page was a British artist,
+    portrait and figurative painter » → portrait ; « the gender makeup … was 46.1% male and 53.9% female » → female).
+    Exemple : (« american lawyer », « businessman ») → vrai ; (« village », « municipality ») → vrai ; (« artist », « portrait ») → faux ;
+    (« station », « hub ») → faux.
+    Ce qu'elle fait : vrai si la tête du membre est un métier (`designe_une_fonction`), ou si les têtes de l'attribut et du membre sont toutes
+    deux des choses connues (`CHOSES`).
+    """
+    tete_membre, tete_attribut = membre.split(" ")[-1], attribut.split(" ")[-1]
+    return designe_une_fonction(tete_membre) or (tete_attribut in CHOSES and tete_membre in CHOSES)
+
+
+def metier_sans_gentile(base: str) -> str:
+    """Le métier écrit seul : les gentilés de tête d'un groupe nominal fusionné sont retirés quand la tête est un métier.
+
+    À quoi ça sert : la fusion des groupes récurrents (`entites.fusionner_groupes_contigus`) fait un seul nœud de « american lawyer »,
+    « pakistani television actress », « polish footballer » ; le lien `identite` du sujet allait vers ce nœud et jamais vers « lawyer » :
+    deux avocats, l'un américain et l'autre polonais, n'avaient aucun métier en commun dans la base. Le gentilé n'est pas perdu : la règle
+    de l'attribut (`_nationalite_et_pays_par_l_attribut`) écrit déjà `→nationalite→ united states` depuis le même groupe (vérifié sur
+    wikidata-test, 26 octobre 2026 : 2 549 des 2 561 liens `identite` à gentilé du sujet d'un article ont la nationalité écrite dans le même
+    article ; les 12 autres sont des « Spanish-language telenovela », « English word », où le gentilé n'est pas une nationalité).
+    Exemple : « american lawyer » → « lawyer » ; « pakistani television actress » → « television actress » (le qualificatif de métier
+    reste : Wikidata a « television actor », « film director », « baseball player » comme métiers) ; « austrian american film director » →
+    « film director » ; « south korean actor » → « actor » ; « american football player » → inchangé (`GENTILES_QUI_QUALIFIENT`) ;
+    « english language film », « italian surname » → inchangés (la tête n'est pas un métier) ; « english football league player » →
+    inchangé (le gentilé qualifie la ligue) ; « polish » → inchangé (rien ne reste).
+    Ce qu'elle fait : retire les gentilés de tête un par un (le bigramme d'abord : « south korean », « new zealand »), s'arrête devant un
+    gentilé qui qualifie le mot suivant ; rend la base intacte si la tête n'est pas un métier (`designe_une_fonction`) ou si rien ne reste.
+    Témoin : `CORTEX_SANS_CORRECTION=metier_sans_gentile`.
+    """
+    if not correction_active("metier_sans_gentile"):
+        return base
+    mots = base.split(" ")
+    if len(mots) < 2 or not designe_une_fonction(mots[-1]) or "league" in mots:
+        return base   # « english football league player », « ukrainian premier league player » : le gentilé qualifie la ligue
+    i = 0
+    while i < len(mots) - 1:
+        bigramme = " ".join(mots[i:i + 2])
+        if correction_active("gentile_qualifiant") and bigramme in GENTILES_QUI_QUALIFIENT:
+            break
+        if i + 2 < len(mots) and bigramme in PAYS_DE_L_ADJECTIF:
+            i += 2
+            continue
+        mot = _sans_tiret(mots[i])
+        if mot in PAYS_DE_L_ADJECTIF and mots[i + 1] != "language":
+            i += 1
+            continue
+        break
+    return " ".join(mots[i:]) if 0 < i < len(mots) else base
+
 # Les pays, pour reconnaître le dernier maillon d'une chaîne (« …, Russia ») : ceux de la table, plus ceux dont l'adjectif est rare.
 PAYS: frozenset[str] = frozenset(PAYS_DE_L_ADJECTIF.values()) | frozenset({
     "cape verde", "botswana", "south africa", "zimbabwe", "zambia", "mozambique", "tanzania", "uganda", "rwanda", "sudan", "libya",
@@ -257,7 +359,8 @@ def _sans_tiret(base: str) -> str:
 def nationalites_du_texte(base: str) -> list[str]:
     """Les adjectifs de nationalité écrits dans une base fusionnée, dans l'ordre : « austrian american film director » → [austrian,
     american] ; « english language french belgian film » → [french, belgian] (un adjectif suivi de « language » n'est pas un pays).
-    Ce qu'elle fait : parcourt les mots (tiret final retiré), essaie d'abord le bigramme (« south korean », « hong kong ») puis le mot.
+    Ce qu'elle fait : parcourt les mots (tiret final retiré), essaie d'abord le bigramme (« south korean », « hong kong ») puis le mot ; un
+    gentilé qui qualifie le mot suivant n'est pas une nationalité (`GENTILES_QUI_QUALIFIENT` : « american football player » → []).
     """
     mots = [_sans_tiret(m) for m in base.split(" ")]
     trouves: list[str] = []
@@ -268,7 +371,8 @@ def nationalites_du_texte(base: str) -> list[str]:
             trouves.append(bigramme)
             i += 2
             continue
-        if mots[i] in PAYS_DE_L_ADJECTIF and not (i + 1 < len(mots) and mots[i + 1] == "language"):
+        if mots[i] in PAYS_DE_L_ADJECTIF and not (i + 1 < len(mots) and mots[i + 1] == "language") \
+                and not (correction_active("gentile_qualifiant") and " ".join(mots[i:i + 2]) in GENTILES_QUI_QUALIFIENT):
             trouves.append(mots[i])
         i += 1
     return trouves
@@ -954,6 +1058,17 @@ def _famille(mots: list[Mot], d: int) -> list[int]:
     return membres if d in membres else [d] + membres
 
 
+def _nationalites_du_mot(mots: list[Mot], k: int) -> list[str]:
+    """Les nationalités écrites dans le mot `k`, sauf un gentilé qui qualifie le mot qui le suit dans la phrase : « an American football
+    player » analysé en trois mots (american, football, player) ne dit pas la nationalité (`GENTILES_QUI_QUALIFIENT`)."""
+    trouves = nationalites_du_texte(mots[k].base)
+    if trouves and k + 1 < len(mots) and correction_active("gentile_qualifiant"):
+        bigramme = mots[k].base.split(" ")[-1] + " " + mots[k + 1].base.split(" ")[0]
+        if bigramme in GENTILES_QUI_QUALIFIENT:
+            trouves = trouves[:-1]
+    return trouves
+
+
 def _nationalites_du_groupe(mots: list[Mot], d: int) -> list[str]:
     """Les adjectifs de nationalité du groupe dont `d` est la tête : dans sa base fusionnée, et dans ses dépendants (récursivement par les
     relations internes du groupe : « canadian →npadvmod→ bear →amod→ film producer »)."""
@@ -967,7 +1082,7 @@ def _nationalites_du_groupe(mots: list[Mot], d: int) -> list[str]:
             and (_orphelin(mots, k) or (mots[k].gouverneur >= 0 and _orphelin(mots, mots[k].gouverneur))):
         vus.add(k)
         pile.append(k)
-        trouves += [n for n in nationalites_du_texte(mots[k].base) if n not in trouves]
+        trouves += [n for n in _nationalites_du_mot(mots, k) if n not in trouves]
         k -= 1
     while pile:
         tete = pile.pop()
@@ -976,7 +1091,7 @@ def _nationalites_du_groupe(mots: list[Mot], d: int) -> list[str]:
                 continue
             vus.add(k)
             if mots[k].categorie in ("ADJ", "PROPN", "NOUN", "ADV", "VERB", "X"):
-                trouves += [n for n in nationalites_du_texte(mots[k].base) if n not in trouves]
+                trouves += [n for n in _nationalites_du_mot(mots, k) if n not in trouves]
             pile.append(k)
     return trouves
 

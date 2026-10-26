@@ -78,7 +78,7 @@ def test_entites_noms_propres_et_pronoms():
     ing.document(docs[0], "Xawery Żuławski")
     zul, son, braunek = t.id("xawery żuławski"), t.id("son"), t.id("małgorzata braunek")
     assert zul and son and braunek
-    assert t.weight(zul, t.vocabulary_id("identite"), son) == 1                   # xawery żuławski →identite→ son
+    assert t.weight(zul, t.vocabulary_id("qualite"), son) == 1   # « the son of … » : un rapport, `qualite` (PLAN §8.14)
     assert t.weight(braunek, t.vocabulary_id("possession"), son) == 1             # małgorzata braunek →possession→ son (« son of »)
 
 
@@ -162,7 +162,7 @@ def test_ingestion_parallele_donne_la_meme_base(tmp_path):
     assert (sequentielle.notion_count(), sequentielle.global_links_count(), sequentielle.allocated()) == \
            (parallele.notion_count(), parallele.global_links_count(), parallele.allocated())
     zul = parallele.id("xawery żuławski")
-    assert zul is not None and parallele.weight(zul, parallele.vocabulary_id("identite"), parallele.id("son")) == 1   # le titre de la part 1 est bien tombé sur son document
+    assert zul is not None and parallele.weight(zul, parallele.vocabulary_id("qualite"), parallele.id("son")) == 1   # le titre de la part 1 est bien tombé sur son document
     sequentielle.save(str(tmp_path / "s.rkyv"))
     parallele.save(str(tmp_path / "p.rkyv"))
     assert (tmp_path / "s.rkyv").read_bytes() == (tmp_path / "p.rkyv").read_bytes()   # mêmes ids, dans le même ordre
@@ -235,7 +235,7 @@ def test_parts_debut_titres_alignes_par_le_cache(tmp_path):
     assert rapport["documents"] == 3
     titres_dans_la_base = {base.name_in(i, LANGUE_DOCUMENTS) for i in range(base.allocated())} - {None}
     assert titres_dans_la_base == {"Xawery Żuławski", "Paris", "Berlin"}
-    assert base.weight(base.id("xawery żuławski"), base.vocabulary_id("identite"), base.id("son")) == 1   # le bon titre sur le bon document
+    assert base.weight(base.id("xawery żuławski"), base.vocabulary_id("qualite"), base.id("son")) == 1   # le bon titre sur le bon document
 
 
 def test_wikipedia_par_etapes_tranches():

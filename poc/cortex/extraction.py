@@ -90,6 +90,20 @@ ROLES_PREPOSITION: dict[str, str] = {
 
 ROLE_DEFAUT = "lie"             # relation reconnue, rôle non déterminé
 
+# Ce que la copule dit du sujet sans dire de quelle sorte il est : un adjectif ou un participe (« was married », « is known as »,
+# « was active »), ou un nom de rapport à un autre suivi de son complément (« a member of the band », « the son of Y », « part of the
+# series », « a graduate of Yale »). Ce n'est pas `identite` (« X est un N ») : sur wikidata-test, ces valeurs faisaient la moitié des
+# métiers « vraiment faux » du banc (member 109, married 62, able 57, active 54, know 38, part 29, old 29…, 26 octobre 2026).
+# Témoin : `CORTEX_SANS_CORRECTION=identite_non_attribut`.
+ROLE_QUALITE = "qualite"
+NOMS_DE_RAPPORT: frozenset[str] = frozenset({
+    "member", "part", "one", "son", "daughter", "brother", "sister", "father", "mother", "child", "wife", "husband", "spouse", "friend",
+    "fan", "native", "resident", "recipient", "alumnus", "alumna", "graduate", "descendant", "grandson", "granddaughter", "nephew", "niece",
+    "cousin", "uncle", "aunt", "grandfather", "grandmother", "stepson", "stepdaughter", "stepfather", "stepmother", "widow", "widower",
+    "heir", "sibling", "twin", "name", "pseudonym", "nickname", "home", "birthplace", "subject", "kind", "type", "sort",
+})
+PREPOSITIONS_DE_RAPPORT = frozenset({"of", "to"})
+
 # Le mot qui introduit une proposition subordonnée décide de sa nature.
 #
 #     « Robert court PENDANT QU'il chante »   -> simultané
@@ -159,6 +173,10 @@ class Triplet:
     # La position du gouverneur (`cible`) dans la phrase, -1 si inconnue. Ajoutée pour l'ingestion dans takalaya (phase 3) :
     # deux phrases d'un même document qui emploient le même verbe font deux événements, pas un ; le lemme seul ne le dit pas.
     position: int = -1
+    # Pour un nom coordonné à l'attribut d'une copule (« was a Polish comedian, singer and actor » : singer, actor), la base de
+    # l'attribut (« comedian ») ; vide sinon. L'ingestion décide par elle quels membres de liste elle écrit
+    # (`sujets_des_attributs_coordonnes`, `ingestion/regles/lieux.membre_de_liste_admis`).
+    coordonne_a: str = ""
 
 
 def normaliser_copules(mots: list[Mot]) -> list[Mot]:
@@ -203,7 +221,8 @@ def normaliser_copules(mots: list[Mot]) -> list[Mot]:
 
 
 def _triplet_champs(t: Triplet) -> dict:
-    return {"source": t.source, "role": t.role, "cible": t.cible, "traits": t.traits, "negation": t.negation, "position": t.position}
+    return {"source": t.source, "role": t.role, "cible": t.cible, "traits": t.traits, "negation": t.negation, "position": t.position,
+            "coordonne_a": t.coordonne_a}
 
 
 def _champs(m: Mot) -> dict:
@@ -315,12 +334,15 @@ def triplets(mots: list[Mot]) -> list[Triplet]:
     coordinations = [Triplet(**{**_triplet_champs(t), "position": m.gouverneur})
                      for t, m in zip(coordinations, (m for m in origine if m.relation == "conj" and 0 <= m.gouverneur < len(origine)
                                                       and m.est_notion() and origine[m.gouverneur].est_notion()))]
-    mots = propager_coordinations(propager_sujets(origine))
+    propages = propager_coordinations(propager_sujets(origine))
+    membres_de_liste = sujets_des_attributs_coordonnes(mots)
+    attribut_du_membre = {len(propages) + k: mots[a].base for k, (_, a) in enumerate(membres_de_liste)}
+    mots = propages + [m for m, _ in membres_de_liste]
     passifs = _verbes_passifs(mots)
     nies = _verbes_nies(mots)
     sortie: list[Triplet] = []
 
-    for mot in mots:
+    for i, mot in enumerate(mots):
         if not mot.est_notion() or mot.gouverneur < 0:
             continue
         cible = _gouverneur_porteur(mots, mot.gouverneur)
@@ -329,6 +351,8 @@ def triplets(mots: list[Mot]) -> list[Triplet]:
         r = role(mot, verbe_passif=cible in passifs)
         if r is None:
             continue
+        if r == "identite" and mot.relation == "cop_sujet" and not _attribut_de_sorte(mots, cible):
+            r = ROLE_QUALITE
         sortie.append(Triplet(
             source=mot.base,
             role=r,
@@ -336,10 +360,133 @@ def triplets(mots: list[Mot]) -> list[Triplet]:
             traits=mot.traits,
             negation=cible in nies,
             position=cible,
+            coordonne_a=attribut_du_membre.get(i, ""),
         ))
     vus = {(t.source, t.role, t.cible) for t in sortie}
     sortie.extend(t for t in coordinations if (t.source, t.role, t.cible) not in vus)
     return sortie
+
+
+def _attribut_de_sorte(mots: list[Mot], a: int) -> bool:
+    """L'attribut `a` d'une copule dit-il de quelle sorte est le sujet (`identite`), ou une qualité, un rapport (`qualite`) ?
+
+    Exemple : « X was an American lawyer » → vrai (lawyer) ; « X is an Israeli academic » → vrai (l'adjectif après « an » est un nom) ;
+    « X was married to Y » → faux (un participe) ; « X was a member of the
+    Kabaret Tey » → faux (un nom de rapport et son complément « of ») ; « X is a member » → vrai (sans complément, rien ne le distingue).
+    Ce qu'elle fait : faux si l'attribut n'est pas un nom (NOUN, PROPN), sauf un adjectif à article indéfini ; faux si la tête de sa base est dans `NOMS_DE_RAPPORT` et qu'il a
+    un complément introduit par « of » ou « to » ; vrai sinon, et toujours vrai quand la correction est coupée (`identite_non_attribut`).
+    """
+    from cortex.comptage import correction_active   # import tardif : comptage importe ce module
+    if not correction_active("identite_non_attribut"):
+        return True
+    m = mots[a]
+    if m.categorie not in ("NOUN", "PROPN"):
+        # « an Israeli academic », « a liberal » : l'adjectif précédé d'un article indéfini est employé comme nom
+        return m.categorie == "ADJ" and any(x.gouverneur == a and x.relation == "det" and x.base in ("a", "an") for x in mots)
+    if m.base.split(" ")[-1] in NOMS_DE_RAPPORT:
+        return not any(x.gouverneur == a and x.relation == "prep" and x.base in PREPOSITIONS_DE_RAPPORT for x in mots)
+    return True
+
+
+def sujets_des_attributs_coordonnes(mots: list[Mot]) -> list[tuple[Mot, int]]:
+    """Le sujet d'une copule, recopié sur chaque nom coordonné à son attribut : « X was a Polish comedian, singer and actor » donne
+    `identite` vers comedian, singer ET actor.
+
+    À quoi ça sert : `normaliser_copules` fait de l'attribut la racine de la proposition (gouverneur -1) ; ses coordonnés héritent de
+    lui (`propager_coordinations`) la relation `attr` et le gouverneur -1, donc aucun triplet : dans « Bogdan Smoleń … was a Polish
+    comedian, singer and actor », la base n'avait que `bohdan smoleń →identite→ comedian`. Le sujet est le même pour tous les membres
+    de la liste ; on le leur donne, comme `propager_sujets` le donne aux verbes coordonnés.
+    Exemple : (« Trenor William Park … was an American lawyer, political figure, and businessman ») → deux mots de plus, copies de
+    « trenor w. park » en `cop_sujet` vers « political figure » et vers « businessman », chacun avec la position de l'attribut
+    (« american lawyer ») : `triplets` la reporte dans `Triplet.coordonne_a`, et l'ingestion choisit les listes qu'elle écrit.
+    Ce qu'elle fait, sur la phrase AVANT `normaliser_copules` (ses `conj` sont ceux de l'analyse, pas ceux que la normalisation a
+    redirigés de la copule vers l'attribut : « he was a member … and was featured in … » coordonne `featured` à `was`, pas à `member`) :
+    pour chaque attribut `attr` d'un auxiliaire qui a un sujet `nsubj`, les noms communs coordonnés à l'attribut (chaîne de `conj`) ; la
+    liste mal lue par l'analyse « a composer, pianist, violinist and music teacher » — `composer` en `nmod` (ou `compound`) de
+    `teacher`, `pianist` et `violinist` en `conj` de `composer`, puis « and » juste devant `teacher` — compte aussi (`liste_en_nmod`).
+    L'attribut et les membres doivent être des noms communs (NOUN) : un nom propre coordonné (« Romeo and Juliet », « Marks and
+    Spencer ») n'est pas une liste d'attributs, un adjectif (« was famous and rich ») n'est pas un métier.
+    Les gardes, chacune lue sur un faux de l'échantillon de wikidata-test (26 octobre 2026) — l'analyse rattache parfois au nom attribut
+    un nom qui se coordonne en fait à un complément ou à une autre proposition :
+    - le sujet est un nom propre (une entité, ou un pronom déjà ramené au titre) : sur un nom commun, le sujet lu est presque toujours
+      faux (« the most common prey O. bauri enjoys are … termites and wood lice » : sujet « enjoy ») ; pas « it », souvent explétif
+      (« It is unclear whether … influences time taken for healing, wound pain, development of fistulae ») ;
+    - la liste ne se lie que par « and » (« is it the parenting or the genes » : une alternative) ;
+    - pas de copule existentielle ni inversée (« there had been decrees and orders », « is it the parenting… ») ;
+    - un membre au pluriel après un attribut au singulier n'en est pas un (« Mrs Neaves is a widow and her three unmarried daughters
+      live with her ») ; un membre à possessif non plus (« a study of severe thunderstorms and their damaging winds », « a control
+      system for the position and its time derivatives ») ;
+    - un membre qui suit un complément prépositionnel de l'attribut (« the chord of a rectangular wing with the same area and span »)
+      doit avoir son propre article (« the son of Jérôme Bonaparte and a nephew of Napoleon I », « a board member of … and the chair of ») ;
+      un membre qui suit une proposition rattachée à l'attribut (`acl`, `relcl` : « a scholar … specializing in New Testament studies,
+      Early Christian literature, and … ») n'en est pas un.
+    Témoins : `CORTEX_SANS_CORRECTION=attributs_coordonnes`, `…=liste_en_nmod`.
+    """
+    from cortex.comptage import correction_active   # import tardif : comptage importe ce module
+    if not correction_active("attributs_coordonnes"):
+        return []
+    sujets: dict[int, int] = {}
+    for i, m in enumerate(mots):
+        if m.relation == "nsubj" and 0 <= m.gouverneur < len(mots) and mots[m.gouverneur].categorie == "AUX" and i < m.gouverneur:
+            sujets.setdefault(m.gouverneur, i)
+    enfants: dict[int, list[int]] = {}
+    for i, m in enumerate(mots):
+        if m.gouverneur >= 0:
+            enfants.setdefault(m.gouverneur, []).append(i)
+
+    def coordonnes(tete: int) -> list[int]:
+        """Les noms communs de la chaîne de `conj` sous `tete`, dans l'ordre de la phrase."""
+        trouves, pile = [], [tete]
+        while pile:
+            for k in enfants.get(pile.pop(), ()):
+                if mots[k].relation == "conj" and mots[k].categorie == "NOUN" and k not in trouves:
+                    trouves.append(k)
+                    pile.append(k)
+        return sorted(trouves)
+
+    def dependants(k: int, relation: str) -> list[int]:
+        return [e for e in enfants.get(k, ()) if mots[e].relation == relation]
+
+    def pluriel(k: int) -> bool:
+        return "Number=Plur" in mots[k].traits
+
+    ajouts: list[tuple[Mot, int]] = []
+    for a, m in enumerate(mots):
+        if m.relation != "attr" or m.categorie != "NOUN" or m.gouverneur not in sujets or dependants(m.gouverneur, "expl") \
+                or mots[sujets[m.gouverneur]].categorie != "PROPN" or mots[sujets[m.gouverneur]].forme.lower() == "it":
+            continue
+        sujet = mots[sujets[m.gouverneur]]
+        listes = [(a, coordonnes(a))]
+        if correction_active("liste_en_nmod"):
+            for n in enfants.get(a, ()):
+                if mots[n].relation not in ("nmod", "compound") or mots[n].categorie != "NOUN" or n > a:
+                    continue
+                suite = coordonnes(n)
+                # « … violinist and music teacher » : le dernier membre, puis la conjonction, puis (après les mots qui dépendent de
+                # l'attribut : déterminant, épithètes) l'attribut lui-même
+                if suite and suite[-1] + 1 < a and mots[suite[-1] + 1].categorie == "CCONJ" \
+                        and all(mots[k].gouverneur == a for k in range(suite[-1] + 2, a)):
+                    listes.append((n, suite))
+        membres: list[int] = []
+        for tete, suite in listes:
+            chaine = [tete] + suite
+            if any(mots[c].base not in ("and", "&") for k in chaine + ([a] if tete != a else []) for c in dependants(k, "cc")):
+                continue
+            for b in suite:
+                if (not pluriel(a) and pluriel(b)) or dependants(b, "poss"):
+                    continue
+                complements = [p for k in chaine if k < b for p in dependants(k, "prep") if tete < p < b]
+                if complements and not any(mots[d].base in ("a", "an", "the") for d in dependants(b, "det")):
+                    continue
+                if any(tete < p < b for k in chaine if k < b for r in ("acl", "relcl") for p in dependants(k, r)):
+                    continue   # « a scholar … specializing in New Testament studies, Early Christian literature, and the … context »
+                membres.append(b)
+            if tete != a and not pluriel(tete):
+                membres.append(tete)
+        for b in sorted(set(membres)):
+            ajouts.append((Mot(forme=sujet.forme, base=sujet.base, categorie=sujet.categorie, relation="cop_sujet", gouverneur=b,
+                               traits=sujet.traits), a))
+    return ajouts
 
 
 def _gouverneur_porteur(mots: list[Mot], position: int) -> int | None:

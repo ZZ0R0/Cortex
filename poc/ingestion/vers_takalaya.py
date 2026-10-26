@@ -93,6 +93,11 @@ CORRECTIONS = {
     "annees_designation": "dates.annees_anciennes_apres_le_sujet : « Oda of Metz (ca. 910 – …) » saute « of Metz » ; « (899 – August 15, 932) »",
     "annees_mort": "dates.annees_anciennes_de_la_mort : « (died 834) », « (d. c. 998) », « killed in 802 » → une année",
     "autres_noms": "autres_noms.py : le nom qui ouvre la première phrase, « born X », « also known as X » → alias de la clé de l'article",
+    "attributs_coordonnes": "extraction.sujets_des_attributs_coordonnes : « was a Polish comedian, singer and actor » → identite vers les trois",
+    "liste_en_nmod": "extraction.sujets_des_attributs_coordonnes : « a composer, pianist, violinist and music teacher » lu composer nmod teacher",
+    "metier_sans_gentile": "lieux.metier_sans_gentile : `identite` vers « lawyer », plus « american lawyer » (la nationalité est écrite à part)",
+    "identite_non_attribut": "extraction._attribut_de_sorte : « was married », « a member of X », « the son of Y » → qualite, plus identite",
+    "gentile_qualifiant": "lieux.GENTILES_QUI_QUALIFIENT : « American football player », « French horn player » : pas de nationalité, gentilé gardé",
 }
 
 SOURCES = {
@@ -393,7 +398,10 @@ def operations_du_document(mots: list[Mot], titre: str | None, groupes_connus: s
     # « build » font deux événements
     evenements: dict[tuple[int, bool], tuple[str, list[tuple[str, str]]]] = {}
     ecartes = 0
+    from ingestion.regles.lieux import membre_de_liste_admis
     for t in triplets(mots):
+        if t.coordonne_a and not membre_de_liste_admis(t.coordonne_a, t.cible):
+            continue   # « a British artist, portrait and figurative painter » : « portrait » n'est pas un attribut de Sara Page
         if est_date(t.source):
             # une date dans un événement : la partie `temps`, en quantité (la préposition ne dit rien : « in 1995 » n'est pas un lieu)
             if 0 <= t.position < len(mots) and mots[t.position].categorie == "VERB" and forme_utile(t.cible):
@@ -415,7 +423,31 @@ def operations_du_document(mots: list[Mot], titre: str | None, groupes_connus: s
         operations.append(("ecartes", ecartes))
     for (_, nie), (verbe, parties) in evenements.items():
         operations.append(("evenement", verbe, parties, nie))
-    return operations_a_la_cle(operations, titre)
+    return operations_a_la_cle(identites_sans_gentile(operations), titre)
+
+
+def identites_sans_gentile(operations: list[tuple]) -> list[tuple]:
+    """Les liens `identite` réécrits vers le métier seul : `trenor w. park →identite→ american lawyer` devient `… →identite→ lawyer`.
+
+    À quoi ça sert : le nœud fusionné « american lawyer » ne partage rien avec « lawyer » ; deux avocats de pays différents n'avaient aucun
+    métier commun dans la base, et la question « quel est le métier de X » lisait « american lawyer ». La réécriture se fait ici, sur les
+    opérations, pour toucher toutes les sources du lien (l'attribut d'une copule et l'apposition lues par l'extracteur, l'« occupation » du
+    lecteur appris, `regles/lecteur_appris.py`) ; la nationalité est déjà écrite par la règle de l'attribut (`regles/lieux.py`).
+    Exemple : `("lien", "naheed shabbir", "identite", "pakistani television actress")` → `("lien", "naheed shabbir", "identite",
+    "television actress")` ; `("lien", "x", "identite", "american football player")` reste tel quel.
+    Ce qu'elle fait : applique `lieux.metier_sans_gentile` aux deux bouts de chaque lien `identite` (l'apposition l'écrit de la description
+    vers le nom : `american lawyer →identite→ x`) ; écarte le lien devenu réflexif.
+    """
+    from ingestion.regles.lieux import metier_sans_gentile
+    sortie = []
+    for o in operations:
+        if o[0] == "lien" and o[2] == "identite":
+            source, cible = metier_sans_gentile(o[1]), metier_sans_gentile(o[3])
+            if source == cible:
+                continue
+            o = ("lien", source, "identite", cible)
+        sortie.append(o)
+    return sortie
 
 
 def operations_a_la_cle(operations: list[tuple], titre: str | None) -> list[tuple]:
