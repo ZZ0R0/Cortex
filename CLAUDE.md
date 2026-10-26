@@ -132,7 +132,9 @@ le lecteur par phrase — `CORTEX_LECTEURS`, défaut union) : base canonique rec
 (764), non écrit 6,1 %, absent 1,0 % ; juste et lu 81,3 % (ambigu 1 947, non lu 893, plusieurs valeurs 9 527 — en hausse : les deux
 lecteurs écrivent la même personne sous deux graphies) ; compose 62,0 % ; `dev.sachable.json` = 7 626 questions strictes (60,6 %),
 souples 9 849.** Régressions ouvertes : place of death faux 45 → 79 ; le lecteur au paragraphe à 0 sur employer / award / cause of death.
-`train.sachable.json` (92 450) date d'AVANT cette vague : à refaire (passe paragraphe + reconstruction de 2wiki-tout + banc train).
+`train.sachable.json` refait le 26 octobre à 18 h 40 avec la troisième vague (base `2wiki-tout.rkyv`, 1,3 Go) : 127 561 questions strictes
+sur 167 454 (76,2 %), souples 153 135 ; banc train écrit juste 96,3 %, juste et lu 88,9 %. Ces chiffres de train sont OPTIMISTES : les deux
+lecteurs appris ont été entraînés sur les paragraphes de train — la qualité de l'ingestion se lit sur le dev seul.
 L'audit 2 (400 faits lus) : vrai rappel 91,9 %, vraie précision 97,1 % (par la mesure souple) ; 70 à 80 % des « non écrit » de lieu de
 naissance ou de mort sont des phrases qui ne disent pas la relation. Pourquoi c'est le levier : une question demande deux ou trois faits, donc
 0,73² ≈ 53 % des questions ont tous leurs faits — c'est le plafond observé du marcheur, qui convertit déjà 78 % de ce que la base permet.
