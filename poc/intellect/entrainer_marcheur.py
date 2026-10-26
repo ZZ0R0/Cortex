@@ -59,10 +59,10 @@ DEUX_ENTITES = ("comparison", "bridge_comparison")
 _TRAVAIL: dict = {}
 
 
-def _initialiser(chemin_base: str, mode: str = "plat", sauts: bool = False, depart: str = "titres", demos: str = "courtes") -> None:
+def _initialiser(chemin_base: str, mode: str = "plat", sauts: bool = False, depart: str = "titres", demos: str = "courtes", alias_gratuit: bool = True) -> None:
     import takalaya
     base = takalaya.Takalaya.load(chemin_base)
-    _TRAVAIL["graphe"] = Graphe(base, mode=mode, sauts=sauts)
+    _TRAVAIL["graphe"] = Graphe(base, mode=mode, sauts=sauts, alias_gratuit=alias_gratuit)
     _TRAVAIL["depart"] = Depart(base, depart)
     _TRAVAIL["demos"] = demos
 
@@ -121,11 +121,11 @@ def preparer_question(q: dict) -> dict:
 
 
 def preparer(chemin_base: Path, questions: list[dict], sortie: Path, processus: int = 6, mode: str = "plat", sauts: bool = False,
-             depart: str = "titres", demos: str = "courtes") -> list[dict]:
+             depart: str = "titres", demos: str = "courtes", alias_gratuit: bool = True) -> list[dict]:
     import multiprocessing as mp
     t0 = time.time()
     ctx = mp.get_context("spawn")
-    with ctx.Pool(processus, initializer=_initialiser, initargs=(str(chemin_base), mode, sauts, depart, demos)) as pool, open(sortie, "w", encoding="utf-8") as f:
+    with ctx.Pool(processus, initializer=_initialiser, initargs=(str(chemin_base), mode, sauts, depart, demos, alias_gratuit)) as pool, open(sortie, "w", encoding="utf-8") as f:
         prepares = []
         for n, p in enumerate(pool.imap(preparer_question, questions, chunksize=16)):
             prepares.append(p)
@@ -624,6 +624,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--demos", choices=["guidees", "courtes"], default="guidees",
                    help="guidees : un plus court chemin par bond de la chaîne de preuves de 2Wiki (sans coïncidence) ; courtes : le plus court chemin vers la réponse (≤ 2 pas)")
     p.add_argument("--faisceau", type=int, default=1, help="B chemins gardés par marche (recherche en faisceau) ; 1 = la marche gloutonne")
+    p.add_argument("--sans-alias-gratuit", action="store_true", help="n'offre pas les sorties des alias d'un nœud avec les siennes (mesure de l'alias gratuit)")
     p.add_argument("--epoques-verificateur", type=int, default=2, help="époques du vérificateur (avec --faisceau > 1) ; 0 = sans vérificateur (le plus probable gagne)")
     p.add_argument("--seuil", default="auto", help="le seuil de refus : auto (calé sur la validation, gain = justes − 0,5 × faux) ou un nombre ; 0 = jamais de refus")
     p.add_argument("--etiquette", default="")
@@ -633,7 +634,7 @@ def main(argv: list[str] | None = None) -> None:
     t0 = time.time()
     torch.manual_seed(args.graine)
     random.seed(args.graine)
-    suffixe = f"{args.base.stem}.{args.mode}{'.sauts' if args.sauts else ''}{'.guidees' if args.demos == 'guidees' else ''}"
+    suffixe = f"{args.base.stem}.{args.mode}{'.sauts' if args.sauts else ''}{'.guidees' if args.demos == 'guidees' else ''}{'' if args.sans_alias_gratuit else '.alias'}"   # les démonstrations dépendent des sorties : avec l'alias gratuit, un autre cache
     global LONGUEUR_MAX
     LONGUEUR_MAX = H if args.demos == "guidees" else LONGUEUR_DEMO          # une démonstration guidée fait jusqu'à H pas (deux bonds de deux)
 
@@ -644,7 +645,7 @@ def main(argv: list[str] | None = None) -> None:
             qs = json.load(open(jeu, encoding="utf-8"))
             if limite:
                 qs = qs[:limite]
-            out = preparer(args.base, qs, chemin, args.processus, args.mode, args.sauts, demos=args.demos)
+            out = preparer(args.base, qs, chemin, args.processus, args.mode, args.sauts, demos=args.demos, alias_gratuit=not args.sans_alias_gratuit)
         else:
             out = [json.loads(l) for l in open(chemin, encoding="utf-8")]
             if limite:
@@ -675,6 +676,8 @@ def main(argv: list[str] | None = None) -> None:
             print(f"      {nb:>5}  {chemin}")
     base, graphe, enc, marcheur = charger(args.base, args.modele, mode=args.mode, sauts=args.sauts, decision=args.decision, d=args.d, couches=args.couches,
                                           faisceau=args.faisceau)
+    if args.sans_alias_gratuit:
+        graphe.alias_gratuit = False
     if args.modele is None:
         marcheur.faisceau = args.faisceau
     _GRAPHE_RECOMPENSE.append(graphe)
