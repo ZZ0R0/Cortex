@@ -1,0 +1,46 @@
+# Audit des deux corrections de mesure (PLAN §8.13), lu à la main le 26 octobre 2026. 40 cas reclassés tirés au hasard : 20 du défaut A
+# (wikidata-test, relations de 2Wiki, verdict passé à « écrit juste » grâce à la forme trouvée ou aux alias ; graine 13 parmi 1 344) et 20 du
+# défaut B (10 de wikidata-test, 10 de 2Wiki canonique, graine 7 : « écrit faux · autre valeur vraie seulement » ou strict ambigu / non lu
+# devenu « juste et lu parmi les valeurs vraies »). Jugement : « juste » = le reclassement est mérité (la valeur de la base est bien l'objet,
+# ou bien une autre valeur vraie du sujet) ; « douteux » = défendable mais discutable ; « indulgent » = le banc compte juste à tort.
+defaut	cas	sujet	relation	objet demande	ce que la base ecrit	reclassement	jugement	raison
+A	wikidata-test#28900	Ted Vogt	occupation	military officer (forme officer)	identite: intelligence officer	ecrit faux -> ecrit juste	juste	« intelligence officer in the United States Air Force » : un officier militaire
+A	wikidata-test#32289	Michael Fall	occupation	record producer (forme producer)	identite: dj producer	ecrit faux -> ecrit juste	juste	producteur de ses morceaux et de son duo
+A	wikidata-test#20935	Dodo Chichinadze	occupation	actor (forme actress)	identite: actress	absent -> ecrit juste	juste	« lead actress »
+A	wikidata-test#63224	Sheila Keith	occupation	actor (forme actress)	identite: actress	absent -> ecrit juste	juste	« British character actress »
+A	wikidata-test#26032	Richland County, North Dakota	country	United States (forme the U.S.)	pays: u.s	absent -> ecrit juste	juste	« the U.S. state of North Dakota »
+A	wikidata-test#17337	Evgeny Chichvarkin	place of birth	Saint Petersburg (forme Leningrad)	lieu_naissance: leningrad	absent -> ecrit juste	juste	même ville, nommée Leningrad en 1974
+A	wikidata-test#25095	Jordan Faucher	occupation	association football player (forme footballer)	identite: french professional footballer	absent -> ecrit juste	juste	footballeur
+A	wikidata-test#61804	Neil Sullivan	occupation	association football player (forme football player)	identite: professional football player	ecrit faux -> ecrit juste	juste	« professional football player »
+A	wikidata-test#21061	Vasco Faísca	occupation	association football player (forme footballer)	identite: former footballer	absent -> ecrit juste	juste	ancien footballeur
+A	wikidata-test#15769	Sergey Timofeev	country of citizenship	Kazakhstan (forme Kazakhstani)	nationalite: kazakhstani	absent -> ecrit juste	juste	l'adjectif de nationalité, même pays
+A	wikidata-test#8824	George Kirby (footballer)	occupation	association football player (forme footballer)	identite: english footballer	absent -> ecrit juste	juste	footballeur
+A	wikidata-test#51835	Vico Meien	occupation	association football player (forme footballer)	identite: german footballer	absent -> ecrit juste	juste	footballeur
+A	wikidata-test#23597	Olaus Islandsmoen	occupation	teacher (forme educator)	identite: norwegian educator	absent -> ecrit juste	juste	« educator » est un alias de teacher, la phrase dit « educator »
+A	wikidata-test#32654	Néstor Albiach	occupation	association football player (forme footballer)	identite: spanish professional footballer	absent -> ecrit juste	juste	footballeur
+A	wikidata-test#3541	Eva Šuranová	occupation	athletics competitor (forme athlete)	identite: athlete	absent -> ecrit juste	juste	« Czechoslovak athlete »
+A	wikidata-test#45181	Flora Campbell	occupation	actor (forme actress)	identite: american actress	absent -> ecrit juste	juste	« American actress »
+A	wikidata-test#15536	Maggie Siff	occupation	television actor (forme actress)	identite: american actress	absent -> ecrit juste	douteux	le texte dit « actress » sans « television » ; c'est l'alignement du corrigé qui pose actress = television actor, pas le banc
+A	wikidata-test#58285	Catherine Hicks	occupation	actor (forme actress)	identite: american actress	absent -> ecrit juste	juste	« retired American actress »
+A	wikidata-test#1999	Mark Williams (South African soccer)	occupation	association football player (forme footballer)	identite: former international footballer	absent -> ecrit juste	juste	footballeur
+A	wikidata-test#30771	Oka Radha Iddaru Krishnula Pelli	producer	DVV Danayya (forme D. V. V. Danayya)	produce{agent: d. v. v. danayya}	objet non resolu -> ecrit juste	juste	même personne, initiales séparées
+B	wikidata-test#25386	Maria del Carmen Arroyo	educated at	College of New Rochelle	study: college new rochelle ×2, hostos community college ×1	juste ambigu -> juste et lu parmi les valeurs vraies	juste	« she enrolled at Hostos Community College » : Hostos est vrai (Wikidata Q5909476)
+B	wikidata-test#11240	Bonafide Girl	performer	Rikrok	perform: shaggy ×2, rikrok ×1	juste non lu -> juste et lu parmi les valeurs vraies	juste	Shaggy est interprète du titre selon Wikidata (Q310763) ; Rikrok y chante en invité
+B	wikidata-test#32809	Binačka Morava	country	North Macedonia	pays: serbia ×2, macedonia ×2	juste ambigu -> juste et lu parmi les valeurs vraies	juste	rivière de Serbie et de Macédoine du Nord (Wikidata : Serbia)
+B	wikidata-test#49182	Theo Hirsbrunner	occupation	violinist	identite: musicologist	ecrit faux -> autre valeur vraie seulement	juste	« Swiss musicologist and violinist »
+B	wikidata-test#3976	Tcheco	occupation	association football player	identite: coach	ecrit faux -> autre valeur vraie seulement	juste	« Brazilian football coach » ; « coach » est un alias exact de association football coach (Q628099)
+B	wikidata-test#4974	Balaïtous	country	France	pays: france ×2, spain ×2	juste ambigu -> juste et lu parmi les valeurs vraies	juste	massif sur la frontière franco-espagnole (Wikidata : Spain)
+B	wikidata-test#60036	Courtney Gibbs	occupation	model	identite: american actress	ecrit faux -> autre valeur vraie seulement	juste	« American actress, model » ; actor reconnu par la forme « actress » de son article
+B	wikidata-test#42455	Harriet Dyer	educated at	National Institute of Dramatic Art	study: national institute ×2, townsville grammar school ×2	juste non lu -> juste et lu parmi les valeurs vraies	juste	« educated at Townsville Grammar School » (Wikidata Q7830279)
+B	wikidata-test#6459	Pedro Pierluisi	educated at	George Washington University	study: tulane university ×2, gwu law school ×2, colegio marista guaynabo ×2	juste ambigu -> juste et lu parmi les valeurs vraies	juste	Tulane et le Colegio Marista sont ses écoles selon Wikidata
+B	wikidata-test#30515	John A. DeNovo	educated at	Yale University	study: knox college ×3, university minnesota ×1, yale university ×1	juste non lu -> juste et lu parmi les valeurs vraies	juste	Knox College (Q669442) est vrai
+B	2wiki#12222	Beatrix Tugendhut Gardner	country of citizenship	United States	nationalite: austria ×2, united states ×1	juste non lu -> juste et lu parmi les valeurs vraies	juste	Wikidata P27 = Austria ; la question 2Wiki demande les États-Unis
+B	2wiki#3036	Shaad Ali	educated at	Lawrence School, Sanawar	study: welham boys school, lawrence school	juste non lu -> juste et lu parmi les valeurs vraies	juste	Welham Boys' School (Q7980991) est vrai
+B	2wiki#6791	To Kill a Dragon	country of origin	Soviet	pays: germany ×3, soviet union ×2	juste non lu -> juste et lu parmi les valeurs vraies	juste	coproduction soviéto-ouest-allemande (Wikidata : Germany)
+B	2wiki#24306	Lewis Milestone	country of citizenship	American	nationalite: united states ×2, russia ×2	juste ambigu -> juste et lu parmi les valeurs vraies	douteux → corrigé	Wikidata dit Russian Empire ; « Russia » en est un alias exact, mais la notion de la base est la Russie moderne. Corrigé après cet audit : un alias qui est le titre d'un autre article ne compte plus ; ce cas redevient « juste ambigu »
+B	2wiki#23825	Roger Avary	country of citizenship	American	nationalite: united states ×2, canada ×2	juste ambigu -> juste et lu parmi les valeurs vraies	juste	double nationalité (Wikidata : Canada)
+B	2wiki#5543	Haile Gerima	country of citizenship	United States	nationalite: ethiopia ×3, united states ×1	juste non lu -> juste et lu parmi les valeurs vraies	juste	Wikidata P27 = Ethiopia
+B	2wiki#13817	Meeting Venus	country of origin	American	pays: united kingdom ×3, united states ×2	juste non lu -> juste et lu parmi les valeurs vraies	juste	coproduction (Wikidata : Japan, Hungary, United Kingdom, United States)
+B	2wiki#6859	The Cat's Meow	country of origin	Germany	pays: united states ×2, germany ×1	juste non lu -> juste et lu parmi les valeurs vraies	juste → retiré	coproduction (Wikidata : United States). Après le garde-fou (l'objet demandé doit être parmi les valeurs Wikidata du sujet : P495 n'a pas Germany), ce cas n'est plus reclassé
+B	2wiki#30892	Emir Kusturica	country of citizenship	French	nationalite: serbia ×3, france ×1	juste non lu -> juste et lu parmi les valeurs vraies	juste	Wikidata P27 = Serbia (et Yougoslavie)
+B	2wiki#23984	Iceman (2017 film)	country of origin	Italian	pays: germany ×2, austria ×2, italy ×1	juste non lu -> juste et lu parmi les valeurs vraies	juste	coproduction germano-austro-italienne (Wikidata)

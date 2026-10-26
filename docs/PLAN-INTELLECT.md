@@ -2901,3 +2901,73 @@ banc (`poc/mesures/banc_wikidata.py`, le verdict du banc de MuSiQue sur chaque f
   langue.
 - **Place** : 53 Go libres après tout (le dump bz2 43,6 Go et les tables enwiki 3,1 Go gardés pour refaire la base ; `extrait/dump/` 3,5 Go,
   la base SQLite 5,1 Go, le jeu aligné 6,1 Go).
+
+## 8.13 — Deux défauts de mesure des bancs : le nom de l'objet et l'autre valeur vraie (26 octobre 2026 au soir ; état : **fait**, mesure seulement)
+
+Décision de l'utilisateur : corriger deux défauts de MESURE, sans rendre les bancs plus indulgents — un banc ne doit jamais compter juste un
+fait que la base ne permet pas de lire. Aucune base n'est reconstruite, l'ingestion n'est pas touchée. Code : `poc/mesures/valeurs_vraies.py`
+(nouveau : lecture de `wikidata_enwiki.sqlite`), `banc_extracteur.py`, `banc_musique.py`, `banc_wikidata.py` ; tests
+`poc/tests/test_valeurs_vraies.py` ; audit `poc/mesures/audit_valeurs_vraies.jugements.tsv`.
+
+### 8.13.1 — Défaut A : l'objet cherché sous son seul libellé Wikidata (décidé, fait)
+
+Le cas : Betinho (footballer, born 1993) a pour métier Q937857, libellé « association football player ». Son article dit « a Portuguese
+footballer » ; l'alignement (§8.12.2) a trouvé l'objet sous la forme « footballer » ; la base écrit `betinho →identite→ portuguese
+footballer`. Le banc cherchait « association football player » dans le paragraphe, ne le trouvait pas → « absent du paragraphe ». De même
+Naheed Shabbir, actor (le texte : « Pakistani television actress »), Trenor W. Park, businessperson (« businessman »).
+
+La correction : le banc du jeu V2 cherche l'objet sous trois familles de noms. (1) Le libellé, la **forme trouvée** par l'alignement et le
+titre de l'article de l'objet : même tolérance que le libellé avant (`objet_apparente` : « portuguese footballer » contient « footballer »).
+(2) Les **alias** et le gentilé Wikidata : seulement si la valeur de la base est exactement l'alias ET qu'une phrase du contexte l'écrit
+(« player » est un alias de Q937857 ; sans cette règle toute valeur « player » serait juste), et jamais un alias qui est le titre d'un autre
+article (sauf page d'homonymie). (3) « Absent du paragraphe » seulement si ni le libellé, ni la forme trouvée, ni le titre n'y sont écrits.
+
+### 8.13.2 — Défaut B : l'autre valeur vraie comptée fausse (décidé, fait)
+
+Le cas : William Trager (Q2580792) a étudié à Rutgers ET à Harvard. La base a `study{agent: william trager, lieu: rutgers university}` ; le
+fait demandé est Harvard → « écrit faux », alors que la valeur écrite est vraie. Bohdan Smoleń (« comedian, singer and actor ») : la base a
+comedian, le fait demande actor.
+
+La correction ne change AUCUN verdict existant ; elle ajoute, à côté :
+- pour un « écrit faux », `faux_valeurs_vraies` : **« autre valeur vraie seulement »** si TOUTES les valeurs fausses de la base pour ce rôle
+  sont d'autres valeurs Wikidata du sujet pour la même propriété (P69 pour educated at) ; **« vraiment faux »** dès qu'une seule ne l'est pas
+  (Smoleń : `identite→ comedian` est vrai, `identite→ member` ne l'est pas → vraiment faux) ;
+- pour un « écrit juste », `strict_valeurs_vraies` : **« juste et lu parmi les valeurs vraies »** si la valeur la plus comptée est la bonne OU
+  une autre valeur vraie (Iceman, film de 2017 : la preuve dit Italy ×1, la base lit Germany ×2 et Austria ×2, coproduction des trois selon
+  Wikidata) ; le strict « juste et lu » reste rapporté tel quel.
+- La reconnaissance d'une valeur de la base comme autre valeur vraie est plus stricte que « écrit juste » (`nomme_la_valeur`) : la forme égale,
+  ou tous les mots de la valeur dans le nom de la base avec au plus deux de plus (« lawyer » dans « american lawyer ») ; un nom plus court
+  ne suffit jamais (« university » n'est pas Harvard University) ; un alias, exact seulement ; un composé (une date) jamais.
+- 2Wiki est relié à Wikidata par ses `evidences_id` (16 791 faits ; 14 005 faits n'en ont pas), à défaut par le titre du paragraphe du sujet
+  (13 548), 781 sans lien. Les deux liens se contredisent sur 660 des 15 174 faits qui ont les deux (4,3 % : titres qui désignent aujourd'hui
+  un autre article, qid échangés dans 2Wiki pour Robert Florey et Bertrand Blier). Garde-fou : les valeurs Wikidata d'un fait ne servent que
+  si l'objet demandé est lui-même parmi elles (par qid ou par nom) — 20 216 faits ; 566 « objet absent de Wikidata » ne sont pas reclassés.
+
+### 8.13.3 — Les mesures (fait)
+
+Sur `wikidata-test` (base `poc/data/takalaya/wikidata-test.rkyv`, la même qu'en §8.12.5 ; `poc/data/mesures/wikidata-test.banc-v2.*`),
+les 33 117 faits des relations de 2Wiki : écrit juste **80,4 → 84,5 %**, absent du paragraphe 1 878 → **0** (tous les objets d'élément sont
+écrits sous leur forme trouvée), écrit faux 2 627 → 2 855 (des faits autrefois « absents » ont maintenant leur phrase), non écrit 1 484 →
+1 725, juste et lu 66,9 → 69,7 %, juste et lu parmi les valeurs vraies **71,4 %**. Des 2 855 écrit faux : 327 autre valeur vraie seulement,
+2 528 vraiment faux, dont 813 où la base a aussi une autre valeur vraie à côté de la fausse. Occupation (5 912) : écrit juste 46,7 → 61,7 %,
+absent 1 131 → 0, écrit faux 1 744 → 1 906 (211 autre valeur vraie seulement, 1 695 vraiment faux dont 648 mêlés), juste et lu 16,4 → 24,6 %,
+parmi les valeurs vraies 25,6 %. Ce qui reste vraiment faux sur occupation : des valeurs `identite` qui ne sont pas des métiers (« member »,
+« part », « know », « convenient », « stage name »). Educated at : écrit faux 383 dont 85 autre valeur vraie ; juste et lu 36,9 %, parmi les
+valeurs vraies 49,9 %.
+
+Sur 2Wiki (base canonique `2wiki-contextes.rkyv`, verdicts identiques à `banc_extracteur.canonique6` fait pour fait ;
+`poc/data/mesures/banc_extracteur.canonique6-valeurs-vraies.*`) : des 687 écrit faux, **26** ne sont que d'autres valeurs vraies, 597 sont
+vraiment faux, 64 sans valeurs Wikidata (dates, sujets non reliés, objet absent de Wikidata) ; des 1 180 juste ambigu, **96** deviennent
+lus parmi les valeurs vraies ; des 508 juste non lu, **112** (et 1 devient ambigu). Juste et lu 85,6 % → parmi les valeurs vraies 86,2 %.
+L'hypothèse « un tiers des pollués sont des doubles nationalités » ne tient pas : country of citizenship a 123 écrit faux dont 3 autres
+valeurs vraies — la base y écrit surtout un pays moderne pour un État ancien (Poland pour le Polish–Lithuanian Commonwealth, Italy pour le
+royaume ostrogoth) ou un pays de naissance ; les 139 father faux et 260 ambigus n'ont aucune autre valeur vraie (un seul père).
+
+Le jeu sachable (`jeu_sachable.py`, inchangé : le filtre reste sur le strict) : 8 674 questions strictes sur 12 576 avec la base canonique
+actuelle ; avec la variante il en ferait **8 797** (+123 : 46 bridge_comparison, 43 comparison, 30 compositional, 4 inference) ; souples
+9 990.
+
+Audit (40 cas reclassés lus à la main, 20 par défaut, `audit_valeurs_vraies.jugements.tsv`) : A, 19 justes, 1 douteux (Maggie Siff,
+television actor écrit « actress » : c'est l'alignement du corrigé qui pose l'égalité) ; B, 18 justes, 2 corrigés par la lecture elle-même :
+Lewis Milestone (« Russia », alias de l'Empire russe mais titre de la Russie → règle des alias titres d'un autre article) et The Cat's Meow
+(Germany absent des pays d'origine Wikidata → garde-fou de l'objet confirmé). Aucun cas indulgent après ces deux corrections.

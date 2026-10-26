@@ -170,12 +170,18 @@ class BancMusique:
 
     def verdict(self, question2: dict, sq: dict) -> dict:
         """Le verdict d'un fait (une sous-question à triplet) ; rend le dictionnaire de `Banc.verdict` augmenté de la famille, du paragraphe
-        de support et du verdict de ce banc (`VERDICTS`)."""
+        de support et du verdict de ce banc (`VERDICTS`).
+
+        La sous-question peut porter (PLAN §8.13, banc du jeu V2) `noms_objet` (la forme trouvée dans le texte, le titre), `exacts_objet` (les
+        alias Wikidata) et `valeurs_vraies` (les autres valeurs vraies du sujet) : ils passent à `Banc.verdict`, et l'objet est « absent du
+        paragraphe » seulement si ni son nom ni l'un de ses `noms_objet` n'y est écrit (« footballer » est écrit, « association football
+        player » ne l'est pas) ; un alias seul ne suffit pas à le dire présent (« player » est écrit partout)."""
         sujet, relation, objet = sq["triplet"]
         famille = FAMILLE_2WIKI if relation in RELATIONS_TAKALAYA else FAMILLE_AUTRES
-        v = self.banc.verdict(question2, sujet, relation, objet)
+        noms, exacts = list(sq.get("noms_objet", ())), list(sq.get("exacts_objet", ()))
+        v = self.banc.verdict(question2, sujet, relation, objet, noms_objet=noms, exacts_objet=exacts, valeurs_vraies=sq.get("valeurs_vraies"))
         v.update(famille=famille, verdict_2wiki=v["verdict"], titre_support=sq["titre_support"], texte_support=sq["texte_support"],
-                 objet_dans_paragraphe=objet_dans_le_paragraphe(objet, sq["texte_support"], relation))
+                 objet_dans_paragraphe=any(objet_dans_le_paragraphe(n, sq["texte_support"], relation) for n in [objet] + noms))
         if v["verdict"] == "écrit juste":
             if famille == FAMILLE_AUTRES:
                 v["verdict"] = "relié non typé"

@@ -31,6 +31,10 @@ trouvé aucun chemin (`demos` à `null` dans le fichier `--demos`), classées pa
 absent des paragraphes, « extracteur » sinon (non écrit, écrit faux), et « tous écrits juste » quand la base a tout (graphie différente de
 celle que le marcheur a atteinte, ou base différente de celle des démonstrations).
 
+Avec `--valeurs-vraies wikidata_enwiki.sqlite` (PLAN §8.13) : chaque fait est relié à Wikidata (`evidences_id`, à défaut le titre) et le
+banc ajoute, sans changer les verdicts, si les valeurs « fausses » ne sont que d'autres valeurs vraies du sujet (William Trager a étudié à
+Rutgers et à Harvard) — `faux_valeurs_vraies` et `strict_valeurs_vraies` dans `--faits`, la section VALEURS VRAIES dans le `.txt`.
+
 Ce qu'il écrit : `poc/data/mesures/banc_extracteur.json` (tout) et `.txt` (le lisible) : une table par relation (les quatre verdicts en
 nombre et en %), le total, et pour chaque relation cinq exemples de « non écrit » et cinq de « écrit faux » avec la phrase et ce que la
 base contient.
@@ -336,7 +340,11 @@ def phrase_porteuse(question: dict, sujet: str, objet: str, relation: str = "") 
 STRICTS = ("juste et lu", "juste ambigu", "juste non lu")
 
 
-def lecture_stricte(faits: list[tuple], precision_de) -> dict:
+STRICTS_VALEURS_VRAIES = ("juste et lu parmi les valeurs vraies", "juste ambigu", "juste non lu")
+SOUS_VERDICTS_FAUX = ("autre valeur vraie seulement", "vraiment faux", "sans valeurs Wikidata")
+
+
+def lecture_stricte(faits: list[tuple], precision_de, autre_vraie=None) -> dict:
     """Le verdict strict d'un fait « écrit juste » : la valeur qu'un lecteur prendrait est-elle la bonne ?
 
     À quoi ça sert : « écrit juste » dit vrai dès qu'UNE des valeurs du rôle est la bonne. Or sur la base canonique du 26 octobre, 10 295 des
@@ -348,6 +356,14 @@ def lecture_stricte(faits: list[tuple], precision_de) -> dict:
     et les faits justes ; le compte d'une valeur est la somme de ses liens et événements ; la valeur lue est celle de compte maximal. Si
     toutes les valeurs au maximum sont justes (deux graphies de la bonne : « john stuart » et « john stuart lord mount stuart ») → « juste et
     lu » ; si aucune → « juste non lu » ; un mélange → « juste ambigu ». Rend aussi le nombre de valeurs distinctes et de valeurs fausses.
+
+    La variante « parmi les valeurs vraies » (26 octobre 2026, PLAN §8.13), avec `autre_vraie` (cible → qid Wikidata ou None) : une valeur
+    lue qui n'est pas l'objet demandé mais une AUTRE valeur vraie du sujet pour la même relation (William Trager a étudié à Rutgers et à
+    Harvard ; la preuve dit Harvard, la base lit Rutgers) compte bonne. Elle s'ajoute au verdict strict, elle ne le remplace pas :
+    `strict_valeurs_vraies` vaut « juste et lu parmi les valeurs vraies » si toutes les valeurs au maximum sont justes ou d'autres valeurs
+    vraies, « juste non lu » si aucune, « juste ambigu » sinon ; `autres_vraies` compte les valeurs non justes qui sont d'autres valeurs vraies.
+    Exemple : la preuve dit A (compte 1), la base a aussi B (compte 3), B est une autre valeur vraie → strict « juste non lu »,
+    strict_valeurs_vraies « juste et lu parmi les valeurs vraies ».
     """
     comptes: dict[int, int] = {}
     justes: dict[int, bool] = {}
@@ -362,7 +378,14 @@ def lecture_stricte(faits: list[tuple], precision_de) -> dict:
     lus = [c for c, n in comptes.items() if n == haut]
     bons = sum(justes[c] for c in lus)
     strict = "juste et lu" if bons == len(lus) else "juste non lu" if bons == 0 else "juste ambigu"
-    return {"strict": strict, "valeurs": len(comptes), "fausses": sum(not justes[c] for c in comptes)}
+    sortie = {"strict": strict, "valeurs": len(comptes), "fausses": sum(not justes[c] for c in comptes)}
+    if autre_vraie is not None:
+        vraies = {c for c in comptes if not justes[c] and autre_vraie(c) is not None}
+        bons_v = sum(justes[c] or c in vraies for c in lus)
+        sortie["strict_valeurs_vraies"] = (STRICTS_VALEURS_VRAIES[0] if bons_v == len(lus) else "juste non lu" if bons_v == 0
+                                           else "juste ambigu")
+        sortie["autres_vraies"] = len(vraies)
+    return sortie
 
 
 class Banc:
@@ -482,11 +505,48 @@ class Banc:
             return "imprécis"
         return None
 
-    def verdict(self, question: dict, sujet: str, relation: str, objet: str) -> dict:
+    def autre_valeur_vraie(self, cible: int, valeurs_vraies: list[dict] | None) -> int | None:
+        """Le qid de l'AUTRE valeur vraie (Wikidata) que la valeur `cible` de la base écrit, ou None (PLAN §8.13).
+
+        Exemple : cible = `rutgers university`, valeurs vraies de William Trager pour « educated at » hors Harvard = [{qid: 499451, tolerants:
+        ["Rutgers University"], …}] → 499451 ; cible = `member` pour Bohdan Smoleń, occupation → None (aucun métier de Wikidata ne s'appelle
+        « member »).
+        Ce qu'elle fait : le nom de la notion `cible` elle-même (pas ses alias ni son englobant `dans` : « newark » n'est pas « new jersey »),
+        comparé aux noms de chaque valeur vraie par `valeurs_vraies.nomme_la_valeur` — tolérant pour le libellé, le titre et les formes
+        trouvées dans le texte, exact pour les alias et les gentilés ; un composé (une date) n'est jamais classé ainsi.
+        """
+        if not valeurs_vraies or self.base.is_compound(cible):
+            return None
+        from mesures.valeurs_vraies import nomme_la_valeur
+        nom = self.base.name(cible) or ""
+        for v in valeurs_vraies:
+            if any(nomme_la_valeur(n, nom, True) for n in v.get("tolerants", ())) or any(nomme_la_valeur(n, nom, False) for n in v.get("exacts", ())):
+                return v["qid"]
+        return None
+
+    def verdict(self, question: dict, sujet: str, relation: str, objet: str, noms_objet: list[str] | tuple = (),
+                exacts_objet: list[str] | tuple = (), valeurs_vraies: list[dict] | None = None) -> dict:
+        """Le verdict d'un fait de preuve (voir l'en-tête du module et la classe).
+
+        `noms_objet` (26 octobre 2026, PLAN §8.13, défaut A) : d'autres noms de l'objet, tolérés comme son nom principal — la forme que
+        l'alignement a trouvée dans le texte (« footballer » pour « association football player »), le titre de son article. `exacts_objet` :
+        ses alias Wikidata, qui ne comptent que si la valeur de la base les écrit exactement ET qu'une phrase du contexte les écrit (un alias
+        comme « player » ne doit pas rendre juste n'importe quelle valeur « player »).
+        `valeurs_vraies` (défaut B) : les AUTRES valeurs vraies du sujet pour la relation selon Wikidata (`ValeursVraies.valeurs`) ; avec elles
+        le verdict reçoit, en plus et sans rien changer aux verdicts existants, `faux_valeurs_vraies` pour un « écrit faux » (« autre valeur
+        vraie seulement » : toutes les valeurs fausses de la base sont d'autres valeurs vraies ; « vraiment faux » sinon) et
+        `strict_valeurs_vraies` pour un « écrit juste » (`lecture_stricte`).
+        """
         # « The Uninvited Guest » quand le paragraphe est « The Uninvited Guest (1924 film) » : la clé de l'article d'abord (couverture.cles_du_contexte)
         # ; un sujet qui est l'objet d'une preuve précédente (« Gerald Drummond » père de « Gerald Drummond (Athlete) ») n'est pas l'article que
         # la question cite ; un objet est aussi cherché sous sa forme courte (une mention dans un autre article y reste : « written by Prince »)
         titres_contexte = [t for t, _ in question.get("context", [])]
+        noms_objet = [n for n in dict.fromkeys(noms_objet) if n and n != objet]
+        exacts_objet = list(exacts_objet)
+        if exacts_objet:
+            phrases_contexte = [p.lower() for _, phrases in question.get("context", []) for p in phrases]
+            exacts_objet = [a for a in dict.fromkeys(exacts_objet) if a and a != objet and a not in noms_objet
+                            and any(phrase_contient(p, a, strict=True) for p in phrases_contexte)]
         preuves = [list(e) for e in question.get("evidences", [])]
         rang = preuves.index([sujet, relation, objet]) if [sujet, relation, objet] in preuves else len(preuves)
         intermediaire = any(e[2] == sujet for e in preuves[:rang])
@@ -494,6 +554,12 @@ class Banc:
         ids_s_court = [i for i in self.resolveur.resoudre(sujet)[0] if i not in ids_s]
         ids_o, _ = self.resolveur.resoudre_dans_le_contexte(objet, titres_contexte, question.get("question"))
         ids_o = ids_o + [i for i in self.resolveur.resoudre(objet)[0] if i not in ids_o]
+        for n in noms_objet:
+            ids_o += [i for i in self.resolveur.resoudre(n)[0] if i not in ids_o]
+        for a in exacts_objet:
+            i = self.base.id(forme_du_titre(a))
+            if i is not None and i not in ids_o:
+                ids_o.append(i)
         est_date = bool(RELATIONS_TAKALAYA.get(relation, {}).get("date")) or (variantes_date(objet) is not None and CHIFFRES.search(objet) is not None)
         # les titres du contexte qui écrivent le même nom autrement (« John Stuart » / « John Stuart, Lord Mount Stuart ») : atteints aussi, à
         # graphie différente
@@ -514,7 +580,8 @@ class Banc:
         def precision_de(cible: int) -> str:
             if cible in objets or (self.etendre([cible]) & objets):
                 return "exact"
-            if not est_date and not self.base.is_compound(cible) and any(objet_apparente(o, self.base.name(cible) or "") for o in [objet] + titres_o):
+            if not est_date and not self.base.is_compound(cible) and any(objet_apparente(o, self.base.name(cible) or "")
+                                                                          for o in [objet] + titres_o + noms_objet):
                 # « john stuart lord mount stuart » écrit pour « John Stuart » : le fait est là, sous un autre nom ; ou sous une autre écriture
                 # du titre de l'article de l'objet (« holy roman emperor henry iii » pour « Henry III », article « Henry III, Holy Roman Emperor »)
                 return "graphie"
@@ -523,12 +590,13 @@ class Banc:
                 if m:
                     return self.meme_date(m.group(1).zfill(8), valeur_preuve) or ""   # « 370000 » : l'an 37 sans ses zéros
             return ""
+        autre_vraie = None if valeurs_vraies is None else (lambda c: self.autre_valeur_vraie(c, valeurs_vraies))
         for cible, texte, s, _, _ in faits:
             precision = precision_de(cible)
             if precision:
                 resultat.update(verdict="écrit juste", precision=precision, base=[texte],
                                 graphie=precision == "graphie" or (cible not in ids_o and precision == "exact") or s not in ids_s)
-                resultat.update(lecture_stricte(faits, precision_de))
+                resultat.update(lecture_stricte(faits, precision_de, autre_vraie))
                 return resultat
         if ids_s_court:
             # la clé de l'article n'a pas le fait : la forme courte partagée (« the naked man ») porte les mentions des autres articles
@@ -539,7 +607,7 @@ class Banc:
                 precision = precision_de(cible)
                 if precision:
                     resultat.update(verdict="écrit juste", precision=precision, base=[texte], graphie=True)
-                    resultat.update(lecture_stricte(faits_court, precision_de))
+                    resultat.update(lecture_stricte(faits_court, precision_de, autre_vraie))
                     return resultat
         if generique and sujets and objets:
             lien = self.relies_autrement(sujets, objets)
@@ -548,9 +616,23 @@ class Banc:
                 return resultat
         # 2. la phrase
         titre, phrase, lecture = phrase_porteuse(question, sujet, objet, relation)
+        for n in noms_objet + exacts_objet:
+            # l'objet écrit sous un autre nom (« footballer ») : la phrase qui porte ce nom
+            if phrase:
+                break
+            titre, phrase, lecture = phrase_porteuse(question, sujet, n, relation)
         resultat.update(titre=titre, phrase=phrase, lecture=lecture)
         textes = sorted({f[1] for f in faits})[:3]
-        faux = [t for _, t, s, strict, _ in faits if strict and (s in ids_s_titres or sujet_specifique(sujet, self.base.name(s) or ""))]
+        faux_faits = [(c, t) for c, t, s, strict, _ in faits if strict and (s in ids_s_titres or sujet_specifique(sujet, self.base.name(s) or ""))]
+        faux = [t for _, t in faux_faits]
+        if faux and valeurs_vraies is not None:
+            # défaut B : les valeurs « fausses » sont-elles d'autres valeurs vraies du sujet ? (« study{…, lieu: rutgers university} » pour
+            # un fait Harvard) ; une seule valeur qui n'en est pas une suffit à dire « vraiment faux »
+            cibles_fausses = list(dict.fromkeys(c for c, _ in faux_faits))
+            vraies = [c for c in cibles_fausses if self.autre_valeur_vraie(c, valeurs_vraies) is not None]
+            resultat["faux_valeurs_vraies"] = "autre valeur vraie seulement" if len(vraies) == len(cibles_fausses) else "vraiment faux"
+            resultat["faux_autres_vraies"] = [self.base.name(c) for c in vraies][:3]
+            resultat["faux_valeurs"] = len(cibles_fausses)   # « vraiment faux » avec faux_autres_vraies non vide : une vraie ET une fausse
         if not phrase:
             resultat.update(verdict="absent des paragraphes", base=textes, sous_cause="autre objet écrit" if faux else "")
             return resultat
@@ -576,12 +658,78 @@ class Banc:
 
 # ── les deux mesures ──
 
-def mesurer(base, questions: list[dict], banc: Banc | None = None, exemples_max: int = 5, faits: list | None = None) -> dict:
+def qid_entier(texte: str | None) -> int | None:
+    """« Q3569599 » → 3569599 ; autre chose → None."""
+    m = re.fullmatch(r"Q(\d+)", texte or "")
+    return int(m.group(1)) if m else None
+
+
+def relier_a_wikidata(question: dict, rang_fait: int, sujet: str, valeurs) -> tuple[int | None, int | None, str]:
+    """Les qid Wikidata du sujet et de l'objet d'un fait de preuve de 2Wiki : (sujet, objet, comment le sujet a été relié).
+
+    À quoi ça sert : classer les valeurs « fausses » de la base en « autre valeur vraie » (PLAN §8.13) demande de connaître le sujet dans
+    Wikidata. 2Wiki donne ses propres qid (`evidences_id`, parallèle à `evidences`) ; à défaut, le titre du paragraphe du sujet dans le
+    contexte, cherché dans la table des titres de `wikidata_enwiki.sqlite` (`ValeursVraies.qid_du_titre`).
+    Exemple : la question 0 du dev, fait 0 (Polish-Russian War, director, Xawery Żuławski), `evidences_id` [["Q3569599", "director",
+    "Q3570840"], …] → (3569599, 3570840, "evidences_id").
+    Ce qu'elle fait : le qid de `evidences_id` s'il est un élément connu de la base Wikidata (`existe`) → « evidences_id » ; sinon le titre du
+    contexte de même forme que le sujet (`forme_du_titre`), puis les titres apparentés (`titres_apparentes`) → « titre » ; sinon (None, …, « »).
+    """
+    ids = question.get("evidences_id") or []
+    triplet = ids[rang_fait] if rang_fait < len(ids) else None
+    q_sujet = qid_entier(triplet[0]) if triplet else None
+    q_objet = qid_entier(triplet[2]) if triplet else None
+    if q_sujet is not None and valeurs.existe(q_sujet):
+        return q_sujet, q_objet, "evidences_id"
+    forme = forme_du_titre(sujet)
+    titres = [t for t, _ in question.get("context", []) if forme_du_titre(t) == forme] + titres_apparentes(sujet, question)
+    for t in titres:
+        q = valeurs.qid_du_titre(t)
+        if q is not None:
+            return q, q_objet, "titre"
+    return None, q_objet, ""
+
+
+def autres_valeurs_du_fait(valeurs, q_sujet: int | None, q_objet: int | None, relation: str, objet: str) -> tuple[list[dict] | None, str]:
+    """Les AUTRES valeurs vraies d'un fait de 2Wiki selon Wikidata, et si le lien est confirmé : (valeurs ou None, état).
+
+    À quoi ça sert : le lien d'un sujet de 2Wiki à Wikidata se trompe parfois — sur les 15 174 faits dont `evidences_id` et le titre donnent
+    chacun un qid, 660 (4,3 %) ne s'accordent pas (« Wunna » : le titre désigne aujourd'hui un autre article ; « Robert Florey » et « Bertrand
+    Blier » : les qid de 2Wiki sont échangés). Les valeurs vraies d'une autre entité rendraient le banc indulgent. On n'utilise donc les
+    valeurs que si l'objet DEMANDÉ est lui-même parmi les valeurs Wikidata du sujet pour cette relation : par son qid, ou par son nom.
+    Exemple : (Haile Gerima, country of citizenship, « United States », qid 30) → valeurs [Ethiopia, United States] → l'objet est Q30 →
+    ([Ethiopia], « confirmé ») ; (Roel Reiné, place of birth, « Dutch ») → Wikidata [Eindhoven], « Dutch » n'en est aucun → (None, « objet
+    absent de Wikidata »).
+    Ce qu'elle fait : relation sans propriété élément (une date) ou sujet inconnu → (None, « sans valeurs ») ; sinon les valeurs dont le qid est
+    `q_objet` ou dont un nom est l'objet (`forme_du_titre` égale, ou `meme_nom_a_peu_pres`) sont l'objet demandé et sont retirées ; s'il n'y en a
+    aucune → (None, « objet absent de Wikidata »).
+    """
+    if q_sujet is None or relation not in RELATIONS_TAKALAYA:
+        return None, "sans valeurs"
+    toutes = valeurs.valeurs(q_sujet, relation)
+    if toutes is None:
+        return None, "sans valeurs"
+    forme = forme_du_titre(objet)
+
+    def est_l_objet(v: dict) -> bool:
+        return v["qid"] == q_objet or any(forme_du_titre(n) == forme or meme_nom_a_peu_pres(objet, n) for n in v["tolerants"] + v["exacts"])
+    demandees = [v for v in toutes if est_l_objet(v)]
+    if not demandees:
+        return None, "objet absent de Wikidata"
+    return [v for v in toutes if v not in demandees], "confirmé"
+
+
+def mesurer(base, questions: list[dict], banc: Banc | None = None, exemples_max: int = 5, faits: list | None = None, valeurs=None) -> dict:
     """La table des verdicts par relation sur tous les faits de preuve des questions, avec les exemples.
 
     Avec `faits` (une liste), chaque verdict y est ajouté, avec le rang de sa question et de son fait de preuve (`q`, `f`) : c'est ce que
-    `audit_banc.py` tire au sort et ce que `tracer_fait.py` rejoue."""
+    `audit_banc.py` tire au sort et ce que `tracer_fait.py` rejoue.
+    Avec `valeurs` (un `valeurs_vraies.ValeursVraies`, PLAN §8.13) : chaque fait est relié à Wikidata (`relier_a_wikidata`), ses autres
+    valeurs vraies passées au banc ; le rapport gagne `valeurs_vraies` (la couverture du lien, les « écrit faux » qui ne sont que d'autres
+    valeurs vraies, le verdict strict « parmi les valeurs vraies ») — les verdicts existants ne changent pas."""
     banc = banc or Banc(base)
+    vv: Counter = Counter()                # la classification par les valeurs vraies, à part
+    vv_par_relation: dict[str, Counter] = defaultdict(Counter)
     par_relation: dict[str, Counter] = defaultdict(Counter)
     total: Counter = Counter()
     total_strict: Counter = Counter()      # le verdict strict, à part : `total` fait la somme des quatre verdicts
@@ -592,7 +740,15 @@ def mesurer(base, questions: list[dict], banc: Banc | None = None, exemples_max:
     exemples_causes: dict[str, dict] = {}
     for rang_q, q in enumerate(questions):
         for rang_f, (sujet, relation, objet) in enumerate(q.get("evidences", [])):
-            v = banc.verdict(q, sujet, relation, objet)
+            if valeurs is None:
+                v = banc.verdict(q, sujet, relation, objet)
+            else:
+                q_sujet, q_objet, lien = relier_a_wikidata(q, rang_f, sujet, valeurs)
+                autres, etat = autres_valeurs_du_fait(valeurs, q_sujet, q_objet, relation, objet)
+                v = banc.verdict(q, sujet, relation, objet, valeurs_vraies=autres)
+                v.update(qid_sujet=q_sujet, qid_objet=q_objet, lien_wikidata=lien or "aucun", etat_valeurs_vraies=etat,
+                         valeurs_vraies_connues=autres is not None, autres_valeurs_vraies=len(autres or []))
+                compter_valeurs_vraies(v, (vv, vv_par_relation[relation]))
             if faits is not None:
                 faits.append({"q": rang_q, "f": rang_f, **v})
             par_relation[relation]["total"] += 1
@@ -636,7 +792,36 @@ def mesurer(base, questions: list[dict], banc: Banc | None = None, exemples_max:
         "lectures_non_ecrit": dict(lectures.most_common()),
         "exemples_causes": exemples_causes,
         "exemples": {r: e for r, e in exemples.items()},
+        **({"valeurs_vraies": {"total": dict(vv), "par_relation": {r: dict(c) for r, c in sorted(vv_par_relation.items(),
+                                                                                               key=lambda kv: -kv[1]["faits"])}}}
+           if valeurs is not None else {}),
     }
+
+
+def compter_valeurs_vraies(v: dict, compteurs) -> None:
+    """Ajoute un verdict aux comptes de la classification par les valeurs vraies (PLAN §8.13), dans chaque compteur de `compteurs`.
+
+    Exemple : un « écrit faux » dont la seule valeur est une autre valeur vraie → « faits » +1, « lien : evidences_id » +1, « écrit faux » +1,
+    « écrit faux · autre valeur vraie seulement » +1 ; un « juste ambigu » dont la valeur concurrente est vraie → « juste ambigu → juste et lu
+    parmi les valeurs vraies » +1 et « juste et lu parmi les valeurs vraies » +1."""
+    for c in compteurs:
+        c["faits"] += 1
+        c["lien : " + v.get("lien_wikidata", "aucun")] += 1
+        c["valeurs : " + v.get("etat_valeurs_vraies", "sans valeurs")] += 1
+        if v.get("valeurs_vraies_connues"):
+            c["valeurs vraies connues"] += 1
+            if v.get("autres_valeurs_vraies"):
+                c["au moins une autre valeur vraie"] += 1
+        if v["verdict"] == "écrit faux":
+            c["écrit faux"] += 1
+            c["écrit faux · " + v.get("faux_valeurs_vraies", "sans valeurs Wikidata")] += 1
+        if v.get("strict"):
+            c[v["strict"]] += 1
+            sv = v.get("strict_valeurs_vraies", v["strict"] if v["strict"] != "juste et lu" else STRICTS_VALEURS_VRAIES[0])
+            if sv == STRICTS_VALEURS_VRAIES[0]:
+                c[sv] += 1
+            if sv != v["strict"] and v["strict"] != "juste et lu":
+                c[f"{v['strict']} → {sv}"] += 1
 
 
 def classer_questions_sans_chemin(base, questions: list[dict], chemin_demos: Path, banc: Banc | None = None, exemples_max: int = 3) -> dict:
@@ -719,6 +904,8 @@ def lisible(rapport: dict) -> str:
             if c["écrit juste"]:
                 l.append(f"{r:<24} {c['écrit juste']:>7,} {c['juste et lu']:>7,} {c['juste et lu'] / c['total']:>6.1%} {c['juste ambigu']:>7,} "
                          f"{c['juste non lu']:>7,} {c['plusieurs valeurs']:>9,} {c['fausses en plus']:>8,}")
+    if rapport.get("valeurs_vraies"):
+        l += [""] + lisible_valeurs_vraies(rapport["valeurs_vraies"], rapport["faits"])
     l += ["", "sous-causes des « non écrit » (cause dans la base · où la phrase a été trouvée) :"]
     for c, n in rapport["sous_causes_non_ecrit"].items():
         l.append(f"  {n:>6,}  {c}")
@@ -747,6 +934,30 @@ def lisible(rapport: dict) -> str:
     return "\n".join(l)
 
 
+def lisible_valeurs_vraies(vv: dict, faits: int) -> list[str]:
+    """Le texte de la classification par les valeurs vraies de Wikidata (PLAN §8.13) : la couverture du lien, les « écrit faux » et les
+    verdicts stricts reclassés, au total et par relation (celles qui ont au moins un « écrit faux » ou un strict non lu / ambigu)."""
+    t = vv["total"]
+    v0 = STRICTS_VALEURS_VRAIES[0]
+    l = [f"VALEURS VRAIES (Wikidata, PLAN §8.13 ; à côté des verdicts, sans les changer) : {t.get('faits', 0):,} faits · relié par evidences_id "
+         f"{t.get('lien : evidences_id', 0):,} · par titre {t.get('lien : titre', 0):,} · sans lien {t.get('lien : aucun', 0):,} · valeurs connues "
+         f"(l'objet demandé est parmi les valeurs Wikidata du sujet) {t.get('valeurs vraies connues', 0):,} (dont "
+         f"{t.get('au moins une autre valeur vraie', 0):,} avec une autre valeur vraie) · objet absent de Wikidata "
+         f"{t.get('valeurs : objet absent de Wikidata', 0):,}",
+         f"  écrit faux {t.get('écrit faux', 0):,} : autre valeur vraie seulement {t.get('écrit faux · autre valeur vraie seulement', 0):,} · "
+         f"vraiment faux {t.get('écrit faux · vraiment faux', 0):,} · sans valeurs Wikidata {t.get('écrit faux · sans valeurs Wikidata', 0):,}",
+         f"  strict : juste et lu {t.get('juste et lu', 0):,} ({t.get('juste et lu', 0) / max(1, faits):.1%}) → juste et lu parmi les valeurs vraies "
+         f"{t.get(v0, 0):,} ({t.get(v0, 0) / max(1, faits):.1%}) ; ambigu {t.get('juste ambigu', 0):,} dont → {v0} {t.get(f'juste ambigu → {v0}', 0):,} ; "
+         f"non lu {t.get('juste non lu', 0):,} dont → {v0} {t.get(f'juste non lu → {v0}', 0):,}, → ambigu {t.get('juste non lu → juste ambigu', 0):,}",
+         f"  {'relation':<24} {'faits':>6} {'faux':>6} {'f.vraie':>7} {'f.vrai-f':>8} {'ambigu':>7} {'a→lu':>6} {'non lu':>7} {'nl→lu':>6} {'nl→amb':>6}"]
+    for r, c in vv["par_relation"].items():
+        if c.get("écrit faux") or c.get("juste ambigu") or c.get("juste non lu"):
+            l.append(f"  {r:<24} {c.get('faits', 0):>6,} {c.get('écrit faux', 0):>6,} {c.get('écrit faux · autre valeur vraie seulement', 0):>7,} "
+                     f"{c.get('écrit faux · vraiment faux', 0):>8,} {c.get('juste ambigu', 0):>7,} {c.get(f'juste ambigu → {v0}', 0):>6,} "
+                     f"{c.get('juste non lu', 0):>7,} {c.get(f'juste non lu → {v0}', 0):>6,} {c.get('juste non lu → juste ambigu', 0):>6,}")
+    return l
+
+
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     p.add_argument("--base", type=Path, default=RACINE_POC / "data" / "takalaya" / "2wiki-contextes.rkyv")
@@ -756,6 +967,8 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--limite", type=int, default=None)
     p.add_argument("--sortie", type=Path, default=RACINE_POC / "data" / "mesures" / "banc_extracteur", help="sans extension : .json et .txt")
     p.add_argument("--faits", type=Path, default=None, help="écrit aussi chaque verdict, un par ligne (JSONL), pour audit_banc.py")
+    p.add_argument("--valeurs-vraies", type=Path, default=None,
+                   help="wikidata_enwiki.sqlite : classe aussi les valeurs fausses qui sont d'autres valeurs vraies (PLAN §8.13) ; absent = non")
     args = p.parse_args(argv)
     import takalaya
 
@@ -769,7 +982,11 @@ def main(argv: list[str] | None = None) -> None:
     t0 = time.time()
     banc = Banc(base)
     faits: list | None = [] if args.faits else None
-    rapport = mesurer(base, questions, banc, faits=faits)
+    valeurs = None
+    if args.valeurs_vraies:
+        from mesures.valeurs_vraies import ValeursVraies
+        valeurs = ValeursVraies(args.valeurs_vraies)
+    rapport = mesurer(base, questions, banc, faits=faits, valeurs=valeurs)
     if args.faits:
         args.faits.parent.mkdir(parents=True, exist_ok=True)
         with open(args.faits, "w", encoding="utf-8") as f:
