@@ -44,7 +44,7 @@ RACINE_POC = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RACINE_POC))  # pour `cortex` et `jeux`, lancé d'où qu'on veuille
 
 from cortex import analyse, parallele  # noqa: E402
-from cortex.comptage import forme_utile  # noqa: E402
+from cortex.comptage import NOMS_A_CHIFFRES, correction_active, declarer_noms_a_chiffres, forme_utile  # noqa: E402
 from cortex.corpus import nettoyer_balisage  # noqa: E402
 from cortex.extraction import Mot, fusionner_groupes, groupes, index_groupes, triplets  # noqa: E402
 from ingestion.dates import ROLE_TEMPS, detecter_dates, est_date, liens_de_la_parenthese, regles_dates, valeur_de_date  # noqa: E402
@@ -58,6 +58,15 @@ FAMILLES = dict(structure=0, stats=1, nature=2, derived=3)   # le choix de Corte
 LANGUE_TEXTES = "en"
 LANGUE_DOCUMENTS = "doc"                                        # les titres d'articles : une langue à part (D55)
 PARTIES_MAX = 8                                                 # au-delà, un événement n'est plus une phrase mais une liste
+# La mesure témoin d'une correction de l'ingestion (26 octobre 2026) : `CORTEX_SANS_CORRECTION=chiffres,decoupe vers_takalaya.py …` ingère
+# sans elles, dans le même état de l'arbre (`comptage.correction_active`). Les noms :
+CORRECTIONS = {
+    "chiffres": "comptage.est_nom_a_chiffres : un titre d'article ou un nom à ordinal (« 45 fathers ») est une notion",
+    "decoupe": "decouper_parties : un événement de plus de PARTIES_MAX parties est découpé, pas tronqué",
+    "nommant": "dates.parenthese_du_sujet : après « better known as », les noms propres ne sont pas des lieux",
+    "annees": "dates : les années sous 1000 (« 3 August 979 », « Josephus (37 – 100) »)",
+    "colles": "dates.reparer_nombres_colles : « 1926- », « 1916may », « 1914–2001 », « 110210 » redeviennent des mots séparés",
+}
 
 SOURCES = {
     "simple": {"parquet": DONNEES / "jeux" / "wikipedia-simple" / "20231101.simple", "seuil_groupe": 20},
@@ -336,6 +345,7 @@ class Ingestion:
         self.compteurs: Counter[str] = Counter()
         self.unite_date = base.intern("date")
         self.dates_cache: dict[str, int] = {}
+        self.refus: dict[str, dict] = {}
 
     def quantite_date(self, base_date: str) -> int:
         """La quantité takalaya d'une date : `date{valeur: 18991206}`, hash-consée (la même date → le même id), en cache."""
@@ -350,8 +360,21 @@ class Ingestion:
         try:
             self.base.accumulate(self.notion(porteur), self.role(role), self.quantite_date(date), 1)
             self.compteurs["liens_dates"] += 1
-        except Exception:
+        except Exception as erreur:
             self.compteurs["erreurs_lien"] += 1
+            self.noter_refus(f"lien_date : {erreur}", (porteur, role, date))
+
+    def noter_refus(self, motif: str, exemple) -> None:
+        """Un refus de takalaya, compté par motif (son message) avec trois exemples : `rapport()["refus_par_motif"]`.
+
+        À quoi ça sert : chaque refus est un fait perdu ; le compteur seul (`erreurs_lien`) ne disait pas lequel ni pourquoi (c'est ainsi que
+        59 657 événements ont été perdus quand « temps » était un rôle réservé). Exemple : `{"lien : lien réflexif": {"n": 359, "exemples":
+        [["robert le maçon", "alias", "robert le maçon"], …]}}`.
+        """
+        entree = self.refus.setdefault(motif, {"n": 0, "exemples": []})
+        entree["n"] += 1
+        if len(entree["exemples"]) < 3:
+            entree["exemples"].append(exemple)
 
     def notion(self, texte: str) -> int:
         """L'id d'un mot (créé s'il manque), mis en cache : `intern` ne traverse le pont qu'une fois par mot."""
@@ -405,11 +428,17 @@ class Ingestion:
 
     def lien(self, source: str, role: str, cible: str) -> None:
         """Un lien de profil `source →rôle→ cible`, +1."""
+        if source == cible:
+            # « les trottoirs de bangkok →alias→ les trottoirs de bangkok » (identite.py, 359 sur 2wiki-contextes le 26 octobre 2026) : un
+            # lien d'une notion vers elle-même ne dit rien, takalaya le refuse (D12) ; compté à part, ce n'est pas un fait perdu
+            self.compteurs["liens_reflexifs_ignores"] += 1
+            return
         try:
             self.base.accumulate(self.notion(source), self.role(role), self.notion(cible), 1)
             self.compteurs["liens"] += 1
-        except Exception:  # réflexif ou refus de takalaya : compté, pas fatal
+        except Exception as erreur:  # refus de takalaya : compté par motif, pas fatal
             self.compteurs["erreurs_lien"] += 1
+            self.noter_refus(f"lien : {erreur}", (source, role, cible))
 
     def evenement(self, verbe: str, parties: list[tuple[str, str]], nie: bool, doc_node: int | None) -> None:
         """Un événement `verbe{rôle: mot, …[, polarité: non]}`, hash-consé ; sa provenance."""
@@ -421,14 +450,26 @@ class Ingestion:
                 vues.add(paire)
                 parts_ids.append(paire)
         if len(parts_ids) > PARTIES_MAX:
+            morceaux = decouper_parties(parts_ids, PARTIES_MAX) if correction_active("decoupe") else [parts_ids]
+            if len(morceaux) > 1:
+                self.compteurs["evenements_decoupes"] += 1
+                for morceau in morceaux:
+                    self.evenement_ids(verbe, morceau, nie, doc_node)
+                return
             self.compteurs["evenements_tronques"] += 1
+            self.noter_refus("événement tronqué : plus de PARTIES_MAX parties de rôles différents", (verbe, len(parts_ids)))
             parts_ids = parts_ids[:PARTIES_MAX]
+        self.evenement_ids(verbe, parts_ids, nie, doc_node)
+
+    def evenement_ids(self, verbe: str, parts_ids: list[tuple[int, int]], nie: bool, doc_node: int | None) -> None:
+        """Écrit un événement dont les parties sont déjà des ids (au plus `PARTIES_MAX`), sa polarité, sa provenance (voir `evenement`)."""
         if nie:
-            parts_ids.append((self.polarite, self.non))
+            parts_ids = parts_ids + [(self.polarite, self.non)]
         try:
             e = self.base.event(self.notion(verbe), parts_ids)
-        except Exception:
+        except Exception as erreur:
             self.compteurs["erreurs_evenement"] += 1
+            self.noter_refus(f"événement : {erreur}", (verbe, [(self.base.name(r), self.base.name(p)) for r, p in parts_ids]))
             return
         self.compteurs["evenements"] += 1
         if nie:
@@ -439,7 +480,29 @@ class Ingestion:
 
     def rapport(self) -> dict:
         return {**self.compteurs, "evenements_distincts": len(self.evenements_distincts),
-                "notions_internees": len(self.notions), "roles": len(self.roles)}
+                "notions_internees": len(self.notions), "roles": len(self.roles), "refus_par_motif": self.refus}
+
+
+def decouper_parties(parts_ids: list[tuple[int, int]], parties_max: int) -> list[list[tuple[int, int]]]:
+    """Un événement de plus de `parties_max` parties → plusieurs événements qui gardent chacun les parties uniques et une tranche de la liste.
+
+    À quoi ça sert : « Time Bandits … starring Sean Connery, John Cleese, Shelley Duvall, Ralph Richardson, Katherine Helmond, Ian Holm,
+    Michael Palin, Peter Vaughan, David Warner » donne `star{patient: ×9, …}` ; tronqué à 8 parties, les derniers acteurs étaient perdus
+    (500 événements tronqués sur 2wiki-contextes le 26 octobre 2026).
+    Exemple : [(agent, film), (patient, a), …, (patient, i)] (10 parties, 9 « patient ») avec 8 → [[(agent, film), (patient, a…g)],
+    [(agent, film), (patient, h), (patient, i)]].
+    Ce qu'elle fait : le rôle le plus répété est la liste ; les autres parties sont gardées dans chaque morceau ; la liste est coupée en
+    tranches de `parties_max − (autres parties)`. S'il n'y a pas de place (les autres parties remplissent déjà l'événement), rend
+    l'événement entier dans une liste d'un seul élément (l'appelant tronque et le compte).
+    """
+    roles = Counter(r for r, _ in parts_ids)
+    role_liste, _ = roles.most_common(1)[0]
+    autres = [p for p in parts_ids if p[0] != role_liste]
+    liste = [p for p in parts_ids if p[0] == role_liste]
+    place = parties_max - len(autres)
+    if place < 1:
+        return [parts_ids]
+    return [autres + liste[i:i + place] for i in range(0, len(liste), place)]
 
 
 def ingerer(base, documents: Iterable[list[Mot]], titres: list[str] | None, groupes_connus: set[str]) -> dict:
@@ -546,8 +609,11 @@ def compter_groupes_parallele(dossier_parts: Path, seuil: int, processus: int,
     return {forme for forme, n in compteur.items() if n >= seuil and forme_utile(forme)}, documents_par_part, pic
 
 
-def _init_operations(groupes_connus: set[str]) -> None:
-    """Prépare un ouvrier de la passe 2 : les règles inscrites, l'index des groupes connus — une fois par processus, pas par part."""
+def _init_operations(groupes_connus: set[str], noms_a_chiffres: set[str] | None = None) -> None:
+    """Prépare un ouvrier de la passe 2 : les règles inscrites, l'index des groupes connus, les titres à chiffres (`comptage.NOMS_A_CHIFFRES`,
+    pour `forme_utile`) — une fois par processus, pas par part."""
+    if noms_a_chiffres:
+        declarer_noms_a_chiffres(noms_a_chiffres)
     charger_regles()
     connus, index = index_groupes(groupes_connus)
     _CONTEXTE_INGESTION.update(groupes_connus=connus, lg_max=index["lg_max"])
@@ -594,7 +660,7 @@ def ingerer_parallele(base, dossier_parts: Path, titres: list[str] | None, group
         debut += n
     pic = 0.0
     ecrits = 0
-    with mp.Pool(processus, initializer=_init_operations, initargs=(groupes_connus,)) as pool:
+    with mp.Pool(processus, initializer=_init_operations, initargs=(groupes_connus, NOMS_A_CHIFFRES)) as pool:
         for (operations_part, memoire), (_, titres_part) in zip(
                 _resultats_en_ordre(pool, _travail_operations, taches, TACHES_EN_VOL_PAR_PROCESSUS * processus), taches):
             pic = max(pic, memoire)
@@ -700,6 +766,10 @@ def main(argv: list[str] | None = None) -> None:
         return
     # 3. ingérer (les `--parts-max` premières parts seulement si demandé : les premiers documents du corpus, titres alignés)
     t0 = time.time()
+    # les titres d'articles qui contiennent un chiffre sont des notions (« 45 Fathers ») : TOUS ceux du corpus, pas seulement ceux des parts
+    # lues, pour qu'un objet nommé dans une part et décrit dans une autre soit écrit pareil (`comptage.est_nom_a_chiffres`)
+    declarer_noms_a_chiffres(forme_du_titre(t) for t in titres_fichier.read_text(encoding="utf-8").split("\n")
+                             if t and any(c.isdigit() for c in t))
     parts_max, parts_debut = args.parts_max, args.parts_debut
     processus_ingestion = processus_pour_ingestion(args.processus_ingestion)
     # les titres commencent à la ligne d_K = n_0 + … + n_{K−1} : les comptes de documents par part, en cache (comptes.json)

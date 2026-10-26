@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import re
 
+from cortex.comptage import correction_active
 from cortex.extraction import Mot
 
 MOIS = {"january": 1, "february": 2, "march": 3, "april": 4, "may": 5, "june": 6, "july": 7, "august": 8, "september": 9,
@@ -61,6 +62,51 @@ def est_jour(texte: str) -> bool:
     return n is not None and 1 <= n <= 31
 
 
+def est_annee_ancienne(texte: str, minimum: int) -> bool:
+    """Une année sous 1000, de `minimum` à 999 : « 979 » dans « 3 August 979 » (minimum 32 : un nombre de 1 à 31 juste après un mois est
+    un jour) ; « 20 » dans « June 3, 20 BC » (minimum 1 : après « mois jour », le nombre suivant est l'année)."""
+    n = _entier(texte)
+    return n is not None and minimum <= n <= 999
+
+
+MARQUES_D_ANNEE = {"c", "c.", "ca", "ca.", "circa", "bc", "ad", "bce", "ce", "or", "b", "b.", "d", "d.", "fl", "fl."}
+
+
+def annees_anciennes_apres_le_sujet(mots: list[Mot], pris: set[int]) -> list[int]:
+    """Les nombres de 1 à 999 de la parenthèse biographique, juste après le sujet de la phrase : ce sont ses années de naissance et de mort.
+
+    À quoi ça sert : « Titus Flavius Josephus (37 – 100) », « Æthelswith (c. 838–888) », « Pope Gregory II( 669 – 11 February 731) » :
+    seules les années de 1000 à 2100 étaient des dates (`est_annee`) ; ces dates absentes de la base étaient 175 faits « non écrit » du
+    banc, dont celles-ci (26 octobre 2026).
+    Exemple : [titus flavius josephus(nsubj→4), 37(NUM), 100(NUM), …, was(ROOT)] → [1, 2] ; « He has 3 children » → [] (pas de sujet nom
+    propre suivi aussitôt du nombre).
+    Ce qu'elle fait : le sujet est le premier `nsubj` / `nsubjpass` nom propre de la racine, avant elle ; on saute les noms propres qui
+    en dépendent (« ii » de « Gregory II ») ; puis, sur au plus six mots, on prend les nombres de 1 à 999 en passant les dates déjà lues
+    (`pris`) et les marques « c. », « BC », « or » ; au premier autre mot, on s'arrête. Un ou deux nombres : les années ; sinon rien.
+    """
+    racine = next((i for i, m in enumerate(mots) if m.gouverneur == -1), None)
+    if racine is None:
+        return []
+    sujet = next((k for k in range(racine) if mots[k].gouverneur == racine and mots[k].relation in ("nsubj", "nsubjpass")
+                  and mots[k].categorie == "PROPN"), None)
+    if sujet is None:
+        return []
+    k = sujet + 1
+    while k < racine and mots[k].categorie == "PROPN" and mots[k].gouverneur == sujet:
+        k += 1
+    annees: list[int] = []
+    fin = min(racine, k + 6)
+    while k < fin:
+        m = mots[k]
+        voisin_mois = any(0 <= j < len(mots) and mots[j].base.lower() in MOIS for j in (k - 1, k + 1))
+        if k not in pris and m.categorie == "NUM" and est_annee_ancienne(m.base, 1) and not voisin_mois:
+            annees.append(k)
+        elif not (k in pris or m.base.lower() in MARQUES_D_ANNEE):
+            break
+        k += 1
+    return annees if 1 <= len(annees) <= 2 else []
+
+
 def base_date(annee: int, mois: int = 0, jour: int = 0) -> str:
     """La forme d'une date dans la phrase : « d:1899-12-06 », « d:1980-06-00 », « d:1994-00-00 »."""
     return f"{PREFIXE_DATE}{annee:04d}-{mois:02d}-{jour:02d}"
@@ -94,9 +140,87 @@ def analyser_date_texte(texte: str) -> str | None:
                 annee = int(m)
             elif est_jour(m) and not jour:
                 jour = int(m)
+    if not annee and correction_active("annees"):
+        # les années sous 1000 (« 3 August 979 », « August 15, 932 ») : avec un mois, le nombre de 32 à 999, ou le second nombre après le
+        # jour — comme `detecter_dates` les lit dans la phrase ; un nombre seul (« 669 ») reste un nombre ici (`supervision_distante`
+        # compte sur « 851 » → rien), même si la phrase « Pope Gregory II( 669 – … » en fait une date
+        nombres = [m for m in mots if _entier(m) is not None]
+        if mois and len(nombres) == 1 and est_annee_ancienne(nombres[0], 32):
+            annee, jour = int(nombres[0]), 0
+        elif mois and len(nombres) == 2 and est_jour(nombres[0]) and est_annee_ancienne(nombres[1], 1):
+            annee, jour = int(nombres[1]), int(nombres[0])
     if not annee or (len(mots) > 3 and not mois):
         return None
     return base_date(annee, mois, jour)
+
+
+_MOIS_LONGS = "january|february|march|april|may|june|july|august|september|october|november|december"
+_COLLE_TIRET = re.compile(r"^[-–—]+(\d{1,4})$|^(\d{1,4})[-–—]+$")
+_COLLE_INTERVALLE = re.compile(r"^(\d{1,4})[-–—](\d{1,4})$")
+_COLLE_ANNEE_MOIS = re.compile(rf"^(\d{{3,4}})({_MOIS_LONGS})$")
+_COLLE_MOIS_NOMBRE = re.compile(rf"^({_MOIS_LONGS})(\d{{1,4}})$")
+_COLLE_ANNEE_JOUR = re.compile(r"^(1\d{3}|20\d{2})(\d{1,2})$")
+
+
+def reparer_nombres_colles(mots: list[Mot]) -> list[Mot]:
+    """Les nombres que l'analyse a collés à un tiret, à un mois ou à un autre nombre redeviennent des mots séparés.
+
+    À quoi ça sert : le texte de 2Wiki perd souvent l'espace autour du tiret (« Florestano Vancini (Ferrara, 24 August 1926- Rome, 18
+    September 2008) », « George Sidney (October 4, 1916May 5, 2002) », « Empress Matilda (c. 7 February 1102 – 10 September 1167) » lu
+    « 110210 »), et spaCy fait un seul mot de « 1926- », « 1916may », « 110210 », « 1914–2001 » : aucune date n'était reconnue. Compté sur
+    les 54 957 contextes de 2Wiki (26 octobre 2026) : 2 832 intervalles « 1914–2001 », 1 720 nombres au tiret collé, 354 « année+jour »
+    devant un mois, 51 « année+mois ».
+    Exemple : [george sidney, october, 4, 1916may(appos→1), 5, 2002] → [george sidney, october, 4, 1916, may(appos→1), 5, 2002] ;
+    « 1914–2001 » → [1914, 2001] ; « 1652–59 » → [1652, 1659] (le siècle de la première année complète la seconde).
+    Ce qu'elle fait : chaque mot qui correspond à un motif est remplacé par ses morceaux ; le premier garde la relation et le gouverneur,
+    les suivants dépendent du premier (`appos`) ; les gouverneurs de toute la liste sont renumérotés.
+    """
+    remplacements: dict[int, list[tuple[str, str]]] = {}   # position → [(base, catégorie), …]
+    for k, m in enumerate(mots):
+        f = m.forme.lower() if m.forme else m.base.lower()
+        if m.categorie not in ("NUM", "PROPN", "NOUN", "X", "SYM", "ADJ"):
+            continue
+        r = _COLLE_TIRET.match(f)
+        if r:
+            remplacements[k] = [(r.group(1) or r.group(2), "NUM")]
+            continue
+        r = _COLLE_INTERVALLE.match(f)
+        if r:
+            a, b = r.group(1), r.group(2)
+            if len(a) == 4 and len(b) <= 2 and int(b) > int(a) % 100:
+                b = a[:4 - len(b)] + b                      # « 1652–59 » : 1659
+            remplacements[k] = [(a, "NUM"), (str(int(b)), "NUM")]
+            continue
+        r = _COLLE_ANNEE_MOIS.match(f)
+        if r:
+            remplacements[k] = [(r.group(1), "NUM"), (r.group(2), "PROPN")]
+            continue
+        r = _COLLE_MOIS_NOMBRE.match(f)
+        if r:
+            remplacements[k] = [(r.group(1), "PROPN"), (r.group(2), "NUM")]
+            continue
+        r = _COLLE_ANNEE_JOUR.match(f)
+        if r and k + 1 < len(mots) and mots[k + 1].base.lower() in MOIS and est_jour(r.group(2)):
+            remplacements[k] = [(r.group(1), "NUM"), (str(int(r.group(2))), "NUM")]
+    if not remplacements:
+        return mots
+    nouvelle_position: dict[int, int] = {}
+    n = 0
+    for k in range(len(mots)):
+        nouvelle_position[k] = n
+        n += len(remplacements.get(k, [None]))
+    sortie: list[Mot] = []
+    for k, m in enumerate(mots):
+        g = nouvelle_position.get(m.gouverneur, -1) if m.gouverneur >= 0 else -1
+        morceaux = remplacements.get(k)
+        if morceaux is None:
+            sortie.append(Mot(forme=m.forme, base=m.base, categorie=m.categorie, relation=m.relation, gouverneur=g, traits=m.traits,
+                              prefixe=m.prefixe))
+            continue
+        for rang, (base, categorie) in enumerate(morceaux):
+            sortie.append(Mot(forme=base, base=base, categorie=categorie, relation=m.relation if rang == 0 else "appos",
+                              gouverneur=g if rang == 0 else nouvelle_position[k], traits="", prefixe=m.prefixe if rang == 0 else ""))
+    return sortie
 
 
 def detecter_dates(mots: list[Mot]) -> list[Mot]:
@@ -107,6 +231,8 @@ def detecter_dates(mots: list[Mot]) -> list[Mot]:
     jour et l'année ; sans année, pas de date. Puis chaque nombre de quatre chiffres resté seul (1000–2100) est une année. Les mots
     absorbés disparaissent, les gouverneurs sont renumérotés (le mot-date garde la relation et le gouverneur du mois, ou de l'année).
     """
+    if correction_active("colles"):
+        mots = reparer_nombres_colles(mots)
     n = len(mots)
     pris: set[int] = set()
     dates: dict[int, str] = {}  # position de la tête → base
@@ -122,12 +248,19 @@ def detecter_dates(mots: list[Mot]) -> list[Mot]:
         # le second une année, les deux sont à droite. Sans cette règle, « (1936 – December 30, 2015) » donnait « d:1936-12-30 » (l'année
         # de naissance, voisine de gauche, prise pour celle de la mort) et « 7 April 1903 – 11 August 1980 » donnait « d:1903-04-11 ».
         d1, d2, g1 = num(i + 1), num(i + 2), num(i - 1)
+        anciennes = correction_active("annees")
         if d1 is not None and est_annee(d1):
             annee, pris_ici = int(d1), [i + 1]
             if g1 is not None and est_jour(g1):
                 jour, pris_ici = int(g1), pris_ici + [i - 1]
-        elif d1 is not None and est_jour(d1) and d2 is not None and est_annee(d2):
+        elif d1 is not None and est_jour(d1) and d2 is not None and (est_annee(d2) or anciennes and est_annee_ancienne(d2, 1)):
+            # « August 15, 932 », « June 3, 20 BC » : après « mois jour », le nombre est l'année même sous 1000
             jour, annee, pris_ici = int(d1), int(d2), [i + 1, i + 2]
+        elif anciennes and d1 is not None and est_annee_ancienne(d1, 32):
+            # « 3 August 979 », « June 218 » : un nombre de 32 à 999 juste après le mois ne peut pas être un jour
+            annee, pris_ici = int(d1), [i + 1]
+            if g1 is not None and est_jour(g1):
+                jour, pris_ici = int(g1), pris_ici + [i - 1]
         else:
             # « May 1877 » accroché autrement : l'année parmi les nombres que l'analyse rattache au mois, à sa droite
             enfants = [k for k, x in enumerate(mots) if x.gouverneur == i and x.categorie == "NUM" and k > i and k not in pris]
@@ -146,6 +279,10 @@ def detecter_dates(mots: list[Mot]) -> list[Mot]:
     for i, m in enumerate(mots):
         if i not in pris and m.categorie == "NUM" and est_annee(m.base):
             dates[i] = base_date(int(m.base))
+            pris.add(i)
+    if correction_active("annees"):
+        for i in annees_anciennes_apres_le_sujet(mots, pris):
+            dates[i] = base_date(int(mots[i].base))
             pris.add(i)
     if not dates:
         return mots
@@ -176,6 +313,7 @@ def detecter_dates(mots: list[Mot]) -> list[Mot]:
 
 ROLE_LIEU_NAISSANCE, ROLE_LIEU_MORT, ROLE_ALIAS = "lieu_naissance", "lieu_mort", "alias"
 VERBES_PARENTHESE = {"bear", "know", "name", "christen", "call", "die", "baptize"}   # les seuls verbes tolérés dans la parenthèse
+VERBES_QUI_NOMMENT = {"know", "name", "christen", "call", "baptize"}                # « better known as X » : X est un nom, pas un lieu
 
 
 def parenthese_du_sujet(mots: list[Mot]) -> tuple[int, int | None, int | None, list[int], list[int], int | None] | None:
@@ -233,6 +371,13 @@ def parenthese_du_sujet(mots: list[Mot]) -> tuple[int, int | None, int | None, l
     lieux_naissance = [k for k in fenetre if naissance is not None and k > naissance and (mort is None or k < mort)
                        and mots[k].categorie == "PROPN"]
     lieux_mort = [k for k in fenetre if mort is not None and k > mort and mots[k].categorie == "PROPN"]
+    # « (28 August 1921 – 21 November 2007), better known as Fernando Fernán Gómez » : après un verbe qui nomme (« known as », « called »),
+    # les noms propres sont d'autres noms du sujet, pas des lieux (411 « lieu_mort » réflexifs et « madame pasca →lieu_mort→ alix marie
+    # pasquier » sur 2wiki-contextes, 26 octobre 2026) : la fenêtre des lieux s'arrête au premier verbe qui nomme
+    nommant = next((k for k in fenetre if k > dates[0] and mots[k].categorie == "VERB" and mots[k].base in VERBES_QUI_NOMMENT), None)
+    if nommant is not None and correction_active("nommant"):
+        lieux_naissance = [k for k in lieux_naissance if k < nommant]
+        lieux_mort = [k for k in lieux_mort if k < nommant]
     return sujet, naissance, mort, lieux_naissance, lieux_mort, nom_de_naissance
 
 

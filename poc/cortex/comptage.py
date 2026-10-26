@@ -17,6 +17,8 @@ from __future__ import annotations
 
 import json
 import math
+import os
+import re
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
@@ -53,17 +55,67 @@ class Reglages3:
                 f"_a{self.alpha:g}_{self.mesure}")
 
 
+# Les noms qui contiennent un chiffre et sont pourtant des entités (26 octobre 2026). Sur l'ingestion des contextes de 2Wiki, la règle
+# « pas de chiffre » jetait sans bruit 3 126 dates de naissance ou de mort (« alexandre louis philippe marie berthier 4th prince of wagram
+# →naissance→ 1883-07-20 »), 416 dates de publication (« 45 fathers →publication→ 1937 »), 2 289 liens de lieu ou de pays, 2 945 alias de
+# parenté et 2 738 triplets dont la source est le titre de l'article. Deux cas sont repris, les autres chiffres restent écartés (« 9th »,
+# « 2nd duke », « 20th » : un ordinal ou un nombre sans nom autour n'est pas une entité).
+NOMS_A_CHIFFRES: set[str] = set()      # les formes (`entites.forme_du_titre`) des titres d'articles du corpus qui contiennent un chiffre
+TITRES_A_ORDINAL = ("earl", "duke", "duchess", "baron", "baroness", "baronet", "prince", "princess", "marquess", "marquis", "marchioness",
+                    "count", "countess", "viscount", "viscountess", "lord", "lady", "king", "queen", "emperor", "empress", "margrave",
+                    "landgrave", "elector", "archduke", "archduchess", "grand", "duc", "comte", "laird", "chief", "dalai", "khan", "shah")
+ORDINAL_DE_TITRE = re.compile(r"^[^\W\d_][^\d]* \d{1,2}(?:st|nd|rd|th) (?:" + "|".join(TITRES_A_ORDINAL) + r")\b")
+
+
+def declarer_noms_a_chiffres(formes: Iterable[str]) -> int:
+    """Ajoute à `NOMS_A_CHIFFRES` les formes qui contiennent un chiffre et au moins deux lettres qui se suivent ; rend le nombre ajouté.
+
+    À quoi ça sert : un titre d'article est une entité, même avec un chiffre (« 45 Fathers », « How to Lose a Guy in 10 Days », « Level
+    16 ») ; l'ingestion (`vers_takalaya.main`) déclare les titres du corpus une fois, avant de lancer ses ouvriers.
+    Exemple : `declarer_noms_a_chiffres(["45 fathers", "99", "cat"])` rend 1 : « 99 » n'a pas de lettre (un nombre seul reste un
+    nombre), « cat » n'a pas de chiffre (déjà utile).
+    Ce qu'elle fait : garde les formes avec un chiffre ET une suite de deux lettres, et les met dans l'ensemble.
+    """
+    avant = len(NOMS_A_CHIFFRES)
+    NOMS_A_CHIFFRES.update(f for f in formes if any(c.isdigit() for c in f) and re.search(r"[^\W\d_]{2}", f))
+    return len(NOMS_A_CHIFFRES) - avant
+
+
+def est_nom_a_chiffres(f: str) -> bool:
+    """Un nom propre qui contient un chiffre : un titre d'article déclaré (`NOMS_A_CHIFFRES`), ou un nom suivi d'un titre de noblesse
+    numéroté (`ORDINAL_DE_TITRE`).
+
+    Exemple : « james cecil 4th earl of salisbury » → vrai (le père, qui n'a pas d'article) ; « sir thomas lowther 2nd baronet » → vrai ;
+    « 2nd duke » → faux (pas de nom avant l'ordinal) ; « 45 fathers » → vrai si le titre « 45 Fathers » a été déclaré ; « 9th » → faux.
+    Avec `CORTEX_SANS_CORRECTION=chiffres` (la mesure témoin), toujours faux : la règle d'avant le 26 octobre 2026.
+    """
+    if _FORMES_SANS_CHIFFRE:
+        return False
+    return f in NOMS_A_CHIFFRES or ORDINAL_DE_TITRE.match(f) is not None
+
+
+def correction_active(nom: str) -> bool:
+    """Vrai sauf si `nom` est dans `CORTEX_SANS_CORRECTION` (des noms séparés par des virgules) : la mesure témoin d'une correction de
+    l'ingestion, dans le même état de l'arbre (26 octobre 2026). Exemple : `CORTEX_SANS_CORRECTION=chiffres,decoupe` → 
+    `correction_active("chiffres")` est faux, `correction_active("dates")` est vrai. Les noms : voir `vers_takalaya.CORRECTIONS`."""
+    return nom not in os.environ.get("CORTEX_SANS_CORRECTION", "").split(",")
+
+
+_FORMES_SANS_CHIFFRE = not correction_active("chiffres")
+
+
 def forme_utile(f: str) -> bool:
     """Écarte les formes qui ne portent aucun savoir.
 
     Mesuré sur le premier graphe : 450 notions vides — dont **la chaîne vide,
     notion la plus fréquente du graphe** —, 2 950 de deux caractères ou moins et
-    17 588 contenant des chiffres.
+    17 588 contenant des chiffres. Une forme à chiffre reste utile si c'est un nom
+    (`est_nom_a_chiffres` : « 45 fathers », « james cecil 4th earl of salisbury »).
     """
     f = f.strip()
     if len(f) < 3:
         return False
-    return not any(c.isdigit() for c in f)
+    return not any(c.isdigit() for c in f) or est_nom_a_chiffres(f)
 
 
 # --- Passe 1 : les notions ---------------------------------------------
