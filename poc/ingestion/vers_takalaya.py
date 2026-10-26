@@ -107,6 +107,10 @@ SOURCES = {
     # Les paragraphes du dev de MuSiQue (21 100 paragraphes distincts par (titre, texte), 17 629 titres) : des paragraphes que les lecteurs
     # appris n'ont jamais vus, pour mesurer l'ingestion HORS de 2Wiki (`mesures/banc_musique.py`, PLAN §8.9).
     "musique-dev": {"jsonl_musique": DONNEES / "jeux" / "musique" / "musique_ans_v1.0_dev.jsonl", "seuil_groupe": 3},
+    # 20 000 articles entiers de Wikipédia anglais tirés dans le partage test du jeu V2 (PLAN §8.11) : le corpus est écrit d'avance par
+    # `jeux/wikidata_source_test.py` (data/corpus/wikidata-test.txt et .titres.txt), il n'y a rien à exporter ; le banc est
+    # `mesures/banc_wikidata.py`, sur les faits Wikidata alignés de ces articles.
+    "wikidata-test": {"corpus_ecrit_par": "jeux/wikidata_source_test.py", "seuil_groupe": 3},
 }
 
 
@@ -927,6 +931,8 @@ def main(argv: list[str] | None = None) -> None:
             n = exporter_contextes_2wiki(spec["json"], corpus_texte, titres_fichier, args.limite)
         elif "jsonl_musique" in spec:
             n = exporter_paragraphes_musique(spec["jsonl_musique"], corpus_texte, titres_fichier, args.limite)
+        elif "corpus_ecrit_par" in spec:
+            raise SystemExit(f"{corpus_texte} manque : il s'écrit avec poc/{spec['corpus_ecrit_par']}")
         else:
             n = exporter_corpus(spec["parquet"], corpus_texte, titres_fichier, args.limite)
         print(f"│  corpus     {n:,} articles exportés en {time.time() - t0:.0f} s → {corpus_texte}")

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Aligne les faits Wikidata sur le texte de Wikipédia anglais : le corrigé d'ingestion V2 (PLAN-INTELLECT §8.10, étapes 3 et 5).
+"""Aligne les faits Wikidata sur le texte de Wikipédia anglais : le corrigé d'ingestion V2 (PLAN-INTELLECT §8.11, étapes 3 et 5).
 
     .venv/bin/python poc/jeux/wikidata_aligner.py exclus                 # les articles des jeux d'évaluation (2Wiki, MuSiQue, HotpotQA, PopQA)
     .venv/bin/python poc/jeux/wikidata_aligner.py aligner --processus 40 # les 512 parts du corpus, reprise par part
@@ -611,7 +611,7 @@ def aligner_article(titre: str, q: int, texte: str, fiches: Fiches) -> dict:
 # ---------------------------------------------------------------------------------------------------------------------------------
 # Les filtres (étape 4 : réglés par l'audit)
 
-# Les filtres par relation, posés après l'audit (PLAN §8.10) : une relation dont le bruit lu dépasse 20 % exige ici un mot dans la phrase.
+# Les filtres par relation, posés après l'audit (PLAN §8.11) : une relation dont le bruit lu dépasse 20 % exige ici un mot dans la phrase.
 FILTRES_PAR_RELATION: dict[str, re.Pattern] = {}
 
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""L'audit du bruit du corrigé V2 (PLAN-INTELLECT §8.10, étape 4) : tire des faits alignés et des négatifs, et mesure les jugements lus.
+"""L'audit du bruit du corrigé V2 (PLAN-INTELLECT §8.11, étape 4) : tire des faits alignés et des négatifs, et mesure les jugements lus.
 
     .venv/bin/python poc/mesures/audit_wikidata.py tirer --vague 1        # 300 faits (30 relations les plus fréquentes + rares) + 100 négatifs
     .venv/bin/python poc/mesures/audit_wikidata.py mesurer --vague 1      # le bruit par relation, avant et après le filtre

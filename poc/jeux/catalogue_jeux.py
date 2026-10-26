@@ -160,7 +160,7 @@ JEUX: dict[str, dict] = {
         "compte": "parquet",
         "attendu": 5_810,
     },
-    # ---- Wikidata (ajouté le 26 octobre 2026, PLAN-INTELLECT §8 « Le jeu V2 Wikipédia × Wikidata ») : le corrigé
+    # ---- Wikidata (ajouté le 26 octobre 2026, PLAN-INTELLECT §8.11 « Le jeu V2 Wikipédia × Wikidata ») : le corrigé
     # ---- d'ingestion fabriqué par alignement des faits Wikidata sur le texte de Wikipédia anglais.
     "wikidata": {
         "source": "http-fichiers",

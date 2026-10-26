@@ -1,4 +1,4 @@
-"""Tests de l'extraction Wikidata (poc/jeux/wikidata_extraire.py, PLAN-INTELLECT §8.10 étapes 1 et 2) et du téléchargement par morceaux.
+"""Tests de l'extraction Wikidata (poc/jeux/wikidata_extraire.py, PLAN-INTELLECT §8.11 étapes 1 et 2) et du téléchargement par morceaux.
 
 Les cas : un n-uplet SQL avec apostrophes échappées, une chaîne N-Triples en \\uXXXX, un morceau du dump (un fait gardé, un fait d'un
 élément sans article écarté, un identifiant externe écarté, un libellé anglais, un alias « mul », un libellé allemand écarté), la coupe
@@ -78,3 +78,13 @@ def test_construire_base(tmp_path):
     assert db.execute("SELECT COUNT(*) FROM nom WHERE q = 555").fetchone()[0] == 0   # ni sujet ni objet : pas gardé
     assert dict(db.execute("SELECT forme, q FROM titre_unique")) == {"George Washington": 23, "Westmoreland County, Virginia": 494413}
     assert 910 not in proprietes_gardees({910: ("WikibaseItem", "topic's main category")})
+
+
+def test_remplir_case():
+    from jeux.wikidata_extraire import remplir_case
+    flux = io.BytesIO(b"a\nbb\ncc\n")
+    tampon = bytearray(16)
+    longueur, reste, fini = remplir_case(flux, memoryview(tampon), b"", 4)
+    assert (bytes(tampon[:longueur]), reste, fini) == (b"a\n", b"bb", False)
+    longueur, reste, fini = remplir_case(flux, memoryview(tampon), reste, 4)
+    assert (bytes(tampon[:longueur]), reste, fini) == (b"bb\ncc\n", b"", False)

@@ -342,9 +342,13 @@ def ecrire_manifeste(nom: str, jeu: dict, dossier: Path, version: str) -> dict:
 
     Exemple : pour wikipedia-simple, un fichier de 156 885 218 octets, sa somme, `"version": "<commit Hugging Face>"`.
     """
+    # un jeu de plusieurs fichiers HTTP (Wikidata) : seulement les fichiers téléchargés, pas ce qu'on en extrait dans le même dossier
+    choisis = [dossier / f["fichier"] for f in jeu["fichiers_http"]] if "fichiers_http" in jeu else fichiers_de(dossier)
+    sha1 = {f["fichier"]: f["sha1"] for f in jeu.get("fichiers_http", []) if f.get("sha1")}
     fichiers = [
         {"chemin": str(p.relative_to(dossier)), "octets": p.stat().st_size, "sha256": sha256_fichier(p)}
-        for p in fichiers_de(dossier)
+        | ({"sha1_publie_verifie": sha1[p.name]} if p.name in sha1 else {})
+        for p in choisis
     ]
     manifeste = {
         "nom": nom,

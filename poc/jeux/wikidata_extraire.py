@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Extrait de Wikidata (dump « truthy ») et des tables de Wikipédia anglais ce qu'il faut pour aligner les faits sur le texte
-(PLAN-INTELLECT §8.10 « Le jeu V2 Wikipédia × Wikidata », étapes 1 et 2).
+(PLAN-INTELLECT §8.11 « Le jeu V2 Wikipédia × Wikidata », étapes 1 et 2).
 
     .venv/bin/python poc/jeux/wikidata_extraire.py titres            # tables enwiki → titre ↔ élément Wikidata (≈ 5 min)
     .venv/bin/python poc/jeux/wikidata_extraire.py proprietes        # type et libellé anglais de chaque propriété (SPARQL, 10 s)
@@ -357,6 +357,7 @@ def valeur_objet(objet: bytes, sorte: str) -> str | None:
 
 
 _CONTEXTE: dict = {}
+CASES = 48                   # cases de mémoire partagée de TAILLE_MORCEAU (+ marge) : 3 Go en vol au plus
 
 
 def _garde(q: int) -> bool:
@@ -364,11 +365,8 @@ def _garde(q: int) -> bool:
     return q < len(gardes) and bool(gardes[q])
 
 
-def _travail_morceau(args: tuple[int, bytes]) -> tuple[int, dict]:
-    """Un ouvrier : un morceau → ses deux fichiers (écrits sous un nom provisoire puis renommés : un morceau écrit est complet)."""
-    numero, lignes = args
-    faits, noms, comptes = lire_morceau(lignes, _garde, _CONTEXTE["sortes"])
-    dossier = _CONTEXTE["dossier"]
+def ecrire_morceau(dossier: Path, numero: int, faits: list[str], noms: list[str]) -> None:
+    """Les deux fichiers d'un morceau, écrits sous un nom provisoire puis renommés : un morceau présent sur le disque est complet."""
     for nom, contenu in (("faits", faits), ("libelles", noms)):
         chemin = dossier / f"{nom}-{numero:06d}.tsv.gz"
         provisoire = chemin.with_suffix(".tmp")
@@ -376,8 +374,17 @@ def _travail_morceau(args: tuple[int, bytes]) -> tuple[int, dict]:
             if contenu:
                 f.write("\n".join(contenu) + "\n")
         provisoire.replace(chemin)
-    comptes["octets"] = len(lignes)
-    return numero, dict(comptes)
+
+
+def _travail_case(args: tuple[int, int, int]) -> tuple[int, int, dict]:
+    """Un ouvrier : le morceau `numero` posé dans la case `case` de la mémoire partagée (`longueur` octets) → ses deux fichiers ; rend la
+    case pour qu'elle soit réutilisée."""
+    numero, case, longueur = args
+    lignes = bytes(_CONTEXTE["cases"][case].buf[:longueur])
+    faits, noms, comptes = lire_morceau(lignes, _garde, _CONTEXTE["sortes"])
+    ecrire_morceau(_CONTEXTE["dossier"], numero, faits, noms)
+    comptes["octets"] = longueur
+    return numero, case, dict(comptes)
 
 
 def morceaux_du_flux(flux, taille: int = TAILLE_MORCEAU):
@@ -402,7 +409,24 @@ def morceaux_du_flux(flux, taille: int = TAILLE_MORCEAU):
         yield numero, reste
 
 
-def extraire_dump(dump: Path = DUMP, extrait: Path = EXTRAIT, processus: int = 40, fils_bz2: int = 16,
+def remplir_case(flux, tampon, reste: bytes, taille: int = TAILLE_MORCEAU) -> tuple[int, bytes, bool]:
+    """Pose dans `tampon` (une case de mémoire partagée) la fin du morceau précédent puis `taille` octets du flux, et coupe à la dernière
+    fin de ligne ; rend (longueur utile, nouveau reste, flux fini ?). Le découpage est celui de `morceaux_du_flux` (mêmes morceaux).
+    Exemple : flux b"a\\nbb\\ncc\\n", taille 4, reste b"" → (2, b"bb", faux) : la case tient b"a\\n"."""
+    tampon[:len(reste)] = reste
+    lu = flux.readinto(tampon[len(reste):len(reste) + taille])
+    total = len(reste) + lu
+    if lu == 0:
+        return total, b"", True
+    debut_recherche = max(0, total - (4 << 20))
+    coupe = bytes(tampon[debut_recherche:total]).rfind(b"\n")
+    if coupe < 0:
+        raise ValueError("une ligne de plus de 4 Mio dans le dump")
+    coupe += debut_recherche
+    return coupe + 1, bytes(tampon[coupe + 1:total]), False
+
+
+def extraire_dump(dump: Path = DUMP, extrait: Path = EXTRAIT, processus: int = 40, fils_bz2: int = 24,
                   limite_morceaux: int | None = None) -> dict:
     """La passe sur le dump (voir l'en-tête). Rend les comptes ; écrit `extrait/dump/…` et `extrait/dump.stats.json`.
 
@@ -410,8 +434,13 @@ def extraire_dump(dump: Path = DUMP, extrait: Path = EXTRAIT, processus: int = 4
     recalcule que les morceaux absents (la décompression, elle, repasse sur tout le flux : ~15 min).
     Ce qu'elle fait : les éléments qui ont un article anglais (`enwiki_q.tsv`) deviennent un tableau d'octets indexé par Q, hérité
     par les ouvriers (fork) ; les propriétés gardées (`proprietes.tsv`, `TYPES_GARDES`) ; le flux décompressé (indexed_bzip2,
-    `fils_bz2` fils) est coupé en morceaux envoyés à `processus` ouvriers.
+    `fils_bz2` fils, ~1 Go/s) est versé directement dans `CASES` cases de mémoire partagée (`remplir_case` : aucune copie par les tuyaux
+    du bassin — la première version les envoyait en octets et plafonnait à 150 Mo/s) ; un ouvrier reçoit (numéro, case, longueur),
+    traite le morceau et rend la case.
     """
+    import queue
+    from multiprocessing import shared_memory
+
     import indexed_bzip2
     import numpy as np
 
@@ -421,45 +450,58 @@ def extraire_dump(dump: Path = DUMP, extrait: Path = EXTRAIT, processus: int = 4
     qs = [int(l.split("\t", 1)[0]) for l in open(extrait / "enwiki_q.tsv", encoding="utf-8")]
     gardes = np.zeros(max(qs) + 1, dtype=np.uint8)
     gardes[np.array(qs)] = 1
-    _CONTEXTE["gardes"] = gardes
-    _CONTEXTE["sortes"] = {p: TYPES_GARDES[s] for p, (s, _) in lire_proprietes(extrait).items() if s in TYPES_GARDES}
-    _CONTEXTE["dossier"] = sortie
+    cases = [shared_memory.SharedMemory(create=True, size=TAILLE_MORCEAU + (8 << 20)) for _ in range(CASES)]
+    _CONTEXTE.update({"gardes": gardes, "dossier": sortie, "cases": cases,
+                      "sortes": {p: TYPES_GARDES[s] for p, (s, _) in lire_proprietes(extrait).items() if s in TYPES_GARDES}})
     faits_ok = {int(p.name[6:12]) for p in sortie.glob("faits-*.tsv.gz")}
     noms_ok = {int(p.name[9:15]) for p in sortie.glob("libelles-*.tsv.gz")}
     deja = faits_ok & noms_ok
     comptes: Counter = Counter()
+    libres: queue.Queue = queue.Queue()
+    for i in range(CASES):
+        libres.put(i)
     journal = open(extrait / "dump.journal", "a", encoding="utf-8")
+    try:
+        with multiprocessing.get_context("fork").Pool(processus) as pool, \
+                indexed_bzip2.open(str(dump), parallelization=fils_bz2) as flux:
+            reste, numero, fini = b"", 0, False
 
-    import threading
+            def recevoir(resultat) -> None:
+                _, case, c = resultat
+                comptes.update(c)
+                comptes["morceaux_faits"] += 1
+                libres.put(case)
 
-    # le bassin lit le générateur aussi vite qu'il peut : sans ce frein, les morceaux décompressés (64 Mo chacun) s'entassent en
-    # mémoire quand les ouvriers vont moins vite que la décompression
-    en_vol = threading.BoundedSemaphore(2 * processus)
-
-    def a_faire():
-        with indexed_bzip2.open(str(dump), parallelization=fils_bz2) as flux:
-            for numero, lignes in morceaux_du_flux(flux):
-                if limite_morceaux is not None and numero >= limite_morceaux:
-                    return
+            erreurs: list = []
+            while not fini and (limite_morceaux is None or numero < limite_morceaux):
+                case = libres.get()
+                longueur, reste, fini = remplir_case(flux, cases[case].buf, reste)
+                if longueur == 0:
+                    libres.put(case)
+                    break
                 if numero in deja:
                     comptes["morceaux_sautes"] += 1
-                    continue
-                en_vol.acquire()
-                yield numero, lignes
-
-    contexte = multiprocessing.get_context("fork")
-    with contexte.Pool(processus) as pool:
-        for n, (numero, c) in enumerate(pool.imap_unordered(_travail_morceau, a_faire(), chunksize=1)):
-            en_vol.release()
-            comptes.update(c)
-            comptes["morceaux_faits"] += 1
-            if n % 50 == 0:
-                ecoule = time.time() - debut
-                journal.write(f"{time.strftime('%H:%M:%S')} morceau {numero} ; {comptes['octets'] / 1e9:,.1f} Go lus en {ecoule:,.0f} s "
-                              f"({comptes['octets'] / 1e6 / max(ecoule, 1):,.0f} Mo/s) ; faits gardés {comptes['faits_gardes']:,} ; "
-                              f"noms {comptes['noms_L'] + comptes['noms_A']:,}\n")
-                journal.flush()
-    stats = dict(comptes) | {"duree_s": round(time.time() - debut, 1), "complet": limite_morceaux is None}
+                    libres.put(case)
+                else:
+                    pool.apply_async(_travail_case, ((numero, case, longueur),), callback=recevoir, error_callback=erreurs.append)
+                numero += 1
+                if numero % 100 == 0:
+                    ecoule = time.time() - debut
+                    journal.write(f"{time.strftime('%H:%M:%S')} morceau {numero} ; {comptes['octets'] / 1e9:,.1f} Go traités en "
+                                  f"{ecoule:,.0f} s ({comptes['octets'] / 1e6 / max(ecoule, 1):,.0f} Mo/s) ; faits gardés "
+                                  f"{comptes['faits_gardes']:,} ; noms {comptes['noms_L'] + comptes['noms_A']:,}\n")
+                    journal.flush()
+                if erreurs:
+                    raise erreurs[0]
+            pool.close()
+            pool.join()
+            if erreurs:
+                raise erreurs[0]
+    finally:
+        for c in cases:
+            c.close()
+            c.unlink()
+    stats = dict(comptes) | {"morceaux": numero, "duree_s": round(time.time() - debut, 1), "complet": limite_morceaux is None}
     (extrait / "dump.stats.json").write_text(json.dumps(stats, ensure_ascii=False, indent=1), encoding="utf-8")
     journal.write(f"{time.strftime('%H:%M:%S')} fini : {json.dumps(stats, ensure_ascii=False)}\n")
     journal.close()
@@ -574,7 +616,7 @@ def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     p.add_argument("etape", choices=["titres", "proprietes", "dump", "base"])
     p.add_argument("--processus", type=int, default=40)
-    p.add_argument("--fils-bz2", type=int, default=16)
+    p.add_argument("--fils-bz2", type=int, default=24)
     p.add_argument("--morceaux-max", type=int, default=None, help="s'arrêter après N morceaux (essai)")
     a = p.parse_args(argv)
     if a.etape == "titres":
