@@ -2424,6 +2424,14 @@ entre elles), faits absents des paragraphes fournis (258 pères), contradictions
   s'il gagne sur le test.
 - **8.5.6 Les erreurs restantes du modèle** (rôle mother/father confondu, →agent→ au lieu de →lieu_naissance→, arrêts) suivies par
   `dev.json.marcheur.erreurs.md` recalculé à chaque passage ; cible : ≥ 90 % sur les questions dont la base a le chemin.
+- **8.5.7 Répondre « je ne sais pas »** (décidé par l'utilisateur le 26 octobre 2026 au soir). Trois cas, vus depuis la base, sans corrigé :
+  (1) le fait est en base avec une valeur (ou une valeur plus comptée que les autres) → répondre ; (2) le fait n'y est pas — « What
+  nationality is Geodeung of Geumgwan Gaya's mother? » : aucun lien `mere` pour Geodeung, aucun paragraphe ne la nomme → **« je ne sais
+  pas »** ; (3) plusieurs valeurs à égalité de compte (deux pères à 1 chacun) → **« je ne sais pas »**, pas de tirage. La base ne sait
+  jamais qu'un fait est faux, seulement qu'elle ne l'a pas : la réponse n'est jamais « il n'en a pas ». Conséquence pour l'entraînement :
+  les questions écartées de `train.sachable.json` (39 893 non strictes sur 167 454) ne sont pas jetées ; celles dont un fait manque en base
+  servent d'exemples dont la sortie attendue est « je ne sais pas ». Mesures : précision quand il répond, refus justifiés (la base n'avait
+  pas le fait), refus injustifiés (elle l'avait, sans égalité). État : décidé ; à coder quand le marcheur reprend.
 
 ## 8.6 — L'interface générative (après 8.5)
 
