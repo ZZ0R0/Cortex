@@ -1800,6 +1800,63 @@ où la réponse est la même mais l'alias qui la validait a changé de nœud. L'
 reconstruit avec ce code (404 672 formes, monde 6 270 457). Tests : `test_identite.py` (ordinaux, générations, niveau 3, `canonique_connue`),
 `test_parente.py` (le cas Compton).
 
+**Le lecteur intégré (26 octobre 2026, §8.3.2 ; `poc/ingestion/passe_lecteur.py`, `regles/lecteur_appris.py`, `lecteur.py`,
+`entrainer_lecteur.py`, `jeux/supervision_distante.py --declencheurs`, `tests/test_lecteur.py` ; commits ccc74f8, 33be982).** Décidé.
+*Le défaut* : la règle du lecteur appris chargeait le modèle sur la carte dans chacun des 12 ouvriers de l'ingestion (690 Mo chacun) ; la
+base Wikipédia-01 s'est arrêtée sur `CUDA out of memory`. *Ce qui est fait* : **une passe de lecture séparée**. Pour une source, 7 ouvriers
+sur le processeur refont, part par part, le chemin exact de l'ingestion jusqu'à la règle (`operations_du_document`, mêmes groupes nominaux,
+mêmes titres) et rendent les candidats que la règle soumettrait (une paire sujet / objet dans une phrase : « pervert » / « jonathan yudis ») ;
+UN processus tient le modèle sur la carte, les prédit par lots et écrit `<parts>/lecteur/partNNNN.jsonl.gz` — une ligne par candidat :
+document, phrase, sujet, objet, relation la plus probable, confiance, et une empreinte (blake2b de 8 octets du titre, de la phrase en jetons
+et des deux étendues) ; les seuils par relation vont dans `lecteur/seuils.json`. Les fichiers sont dans un sous-dossier : à la racine,
+`part0000.lecteur.jsonl.gz` était lu comme une part d'analyse (1 024 « parts » au lieu de 512 pendant quelques minutes). Pendant l'ingestion,
+la règle ne charge plus aucun modèle : elle recalcule les candidats de son paragraphe, retrouve chaque prédiction par son empreinte dans le
+fichier de la part en cours (une ligne dans `vers_takalaya._travail_operations` : `_CONTEXTE_INGESTION["part_en_cours"]`), applique le seuil,
+écrit au format des règles ; sans fichier, elle n'écrit rien et le dit une fois ; un candidat sans prédiction est compté et dit par part.
+Deux tours, parce que `ramener_references` se sert des faits déjà lus : le tour 2 refait le chemin avec les prédictions du tour 1 ; sur
+2wiki-contextes il trouve 0 candidat nouveau, et l'ingestion n'en signale aucun manquant. *Débit* : 2wiki-contextes, 512 parts, 54 957
+documents, 1 072 788 candidats (169 978 phrases) en 38 s au tour 1 (carte 19 s, 56 427 candidats/s), tour 2 27 s ; 26 Mo de prédictions.
+Wikipédia, 7 parts (50 715 documents) : 8 424 788 candidats (1 095 972 phrases) en 863 s, dont 127 s sur la carte — 0,49 part/min, donc
+≈ 17 h 30 pour les 512 parts à 7 ouvriers ; le goulot est le chemin de l'ingestion lui-même (0,73 s par document sur les 300 premiers de
+part0000, dont 7 % pour la règle du lecteur et 34 % pour `lieux._dependants`), pas la carte. Une campagne Wikipédia doit passer part par
+lot de 24 (`--parts-debut`, `--parts-max`), comme `wikipedia_par_etapes.py`, pour que les groupes nominaux soient ceux de l'ingestion.
+**Les relations faibles, par les données** : *les déclencheurs sûrs* — dans les paragraphes de train (hors phrases déjà étiquetées, hors toute
+phrase d'un paragraphe de dev), une phrase de l'article d'une personne dont le sujet est l'article (nom écrit, pronom, première phrase) et où
+un nom propre suit immédiatement « born in », « died in/at », « buried in », « his mother, », « son of A and B » (A père, B mère), « his
+brother », « his son », « studied at », « graduated from », « worked for » (objet d'organisation seulement), « music composed by » : 28 398
+positifs (place of birth 14 202, educated at 2 873, place of death 2 721, sibling 2 184, composer 1 639, child 1 610, father 1 239, mother 857,
+place of burial 715, employer 358), 114 s à 7 processus. Deux audits de 50 par relation lus à la main. Lecture 1 : les objets coupés
+(« [Cairo] University », « [Mexico] City »), « died in 1910, and is buried in Belfast » pris pour le lieu de mort, « He married X, daughter of
+A and B » (B est la mère de X), « works by Scriabin » pris pour un employeur. Filtres : l'objet prolongé de sa tête (University, School, City,
+Cemetery…), l'écart entre le déclencheur et l'objet sans « and / buried / born », aucun nom propre entre le sujet et un déclencheur de parenté,
+« married » interdit avant « daughter of ». Lecture 2 (après filtres) : child 48 / 50, composer 48, educated at 46, place of birth 48, place of
+death 49, place of burial 46, sibling 48, mother 47 (2 ordres inversés « daughter of María … and Carlos »), father 43 (3 inversés, 4 objets
+« Puerto Rican », « Sultan », « Kurdish », « Manager » — filtrés ensuite), employer 41 (personnes, objets coupés — restreint ensuite aux noms
+d'organisation : 535 → 358). *Les candidats* : à l'ingestion, « born in St Austell, Cornwall » est UN mot `st austell cornwall`
+(`fusionner_noms_propres` relie l'apposition), alors que la preuve ne marque que « St Austell » : à l'entraînement, l'objet d'un lieu couvre
+maintenant sa chaîne « , Région, Pays » (`lecteur.fin_de_la_chaine_de_lieux`). **F1 par relation sur dev, petit modèle avant → après**
+(avant réévalué avec les chaînes) : place of birth 0,686 → 0,706, place of death 0,545 → 0,580, child 0,508 → 0,582, employer 0,405 → 0,469,
+place of burial 0,436 → 0,467, sibling 0,532 → 0,538, educated at 0,765 → 0,773, mother 0,788 → 0,789, composer 0,775 → 0,769 ; micro 0,920 →
+0,921. Les chaînes seules (sans déclencheurs) : child 0,386, employer 0,417 — le gain de ces deux-là vient des déclencheurs. Le rappel sur dev
+reste bas parce que dev est lui-même de la supervision distante : sur 24 « place of birth / death » de dev manqués, lus, 20 phrases ne disent
+pas la relation (« she led a quiet life in Florence », « king of Babylon »). MiniLM (0,933 micro) reste à 1,2 point : pas de bascule (la règle
+était > 3 points). Le modèle installé : `poc/data/modeles/lecteur.pt` = `lecteur.petit.v2.pt`. **De bout en bout**, 2wiki-contextes, même
+arbre, coup sur coup, 7 processus (8 au plus sur la machine partagée) : témoin sans lecteur (`CORTEX_SANS_LECTEUR=1`) → avec la passe.
+*Banc* : écrit juste 24 150 → 27 333 (77,6 → 87,8 %), écrit faux 689 → 906, non écrit 5 826 → 2 547 ; par relation (juste) director 85,0 →
+96,2 %, father 74,8 → 89,5, spouse 65,6 → 88,5, country 49,8 → 84,8, performer 60,1 → 85,9, composer 21,8 → 55,7, educated at 34,5 → 52,2,
+country of citizenship 79,9 → 88,7, country of origin 83,6 → 91,2, place of birth 54,3 → 64,0, mother 65,6 → 75,6, cause of death 6,4 → 35,9,
+place of death 32,5 → 35,0, place of burial 27,6 → 29,5, employer 4,7 → 10,1, child 45,8 → 46,7, sibling 64,2 → 67,0. Les faux montent surtout
+sur father (61 → 147), country of citizenship (41 → 108), place of birth (109 → 164), composer (1 → 24) : une part sont des graphies (« Erik »
+pour « Erik the Red », « holy roman emperor henry iii »), d'autres de vraies erreurs (« Inanna » comme père, « born Daniel Faid Hamidou » pris
+pour un lieu — filtré, comme un nom de mois). Les seuils calés à 95 et 97 % de précision sur la validation (au lieu de 90 %) : juste 27 052 /
+faux 844, puis 26 834 / 795 — la hausse des faux ne disparaît pas sans perdre la moitié du gain ; gardé 90 %. Restreindre la nationalité aux
+pays connus (`lieux.PAYS`) : 143 justes de moins pour 15 faux de moins, retiré. Sur les 28 exemples « règle » de `audit_banc.txt`, le lecteur
+en écrit 18 juste (« directed by J. Walter Ruben », « son of Lugaid Íardonn », « Świętosława of Poland », « Lăpuș in Romania »), 2 faux.
+*Couverture stricte* : 84,2 → 88,9 % des triplets, questions entières 66,7 → 75,9 %. *Compose* (`dev.json`, 12 576 questions) : justes 5 336 →
+6 519 (42,4 → 51,8 %), fausses 505 → 869 ; « saut vide : father » 1 326 → « ambigu : father » 1 475 — le lecteur écrit plusieurs pères pour un
+même enfant (graphies non rattachées, ou un faux), et compose refuse ; c'est le prochain levier, côté identité. **Ouvert** : la cible « juste ≥
+90 % par relation » n'est atteinte que pour director, dates, country of origin ; « faux sans hausse » n'est pas tenu (+217).
+
 ## 7.3 — Le calendrier, et les points de décision
 
 | Phase | Durée estimée | Décision à prendre avant |
