@@ -2451,6 +2451,8 @@ passer d'un nom à un nom plus long qui le contient est un saut »), dans cet or
 1. **La clé d'un article est son titre complet** (parenthèse comprise) ; la forme courte devient un nœud partagé relié par `alias` à
    chaque homonyme. Mesure : sujets à plusieurs valeurs, verdict strict. *Fait le 26 octobre (§7.4 « La clé d'article ») : juste et lu
    76,11 → 76,94 %, faits à plusieurs valeurs 8 341 → 8 057, écrit juste 27 289 → 27 286, compose 6 923 → 7 009.*
+   *Changé le 26 octobre au soir (point 5) : la forme courte est reliée à chaque clé par `precise` (et la clé à elle par `generalise`),
+   plus par `alias` — « fame » et « fame (1936 film) » ne sont pas la même chose écrite autrement.*
 2. **Les liens `précise` / `généralise`** entre noms (le saut entre un nom et un nom plus long qui le contient) : au moins deux mots
    dans le nom court, un rang différent (2nd / 3rd, II / III) ne se relie jamais, pas de passage court → long → autre court, nombre de
    cibles borné. D'abord en liens (sans changer takalaya) ; en composés imbriqués si la mesure montre que le saut sert. Mesure : les
@@ -2464,3 +2466,47 @@ passer d'un nom à un nom plus long qui le contient est un saut »), dans cet or
 4. **L'outil de démonstrations guidées** réparé (les 547 chaînes continues qu'il ne trouve pas). Mesure : l'écart « un chemin existe » /
    « suit les preuves » se ferme.
 Les étapes 1, 3 et 4 partent en parallèle ; la 2 après la 1. La mesure « au vert » par question entre au banc.
+
+5. **Les homonymes absorbés par les alias** (décidé le 26 octobre au soir ; règle : `alias` veut dire « la même chose écrite
+   autrement », il ne relie jamais deux entités distinctes ; fait).
+   - *Le constat.* Le banc, la couverture et le marcheur traversent `alias` sans compter de saut. Sur la base canonique (commit a1526b4),
+     2 840 faits sont « juste ambigu » ou « juste non lu » ; pour 1 088 d'entre eux, la valeur fausse la plus comptée est portée par un
+     AUTRE sujet que celui qui porte la juste. Exemple : « Henry IV of France », mère : la base écrit `henry iv of france →alias→ henry iv`
+     (sa forme courte) ; douze autres noms longs ont le même alias (`emperor henry iv`, `henry iv of castile`…) ; le nœud `henry iv` porte
+     `agnes of poitou`, la mère de l'empereur, et le banc la lisait à égalité avec Jeanne d'Albret.
+   - *Les chemins, chiffrés sur les 1 088* (script de diagnostic, provenance de chaque alias par instrumentation de l'ingestion) :
+     **747 par une heuristique du banc**, `titres_apparentes` — un titre du contexte qui ressemble au nom est ajouté au sujet, même quand le
+     sujet a son propre paragraphe (« Juan Carlos (footballer, born 1965) » pour « Juan Carlos Gumucio », « The Condemned 2 » pour « The
+     Condemned ») ; **98 par `cles_du_contexte`**, qui rendait tous les homonymes quand la question n'en cite aucun (« naked hearts (1916
+     film) » de Rupert Julian pour « Naked Hearts » d'Édouard Luntz) ; **47 par le résolveur**, qui ajoutait la suite des lemmes même
+     quand elle nomme autre chose (« A Dream or Two Ago » → `dream`, « The Iron Man » → `iron man`) ; **174 par un `alias` de la base vers
+     un nom court partagé** — écrit par la consolidation 73, la règle de parenté 53, l'identité 25, le sujet au titre 17, la première phrase
+     13 ; **0 par le lien de la clé d'article** (déjà écarté par `couverture.est_lien_d_homonyme`) ; 22 autres (le sujet résolu lui-même).
+   - *Ce qui est fait.* Ingestion : `ingestion/homonymes.py`, une passe après la consolidation et avant les précisions — un nom court dont
+     deux voisins par `alias` qui le contiennent ne peuvent pas être la même personne (mots porteurs non inclus l'un dans l'autre, ou rangs
+     différents : `henry iv`, `james tuchet`, `kim jong`, `ada` pour « ada oklahoma » et « ada ohio ») perd ces alias ; deux nœuds qui sont
+     chacun l'article d'un titre différent du corpus aussi (`henry ford` / `henry ford ii`, `wrong turn` / `wrong turn 5: bloodlines`) ;
+     l'alias passe à 0 et `court →precise→ long`, `long →generalise→ court` sont écrits quand le court est contenu dans le long. Sur
+     2wiki-contextes : 4 094 alias retirés sur 33 472 (nœud partagé 3 971, deux articles 123), 4 036 paires precise/generalise ; par
+     provenance : parenté 2 292, consolidation 907, lieux 287, lecteur appris 279, identité 248, sujet au titre 201, première phrase 102.
+     Témoin : `CORTEX_SANS_HOMONYMES=1`. Le lien de la clé d'article devient `precise` / `generalise` (`CORTEX_SANS_CORRECTION=cle_precise`
+     pour le témoin ; sans effet mesurable au banc). Banc : `titres_apparentes` ne rend rien quand le nom a son propre paragraphe, et parmi
+     plusieurs titres les plus proches (score de mots partagés) ; la partie avant la virgule égale au nom compte (« Henry III, Holy Roman
+     Emperor » pour « Henry III ») ; `cles_du_contexte` rend le titre nu seul quand il est dans le contexte (255 faits sur 256 du dev ont
+     leur bonne valeur sur le titre nu) ; le résolveur n'ajoute plus une suite de lemmes d'un seul mot ni privée de l'article de tête ;
+     `Chemins.gratuits` ignore un lien de compte 0 ; « i », « v », « x » sont des numéros dans `mots_de_contenu`.
+   - *Mesuré* (base `2wiki-contextes.homonymes.rkyv`, banc corrigé ; entre parenthèses le banc corrigé seul sur la base canonique) : écrit
+     juste 28 164 → 28 160 (28 182) ; écrit faux 764 → 749 (741) ; **juste et lu 25 307 → 26 294, 81,3 → 84,5 %** (26 194) ; ambigu 1 947 →
+     1 290 ; non lu 893 → 559 ; plusieurs valeurs 9 527 → 8 253 ; questions strictement sachables 7 626 → 8 418 (`dev.sachable.json` pas
+     réécrit). Par relation, juste et lu : director 91,3 → 95,9 %, publication date 88,8 → 97,1 %, father 74,6 → 77,8 %, mother 74,5 →
+     79,6 %, spouse 71,7 → 74,5 %. 30 faits corrigés lus à la main : 30 lisent la valeur de la preuve. Chaîne continue sur
+     `dev.sachable.json` (7 626 questions), tous sauts permis : 7 191 → 7 234 (sauts par alias seuls : 7 132 → 7 108, directs 7 031 → 7 026 ; les alias devenus
+     precise). Compose : 7 792 → 7 780 (62,0 → 61,9 %) — les 12 perdues donnaient la même réponse, jugée juste avant par une chaîne
+     d'alias à travers un nœud partagé (« thomas butler » pour « James Butler, 3rd Earl of Ormond » par `earl ormond`). Le nouveau faux
+     de la passe (+8 au banc corrigé) : 7 sur 10 lus étaient justes avant par absorption (« william » pour « William the Silent »,
+     « holy roman emperor » pour « Charles V »).
+   - *Essayé et rejeté* : retirer aussi tout alias vers un nom d'un seul mot porteur (`CORTEX_HOMONYMES=…,ambigu`) — 9 491 alias retirés,
+     écrit juste 28 182 → 25 977, faux 741 → 2 912 (les adjectifs de nationalité, « american » → « united states », en sont).
+   - *Ouvert* : le marcheur (`Marcheur.alias`) suit les alias dans les deux sens sans écarter les liens d'homonymes ; sur la nouvelle base,
+     les 4 094 alias retirés et les 2 639 liens de clé deviennent des sorties `precise` / `generalise` ordinaires (un pas, à apprendre) —
+     à mesurer quand le marcheur reprend. `compose.meme_par_alias` mêle les deux sens et lit les alias de compte 0 vers l'avant.

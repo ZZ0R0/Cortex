@@ -80,6 +80,7 @@ CORRECTIONS = {
     "pays_lieu": "lieux._pays_par_la_premiere_phrase : « Pleshkovo is a rural locality … Altai Krai, Russia » → pays",
     "cause_mort": "die{possession | origine: X} → die{cause: X} (« died of a heart attack »)",
     "cle_article": "entites.cle_du_sujet : l'article dont la forme courte est partagée a pour nœud son titre complet, « fame (1936 film) »",
+    "cle_precise": "operations_a_la_cle : la forme courte partagée et la clé sont reliées par precise / generalise, plus par alias (deux entités)",
 }
 
 SOURCES = {
@@ -360,14 +361,19 @@ def operations_du_document(mots: list[Mot], titre: str | None, groupes_connus: s
 
 def operations_a_la_cle(operations: list[tuple], titre: str | None) -> list[tuple]:
     """Les opérations d'un article homonyme réécrites sur sa clé : la forme courte du titre devient la clé complète, et la forme courte
-    reçoit un lien `alias` vers la clé (le nœud partagé, un lien par homonyme).
+    est reliée à la clé par `precise` (et la clé à elle par `generalise`) : le nœud partagé, un lien par homonyme.
 
     À quoi ça sert : toute la chaîne (fusion du titre, pronoms, sujet au titre, identité, règles, extracteur) écrit le sujet de l'article sous
     `forme_du_titre(titre)` — c'est sous cette forme qu'elle le trouve dans le texte. Pour « The Uninvited Guest (1923 film) », c'était aussi le
     nœud des trois autres « The Uninvited Guest » : la base leur donnait huit réalisateurs. La substitution se fait une fois, à la fin, sur les
     chaînes écrites, pour que les règles qui comparent un mot à `forme_du_titre(titre)` restent justes.
     Exemple : titre « Fame (1936 film) », `fame` partagée → `("evenement", "direct", [("agent", "leslie s. hiscott"), ("patient", "fame")],
-    False)` devient `… ("patient", "fame (1936 film)") …`, et `("lien", "fame", "alias", "fame (1936 film)")` est ajouté à la fin.
+    False)` devient `… ("patient", "fame (1936 film)") …`, et `("lien", "fame", "precise", "fame (1936 film)")`, `("lien", "fame (1936 film)",
+    "generalise", "fame")` sont ajoutés à la fin.
+    Pourquoi plus `alias` (26 octobre 2026) : `alias` veut dire « la même chose écrite autrement », et les lecteurs le traversent sans
+    compter de saut ; « fame » et « fame (1936 film) » ne sont pas la même chose (le nœud court porte aussi l'autre film et les mentions
+    des autres articles). Les lecteurs écartaient ce lien un par un (`couverture.est_lien_d_homonyme`), le marcheur non. `precise` est un pas
+    ordinaire. Témoin : `CORTEX_SANS_CORRECTION=cle_precise` (l'ancien lien `alias`).
     Ce qu'elle fait : rien si la clé du sujet (`entites.cle_du_sujet`) est la forme du titre ; sinon remplace chaque nom (pas les verbes ni
     les rôles) égal à la forme courte par la clé, dans les liens, les dates et les parties d'événements. Un mot commun de même forme dans le
     texte (« rose to fame » dans « Fame (1936 film) ») suit aussi : 51 des 3 431 articles homonymes des contextes du dev, comme avant la clé.
@@ -388,8 +394,13 @@ def operations_a_la_cle(operations: list[tuple], titre: str | None) -> list[tupl
         elif o[0] == "evenement":
             o = ("evenement", o[1], [(r, nom(p)) for r, p in o[2]], o[3])
         sortie.append(o)
-    if forme_utile(courte):
-        sortie.append(("lien", courte, ROLE_ALIAS, cle))      # « it » (« It (2017 film) ») n'est pas une notion : pas de nœud partagé
+    if forme_utile(courte):                                   # « it » (« It (2017 film) ») n'est pas une notion : pas de nœud partagé
+        if correction_active("cle_precise"):
+            from ingestion.precisions import ROLE_GENERALISE, ROLE_PRECISE
+            sortie.append(("lien", courte, ROLE_PRECISE, cle))
+            sortie.append(("lien", cle, ROLE_GENERALISE, courte))
+        else:
+            sortie.append(("lien", courte, ROLE_ALIAS, cle))
     return sortie
 
 
@@ -922,6 +933,7 @@ def main(argv: list[str] | None = None) -> None:
           f"({processus_ingestion} processus ; ouvrier au plus {max(memoire_groupes, rapport.get('memoire_ouvrier_mo', 0)):.0f} Mo)")
     from ingestion.consolidation import consolider_si_demande   # une valeur par relation fonctionnelle (§7.4) ; témoin : CORTEX_SANS_CONSOLIDATION=1
     rapport["consolidation"] = consolider_si_demande(base)
+    from ingestion.homonymes import separer_si_demande; rapport["homonymes"] = separer_si_demande(base, tous_les_titres)  # noqa: E702  plus d'alias entre deux entités distinctes (§8.8) ; témoin : CORTEX_SANS_HOMONYMES=1
     from ingestion.precisions import preciser_si_demande; rapport["precisions"] = preciser_si_demande(base)  # noqa: E702  liens precise / generalise (§8.8 étape 2) ; témoin : CORTEX_SANS_PRECISIONS=1
     t0 = time.time()
     base.sleep()

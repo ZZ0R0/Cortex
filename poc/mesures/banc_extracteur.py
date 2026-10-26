@@ -58,7 +58,8 @@ CHIFFRES = re.compile(r"\d")
 VALEUR_DATE = re.compile(r"date\{valeur: (\d+)\}")
 PARENTHESE_FINALE = re.compile(r"\s*\([^)]*\)\s*$")
 MOTS_COURANTS = frozenset({"the", "of", "and", "film", "band", "king", "prince", "duke", "count", "lord", "lady", "sir", "jr", "sr", "von", "de",
-                           "la", "le", "da", "di", "del", "van", "der", "den", "ii", "iii", "iv", "vi", "vii", "viii", "ix", "xi", "xii"})
+                           "la", "le", "da", "di", "del", "van", "der", "den", "i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x", "xi",
+                           "xii"})   # « i », « v », « x » ajoutés le 26 octobre 2026 : « Iyasu I » avait pour mots {iyasu, i}, « emperor iyasu » n'était plus reconnu
 
 # ── la table relation 2Wiki → ce que l'ingestion écrit dans takalaya ──
 # `liens` : les rôles de profil `sujet →rôle→ objet` ; `evenements` : (tête, rôles où le sujet est une partie, rôles où l'objet est une partie).
@@ -189,9 +190,35 @@ def sujet_specifique(sujet: str, nom_base: str) -> bool:
 
 def titres_apparentes(nom: str, question: dict) -> list[str]:
     """Les titres des paragraphes du contexte qui sont une autre écriture du nom (plus longue, en général : le jeu nomme « John Stuart »,
-    l'article s'appelle « John Stuart, Lord Mount Stuart »), sans le titre identique."""
+    l'article s'appelle « John Stuart, Lord Mount Stuart »), quand le nom n'a pas son propre paragraphe ; parmi plusieurs, les plus proches.
+
+    À quoi ça sert : retrouver l'article d'un nom que le jeu écrit autrement que le titre. Corrigé le 26 octobre 2026 : quand le nom a son
+    propre paragraphe, le titre apparenté était un AUTRE article — 700 des 1 088 faits « juste ambigu / non lu » dont la valeur fausse venait
+    d'un autre sujet : « Juan Carlos (footballer, born 1965) » pour « Juan Carlos Gumucio », « Afonso, Prince of Portugal (1526) » pour
+    « Afonso III of Portugal », « The Condemned 2 » pour « The Condemned ».
+    Exemple : (« John Stuart », contexte [« John Stuart, Lord Mount Stuart », …]) → [« John Stuart, Lord Mount Stuart »] ; (« The
+    Condemned », contexte [« The Condemned », « The Condemned 2 »]) → [] (son propre paragraphe est là) ; (« Thomas John Ashton, 3rd Baron
+    Ashton of Hyde », contexte [« Thomas Ashton (divine) », « Thomas Ashton, 3rd Baron Ashton of Hyde »]) → le second seul ; (« Claude "Butch"
+    Harmon », [« Claude Harmon », « Butch Harmon »]) → les deux (à égalité : le banc ne sait pas lequel).
+    Un nom à numéro (« Henry III ») n'a qu'un mot de contenu : `meme_nom_a_peu_pres` ne le rapproche d'aucun titre ; le titre dont la partie
+    avant la virgule est le nom (« Henry III, Holy Roman Emperor ») en est une autre écriture. Avant le 26 octobre 2026, ces sujets étaient
+    atteints par les alias du nœud court partagé (`henry iii` ← `henry iii holy roman emperor`, et onze autres Henri III) ; la passe
+    `ingestion.homonymes` les retire, le contexte les remplace.
+    Ce qu'elle fait : rien si un titre a la forme du nom ; sinon les titres apparentés (`meme_nom_a_peu_pres`, ou la partie avant la virgule
+    égale au nom) de meilleur score, le score étant le nombre de mots de contenu partagés moins le nombre de mots du titre absents du nom.
+    """
     forme = forme_du_titre(nom)
-    return [t for t, _ in question.get("context", []) if forme_du_titre(t) != forme and meme_nom_a_peu_pres(nom, t)]
+    titres = [t for t, _ in question.get("context", [])]
+    if any(forme_du_titre(t) == forme for t in titres):
+        return []
+    apparentes = list(dict.fromkeys(t for t in titres if meme_nom_a_peu_pres(nom, t)
+                                    or ("," in t and forme_du_titre(t.split(",")[0]) == forme)))
+    if len(apparentes) < 2:
+        return apparentes
+    mn = mots_de_contenu(nom)
+    score = {t: len(mn & mots_de_contenu(t)) - len(mots_de_contenu(t) - mn) for t in apparentes}
+    haut = max(score.values())
+    return [t for t in apparentes if score[t] == haut]
 
 
 ANNEE_SEULE = re.compile(r"\s*(\d{1,3})\s*")
@@ -471,7 +498,8 @@ class Banc:
         # les titres du contexte qui écrivent le même nom autrement (« John Stuart » / « John Stuart, Lord Mount Stuart ») : atteints aussi, à
         # graphie différente
         ids_s_titres = [i for t in titres_apparentes(sujet, question) for i in self.resolveur.resoudre(t)[0]]
-        ids_o_titres = [] if est_date else [i for t in titres_apparentes(objet, question) for i in self.resolveur.resoudre(t)[0]]
+        titres_o = [] if est_date else titres_apparentes(objet, question)
+        ids_o_titres = [i for t in titres_o for i in self.resolveur.resoudre(t)[0]]
         sujets = self.etendre(ids_s + ids_s_titres, sujet)
         objets = self.etendre(ids_o + ids_o_titres, None if est_date else objet)
         faits = self.faits_du_role(sujets, relation)
@@ -486,8 +514,10 @@ class Banc:
         def precision_de(cible: int) -> str:
             if cible in objets or (self.etendre([cible]) & objets):
                 return "exact"
-            if not est_date and not self.base.is_compound(cible) and objet_apparente(objet, self.base.name(cible) or ""):
-                return "graphie"   # « john stuart lord mount stuart » écrit pour « John Stuart » : le fait est là, sous un autre nom
+            if not est_date and not self.base.is_compound(cible) and any(objet_apparente(o, self.base.name(cible) or "") for o in [objet] + titres_o):
+                # « john stuart lord mount stuart » écrit pour « John Stuart » : le fait est là, sous un autre nom ; ou sous une autre écriture
+                # du titre de l'article de l'objet (« holy roman emperor henry iii » pour « Henry III », article « Henry III, Holy Roman Emperor »)
+                return "graphie"
             if valeur_preuve is not None:
                 m = VALEUR_DATE.search(self.base.render(cible))
                 if m:

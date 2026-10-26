@@ -74,13 +74,17 @@ def cles_du_contexte(texte: str, titres: list[str] | None, question: str | None 
     `the uninvited guest (1923 film)` (`entites.cle_du_sujet`), et le nœud court est partagé par les quatre films.
     Exemple : (« Fame (1936 film) », …) → [« fame (1936 film) »] ; (« Follow Your Heart », [« Follow Your Heart (1996 film) », « Follow Your
     Heart », « Follow Your Heart (1936 film) »], « … director of film Follow Your Heart (1936 Film)? ») → [« follow your heart (1936 film) »] ;
-    sans la question → les trois : [« follow your heart », « follow your heart (1996 film) », « follow your heart (1936 film) »] ; un nom
-    qu'aucun titre à parenthèse ne partage → []. `autre_que_la_question` : le nom est une entité intermédiaire, pas celle que la question
+    sans la question → le titre nu seul : [« follow your heart »] ; (« Joan of Navarre », [« Joan of Navarre (nun) », « Joan of Navarre
+    (regent) »]) → les deux ; un nom qu'aucun titre à parenthèse ne partage → []. `autre_que_la_question` : le nom est une entité intermédiaire, pas celle que la question
     cite (« When was Gerald Drummond (Athlete)'s father born? », preuve « Gerald Drummond », date of birth : le père) → les homonymes que la
     question ne cite pas, [« gerald drummond »].
     Ce qu'elle fait : la clé du nom s'il a une parenthèse ; sinon les titres du contexte de même forme courte que le nom ; s'il n'y en a
-    aucun à parenthèse, rien (la forme courte est la clé) ; si la question écrit l'un d'eux en entier (casse ignorée), lui seul ; sinon tous,
-    le titre nu (sa clé est la forme courte) en tête.
+    aucun à parenthèse, rien (la forme courte est la clé) ; si la question écrit l'un d'eux en entier (casse ignorée), lui seul ; sinon le
+    titre nu s'il est dans le contexte (sa clé est la forme courte), sinon tous.
+    Le titre nu seul, décidé le 26 octobre 2026 : la question nomme l'article sans sa parenthèse ; sur les 267 faits du dev dont le sujet a
+    un titre nu et des titres à parenthèse non cités, la bonne valeur est sur le titre nu pour 255, sur une parenthèse seule pour 1 ; prendre
+    tous les homonymes faisait lire au banc les faits de l'autre film (98 faits « juste ambigu / non lu », « naked hearts (1916 film) » de
+    Rupert Julian pour « Naked Hearts » d'Édouard Luntz).
     """
     cle = cle_d_article(texte)
     forme = forme_du_titre(texte)
@@ -98,8 +102,27 @@ def cles_du_contexte(texte: str, titres: list[str] | None, question: str | None 
                 return list(dict.fromkeys(cle_d_article(t) for t in autres))
         elif cites:
             return [cle_d_article(t) for t in cites]
-    # le titre nu d'abord (« Fast Five » avant « Fast Five (soundtrack) ») : un lecteur qui ne prend que le premier prend le sens premier
-    return list(dict.fromkeys(sorted((cle_d_article(t) for t in homonymes), key=lambda k: k != forme)))
+    # le titre nu seul s'il est là (« Fast Five » plutôt que « Fast Five (soundtrack) ») : c'est l'article que la question nomme
+    if any(cle_d_article(t) == forme for t in homonymes):
+        return [forme]
+    return list(dict.fromkeys(cle_d_article(t) for t in homonymes))
+
+
+DETERMINANTS_DE_TETE = ("the ", "a ", "an ")
+
+
+def lemmes_autre_chose(ecrite: str, lemmes: str) -> bool:
+    """La suite des lemmes d'un nom désigne-t-elle une autre chose que sa forme écrite, quand la forme écrite est déjà une notion ?
+
+    À quoi ça sert : les lemmes ne gardent que les mots porteurs ; pour un titre, ce qui reste est souvent un autre nom de la base. Le banc
+    lisait alors les faits de cette autre chose pour le sujet (47 faits « juste ambigu / non lu » du dev, 26 octobre 2026).
+    Exemple : (« a dream or two ago », « dream ») → vrai (un seul mot reste d'un nom de cinq) ; (« james i », « james ») → vrai ; (« the iron
+    man », « iron man ») → vrai (l'article de tête perdu : un autre film) ; (« philip ii count of nevers », « philip ii count never ») → faux
+    (une autre graphie, que l'ingestion écrit aussi) ; (« u.s », « u.s. ») → faux.
+    """
+    if " " not in lemmes and " " in ecrite:
+        return True
+    return ecrite.startswith(DETERMINANTS_DE_TETE) and not lemmes.startswith(DETERMINANTS_DE_TETE)
 
 
 class Resolveur:
@@ -193,10 +216,13 @@ class Resolveur:
             lemmes = self.lemmes(texte)
             trouves: list[int] = []
             # la forme écrite d'abord (c'est elle que `fusionner_titre` et la fusion des noms propres ont posée : « tangled destinies »),
-            # puis la suite des lemmes (« tangle destiny » serait un autre mot)
-            for forme in (forme_du_titre(texte), " ".join(lemmes)):
+            # puis la suite des lemmes (« tangle destiny » serait un autre mot) — sauf si elle nomme une autre chose (`lemmes_autre_chose`)
+            ecrite = forme_du_titre(texte)
+            for forme in (ecrite, " ".join(lemmes)):
                 entier = self.base.id(forme) if forme else None
                 if entier is not None and entier not in trouves:
+                    if forme != ecrite and trouves and lemmes_autre_chose(ecrite, forme):
+                        continue
                     trouves.append(entier)
             if self.souple and len(lemmes) > 1:
                 for taille in range(len(lemmes) - 1, 1, -1):       # ses suffixes, puis le mot de tête
@@ -257,7 +283,9 @@ class Chemins:
                 for role in (self.role_alias, self.role_dans):
                     if role is None:
                         continue
-                    for cible, _ in self.base.links(n, role):
+                    for cible, compte in self.base.links(n, role):
+                        if compte <= 0:
+                            continue    # un lien remis à 0 (`ingestion.homonymes`, la consolidation) n'est plus un fait : takalaya le liste encore (D15)
                         if role == self.role_alias and est_lien_d_homonyme(self.base.name(n), self.base.name(cible)):
                             continue    # « fame →alias→ fame (1936 film) » : un homonyme, pas une graphie
                         if cible not in g:

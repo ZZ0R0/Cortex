@@ -1,6 +1,7 @@
 """La clé d'article (PLAN §8.8, étape 1, 26 octobre 2026) : l'article dont la forme courte est partagée par plusieurs titres du corpus a pour
-nœud son titre complet ; la forme courte devient un nœud partagé relié par `alias` à chaque clé ; les lecteurs (couverture, banc, compose)
-résolvent la clé complète d'abord et ne traversent pas un lien d'homonyme comme une graphie."""
+nœud son titre complet ; la forme courte devient un nœud partagé relié par `precise` à chaque clé (par `alias` avant le 26 octobre au soir,
+témoin `CORTEX_SANS_CORRECTION=cle_precise`) ; les lecteurs (couverture, banc, compose) résolvent la clé complète d'abord et ne traversent
+pas un lien d'homonyme comme une graphie."""
 from __future__ import annotations
 
 import pytest
@@ -42,8 +43,16 @@ def test_operations_reecrites_sur_la_cle(homonymes):
     assert sortie[0] == ("lien", "fame (1936 film)", "pays", "united kingdom")
     assert sortie[1] == ("lien_date", "fame (1936 film)", "publication", "d:1936")
     assert sortie[2] == ("evenement", "direct", [("agent", "leslie s. hiscott"), ("patient", "fame (1936 film)")], False)
-    assert sortie[-1] == ("lien", "fame", "alias", "fame (1936 film)")         # le nœud partagé
+    assert sortie[-2:] == [("lien", "fame", "precise", "fame (1936 film)"),   # le nœud partagé : un pas ordinaire, pas une graphie
+                           ("lien", "fame (1936 film)", "generalise", "fame")]
+    assert not any(o[0] == "lien" and o[2] == "alias" for o in sortie)
     assert operations_a_la_cle(ops, "Gas (1981 film)") == ops
+
+
+def test_cle_alias_temoin(homonymes, monkeypatch):
+    monkeypatch.setenv("CORTEX_SANS_CORRECTION", "cle_precise")
+    sortie = operations_a_la_cle([("lien", "fame", "pays", "united kingdom")], "Fame (1936 film)")
+    assert sortie[-1] == ("lien", "fame", "alias", "fame (1936 film)")         # la mesure témoin : l'ancien lien
 
 
 def _base_de_deux_films():
@@ -64,8 +73,9 @@ def test_deux_homonymes_deux_noeuds(homonymes):
     assert a is not None and b is not None and court is not None
     rendus_a = " ".join(base.render(e) for e in base.occurrences_all(a))
     assert "leslie s. hiscott" in rendus_a and "kevin tancharoen" not in rendus_a   # chaque film a son seul réalisateur
-    alias = base.vocabulary_id("alias")
-    assert base.weight(court, alias, a) and base.weight(court, alias, b)
+    precise, alias = base.vocabulary_id("precise"), base.vocabulary_id("alias")
+    assert base.weight(court, precise, a) and base.weight(court, precise, b)
+    assert alias is None or not (base.weight(court, alias, a) or base.weight(court, alias, b))
     assert est_lien_d_homonyme("fame", "fame (1936 film)") and not est_lien_d_homonyme("charles saunders", "charles joel saunders")
     # les lecteurs : la clé d'abord ; le lien d'homonyme n'est pas une graphie (ni pour le résolveur, ni pour les chemins gratuits)
     r = Resolveur(base)
@@ -79,7 +89,11 @@ def test_cles_du_contexte():
     titres = ["Follow Your Heart (1996 film)", "Follow Your Heart", "Follow Your Heart (1936 film)"]
     question = "Where was the place of death of the director of film Follow Your Heart (1936 Film)?"
     assert cles_du_contexte("Follow Your Heart", titres, question) == ["follow your heart (1936 film)"]
-    assert cles_du_contexte("Follow Your Heart", titres) == ["follow your heart", "follow your heart (1996 film)", "follow your heart (1936 film)"]
+    # la question ne cite aucun des titres à parenthèse : le titre nu, l'article qu'elle nomme (255 faits sur 256 du dev, 26 octobre 2026)
+    assert cles_du_contexte("Follow Your Heart", titres) == ["follow your heart"]
+    # pas de titre nu : tous les homonymes, le banc ne sait pas lequel
+    assert cles_du_contexte("Joan of Navarre", ["Joan of Navarre (nun)", "Joan of Navarre (regent)"]) == ["joan of navarre (nun)",
+                                                                                                         "joan of navarre (regent)"]
     # l'entité intermédiaire (le père de « Gerald Drummond (Athlete) ») n'est pas celle que la question cite
     assert cles_du_contexte("Gerald Drummond", ["Gerald Drummond", "Gerald Drummond (athlete)"],
                             "When was Gerald Drummond (Athlete)'s father born?", autre_que_la_question=True) == ["gerald drummond"]

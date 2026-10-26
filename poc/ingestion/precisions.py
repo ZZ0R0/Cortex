@@ -375,10 +375,13 @@ class Precisions:
         d'homonymes), ni un mot seul.
         Ce qu'elle fait : un passage sur tous les ids ; garde les notions non composées, au nom en minuscules sans parenthèse ni chiffre de
         date, d'au moins deux mots de graphie, qui ont au moins un lien de compte non nul, qui ne sont la tête d'aucun événement, et qui n'ont
-        aucun lien `alias` vers une clé d'homonyme (`couverture.est_lien_d_homonyme`).
+        aucun lien `alias` ni `precise` vers une clé d'homonyme (`couverture.est_lien_d_homonyme`).
         """
         from mesures.couverture import est_lien_d_homonyme
         base = self.base
+        # la forme courte partagée est reliée à chaque clé par `alias` (bases d'avant le 26 octobre au soir) ou par `precise`
+        # (`vers_takalaya.operations_a_la_cle`) : dans les deux cas, ce n'est pas un nom de personne à relier
+        roles_homonymes = {r for r in (self.role_alias, base.vocabulary_id(ROLE_PRECISE)) if r is not None}
         tetes = set()
         out: dict[int, tuple[str, ...]] = {}
         candidats: list[tuple[int, str]] = []
@@ -404,7 +407,7 @@ class Precisions:
                     self.ids_lieux.add(c)
                 elif r == self.role_identite and n > 0 and not base.is_compound(c):
                     self.descriptions_comptees[c] += 1
-            if self.role_alias is not None and any(r == self.role_alias and est_lien_d_homonyme(nom, base.name(c)) for r, c, _ in liens):
+            if any(r in roles_homonymes and est_lien_d_homonyme(nom, base.name(c)) for r, c, _ in liens):
                 self.compteurs["exclus_homonymes"] += 1
                 continue
             mots, apres_of = mots_et_of(nom)
