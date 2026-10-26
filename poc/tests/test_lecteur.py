@@ -258,8 +258,9 @@ def test_passe_de_lecture_puis_regle(tmp_path, monkeypatch):
     with gzip.open(tmp_path / "analyse" / "essai" / "lecteur" / "part0000.jsonl.gz", "rt") as f:
         lignes = [json.loads(l) for l in f]
     assert len(lignes) == rapport["tours"][0]["candidats_nouveaux"] + rapport["tours"][1]["candidats_nouveaux"]
-    assert {"document", "phrase", "sujet", "objet", "relation", "confiance", "cle"} <= set(lignes[0])
-    assert ("blue river", "anna kowalski") in {(l["sujet"], l["objet"]) for l in lignes}
+    assert all({"document", "relation", "confiance", "cle"} <= set(l) for l in lignes)
+    assert all({"phrase", "sujet", "objet"} <= set(l) for l in lignes if l["relation"] != AUCUNE)
+    assert any(l.get("sujet") == "blue river" and l.get("objet") == "anna kowalski" for l in lignes)
     # reprise : rien à refaire
     assert [t["parts"] for t in passe_lecteur.passe("essai", modele, processus=1)["tours"]] == [0, 0]
     # l'ingestion de la part : la règle lit le fichier, trouve chaque candidat, écrit
@@ -272,3 +273,31 @@ def test_passe_de_lecture_puis_regle(tmp_path, monkeypatch):
     lues = lecteur_appris._ETAT["predictions"]
     assert lues is not None and lues.trouves > 0 and lues.manquants == 0
     assert any(op[0] == "evenement" and op[1] == "direct" for op in operations)
+
+
+def test_lieu_allonge_de_sa_chaine():
+    """« born in St Austell, Cornwall » : l'objet d'un lieu couvre la chaîne entière, comme le mot fusionné de l'ingestion."""
+    from ingestion.lecteur import fin_de_la_chaine_de_lieux
+    p = "He was born in St Austell, Cornwall, England. He died in Oslo and lived in Bergen."
+    assert p[15:fin_de_la_chaine_de_lieux(p, 25)] == "St Austell, Cornwall, England"
+    assert fin_de_la_chaine_de_lieux(p, p.index("Oslo") + 4) == p.index("Oslo") + 4
+    ligne = {"phrase": p, "titre_article": "Karl Brandt", "sujet_mode": "pronom", "debut_sujet": 0, "fin_sujet": 2, "debut_objet": 15,
+             "fin_objet": 25, "relation": "place of birth"}
+    e = entree_du_jeu(ligne)
+    assert e.mots[e.objet[0]:e.objet[1]] == ["st", "austell", "cornwall", "england"]
+    assert entree_du_jeu({**ligne, "relation": "director"}).objet[1] - entree_du_jeu({**ligne, "relation": "director"}).objet[0] == 2
+
+
+def test_declencheurs_surs():
+    """Les positifs des déclencheurs : le bon objet, rien pour une autre personne, ni pour une autre proposition."""
+    from jeux.supervision_distante import exemples_par_declencheurs
+    phrases = ["Karl Brandt (1904–1948) was a German physician.", "He was born in Mülhausen, Alsace, and died at his home in Bergen.",
+               "He was the son of Hugo Brandt and his wife Ida Berg.", "His younger brother Erik Brandt studied at Cairo University.",
+               "His mother, actress Anna Holm, worked for the BBC.", "He died in 1910, and is buried in Belfast City Cemetery.",
+               "He married Frances Grey, daughter of Lord John Grey and Mary Browne.", "His father was Puerto Rican."]
+    lus = {(e["relation"], e["objet"]) for e in exemples_par_declencheurs("Karl Brandt", phrases)}
+    assert lus == {("place of birth", "Mülhausen"), ("place of death", "Bergen"), ("father", "Hugo Brandt"), ("mother", "Ida Berg"),
+                   ("sibling", "Erik Brandt"), ("mother", "Anna Holm"), ("place of burial", "Belfast City Cemetery")}
+    film = exemples_par_declencheurs("Blue River (film)", ["Blue River is a 1950 film.", "The film's score was composed by Ivo Petrov.",
+                                                           "The music was composed by Lea Fontaine."])
+    assert [(e["relation"], e["objet"], e["sujet_mode"]) for e in film] == [("composer", "Ivo Petrov", "explicite")]

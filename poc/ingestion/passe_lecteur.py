@@ -6,7 +6,8 @@ de l'ingestion : des ouvriers sur le processeur refont, part par part, exactemen
 (`vers_takalaya.operations_du_document`, avec les mêmes groupes nominaux connus et les mêmes titres) et rendent les candidats que la règle
 soumet (`lecteur.candidats`) ; le processus principal, seul à tenir le modèle sur la carte, les prédit par lots et écrit à côté de chaque
 part `lecteur/partNNNN.jsonl.gz` (un sous-dossier : `part*.gz` dans le dossier même serait pris pour une part d'analyse) — une ligne par candidat : document (rang dans la part), phrase (rang dans le paragraphe), sujet, objet,
-relation (la plus probable, avant seuil), confiance, et l'empreinte `cle` (`lecteur.cle_entree`) par laquelle la règle la retrouve.
+relation (la plus probable, avant seuil), confiance, et l'empreinte `cle`
+(pour « aucune », la ligne courte : document, relation, confiance, empreinte) (`lecteur.cle_entree`) par laquelle la règle la retrouve.
 Les seuils par relation du modèle (calés sur la validation pour une précision ≥ 90 %) vont dans `lecteur/seuils.json`, avec l'état de la passe.
 
 Deux tours : les paragraphes se lisent phrase par phrase et `entites.ramener_references` se sert des faits déjà écrits par les règles sur
@@ -143,6 +144,10 @@ def predire_et_ecrire(lecteur: Lecteur, part: str, tour: int, nouvelles: list[tu
     lignes = []
     for i, (document, phrase, sujet, objet, cle, *_) in enumerate(nouvelles):
         k = int(probabilites[i].argmax())
+        if CLASSES[k] == "aucune":   # 72 % des candidats sur Wikipédia : la ligne courte (33 → ~20 Mo par part)
+            lignes.append(json.dumps({"document": document, "relation": "aucune", "confiance": round(float(probabilites[i, k]), 2),
+                                      "cle": cle}))
+            continue
         lignes.append(json.dumps({"document": document, "phrase": phrase, "sujet": sujet, "objet": objet, "relation": CLASSES[k],
                                   "confiance": round(float(probabilites[i, k]), 4), "cle": cle}, ensure_ascii=False))
     fichier = chemin_predictions(part)

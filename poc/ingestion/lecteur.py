@@ -213,6 +213,24 @@ class Entree:
         return f"{titre} [SEP] {' '.join(mots)}"
 
 
+RELATIONS_LIEU = frozenset({"place of birth", "place of death", "place of burial"})
+_MOT_DE_LIEU = r"(?:(?:St|Co|Mt|Ft)\.|[A-Z][\w'’\-]*)"
+MAILLON_DE_LIEU = re.compile(rf"^,\s*{_MOT_DE_LIEU}(?:\s+(?:{_MOT_DE_LIEU}|of|de|del|upon|on|the|am|an))*")
+
+
+def fin_de_la_chaine_de_lieux(phrase: str, fin: int, maillons_max: int = 3) -> int:
+    """La fin d'un lieu allongée de ses maillons « , Région, Pays » : à l'ingestion, « born in Plainfield, New Jersey » donne UN mot
+    `plainfield new jersey` (`entites.fusionner_noms_propres` relie l'apposition), donc le lecteur y voit un seul objet ; à l'entraînement,
+    le fait de preuve ne marque que « Plainfield ». Exemple : (« He was born in St Austell, Cornwall, England. », fin de « St Austell ») →
+    la fin de « England » ; (« … in Oslo and died in Bergen », fin de « Oslo ») → inchangée."""
+    for _ in range(maillons_max):
+        m = MAILLON_DE_LIEU.match(phrase[fin:])
+        if not m:
+            break
+        fin += m.end()
+    return fin
+
+
 def entree_du_jeu(ligne: dict, remplacer_sujet_par_le_titre: bool = False) -> Entree | None:
     """Une ligne du jeu de supervision distante → une `Entree` ; rien si l'objet ne tombe sur aucun jeton.
 
@@ -223,7 +241,10 @@ def entree_du_jeu(ligne: dict, remplacer_sujet_par_le_titre: bool = False) -> En
     « jason mewes »), comme `ramener_sujet_au_titre` le fait à l'ingestion.
     """
     jt = jetons(ligne["phrase"])
-    objet = etendue_en_jetons(jt, ligne["debut_objet"], ligne["fin_objet"])
+    fin_objet = ligne["fin_objet"]
+    if ligne.get("relation") in RELATIONS_LIEU:
+        fin_objet = fin_de_la_chaine_de_lieux(ligne["phrase"], fin_objet)
+    objet = etendue_en_jetons(jt, ligne["debut_objet"], fin_objet)
     if objet is None:
         return None
     sujet = None

@@ -635,6 +635,241 @@ def construire(dossier_jeu: Path, sortie: Path, processus: int = 4, minimum: int
     return stats
 
 
+# ---------------------------------------------------------------------------------------------------------------------------------
+# Les déclencheurs sûrs (26 octobre 2026) : davantage d'exemples pour les relations faibles du lecteur
+#
+# Les relations faibles du petit lecteur sur dev (F1) : place of birth 0,69, place of death 0,55, mother 0,79, sibling 0,53, child 0,51,
+# employer 0,41, educated at 0,77, composer 0,78 — peu d'exemples (sibling 269, employer 250, child 195 sur train) et un rappel bas
+# (place of death → aucune 238 fois). Les faits de preuve n'étiquettent qu'une phrase par fait ; les paragraphes de train en disent bien
+# plus, avec une tournure qui ne trompe pas : « He was born in Oslo », « She died at her home in Bergen », « his mother, Anna Holm »,
+# « son of Hugo Brandt and Ida Berg », « his brother Erik », « studied at the University of Oslo », « worked for the BBC », « The music
+# was composed by X ». Ici, chaque phrase de l'article d'une entité (le titre du paragraphe) où le sujet est l'article (son nom écrit, un
+# pronom he/she/it, ou sous-entendu dans la première phrase) et où un nom propre suit immédiatement un tel déclencheur donne un positif ;
+# rien d'autre n'est étiqueté dans la phrase (pas de négatifs : « born in St Austell, Cornwall » — Cornwall n'est ni positif ni négatif).
+
+# un mot de personne permis entre le déclencheur et le nom : « his mother, actress Jane Doe », « father of King Erik »
+MOTS_DE_PERSONNE = ("actor|actress|singer|director|filmmaker|producer|writer|poet|novelist|painter|artist|composer|musician|politician|"
+                    "footballer|player|king|queen|prince|princess|emperor|empress|duke|duchess|count|countess|lord|lady|sir|saint|"
+                    "general|president|chief|sultan|shah|tsar|pharaoh|bishop|archbishop|pope|rabbi|dr|the|future|later|late|famous|noted")
+_PERSONNE = rf"(?:(?:{MOTS_DE_PERSONNE})\s+){{0,2}}"
+# relation → motifs qui doivent FINIR juste avant le nom propre (le texte entre le déclencheur et le nom n'a aucun autre nom propre)
+DECLENCHEURS_SURS: dict[str, list[re.Pattern]] = {
+    "place of birth": [re.compile(r"\bborn\b(?P<ecart>[^.;:()\[\]]{0,50}?)\b(?:in|at)\s+(?:the\s+)?$")],
+    "place of death": [re.compile(r"\b(?:died|dies)\b(?P<ecart>[^.;:()\[\]]{0,50}?)\b(?:in|at)\s+(?:the\s+)?$")],
+    "place of burial": [re.compile(r"\b(?:buried|interred|entombed)\b(?P<ecart>[^.;:()\[\]]{0,40}?)\b(?:in|at)\s+(?:the\s+)?$")],
+    "mother": [re.compile(rf"\b(?:his|her)\s+mother(?:\s*,|\s+was|\s+is)?\s+{_PERSONNE}$", re.I)],
+    "father": [re.compile(rf"\b(?:his|her)\s+father(?:\s*,|\s+was|\s+is)?\s+{_PERSONNE}$", re.I)],
+    "sibling": [re.compile(rf"\b(?:his|her)\s+(?:(?:younger|older|elder|twin|half|half-|step|step-|only)\s*)?(?:brother|sister)s?(?:\s*,|\s+was|\s+is)?\s+{_PERSONNE}$", re.I),
+                re.compile(rf"\b(?:younger|older|elder|twin)?\s*(?:brother|sister)\s+of\s+{_PERSONNE}$", re.I)],
+    "child": [re.compile(rf"\b(?:his|her|their)\s+(?:(?:eldest|elder|older|younger|youngest|only|first|second|third|illegitimate)\s+)?(?:son|daughter|child)(?:\s*,|\s+was|\s+is)?\s+{_PERSONNE}$", re.I),
+              re.compile(r"\b(?:father|mother)\s+of\s+(?:(?:actor|actress|singer|director|writer|poet|painter|king|queen|prince|princess|emperor|empress)\s+)?$")],
+    "employer": [re.compile(r"\b(?:worked|works|working)\s+(?:as\s+(?:an?\s+)?[a-z\- ]{1,30}?\s+)?(?:for|at)\s+(?:the\s+)?$"),
+                 re.compile(r"\b(?:employed|hired|recruited)\s+(?:as\s+(?:an?\s+)?[a-z\- ]{1,30}?\s+)?(?:by|at)\s+(?:the\s+)?$")],
+    "educated at": [re.compile(r"\b(?:studied|studying|educated|trained)\s+(?:[a-z\-]+\s+){0,3}?at\s+(?:the\s+)?$"),
+                    re.compile(r"\b(?:graduated|graduating|graduate)\s+(?:[a-z\-]+\s+){0,3}?from\s+(?:the\s+)?$"),
+                    re.compile(r"\b(?:attended|attending|alumnus\s+of|alumna\s+of|enrolled\s+(?:at|in))\s+(?:the\s+)?$")],
+    "composer": [re.compile(r"\b(?:music|score|soundtrack|songs)\b(?P<ecart>[^.;:()\[\]]{0,30}?)\b(?:composed|scored|by)\s+(?:by\s+)?$", re.I)],
+}
+# « son of A and B » / « born to A and B » : A est le père, B la mère (l'ordre de Wikipédia)
+FILS_DE = re.compile(r"\b(?:son|daughter|child|born)\s+(?:of|to)\s+" + _PERSONNE + r"$", re.I)
+ET_SA_FEMME = re.compile(r"^\s*,?\s*and\s+(?:his\s+(?:first\s+|second\s+|third\s+)?wife\s*,?\s+)?" + _PERSONNE + r"$", re.I)
+# entre le sujet et le déclencheur : un de ces mots dit que le déclencheur porte sur quelqu'un d'autre (« His son was born in … »)
+AUTRE_PERSONNE = re.compile(r"\b(?:son|daughter|sons|daughters|child|children|wife|husband|father|mother|brother|sister|brothers|sisters|parents|who|whom|whose|married|"
+                            r"which|that|family|grandson|granddaughter|nephew|niece|uncle|aunt|cousin|friend|partner)\b", re.I)
+# « The film's music was composed by X » : `entites.ramener_references` ramène « the film » à l'article ; le lecteur y voit le sujet
+REFERENCE_A_L_OEUVRE = re.compile(r"^(?:The|This)\s+(film|movie|series|song|album|novel|play|opera|show|single)\b")
+# l'écart entre le déclencheur et le lieu ne doit pas ouvrir une autre proposition (« He died in 1910, and is buried in Belfast » : Belfast
+# n'est pas le lieu de mort ; « born in Chicago and died in Hollywood » : Hollywood n'est pas le lieu de naissance)
+ECART_INTERDIT = {
+    "place of birth": re.compile(r"\b(?:and|died|buried|interred|but|moved|raised)\b", re.I),
+    "place of death": re.compile(r"\b(?:and|buried|interred|entombed|born|but|succeeded)\b", re.I),
+    "place of burial": re.compile(r"\b(?:and|born|died)\b", re.I),
+    "composer": re.compile(r"\b(?:performed|sung|poem|lyrics|written|released|produced|directed|starring)\b", re.I),
+}
+RELATIONS_DE_PARENTE = frozenset({"mother", "father", "sibling", "child"})
+NI_PARENT_NI_ENFANT = frozenset(set(PAYS_DE_L_ADJECTIF) | {"sultan", "manager", "king", "queen", "emperor", "empress", "lord", "lady",
+                                                          "prince", "princess", "duke", "count", "pope", "president", "nation"})
+# l'objet d'un employeur : une organisation (un sigle, ou un mot d'organisation), ou un nom d'un seul mot (« Vitagraph », « Disney ») ;
+# « working for P. Venu » (une personne) n'est pas un employeur au sens de 2Wiki
+ORGANISATION = re.compile(r"(?:\b[A-Z]{2,}\b|\b(?:Studios?|Company|Corporation|Corp|Inc|Ltd|University|College|Laborator(?:y|ies)|Labs|Office|"
+                          r"Network|Television|Radio|Records|Pictures|Films|Bank|Ministry|Agency|Department|Times|News|Post|Channel|"
+                          r"Institute|Museum|Theatre|Theater|Group|Society|Service|Council|Commission|Board|Press|Magazine|Journal|Club|"
+                          r"Entertainment|Productions|Broadcasting|Airlines|Railway|Workshops|Foundation|Center|Centre|Organi[sz]ation|"
+                          r"Association|Party|Army|Navy|Force|Police|Court|Parliament|Government|Archives|Hospital|School|Wrestling)\b)")
+# le nom propre continue après le candidat : « Cairo University », « Mexico City », « Highland Lawn Cemetery of Terre Haute »
+SUITE_DU_NOM = re.compile(r"^(?:\s+(?:City|High\s+School|School|University|College|Academy|Institute|Cemetery|Cathedral|Church|Abbey|"
+                          r"Hospital|Studios?|Conservatory|Seminary|Gymnasium|Polytechnic|Monastery|Castle|Palace)\b)+"
+                          r"(?:\s+of\s+(?:the\s+)?[A-Z][\w'’\-]*(?:\s+[A-Z][\w'’\-]*)*)?")
+# après l'objet : il n'était qu'un morceau d'un nom à tiret (« Alma- Ata »), un possessif (« Eva Marie Saint's character »), un adjectif
+# (« Sydney jockeys », « Zürn family »)
+APRES_INTERDIT = re.compile(r"^(?:\s?[-–]\s?[A-Z\w]|'s\b|’s\b|\s+(?:family|jockeys?|character|politician|founder|brand|dynasty)\b)")
+RELATIONS_DES_DECLENCHEURS = sorted(set(DECLENCHEURS_SURS) | {"father", "mother"})
+DECLENCHEURS_PAR_RELATION_MAX = 20_000   # au plus, tirés au sort, pour ne pas noyer les exemples des faits de preuve
+
+
+def sujet_de_l_article(phrase: str, titre: str, paragraphe: str, indice: int) -> tuple[int | None, int | None, str] | None:
+    """Le sujet d'une phrase de l'article `titre`, quand c'est l'article : le nom écrit (`chercher_objet`), sinon un pronom he/she/it
+    au début de la phrase (dans les 20 premiers caractères), sinon — première phrase seulement — sous-entendu. Rien sinon.
+    Exemple : (« He was born in Oslo. », « Karl Brandt », …, 3) → (0, 2, « pronom ») ; (« The town was founded in 1200. », …, 3) → rien."""
+    nom = sans_parenthese(titre)
+    trouve = chercher_objet(phrase, nom, paragraphe)
+    # le nom court pris dans un autre nom (« Brandt » dans « Erik Brandt » pour l'article « Karl Brandt ») n'est pas le sujet
+    if trouve and not any(c[3] == "nom" and c[0] <= trouve[0] and c[1] >= trouve[1] and c[1] - c[0] > trouve[1] - trouve[0]
+                          for c in candidats(phrase)):
+        return trouve[0], trouve[1], "explicite"
+    reference = REFERENCE_A_L_OEUVRE.match(phrase)
+    if reference:
+        return reference.start(1), reference.end(1), "explicite"
+    pronom = PRONOMS.search(phrase[:20])
+    if pronom:
+        return pronom.start(), pronom.end(), "pronom"
+    if indice == 0:
+        return None, None, "titre"
+    return None
+
+
+def exemples_par_declencheurs(titre: str, phrases: list[str], source: str = "train") -> list[dict]:
+    """Les positifs des déclencheurs sûrs d'un paragraphe (l'article `titre`).
+
+    Exemple : (« Karl Brandt », [« Karl Brandt (1904–1948) was a German physician. », « He was born in Mülhausen, Alsace. »]) → un exemple
+    « place of birth » : phrase 2, sujet « He » (pronom), objet « Mülhausen » (Alsace n'est pas étiqueté).
+    Ce qu'elle fait : pour chaque phrase, le sujet (`sujet_de_l_article`) ; pour chaque nom propre de la phrase (`candidats`, genre « nom »)
+    après le sujet, le texte qui le précède depuis le sujet : un motif de `DECLENCHEURS_SURS` doit y finir, sans autre nom propre entre le
+    déclencheur et le nom, sans mot d'autre personne (`AUTRE_PERSONNE`) entre le sujet et le déclencheur (hors du déclencheur lui-même pour
+    les relations de parenté) ; « son of A and B » donne father A et mother B.
+    """
+    sortie: list[dict] = []
+    paragraphe = " ".join(phrases)
+    for indice, phrase in enumerate(phrases):
+        sujet = sujet_de_l_article(phrase, titre, paragraphe, indice)
+        if sujet is None:
+            continue
+        debut_sujet, fin_sujet, mode = sujet
+        depuis = fin_sujet or 0
+        tous = candidats(phrase)
+        noms = [c for c in tous if c[3] == "nom" and c[0] >= depuis]
+
+        def objet_complet(c: tuple) -> tuple | None:
+            """Le candidat allongé de la suite de son nom (`SUITE_DU_NOM`), sans point final ; rien s'il n'est qu'un morceau d'un autre nom."""
+            debut, fin = c[0], c[1]
+            suite = SUITE_DU_NOM.match(phrase[fin:])
+            if suite:
+                fin += suite.end()
+            while fin > debut and phrase[fin - 1] in ".,;:":
+                fin -= 1
+            if APRES_INTERDIT.match(phrase[fin:]):
+                return None
+            return (debut, fin, phrase[debut:fin], c[3])
+
+        def ajouter(relation: str, c: tuple, declencheur: str) -> None:
+            c = objet_complet(c)
+            if c is None or (relation == "employer" and not ORGANISATION.search(c[2])) or re.search(r"['’]s$", c[2]):
+                return
+            if relation in RELATIONS_DE_PARENTE and c[2].lower() in NI_PARENT_NI_ENFANT:
+                return   # « His father was Puerto Rican », « his father, the Kurdish nationalist », « His father was Sultan »
+            sortie.append({"phrase": phrase, "titre_article": titre, "indice_phrase": indice, "sujet": sans_parenthese(titre),
+                           "debut_sujet": debut_sujet, "fin_sujet": fin_sujet, "sujet_mode": mode, "phrase_de_preuve": False,
+                           "source": source, "objet": c[2], "relation": relation, "debut_objet": c[0], "fin_objet": c[1],
+                           "appariement": "declencheur", "declencheur": declencheur})
+
+        # le pronom possessif fait partie du déclencheur de parenté (« His mother, Anna Holm ») : on cherche depuis le pronom
+        origine = debut_sujet if mode == "pronom" else depuis
+        for k, c in enumerate(noms):
+            avant = phrase[origine:c[0]]
+            if debut_sujet is not None and debut_sujet <= c[0] < fin_sujet:
+                continue
+            # « son of A and B »
+            if k > 0:
+                a = noms[k - 1]
+                entre = phrase[a[1]:c[0]]
+                fils = FILS_DE.search(phrase[depuis:a[0]])
+                if ET_SA_FEMME.match(entre) and fils and not AUTRE_PERSONNE.search(phrase[depuis:depuis + fils.start()]) \
+                        and not any(x[3] == "nom" and depuis <= x[0] < depuis + fils.start() for x in tous):
+                    ajouter("father", a, "fils de A et B")
+                    ajouter("mother", c, "fils de A et B")
+                    continue
+            for relation, motifs in DECLENCHEURS_SURS.items():
+                for m in motifs:
+                    trouve = m.search(avant)
+                    if not trouve:
+                        continue
+                    debut_declencheur = origine + trouve.start()
+                    # aucun autre nom propre entre le déclencheur et ce nom (« born in Oslo, Norway » : Norway n'est pas pris)
+                    if any(debut_declencheur <= x[0] < c[0] for x in tous if x is not c and x[3] == "nom"):
+                        continue
+                    if debut_declencheur > depuis and AUTRE_PERSONNE.search(phrase[depuis:debut_declencheur]):
+                        continue
+                    ecart = trouve.groupdict().get("ecart")
+                    if ecart and relation in ECART_INTERDIT and ECART_INTERDIT[relation].search(ecart):
+                        continue
+                    # parenté : le possessif est celui du sujet — aucun nom propre entre le sujet et le déclencheur (« It was written by
+                    # Dahl and his brother Rick » : le frère est celui de Dahl)
+                    if relation in RELATIONS_DE_PARENTE and any(x[3] == "nom" and depuis <= x[0] < debut_declencheur for x in tous):
+                        continue
+                    ajouter(relation, c, m.pattern[:24])
+                    break
+                else:
+                    continue
+                break
+    return sortie
+
+
+def _travail_declencheurs(lot: list[tuple[dict, str]]) -> list[dict]:
+    """Un ouvrier : les exemples des déclencheurs de tous les paragraphes d'un lot de questions."""
+    sortie = []
+    for question, source in lot:
+        for titre, phrases in question["context"]:
+            sortie += exemples_par_declencheurs(titre, phrases, source)
+    return sortie
+
+
+def construire_declencheurs(dossier_jeu: Path, sortie: Path, processus: int = 4, maximum: int = DECLENCHEURS_PAR_RELATION_MAX,
+                            graine: int = 0) -> dict:
+    """Écrit `train.declencheurs.jsonl` dans `sortie` : les positifs des déclencheurs sûrs des paragraphes de `train.json`, hors des phrases
+    déjà dans `train.jsonl` (même phrase et même objet, quelle que soit l'étiquette) et hors des phrases des paragraphes de `dev.json` (dev
+    reste l'évaluation : aucune de ses phrases n'est apprise par ce chemin), dédoublonnés, au plus `maximum` par relation (tirage au sort
+    reproductible) ; rend les statistiques (aussi dans `stats.declencheurs.json`)."""
+    t0 = time.time()
+    deja: set = set()
+    with open(sortie / "train.jsonl", encoding="utf-8") as f:
+        for ligne in f:
+            d = json.loads(ligne)
+            deja.add((d["phrase"], d["objet"]))
+    phrases_dev: set = set()
+    for question in lire_questions(dossier_jeu / "dev.json"):
+        for _, phrases in question["context"]:
+            phrases_dev.update(phrases)
+    vus: set = set()
+    par_relation: dict[str, list[dict]] = defaultdict(list)
+    ecartes = Counter()
+    with multiprocessing.get_context("fork").Pool(processus) as pool:
+        for exemples in pool.imap_unordered(_travail_declencheurs, _lots(dossier_jeu / "train.json", "train", 200), chunksize=1):
+            for ex in exemples:
+                cle = (ex["phrase"], ex["objet"], ex["relation"])
+                if cle in vus:
+                    continue
+                vus.add(cle)
+                if (ex["phrase"], ex["objet"]) in deja:
+                    ecartes["deja_dans_train"] += 1
+                    continue
+                if ex["phrase"] in phrases_dev:
+                    ecartes["phrase_de_dev"] += 1
+                    continue
+                par_relation[ex["relation"]].append(ex)
+    hasard = random.Random(graine)
+    stats = {"trouves": {r: len(v) for r, v in sorted(par_relation.items())}, "ecartes": dict(ecartes), "gardes": {}}
+    with open(sortie / "train.declencheurs.jsonl", "w", encoding="utf-8") as f:
+        for relation in sorted(par_relation):
+            exemples = sorted(par_relation[relation], key=lambda e: (e["phrase"], e["objet"]))
+            hasard.shuffle(exemples)
+            for ex in exemples[:maximum]:
+                f.write(json.dumps(ex, ensure_ascii=False) + "\n")
+            stats["gardes"][relation] = min(maximum, len(exemples))
+    stats["duree_s"] = round(time.time() - t0, 1)
+    (sortie / "stats.declencheurs.json").write_text(json.dumps(stats, ensure_ascii=False, indent=1), encoding="utf-8")
+    return stats
+
+
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     p.add_argument("--jeu", type=Path, default=RACINE_POC / "data/jeux/2wiki", help="le dossier qui contient train.json et dev.json")
@@ -642,7 +877,13 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--processus", type=int, default=4)
     p.add_argument("--minimum", type=int, default=MINIMUM_PAR_RELATION, help="faits de preuve dans train pour garder une relation")
     p.add_argument("--graine", type=int, default=0)
+    p.add_argument("--declencheurs", action="store_true",
+                   help="n'écrire que train.declencheurs.jsonl (les positifs des déclencheurs sûrs, à côté de train.jsonl)")
     a = p.parse_args(argv)
+    if a.declencheurs:
+        stats = construire_declencheurs(a.jeu, a.sortie, a.processus, graine=a.graine)
+        print(json.dumps(stats, ensure_ascii=False, indent=1))
+        return
     stats = construire(a.jeu, a.sortie, a.processus, a.minimum, a.graine)
     print(f"relations gardées ({len(stats['relations'])}) : {', '.join(stats['relations'])}")
     for source, s in stats["sources"].items():

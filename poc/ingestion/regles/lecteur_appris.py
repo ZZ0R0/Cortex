@@ -32,7 +32,7 @@ import sys
 from pathlib import Path
 
 from cortex.extraction import Mot
-from ingestion.dates import ROLE_MORT, ROLE_NAISSANCE, ROLE_PUBLICATION, ROLE_TEMPS
+from ingestion.dates import MOIS, ROLE_MORT, ROLE_NAISSANCE, ROLE_PUBLICATION, ROLE_TEMPS
 from ingestion.lecteur import AUCUNE, RELATIONS_DATE, candidats, cle_entree
 from ingestion.regles.lieux import (AUTRES_NOMS_DU_PAYS, PAYS_DE_L_ADJECTIF, ROLE_LIEU_MORT, ROLE_LIEU_NAISSANCE, ROLE_NATIONALITE,
                                     ROLE_PAYS, _liens_lieu, _liens_pays)
@@ -197,7 +197,8 @@ def ecrire(relation: str, sujet: str, objet: str, nature: str, evenements: list[
     "andrzej żuławski")], False)` ; ("date of birth", "jason mewes", "d:1974-06-12", "date") → le lien `("jason mewes", "naissance",
     "d:1974-06-12")` ; ("country of citizenship", "jason mewes", "american", "pays") → `("jason mewes", "nationalite", "united states")` et
     `("united states", "alias", "american")` (par `lieux._liens_pays`). Rien si les natures ne vont pas (une date pour « father », un adjectif de
-    pays pour « spouse », un nom propre pour « occupation »).
+    pays pour « spouse », un nom propre pour « occupation »), ni un lieu de naissance ou de mort qui est un nom de mois. (Une nationalité
+    restreinte aux pays connus, `lieux.PAYS`, a été essayée le 26 octobre 2026 : 143 faits justes de moins pour 15 faux de moins — retirée.)
     """
     if sujet == objet or not sujet or not objet:
         return
@@ -205,6 +206,8 @@ def ecrire(relation: str, sujet: str, objet: str, nature: str, evenements: list[
         return
     if nature == "pays" and relation not in RELATIONS_PAYS:
         return
+    if relation in ROLE_DU_LIEU and objet in MOIS:
+        return   # « born in October 1952 » mal découpé : « october » n'est pas un lieu
     if relation in RELATIONS_DATE:
         liens.append((sujet, ROLE_DE_LA_DATE[relation], objet))
     elif relation in RELATIONS_PAYS:
@@ -240,6 +243,9 @@ def regle(mots: list[Mot], titre: str | None) -> tuple[list[Evenement], list[Lie
     evenements: list[Evenement] = []
     liens: list[Lien] = []
     for e, (relation, _) in zip(entrees, lecteur.lire(entrees)):
+        o = e.infos["position_objet"]
+        if relation in ROLE_DU_LIEU and o > 0 and mots[o - 1].base in ("bear", "born") and mots[o - 1].forme.lower() == "born":
+            continue   # « Dany Boon (born Daniel Faid Hamidou; …) » : le nom de naissance, pas le lieu (qui vient après « in »)
         if relation != AUCUNE:
             ecrire(relation, e.infos["sujet"], e.infos["objet"], e.infos["nature"], evenements, liens)
     vus: set = set()

@@ -350,6 +350,9 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--plongements", type=Path, default=None, help="défaut : <base>.plongements.npz")
     p.add_argument("--train", type=Path, default=DOSSIER_JEU / "train.jsonl")
     p.add_argument("--dev", type=Path, default=DOSSIER_JEU / "dev.jsonl")
+    p.add_argument("--supplement", type=Path, nargs="*", default=[],
+                   help="des exemples en plus, pour l'apprentissage seulement (train.declencheurs.jsonl) : les articles de la validation en sont "
+                        "retirés, la validation et dev restent ceux du jeu")
     p.add_argument("--sortie", type=Path, default=None, help="défaut : poc/data/modeles/lecteur.<modele>.<sous-ensemble>.pt")
     p.add_argument("--copier-vers", type=Path, default=None, help="copier le modèle sous ce nom (celui que la règle lit : poc/data/modeles/lecteur.pt)")
     p.add_argument("--evaluer", type=Path, default=None, help="un .pt sauvé : ne fait que la mesure sur dev")
@@ -376,6 +379,11 @@ def main(argv: list[str] | None = None) -> None:
     print(f"lecture de {args.train}", file=sys.stderr)
     lignes = lire_jeu(args.train, args.limite)
     apprentissage, validation = couper_validation(lignes)
+    for chemin in args.supplement:
+        en_plus, retires = couper_validation(lire_jeu(chemin))
+        apprentissage += en_plus
+        lignes += en_plus
+        print(f"  supplément {chemin.name} : {len(en_plus):,} exemples ({len(retires):,} retirés : articles de la validation)", file=sys.stderr)
     if args.sous_ensemble == "sur":
         apprentissage = [l for l in apprentissage if est_sur(l)]
     n_pos = sum(1 for l in apprentissage if l["relation"] != AUCUNE)
@@ -397,6 +405,7 @@ def main(argv: list[str] | None = None) -> None:
     sortie = args.sortie or DOSSIER_MODELES / f"lecteur.{args.modele}.{args.sous_ensemble}.pt"
     sortie.parent.mkdir(parents=True, exist_ok=True)
     infos = {"genre": args.modele, "sous_ensemble": args.sous_ensemble, "n_apprentissage": len(apprentissage), "n_validation": len(validation),
+             "supplements": [str(c) for c in args.supplement],
              "parametres_appris": parametres, "licence": "MIT (microsoft/MiniLM-L12-H384-uncased)" if args.modele == "ouvert" else "à nous (entraîné de zéro)",
              "epoques": epoques, "lot": lot, "lr": lr, "remplacement": args.remplacement, "precision_seuil": args.precision_seuil,
              "historique": historique, "validation_f1_micro": max((h["validation_f1_micro"] for h in historique), default=None),
