@@ -1138,6 +1138,8 @@ def nom_de_famille_du_titre(mots: list[Mot], titre: str) -> str | None:
     mots_forme = forme.split(" ")
     if not 2 <= len(mots_forme) <= 4 or re.search(r"\d", brut) or "," in brut or re.search(r"\s(of|de|del|della|von|van|der)\s", brut.lower()):
         return None
+    if not brut.split():
+        return None                     # le titre n'est qu'une parenthèse (« (Otto) », « (Fork and Knife) ») : pas un nom de personne
     dernier_brut = brut.split()[-1]
     dernier = mots_forme[-1]
     if not dernier_brut[:1].isupper() or len(dernier) < 3 or dernier in PAS_UN_NOM_DE_FAMILLE or dernier in MOIS_ANGLAIS or dernier in LANGUES:

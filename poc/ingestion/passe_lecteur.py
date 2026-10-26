@@ -129,7 +129,7 @@ def candidats_de_la_part(tache: tuple[str, list[str | None], int]) -> tuple[str,
     n = -1
     for n, mots in enumerate(analyse.lire_analyse(Path(part))):
         titre = titres_part[n] if n < len(titres_part) else None
-        vers_takalaya.operations_du_document(mots, titre, c["groupes_connus"], c["lg_max"])
+        vers_takalaya.operations_sures(mots, titre, c["groupes_connus"], c["lg_max"])   # un document qui plante ne fige plus la passe
         for cle, e in collecte.manquantes.items():
             nouvelles.append((n, e.infos["phrase"], e.infos["sujet"], e.infos["objet"], cle, e))
             collecte.par_cle[cle] = ("aucune", 0.0)   # vue : pas une seconde fois dans la part

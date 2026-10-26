@@ -227,3 +227,24 @@ def test_pays_par_la_premiere_phrase():
                       ("pays",))
     assert ("attack of the normans", "pays", "england") not in _liens("Attack of the Normans is a 1962 Italian film set in England.",
                                                                       "Attack of the Normans", ("pays",))
+
+
+def test_un_document_qui_plante_est_compte():
+    """Un titre qui n'est qu'une parenthèse ne fait plus planter la coréférence ; et si une règle plante sur un document, l'ingestion le
+    compte (`documents_en_erreur`) au lieu de s'arrêter."""
+    import takalaya
+    from cortex.analyse import analyser
+    from ingestion import vers_takalaya as vt
+    from ingestion.entites import nom_de_famille_du_titre
+    mots = next(iter(analyser(["Otto is a German film."])))
+    assert nom_de_famille_du_titre(mots, "(Otto)") is None
+    t = takalaya.Takalaya("en", **vt.FAMILLES)
+    ing = vt.Ingestion(t)
+    ing.appliquer([("erreur_document", "X", "IndexError: essai")], "X")
+    assert ing.rapport()["documents_en_erreur"] == 1 and ing.rapport()["exemples_documents_en_erreur"][0]["titre"] == "X"
+    garde = vt.operations_du_document
+    try:
+        vt.operations_du_document = lambda *a, **k: (_ for _ in ()).throw(IndexError("essai"))
+        assert vt.operations_sures(mots, "X", set(), 0)[0][0] == "erreur_document"
+    finally:
+        vt.operations_du_document = garde

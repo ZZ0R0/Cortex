@@ -428,7 +428,7 @@ class Ingestion:
         Ce qu'elle fait : calcule les opérations du document (`operations_du_document`, sans la base), puis les écrit
         (`appliquer`). Les deux moitiés sont séparées pour que la première tourne dans des processus ouvriers (`ingerer_parallele`).
         """
-        self.appliquer(operations_du_document(mots, titre, self.groupes_connus, self.lg_max), titre)
+        self.appliquer(operations_sures(mots, titre, self.groupes_connus, self.lg_max), titre)
 
     def appliquer(self, operations: list[tuple], titre: str | None = None) -> None:
         """Écrit dans la base les opérations d'un document, dans leur ordre.
@@ -454,6 +454,11 @@ class Ingestion:
                 self.evenement(operation[1], operation[2], operation[3], doc_node)
             elif genre == "ecartes":
                 self.compteurs["triplets_ecartes"] += operation[1]
+            elif genre == "erreur_document":
+                self.compteurs["documents_en_erreur"] += 1
+                exemples = self.__dict__.setdefault("exemples_erreurs", [])
+                if len(exemples) < DOCUMENTS_EN_ERREUR_MAX:
+                    exemples.append({"titre": operation[1], "erreur": operation[2]})
             else:
                 raise ValueError(f"opération inconnue : {genre!r}")
 
@@ -511,7 +516,8 @@ class Ingestion:
 
     def rapport(self) -> dict:
         return {**self.compteurs, "evenements_distincts": len(self.evenements_distincts),
-                "notions_internees": len(self.notions), "roles": len(self.roles), "refus_par_motif": self.refus}
+                "notions_internees": len(self.notions), "roles": len(self.roles), "refus_par_motif": self.refus,
+                "exemples_documents_en_erreur": self.__dict__.get("exemples_erreurs", [])}
 
 
 VERBES_DU_LIEU_NOMME = frozenset({"bear", "die", "bury"})   # leur `lieu` est lu comme lieu de naissance, de mort, de sépulture (le banc)
@@ -666,6 +672,25 @@ def _init_operations(groupes_connus: set[str], noms_a_chiffres: set[str] | None 
     _CONTEXTE_INGESTION.update(groupes_connus=connus, lg_max=index["lg_max"])
 
 
+DOCUMENTS_EN_ERREUR_MAX = 20   # exemples gardés dans le rapport
+
+
+def operations_sures(mots: list[Mot], titre: str | None, groupes_connus: set[str], lg_max: int = 0) -> list[tuple]:
+    """`operations_du_document`, mais un document qui fait planter une règle ne fait pas planter l'ingestion : il rend une seule opération
+    `("erreur_document", titre, message)`, comptée par `Ingestion.appliquer` (`documents_en_erreur`, et les premiers exemples dans le
+    rapport) — ses faits sont perdus, mais visiblement.
+
+    À quoi ça sert : le 26 octobre 2026, un titre qui n'est qu'une parenthèse (« (Otto) ») faisait lever `IndexError` à
+    `entites.nom_de_famille_du_titre` ; l'exception d'un seul document tuait l'ouvrier, `Pool.imap` attendait sans fin, et la passe du
+    lecteur sur 2wiki-tout est restée figée 98 min. Exemple : `operations_sures(mots, "(Otto)", …)` → les opérations du document, ou
+    `[("erreur_document", "(Otto)", "IndexError: list index out of range")]`.
+    """
+    try:
+        return operations_du_document(mots, titre, groupes_connus, lg_max)
+    except Exception as erreur:   # noqa: BLE001 — tout plantage d'une règle sur un document est compté, jamais silencieux
+        return [("erreur_document", titre, f"{type(erreur).__name__}: {erreur}")]
+
+
 def _travail_operations(tache: tuple[str, list[str | None]]) -> tuple[list[list[tuple]], float]:
     """Passe 2 d'une part, dans un ouvrier : les opérations de chacun de ses documents (dans l'ordre), le pic mémoire (Mo)."""
     part, titres_part = tache
@@ -674,7 +699,7 @@ def _travail_operations(tache: tuple[str, list[str | None]]) -> tuple[list[list[
     resultats: list[list[tuple]] = []
     for n, mots in enumerate(analyse.lire_analyse(Path(part))):
         titre = titres_part[n] if n < len(titres_part) else None
-        resultats.append(operations_du_document(mots, titre, c["groupes_connus"], c["lg_max"]))
+        resultats.append(operations_sures(mots, titre, c["groupes_connus"], c["lg_max"]))
     return resultats, _memoire_pic_mo()
 
 
