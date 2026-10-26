@@ -14,8 +14,10 @@ Les étapes rejouées, dans l'ordre d'`operations_du_document` : spaCy (les mots
 `detecter_dates`, `fusionner_noms_propres`, `fusionner_titre`, `ramener_pronoms`, `ramener_sujet_au_titre`, l'identité
 (`identite.rattacher_document`), `fusionner_groupes_contigus`, `propager_sujet_relatives`, la coréférence (`entites.ramener_references`), puis
 les règles de dates, la parenthèse biographique, chaque règle de `REGLES_RELATIONS`, l'extracteur (`cortex.extraction.triplets`), et
-l'écriture (`Ingestion.appliquer` dans une base neuve qui ne contient que ce paragraphe). Le lecteur appris n'est pas rejoué
-(`CORTEX_SANS_LECTEUR=1`, posé ici) : la base canonique du 26 octobre a été construite sans lui, et il demande la carte graphique.
+l'écriture (`Ingestion.appliquer` dans une base neuve qui ne contient que ce paragraphe). Le lecteur appris est rejoué comme dans
+l'ingestion, sans modèle ni carte graphique : sa règle lit les prédictions de la part du paragraphe (`<parts>/lecteur/partNNNN.jsonl.gz`,
+écrites par `ingestion/passe_lecteur.py`), la part étant posée dans `vers_takalaya._CONTEXTE_INGESTION["part_en_cours"]` comme le fait
+l'ouvrier. `CORTEX_SANS_LECTEUR=1` rejoue sans lui (la base témoin).
 
 Les verdicts (la première étape où le fait disparaît) :
 - **spaCy** : l'arbre ne relie pas les deux — spaCy a coupé la phrase du jeu en deux phrases, le sujet dans l'une, l'objet dans l'autre ;
@@ -40,14 +42,12 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import random
 import re
 import sys
 from collections import Counter, deque
 from pathlib import Path
 
-os.environ.setdefault("CORTEX_SANS_LECTEUR", "1")   # la base canonique est sans lecteur appris ; et pas de carte graphique ici
 
 RACINE_POC = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RACINE_POC))
@@ -287,99 +287,142 @@ class Rejoueur:
             if rang < debut + n:
                 if self.cache_part is None or self.cache_part[0] != k:
                     self.cache_part = (k, list(analyse.lire_analyse(self.parts[k])))
+                vt._CONTEXTE_INGESTION["part_en_cours"] = str(self.parts[k])   # la règle du lecteur appris lit les prédictions de cette part
                 return self.cache_part[1][rang - debut]
             debut += n
         return None
 
     def etapes(self, mots: list[Mot], titre: str | None) -> tuple[list[tuple[str, list[Mot]]], list[tuple], list[dict]]:
-        """Rejoue `operations_du_document` en gardant les mots après chaque étape.
+        """Lance `operations_du_document` lui-même, instrumenté, et rend ce que chaque étape a produit.
 
-        Rend (les étapes [(nom, mots)], les opérations émises dans l'ordre d'`operations_du_document`, les candidats bruts
-        [{"source": règle, "genre", "tete"/"role", "parties"/…, "garde": émis ou écarté}]). Le rejeu est vérifié contre
-        `operations_du_document` lui-même (`rejeu_fidele`) : si le module change, l'écart se voit.
+        Rend (les étapes [(nom, mots)], les opérations émises — exactement celles de l'ingestion —, les candidats [{"source": règle,
+        "genre", "tete", "parties", "garde"}]). Pourquoi instrumenter plutôt que recopier : `operations_du_document` change (alias de sortie,
+        lieux communs, lecteur appris) ; une copie dérive, l'instrumentation non. Ce qu'elle fait : remplace le temps de l'appel, dans
+        `vers_takalaya` (et `identite`, `entites` pour leurs imports locaux), chaque fonction d'étape par une enveloppe qui garde sa sortie,
+        chaque règle de `REGLES_RELATIONS` par une enveloppe qui garde ses événements et liens (seulement sur la phrase entière, pas sur les
+        préfixes que la coréférence leur soumet), `regles_dates`, `liens_de_la_parenthese` et `triplets` de même ; puis rend tout en place.
+        Un candidat est « gardé » si une opération émise porte ses parties.
         """
-        from ingestion.entites import ramener_references
-        from ingestion.identite import rattacher_document
-        etapes: list[tuple[str, list[Mot]]] = [("spaCy", mots)]
-        operations: list[tuple] = []
-        candidats: list[dict] = []
-        mots = vt.detecter_dates(mots); etapes.append(("dates", mots))  # noqa: E702
-        mots = fusionner_noms_propres(mots); etapes.append(("noms propres", mots))  # noqa: E702
-        mots = fusionner_titre(mots, titre); etapes.append(("titre", mots))  # noqa: E702
-        mots = ramener_pronoms(mots, titre); etapes.append(("pronoms", mots))  # noqa: E702
-        mots, alias = ramener_sujet_au_titre(mots, titre); etapes.append(("sujet au titre", mots))  # noqa: E702
-        mots = rattacher_document(mots, titre, operations); etapes.append(("identité", mots))  # noqa: E702
-        if self.groupes_connus:
-            mots = fusionner_groupes_contigus(mots, self.groupes_connus, self.lg_max)
-        etapes.append(("groupes", mots))
-        mots = propager_sujet_relatives(mots); etapes.append(("relatives", mots))  # noqa: E702
-        mots = ramener_references(mots, titre, faits_avant=lambda fin, m=mots: [e for regle in vt.REGLES_RELATIONS for e in regle(m[:fin], titre)[0]])
-        etapes.append(("coréférence", mots))
-        if alias and titre and forme_utile(alias):
-            operations.append(("lien", forme_du_titre(titre), vt.ROLE_ALIAS, alias))
-        for date, role, porteur in regles_dates(mots):
-            garde = forme_utile(porteur) or est_date(porteur)
-            candidats.append({"source": "dates", "genre": "lien", "parties": [("source", porteur), (role, date)], "garde": garde})
-            if garde:
-                operations.append(("lien_date", porteur, role, date))
-        for source, role, cible in liens_de_la_parenthese(mots):
-            garde = forme_utile(source) and forme_utile(cible) and source != cible
-            candidats.append({"source": "parenthèse", "genre": "lien", "parties": [("source", source), (role, cible)], "garde": garde})
-            if garde:
-                operations.append(("lien", source, role, cible))
-        operations.append(("document",))
-        for regle in vt.REGLES_RELATIONS:
+        from ingestion import entites, identite
+        enregistres: list[tuple[str, list[Mot]]] = [("spaCy", mots)]
+        bruts: list[dict] = []
+        etat = {"regles": False}
+        sauvegarde: list[tuple[object, str, object]] = []
+
+        def remplacer(module, nom, enveloppe):
+            sauvegarde.append((module, nom, getattr(module, nom)))
+            setattr(module, nom, enveloppe)
+
+        def etape(module, nom, libelle, couple=False):
+            origine = getattr(module, nom)
+
+            def enveloppe(*a, **k):
+                sortie = origine(*a, **k)
+                if not etat["regles"]:
+                    enregistres.append((libelle, sortie[0] if couple else sortie))
+                return sortie
+            remplacer(module, nom, enveloppe)
+
+        etape(vt, "detecter_dates", "dates")
+        etape(vt, "fusionner_noms_propres", "noms propres")
+        etape(vt, "fusionner_titre", "titre")
+        etape(vt, "ramener_pronoms", "pronoms")
+        etape(vt, "ramener_sujet_au_titre", "sujet au titre", couple=True)
+        etape(identite, "rattacher_document", "identité")
+        etape(vt, "fusionner_groupes_contigus", "groupes")
+        etape(vt, "propager_sujet_relatives", "relatives")
+        origine_refs = entites.ramener_references
+
+        def references(*a, **k):
+            sortie = origine_refs(*a, **k)
+            enregistres.append(("coréférence", sortie))
+            etat["regles"] = True          # tout appel de règle qui suit porte sur la phrase entière
+            return sortie
+        remplacer(entites, "ramener_references", references)
+
+        def source_et_liens(nom_source, origine, genre_lien=True):
+            def enveloppe(*a, **k):
+                sortie = origine(*a, **k)
+                if etat["regles"]:
+                    for x in sortie:
+                        if nom_source == "dates":
+                            date, role, porteur = x
+                            bruts.append({"source": "dates", "genre": "lien", "parties": [("source", porteur), (role, date)]})
+                        else:
+                            s, role, c = x
+                            bruts.append({"source": nom_source, "genre": "lien", "parties": [("source", s), (role, c)]})
+                return sortie
+            return enveloppe
+        remplacer(vt, "regles_dates", source_et_liens("dates", vt.regles_dates))
+        remplacer(vt, "liens_de_la_parenthese", source_et_liens("parenthèse", vt.liens_de_la_parenthese))
+        origine_triplets = vt.triplets
+
+        def triplets_enregistres(m):
+            sortie = origine_triplets(m)
+            if etat["regles"]:
+                par_verbe: dict = {}
+                for t in sortie:
+                    verbe = 0 <= t.position < len(m) and m[t.position].categorie == "VERB"
+                    role = vt.ROLE_TEMPS if est_date(t.source) else t.role
+                    if verbe and t.source != t.cible:
+                        par_verbe.setdefault((t.position, t.negation), (t.cible, []))[1].append((role, t.source))
+                    elif t.source != t.cible:
+                        bruts.append({"source": "extracteur", "genre": "lien", "parties": [("source", t.source), (t.role, t.cible)]})
+                for verbe, parties in par_verbe.values():
+                    bruts.append({"source": "extracteur", "genre": "evenement", "tete": verbe, "parties": parties})
+            return sortie
+        remplacer(vt, "triplets", triplets_enregistres)
+        regles_origine = list(vt.REGLES_RELATIONS)
+
+        def envelopper_regle(regle):
             nom_regle = f"{regle.__module__.split('.')[-1]}.{regle.__name__}"
-            evenements_regle, liens_regle = regle(mots, titre)
-            for verbe, parties, nie in evenements_regle:
-                candidats.append({"source": nom_regle, "genre": "evenement", "tete": verbe, "parties": list(parties), "garde": True})
-                operations.append(("evenement", verbe, list(parties), bool(nie)))
-            for source, role, cible in liens_regle:
-                if est_date(cible):
-                    garde = True
-                    operations.append(("lien_date", source, role, cible))
-                else:
-                    garde = forme_utile(source) and forme_utile(cible) and source != cible
-                    if garde:
-                        operations.append(("lien", source, role, cible))
-                candidats.append({"source": nom_regle, "genre": "lien", "parties": [("source", source), (role, cible)], "garde": garde})
-        evenements: dict[tuple[int, bool], tuple[str, list[tuple[str, str]]]] = {}
-        evenements_bruts: dict[tuple[int, bool], tuple[str, list[tuple[str, str]]]] = {}   # avec les parties écartées par `forme_utile`
-        ecartes = 0
-        for t in triplets(mots):
-            if 0 <= t.position < len(mots) and mots[t.position].categorie == "VERB" and t.source != t.cible:
-                evenements_bruts.setdefault((t.position, t.negation), (t.cible, []))[1].append((vt.ROLE_TEMPS if est_date(t.source) else t.role, t.source))
-            verbe = 0 <= t.position < len(mots) and mots[t.position].categorie == "VERB"
-            if est_date(t.source):
-                if verbe and forme_utile(t.cible):
-                    evenements.setdefault((t.position, t.negation), (t.cible, []))[1].append((vt.ROLE_TEMPS, t.source))
-                else:
-                    candidats.append({"source": "extracteur", "genre": "lien", "parties": [("source", t.source), (t.role, t.cible)], "garde": False})
-                continue
-            if t.source == t.cible or not forme_utile(t.source) or not forme_utile(t.cible):
-                ecartes += 1
-                candidats.append({"source": "extracteur", "genre": "evenement" if verbe else "lien", "tete": t.cible,
-                                  "parties": [(t.role, t.source), ("tête", t.cible)], "garde": False})
-                continue
-            if verbe:
-                evenements.setdefault((t.position, t.negation), (t.cible, []))[1].append((t.role, t.source))
+
+            def enveloppe(m, t):
+                evs, liens = regle(m, t)
+                if etat["regles"]:
+                    for verbe, parties, _ in evs:
+                        bruts.append({"source": nom_regle, "genre": "evenement", "tete": verbe, "parties": list(parties)})
+                    for s, role, c in liens:
+                        bruts.append({"source": nom_regle, "genre": "lien", "parties": [("source", s), (role, c)]})
+                return evs, liens
+            return enveloppe
+        vt.REGLES_RELATIONS[:] = [envelopper_regle(r) for r in regles_origine]
+        try:
+            operations = vt.operations_du_document(mots, titre, self.groupes_connus, self.lg_max)
+        finally:
+            vt.REGLES_RELATIONS[:] = regles_origine
+            for module, nom, valeur in reversed(sauvegarde):
+                setattr(module, nom, valeur)
+        # les étapes dans l'ordre de la chaîne (un appel absent — pas de groupes connus — reprend les mots de l'étape d'avant)
+        ordre = ["spaCy", "dates", "noms propres", "titre", "pronoms", "sujet au titre", "identité", "groupes", "relatives", "coréférence"]
+        vus = dict(enregistres)
+        etapes, precedents = [], mots
+        for nom in ordre:
+            precedents = vus.get(nom, precedents)
+            etapes.append((nom, precedents))
+        # gardé = une opération émise porte ces parties (même tête pour un événement)
+        emis_liens = {(o[1], o[2], o[3]) for o in operations if o[0] in ("lien", "lien_date")}
+        emis_evs = [(o[1], set(map(tuple, o[2]))) for o in operations if o[0] == "evenement"]
+        candidats = []
+        for c in bruts:
+            if c["genre"] == "lien":
+                (_, s), (role, cible) = c["parties"]
+                c["garde"] = (s, role, cible) in emis_liens
             else:
-                operations.append(("lien", t.source, t.role, t.cible))
-                candidats.append({"source": "extracteur", "genre": "lien", "parties": [("source", t.source), (t.role, t.cible)], "garde": True})
-        if ecartes:
-            operations.append(("ecartes", ecartes))
-        for (_, nie), (verbe, parties) in evenements.items():
-            operations.append(("evenement", verbe, parties, nie))
-            candidats.append({"source": "extracteur", "genre": "evenement", "tete": verbe, "parties": list(parties),
-                              "garde": len({p for p in parties}) <= vt.PARTIES_MAX})
-        for cle, (verbe, parties) in evenements_bruts.items():
-            if parties != evenements.get(cle, (verbe, []))[1]:
-                # « Holocaust 2000 is a film directed by Alberto De Martino » : la partie `patient: holocaust 2000` est écartée (un chiffre)
-                candidats.append({"source": "extracteur", "genre": "evenement", "tete": verbe, "parties": list(parties), "garde": False})
+                parties = set(map(tuple, c["parties"]))
+                c["garde"] = any(v == c["tete"] and parties <= p for v, p in emis_evs)
+            candidats.append(c)
+        # les opérations émises elles-mêmes, pour ce que les candidats bruts ne portent pas (alias de sortie, rôle changé à l'écriture)
+        for o in operations:
+            if o[0] in ("lien", "lien_date"):
+                candidats.append({"source": "émis", "genre": "lien", "parties": [("source", o[1]), (o[2], o[3])], "garde": True})
+            elif o[0] == "evenement":
+                candidats.append({"source": "émis", "genre": "evenement", "tete": o[1], "parties": list(o[2]), "garde": True})
         return etapes, operations, candidats
 
     def rejeu_fidele(self, mots: list[Mot], titre: str | None, operations: list[tuple]) -> bool:
-        """Le rejeu émet-il exactement ce qu'émet `operations_du_document` ? (faux si `vers_takalaya.py` a changé depuis ce module)"""
+        """Les opérations du rejeu sont-elles celles d'`operations_du_document` sans instrumentation ? (fausse si une enveloppe change
+        un comportement, ou si l'ingestion n'est pas déterministe)"""
         return vt.operations_du_document(mots, titre, self.groupes_connus, self.lg_max) == operations
 
 
@@ -626,6 +669,31 @@ def tracer(rejoueur: Rejoueur, question: dict, sujet: str, relation: str, objet:
             return decide("coréférence", f"le sujet de la phrase {nom_r} n'est pas ramené à « {sujet} » ({d_r} arcs de l'objet)", "sujet au titre")
         return decide("spaCy", "après les fusions, le sujet et l'objet ne sont pas dans la même phrase de l'arbre", "spaCy")
     return decide("règle", f"{d_f} arcs, aucune opération ne les relie : {final['chemin'][:200]}", "règles")
+
+
+def sources_du_faux(rejoueur: Rejoueur, sujet: str, relation: str, objet: str, titre: str) -> list[dict]:
+    """Qui écrit une valeur fausse : les candidats du rejeu du paragraphe `titre` qui donnent au sujet le rôle de la relation vers un AUTRE
+    objet que celui de la preuve, gardés d'abord.
+
+    Exemple : (Marcel Varnel, place of death, West Sussex), paragraphe « Marcel Varnel » → [{"source": "extracteur", "ecrit": "die{agent:
+    marcel varnel, lieu: car crash}", "garde": True}] avant la correction des lieux communs.
+    Ce qu'elle fait : rejoue le paragraphe (`Rejoueur.etapes`), garde les candidats dont une partie est le sujet (`correspond`) et une autre
+    une valeur qui n'est pas l'objet, avec les rôles attendus (`attendu`) ; les candidats « émis » ne servent que si aucune règle n'est nommée.
+    """
+    mots = rejoueur.mots_du_paragraphe(titre)
+    if mots is None:
+        return []
+    date = bool(RELATIONS_TAKALAYA.get(relation, {}).get("date"))
+    _, _, candidats = rejoueur.etapes(mots, titre)
+    sortie = []
+    for c in candidats:
+        s_ok, o_ok, rs, ro = _relie(c, lambda t: correspond(t, sujet, titre, False),
+                                    lambda t: not correspond(t, objet, None, date) and not correspond(t, sujet, titre, False))
+        if s_ok and o_ok and rs and ro and rs != ro and attendu(c, relation, rs, ro):
+            valeur = dict(c["parties"]).get(ro, "")
+            sortie.append({"source": c["source"], "ecrit": f"{c.get('tete', '') or 'lien'}{{{rs}: {sujet}, {ro}: {valeur}}}", "garde": c["garde"]})
+    sortie.sort(key=lambda x: (not x["garde"], x["source"] == "émis"))
+    return sortie[:4]
 
 
 # ── la commande ──

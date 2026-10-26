@@ -1610,6 +1610,57 @@ ponctuation (« Holocaust 2000 (also released as The Chosen…) » : « the chos
 long (« okemah oklahoma », « representative chuck schumer » : 111 des 348 objets « pas une notion » — à traiter par l'identité,
 pas par un alias).
 
+**Le banc tracé, deuxième vague (26 octobre 2026 ; base canonique reconstruite avec entités, écriture, identité et lecteur appris :
+juste 27 250, faux 982, non écrit 2 552, absent 336 ; `audit_banc.py --vague 2`, jugements dans `poc/mesures/audit_banc2.jugements.tsv`,
+résultats dans `poc/data/mesures/audit_banc2.jsonl/.json/.txt`).** Le traceur ne recopie plus `operations_du_document` : il l'appelle
+lui-même, avec chaque fonction d'étape et chaque règle enveloppées le temps de l'appel pour garder ce qu'elles produisent (les opérations
+tracées sont celles de l'ingestion : vérifié sur les 122 faits tracés). Il rejoue le lecteur appris comme l'ingestion : la règle lit les
+prédictions de la part du paragraphe (`lecteur/partNNNN.jsonl.gz`), la part posée dans `_CONTEXTE_INGESTION["part_en_cours"]` ; sans
+modèle ni carte. Le tirage : 250 « non écrit » par relation, au prorata des « non écrit » du banc, 15 au moins pour chacune des dix relations
+les plus lourdes (place of death 56, place of birth 40, mother 18, director 16, employer, country of citizenship, place of burial, composer,
+educated at, country 15 chacune, les autres relations 30), et 150 « écrit faux » au hasard (graine 26) ; chaque fiche pèse le compte de sa
+strate sur ses fiches lues (571 / 56 pour place of death) ; le taux « écrit juste » est repris de la première vague (99 %). Les 400 fiches
+ont été lues une par une, mêmes jugements et mêmes étiquettes. **Ce que l'audit trouve.** Parmi les « non écrit », **55,6 % sont de vrais
+manques** [50,3 ; 60,8] (122 oui, 30 partiel, 98 non) ; mais la part varie de tout au tout par relation : director 94 %, country 97 %, mother
+89 %, employer 80 %, composer 77 %, educated at 73 %, autres 75 %, contre country of citizenship 40 %, place of death 30 %, place of burial 27 %,
+place of birth 20 %. **Pour les lieux, la plupart des « non écrit » sont des phrases qui ne disent pas la relation** : place of death 39 non
++ 1 partiel sur 56 (70 % hors : « Gershwin moved to Hollywood », « Born at Eyüp Palace, Constantinople », « buried in Saint Thomas, Brno ») ;
+place of birth 29 non + 6 partiel sur 40 (72 % non, 80 % en comptant les partiels pour moitié : « He died in St. Petersburg », « a Hong Kong
+film director », la parenthèse « (1427 – 24 February 1475, Pforzheim) » qui ne donne que le lieu de mort) ; l'agent du lecteur estimait 20 sur
+24 (83 %) sur le dev de la supervision. Parmi les « écrit faux », **54,0 % sont vraiment faux** [46,7 ; 61,7] (77 oui, 8 partiel), 18,7 %
+justes sous une autre graphie (« sultan abdülaziz ottoman empire », « tenth duke francesco », « qing empire »), 17,3 % des manques (la valeur
+d'une autre entité, ou une autre valeur vraie : Germany pour Robert Siodmak), 10 % hors (« born at Huddersfield » quand le jeu dit Leeds).
+**Vrai rappel 91,9 %** [90,4 ; 93,1] (72,7 → 78,7 % estimé à la première vague) ; **vraie précision 97,1 %** [95,5 ; 98,2] ; ≈ 27 161
+justes, ≈ 803 faux, ≈ 1 589 manques sur ≈ 29 553 faits exprimés. Vrais manques estimés par relation (compte × part) : autres ≈ 480,
+place of death ≈ 170, mother ≈ 165, director ≈ 155, employer ≈ 105, place of birth ≈ 80, country ≈ 75, composer ≈ 65, educated at ≈ 55,
+country of citizenship ≈ 50, place of burial ≈ 25.
+**Les vrais manques par étape** (122 tracés, pondérés) : coréférence 34 (≈ 375), règle 36 (≈ 320), fusion 27 (≈ 305), rôle 23 (≈ 245),
+spaCy 1, écriture 1 ; plus de « rejeu ≠ base » ni de « résolution ». Par relation (fusion / coréférence / règle / rôle) : place of death 3 / 2 /
+6 / 5 ; mother 6 / 1 / 4 / 4 ; director 6 / 8 / 1 / 0 ; country 2 / 1 / 7 / 4 ; employer 0 / 0 / 8 / 2 ; composer 0 / 8 / 1 / 1 ; educated at 2 / 2 / 5 /
+1 (la table entière et deux exemples par case : `audit_banc2.txt`). *Coréférence* (≈ 375) : « This film was written by Nino Stresa and
+directed by Giuseppe Vari », « Created by producer Mark Burnett … », « The original music score was composed by Michel Colombier » — le
+sujet implicite hors de la première phrase, « the film », « this film » ; un nom partiel (« semko », « jack ») ; un autre nom en sujet
+(« born to King Mindon Min and Queen of Alenandaw (… Hsinbyumashin) ») — **entités** (`ramener_references`) et **identité**. *Règle* (≈ 320) :
+« Jakab Industries was an Australian coachbuilder » (le pays d'une société par l'adjectif), « a Swiss architect and professor at the École
+Polytechnique Fédérale de Lausanne », « a queen of the Mauryan Emperor, Ashoka », « He died in a car crash near Rake, West Sussex » (le lieu
+après le lieu commun écarté), « after learning her craft under Suhasini » — **lecteur appris**, et `lieux.py` pour l'adjectif de pays.
+*Fusion* (≈ 305) : l'objet collé à la suite de lieux (« santa cruz department bolivia », « old burying ground halifax nova scotia »), le
+titre coupé (« Joan of France » → `joan` + `france`), un nom effacé par `ramener_sujet_au_titre` (« Abner Benaim (Panamá, 1971) » : Panamá
+disparaît à cette étape ; « Dispatch (also known as 911 Nightmare) ») — **entités / écriture**. *Rôle* (≈ 245) : le lecteur écrit le parent à
+l'envers (« His son …, Lamberto Bava » → `parent{enfant: mario bava, pere: lamberto bava}`), `direct` pour un compositeur (*Durval Discos*),
+`nationalite` pour la parenthèse de naissance (« Luis de la Cerda (France, 1291 – …) ») ; l'extracteur écrit `possession` pour « his queen
+Gaudiosa », « by his chief khatun Börte », `die{possession: heart attack}`, `put{lieu: Pharnacia}` (« put to death at ») — **lecteur
+appris** et extracteur.
+**Les vrais faux par source** (le rejeu du paragraphe de la phrase, la règle qui émet l'autre valeur ; jugés oui, partiel pour moitié ;
+estimé × 982 / 150) : lecteur appris 46,5 (≈ 305), autre paragraphe 15,5 (≈ 100), `lieux.regle` 10 (≈ 65), parenthèse 6 (≈ 40), extracteur,
+`oeuvres.regle`, dates 1 chacun. Par relation, le lecteur : father 13,5 (le père écrit avec la mère — « daughter of Constance, … Duchess of
+Brittany, and her third husband Guy of Thouars » → `pere: constance` —, la grand-mère, l'oncle, le sujet lui-même), country of citizenship 9
+(`bengal`, `england`, `france`, `uganda`), place of birth 4 (`festival paris cinéma`, `future`, `rouge`), director 4,5 (un acteur ou le
+narrateur : `john payne`, `j. edgar hoover`) ; `lieux.regle` et la parenthèse : place of birth 12 sur 21 — le lieu de mort de la
+parenthèse pris pour le lieu de naissance (« Amalie Auguste (Munich, 13 November 1801 – Dresden, 8 November 1877) » → `lieu_naissance →
+dresden` ; « (Latacunga, 1903 – Caracas, 2002) » → `caracas`) — **entités / écriture** (`dates.liens_de_la_parenthese`, `lieux.py`) ; le
+lecteur : **un parent doit être d'une génération au-dessus et du sexe du rôle, un lieu doit être un lieu** — **lecteur appris**.
+
 **La supervision distante (§8.3.1, la nuit du 25 au 26 octobre 2026 : `poc/jeux/supervision_distante.py`,
 `tests/test_supervision_distante.py`, données dans `poc/data/jeux/2wiki/supervision/`).** Le lecteur appris (§8.3.2) est un classifieur
 « phrase avec deux entités marquées → relation ou aucune » ; il lui faut des phrases étiquetées. On les tire des faits de preuve de 2Wiki

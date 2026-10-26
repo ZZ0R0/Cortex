@@ -1,0 +1,402 @@
+# Jugements de la deuxième vague de l'audit (audit_banc.py --vague 2), lus à la main le 26 octobre 2026 sur poc/data/mesures/audit_banc2.fiches.jsonl.
+# id	oui|non|partiel	justification ; mêmes règles que la première vague (audit_banc.jugements.tsv)
+v2nonecrit-000	non	fondateur d'une université en Californie : pas un lieu de mort
+v2nonecrit-001	non	« moving to Hollywood » : pas un lieu de mort
+v2nonecrit-002	non	duc de Kernavė : pas un lieu de mort
+v2nonecrit-003	non	l'usage du Château de Madrid : pas un lieu de mort
+v2nonecrit-004	non	admirateurs à Vienne ; l'autre phrase dit la naissance
+v2nonecrit-005	oui	« Monime was put to death at Pharnacia »
+v2nonecrit-006	oui	« He died in a car crash near Rake, West Sussex »
+v2nonecrit-007	non	« Born at Eyüp Palace, Constantinople » : naissance
+v2nonecrit-008	oui	« He died of burns … at Pegau »
+v2nonecrit-009	oui	« settled in Paris where he lived until his death »
+v2nonecrit-010	non	sa maison à Childwickbury : pas sa mort
+v2nonecrit-011	oui	« executed by firing squad at Akershus Fortress »
+v2nonecrit-012	non	« Born in Los Angeles » : naissance
+v2nonecrit-013	non	un anniversaire célébré à Liverpool
+v2nonecrit-014	non	« moved to Hollywood »
+v2nonecrit-015	non	maire de Provo : pas un lieu de mort
+v2nonecrit-016	oui	parenthèse « – 3 November 1373, Évreux »
+v2nonecrit-017	non	conquête de Séville
+v2nonecrit-018	non	films tournés à Fårö
+v2nonecrit-019	non	seigneur de Pesaro
+v2nonecrit-020	non	capitale déplacée à Yamoussoukro
+v2nonecrit-021	oui	parenthèse « – 12 May 1738, Karlsruhe »
+v2nonecrit-022	non	propriétaire de Janowiec
+v2nonecrit-023	non	« Prince of Mirow » : un titre
+v2nonecrit-024	non	maisons près d'Helsingør
+v2nonecrit-025	non	« moved to Paris »
+v2nonecrit-026	non	captivité jusqu'à sa mort, fils nés à la Tour : le lieu de mort n'est pas dit
+v2nonecrit-027	non	« buried in Saint Thomas, Brno » : sépulture
+v2nonecrit-028	non	émir de Diriyah
+v2nonecrit-029	oui	parenthèse « – 15 May 1388, in Celle »
+v2nonecrit-030	non	acteur de Hong Kong
+v2nonecrit-031	non	maire de Molenbeek
+v2nonecrit-032	partiel	« After a show in Clear Lake, Iowa, he cha[rtered a plane] » : la mort par la suite
+v2nonecrit-033	oui	« At the Battle of Arsuf, James … was himself cut down »
+v2nonecrit-034	oui	« died in a plane crash near Monterrey »
+v2nonecrit-035	non	« moved to Hollywood »
+v2nonecrit-036	oui	« exile to Alexandria, Egypt, where he died »
+v2nonecrit-037	non	écrit Salomé à Paris
+v2nonecrit-038	non	« Roman dictator » : rien sur sa mort
+v2nonecrit-039	oui	« living at Dillenburg castle … where she died in 1580 »
+v2nonecrit-040	non	films tournés à Fårö
+v2nonecrit-041	oui	« exile in the Ottoman Empire, where they … were put to death »
+v2nonecrit-042	non	propriétaire des Seattle Seahawks
+v2nonecrit-043	oui	« She died while covering the siege of Homs »
+v2nonecrit-044	non	films tournés à Fårö
+v2nonecrit-045	non	chef de la confédération Khamag Mongol
+v2nonecrit-046	non	« Frank L.A. O'Connor » : un nom
+v2nonecrit-047	non	équipe de Chicago
+v2nonecrit-048	non	« Università del Cinema di Roma »
+v2nonecrit-049	non	phrase coupée « Her home at Coole Park in County »
+v2nonecrit-050	non	« moved to Hollywood »
+v2nonecrit-051	non	académie de Saint-Pétersbourg
+v2nonecrit-052	oui	parenthèse « - la Riera de Gaià, Catalonia, 5 April 2013 »
+v2nonecrit-053	non	critiques de Hong Kong
+v2nonecrit-054	non	« moved to Hollywood »
+v2nonecrit-055	oui	« While travelling in Geneva … she was mortally wounded »
+v2nonecrit-056	oui	« Ian Balding was born in the US »
+v2nonecrit-057	non	le film « Brooklyn Bridge »
+v2nonecrit-058	non	théâtre de Londres
+v2nonecrit-059	oui	« Ardashir was born in the outskirts of Istakhr »
+v2nonecrit-060	non	seigneur de Writtle
+v2nonecrit-061	non	école de cinéma de Łódź
+v2nonecrit-062	non	« an American film director » : pas un lieu de naissance
+v2nonecrit-063	non	« He died in St. Petersburg » : mort
+v2nonecrit-064	partiel	« is a New Zealand actress » : naissance par inférence
+v2nonecrit-065	non	commission du Texas
+v2nonecrit-066	non	études à Butterworth
+v2nonecrit-067	non	films tamouls
+v2nonecrit-068	non	films viennois
+v2nonecrit-069	oui	parenthèse « (France, 1291 - … ) »
+v2nonecrit-070	oui	parenthèse « (Panamá, 1971) »
+v2nonecrit-071	non	« Roman Catholic prelate »
+v2nonecrit-072	partiel	« a Hong Kong film director » : naissance par inférence
+v2nonecrit-073	non	seigneur de Tonbridge
+v2nonecrit-074	non	« based in Mumbai, India »
+v2nonecrit-075	non	représentant du comté de Hardin
+v2nonecrit-076	non	capitale occupée, Nanjing
+v2nonecrit-077	non	empereur latin de Constantinople : un titre
+v2nonecrit-078	non	capitale de Dresde
+v2nonecrit-079	non	capitale à Sasaram
+v2nonecrit-080	non	assassiné à Santiago : mort
+v2nonecrit-081	partiel	« born … either in Hannover or in Hamburg »
+v2nonecrit-082	partiel	« was an Egyptian » : naissance par inférence
+v2nonecrit-083	partiel	« a Hong Kong film director » : naissance par inférence
+v2nonecrit-084	non	député d'Ampara
+v2nonecrit-085	non	Villupuram dans son nom de naissance, pas un lieu dit
+v2nonecrit-086	oui	parenthèse « (Rio de Janeiro, born 1962) »
+v2nonecrit-087	non	journal de Parme
+v2nonecrit-088	non	province de Cracovie
+v2nonecrit-089	non	archidiacre à Aberdeen ; mort probablement à Aberdeen
+v2nonecrit-090	partiel	autre phrase : « Originating from Holliston, Massachusetts »
+v2nonecrit-091	non	école de cinéma de Taiyuan
+v2nonecrit-092	non	« an Albanian princess »
+v2nonecrit-093	non	circonscription de Memphis
+v2nonecrit-094	non	la chanson « Nutbush City Limits »
+v2nonecrit-095	non	parenthèse « (1427 – 24 February 1475, Pforzheim) » : le lieu de mort
+v2nonecrit-096	partiel	fragment « [son of] riksjarl Folke the Fat and Ingegerd Knutsdotter »
+v2nonecrit-097	oui	« son of Genghis Khan by his chief khatun Börte »
+v2nonecrit-098	oui	« daughter of King Pelagius … and his queen, Gaudiosa »
+v2nonecrit-099	oui	« son of Floris IV … and Matilda of Brabant »
+v2nonecrit-100	partiel	autre phrase, fragment « I of Anjou … and Beatrice of Provence »
+v2nonecrit-101	oui	« daughter of … King Thibaw and his queen Supayalat »
+v2nonecrit-102	oui	« youngest son of Charles IV of Spain and Maria Luisa of Parma »
+v2nonecrit-103	oui	« second son of John II of France and Bonne of Bohemia »
+v2nonecrit-104	oui	« daughter … of Emperor Pedro I … and his mistress, Domitila de Castro »
+v2nonecrit-105	oui	« son of Baldwin II … and Ida of Louvain »
+v2nonecrit-106	oui	« daughter of Stephen V of Hungary and Elizabeth the Cuman »
+v2nonecrit-107	non	« grandson of John Scudamore … by Jane Bennet » : la grand-mère
+v2nonecrit-108	oui	« daughters of … Amenhotep III … and his Great Royal Wife Tiye »
+v2nonecrit-109	oui	« son of Albert, Duke of Saxony, and Sidonie of Poděbrady »
+v2nonecrit-110	oui	« daughter of Miles de Gloucester … and … Sibyl de Neufmarché »
+v2nonecrit-111	oui	« born … to lawyer Károly Szalay and poet Atala Kisfaludy »
+v2nonecrit-112	oui	« born to King Mindon Min and Queen of Alenandaw (… Hsinbyumashin »
+v2nonecrit-113	oui	« daughter of Otto-William … and Ermentrude de Roucy »
+v2nonecrit-114	oui	« directed by Giuseppe Vari »
+v2nonecrit-115	oui	« film directed by Craig Moss »
+v2nonecrit-116	non	prix de la musique pour ce film, pas la réalisation
+v2nonecrit-117	oui	« short film directed by John Farrow »
+v2nonecrit-118	oui	« drama film directed by Alberto Bevilacqua »
+v2nonecrit-119	oui	« directed by David Butler »
+v2nonecrit-120	oui	« written, and directed by K. Viswanath »
+v2nonecrit-121	oui	« written and directed by Rod Amateau »
+v2nonecrit-122	oui	« Blondy … is a 1976 … film directed by Sergio Gobbi »
+v2nonecrit-123	oui	« comedy film directed by Gus Meins »
+v2nonecrit-124	oui	« Directed by Jean Hersholt and Lewis H. Moomaw »
+v2nonecrit-125	oui	« musical film directed by Max Reichmann »
+v2nonecrit-126	oui	« This … production was directed by Kurt Land »
+v2nonecrit-127	oui	« … comedy film … directed by Mario Bava » (titre coupé)
+v2nonecrit-128	oui	« kung fu film directed by Mario Caiano »
+v2nonecrit-129	oui	« television film … directed by Stanisław Bareja »
+v2nonecrit-130	partiel	« critics associated with "Cahiers du cinéma" »
+v2nonecrit-131	partiel	« critics associated with "Cahiers du cinéma" »
+v2nonecrit-132	oui	« professor at the École Polytechnique Fédérale de Lausanne »
+v2nonecrit-133	oui	« began working as a designer and animator at Zagreb Film »
+v2nonecrit-134	partiel	directrice d'Unusual Films, la société de Bob Jones University
+v2nonecrit-135	non	la série diffusée sur Comedy Central
+v2nonecrit-136	oui	autre phrase : « was hired by André Bazin for "Cahiers du Cinéma" »
+v2nonecrit-137	oui	« assistant professor … at the Emory University School of Medicine »
+v2nonecrit-138	oui	« He was a Fellow of Magdalen College, Oxford »
+v2nonecrit-139	oui	autre phrase : « was hired by André Bazin for "Cahiers du Cinéma" »
+v2nonecrit-140	oui	« He edited the influential film journal, "Cahiers du cinéma" »
+v2nonecrit-141	oui	« worked as a foreign affairs correspondent for … "The Sunday Times" »
+v2nonecrit-142	oui	« Evan Pugh Professor at Pennsylvania State University »
+v2nonecrit-143	partiel	fondateur du Shalom Hartman Institute : employeur par inférence
+v2nonecrit-144	oui	« Professor of Marketing at the Stanford Graduate School of Business »
+v2nonecrit-145	partiel	« emperor of the Byzantine Empire » : nationalité par inférence
+v2nonecrit-146	partiel	« born in Toronto, Ontario, Canada » : nationalité par inférence
+v2nonecrit-147	oui	« was an American colonist »
+v2nonecrit-148	partiel	« United States District Judge » : nationalité par inférence
+v2nonecrit-149	non	la Coupe de France : rien sur la nationalité
+v2nonecrit-150	partiel	« Empress consort of the Holy Roman Empire » : par inférence
+v2nonecrit-151	non	guerres dans l'Empire mongol
+v2nonecrit-152	non	classement aux États-Unis
+v2nonecrit-153	non	conflits avec Philippe III de France
+v2nonecrit-154	partiel	« political figure in New Brunswick, Canada »
+v2nonecrit-155	partiel	« general in the Wehrmacht of Nazi Germany »
+v2nonecrit-156	partiel	« based in Mumbai, India »
+v2nonecrit-157	oui	« an award- winning Canadian filmmaker »
+v2nonecrit-158	non	les sujets de ses films en Inde
+v2nonecrit-159	partiel	« Queen of Germany » : par inférence
+v2nonecrit-160	non	castellan de Lublin : pas une sépulture
+v2nonecrit-161	oui	« The Bibi Ka Maqbara … to act as her final resting place »
+v2nonecrit-162	oui	« Hibbert is buried in the Old Burying Ground »
+v2nonecrit-163	non	fondateur d'Arsameia
+v2nonecrit-164	non	parenthèse « – 14 November 1978 at Esparza » : la mort, pas la sépulture
+v2nonecrit-165	non	« a Polish prince »
+v2nonecrit-166	oui	« the tomb-sanctuary of Antiochus atop Mount Nemrut »
+v2nonecrit-167	non	monastères fondés à Coventry
+v2nonecrit-168	non	la légende d'Estrid Svendsdatter
+v2nonecrit-169	oui	« Audley was buried in Darley Abbey »
+v2nonecrit-170	non	marquis de Ferrare
+v2nonecrit-171	non	mort à Tiflis, la sépulture n'est pas dite
+v2nonecrit-172	non	maison de ses parents dans le Warwickshire
+v2nonecrit-173	non	parenthèse « – 26 February 1933, in Gmunden » : la mort
+v2nonecrit-174	non	fouilles à Saqqarah, la sépulture n'est pas dite
+v2nonecrit-175	oui	« The original music score was composed by Michel Colombier »
+v2nonecrit-176	partiel	« the theme song by … Caetano Veloso » : la chanson du générique seule
+v2nonecrit-177	oui	« The music was composed by O. P. Nayyar »
+v2nonecrit-178	oui	« Written and sung by Pete Townshend »
+v2nonecrit-179	oui	« The music score was by Hans J. Salter »
+v2nonecrit-180	oui	« André Abujamra's original score »
+v2nonecrit-181	partiel	« a song of Ukrainian singer Ruslana » : interprète, compositrice par inférence
+v2nonecrit-182	oui	« The music score was by Conrad Salinger »
+v2nonecrit-183	non	Funck auteur du scénario
+v2nonecrit-184	oui	« The score was composed by John Massari »
+v2nonecrit-185	partiel	« concert film by Björk » : la musique par inférence
+v2nonecrit-186	oui	« The music was written by Alex Kramer »
+v2nonecrit-187	oui	« Original songs and score by Zoë Poledouris »
+v2nonecrit-188	oui	« the score, composed and conducted by Miklós Rózsa »
+v2nonecrit-189	non	« sung by Julio Iglesias » : interprète
+v2nonecrit-190	oui	« a professor of film at his alma mater, the State University of New York at Purchase »
+v2nonecrit-191	oui	« Jack gained a place at the grammar school (Marling School »
+v2nonecrit-192	oui	« receiving a mass communications degree at Hong Kong Baptist College »
+v2nonecrit-193	oui	« After attending the American Academy of Dramatic Arts »
+v2nonecrit-194	oui	« earning degrees … at Middle Tennessee State University »
+v2nonecrit-195	oui	« a degree in economics from Mumbai University »
+v2nonecrit-196	oui	« A graduate of … Tamkang University » (Xiong = Gu Long)
+v2nonecrit-197	oui	« a master's degree … from Penn State University »
+v2nonecrit-198	non	chancelier de l'université : pas des études
+v2nonecrit-199	non	professeur à l'Académie : employeur, pas études
+v2nonecrit-200	partiel	« the first generation of film directors of the UNAM » : études par inférence
+v2nonecrit-201	non	Columbia Records, pas Columbia University
+v2nonecrit-202	oui	« After graduating from the University of North Carolina »
+v2nonecrit-203	partiel	« He ran for North Carolina Central University » : étudiant par inférence
+v2nonecrit-204	oui	« receiving a mass communications degree at Hong Kong Baptist College »
+v2nonecrit-205	oui	« a lake in the Beni Department … Bolivia »
+v2nonecrit-206	oui	« … Fars Province, Iran »
+v2nonecrit-207	oui	« … Isfahan Province, Iran »
+v2nonecrit-208	partiel	« Upper Canada District School Board » ; Ontario dans l'autre phrase
+v2nonecrit-209	oui	« an Australian coachbuilder »
+v2nonecrit-210	oui	« … Kerman Province, Iran »
+v2nonecrit-211	oui	« certifying electric appliances in Sweden »
+v2nonecrit-212	oui	« … Kerman Province, Iran »
+v2nonecrit-213	oui	« … Punjab province, Pakistan »
+v2nonecrit-214	oui	« located in Mertzon, Texas( US) »
+v2nonecrit-215	oui	« … northeastern Ontario, Canada »
+v2nonecrit-216	oui	« … Altai Krai, Russia »
+v2nonecrit-217	oui	« in the city of Bordeaux, France »
+v2nonecrit-218	oui	« … Bala, Ontario, Canada »
+v2nonecrit-219	oui	« based in Islamabad, Pakistan »
+v2nonecrit-220	non	le Great American Music Hall : rien sur l'origine
+v2nonecrit-221	oui	« after learning her craft under Suhasini »
+v2nonecrit-222	partiel	« died before 953 »
+v2nonecrit-223	oui	« The group was established in 1948 »
+v2nonecrit-224	partiel	« missing since 6 October 2011 … presumed dead »
+v2nonecrit-225	oui	« a … magazine of the Flemish skeptical association SKEPP »
+v2nonecrit-226	oui	parenthèse « (10 June 1885 – 14 September 1964) »
+v2nonecrit-227	oui	« Created by producer Mark Burnett »
+v2nonecrit-228	oui	« the mistress and wife of Johann Wolfgang Goethe »
+v2nonecrit-229	non	président d'une association Mei Lanfang : le père n'est pas dit
+v2nonecrit-230	oui	« Cooper died of a heart attack »
+v2nonecrit-231	oui	« their father Alexander Walker Scott »
+v2nonecrit-232	oui	« The recording by Tony Bennett was released »
+v2nonecrit-233	oui	« a queen of the Mauryan Emperor, Ashoka »
+v2nonecrit-234	non	Richard Gere acteur, pas producteur
+v2nonecrit-235	oui	« It was released on 28 August 2015 »
+v2nonecrit-236	oui	« the elder son of Queen Margrethe II and the late Henrik »
+v2nonecrit-237	oui	parenthèse « (1 August 10 BC – … ) »
+v2nonecrit-238	non	« sole heir to Stephen F. Austin » : pas sa sœur dite
+v2nonecrit-239	oui	« daughter of … Infanta Elena … and "Don" Jaime de Marichalar »
+v2nonecrit-240	oui	parenthèse « (August 16, 1929 – … ) »
+v2nonecrit-241	non	« written by Billy Joel » : auteur
+v2nonecrit-242	oui	« The documentary, which released in 2013 »
+v2nonecrit-243	non	Johan est son propre deuxième prénom
+v2nonecrit-244	partiel	« started by a group including … George H. W. Bush »
+v2nonecrit-245	oui	« son of Alessandro Ruspoli, 7th Prince of Cerveteri »
+v2nonecrit-246	oui	« His son …, Lamberto Bava »
+v2nonecrit-247	oui	autre phrase : « his marriage in 1417 to Anne of Armagnac »
+v2nonecrit-248	oui	parenthèse « ( c. 1565 – 7 February 1591/ 2) »
+v2nonecrit-249	oui	« he had a son Konoe Tadahiro »
+v2ecritfaux-000	non	[juste] « emperor shizong yelü ruan » est Shizong
+v2ecritfaux-001	non	[hors] Puerto Rico : la base suit le texte
+v2ecritfaux-002	oui	mere: queen victoria au lieu de Princess Mary
+v2ecritfaux-003	oui	nationalite « bengal » : une région, pas le pays
+v2ecritfaux-004	partiel	[homonyme] un autre Frederick II (1147)
+v2ecritfaux-005	oui	pere: Seleucus II, et la mère Stratonice of Syria écrite père
+v2ecritfaux-006	non	[manque] Germany est vrai ; United States manque
+v2ecritfaux-007	non	[juste] Westminster, dans Londres
+v2ecritfaux-008	oui	direct{agent: g.w. pabst / wolfgang preiss} : faux
+v2ecritfaux-009	non	[manque] « at the rainbow » : une autre entité
+v2ecritfaux-010	non	[manque] Pannonhalma (son cœur) est vrai ; Imperial Crypt manque
+v2ecritfaux-011	oui	conjoint king bayinnaung : faux
+v2ecritfaux-012	oui	nationalite « bible »
+v2ecritfaux-013	oui	direct{agent: john payne} : un acteur
+v2ecritfaux-014	partiel	[homonyme] The Lie de Veena Sud (2018)
+v2ecritfaux-015	oui	perform{agent: dj} et {agent: mam} : le nom coupé
+v2ecritfaux-016	oui	pere: inanna, une déesse
+v2ecritfaux-017	oui	mort 1899 au lieu de 1920
+v2ecritfaux-018	oui	lieu_naissance caracas : le lieu de mort de la parenthèse
+v2ecritfaux-019	non	[juste] « ottoman sultan orhan gazi » est Orhan
+v2ecritfaux-020	partiel	compose{agent: festival} ; Jon Langford non vérifiable
+v2ecritfaux-021	non	[juste] « maría del pilar cordero » / « mapy » est Mapy Cortés
+v2ecritfaux-022	non	[juste] « tenth duke francesco » est Francesco I Crispo
+v2ecritfaux-023	oui	pere: kedah, et la mère Sālote écrite père
+v2ecritfaux-024	non	[manque] Mishaal bin Hamad : une autre personne
+v2ecritfaux-025	non	[manque] « richard jones » : une autre personne
+v2ecritfaux-026	partiel	pere: « 2nd prince » (coupé, juste) et Bartolomeo Ruspoli (faux)
+v2ecritfaux-027	non	[juste] « second mughal emperor humayun »
+v2ecritfaux-028	non	[hors] le texte dit que Riccardo Freda a tourné le film
+v2ecritfaux-029	non	[manque] found{agent: group} ne nomme pas le fondateur
+v2ecritfaux-030	oui	lieu_naissance « hsinbyushin » : un autre nom de la personne
+v2ecritfaux-031	non	[juste] Ullevaal Hospital, à Oslo
+v2ecritfaux-032	oui	pere: barbara de alencar, la grand-mère
+v2ecritfaux-033	oui	lieu_naissance « festival paris cinéma »
+v2ecritfaux-034	partiel	[homonyme] The Last Horror Film (1982)
+v2ecritfaux-035	oui	direct{agent: yang} : un mot du titre
+v2ecritfaux-036	non	[juste] « artuk bey » est Artuq
+v2ecritfaux-037	oui	conjoint « selena etc »
+v2ecritfaux-038	oui	identite « author », « subsequent album »
+v2ecritfaux-039	non	[hors] né à Juliaetta, Idaho : la base suit le texte, la preuve est le lieu de mort
+v2ecritfaux-040	oui	compose{agent: nat king cole} : faux
+v2ecritfaux-041	oui	lieu_naissance « rouge » : un titre de film
+v2ecritfaux-042	oui	pere: « european theatres ute »
+v2ecritfaux-043	non	[manque] le Visionary Award est vrai ; 100 Women manque
+v2ecritfaux-044	oui	lieu_naissance « future »
+v2ecritfaux-045	oui	pays « convent lane kota taiping »
+v2ecritfaux-046	oui	lieu_naissance palm springs : faux (né en Pologne)
+v2ecritfaux-047	oui	direct{agent: investigation fbi / j. edgar hoover}
+v2ecritfaux-048	oui	nationalite england : faux
+v2ecritfaux-049	oui	pere: pope stephen ii : faux
+v2ecritfaux-050	non	[hors] Puerto Rico : la base suit le texte
+v2ecritfaux-051	non	[manque] le Visionary Award est vrai ; 100 Women manque
+v2ecritfaux-052	non	[juste] pere: « 1st prince » (coupé)
+v2ecritfaux-053	non	[manque] publish avec les rôles inversés : l'éditeur manque
+v2ecritfaux-054	non	[hors] « Born in Portsmouth » : la base suit le texte
+v2ecritfaux-055	oui	nationalite uganda : faux
+v2ecritfaux-056	oui	lieu_mort « mbs »
+v2ecritfaux-057	oui	mere: borte, l'épouse de Gengis
+v2ecritfaux-058	oui	nationalite « thouars »
+v2ecritfaux-059	non	[manque] United Kingdom (sa carrière) ; France manque
+v2ecritfaux-060	oui	lieu_naissance salzburg : le lieu de mort de la parenthèse
+v2ecritfaux-061	oui	nationalite france : faux
+v2ecritfaux-062	oui	mort 1932 au lieu de 1968
+v2ecritfaux-063	oui	perform{agent: eyez / quincy jones} : faux
+v2ecritfaux-064	non	[juste] « new south wales australia » contient Australia
+v2ecritfaux-065	non	[juste] brazil pour « Brasileiro »
+v2ecritfaux-066	oui	graduate{origine: school} : l'objet coupé
+v2ecritfaux-067	non	[hors] « born at Huddersfield » : la base suit le texte
+v2ecritfaux-068	oui	direct{agent: bradford taylor / clarence royce} : faux
+v2ecritfaux-069	non	[juste] mere: « joan » est Joan I of Navarre
+v2ecritfaux-070	oui	compose{agent: geoff grant} : faux
+v2ecritfaux-071	oui	pere: hester thrale, la mère
+v2ecritfaux-072	oui	conjoint « majore d.1044 », « pons count of tripoli » (lui-même)
+v2ecritfaux-073	oui	nationalite « medellinconditionteaching »
+v2ecritfaux-074	non	[hors] le texte dit 28 August 1938 : la base suit le texte
+v2ecritfaux-075	non	[juste] « almarhum sultan salehuddin shah » est Raja Lumu
+v2ecritfaux-076	non	[manque] une autre chanson « These Days »
+v2ecritfaux-077	non	[manque] « scottish poet » est vrai ; publisher manque
+v2ecritfaux-078	non	[manque] Belgium, Luxembourg vrais ; France manque
+v2ecritfaux-079	oui	lieu_naissance « nassau », « wilhelm »
+v2ecritfaux-080	non	[hors] « born in Tondo, Manila » : la base suit le texte
+v2ecritfaux-081	non	[manque] Alexander the Great : une autre personne
+v2ecritfaux-082	partiel	[homonyme] une autre chanson « Heart's on Fire »
+v2ecritfaux-083	oui	pere: elle-même
+v2ecritfaux-084	non	[hors] John Florea est le réalisateur crédité
+v2ecritfaux-085	oui	nationalite « lady »
+v2ecritfaux-086	oui	perform{agent: johnny marks}, l'auteur
+v2ecritfaux-087	oui	pays « upper south providence »
+v2ecritfaux-088	oui	pere: constance, la mère
+v2ecritfaux-089	oui	nationalite albania : un titre revendiqué
+v2ecritfaux-090	oui	lieu_naissance new york city : faux
+v2ecritfaux-091	oui	conjoint « majore d.1044 », lui-même
+v2ecritfaux-092	non	[juste] « pagan » est Bagan
+v2ecritfaux-093	non	[manque] George Tryon, 1st Baron Tryon : son fils
+v2ecritfaux-094	oui	lieu_naissance dresden : le lieu de mort
+v2ecritfaux-095	oui	mere: Anna of Katzenelnbogen, la grand-mère
+v2ecritfaux-096	non	[manque] librarian manque
+v2ecritfaux-097	oui	lieu_naissance « hakam »
+v2ecritfaux-098	oui	pere: frederick august / john george ii, des frères
+v2ecritfaux-099	oui	nationalite brazil : faux
+v2ecritfaux-100	non	[manque] les filles sont vraies ; John Drew Barrymore manque
+v2ecritfaux-101	non	[juste] east germany pour German
+v2ecritfaux-102	non	[manque] « seneca quarry » : une autre entité
+v2ecritfaux-103	non	[juste] « tenth duke francesco »
+v2ecritfaux-104	non	[hors] le texte nomme Nicolas Noxon
+v2ecritfaux-105	non	[manque] d'autres Frederick
+v2ecritfaux-106	oui	lieu_naissance bavaria, « liudolfing »
+v2ecritfaux-107	non	[juste] « sultan abdülaziz ottoman empire »
+v2ecritfaux-108	non	[juste] « qing empire »
+v2ecritfaux-109	non	[juste] « adolf of germany » est Adolf of Nassau
+v2ecritfaux-110	oui	pere: ravi chopra, l'oncle
+v2ecritfaux-111	oui	lieu_naissance plötzkau : le lieu de mort
+v2ecritfaux-112	non	[manque] le Visionary Award ; 100 Women manque
+v2ecritfaux-113	oui	mort 1788-05-10 : la naissance
+v2ecritfaux-114	oui	pere: lui-même
+v2ecritfaux-115	partiel	study{lieu: school} : l'objet vague
+v2ecritfaux-116	non	[hors] le texte dit que Freda a tourné le film
+v2ecritfaux-117	non	[hors] 1991 : le film de 1990 est sa source
+v2ecritfaux-118	non	[manque] d'autres Elizabeth
+v2ecritfaux-119	non	[hors] le texte dit Colombier compositeur
+v2ecritfaux-120	oui	conjoint « career girls », karina fernandez
+v2ecritfaux-121	oui	conjoint Augustus : faux
+v2ecritfaux-122	non	[juste] « rosario santa fe province »
+v2ecritfaux-123	oui	pays « west crete »
+v2ecritfaux-124	oui	pere: Charles Howard, 7th Earl of Suffolk
+v2ecritfaux-125	oui	lieu_naissance mumbai : faux
+v2ecritfaux-126	non	[juste] « sultan abdülaziz ottoman empire »
+v2ecritfaux-127	non	[juste] Rabodomiarana, dans l'Imerina
+v2ecritfaux-128	oui	conjoint peter phillips, le fils
+v2ecritfaux-129	oui	conjoint Malcolm III, le père
+v2ecritfaux-130	oui	lieu_naissance « dor », « rockford » : des films
+v2ecritfaux-131	non	[juste] Balabista, en Macédoine
+v2ecritfaux-132	oui	pays « rem hass »
+v2ecritfaux-133	oui	pere: nawrahta : faux
+v2ecritfaux-134	oui	pere: Drusus Julius Caesar, Brutus
+v2ecritfaux-135	oui	nationalite ottoman empire : faux
+v2ecritfaux-136	oui	nationalite austria : faux
+v2ecritfaux-137	non	[juste] « clue » est DJ Clue
+v2ecritfaux-138	non	[juste] St. Pauli, à Hambourg
+v2ecritfaux-139	non	[hors] Hong Kong : la base suit le texte
+v2ecritfaux-140	oui	pays japan : faux
+v2ecritfaux-141	partiel	[homonyme] le film de Carmine Gallone
+v2ecritfaux-142	non	[manque] Germany est vrai ; United States manque
+v2ecritfaux-143	non	[hors] J. Kapler est le pseudonyme de Goldman : la base suit le texte
+v2ecritfaux-144	non	[juste] « ferdinand iv iii »
+v2ecritfaux-145	non	[juste] « oberrot bei gaildorf württemberg »
+v2ecritfaux-146	oui	lieu_mort « battle » : le nom coupé
+v2ecritfaux-147	non	[juste] Massachusetts : moins précis
+v2ecritfaux-148	oui	pere: Henry IV of France : faux
+v2ecritfaux-149	oui	lieu_naissance dresden : le lieu de mort de la parenthèse

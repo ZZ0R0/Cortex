@@ -40,3 +40,26 @@ def test_estimation():
     assert e["rappel_intervalle"][0] <= e["rappel"] <= e["rappel_intervalle"][1]
     bas, haut = wilson(240, 300)
     assert 0.75 < bas < 0.76 and 0.84 < haut < 0.85
+
+
+def test_deuxieme_vague_stratifiee():
+    from mesures.audit_banc import RELATIONS_V2, plan_v2, tirer_v2, totaux_par_strate
+    faits = ([{"q": i, "f": 0, "verdict": "non écrit", "relation": RELATIONS_V2[i % 3]} for i in range(600)]
+             + [{"q": i, "f": 0, "verdict": "non écrit", "relation": "spouse"} for i in range(100)]
+             + [{"q": i, "f": 0, "verdict": "écrit faux", "relation": "father"} for i in range(200)])
+    plan = plan_v2(faits)
+    assert sum(plan.values()) == 250 and all(plan[r] >= 15 for r in RELATIONS_V2[:3]) and plan["autres"] > 0
+    tirage = tirer_v2(faits)
+    assert sum(f["verdict"] == "écrit faux" for f in tirage) == 150 and tirage[0]["strate"].startswith("non écrit|")
+    totaux = totaux_par_strate(faits)
+    assert totaux["non écrit|autres"] == 100 and totaux["écrit faux"] == 200
+
+
+def test_estimation_par_strates():
+    """Deux strates de « non écrit » de tailles différentes : chaque fiche pèse le compte de sa strate."""
+    lignes = ([{"verdict": "non écrit", "strate": "non écrit|a", "jugement": "oui", "justification": ""}] * 2
+              + [{"verdict": "non écrit", "strate": "non écrit|b", "jugement": "non", "justification": ""}] * 2
+              + [{"verdict": "écrit juste", "jugement": "oui", "justification": ""}] * 2)
+    e = estimer({"non écrit|a": 100, "non écrit|b": 300, "écrit juste": 600}, lignes, tirages=20)
+    assert abs(e["rappel"] - 600 / 700) < 1e-9
+    assert abs(e["taux_verdicts"]["non écrit"][0] - 0.25) < 1e-9          # 100 vrais manques sur 400 « non écrit »
