@@ -2176,6 +2176,80 @@ d'un plus court chemin, y compris une coïncidence de même longueur à côté d
 `yuen woo ping`, à côté de `enfant→pere(parent)`, `agent→patient(direct)` vers `yuen siu tien`) ; le niveau large et les bonds de deux pas
 ne sont pas filtrés par le rôle que la relation de 2Wiki attend.
 
+**Le lecteur au niveau du paragraphe (26 octobre 2026, §8.8 étape 3 ; `poc/jeux/supervision_paragraphe.py`, `poc/ingestion/lecteur_paragraphe.py`,
+`poc/ingestion/entrainer_lecteur_paragraphe.py`, `tests/test_lecteur_paragraphe.py` 9 tests ; jeu dans `poc/data/jeux/2wiki/supervision_paragraphe.v5/`,
+modèle `poc/data/modeles/lecteur_paragraphe.pt`, rapport `lecteur_paragraphe.rapport.txt`).** Proposé ; entraîné et mesuré seul, pas encore
+branché sur l'ingestion (la clé des nœuds d'article change en parallèle, §8.8 étape 1). *Le problème, sur un cas* : dans l'article « Il ladro di
+Bagdad (film) », la phrase « This film was written by Nino Stresa and directed by Giuseppe Vari » ne nomme pas le film ; le lecteur actuel juge
+une paire (sujet, objet) dans UNE phrase, après les règles qui fusionnent les noms et ramènent les pronoms ; si « This film » n'est pas ramené
+au titre, aucune paire (film, Giuseppe Vari) n'existe. Le lecteur au niveau du paragraphe lit l'article entier et apprend les trois étapes que
+les règles faisaient.
+*Le jeu* (`supervision_paragraphe.py`, 3 min à 10 processus) : chaque paragraphe distinct de 2Wiki (titre + texte) reçoit l'union des faits de
+preuve de toutes les questions qui le citent (un paragraphe sert à des centaines de questions) ; un fait est gardé quand son sujet (le titre,
+ou un nom écrit) et son objet se retrouvent dans le texte, par les appariements de la supervision distante (`chercher_objet` et ses morceaux :
+nom entier, sans parenthèse, sans titre de noblesse, pays par l'adjectif, nom court unique, dates sous toutes leurs écritures). Les mentions :
+celles du titre (et le nom qui ouvre la première phrase : « Charles Peckham Day( born … » pour « Charlie Day » ; le nom de famille quand tous
+les noms qui le contiennent sont le titre : « Menzel » dans « Adolph Menzel »), celles des noms des faits, puis les autres noms propres
+(recollés : « Orry- Kelly », « James Tuchet, 5th Baron Audley », « Caliph al-Walid I »), dates et adjectifs de pays, puis les pronoms (dans
+l'article d'une personne, ceux du sexe le plus fréquent → le titre ; « it » → le titre ailleurs) et les descriptions (« the film », « this
+movie » seulement quand le nom est celui de l'œuvre de l'article : « the play » dans l'article d'un film n'est pas le titre). Les paires
+d'entités ignorées (ni fait ni négatif) : connues comme fait de preuve ailleurs dans train, ou annoncées (« born … in Warsaw », « son of »).
+Plus les 28 398 faits des déclencheurs sûrs (§7.4, « Le lecteur intégré »), qui donnent les relations rares. Comptes : **train 166 959
+paragraphes, 213 258 faits** (dont 38 129 « coréférence », 26 826 « fusion »), 2,05 M mentions de noms, 436 000 dates, 409 000 pronoms,
+69 000 descriptions ; validation (un paragraphe de train sur 20, par le hachage du titre) 8 853 / 11 270 ; **dev 23 809 paragraphes,
+27 701 faits** (5 909 coréférence, 6 761 fusion), jamais mélangé ; un paragraphe de train dont le texte est aussi un paragraphe de dev est
+écarté. Les deux marques : *coréférence* = aucune phrase qui contient l'objet ne nomme le sujet (« He is the son of … ») ; *fusion* = objet (ou
+sujet autre que le titre) de trois mots ou plus, ou avec une liaison (« Joan of France »), ou suivi de « , Nom » (« Santa Cruz Department,
+Bolivia »).
+*L'architecture* (la plus simple qui fait les trois choses) : UN encodeur de jetons (6 couches d'attention, d = 384, 512 jetons, fenêtres
+recouvrantes de 128 au-delà) parce que les trois décisions ont besoin du même contexte ; trois têtes parce que leurs sorties n'ont pas la même
+forme — (a) une étiquette BIO par jeton et par genre (nom, date, pronom, description) : la fusion est apprise ; (b) pour chaque mention, un
+score contre chaque mention précédente (48 au plus) et le titre, « nouvelle entité » à 0 (classement d'antécédents) ; (c) pour chaque paire
+ordonnée d'entités, 26 sigmoïdes par paire de mentions (les 8 plus proches) réunies par logsumexp. Jeton = table hachée du mot (32 768) +
+plongement takalaya figé (la table du lecteur actuel, 18 419 mots) + forme (Majuscule, chiffres, ponctuation) + segment (titre / texte) +
+position. 24,9 M de paramètres appris, 111 Mo. Perte : entropie croisée des étiquettes + antécédents + entropie binaire des faits ; les positifs
+d'une relation rare pèsent √(46 800 / n) (plafond 10 : place of burial, award received) ; une paire « country » n'apprend pas que « country
+of origin » est faux (2Wiki emploie l'un pour l'autre) ; au plus 24 + 24 négatifs tirés par paragraphe.
+*La mesure* (`entrainer_lecteur_paragraphe.juger`) : un fait de preuve est *trouvé* quand le lecteur écrit sa relation avec le bon sujet (le
+titre, ou le nom) et le bon objet (noms comparés par leurs écritures, dates par leurs composantes) ; un fait écrit est *jugé* quand sa case
+(sujet, relation) porte un fait de preuve du paragraphe — juste si l'objet est le bon, faux sinon ; une case que 2Wiki ne met pas en preuve
+(« starring Y, Z » quand aucune question ne demande d'acteur) n'est pas jugée. Le lecteur actuel est lu dans ses prédictions sur
+2wiki-contextes (`analyse/2wiki-contextes/lecteur/partNNNN.jsonl.gz`, ses seuils), sur les mêmes 23 809 paragraphes : les candidats que
+l'ingestion lui soumet, avant `relation_corrigee`. Les seuils du nouveau lecteur sont calés sur la validation pour une précision ≥ 90 %
+**par case de preuve** (la même règle de jugement) ; calés sur toutes les paires (les acteurs non mis en preuve comptés faux), avec un plancher de 0,1, ils montaient à 0,96–0,99 pour
+performer, spouse, mother, country of origin, et le F1 micro du même modèle (v2) était 0,783 au lieu de 0,811 (par case, plancher 0,5).
+*Les résultats sur dev* (27 701 faits de preuve, 23 809 paragraphes ; nouveau / actuel) : **micro P 0,877 / 0,655, R 0,759 / 0,693, F1 0,814 /
+0,674** ; *cas coréférence* (5 909) F1 **0,639 / 0,478** (P 0,717 / 0,445, R 0,576 / 0,516) ; *cas fusion* (6 761) F1 **0,636 / 0,428** (P 0,748 /
+0,408, R 0,554 / 0,449). F1 par relation (faits) : director (7 797) 0,912 / 0,766 ; date of birth (3 867) 0,979 / 0,977 ; father (2 692) 0,598 /
+0,386 ; publication date (2 388) 0,911 / 0,867 ; date of death (1 944) 0,954 / 0,921 ; country of citizenship (1 821) 0,769 / 0,453 ; place of
+birth (1 168) 0,565 / 0,375 ; spouse (1 045) 0,572 / 0,494 ; mother (939) 0,633 / 0,419 ; country of origin (817) 0,695 / 0,521 ; country (739)
+0,942 / 0,612 ; place of death (711) 0,319 / 0,211 ; performer (441) 0,772 / 0,682 ; composer (276) 0,664 / 0,584 ; educated at (212) 0,283 /
+0,167 ; inception (144) 0,700 / 0,641 ; place of burial (114) 0,227 / 0,229 ; employer (103) 0 / 0,083 ; sibling (93) 0,595 / 0,167 ; award
+received (87) 0 / 0,232 ; child (80) 0,417 / 0,048 ; founded by (69) 0,420 / 0,029 ; cause of death (50) 0 / 0,103 ; producer (44) 0,508 / 0,167 ;
+publisher (40) 0,314 / 0,286. Le gain vient de la précision (+22 points : le lecteur actuel écrit plusieurs pères, plusieurs réalisateurs, des
+noms collés « st austell cornwall ») plus que du rappel (+6,6). *Les étapes* : v1 (sans déclencheurs ni poids, seuils ≥ 0,5 sur toutes les
+paires) 0,776 — place of death R 0,007, mother 0,146, child 0 ; v2 (+ déclencheurs, + poids des positifs) 0,783, puis 0,811 avec le calage par
+case ; v5 (+ descriptions limitées, noms recollés, nom de famille du titre, 8 époques) 0,814 — le petit modèle plafonne sur ces données (la
+validation ne bouge plus entre les époques 6 et 8). *Les faux qui restent, lus sur father* : la chaîne des générations (« daughter of Boite mac
+Cináeda, son of Cináed III » → Cináed III écrit père), le père de la mère (« daughter of Edward Stanley »), la graphie de 2Wiki (« Viscount
+Morpeth » pour George Howard, 9th Earl of Carlisle).
+*Le regroupement, lu sur 100 paragraphes de dev* (tirés au sort, graine 26 ; jugements dans
+`poc/data/modeles/lecteur_paragraphe.regroupement_lu.txt`) : **75 paragraphes sans erreur** ; 473 mentions rattachées au titre (200 noms, 219
+pronoms, 54 descriptions), **14 fausses** (pronoms 2 / 219 : « his wife » du père ; descriptions 1 / 54 : « the film series » ; « Luke », le
+personnage, dans l'article du film *Cool Hand Luke* ; la ville dans « The Road to Jenin ») ; 30 pronoms laissés sans entité, tous à bon droit
+(une autre personne) ; 138 autres entités à plusieurs mentions, 10 fausses (« Serge » et « Charlotte Gainsbourg », « Mountain View » et « Street
+View ») ; 11 scissions — un autre nom du titre laissé à part (« also known as John E. Ince », le nom de naissance « Nagercoil Sudalaimuthu
+Krishnan », « Don Shebib »).
+*Vitesse et taille* : 577 paragraphes/s sur la carte (dev : 23 809 en 41 s, lots de 64 triés par longueur), soit ≈ 3 h pour 6,4 M de
+paragraphes de la longueur de ceux de 2Wiki (un article entier de Wikipédia est plus long) ; 24,9 M de paramètres appris, 111 Mo ; entraînement 8 époques en 32 min (lots de 32, 6 ouvriers de chargement).
+**Ouvert** : (1) l'intégration à l'ingestion (après la clé d'article, §8.8 étape 1 : le fait est écrit sur le nœud de l'article ; lier une
+entité autre que le titre à un article par le contexte est la suite de l'étape 3) ; (2) les relations rares (employer, award received, cause of
+death, place of burial, educated at : moins de 400 faits de train chacune) et place of death (R 0,22) ; (3) la précision sur dev reste sous
+90 % pour father (0,61), place of birth (0,70), spouse (0,69), place of death (0,56), alors que les seuils la donnent à 90 % sur la validation —
+dev est un autre tirage de questions (2 692 faits father sur 27 701 dans dev, 5 760 sur 213 258 dans train) ; (4) MiniLM n'est pas essayé : au niveau de la phrase
+il ne gagnait que 0,7 à 1,2 point pour 6 fois moins de débit (§7.4, « Le lecteur intégré, deuxième vague »), et le plafond observé ici tient aux
+étiquettes (graphies de 2Wiki, chaînes de générations) plus qu'à la taille.
+
 ## 7.3 — Le calendrier, et les points de décision
 
 | Phase | Durée estimée | Décision à prendre avant |
