@@ -171,3 +171,117 @@ def test_regle_ecrit_les_faits_du_paragraphe(monkeypatch):
         assert rlp.regle([], "Il ladro di Bagdad (film)") == ([], [])
     finally:
         rlp.forcer_documents(None)
+
+
+# ── le lecteur V2 (PLAN §8.13) : le jeu Wikipédia × Wikidata, négatifs explicites, 101 classes ──
+
+TEXTE_MESQUITE = "Mesquite is a city in Clark County, Nevada. Its population was 15,276 in 2010. Mesquite lies near Paris and Paris."
+
+
+def _ligne_v2() -> dict:
+    """Une ligne au format de `jeux/wikidata_aligner.paragraphe_au_format` : titre Mesquite, un fait gardé (located in → Clark County), un
+    fait non gardé sur la même paire (country → Clark County), un fait hors des 100 (« taxon common name » → « autre »), une population, un négatif gardé (Mesquite,
+    Paris) et deux « Paris » non résolus (une seule entité après fusion)."""
+    t = TEXTE_MESQUITE
+    clark, nevada, pop = t.index("Clark County"), t.index("Nevada"), t.index("15,276")
+    p1, p2 = t.index("Paris"), t.rindex("Paris")
+    return {"titre": "Mesquite, Nevada", "qid": "Q1", "paragraphe": 0, "texte": t, "phrases": [],
+            "mentions": [[0, 8, "nom", 0], [clark, clark + 12, "nom", 1], [nevada, nevada + 6, "nom", 2], [pop, pop + 6, "valeur", 3],
+                         [p1, p1 + 5, "nom", 4], [p2, p2 + 5, "nom", 5]],
+            "entites": [{"nom": "Mesquite, Nevada", "genre": "titre", "qid": "Q1"}, {"nom": "Clark County", "genre": "nom", "qid": "Q2"},
+                        {"nom": "Nevada", "genre": "nom", "qid": "Q3"}, {"nom": "15,276", "genre": "valeur", "valeur": "+15276"},
+                        {"nom": "Paris", "genre": "nom", "qid": None}, {"nom": "Paris", "genre": "nom", "qid": None}],
+            "faits": [[0, "located in the administrative territorial entity", 1, False, False, "Mesquite", "Clark County", "P131", True],
+                      [0, "country", 1, False, False, "Mesquite", "Clark County", "P17", False],
+                      [1, "taxon common name", 2, False, False, "Clark County", "Nevada", "P1843", True],
+                      [0, "population", 3, False, False, "Mesquite", "15,276", "P1082", True]],
+            "ignorer": [], "negatifs": [[0, 4, True], [1, 4, False]], "negatifs_explicites": True}
+
+
+def test_encoder_ligne_v2(table):
+    p = lp.encoder_ligne(_ligne_v2(), table, lp.SCHEMA_V2)
+    s = lp.SCHEMA_V2
+    assert p.explicite and p.faits[(0, 1)] == {s.indice_relation["located in the administrative territorial entity"]}
+    assert p.faits[(1, 2)] == {s.indice_relation["autre"]} and p.faits[(0, 3)] == {s.indice_relation["population"]}
+    assert p.incertains[(0, 1)] == {s.indice_relation["country"]}
+    assert p.negatifs == {(0, 4)}                                    # le négatif non gardé n'est pas un négatif
+    assert [m[3] for m in p.mentions].count(4) == 2                  # les deux « Paris » non résolus : une entité
+    jetons = [j for j, _, _ in p.jetons]
+    assert p.etiquettes[p.decalage + jetons.index("2010")] == lp.IGNORE      # un nombre que V2 n'a pas marqué : sans étiquette
+    assert p.etiquettes[p.decalage + jetons.index("Its")] == lp.IGNORE       # un pronom aussi
+    assert p.etiquettes[p.decalage + jetons.index("city")] == lp.ETIQUETTE_HORS
+    t = lp.tableaux_du_lot([p])
+    paires = set(t["r_qui"])
+    assert paires == {(0, 0, 1), (0, 0, 3), (0, 1, 2), (0, 0, 4)}             # seules les paires listées
+    k = t["r_qui"].index((0, 0, 1))
+    assert t["r_poids"][k, s.indice_relation["country"]] == 0 and t["r_poids"][k, s.indice_relation["director"]] == 1
+    k = t["r_qui"].index((0, 0, 3))
+    assert t["r_classes"][k, s.indice_relation["population"]] and not t["r_classes"][k, s.indice_relation["director"]]
+
+
+def test_ligne_v1_sous_le_schema_v2(table):
+    ligne = sp.aligner_paragraphe("Xawery Żuławski", PHRASES_XAWERY, FAITS_XAWERY, {2})
+    p = lp.encoder_ligne(ligne, table, lp.SCHEMA_V2)
+    t = lp.tableaux_du_lot([p])
+    s = lp.SCHEMA_V2
+    assert not p.explicite and t["r_poids"][:, s.indice_relation["instance of"]].sum() == 0      # V1 ne juge pas les relations nouvelles
+    assert t["r_poids"][:, s.indice_relation["mother"]].sum() > 0 and t["r_etiquettes"][:, s.indice_relation["mother"]].sum() == 1
+
+
+def test_tirage_equilibre():
+    # 6 paragraphes : 0–3 n'ont que « country » (0), 4 a « mother » (1) et country, 5 n'a que des négatifs
+    index = {"debuts": np.array([0, 1, 2, 3, 4, 6, 6]), "relations": np.array([0, 0, 0, 0, 1, 0], np.uint8),
+             "negatifs": np.array([0, 0, 0, 0, 0, 3])}
+    choisis = elp.tirage_equilibre(index, 2, plafond=2, graine=0, part_sans_fait=1.0)
+    assert 4 in choisis and 5 in choisis                                   # mother est rare : pris ; le paragraphe à négatifs aussi
+    assert len([i for i in choisis if i < 4]) == 1                         # country : 1 (paragraphe 4) + 1 tiré = le plafond 2
+    assert elp.comptes_du_tirage(index, choisis, 2).tolist() == [2, 1]
+
+
+def test_morceaux_du_document():
+    from ingestion.passe_lecteur_paragraphe import morceaux_du_document
+    assert morceaux_du_document("Court.  Texte.", longueur=100) == ["Court.  Texte."]
+    long = "Anarchism is a philosophy.  History  Humans lived without states." + " x" * 50
+    assert morceaux_du_document(long, longueur=20)[0] == "Anarchism is a philosophy."
+    assert morceaux_du_document(long, longueur=20)[1].startswith("History  Humans")
+
+
+def test_modele_v2_charge_et_lit(table, tmp_path):
+    import torch
+    reseau = lp.construire_reseau(table, d=32, couches=1, tetes=2, schema="v2")
+    assert reseau.tete_relations[-1].out_features == 101 and reseau.hache.num_embeddings == lp.SEAUX_V2
+    t = lp.tenseurs(lp.tableaux_du_lot([lp.encoder_ligne(_ligne_v2(), table, lp.SCHEMA_V2)], echantillonner=True), "cpu")
+    p = elp.pertes(reseau, t)
+    (p["etiquettes"] + p["regroupement"] + p["faits"]).backward()
+    chemin = tmp_path / "v2.pt"
+    torch.save({"etat": reseau.state_dict(), "config": {"d": 32, "couches": 1, "tetes": 2, "schema": "v2"}, "seuils": {"autre": 0.0},
+                "table_mots": table.mots, "table_vecteurs": table.vecteurs}, chemin)
+    lecteur = lp.LecteurParagraphe.charger(chemin, appareil="cpu")
+    assert lecteur.schema is lp.SCHEMA_V2
+    lecture = lecteur.lire([("Mesquite, Nevada", TEXTE_MESQUITE)])[0]
+    assert all(r != "autre" for _, r, _, _ in lecture.faits)              # « autre » n'est jamais écrit
+
+
+def test_regle_ecrit_les_relations_v2(monkeypatch):
+    from ingestion import identite
+    from ingestion.regles import lecteur_paragraphe as rlp
+    monkeypatch.setenv("CORTEX_LECTEURS", "union")
+    faits = [["titre", "contains the administrative territorial entity", "Bunkerville", "nom", 0.9],
+             ["titre", "population", "15,276", "valeur", 0.9], ["titre", "occupation", "Politician", "nom", 0.9],
+             ["titre", "inception", "1880", "date", 0.9], ["titre", "population", "Paris", "nom", 0.9]]
+    seuils = {r: 0.5 for r in ("contains the administrative territorial entity", "population", "occupation", "inception")}
+    try:
+        for schema, attendu in (("v2", True), ("v1", False)):
+            rlp.forcer_documents({"Clark County, Nevada": {"faits": faits}}, seuils, {}, schema)
+            with identite.avec_index(None):
+                _, liens = rlp.regle([], "Clark County, Nevada")
+            assert (("clark county nevada", "contient", "bunkerville") in liens) is attendu
+            assert (("bunkerville", "dans", "clark county nevada") in liens) is attendu
+            assert (("clark county nevada", "population", "15276") in liens) is attendu
+            assert (("clark county nevada", "identite", "politician") in liens) is attendu
+            assert not any(lien[1] == "population" and "paris" in lien[2] for lien in liens)   # un nom n'est pas une valeur
+        assert any(lien[1] == "moment" for lien in liens)                                     # inception : l'écriture V1, inchangée
+    finally:
+        rlp.forcer_documents(None)
+    monkeypatch.setenv(rlp.VARIABLE_DOSSIER, "lecteur_paragraphe_v2")
+    assert rlp.dossier_des_predictions() == "lecteur_paragraphe_v2"

@@ -2,6 +2,8 @@
 """La passe du lecteur au niveau du paragraphe : ses faits prédits d'avance pour tous les documents d'une source, dans UN processus sur la carte.
 
     .venv/bin/python poc/ingestion/passe_lecteur_paragraphe.py --source 2wiki-contextes
+    .venv/bin/python poc/ingestion/passe_lecteur_paragraphe.py --source wikidata-test --modele poc/data/modeles/lecteur_paragraphe_v2.pt \
+        --dossier lecteur_paragraphe_v2        # le lecteur V2, dans son propre dossier (PLAN §8.13)
 
 À quoi ça sert : la règle `regles/lecteur_paragraphe.py` tourne dans les ouvriers de l'ingestion, qui ne doivent pas tenir chacun un modèle
 sur la carte (le 26 octobre 2026, douze copies du lecteur par phrase ont fait déborder les 16 Go : `passe_lecteur.py`). Ici, le modèle lit
@@ -28,6 +30,7 @@ import argparse
 import gzip
 import json
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -36,12 +39,27 @@ RACINE_POC = Path(__file__).resolve().parents[1]
 if str(RACINE_POC) not in sys.path:
     sys.path.insert(0, str(RACINE_POC))
 
-from ingestion.lecteur_paragraphe import CHEMIN_MODELE_DEFAUT, RELATIONS, LecteurParagraphe  # noqa: E402
+from ingestion.lecteur_paragraphe import CHEMIN_MODELE_DEFAUT, LecteurParagraphe  # noqa: E402
 
 DONNEES = RACINE_POC / "data"
 DOSSIER = "lecteur_paragraphe"          # <dossier des parts>/lecteur_paragraphe/part0007.jsonl.gz
 FICHIER_SEUILS = "seuils.json"
 CONFIANCE_GARDEE = 0.3
+LONGUEUR_A_DECOUPER = 3000              # caractères : un document plus long est lu paragraphe par paragraphe (`morceaux_du_document`)
+FIN_DE_PARAGRAPHE = re.compile(r"(?<=[.!?:;\"'”’)\]])\s{2,}")
+
+
+def morceaux_du_document(texte: str, longueur: int = LONGUEUR_A_DECOUPER) -> list[str]:
+    """Les morceaux qu'un lecteur lit d'un document : le document entier s'il a au plus `longueur` caractères (un paragraphe de 2Wiki, de
+    MuSiQue), sinon ses paragraphes — le corpus exporté a remplacé chaque saut de ligne par une espace, deux espaces ou plus après une
+    ponctuation de fin séparent deux paragraphes (`jeux/wikidata_aligner.decouper_paragraphes`, sans en écarter aucun). À quoi ça sert :
+    le lecteur V2 a appris sur des paragraphes d'article (médiane 249 caractères) ; un article entier de Wikipédia (jusqu'à 100 000
+    caractères) lui est une autre chose, et il ne tenait pas en mémoire sur la carte par lots de 64.
+    Exemple : « Anarchism is a philosophy.  History  Humans lived without states. » (plus de 3 000 caractères) → [« Anarchism is a
+    philosophy. », « History  Humans lived without states. »] (« History » sans ponctuation reste collé au suivant)."""
+    if len(texte) <= longueur:
+        return [texte]
+    return [m for m in (x.strip() for x in FIN_DE_PARAGRAPHE.split(texte)) if m]
 
 
 def identite_du_modele(chemin: Path) -> dict:
@@ -59,8 +77,28 @@ def faits_de_la_lecture(lecture) -> list[list]:
     for h, r, t, c in lecture.faits:
         sujet = "titre" if h == 0 else lecture.entites[h]["nom"]
         objet = lecture.entites[t]
-        sortie.append([sujet, r, objet["nom"], "date" if objet["genre"] == "date" else "nom", round(float(c), 4)])
+        genre = objet["genre"] if objet["genre"] in ("date", "valeur") else "nom"
+        sortie.append([sujet, r, objet["nom"], genre, round(float(c), 4)])
     return sortie
+
+
+def lire_les_documents(lecteur, docs: list[tuple[str, str]], lot: int, decouper: bool) -> list[list[list]]:
+    """Les faits de chaque document (titre, texte) : lu entier, ou par morceaux (`morceaux_du_document`) dont les faits sont réunis — un
+    même fait (sujet, relation, objet, genre) lu dans deux morceaux garde sa plus haute confiance."""
+    if not decouper:
+        return [faits_de_la_lecture(lecture) for lecture in lecteur.lire(docs, lot=lot)]
+    morceaux, origine = [], []
+    for k, (titre, texte) in enumerate(docs):
+        for m in morceaux_du_document(texte):
+            morceaux.append((titre, m))
+            origine.append(k)
+    reunis: list[dict] = [{} for _ in docs]
+    for k, lecture in zip(origine, lecteur.lire(morceaux, lot=lot)):
+        for fait in faits_de_la_lecture(lecture):
+            cle = tuple(fait[:4])
+            if cle not in reunis[k] or reunis[k][cle][4] < fait[4]:
+                reunis[k][cle] = fait
+    return [list(r.values()) for r in reunis]
 
 
 def documents_par_part(source: str) -> tuple[list[Path], list[list[tuple[str, str]]]]:
@@ -84,9 +122,12 @@ def documents_par_part(source: str) -> tuple[list[Path], list[list[tuple[str, st
     return parts, sortie
 
 
-def passe(source: str, chemin_modele: Path, lot: int = 64, refaire: bool = False, parts_max: int | None = None) -> dict:
-    """La passe entière ; rend le rapport (documents, faits, durée, paragraphes par seconde)."""
-    dossier = DONNEES / "analyse" / source / DOSSIER
+def passe(source: str, chemin_modele: Path, lot: int = 64, refaire: bool = False, parts_max: int | None = None, dossier_sortie: str = DOSSIER,
+          decouper: bool | None = None) -> dict:
+    """La passe entière ; rend le rapport (documents, faits, durée, paragraphes par seconde). `dossier_sortie` : le sous-dossier des parts
+    où écrire (`lecteur_paragraphe_v2` pour le lecteur V2, que la règle lit avec `CORTEX_LECTEUR_PARAGRAPHE_DOSSIER`) ; `decouper` : lire
+    les documents longs par paragraphes (par défaut : oui pour un modèle V2, non pour le V1, qui lit comme avant)."""
+    dossier = DONNEES / "analyse" / source / dossier_sortie
     dossier.mkdir(exist_ok=True)
     chemin_etat = dossier / FICHIER_SEUILS
     identite = identite_du_modele(chemin_modele)
@@ -94,9 +135,12 @@ def passe(source: str, chemin_modele: Path, lot: int = 64, refaire: bool = False
     if refaire or etat.get("modele") != identite:
         etat = {"modele": identite, "parts": {}}
     lecteur = LecteurParagraphe.charger(chemin_modele)
-    etat["seuils"] = {r: float(lecteur.seuils.get(r, 2.0)) for r in RELATIONS}
+    relations = [r for r in lecteur.schema.relations if r != lecteur.schema.autre]
+    decouper = lecteur.schema.nom != "v1" if decouper is None else decouper
+    etat["schema"] = lecteur.schema.nom                                          # la règle écrit les relations V2 seulement d'un modèle V2
+    etat["seuils"] = {r: float(lecteur.seuils.get(r, 2.0)) for r in relations}
     etat["precision_validation"] = lecteur.infos.get("precision_validation", {})   # pour l'arbitrage entre les deux lecteurs
-    lecteur.seuils = {r: CONFIANCE_GARDEE for r in RELATIONS}       # tout garder dès 0,3 ; les vrais seuils s'appliquent à l'ingestion
+    lecteur.seuils = {r: CONFIANCE_GARDEE for r in relations}       # tout garder dès 0,3 ; les vrais seuils s'appliquent à l'ingestion
     parts, documents = documents_par_part(source)
     if parts_max:
         parts, documents = parts[:parts_max], documents[:parts_max]
@@ -106,12 +150,11 @@ def passe(source: str, chemin_modele: Path, lot: int = 64, refaire: bool = False
         nom = part.name.removesuffix(".gz")
         if etat["parts"].get(nom):
             continue
-        lectures = lecteur.lire(docs, lot=lot)
+        faits_par_document = lire_les_documents(lecteur, docs, lot, decouper)
         fichier = dossier / f"{nom}.jsonl.gz"
         temporaire = fichier.with_name(fichier.name + ".tmp")
         with gzip.open(temporaire, "wt", encoding="utf-8", compresslevel=3) as f:
-            for k, ((titre, _), lecture) in enumerate(zip(docs, lectures)):
-                faits = faits_de_la_lecture(lecture)
+            for k, ((titre, _), faits) in enumerate(zip(docs, faits_par_document)):
                 n_faits += len(faits)
                 f.write(json.dumps({"document": k, "titre": titre, "faits": faits}, ensure_ascii=False) + "\n")
         os.replace(temporaire, fichier)
@@ -133,8 +176,11 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--lot", type=int, default=64)
     p.add_argument("--parts-max", type=int, default=None)
     p.add_argument("--refaire", action="store_true")
+    p.add_argument("--dossier", default=DOSSIER, help="le sous-dossier des parts où écrire (lecteur V2 : lecteur_paragraphe_v2)")
+    p.add_argument("--decouper", choices=("oui", "non"), default=None, help="lire les documents longs par paragraphes (défaut : selon le modèle)")
     a = p.parse_args(argv)
-    print(json.dumps(passe(a.source, a.modele, a.lot, a.refaire, a.parts_max), ensure_ascii=False))
+    decouper = None if a.decouper is None else a.decouper == "oui"
+    print(json.dumps(passe(a.source, a.modele, a.lot, a.refaire, a.parts_max, a.dossier, decouper), ensure_ascii=False))
 
 
 if __name__ == "__main__":

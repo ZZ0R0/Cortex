@@ -18,7 +18,9 @@ s'appliquent (`objet_compatible`, `parente_possible`, le sexe du prénom pour fa
 autour (« his son » avant l'objet) ne s'appliquent pas : ce lecteur a lu la phrase lui-même.
 
 Les prédictions : aucun modèle ici. `ingestion/passe_lecteur_paragraphe.py` a écrit `lecteur_paragraphe/partNNNN.jsonl.gz` (un document par
-ligne, retrouvé par son titre dans la part en cours) et `lecteur_paragraphe/seuils.json` (seuils par relation, précision de validation).
+ligne, retrouvé par son titre dans la part en cours) et `lecteur_paragraphe/seuils.json` (seuils par relation, précision de validation,
+schéma du modèle). Le lecteur V2 (PLAN §8.13) écrit dans un autre sous-dossier (`lecteur_paragraphe_v2`), choisi ici par
+`CORTEX_LECTEUR_PARAGRAPHE_DOSSIER` ; ses 74 relations nouvelles s'écrivent par `ROLES_V2`.
 
 Les deux lecteurs ensemble (`CORTEX_LECTEURS`) : « phrase » (le témoin : cette règle n'écrit rien), « paragraphe » (le lecteur par phrase
 n'écrit rien), « union » (chacun écrit tout), « arbitrage » (une relation dont la précision de validation du paragraphe est ≥ 90 % sur au
@@ -47,13 +49,62 @@ Evenement = tuple[str, list[tuple[str, str]], bool]
 Lien = tuple[str, str, str]
 
 DOSSIER = "lecteur_paragraphe"
+VARIABLE_DOSSIER = "CORTEX_LECTEUR_PARAGRAPHE_DOSSIER"     # un autre sous-dossier de prédictions (le lecteur V2 : lecteur_paragraphe_v2)
 FICHIER_SEUILS = "seuils.json"
+
+# ── les relations que seul le lecteur V2 écrit (PLAN §8.13) : relation → (« lien », rôle, rôle inverse ou None) ou (« evenement », verbe,
+# rôle du sujet, rôle de l'objet). Le lien va du sujet à l'objet (`S →rôle→ O`) ; le rôle inverse, quand il y en a un, écrit aussi
+# `O →inverse→ S` (« contains the administrative territorial entity » : S contient O, et O est `dans` S, l'englobant que le banc et la
+# couverture remontent déjà). Une relation de date écrit `S →rôle→ d:AAAA-MM-JJ`, une valeur `S →rôle→ <chiffres>`. Les 26 relations du
+# lecteur V1 gardent l'écriture de `lecteur_appris.ecrire`, sauf occupation (`ecrire` ne l'écrit que pour un groupe nominal) : ici
+# `S →identite→ métier`, la relation de définition « S est un N » que l'extraction écrit déjà (`cortex/extraction.py`, `cop_sujet`).
+ROLES_V2: dict[str, tuple] = {
+    "occupation": ("lien", "identite", None), "instance of": ("lien", "identite", None), "subclass of": ("lien", "identite", None),
+    "located in the administrative territorial entity": ("lien", "dans", None),
+    "contains the administrative territorial entity": ("lien", "contient", "dans"), "contains settlement": ("lien", "contient", "dans"),
+    "has part(s)": ("lien", "comprend", "partie_de"), "part of": ("lien", "partie_de", None),
+    "member of sports team": ("lien", "equipe", None), "taxon rank": ("lien", "rang_taxon", None), "sport": ("lien", "sport", None),
+    "genre": ("lien", "genre", None), "cast member": ("evenement", "star", "patient", "agent"),
+    "position played on team / speciality": ("lien", "poste", None), "position held": ("lien", "fonction", None),
+    "location": ("lien", "situe", None), "parent taxon": ("lien", "taxon_parent", None), "participant in": ("lien", "participe", None),
+    "member of political party": ("lien", "parti", None), "point in time": ("lien", "moment", None),
+    "field of work": ("lien", "domaine", None), "shares border with": ("lien", "voisin", "voisin"),
+    "headquarters location": ("lien", "siege", None), "form of creative work": ("lien", "forme", None),
+    "member of": ("lien", "membre_de", None), "record label": ("lien", "label", None), "country for sport": ("lien", "pays_sportif", None),
+    "author": ("evenement", "write", "patient", "agent"), "screenwriter": ("evenement", "write", "patient", "agent"),
+    "creator": ("evenement", "create", "patient", "agent"), "named after": ("lien", "nomme_d_apres", None),
+    "work location": ("lien", "lieu_travail", None), "participated in conflict": ("lien", "conflit", None),
+    "heritage designation": ("lien", "classement", None), "start of work period": ("lien", "debut", None),
+    "operator": ("lien", "exploitant", None), "population": ("lien", "population", None), "league or competition": ("lien", "ligue", None),
+    "start time": ("lien", "debut", None), "historic county": ("lien", "comte_historique", None), "owned by": ("lien", "proprietaire", None),
+    "instrument": ("lien", "instrument", None), "date of official opening": ("lien", "ouverture", None),
+    "residence": ("lien", "residence", None), "end time": ("lien", "fin", None), "platform": ("lien", "plateforme", None),
+    "military branch": ("lien", "armee", None), "languages spoken, written or signed": ("lien", "langue_de", None),
+    "original broadcaster": ("lien", "diffuseur", None), "notable work": ("lien", "oeuvre_notable", None),
+    "main subject": ("lien", "sujet", None), "applies to jurisdiction": ("lien", "juridiction", None),
+    "sports discipline competed in": ("lien", "discipline", None), "place of publication": ("lien", "lieu_publication", None),
+    "sports season of league or competition": ("lien", "saison_de", None), "part of the series": ("lien", "serie", None),
+    "manufacturer": ("lien", "fabricant", None), "single taken from the album or EP": ("lien", "extrait_de", None),
+    "connecting line": ("lien", "ligne", None), "location of formation": ("lien", "lieu_formation", None),
+    "religion or worldview": ("lien", "religion", None), "follows": ("lien", "suit", None), "distributed by": ("lien", "distributeur", None),
+    "developer": ("lien", "developpeur", None), "capital": ("lien", "capitale", None), "mouth of the watercourse": ("lien", "embouchure", None),
+    "writing language": ("lien", "langue_de", None), "has use": ("lien", "usage", None),
+    "dissolved, abolished or demolished": ("lien", "fin", None), "located in/on physical feature": ("lien", "situe_sur", None),
+    "significant event": ("lien", "evenement_notable", None), "competition class": ("lien", "categorie", None),
+    "student of": ("lien", "eleve_de", None), "different from": ("lien", "different_de", None), "facet of": ("lien", "facette_de", None),
+}
+
+
+def dossier_des_predictions() -> str:
+    """Le sous-dossier des parts où lire les prédictions : `CORTEX_LECTEUR_PARAGRAPHE_DOSSIER` s'il est posé (« lecteur_paragraphe_v2 »),
+    sinon `DOSSIER` (« lecteur_paragraphe », le lecteur V1 de la base canonique)."""
+    return os.environ.get(VARIABLE_DOSSIER, "").strip() or DOSSIER
 MODES = ("phrase", "paragraphe", "union", "arbitrage", "priorite")
 MODE_PAR_DEFAUT = "union"
 JUGES_MINIMUM = 30
 PRECISION_MINIMUM = 0.90
 
-_ETAT: dict = {"part": None, "documents": None, "seuils": None, "precisions": None, "force": None}
+_ETAT: dict = {"part": None, "documents": None, "seuils": None, "precisions": None, "force": None, "schema": None}
 
 
 def mode() -> str:
@@ -107,24 +158,27 @@ def ecrit_par_la_phrase(relation: str, sujet: str | None = None, titre: str | No
     return True
 
 
-def forcer_documents(documents: dict[str, dict] | None, seuils: dict[str, float] | None = None, precisions: dict | None = None) -> None:
-    """Pour les tests : les documents (titre → {"faits": …}), les seuils et les précisions, au lieu des fichiers. `None` rend la main."""
-    _ETAT["force"] = None if documents is None else (documents, seuils or {}, precisions or {})
+def forcer_documents(documents: dict[str, dict] | None, seuils: dict[str, float] | None = None, precisions: dict | None = None,
+                     schema: str = "v1") -> None:
+    """Pour les tests : les documents (titre → {"faits": …}), les seuils, les précisions et le schéma du modèle (« v1 », « v2 »), au lieu
+    des fichiers. `None` rend la main."""
+    _ETAT["force"] = None if documents is None else (documents, seuils or {}, precisions or {}, schema)
 
 
 def _charger_seuils_si_besoin() -> None:
     if _ETAT["force"] is not None:
-        _ETAT["seuils"], _ETAT["precisions"] = _ETAT["force"][1], _ETAT["force"][2]
+        _ETAT["seuils"], _ETAT["precisions"], _ETAT["schema"] = _ETAT["force"][1], _ETAT["force"][2], _ETAT["force"][3]
         return
     if _ETAT["seuils"] is not None:
         return
     part = part_en_cours()
     if part is None:
         return
-    chemin = Path(part).parent / DOSSIER / FICHIER_SEUILS
+    chemin = Path(part).parent / dossier_des_predictions() / FICHIER_SEUILS
     if chemin.exists():
         d = json.loads(chemin.read_text(encoding="utf-8"))
         _ETAT["seuils"], _ETAT["precisions"] = d.get("seuils", {}), d.get("precision_validation", {})
+        _ETAT["schema"] = d.get("schema", "v1")
 
 
 def document_courant(titre: str | None) -> dict | None:
@@ -139,7 +193,7 @@ def document_courant(titre: str | None) -> dict | None:
     if part != _ETAT["part"]:
         _ETAT["part"], _ETAT["documents"] = part, {}
         _charger_seuils_si_besoin()
-        fichier = Path(part).parent / DOSSIER / (Path(part).name.removesuffix(".gz") + ".jsonl.gz")
+        fichier = Path(part).parent / dossier_des_predictions() / (Path(part).name.removesuffix(".gz") + ".jsonl.gz")
         if fichier.exists():
             with gzip.open(fichier, "rt", encoding="utf-8") as f:
                 for ligne in f:
@@ -232,6 +286,9 @@ def regle(mots: list[Mot], titre: str | None) -> tuple[list[Evenement], list[Lie
             continue
         de_l_article = sujet == "titre" or est_le_titre(sujet, titre)
         s = forme if de_l_article else nom_ecrit(sujet, titre, liens)
+        if _ETAT.get("schema") == "v2" and relation in ROLES_V2:
+            ecrire_v2(relation, s, objet, genre, titre, forme, evenements, liens)
+            continue
         if genre == "date":
             from jeux.supervision_distante import base_de_date   # ici : `supervision_distante` importe `regles.lieux`, donc ce paquet
             o, nature = base_de_date(objet), "date"
@@ -266,6 +323,40 @@ def regle(mots: list[Mot], titre: str | None) -> tuple[list[Evenement], list[Lie
             vus.add(lien)
             uniques_l.append(lien)
     return uniques_e, uniques_l
+
+
+def ecrire_v2(relation: str, s: str, objet: str, genre: str, titre: str, forme: str, evenements: list[Evenement], liens: list[Lien]) -> None:
+    """L'écriture d'une relation de `ROLES_V2` : la date en `d:AAAA-MM-JJ`, la valeur en chiffres, un nom par `nom_ecrit` (le titre s'il
+    s'écrit comme lui). Exemple : (« contains the administrative territorial entity », « clark county nevada », « Mesquite », « nom ») →
+    les liens (clark county nevada, contient, mesquite) et (mesquite, dans, clark county nevada) ; (« population », « mesquite », « 15,276 »,
+    « valeur ») → (mesquite, population, 15276) ; (« cast member », film, « Toshiro Mifune ») → `star{agent: toshiro mifune, patient: film}`.
+    Rien si la nature de l'objet ne va pas avec la relation (une date pour un rôle de nom), ni un objet vide ou égal au sujet."""
+    from ingestion.lecteur_paragraphe import RELATIONS_V2_DATE, RELATIONS_V2_VALEUR
+    if (genre == "date") != (relation in RELATIONS_V2_DATE) or (genre == "valeur") != (relation in RELATIONS_V2_VALEUR):
+        return
+    if genre == "date":
+        from jeux.supervision_distante import base_de_date
+        o = base_de_date(objet)
+    elif genre == "valeur":
+        o = re.sub(r"[^\d.]", "", objet).strip(".")
+    elif relation in ("occupation", "instance of", "subclass of"):
+        o = " ".join(re.sub(r"[^\w\s'-]", " ", objet.lower()).split())    # un nom commun : « politician », « village »
+    else:
+        o = forme if est_le_titre(objet, titre) else nom_ecrit(objet, titre, liens)
+    if not s or not o or s == o:
+        return
+    sorte = ROLES_V2[relation]
+    if sorte[0] == "evenement":
+        _, verbe, role_sujet, role_objet = sorte
+        parties = [(role_sujet, s), (role_objet, o)]
+        if role_objet == "agent":
+            parties.reverse()
+        evenements.append((verbe, parties, False))
+        return
+    _, role, inverse = sorte
+    liens.append((s, role, o))
+    if inverse:
+        liens.append((o, inverse, s))
 
 
 regle.sans_references = True   # `vers_takalaya.operations_du_document` ne la passe pas à `ramener_references`

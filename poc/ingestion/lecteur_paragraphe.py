@@ -37,6 +37,7 @@ import os
 import re
 import sys
 from dataclasses import dataclass, field
+from functools import cached_property
 from pathlib import Path
 
 import numpy as np
@@ -45,7 +46,8 @@ RACINE_POC = Path(__file__).resolve().parents[1]
 if str(RACINE_POC) not in sys.path:
     sys.path.insert(0, str(RACINE_POC))
 
-from ingestion.lecteur import RELATIONS, RELATIONS_DATE, TablePlongements, hacher  # noqa: E402
+from ingestion.dates import MOIS  # noqa: E402
+from ingestion.lecteur import RELATIONS, RELATIONS_DATE, SEAUX, TablePlongements, hacher  # noqa: E402
 
 # ── les sorties ──
 INDICE_RELATION = {r: i for i, r in enumerate(RELATIONS)}
@@ -59,6 +61,95 @@ INDICE_GENRE = {g: i for i, g in enumerate(GENRES)}
 ETIQUETTE_HORS = 0
 NB_ETIQUETTES = 1 + 2 * 4
 IGNORE = -100
+
+# ── le lecteur V2 (PLAN §8.13) : les 100 relations les plus fréquentes du jeu V2 Wikipédia × Wikidata, plus « autre » ──
+# l'ordre : les effectifs des faits gardés du dev du jeu V2 (country 20 087 … facet of 163 ; les 100 font 92,9 % des faits gardés) ; les
+# 26 relations du lecteur V1 y sont toutes, sous leur nom (« founder », le libellé Wikidata actuel de P112, est renommé « founded by »)
+RELATIONS_V2_CENT: tuple[str, ...] = (
+    "country", "occupation", "date of birth", "located in the administrative territorial entity", "instance of", "country of citizenship",
+    "date of death", "educated at", "place of birth", "member of sports team", "taxon rank", "contains the administrative territorial entity",
+    "sport", "publication date", "genre", "inception", "performer", "cast member", "country of origin", "position played on team / speciality",
+    "employer", "position held", "award received", "location", "parent taxon", "participant in", "subclass of", "part of",
+    "member of political party", "point in time", "director", "field of work", "place of death", "shares border with", "headquarters location",
+    "form of creative work", "member of", "record label", "country for sport", "spouse", "author", "father", "named after", "work location",
+    "participated in conflict", "heritage designation", "start of work period", "operator", "population", "league or competition",
+    "screenwriter", "start time", "historic county", "owned by", "instrument", "date of official opening", "residence", "child", "producer",
+    "sibling", "place of burial", "has part(s)", "end time", "platform", "composer", "military branch", "languages spoken, written or signed",
+    "publisher", "cause of death", "original broadcaster", "notable work", "main subject", "contains settlement", "applies to jurisdiction",
+    "sports discipline competed in", "place of publication", "sports season of league or competition", "part of the series", "creator",
+    "manufacturer", "single taken from the album or EP", "founded by", "connecting line", "location of formation", "religion or worldview",
+    "follows", "distributed by", "developer", "capital", "mouth of the watercourse", "writing language", "mother", "has use",
+    "dissolved, abolished or demolished", "located in/on physical feature", "significant event", "competition class", "student of",
+    "different from", "facet of")
+RELATION_AUTRE = "autre"
+RELATIONS_V2_DATE = frozenset({"date of birth", "date of death", "publication date", "inception", "point in time", "start of work period",
+                               "start time", "date of official opening", "end time", "dissolved, abolished or demolished"})
+RELATIONS_V2_VALEUR = frozenset({"population"})
+RENOMMER_V2 = {"founder": "founded by"}
+GENRES_V2 = ("nom", "date", "pronom", "description", "valeur", "titre")
+SEAUX_V2 = 1 << 18
+PRONOMS_DU_TEXTE = frozenset({"he", "him", "his", "himself", "she", "her", "hers", "herself", "it", "its", "itself", "they", "them", "their",
+                              "theirs", "themselves"})
+DESCRIPTION_V2 = re.compile(r"(?<!\w)(?:the|this|that)\s+(?:film|movie|album|song|single|novel|book|series|show|play|opera|musical|"
+                            r"documentary|game|poem|painting|band|group|company|magazine|newspaper|journal|station|programme|program|"
+                            r"sitcom|drama|comedy|anime|manga|ep)(?!\w)", re.IGNORECASE)
+
+
+@dataclass(frozen=True)
+class Schema:
+    """Ce que le réseau sait dire : ses relations (et la nature de leur objet), les genres de ses mentions, la taille de sa table hachée.
+
+    À quoi ça sert : le lecteur V1 (26 relations de 2Wiki, 4 genres de mention, 32 768 seaux) et le lecteur V2 (101 classes, un genre
+    « valeur » pour les nombres, 262 144 seaux) partagent tout le code ; le schéma est écrit dans le fichier du modèle (`config["schema"]`),
+    un fichier sans schéma est un V1. Exemple : `SCHEMA_V2.indice_relation["population"]` → 48 ; `SCHEMA_V2.natures[48]` → « valeur » ;
+    la classe « autre » (une paire dont le fait est hors des 100) a la nature « toutes ».
+    """
+    nom: str
+    relations: tuple[str, ...]
+    natures: tuple[str, ...]
+    genres: tuple[str, ...]
+    seaux: int = SEAUX
+    renommer: tuple[tuple[str, str], ...] = ()
+    autre: str | None = None
+
+    @cached_property
+    def indice_relation(self) -> dict[str, int]:
+        return {r: i for i, r in enumerate(self.relations)}
+
+    @cached_property
+    def indice_genre(self) -> dict[str, int]:
+        return {g: i for i, g in enumerate(self.genres)}
+
+    @property
+    def nb_etiquettes(self) -> int:
+        return 1 + 2 * (len(self.genres) - 1)
+
+    @cached_property
+    def tableau_natures(self) -> np.ndarray:
+        return np.array(self.natures)
+
+    def relation_apprise(self, relation: str) -> int | None:
+        """L'indice d'une relation du jeu : renommée s'il le faut, « autre » hors de la liste (V2), rien (V1). Exemple (V2) : « founder » →
+        l'indice de « founded by » ; « taxon common name » → l'indice de « autre »."""
+        relation = dict(self.renommer).get(relation, relation)
+        i = self.indice_relation.get(relation)
+        if i is None and self.autre is not None:
+            return self.indice_relation[self.autre]
+        return i
+
+    def hacher(self, jeton: str) -> int:
+        """L'indice haché d'un jeton : celui du lecteur par phrase (`lecteur.hacher`) pour 32 768 seaux, sinon 1 + crc32 mod (seaux − 1)."""
+        if self.seaux == SEAUX:
+            return hacher(jeton)
+        import zlib
+        return 1 + zlib.crc32(jeton.encode()) % (self.seaux - 1)
+
+
+SCHEMA_V1 = Schema("v1", RELATIONS, tuple("date" if r in RELATIONS_DATE else "nom" for r in RELATIONS), GENRES)
+SCHEMA_V2 = Schema("v2", RELATIONS_V2_CENT + (RELATION_AUTRE,),
+                   tuple("date" if r in RELATIONS_V2_DATE else "valeur" if r in RELATIONS_V2_VALEUR else "nom" for r in RELATIONS_V2_CENT)
+                   + ("toutes",), GENRES_V2, SEAUX_V2, tuple(RENOMMER_V2.items()), RELATION_AUTRE)
+SCHEMAS = {"v1": SCHEMA_V1, "v2": SCHEMA_V2}
 
 # ── les jetons ──
 JETON = re.compile(r"\w+|[^\w\s]")
@@ -154,14 +245,22 @@ class Paragraphe:
     faits: dict[tuple[int, int], set[int]] = field(default_factory=dict)
     ignorer: set[tuple[int, int]] = field(default_factory=set)
     infos: dict = field(default_factory=dict)
+    schema: Schema = SCHEMA_V1
+    # le jeu V2 (`negatifs_explicites`) : seules les paires listées sont étiquetées — un fait (positif), un négatif gardé par le filtre
+    # (« aucune ») ; une paire non listée n'apprend rien. Un fait que le filtre n'a pas gardé (`incertains`) ne compte ni pour ni contre.
+    explicite: bool = False
+    negatifs: set[tuple[int, int]] = field(default_factory=set)
+    incertains: dict[tuple[int, int], set[int]] = field(default_factory=dict)
+    classes_source: np.ndarray | None = None      # [R] : les classes que la source sait juger (un paragraphe de 2Wiki : les 26 du V1)
 
 
-def encoder(titre: str, texte: str, table: TablePlongements, jetons_max: int | None = JETONS_MAX) -> Paragraphe:
+def encoder(titre: str, texte: str, table: TablePlongements, jetons_max: int | None = JETONS_MAX, schema: Schema = SCHEMA_V1,
+            debut: int = 0) -> Paragraphe:
     """Un titre et un texte → un `Paragraphe` sans étiquettes ; `jetons_max` coupe le texte (à la lecture : `None`, le découpage en fenêtres
-    se fait ensuite). Exemple : (« Lothair II », « Lothair II (835 –) was the king … ») → suite [CLS] lothair ii [SEP] lothair ii ( 835 – ) …,
-    décalage 4."""
+    se fait ensuite) ; `debut` : le premier jeton du texte gardé (une fenêtre tirée dans un paragraphe long, à l'entraînement).
+    Exemple : (« Lothair II », « Lothair II (835 –) was the king … ») → suite [CLS] lothair ii [SEP] lothair ii ( 835 – ) …, décalage 4."""
     jt_titre = jetons_du_texte(titre)[:TITRE_MAX]
-    jt = jetons_du_texte(texte)
+    jt = jetons_du_texte(texte)[debut:]
     decalage = 2 + len(jt_titre)
     if jetons_max is not None:
         jt = jt[:max(0, jetons_max - decalage)]
@@ -170,9 +269,9 @@ def encoder(titre: str, texte: str, table: TablePlongements, jetons_max: int | N
     formes = [FORME_SPECIALE] + [forme(j) for j, _, _ in jt_titre] + [FORME_SPECIALE] + [forme(j) for j, _, _ in jt]
     segments = [SEGMENT_SPECIAL] + [SEGMENT_TITRE] * len(jt_titre) + [SEGMENT_SPECIAL] + [SEGMENT_TEXTE] * len(jt)
     phrases = [-1] * decalage + numeros_de_phrase(jt)
-    return Paragraphe(titre, texte, jt, decalage, np.array([hacher(j) for j in bas], np.int64), np.array(table.indices(bas), np.int64),
+    return Paragraphe(titre, texte, jt, decalage, np.array([schema.hacher(j) for j in bas], np.int64), np.array(table.indices(bas), np.int64),
                       np.array(formes, np.int64), np.array(segments, np.int64), np.array(phrases, np.int64),
-                      mentions=[(1, max(2, decalage - 1), INDICE_GENRE["titre"], 0)])
+                      mentions=[(1, max(2, decalage - 1), schema.indice_genre["titre"], 0)], schema=schema)
 
 
 def etendue_en_jetons(jetons: list[tuple[str, int, int]], debut: int, fin: int) -> tuple[int, int] | None:
@@ -190,38 +289,91 @@ def etendue_en_jetons(jetons: list[tuple[str, int, int]], debut: int, fin: int) 
     return (i, j) if j > i else None
 
 
-def encoder_ligne(ligne: dict, table: TablePlongements) -> Paragraphe:
-    """Une ligne du jeu (`jeux/supervision_paragraphe.py`) → un `Paragraphe` étiqueté, coupé à `JETONS_MAX` jetons.
+def entites_fusionnees(ligne: dict) -> list[int]:
+    """Le rang d'entité de chaque entité d'une ligne V2 après fusion des noms propres non résolus écrits pareil : l'alignement V2 crée une
+    entité par occurrence d'un nom sans élément Wikidata (« Paris » deux fois → deux entités) ; le regroupement apprendrait que la seconde
+    est une « nouvelle entité ». Exemple : entités [titre, Warsaw (Q270), Arabic (None), arabic (None)] → [0, 1, 2, 2]."""
+    sortie, vus = [], {}
+    for e, x in enumerate(ligne["entites"]):
+        if e and x.get("qid") is None and x.get("genre") == "nom":
+            cle = cle_de_nom(x.get("nom") or "")
+            sortie.append(vus.setdefault(cle, e))
+        else:
+            sortie.append(e)
+    return sortie
+
+
+def encoder_ligne(ligne: dict, table: TablePlongements, schema: Schema = SCHEMA_V1, hasard=None) -> Paragraphe:
+    """Une ligne du jeu (`jeux/supervision_paragraphe.py`, ou le jeu V2 `jeux/wikidata_aligner.py`) → un `Paragraphe` étiqueté, coupé à
+    `JETONS_MAX` jetons.
 
     Exemple : la ligne « Lothair II » (mentions « Lothair II » → 0, « Ermengarde of Tours » → 1, fait (0, mother, 1)) → étiquettes B-nom
     I-nom sur « Lothair II », B-nom I-nom I-nom sur « Ermengarde of Tours », les mentions en jetons, faits {(0, 1): {mother}}.
     Ce qu'elle fait : chaque mention en caractères devient une étendue de jetons ; une mention coupée par la fin de la fenêtre ou qui recouvre
     une mention déjà placée est écartée ; une entité sans mention restante perd ses faits (sauf le titre, qui a toujours la sienne).
+    Une ligne V2 (`negatifs_explicites`) : ses négatifs gardés deviennent les seules paires « aucune » ; un fait non gardé par le filtre est
+    incertain (ni positif ni négatif) ; un fait hors des relations du schéma est « autre » ; les jetons hors mention que l'alignement ne
+    marque jamais (chiffres, mois, pronoms, « the film ») n'ont pas d'étiquette (ils sont parfois des mentions que V2 n'a pas posées) ; les
+    noms propres non résolus écrits pareil sont une seule entité. `hasard` (l'entraînement) : un paragraphe plus long que la fenêtre est lu
+    une fois sur deux depuis un jeton tiré au sort (sinon ses faits de la fin ne seraient jamais vus).
+    Une ligne V1 lue par le schéma V2 : seules les 26 relations V1 y sont jugées (`classes_source`).
     """
-    p = encoder(ligne["titre"], ligne["texte"], table)
+    explicite = bool(ligne.get("negatifs_explicites"))
+    debut = 0
+    if hasard is not None:
+        n_texte = len(jetons_du_texte(ligne["texte"]))
+        place = JETONS_MAX - 2 - min(TITRE_MAX, len(jetons_du_texte(ligne["titre"])))
+        if n_texte > place and hasard.random() < 0.5:
+            debut = hasard.randrange(0, n_texte - place + 1)
+    p = encoder(ligne["titre"], ligne["texte"], table, schema=schema, debut=debut)
+    p.explicite = explicite
+    indice_genre = schema.indice_genre
     n = len(p.jetons)
     etiquettes = np.full(len(p.haches), IGNORE, np.int64)
     etiquettes[p.decalage:] = ETIQUETTE_HORS
     pris = np.zeros(n, bool)
+    rang = entites_fusionnees(ligne) if explicite else list(range(len(ligne["entites"])))
     for d, f, genre, e in sorted(ligne["mentions"]):
         etendue = etendue_en_jetons(p.jetons, d, f)
-        if etendue is None or etendue[1] > n or pris[etendue[0]:etendue[1]].any() or p.jetons[etendue[1] - 1][2] > f + 1:
+        if etendue is None or etendue[1] > n or pris[etendue[0]:etendue[1]].any() or p.jetons[etendue[1] - 1][2] > f + 1 \
+                or (debut and p.jetons[etendue[0]][1] > d + 1) or genre not in indice_genre:
             continue
         a, b = etendue
         pris[a:b] = True
-        g = INDICE_GENRE[genre]
+        g = indice_genre[genre]
         etiquettes[p.decalage + a] = 1 + 2 * g
         etiquettes[p.decalage + a + 1:p.decalage + b] = 2 + 2 * g
-        p.mentions.append((p.decalage + a, p.decalage + b, g, e))
+        p.mentions.append((p.decalage + a, p.decalage + b, g, rang[e] if 0 <= e < len(rang) else e))
         if len(p.mentions) >= MENTIONS_MAX:
             break
+    if explicite:
+        for k, (j, _, _) in enumerate(p.jetons):
+            if not pris[k] and (j.isdigit() or j.lower() in MOIS or j.lower() in PRONOMS_DU_TEXTE):
+                etiquettes[p.decalage + k] = IGNORE
+        for m in DESCRIPTION_V2.finditer(ligne["texte"]):
+            etendue = etendue_en_jetons(p.jetons, m.start(), m.end())
+            if etendue:
+                for k in range(*etendue):
+                    if not pris[k]:
+                        etiquettes[p.decalage + k] = IGNORE
     p.etiquettes = etiquettes
     p.entites_genre = [x["genre"] for x in ligne["entites"]]
     presentes = {m[3] for m in p.mentions}
-    for h, r, t, *_ in ligne["faits"]:
-        if h in presentes and t in presentes and r in INDICE_RELATION:
-            p.faits.setdefault((h, t), set()).add(INDICE_RELATION[r])
+    v1_dans_v2 = schema is not SCHEMA_V1 and not explicite
+    for fait in ligne["faits"]:
+        h, r, t = fait[0], fait[1], fait[2]
+        h, t = (rang[h], rang[t]) if explicite else (h, t)
+        garde = bool(fait[8]) if len(fait) > 8 else True
+        k = schema.relation_apprise(r) if not v1_dans_v2 else schema.indice_relation.get(r if r in INDICE_RELATION else "")
+        if h not in presentes or t not in presentes or k is None:
+            continue
+        (p.faits if garde else p.incertains).setdefault((h, t), set()).add(k)
     p.ignorer = {(h, t) for h, t in ligne["ignorer"]}
+    if explicite:
+        p.negatifs = {(rang[h], rang[t]) for h, t, garde in ligne.get("negatifs", []) if garde and rang[h] in presentes
+                      and rang[t] in presentes and (rang[h], rang[t]) not in p.faits}
+    if v1_dans_v2:
+        p.classes_source = np.array([r in INDICE_RELATION for r in schema.relations])
     return p
 
 
@@ -257,6 +409,7 @@ def tableaux_du_lot(paragraphes: list[Paragraphe], longueur: int | None = None, 
     """
     B = len(paragraphes)
     L = longueur or max(len(p.haches) for p in paragraphes)
+    R = len(paragraphes[0].schema.relations) if paragraphes else len(RELATIONS)
     t = {k: np.zeros((B, L), np.int64) for k in ("haches", "plong", "formes", "segments")}
     t["vide"] = np.ones((B, L), bool)
     etiquettes = np.full((B, L), IGNORE, np.int64)
@@ -324,11 +477,11 @@ def tableaux_du_lot(paragraphes: list[Paragraphe], longueur: int | None = None, 
     t["r_masque"] = np.concatenate(morceaux["masque"]) if morceaux["masque"] else np.zeros((0, Q), bool)
     t["r_distances"] = np.concatenate(morceaux["dist"]) if morceaux["dist"] else np.zeros((0, Q), np.int64)
     t["r_phrases"] = np.concatenate(morceaux["phr"]) if morceaux["phr"] else np.zeros((0, Q), np.int64)
-    t["r_classes"] = np.concatenate(morceaux["classes"]) if morceaux["classes"] else np.zeros((0, len(RELATIONS)), bool)
+    t["r_classes"] = np.concatenate(morceaux["classes"]) if morceaux["classes"] else np.zeros((0, R), bool)
     t["r_qui"] = r_qui
     if avec_etiquettes:
-        t["r_etiquettes"] = np.concatenate(morceaux["etiquettes"]) if morceaux["etiquettes"] else np.zeros((0, len(RELATIONS)), np.float32)
-        t["r_poids"] = np.concatenate(morceaux["poids"]) if morceaux["poids"] else np.zeros((0, len(RELATIONS)), np.float32)
+        t["r_etiquettes"] = np.concatenate(morceaux["etiquettes"]) if morceaux["etiquettes"] else np.zeros((0, R), np.float32)
+        t["r_poids"] = np.concatenate(morceaux["poids"]) if morceaux["poids"] else np.zeros((0, R), np.float32)
     return t
 
 
@@ -349,15 +502,18 @@ def paires_de_mentions(p: Paragraphe, base: int, avec_etiquettes: bool, hasard=N
     E = int(ent.max()) + 1
     if E < 2:
         return None
+    schema = p.schema
+    indice_genre = schema.indice_genre
     genre_e = list(p.entites_genre) + ["nom"] * max(0, E - len(p.entites_genre))
-    tete_ok = np.array([g not in ("date", "pronom") for g in genre_e[:E]])
+    tete_ok = np.array([g not in ("date", "pronom", "valeur") for g in genre_e[:E]])
     queue_ok = np.array([g != "pronom" for g in genre_e[:E]])
-    date_e = np.array([g == "date" for g in genre_e[:E]])
-    for e in range(E):       # une entité dont toutes les mentions sont des dates est une date
+    nature_e = np.array(["date" if g == "date" else "valeur" if g == "valeur" else "nom" for g in genre_e[:E]], dtype=object)
+    for e in range(E):       # une entité dont toutes les mentions sont des dates (des nombres) est une date (une valeur)
         mm = genres[ent == e]
-        if len(mm) and (mm == INDICE_GENRE["date"]).all():
-            date_e[e] = True
-            tete_ok[e] = False
+        for g in ("date", "valeur"):
+            if g in indice_genre and len(mm) and (mm == indice_genre[g]).all():
+                nature_e[e] = g
+                tete_ok[e] = False
     I, J = np.meshgrid(np.arange(M), np.arange(M), indexing="ij")
     I, J = I.ravel(), J.ravel()
     garde = (ent[I] >= 0) & (ent[J] >= 0)
@@ -368,6 +524,10 @@ def paires_de_mentions(p: Paragraphe, base: int, avec_etiquettes: bool, hasard=N
     if p.ignorer:
         ignores = np.array([h * E + t for h, t in p.ignorer if h < E and t < E], np.int64)
         garde = ~np.isin(groupe, ignores)
+        I, J, groupe = I[garde], J[garde], groupe[garde]
+    if p.explicite and avec_etiquettes:       # V2 : seules les paires listées (faits gardés, négatifs gardés) sont jugées
+        listees = np.array([h * E + t for h, t in list(p.faits) + list(p.negatifs) if h < E and t < E], np.int64)
+        garde = np.isin(groupe, listees)
         I, J, groupe = I[garde], J[garde], groupe[garde]
     if not len(I):
         return None
@@ -394,6 +554,7 @@ def paires_de_mentions(p: Paragraphe, base: int, avec_etiquettes: bool, hasard=N
     garde = rang < Q
     I, J, dist, rang, inverse = I[garde], J[garde], dist[garde], rang[garde], inverse[garde]
     P = len(groupes)
+    R = len(schema.relations)
     paires = np.zeros((P, Q, 2), np.int64)
     masque = np.zeros((P, Q), bool)
     seaux = np.zeros((P, Q), np.int64)
@@ -405,16 +566,26 @@ def paires_de_mentions(p: Paragraphe, base: int, avec_etiquettes: bool, hasard=N
     a, c = p.phrases[debuts[I]], p.phrases[debuts[J]]
     phr[inverse, rang] = np.where((a < 0) | (c < 0), 3, np.minimum(np.abs(a - c), 2))
     tetes, queues = groupes // E, groupes % E
-    sortie = {"paires": paires, "masque": masque, "dist": seaux, "phr": phr,
-              "classes": EST_RELATION_DATE[None, :] == date_e[queues][:, None], "qui": list(zip(tetes.tolist(), queues.tolist()))}
+    natures = schema.tableau_natures
+    classes = (natures[None, :] == nature_e[queues].astype(str)[:, None]) | (natures[None, :] == "toutes")
+    sortie = {"paires": paires, "masque": masque, "dist": seaux, "phr": phr, "classes": classes,
+              "qui": list(zip(tetes.tolist(), queues.tolist()))}
     if avec_etiquettes:
-        y = np.zeros((P, len(RELATIONS)), np.float32)
-        poids = np.ones((P, len(RELATIONS)), np.float32)
+        y = np.zeros((P, R), np.float32)
+        poids = np.ones((P, R), np.float32)
+        if p.classes_source is not None:
+            poids *= p.classes_source[None, :]
+        indice = schema.indice_relation
         for k, (h, t) in enumerate(sortie["qui"]):
             for r in p.faits.get((h, t), ()):
                 y[k, r] = 1.0
-                for voisine in RELATIONS_VOISINES.get(RELATIONS[r], ()):
-                    poids[k, INDICE_RELATION[voisine]] = 0.0
+                if not p.explicite:
+                    for voisine in RELATIONS_VOISINES.get(schema.relations[r], ()):
+                        if voisine in indice:
+                            poids[k, indice[voisine]] = 0.0
+            for r in p.incertains.get((h, t), ()):
+                if not y[k, r]:
+                    poids[k, r] = 0.0
         sortie["etiquettes"] = y
         sortie["poids"] = poids
     return sortie
@@ -428,11 +599,19 @@ def _torch():
 
 
 def construire_reseau(table: TablePlongements, d: int = D, couches: int = COUCHES, tetes: int = TETES, abandon: float = 0.1,
-                      seaux: int = 32768):
-    """Le réseau (un `nn.Module` torch) : l'encodeur et ses trois têtes. Taille avec d = 384, 6 couches : table hachée 12,6 M, couches
-    10,6 M, têtes ≈ 1,5 M — ≈ 25 M de paramètres appris, plus la table figée des plongements takalaya (18 419 × 128)."""
+                      seaux: int | None = None, schema: Schema | str = SCHEMA_V1):
+    """Le réseau (un `nn.Module` torch) : l'encodeur et ses trois têtes. Taille avec d = 384, 6 couches, schéma V1 : table hachée 12,6 M,
+    couches 10,6 M, têtes ≈ 1,5 M — ≈ 25 M de paramètres appris, plus la table figée des plongements takalaya (18 419 × 128). Le schéma
+    (`Schema`, ou son nom) fixe le nombre d'étiquettes, de genres et de relations, et la taille de la table hachée."""
     torch = _torch()
+    schema = SCHEMAS[schema] if isinstance(schema, str) else schema
+    seaux = seaux or schema.seaux
     nn = torch.nn
+
+    def prendre(x, indices):
+        """`x[indices]` le long de la première dimension, par `index_select` : son gradient est une addition indexée, quand celui de
+        `x[indices]` trie les indices (29 % du temps de la carte à l'entraînement, mesuré le 26 octobre 2026)."""
+        return x.index_select(0, indices.reshape(-1)).reshape(*indices.shape, x.shape[-1])
 
     def ffnn(entree: int, sortie: int):
         return nn.Sequential(nn.Linear(entree, d), nn.GELU(), nn.Dropout(abandon), nn.Linear(d, sortie))
@@ -452,14 +631,14 @@ def construire_reseau(table: TablePlongements, d: int = D, couches: int = COUCHE
                                                 activation="gelu")
             self.encodeur = nn.TransformerEncoder(couche, couches, enable_nested_tensor=False)
             self.norme_finale = nn.LayerNorm(d)
-            self.tete_etiquettes = nn.Linear(d, NB_ETIQUETTES)
+            self.tete_etiquettes = nn.Linear(d, schema.nb_etiquettes)
             self.mention = nn.Sequential(nn.Linear(3 * d, d), nn.GELU(), nn.LayerNorm(d))
-            self.genres = nn.Embedding(len(GENRES), d)
+            self.genres = nn.Embedding(len(schema.genres), d)
             self.dist_coref = nn.Embedding(NB_SEAUX, 32)
             self.tete_coref = ffnn(3 * d + 32, 1)
             self.dist_rel = nn.Embedding(NB_SEAUX, 32)
             self.phr_rel = nn.Embedding(4, 32)
-            self.tete_relations = ffnn(3 * d + 64, len(RELATIONS))
+            self.tete_relations = ffnn(3 * d + 64, len(schema.relations))
 
         def encoder(self, haches, plong, formes, segments, vide):
             """Les états des jetons [B, L, d]."""
@@ -473,14 +652,14 @@ def construire_reseau(table: TablePlongements, d: int = D, couches: int = COUCHE
             """Les vecteurs des mentions [M, d] : début, fin, moyenne des états, plus le genre."""
             plat = h.reshape(-1, h.shape[-1]).float()
             cumul = torch.cat([torch.zeros_like(plat[:1]), plat.cumsum(0)])
-            moyenne = (cumul[m_fin] - cumul[m_debut]) / (m_fin - m_debut).clamp(min=1).unsqueeze(-1).float()
-            x = torch.cat([plat[m_debut], plat[m_fin - 1], moyenne], -1).to(h.dtype)
+            moyenne = (prendre(cumul, m_fin) - prendre(cumul, m_debut)) / (m_fin - m_debut).clamp(min=1).unsqueeze(-1).float()
+            x = torch.cat([prendre(plat, m_debut), prendre(plat, m_fin - 1), moyenne], -1).to(h.dtype)
             return self.mention(x) + self.genres(m_genre)
 
         def coref(self, m, anaphore, antecedents, distances):
             """Les scores [A, K+2] : la colonne 0 est « nouvelle entité » (0), les autres les antécédents (−inf pour le remplissage)."""
-            a = m[anaphore].unsqueeze(1).expand(-1, antecedents.shape[1], -1)
-            c = m[antecedents.clamp(min=0)]
+            a = prendre(m, anaphore).unsqueeze(1).expand(-1, antecedents.shape[1], -1)
+            c = prendre(m, antecedents.clamp(min=0))
             s = self.tete_coref(torch.cat([a, c, a * c, self.dist_coref(distances)], -1)).squeeze(-1).float()
             s = s.masked_fill(antecedents < 0, -1e4)
             return torch.cat([torch.zeros_like(s[:, :1]), s], 1)
@@ -491,7 +670,7 @@ def construire_reseau(table: TablePlongements, d: int = D, couches: int = COUCHE
             if not torch.is_grad_enabled() and paires.shape[0] > morceau:
                 return torch.cat([self.relations(m, paires[k:k + morceau], masque[k:k + morceau], distances[k:k + morceau],
                                                  phrases[k:k + morceau], classes[k:k + morceau]) for k in range(0, paires.shape[0], morceau)])
-            i, j = m[paires[..., 0]], m[paires[..., 1]]
+            i, j = prendre(m, paires[..., 0]), prendre(m, paires[..., 1])
             x = torch.cat([i, j, i * j, self.dist_rel(distances), self.phr_rel(phrases)], -1)
             s = self.tete_relations(x).float().masked_fill(~masque.unsqueeze(-1), -1e4)
             s = torch.logsumexp(s, 1)
@@ -544,7 +723,7 @@ def decoder_etiquettes(etiquettes: list[int]) -> list[tuple[int, int, int]]:
     return sortie
 
 
-def regrouper(scores: np.ndarray, genres: list[int]) -> list[int]:
+def regrouper(scores: np.ndarray, genres: list[int], noms_des_genres: tuple[str, ...] = GENRES) -> list[int]:
     """L'entité de chaque mention depuis les scores d'antécédents [M−1, K+2] (ligne i−1 : la mention i ; colonne 0 « nouvelle », colonne
     1 le titre, colonnes 2… les mentions i − K … i − 1). La mention 0 est le titre (entité 0). Une mention suit son meilleur antécédent ;
     « nouvelle » crée une entité pour un nom ou une date, et rien (−1) pour un pronom ou une description.
@@ -561,7 +740,7 @@ def regrouper(scores: np.ndarray, genres: list[int]) -> list[int]:
         else:
             e = entites[i - K + (k - 2)]
         if e < 0:
-            if GENRES[genres[i]] in ("pronom", "description"):
+            if noms_des_genres[genres[i]] in ("pronom", "description"):
                 e = -1
             else:
                 e = suivante
@@ -590,7 +769,7 @@ def rattacher_au_titre(p: Paragraphe, entites: list[int]) -> list[int]:
     formes = formes_du_titre(p.titre)
     vers_titre = set()
     for (a, z, g, _), e in zip(p.mentions, entites):
-        if e > 0 and GENRES[g] == "nom":
+        if e > 0 and p.schema.genres[g] == "nom":
             d, f = p.jetons[a - p.decalage][1], p.jetons[z - 1 - p.decalage][2]
             if cle_de_nom(p.texte[d:f]) in formes:
                 vers_titre.add(e)
@@ -604,12 +783,16 @@ class LecteurParagraphe:
     → [Lecture(entités [Pervert!, 2005, Jonathan Yudis], faits [(0, publication date, 1, 0.97), (0, director, 2, 0.99)])].
     """
 
-    def __init__(self, reseau, table: TablePlongements, seuils: dict[str, float], appareil: str, infos: dict) -> None:
+    FENETRES_PAR_PASSE = 48          # fenêtres de `JETONS_MAX` jetons encodées ensemble au plus (la mémoire de la carte)
+
+    def __init__(self, reseau, table: TablePlongements, seuils: dict[str, float], appareil: str, infos: dict,
+                 schema: Schema = SCHEMA_V1) -> None:
         self.reseau = reseau
         self.table = table
         self.seuils = seuils
         self.appareil = appareil
         self.infos = infos
+        self.schema = schema
 
     @classmethod
     def charger(cls, chemin: Path | str = CHEMIN_MODELE_DEFAUT, appareil: str | None = None) -> "LecteurParagraphe":
@@ -617,15 +800,18 @@ class LecteurParagraphe:
         appareil = appareil or os.environ.get("CORTEX_LECTEUR_APPAREIL") or ("cuda" if torch.cuda.is_available() else "cpu")
         sauve = torch.load(Path(chemin), map_location="cpu", weights_only=False)
         table = TablePlongements(sauve["table_mots"], np.asarray(sauve["table_vecteurs"], np.float16)[1:])
-        reseau = construire_reseau(table, **sauve.get("config", {}))
+        config = dict(sauve.get("config", {}))
+        schema = SCHEMAS[config.pop("schema", "v1")]
+        reseau = construire_reseau(table, schema=schema, **config)
         reseau.load_state_dict(sauve["etat"])
         reseau.to(appareil).eval()
-        return cls(reseau, table, sauve.get("seuils", {}), appareil, sauve.get("infos", {}))
+        return cls(reseau, table, sauve.get("seuils", {}), appareil, sauve.get("infos", {}), schema)
 
     def etats(self, paragraphes: list[Paragraphe]):
         """Les états des jetons de chaque paragraphe [B, L, d], L pouvant dépasser `JETONS_MAX` : un paragraphe trop long est lu par
         fenêtres de `JETONS_MAX` (titre répété en tête) qui se recouvrent de `RECOUVREMENT` jetons ; chaque jeton garde l'état de la fenêtre
-        où il est le plus loin d'un bord."""
+        où il est le plus loin d'un bord. Les fenêtres passent dans l'encodeur par paquets de `FENETRES_PAR_PASSE` au plus (64 articles
+        entiers de Wikipédia, soit plus de 1 000 fenêtres d'un coup, ne tenaient pas dans les 16 Go de la carte)."""
         torch = _torch()
         lignes, origine = [], []
         for b, p in enumerate(paragraphes):
@@ -644,51 +830,66 @@ class LecteurParagraphe:
                                np.concatenate([p.plong[:p.decalage], p.plong[p.decalage + debut:p.decalage + fin]]),
                                np.concatenate([p.formes[:p.decalage], p.formes[p.decalage + debut:p.decalage + fin]]),
                                np.concatenate([p.segments[:p.decalage], p.segments[p.decalage + debut:p.decalage + fin]]),
-                               p.phrases[:p.decalage].copy())
+                               p.phrases[:p.decalage].copy(), schema=p.schema)
                 lignes.append(q)
                 origine.append((b, debut, fin))
                 if fin >= n_texte:
                     break
                 debut += pas
-        t = tableaux_du_lot(lignes, avec_etiquettes=False, parties=())
-        x = tenseurs({k: t[k] for k in ("haches", "plong", "formes", "segments", "vide")}, self.appareil)
-        with torch.autocast(device_type="cuda", dtype=torch.bfloat16, enabled=self.appareil.startswith("cuda")):
-            h = self.reseau.encoder(x["haches"], x["plong"], x["formes"], x["segments"], x["vide"])
-        h = h.float()
         L = max(len(p.haches) for p in paragraphes)
-        sortie = torch.zeros((len(paragraphes), L, h.shape[-1]), device=h.device)
-        meilleur = torch.full((len(paragraphes), L), -1.0, device=h.device)
-        for r, (b, debut, fin) in enumerate(origine):
-            p = paragraphes[b]
-            if debut == 0:
-                sortie[b, :p.decalage] = h[r, :p.decalage]
-            n = fin - debut
-            k = torch.arange(n, device=h.device)
-            infini = torch.full_like(k, 10 ** 6)
-            gauche = k if debut > 0 else infini                       # la distance au bord gauche de la fenêtre (aucun bord au début)
-            droite = (n - 1 - k) if fin < len(p.jetons) else infini   # au bord droit (aucun bord à la fin du texte)
-            marge = torch.minimum(gauche, droite).float()
-            cibles = p.decalage + debut + k
-            mieux = marge > meilleur[b, cibles]
-            sortie[b, cibles[mieux]] = h[r, p.decalage + k[mieux]]
-            meilleur[b, cibles[mieux]] = marge[mieux]
+        sortie = meilleur = None
+        for k0 in range(0, len(lignes), self.FENETRES_PAR_PASSE):
+            paquet = lignes[k0:k0 + self.FENETRES_PAR_PASSE]
+            t = tableaux_du_lot(paquet, avec_etiquettes=False, parties=())
+            x = tenseurs({k: t[k] for k in ("haches", "plong", "formes", "segments", "vide")}, self.appareil)
+            with torch.autocast(device_type="cuda", dtype=torch.bfloat16, enabled=self.appareil.startswith("cuda")):
+                h = self.reseau.encoder(x["haches"], x["plong"], x["formes"], x["segments"], x["vide"])
+            h = h.float()
+            if sortie is None:
+                sortie = torch.zeros((len(paragraphes), L, h.shape[-1]), device=h.device)
+                meilleur = torch.full((len(paragraphes), L), -1.0, device=h.device)
+            for r, (b, debut, fin) in enumerate(origine[k0:k0 + self.FENETRES_PAR_PASSE]):
+                p = paragraphes[b]
+                if debut == 0:
+                    sortie[b, :p.decalage] = h[r, :p.decalage]
+                n = fin - debut
+                k = torch.arange(n, device=h.device)
+                infini = torch.full_like(k, 10 ** 6)
+                gauche = k if debut > 0 else infini                       # la distance au bord gauche de la fenêtre (aucun bord au début)
+                droite = (n - 1 - k) if fin < len(p.jetons) else infini   # au bord droit (aucun bord à la fin du texte)
+                marge = torch.minimum(gauche, droite).float()
+                cibles = p.decalage + debut + k
+                mieux = marge > meilleur[b, cibles]
+                sortie[b, cibles[mieux]] = h[r, p.decalage + k[mieux]]
+                meilleur[b, cibles[mieux]] = marge[mieux]
         return sortie
 
-    def lire(self, paires: list[tuple[str, str]], lot: int = 64) -> list[Lecture]:
-        """Les lectures de paragraphes (titre, texte), par lots de `lot` (triés par longueur)."""
-        ordre = sorted(range(len(paires)), key=lambda i: len(paires[i][1]))
+    def lire(self, paires: list[tuple[str, str]], lot: int = 64, jetons_par_lot: int = 32768) -> list[Lecture]:
+        """Les lectures de paragraphes (titre, texte), par lots de `lot` au plus (triés par longueur) et d'au plus `jetons_par_lot` jetons
+        de texte en tout (un article de 10 000 jetons fait un lot à lui seul)."""
+        longueurs = [len(JETON.findall(texte)) + TITRE_MAX for _, texte in paires]
+        ordre = sorted(range(len(paires)), key=lambda i: longueurs[i])
         sortie: list[Lecture | None] = [None] * len(paires)
-        for debut in range(0, len(ordre), lot):
-            indices = ordre[debut:debut + lot]
+        lots, courant = [], []
+        for i in ordre:
+            if courant and (len(courant) >= lot or (len(courant) + 1) * longueurs[i] > jetons_par_lot):
+                lots.append(courant)
+                courant = []
+            courant.append(i)
+        if courant:
+            lots.append(courant)
+        for indices in lots:
             for i, lecture in zip(indices, self._lire_lot([paires[i] for i in indices])):
                 sortie[i] = lecture
         return sortie
 
     def _lire_lot(self, paires: list[tuple[str, str]]) -> list[Lecture]:
         """Un lot : (1) les états et les étiquettes → les mentions ; (2) les vecteurs des mentions et les scores d'antécédents → les entités ;
-        (3) les paires d'entités → les faits au-dessus des seuils."""
+        (3) les paires d'entités → les faits au-dessus des seuils (jamais la classe « autre »)."""
         torch = _torch()
-        paragraphes = [encoder(titre, texte, self.table, jetons_max=None) for titre, texte in paires]
+        schema = self.schema
+        paragraphes = [encoder(titre, texte, self.table, jetons_max=None, schema=schema) for titre, texte in paires]
+        R = len(schema.relations)
         with torch.no_grad():
             h = self.etats(paragraphes)
             etiquettes = self.reseau.tete_etiquettes(h).argmax(-1).cpu().numpy()
@@ -706,7 +907,7 @@ class LecteurParagraphe:
             ligne = 0
             for p in paragraphes:
                 n = len(p.mentions)
-                entites = regrouper(scores[ligne:ligne + n - 1], [g for _, _, g, _ in p.mentions])
+                entites = regrouper(scores[ligne:ligne + n - 1], [g for _, _, g, _ in p.mentions], schema.genres)
                 ligne += n - 1
                 entites = rattacher_au_titre(p, entites)
                 p.mentions = [(a, z, g, e) for (a, z, g, _), e in zip(p.mentions, entites)]
@@ -714,13 +915,12 @@ class LecteurParagraphe:
                 for a, z, g, e in p.mentions:
                     if e < 0:
                         continue
-                    nom = GENRES[g]
-                    genres.setdefault(e, set()).add(nom)
-                p.entites_genre = ["titre" if e == 0 else ("date" if genres.get(e) == {"date"} else
-                                                           "pronom" if genres.get(e, set()) <= {"pronom", "description"} else "nom")
+                    genres.setdefault(e, set()).add(schema.genres[g])
+                p.entites_genre = ["titre" if e == 0 else ("date" if genres.get(e) == {"date"} else "valeur" if genres.get(e) == {"valeur"}
+                                                           else "pronom" if genres.get(e, set()) <= {"pronom", "description"} else "nom")
                                    for e in range(max(genres) + 1 if genres else 1)]
             t = tableaux_du_lot(paragraphes, longueur=L, avec_etiquettes=False, parties=("relations",))
-            probabilites = np.zeros((0, len(RELATIONS)), np.float32)
+            probabilites = np.zeros((0, R), np.float32)
             if len(t["r_qui"]):
                 x = tenseurs({k: t[k] for k in ("m_debut", "m_fin", "m_genre", "r_paires", "r_masque", "r_distances", "r_phrases",
                                                  "r_classes")}, self.appareil)
@@ -729,25 +929,25 @@ class LecteurParagraphe:
                     logits = self.reseau.relations(m, x["r_paires"], x["r_masque"], x["r_distances"], x["r_phrases"], x["r_classes"])
                 probabilites = torch.sigmoid(logits.float()).cpu().numpy()
         lectures = [self._lecture(p) for p in paragraphes]
-        seuils = np.array([self.seuils.get(r, 0.5) for r in RELATIONS])
+        seuils = np.array([2.0 if r == schema.autre else self.seuils.get(r, 0.5) for r in schema.relations])
         for ligne, k in zip(*np.nonzero(probabilites >= seuils[None, :])):
             b, hh, tt = t["r_qui"][ligne]
             noms = lectures[b].entites
             if cle_de_nom(noms[hh]["nom"]) == cle_de_nom(noms[tt]["nom"]):
                 continue            # « John Tuchet, 6th Baron Audley » père de lui-même : deux entités du même nom
-            lectures[b].faits.append((hh, RELATIONS[k], tt, float(probabilites[ligne, k])))
+            lectures[b].faits.append((hh, schema.relations[k], tt, float(probabilites[ligne, k])))
         self.dernieres_probabilites = (t["r_qui"], probabilites)
         return lectures
 
     @staticmethod
     def _lecture(p: Paragraphe) -> Lecture:
         """Les mentions en caractères et les entités nommées d'un paragraphe lu : le nom représentant d'une entité est le titre pour l'entité
-        0, sinon sa mention « nom » la plus longue (ou sa première date)."""
+        0, sinon sa mention « nom » la plus longue (ou sa première date, sa première valeur)."""
         mentions = []
         entites: list[dict] = [{"nom": p.titre, "genre": "titre", "mentions": []}]
         for a, z, g, e in p.mentions[1:]:
             d, f = p.jetons[a - p.decalage][1], p.jetons[z - 1 - p.decalage][2]
-            mentions.append((d, f, GENRES[g], e))
+            mentions.append((d, f, p.schema.genres[g], e))
             if e < 0:
                 continue
             while len(entites) <= e:
@@ -759,6 +959,6 @@ class LecteurParagraphe:
                 continue
             textes = [(mentions[i][2], p.texte[mentions[i][0]:mentions[i][1]]) for i in ent["mentions"]]
             noms = [x for g, x in textes if g == "nom"]
-            dates = [x for g, x in textes if g == "date"]
+            dates = [x for g, x in textes if g in ("date", "valeur")]
             ent["nom"] = max(noms, key=len) if noms else (dates[0] if dates else (textes[0][1] if textes else ""))
         return Lecture(p.titre, p.texte, mentions, entites, [])
