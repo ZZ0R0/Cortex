@@ -1511,6 +1511,81 @@ le cache des démonstrations ne distinguait pas l'alias gratuit (indices de sort
 empilait 140 000 états sur la carte (16 Go) → en flux. Vitesse : encodage Python par question au faisceau 158 → 40 ms (cache des blocs
 par nœud), validation 269 → 8 s (gloutonne pendant l'imitation).
 
+**L'identité des entités (26 octobre 2026, §8.2.1 ; `poc/ingestion/identite.py`, `poc/tests/test_identite.py`, une ligne dans
+`vers_takalaya.operations_du_document`).** Le mal mesuré : une personne existe dans takalaya sous plusieurs graphies (« charles joel saunders » /
+« charles saunders », « king edward iv of england » / « edward iv »), les règles écrivent `parent{enfant: X, pere: Y}` vers la graphie Y lue dans
+la phrase, et la biographie de Y (naissance, lieu de naissance) est sur la graphie de SON article : le marcheur arrive sur un père sans biographie
+(« father → place of birth » : 3 justes sur 22 possibles). La graphie canonique était la plus longue (`parente.canonique`), pas celle de l'article.
+Fait : **(1) un index des articles** (`identite.Index`) : forme normalisée → forme canonique (= `entites.forme_du_titre`, ce que la base appelle
+déjà le titre) → titre, par niveau — 0 le titre normalisé ; 1 les formes dérivées sûres (coupure à la première virgule si la suite est un titre
+apposé ou un ordinal : « Siemowit III, Duke of Masovia » → « siemowit iii », pas « Plainfield, New Jersey » → « plainfield » ; la forme régnale
+« philip ii of spain » → « philip ii », « sigismund iii vasa » → « sigismund iii » ; sans le titre de personne devant quand le reste désigne une
+personne : « Prince Alexander of Liechtenstein » → « alexander of liechtenstein », pas « King Kung Fu » → « kung fu ») ; 2 sans le deuxième prénom
+(« Charles Joel Saunders » → « charles saunders »). Deux titres de même forme canonique (« Charles Saunders (director) » et « (footballer) ») sont
+UNE entrée, comme dans la base. Sauvé en tableaux numpy (un bloc d'octets trié et ses décalages, recherche dichotomique), relu par mmap — donc
+partagé entre les ouvriers de l'ingestion sans copie. Les 384 857 titres de `2wiki-tout` : 353 742 canoniques, 407 152 formes, construits en 6 s,
+chargés en 5 ms (`poc/data/corpus/2wiki-tout.identite/`). **Le monde** : le même index sur les 6 407 814 titres de Wikipédia (5 753 476 canoniques,
+5 804 666 formes de niveau ≤ 1, 87 s, 580 Mo sur le disque, sous-dossier `monde/`), qui ne sert pas à rattacher mais à voir qu'une mention est
+ambiguë même quand le corpus ingéré n'a qu'un candidat : « richard ii » ne mène qu'à « Richard II, Duke of Normandy » dans 2wiki-tout, mais le
+monde a aussi Richard II of England, of Capua, of Gaeta — la mention n'est pas rattachée ; une page « X (disambiguation) » ou un homonyme entre
+parenthèses (« Richard Long (courtier) ») compte aussi, sauf pour un nom régnal (« Edward IV (play) » est une œuvre sur le roi). Le dump HF de
+Wikipédia (20231101.en) manque des titres : « Louis XIV », « Patrick Stewart », « Matilda of Boulogne » n'y sont pas (la page « (disambiguation) »
+y est) ; les redirections (`enwiki-latest-redirect.sql.gz`, 150 Mo, plus `page.sql.gz`, 2 Go, pour les titres des ids) ne sont pas prises.
+**(2) Le rattachement d'une mention** (`rattacher`, `rattacher_detail`) : la mention telle quelle, puis sans son titre de personne devant ou
+derrière (« king edward iv of england » → « edward iv of england » ; « charles i duke » → « charles i »), puis sans son deuxième prénom ; une
+variante garde deux mots au moins (« prince max » ne donne pas « max ») ; à chaque essai, les candidats de l'index au meilleur niveau : un seul →
+lui ; plusieurs → l'article courant s'il en fait partie, sinon rien. Les gardes, chacune posée sur une famille d'erreurs lue dans un échantillon :
+une mention qui est le début du titre de l'article courant suivi d'un titre, d'un ordinal, d'une particule ou d'un numéral romain est l'article
+(« johann christoph » dans « Johann Christoph Bach », « humphrey i » dans « Humphrey I de Bohun » — mais pas « kansas city » dans « Kansas City
+Stomp ») ; une mention qui complète un mot de parenté (« his father John Barrymore », « the cousin of Sir Paul Methuen », « born to X and Y », le
+mot de parenté jusqu'à quatre gouverneurs plus haut) n'est jamais l'article courant ; une mention suivie d'un ordinal, d'un numéral, d'un titre ou
+d'un « of X » non rattaché est tronquée (« son of walter aston [1st lord aston of forfar] » dans l'article du 2e lord) : laissée à la règle de
+parenté ; le deuxième prénom ne se retire que vers l'article courant (« frank baden powell » n'est pas « Frank Powell ») ; un titre entre
+parenthèses (« Richard Cayley (Royal Navy officer) ») n'est atteint que par la mention exacte ; les titres civils (« mr. », « chief », « general »)
+sont retirés sans servir à chercher (« mr. beverly hills » n'est pas l'actrice) ; les titres sexués doivent s'accorder (« prince michael of kent »
+n'est pas « Princess Michael of Kent »). **(3) Dans l'ingestion**, après la fusion des noms propres et du titre et avant les groupes connus : chaque
+nom propre, ou suite « nom propre of nom propre » (« king edward iv » + « of » + « england »), rattaché prend pour base la canonique ; la suite est
+fusionnée en un mot ; le titre de personne retiré reste un mot NOUN devant le nom (« king »), pour que `parente._titre_devant` lise encore le sexe
+(`pere`, et `mere` pour l'autre parent) ; la graphie d'origine est un lien `alias` depuis la canonique, une fois par document. L'index est choisi
+par `CORTEX_IDENTITE` (un dossier, ou `sans` pour mesurer sans ; absent : l'index de 2wiki-tout s'il existe) ; les tests tournent sans identité
+(`poc/tests/conftest.py`) et `test_identite.py` pose le sien.
+
+Mesuré sur les 54 957 paragraphes de `2wiki-contextes` (`identite.py --mesurer`, 74 s) : 739 671 mentions examinées ; 290 459 (39 %) sont déjà
+la canonique ; **3 464 changent de graphie** (1 826 par une forme dérivée du titre, 1 120 par le titre de personne retiré, 167 les deux, 353 par le
+deuxième prénom dans l'article courant) ; 394 207 ne sont pas rattachées : 320 628 inconnues de l'index (des personnes, lieux, œuvres sans
+article dans 2wiki-tout : 81 %), 27 968 homonymes dans le monde, 4 994 d'un seul mot, 2 062 deuxièmes prénoms hors de l'article, 1 901 ambiguës
+dans le corpus, 304 titres désambiguïsés ; 51 541 suites incomplètes. **Les 200 rattachements lus un par un** (tirage graine 1 ; trois échantillons
+précédents à 82 %, 93,5 % et 93,5 % ont chacun donné les gardes ci-dessus) : **196 justes (98,0 %), 3 faux, 1 douteux** — les faux : « prince
+michael of kent » → sa femme et « lady william paget » → son mari (d'où la règle du sexe, 4 rattachements retirés dans tout le corpus), « the
+secret service series » → le film « Secret Service of the Air » ; le douteux : « baroness burdett-coutts » → l'article « Burdett Coutts ». Cible
+≥ 95 % : atteinte. Deux bases réingérées avec le même code (la coréférence de §8.2.2 incluse, non commitée au moment de la mesure ; 3 ouvriers,
+42 s) : `2wiki-contextes.sans-identite.rkyv` (`CORTEX_IDENTITE=sans`) et `2wiki-contextes.identite.rkyv`.
+
+| sans identité → avec | sans | avec |
+|---|---|---|
+| notions / liens `alias` / liens de profil / événements | 376 920 / 27 855 / 1 516 628 / 313 912 | 374 983 / 27 044 / 1 513 758 / 314 011 |
+| couverture stricte (31 120 triplets, alias à zéro saut) | 76,78 % (23 893) | **77,05 % (23 977)** |
+| questions entièrement couvertes / ancres | 53,7 % / 81,4 % | 54,2 % / 81,5 % |
+| father / mother / spouse | 59,7 % / 63,2 % / 62,7 % | **60,6 % / 64,5 % / 63,1 %** |
+| sibling / child / date of birth / country of citizenship | 62,3 / 49,5 / 92,6 / 89,0 % | 64,2 / 50,5 / 92,9 / 89,4 % |
+| director / place of birth / place of death | 80,7 / 71,6 / 60,1 % | 80,7 / 71,5 / 59,9 % |
+| compose (`--jeu dev.json`) | 35,4 % (4 446), 459 fausses | **36,2 % (4 555)**, 485 fausses |
+| compose : inference / compositional / bridge_comparison | 215 / 919 / 1 379 | 275 / 952 / 1 389 |
+| compose : « saut vide : father » / « mother » | 1 409 / 502 | 1 357 / 472 |
+
+Les notions baissent de 1 937 (des graphies fusionnées dans leur canonique) et les alias de 811 : la règle de parenté n'écrit plus d'alias pour
+une graphie déjà canonique, l'identité en écrit au plus 3 464. Compose : 124 questions gagnées (40 « saut vide : father », 23 « mother », 16
+comparaisons, 9 « mort », 9 « lieu_die », 8 « naissance » : le fait est maintenant sur le nœud qui porte la biographie), 15 perdues — 5 réponses
+fausses (« aunt of Elisabeth, Countess of Vermandois » : « william aigret » au lieu d'Eleanor of Aquitaine), 3 « ambigu : father / mother » (deux
+événements `parent` coexistent, l'un vers la canonique, l'autre vers une graphie que l'identité n'a pas rattachée), 7 « saut vide » (le fait est
+passé sur la canonique, le lecteur de `compose.py` lit l'autre graphie). Rien ne baisse hors place of birth / death (−2 chacun) et les 26 réponses
+fausses de plus. **Ce qui reste** : les 81 % de mentions inconnues de l'index (l'index de Wikipédia entier comme index principal, et non seulement
+comme monde, les couvrirait en partie — à mesurer avec le même protocole) ; les 28 000 homonymes du monde et les 51 500 suites incomplètes, laissés
+à la graphie la plus longue de la règle de parenté ; les redirections de Wikipédia ; les titres absents du dump HF. Tests : `test_identite.py`
+(3 tests : les formes d'un titre et les variantes d'une mention ; l'index — exact, sans parenthèse, dérivée, ambiguïté, un seul mot, sauvegarde et
+rechargement, monde, sexe ; l'ingestion d'un paragraphe où le père est écrit « Edward IV » puis « King Edward IV of England » dans l'article
+« Richard of Shrewsbury, Duke of York » : `parent{…, pere: edward iv of england}` et l'alias) ; 128 verts sur `poc/tests`.
+
 ## 7.3 — Le calendrier, et les points de décision
 
 | Phase | Durée estimée | Décision à prendre avant |

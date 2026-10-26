@@ -224,6 +224,7 @@ def operations_du_document(mots: list[Mot], titre: str | None, groupes_connus: s
     mots = detecter_dates(mots)                                        # les dates d'abord (ingestion/dates.py) : « may » d'une date
     mots = ramener_pronoms(fusionner_titre(fusionner_noms_propres(mots), titre), titre)  # puis les entités (entites.py)
     mots, alias = ramener_sujet_au_titre(mots, titre)                  # le sujet de la première phrase est l'article
+    from ingestion.identite import rattacher_document; mots = rattacher_document(mots, titre, operations)  # noqa: E702  chaque nom propre → la graphie de son article (identite.py), l'alias dans operations
     if groupes_connus:
         mots = fusionner_groupes_contigus(mots, groupes_connus, lg_max)
     mots = propager_sujet_relatives(mots)                              # « X is a film directed by Y » : X est le patient de direct
