@@ -424,8 +424,12 @@ def encoder_ligne(ligne: dict, table: TablePlongements, schema: Schema = SCHEMA_
         p.negatifs = {(rang[h], rang[t]) for h, t, garde in ligne.get("negatifs", []) if garde and rang[h] in presentes
                       and rang[t] in presentes and (rang[h], rang[t]) not in p.faits}
         p.negatifs |= {(0, e) for e in synthetiques if e in presentes}
-        p.negatifs_faibles = {(rang[h], rang[t]) for h, t, garde in ligne.get("negatifs", []) if not garde and rang[h] in presentes
-                              and rang[t] in presentes and (rang[h], rang[t]) not in p.faits and (rang[h], rang[t]) not in p.negatifs}
+        faibles = {(rang[h], rang[t]) for h, t, garde in ligne.get("negatifs", []) if not garde}
+        # un nom propre non résolu de l'article : s'il était l'objet d'un fait Wikidata du sujet sous ce nom, l'alignement l'aurait résolu
+        # (« FHM », « Peoples 50 » dans l'article d'Anna Kournikova, lus « sports discipline competed in » à 0,8 après une époque sans eux)
+        faibles |= {(0, rang[e]) for e, x in enumerate(ligne["entites"]) if e and x.get("qid") is None and x.get("genre") == "nom"}
+        p.negatifs_faibles = {(h, t) for h, t in faibles if h != t and h in presentes and t in presentes and (h, t) not in p.faits
+                              and (h, t) not in p.negatifs}
     if v1_dans_v2:
         p.classes_source = np.array([r in INDICE_RELATION for r in schema.relations])
     return p

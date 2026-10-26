@@ -213,8 +213,11 @@ def test_encoder_ligne_v2(table):
     assert p.etiquettes[p.decalage + jetons.index("city")] == lp.ETIQUETTE_HORS
     t = lp.tableaux_du_lot([p])
     paires = set(t["r_qui"])
-    assert p.negatifs_faibles == {(1, 4)}                            # le négatif non gardé : un négatif faible
+    assert p.negatifs_faibles == {(1, 4)}                            # le négatif non gardé : un négatif faible ; (0, 4) est déjà gardé
     assert paires == {(0, 0, 1), (0, 0, 3), (0, 1, 2), (0, 0, 4), (0, 0, date_2010), (0, 1, 4)}     # seules les paires listées
+    ligne = _ligne_v2()
+    ligne["negatifs"] = []
+    assert lp.encoder_ligne(ligne, table, lp.SCHEMA_V2).negatifs_faibles == {(0, 4)}   # « Paris », non résolu : négatif faible du sujet
     k = t["r_qui"].index((0, 1, 4))
     assert t["r_poids"][k, 0] == pytest.approx(lp.POIDS_NEGATIF_FAIBLE)
     k = t["r_qui"].index((0, 0, 1))
