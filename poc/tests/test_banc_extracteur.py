@@ -176,3 +176,17 @@ def test_annee_seule_sous_mille():
     assert date_de_preuve("888", annee_seule=True) == "d:0888-00-00" and date_de_preuve("Paris", annee_seule=True) is None
     assert variantes_date("888", annee_seule=True) == ("0888", 0)
     assert phrase_contient("he was born in 888 in aachen.", "888", annee_seule=True)
+
+
+def test_lecture_stricte():
+    """La valeur la plus comptée est-elle la bonne ? (le verdict strict du 26 octobre 2026)"""
+    from mesures.banc_extracteur import lecture_stricte
+    bonne = lambda c: "exact" if c in (1, 4) else ""  # noqa: E731   1 et 4 : deux graphies de la bonne valeur
+    assert lecture_stricte([(1, "", 0, True, 3), (2, "", 0, True, 1)], bonne) == {"strict": "juste et lu", "valeurs": 2, "fausses": 1}
+    assert lecture_stricte([(1, "", 0, True, 1), (2, "", 0, True, 3)], bonne)["strict"] == "juste non lu"
+    assert lecture_stricte([(1, "", 0, True, 2), (2, "", 0, True, 2)], bonne)["strict"] == "juste ambigu"
+    assert lecture_stricte([(1, "", 0, True, 2), (4, "", 0, True, 2)], bonne)["strict"] == "juste et lu"      # égalité entre deux bonnes
+    assert lecture_stricte([(1, "", 0, False, 1), (3, "", 0, False, 5)], bonne)["strict"] == "juste et lu"    # un rôle non strict ne compte pas
+    q = question_type()
+    v = Banc(base_minuscule()).verdict(q, "Tangled Destinies", "director", "Frank R. Strayer")
+    assert v["verdict"] == "écrit juste" and v["strict"] == "juste et lu" and v["valeurs"] == 1

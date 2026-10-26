@@ -306,6 +306,38 @@ def phrase_porteuse(question: dict, sujet: str, objet: str, relation: str = "") 
 
 # ── le verdict ──
 
+STRICTS = ("juste et lu", "juste ambigu", "juste non lu")
+
+
+def lecture_stricte(faits: list[tuple], precision_de) -> dict:
+    """Le verdict strict d'un fait « écrit juste » : la valeur qu'un lecteur prendrait est-elle la bonne ?
+
+    À quoi ça sert : « écrit juste » dit vrai dès qu'UNE des valeurs du rôle est la bonne. Or sur la base canonique du 26 octobre, 10 295 des
+    22 240 sujets qui ont un père en ont au moins deux (PLAN §7.4, « La consolidation ») : un lecteur qui suit la valeur la plus comptée prend
+    souvent la mauvaise, et le banc ne le voyait pas.
+    Exemple : `parent{enfant: S, pere: A}` compte 3, `parent{enfant: S, pere: B}` compte 1, la preuve dit A → « juste et lu », 2 valeurs, 1
+    fausse ; la preuve dit B → « juste non lu » ; A et B à 2 chacun, la preuve dit A → « juste ambigu ».
+    Ce qu'elle fait : les valeurs candidates sont les faits d'un rôle strict (ceux qui disent « faux » quand ils ne sont pas la bonne valeur)
+    et les faits justes ; le compte d'une valeur est la somme de ses liens et événements ; la valeur lue est celle de compte maximal. Si
+    toutes les valeurs au maximum sont justes (deux graphies de la bonne : « john stuart » et « john stuart lord mount stuart ») → « juste et
+    lu » ; si aucune → « juste non lu » ; un mélange → « juste ambigu ». Rend aussi le nombre de valeurs distinctes et de valeurs fausses.
+    """
+    comptes: dict[int, int] = {}
+    justes: dict[int, bool] = {}
+    for cible, _, _, strict, compte in faits:
+        if cible not in justes:
+            justes[cible] = bool(precision_de(cible))
+        if strict or justes[cible]:
+            comptes[cible] = comptes.get(cible, 0) + max(1, compte)
+    if not comptes:
+        return {"strict": "", "valeurs": 0, "fausses": 0}
+    haut = max(comptes.values())
+    lus = [c for c, n in comptes.items() if n == haut]
+    bons = sum(justes[c] for c in lus)
+    strict = "juste et lu" if bons == len(lus) else "juste non lu" if bons == 0 else "juste ambigu"
+    return {"strict": strict, "valeurs": len(comptes), "fausses": sum(not justes[c] for c in comptes)}
+
+
 class Banc:
     """Le verdict d'un fait de preuve contre la base.
 
@@ -351,18 +383,19 @@ class Banc:
             out |= {x for x in g if nom is None or x in ids or meme_nom_a_peu_pres(nom, self.base.name(x) or "")}
         return out
 
-    def faits_du_role(self, sujets: set[int], relation: str) -> list[tuple[int, str, int, bool]]:
-        """Les faits du rôle attendu que la base a pour le sujet : [(id de l'objet trouvé, texte lisible, id du sujet porteur, rôle strict ?)].
+    def faits_du_role(self, sujets: set[int], relation: str) -> list[tuple[int, str, int, bool, int]]:
+        """Les faits du rôle attendu que la base a pour le sujet : [(id de l'objet trouvé, texte lisible, id du sujet porteur, rôle strict ?,
+        compte)] — le compte est celui du lien de profil ou de l'événement (`compound_count`) : c'est lui qu'un lecteur suit (`lecture_stricte`).
 
         Exemple : pour « charles saunders » et « date of death » → [(id de `date{valeur: 19970400}`, "charles saunders →mort→ date{valeur:
-        19970400}", id de charles saunders, True)]. Pour une relation sans table, rien (le critère générique prend le relais dans `verdict`).
+        19970400}", id de charles saunders, True, 1)]. Pour une relation sans table, rien (le critère générique prend le relais dans `verdict`).
         """
         table = RELATIONS_TAKALAYA.get(relation)
         if table is None:
             return []
         stricts = table.get("stricts")
         tetes_strictes = {self.tete(t) for t in table.get("tetes_strictes", ())} if "tetes_strictes" in table else None
-        out: list[tuple[int, str, int, bool]] = []
+        out: list[tuple[int, str, int, bool, int]] = []
         for s in sujets:
             if self.base.is_compound(s):
                 continue
@@ -373,13 +406,14 @@ class Banc:
                     continue
                 for cible, n in self.base.links(s, rid):
                     if n > 0:
-                        out.append((cible, f"{nom_s} →{role}→ {self.base.render(cible)}", s, stricts is None or role in stricts))
+                        out.append((cible, f"{nom_s} →{role}→ {self.base.render(cible)}", s, stricts is None or role in stricts, n))
             if not table["evenements"]:
                 continue
             tetes = {self.tete(t): (rs, ro) for t, rs, ro in table["evenements"] if self.tete(t) is not None}
             for ev in self.base.occurrences_all(s)[: self.OCCURRENCES_MAX]:
                 regles = tetes.get(self.base.head(ev))
-                if regles is None or (self.base.compound_count(ev) or 0) <= 0:
+                compte = self.base.compound_count(ev) or 0
+                if regles is None or compte <= 0:
                     continue
                 roles_sujet, roles_objet = regles
                 parties = [(self.roles.get(r, ""), p) for r, p in self.base.parts(ev)]
@@ -388,7 +422,7 @@ class Banc:
                 tete_stricte = tetes_strictes is None or self.base.head(ev) in tetes_strictes
                 for r, p in parties:
                     if p != s and r in roles_objet:
-                        out.append((p, self.base.render(ev), s, tete_stricte and (stricts is None or r in stricts)))
+                        out.append((p, self.base.render(ev), s, tete_stricte and (stricts is None or r in stricts), compte))
         return out
 
     def relies_autrement(self, sujets: set[int], objets: set[int]) -> str:
@@ -440,19 +474,22 @@ class Banc:
         if est_date:
             d = date_de_preuve(objet, annee_seule=True)
             valeur_preuve = d[2:].replace("-", "") if d else None
-        for cible, texte, s, _ in faits:
-            precision = ""
+        def precision_de(cible: int) -> str:
             if cible in objets or (self.etendre([cible]) & objets):
-                precision = "exact"
-            elif not est_date and not self.base.is_compound(cible) and objet_apparente(objet, self.base.name(cible) or ""):
-                precision = "graphie"   # « john stuart lord mount stuart » écrit pour « John Stuart » : le fait est là, sous un autre nom
-            elif valeur_preuve is not None:
+                return "exact"
+            if not est_date and not self.base.is_compound(cible) and objet_apparente(objet, self.base.name(cible) or ""):
+                return "graphie"   # « john stuart lord mount stuart » écrit pour « John Stuart » : le fait est là, sous un autre nom
+            if valeur_preuve is not None:
                 m = VALEUR_DATE.search(self.base.render(cible))
                 if m:
-                    precision = self.meme_date(m.group(1).zfill(8), valeur_preuve) or ""   # « 370000 » : l'an 37 sans ses zéros
+                    return self.meme_date(m.group(1).zfill(8), valeur_preuve) or ""   # « 370000 » : l'an 37 sans ses zéros
+            return ""
+        for cible, texte, s, _, _ in faits:
+            precision = precision_de(cible)
             if precision:
                 resultat.update(verdict="écrit juste", precision=precision, base=[texte],
                                 graphie=precision == "graphie" or (cible not in ids_o and precision == "exact") or s not in ids_s)
+                resultat.update(lecture_stricte(faits, precision_de))
                 return resultat
         if generique and sujets and objets:
             lien = self.relies_autrement(sujets, objets)
@@ -462,8 +499,8 @@ class Banc:
         # 2. la phrase
         titre, phrase, lecture = phrase_porteuse(question, sujet, objet, relation)
         resultat.update(titre=titre, phrase=phrase, lecture=lecture)
-        textes = sorted({t for _, t, _, _ in faits})[:3]
-        faux = [t for _, t, s, strict in faits if strict and (s in ids_s_titres or sujet_specifique(sujet, self.base.name(s) or ""))]
+        textes = sorted({f[1] for f in faits})[:3]
+        faux = [t for _, t, s, strict, _ in faits if strict and (s in ids_s_titres or sujet_specifique(sujet, self.base.name(s) or ""))]
         if not phrase:
             resultat.update(verdict="absent des paragraphes", base=textes, sous_cause="autre objet écrit" if faux else "")
             return resultat
@@ -497,6 +534,7 @@ def mesurer(base, questions: list[dict], banc: Banc | None = None, exemples_max:
     banc = banc or Banc(base)
     par_relation: dict[str, Counter] = defaultdict(Counter)
     total: Counter = Counter()
+    total_strict: Counter = Counter()      # le verdict strict, à part : `total` fait la somme des quatre verdicts
     sous_causes: Counter = Counter()
     lectures: Counter = Counter()
     sous_causes_par_relation: dict[str, Counter] = defaultdict(Counter)
@@ -514,6 +552,15 @@ def mesurer(base, questions: list[dict], banc: Banc | None = None, exemples_max:
                 par_relation[relation]["imprécis"] += 1
             if v["graphie"]:
                 par_relation[relation]["graphie différente"] += 1
+            if v.get("strict"):
+                par_relation[relation][v["strict"]] += 1
+                total_strict[v["strict"]] += 1
+                if v["valeurs"] >= 2:
+                    par_relation[relation]["plusieurs valeurs"] += 1
+                    total_strict["plusieurs valeurs"] += 1
+                if v["fausses"]:
+                    par_relation[relation]["fausses en plus"] += 1
+                    total_strict["fausses en plus"] += 1
             if v["verdict"] == "non écrit":
                 cle = f"{v['sous_cause']} · {v['lecture']}"
                 sous_causes[cle] += 1
@@ -528,7 +575,11 @@ def mesurer(base, questions: list[dict], banc: Banc | None = None, exemples_max:
         "questions": len(questions), "faits": n,
         "verdicts": {k: total.get(k, 0) for k in VERDICTS},
         "taux": {k: round(total.get(k, 0) / n, 4) if n else 0.0 for k in VERDICTS},
-        "par_relation": {r: {"table": r in RELATIONS_TAKALAYA, **{k: c.get(k, 0) for k in ("total",) + VERDICTS + ("imprécis", "graphie différente")},
+        # le verdict strict (`lecture_stricte`) : parmi les « écrit juste », la valeur la plus comptée est-elle la bonne ?
+        "stricts": {k: total_strict.get(k, 0) for k in STRICTS + ("plusieurs valeurs", "fausses en plus")},
+        "taux_strict": round(total_strict.get("juste et lu", 0) / n, 4) if n else 0.0,
+        "par_relation": {r: {"table": r in RELATIONS_TAKALAYA, **{k: c.get(k, 0) for k in ("total",) + VERDICTS + ("imprécis", "graphie différente")
+                                                                  + STRICTS + ("plusieurs valeurs", "fausses en plus")},
                              "sous_causes": dict(sous_causes_par_relation[r].most_common())}
                          for r, c in sorted(par_relation.items(), key=lambda kv: -kv[1]["total"])},
         "sous_causes_non_ecrit": dict(sous_causes.most_common()),
@@ -607,6 +658,17 @@ def lisible(rapport: dict) -> str:
         t = c["total"]
         cols = "  ".join(f"{c[k]:>6,} {c[k] / t:>5.0%}" for k in VERDICTS)
         l.append(f"{r:<24} {t:>6,}  {cols}  {c['imprécis']:>8,}  {c['graphie différente']:>7,}  {'oui' if c['table'] else 'générique'}")
+    if rapport.get("stricts"):
+        st = rapport["stricts"]
+        juste = rapport["verdicts"]["écrit juste"] or 1
+        l += ["", f"VERDICT STRICT (la valeur la plus comptée est la bonne) : juste et lu {st['juste et lu']:,} ({rapport['taux_strict']:.1%} des faits, "
+              f"{st['juste et lu'] / juste:.1%} des « écrit juste ») · ambigu {st['juste ambigu']:,} · non lu {st['juste non lu']:,} · "
+              f"plusieurs valeurs {st['plusieurs valeurs']:,} · une fausse en plus d'une juste {st['fausses en plus']:,}",
+              f"{'relation':<24} {'juste':>7} {'et lu':>7} {'%fait':>6} {'ambigu':>7} {'non lu':>7} {'plus.val':>9} {'+fausse':>8}"]
+        for r, c in rapport["par_relation"].items():
+            if c["écrit juste"]:
+                l.append(f"{r:<24} {c['écrit juste']:>7,} {c['juste et lu']:>7,} {c['juste et lu'] / c['total']:>6.1%} {c['juste ambigu']:>7,} "
+                         f"{c['juste non lu']:>7,} {c['plusieurs valeurs']:>9,} {c['fausses en plus']:>8,}")
     l += ["", "sous-causes des « non écrit » (cause dans la base · où la phrase a été trouvée) :"]
     for c, n in rapport["sous_causes_non_ecrit"].items():
         l.append(f"  {n:>6,}  {c}")
