@@ -88,6 +88,7 @@ ROLES_FAITS = {"naissance", "mort", "publication", "lieu_naissance", "lieu_mort"
                "mere", "parent", "epoux", "membre", "valeur", "moment"}
 TRAITS_ACTION = 2 * DIM + 6 + len(GENRES) + VOISINAGE_DIM + 2 + 7      # … + voisinage + générique + via un alias + les 7 traits de fin (décision, rang, score)
 TRAITS_ETAT = 2 * DIM + 8
+TRAITS_CANDIDAT = 10      # les traits d'un chemin complet pour le vérificateur : logp, pas, génériques, alias, provenance, date, composé, rang, longueur du faisceau, logp relatif
 HIST = H + 1                                          # l'historique, plus une case : la relation en cours de choix
 PARENTHESE_FINALE = re.compile(r"\s*\([^)]*\)\s*$")
 
@@ -1033,7 +1034,10 @@ class ReseauMarcheur(nn.Module):
         dec = nn.TransformerDecoderLayer(d, tetes, 4 * d, dropout=0.1, batch_first=True)
         self.decodeur = nn.TransformerDecoder(dec, couches)
         self.score = nn.Linear(d, 1)
-        self.verif = nn.Sequential(nn.Linear(d, d), nn.GELU(), nn.Linear(d, 1))   # le vérificateur : lit la case « répondre ici » du nœud d'arrêt
+        # le vérificateur : lit la case « répondre ici » du nœud d'arrêt ET les traits du chemin entier (TRAITS_CANDIDAT) ; un logit par
+        # candidat, comparé dans un softmax par marche avec « aucun » (un logit appris) : c'est un classement, pas un oui/non isolé
+        self.verif = nn.Sequential(nn.Linear(d + TRAITS_CANDIDAT, d), nn.GELU(), nn.Linear(d, 1))
+        self.verif_aucun = nn.Parameter(torch.zeros(1))
         self.verif_entraine = False                                                 # tant qu'il n'est pas entraîné, le faisceau choisit par logp
         nn.init.normal_(self.pos_mots, std=0.02)
         nn.init.normal_(self.pos_hist, std=0.02)
@@ -1054,9 +1058,10 @@ class ReseauMarcheur(nn.Module):
         scores = self.score(x).squeeze(-1)
         return scores.masked_fill(pad, -1e9)
 
-    def juger(self, mots, mots_ids, etat, hist_roles, hist_verbes, actions, actions_roles, masque) -> torch.Tensor:
-        """Le vérificateur : la probabilité que le nœud courant (un arrêt proposé par le faisceau) soit la réponse, lue sur la
-        représentation de la case « répondre ici » après le décodeur. Rend [B] dans [0, 1]."""
+    def juger(self, mots, mots_ids, etat, hist_roles, hist_verbes, actions, actions_roles, masque, traits_candidat) -> torch.Tensor:
+        """Le vérificateur : un logit par candidat (un arrêt proposé par le faisceau), lu sur la représentation de la case « répondre ici »
+        après le décodeur, concaténée aux traits du chemin (`traits_candidat` [B, TRAITS_CANDIDAT]). Rend [B] (logits ; la probabilité
+        vient du softmax par marche avec `verif_aucun`)."""
         b = mots.shape[0]
         e = self.etat(etat).unsqueeze(1)
         m = self.mots_vec(mots) + self.mots_tab(mots_ids) + self.pos_mots
@@ -1069,7 +1074,7 @@ class ReseauMarcheur(nn.Module):
         a = self.action(torch.cat([actions, r], dim=2)) + memoire[:, :1, :]
         pad = masque == 0
         x = self.decodeur(a, memoire, tgt_key_padding_mask=pad, memory_key_padding_mask=vide)
-        return torch.sigmoid(self.verif(x[:, CASE_REPONDRE, :]).squeeze(-1))
+        return self.verif(torch.cat([x[:, CASE_REPONDRE, :], traits_candidat], dim=1)).squeeze(-1)
 
 
 def perte_cases_justes(scores: torch.Tensor, justes: torch.Tensor) -> torch.Tensor:
@@ -1286,24 +1291,52 @@ class Marcheur:
                     r.texte = PARENTHESE_FINALE.sub("", r.entites[int(r.finale[-1]) - 1][0])
         return reponses
 
-    def _juger(self, candidats: dict[int, list[Candidat]], etats: dict[int, Etat]) -> None:
-        """Le vérificateur (étape 3) : un score par candidat ; sans vérificateur, 0 pour tous (le plus probable gagne)."""
-        if not getattr(self.reseau, "verif_entraine", False):
-            return
-        paires = [(cle, c) for cle, liste in candidats.items() for c in liste]
+    def traits_candidat(self, c: Candidat, rang: int, n: int, logp_max: float) -> np.ndarray:
+        """Les traits d'un chemin complet pour le vérificateur : sa log-probabilité, son nombre de pas, combien de liens génériques et de
+        pas via un alias, la part des pas dont la provenance est l'article de départ, l'arrêt est-il une date ou un composé, son rang dans
+        le faisceau, la taille du faisceau, l'écart de log-probabilité au meilleur."""
+        g = self.g
+        doc = g.doc_principal(c.depart)
+        n_pas = len(c.sorties)
+        return np.array([c.logp / 10.0, n_pas / H, sum(s.generique for s in c.sorties) / max(1, n_pas), sum(s.via_alias is not None for s in c.sorties) / max(1, n_pas),
+                         (sum(doc in s.provenance for s in c.sorties) / n_pas) if (doc is not None and n_pas) else 0.0,
+                         float(g.est_date(c.arret)), float(g.base.is_compound(c.arret)), rang / max(1, n), n / 8.0, (c.logp - logp_max) / 10.0], np.float32)
+
+    def logits_candidats(self, candidats: dict[int, list[Candidat]], etats: dict[int, Etat]) -> dict[int, torch.Tensor]:
+        """Les logits du vérificateur pour les candidats de chaque marche (clé → tenseur [n]), en un passage par lots ; gradients gardés
+        si le réseau est en mode entraînement."""
+        paires = [(cle, i, c) for cle, liste in candidats.items() for i, c in enumerate(liste)]
         if not paires:
-            return
-        exemples = []
-        for cle, c in paires:
+            return {}
+        exemples, traits = [], []
+        for cle, i, c in paires:
             e0 = etats[cle]
+            liste = candidats[cle]
             etat = Etat(e0.question, e0.depart, c.arret, list(c.sorties), e0.k, e0.n_entites)
             exemples.append(self._encoder(self.enc.encoder_relations if self.g.mode == "relations" else self.enc.encoder, etat))
+            traits.append(self.traits_candidat(c, i, len(liste), max(x.logp for x in liste)))
+        logits = []
+        for debut in range(0, len(exemples), 256):
+            lot = next(lots(exemples[debut:debut + 256], 256, self.appareil))
+            t = torch.tensor(np.stack(traits[debut:debut + 256]), device=self.appareil)
+            logits.append(self.reseau.juger(*lot[:8], t))
+        tout = torch.cat(logits)
+        out: dict[int, list] = {}
+        for (cle, _, _), lg in zip(paires, tout):
+            out.setdefault(cle, []).append(lg)
+        return {cle: torch.stack(v) for cle, v in out.items()}
+
+    def _juger(self, candidats: dict[int, list[Candidat]], etats: dict[int, Etat]) -> None:
+        """Le vérificateur : pour chaque marche, un softmax sur ses candidats et « aucun » ; chaque candidat reçoit sa probabilité
+        (`score`), et le meilleur par score gagne ; sans vérificateur entraîné, 0 pour tous (le plus probable gagne)."""
+        if not getattr(self.reseau, "verif_entraine", False):
+            return
         with torch.no_grad():
-            scores = []
-            for lot in lots(exemples, 256, self.appareil):
-                scores += self.reseau.juger(*lot[:8]).tolist()
-        for (_, c), sc in zip(paires, scores):
-            c.score = float(sc)
+            logits = self.logits_candidats(candidats, etats)
+            for cle, lg in logits.items():
+                probas = torch.softmax(torch.cat([lg, self.reseau.verif_aucun]), dim=0).tolist()
+                for c, pr in zip(candidats[cle], probas):
+                    c.score = float(pr)
 
     def _choisir(self, exemples: list[Exemple], echantillonner: bool) -> tuple[list[int], list[torch.Tensor]]:
         t0 = time.perf_counter()

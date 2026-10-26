@@ -419,12 +419,12 @@ def epoque_renforcement(marcheur: Marcheur, optimiseur, prepares_train: list[dic
 
 # ───────────────────────────── 4bis. le vérificateur et le refus ─────────────────────────────
 
-def candidats_etiquetes(marcheur: Marcheur, prepares: list[dict]) -> list[tuple[Etat, bool]]:
-    """Les candidats du faisceau sur des questions dont la réponse est connue, étiquetés juste / faux : l'état au nœud d'arrêt (question,
-    départ, chemin, arrêt) et l'étiquette (une entité : le texte de l'arrêt ou d'un alias est la réponse ; deux entités : l'arrêt est le
-    sous-but de la marche, lu dans les preuves)."""
+def candidats_etiquetes(marcheur: Marcheur, prepares: list[dict]) -> list[tuple[Etat, list[Candidat], list[bool]]]:
+    """Les candidats du faisceau par marche, sur des questions dont la réponse est connue, étiquetés juste / faux : (état de départ,
+    candidats, étiquettes). Une entité : le texte de l'arrêt ou d'un alias est la réponse ; deux entités : l'arrêt est le sous-but de la
+    marche, lu dans les preuves. Une marche sans aucun candidat juste est un exemple de « aucun »."""
     g = marcheur.g
-    out: list[tuple[Etat, bool]] = []
+    out: list[tuple[Etat, list[Candidat], list[bool]]] = []
     for i in range(0, len(prepares), 256):
         morceau = [p for p in prepares[i:i + 256] if p["entites"] and p["entites"][0][1] is not None]
         departs, infos = [], []
@@ -438,52 +438,56 @@ def candidats_etiquetes(marcheur: Marcheur, prepares: list[dict]) -> list[tuple[
                 infos.append((qi * 2 + k, p, k))
         with torch.no_grad():
             candidats = marcheur.marcher_faisceau(departs)
+        etats = dict(departs)
         for cle, p, k in infos:
+            liste = candidats.get(cle, [])
+            if not liste:
+                continue
             deux = p["type"] in DEUX_ENTITES
             but = But(g, p["buts"][k]) if deux and p["buts"][k] else None
-            e0 = next(e for c, e in departs if c == cle)
-            for c in candidats.get(cle, []):
-                if deux:
-                    juste = bool(but is not None and but(c.arret))
-                else:
-                    juste = any(meme_reponse(t, p["answer"]) for t in g.textes(c.arret))
-                out.append((Etat(e0.question, e0.depart, c.arret, list(c.sorties), e0.k, e0.n_entites), juste))
+            etiquettes = [bool(but is not None and but(c.arret)) if deux else any(meme_reponse(t, p["answer"]) for t in g.textes(c.arret)) for c in liste]
+            out.append((etats[cle], liste, etiquettes))
     return out
 
 
-def entrainer_verificateur(marcheur: Marcheur, prepares_train: list[dict], epoques: int = 2, lot: int = 256, lr: float = 3e-4) -> dict:
-    """Entraîne la tête `verif` du réseau (le reste gelé) à distinguer, parmi les candidats que le faisceau propose sur les questions
-    d'entraînement, ceux dont l'arrêt est la réponse : entropie croisée binaire, positifs pondérés par le déséquilibre. C'est un apprentissage
-    par contraste — il voit les mauvais chemins, que l'imitation ne montre jamais."""
+def entrainer_verificateur(marcheur: Marcheur, prepares_train: list[dict], epoques: int = 2, lot: int = 64, lr: float = 3e-4) -> dict:
+    """Entraîne le vérificateur (la tête `verif` et le logit « aucun », le reste gelé) par classement : pour chaque marche, un softmax sur
+    ses candidats et « aucun », et la perte est moins le log de la probabilité totale des bonnes options (les candidats justes, ou « aucun »
+    s'il n'y en a pas). C'est un apprentissage par contraste — il voit les mauvais chemins, que l'imitation ne montre jamais — et il
+    apprend en même temps quand refuser. `lot` = marches par lot."""
     marcheur.reseau.eval()
     t0 = time.time()
-    paires = candidats_etiquetes(marcheur, prepares_train)
+    groupes = candidats_etiquetes(marcheur, prepares_train)
     duree_candidats = time.time() - t0
-    if not paires:
+    if not groupes:
         return {"candidats": 0}
-    enc = marcheur.enc
-    positifs = sum(1 for _, j in paires if j)
-    poids = torch.tensor((len(paires) - positifs) / max(1.0, positifs), device=marcheur.appareil)
-    optimiseur = torch.optim.AdamW(marcheur.reseau.verif.parameters(), lr=lr, weight_decay=0.01)
+    n_candidats = sum(len(l) for _, l, _ in groupes)
+    positifs = sum(sum(e) for _, _, e in groupes)
+    sans_juste = sum(1 for _, _, e in groupes if not any(e))
+    parametres = list(marcheur.reseau.verif.parameters()) + [marcheur.reseau.verif_aucun]
+    optimiseur = torch.optim.AdamW(parametres, lr=lr, weight_decay=0.01)
     perte_totale = 0.0
-    # en flux : les états restent légers en mémoire, chaque lot est encodé (cache par nœud) et transféré au moment de l'apprentissage —
-    # tout empiler sur la carte (140 000 états × 119 Ko) débordait les 16 Go
     for _ in range(epoques):
-        random.shuffle(paires)
-        for i in range(0, len(paires), lot):
-            morceau = paires[i:i + lot]
-            exemples = [enc.encoder_relations(etat) if marcheur.g.mode == "relations" else enc.encoder(etat) for etat, _ in morceau]
-            etiquettes = torch.tensor([float(j) for _, j in morceau], device=marcheur.appareil)
-            t = next(lots(exemples, len(exemples), marcheur.appareil))
-            scores = marcheur.reseau.juger(*t[:8])
-            perte = torch.nn.functional.binary_cross_entropy(scores, etiquettes, weight=torch.where(etiquettes > 0, poids, torch.ones_like(poids)))
+        random.shuffle(groupes)
+        for i in range(0, len(groupes), lot):
+            morceau = groupes[i:i + lot]
+            candidats = {k: liste for k, (_, liste, _) in enumerate(morceau)}
+            etats = {k: etat for k, (etat, _, _) in enumerate(morceau)}
+            logits = marcheur.logits_candidats(candidats, etats)          # le tronc est gelé (pas d'optimiseur dessus) mais le graphe passe
+            pertes = []
+            for k, (_, _, etiquettes) in enumerate(morceau):
+                lg = torch.cat([logits[k], marcheur.reseau.verif_aucun])
+                bons = torch.tensor(etiquettes + [not any(etiquettes)], device=lg.device)
+                pertes.append(torch.logsumexp(lg, 0) - torch.logsumexp(lg.masked_fill(~bons, -1e9), 0))
+            perte = torch.stack(pertes).mean()
             optimiseur.zero_grad()
             perte.backward()
             optimiseur.step()
             perte_totale = float(perte)
     marcheur.reseau.verif_entraine = True
     marcheur.reseau.eval()
-    return {"candidats": len(paires), "positifs": int(positifs), "perte": round(perte_totale, 4), "duree_candidats_s": round(duree_candidats)}
+    return {"candidats": n_candidats, "positifs": int(positifs), "marches": len(groupes), "marches_sans_juste": sans_juste,
+            "perte": round(perte_totale, 4), "duree_candidats_s": round(duree_candidats)}
 
 
 def choisir_seuil(marcheur: Marcheur, validation: list[dict]) -> tuple[float, list[dict]]:

@@ -277,10 +277,10 @@ def test_faisceau_verificateur_et_refus():
     assert all(isinstance(c, Candidat) for c in r.candidats[0]) and r.candidats[0][0].arret == t.id("małgorzata braunek")
     # le vérificateur : des candidats étiquetés, un entraînement court, des scores dans [0, 1], le seuil
     prepares = [{"question": question, "type": "compositional", "answer": "Małgorzata Braunek", "entites": [("Polish-Russian War", film)], "buts": ["Małgorzata Braunek"], "demos": [None]}]
-    paires = candidats_etiquetes(marcheur, prepares)
-    assert paires and any(j for _, j in paires)
+    groupes = candidats_etiquetes(marcheur, prepares)
+    assert groupes and any(any(e) for _, _, e in groupes)
     res = entrainer_verificateur(marcheur, prepares, epoques=3, lot=8)
-    assert res["candidats"] == len(paires) and reseau.verif_entraine
+    assert res["candidats"] == sum(len(l) for _, l, _ in groupes) and reseau.verif_entraine
     r2 = marcheur.repondre_lot([(question, None, [("Polish-Russian War", film)])])[0]
     assert 0.0 <= r2.confiance <= 1.0 and all(0.0 <= c.score <= 1.0 for c in r2.candidats[0])
     seuil, courbe = choisir_seuil(marcheur, prepares)
