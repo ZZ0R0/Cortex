@@ -174,6 +174,13 @@ s'arrête après les parts ; `--parts-max N` n'ingère que les N premières part
 parts par base). L'archive mmap de takalaya (étape 8, `archive.rs`) est la voie pour une base plus grande que la mémoire : à exposer
 au pont Python quand on y arrive.
 
+**takalaya en pointeurs rkyv 64 bits depuis le 26 octobre 2026** (commit `6401349`) : une base de plus de 2 Go se sauve (en 32 bits,
+20 parts de Wikipédia ≈ 3,6 Go paniquaient à la sauvegarde : « number too small to fit in target type »). **Tout `.rkyv` écrit avant
+est illisible par le nouveau module** : à reconstruire depuis les parts d'analyse (2wiki-contextes 2 min, 2wiki-tout 2 min 15 s,
+Wikipédia par étapes). Le module 64 bits est construit (`target/release/libtakalaya.so`) mais PAS encore installé dans le `.venv` :
+l'installer quand plus aucun agent n'écrit de base, puis reconstruire toutes les bases d'un coup. Mesure sur 4 parts de Wikipédia :
+24 231 articles, 2,0 M d'événements, 730 Mo, principal 4,1 Go au pic (≈ 1 Go de mémoire par part).
+
 **Wikipédia anglais : analyse spaCy TERMINÉE le 26 octobre 2026** (512 parts, 27 Go, `poc/data/analyse/wikipedia/`, nouveau format avec
 forme écrite et frontières justes : à ne jamais refaire) ; l'ingestion se fait par étapes (`--parts-max`), première mesure de mémoire
 sur 20 parts en cours (`wikipedia-p20.rkyv`).
