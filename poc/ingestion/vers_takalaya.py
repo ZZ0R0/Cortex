@@ -922,6 +922,7 @@ def main(argv: list[str] | None = None) -> None:
           f"({processus_ingestion} processus ; ouvrier au plus {max(memoire_groupes, rapport.get('memoire_ouvrier_mo', 0)):.0f} Mo)")
     from ingestion.consolidation import consolider_si_demande   # une valeur par relation fonctionnelle (§7.4) ; témoin : CORTEX_SANS_CONSOLIDATION=1
     rapport["consolidation"] = consolider_si_demande(base)
+    from ingestion.precisions import preciser_si_demande; rapport["precisions"] = preciser_si_demande(base)  # noqa: E702  liens precise / generalise (§8.8 étape 2) ; témoin : CORTEX_SANS_PRECISIONS=1
     t0 = time.time()
     base.sleep()
     print(f"│  sommeil    PMI calculés en {time.time() - t0:.0f} s")

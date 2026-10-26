@@ -2054,6 +2054,58 @@ masquait par le vote des homonymes : « Laram Quta (Sud Yungas) » →pays→ `b
 `bolivia` 5) ; (3) la canonique `2wiki-contextes.rkyv` et `2wiki-tout.rkyv` ne sont pas reconstruites (la variante est à côté) ; 2wiki-tout a
 49 977 articles en 19 064 formes partagées.
 
+**Les liens precise / generalise (26 octobre 2026, §8.8 étape 2 ; `poc/ingestion/precisions.py`, `tests/test_precisions.py`, 12 tests, une
+ligne dans `vers_takalaya.main` après la consolidation et avant `base.sleep()` ; témoin `CORTEX_SANS_PRECISIONS=1`) — décidé, précision à
+reprendre.** *Le défaut, sur un cas* : l'article du 3e prince de Wagram écrit son père `napoléon alexandre berthier` ; la biographie du père
+est sous `napoléon alexandre berthier 2nd prince of wagram` ; la question « grand-père paternel » demande deux faits « father » à la suite,
+le premier arrive sur le nœud court, qui n'a pas de père : la chaîne est coupée. *La règle* : la base garde les deux nœuds et écrit
+`court →precise→ long` et `long →generalise→ court` (compte 1) ; passer de l'un à l'autre est un lien de profil ordinaire, que le marcheur voit
+dans ses sorties. Les noms sont les notions en minuscules, sans parenthèse (clés et formes partagées de l'étape 1 exclues), d'au moins deux
+mots, qui ont un lien et ne sont pas une tête d'événement ; ils sont comparés en *mots de graphie* (sans casse, accents, apostrophes,
+ponctuation ni « of » : « catherine de' medici » = « catherine de medici »). Six règles, chacune coupable seule (`CORTEX_PRECISIONS=…`) :
+*graphie* (mêmes mots de graphie) ; *titres* (mêmes mots sans les titres, titres de l'un dans ceux de l'autre, mêmes rangs : « walter iv
+brienne » / « count walter iv brienne ») ; *debut* (le court commence le long et la suite est un titre de personne : « 2nd prince of
+wagram », « earl of carrick », « of groby », ou un lieu après un nom de roi) ; *fin* (le mot avant le court est un titre ou un métier :
+« supreme leader kim jong un ») ; *milieu* (les deux : « sir henry vane tempest 2nd baronet ») ; *intercale* (le long n'ajoute que des
+initiales : « william wellman » / « william a. wellman »). *Les limites* : deux mots porteurs au moins dans le court (ni titre, ni particule,
+ni rang : « björk », « clovis ii » jamais) ; un rang différent jamais (le motif `RANG` est celui de `marcheur.RANG_DE_NOM`, vérifié par un
+test), ni une marque de génération ou un numéral de règne juste après le court (« john smith jr », « louis philippe i ») ; un court dont les
+longs portent des rangs différents (« henry nevill » → 6th et 9th baron) relié à aucun (145 courts) ; au plus 3 cibles par court (mesuré sur
+les 295 coupures du marcheur, `dev.sachable.coupures.jsonl` : K = 1 → 53 reliées, 2 → 57, 3 → 59, 4 et 8 → 59 ; à 8, « maria anna » allait
+vers huit femmes différentes) ; pas de court → long → autre court (`emboites`) ; hors graphie : un fait de personne sur l'un des deux
+(sans `nationalite`, que l'ingestion donne aussi aux universités), le court n'est ni un lieu, ni une description visée par trois `identite`,
+ni un carrefour (trois années de naissance), ni un territoire (ce qui suit un « of » : « saxe wittenberg ») ; années de naissance ou de
+mort qui se contredisent → non (« barbara of brandenburg » 1464 / « … duchess of brieg » 1527) ; pour debut, fin, milieu, intercale, pas un
+prénom suivi d'un territoire (« isabella france » → « … queen of navarre » : la mention parlait de la reine d'Angleterre) ; pour debut, un
+court qui a ses propres dates seulement vers un long qui en partage une (« adam duncan » 1904–1965 → « … 1st viscount duncan »). Chaque
+limite vient d'une erreur lue dans trois tirages de 100 paires (graines 1 à 3). *La mesure*, même état de l'arbre (HEAD 6e7b585), 2wiki-
+contextes réingéré coup sur coup, 8 processus (24 s), témoin `2wiki-contextes.precisions-temoin.rkyv` → variante
+`2wiki-contextes.precisions.rkyv` (mêmes 422 875 événements, 1 120 444 liens, consolidation père 10 138 / mère 842) : **6 072 paires**
+écrites en 4 s (graphie 2 382, titres 1 461, debut 1 656, fin 237, milieu 180, intercale 156), donc 12 144 liens. *Précision lue*, 100 paires
+tirées au hasard (graine 4, règles figées) : 90 la même entité, 4 incertaines (« thomas de beauchamp » → « … 11th earl of warwick », il y en a
+plusieurs), 6 fausses — « romeo juliet » (un album de 1959) / « romeo+ juliet » (le film de 1996), « john wyndham » (le romancier) / « sir
+john wyndham », « sir robert peel » (le premier ministre) → « … 1st baronet » (son père), « robert rankin » → « sir robert rankin 1st
+baronet », « elisabeth dorothea » → « … of hesse darmstadt » (une autre princesse), « yaza datu kalaya » → un long qui fusionne deux
+personnes : **90 à 94 %, la cible 95 % n'est pas tenue** ; les fautes restantes sont des homonymes qu'aucun indice de nom ne sépare — seul le
+paragraphe dit de qui il s'agit (étape 3). *La chaîne continue* (`precisions.VerificateurDeChaine`, `--chaines` : depuis le sujet de la première
+preuve résolu dans le contexte, chaque bond de `marcheur.chaine_de_preuves` cherché parmi les faits de la relation — la table du banc — du
+nœud atteint, sinon de ses voisins `alias`, sinon de ses voisins `precise` / `generalise` ; un vérificateur simple, plus strict que l'outil de
+démonstrations guidées) sur les 6 557 questions de `dev.sachable.json` : témoin 6 010 (91,7 %) → **6 144 (93,7 %), +134 questions, 0 perdue**
+— inference 445 → 504 (65,4 → 74,1 %), compositional 1 629 → 1 692 (85,8 → 89,1 %), bridge_comparison 1 827 → 1 839, comparison 2 109 inchangé ;
+136 sauts `precise` employés ; les gains par règle : graphie 68, fin 19, titres 13, debut 10, intercale 7, milieu 2, par un nœud intermédiaire 15.
+Sur les 295 coupures que l'outil du marcheur a classées (`dev.sachable.coupures.jsonl`), 60 ont désormais un lien direct entre le nœud atteint
+et le porteur : graphie 30 / 42, nom plus long 22 / 68, nom plus court 6 / 18, autre 2 / 17. *Le banc ne bouge pas* : écrit juste 27 286,
+faux 922, juste et lu 23 945, 0 fait de verdict changé sur 31 120 (les liens ne sont pas des faits). *Coupures qui restent*, par classe
+(vérificateur) : premier bond 223 (le départ ne porte pas la première preuve : « Archibald Acheson, 4th Earl of Gosford » → father) ; nom plus court
+105 (« charles davis » contre la clé `charles davis (actor)` : l'étape 3 ; « brophy » contre « philip brophy » : un mot seul ; « princess mathilde
+sophie of oettingen oettingen » contre « … and oettingen spielberg » : la suite n'est pas un titre) ; nom plus long 45 (« ottoman sultan murad ii »
+contre « sultan murad ii » : « ottoman » n'est pas un titre ; « rev. george thomas orlando bridgeman » : le titre de tête n'est pas un métier ;
+« fredi ystävät fredi friends » contre « fredi » : un mot seul) ; autre 20 (« duke wenceslaus » contre « wenceslaus i of zator ») ; sans porteur 19 ;
+graphie 1 (« eleanor castile » / « eleanor of castile » : `eleanor of castile` porte des liens d'homonymes vers « … (died 1244) » et
+« … (disambiguation) », un nœud de l'étape 1 que la passe ne touche pas, par décision). Les mots seuls (« björk », « heraclius », « wiley » : 20 des 68 « nom plus long ») restent hors de portée par décision.
+**Ouvert** : (1) la précision (90 à 94 %) — les homonymes ne se séparent que par le paragraphe (étape 3) ; (2) en composés imbriqués plutôt
+qu'en liens, si le marcheur montre que le saut sert ; (3) la canonique et 2wiki-tout ne sont pas reconstruites avec les liens.
+
 **Les démonstrations guidées réparées (26 octobre 2026, §8.8 étape 4 ; `poc/intellect/marcheur.py`, `entrainer_marcheur.py`, 5 tests de
 plus dans `test_marcheur.py`).** *Ce que c'est* : une démonstration guidée est le chemin que l'imitation montre au marcheur ; elle suit la
 chaîne de preuves de 2Wiki bond par bond dans la base (« Ronnie Rocket → director → David Lynch », puis « David Lynch → place of birth →
@@ -2293,6 +2345,9 @@ passer d'un nom à un nom plus long qui le contient est un saut »), dans cet or
    dans le nom court, un rang différent (2nd / 3rd, II / III) ne se relie jamais, pas de passage court → long → autre court, nombre de
    cibles borné. D'abord en liens (sans changer takalaya) ; en composés imbriqués si la mesure montre que le saut sert. Mesure : les
    ≈ 325 coupures, la part au vert.
+   *Fait le 26 octobre (§7.4 « Les liens precise / generalise ») : 6 072 paires (12 144 liens) ; chaîne continue sur le jeu sachable 6 010 →
+   6 144 (+134, 0 perdue ; inference 65,4 → 74,1 %, compositional 85,8 → 89,1 %) ; 60 des 295 coupures du marcheur reliées ; banc
+   inchangé ; précision lue 90 à 94 % (cible 95 % non tenue).*
 3. **Le lecteur au niveau du paragraphe** : regroupe les mentions d'une entité dans l'article (titre, pronoms, nom de famille, « the
    film »), lie l'entité à un article par le contexte (le candidat dont le paragraphe confirme la relation en retour), écrit chaque fait sur
    le nœud lié. Mesure : banc strict, coupures.
