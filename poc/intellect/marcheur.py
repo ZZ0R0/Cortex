@@ -1595,8 +1595,13 @@ def charger(chemin_base: Path, chemin_modele: Path | None = None, k: int = K, mo
         for nom, tenseur in list(etat_sauve.items()):
             courant = reseau.state_dict().get(nom)
             if courant is not None and tenseur.dim() == 2 and tenseur.shape[0] == courant.shape[0] and tenseur.shape[1] < courant.shape[1]:
+                # les traits nouveaux s'insèrent AVANT les 7 traits de fin (décision, rang, score) et les 64 colonnes des rôles d'action :
+                # la queue garde ses colonnes, sinon le modèle lit le rang là où il attendait le score (mesuré : 49 % → 31 %)
+                manque = courant.shape[1] - tenseur.shape[1]
+                queue = 7 + 64 if nom.startswith("action.") else 0
                 complete = torch.zeros_like(courant)
-                complete[:, :tenseur.shape[1]] = tenseur
+                complete[:, :tenseur.shape[1] - queue] = tenseur[:, :tenseur.shape[1] - queue]
+                complete[:, tenseur.shape[1] - queue + manque:] = tenseur[:, tenseur.shape[1] - queue:]
                 etat_sauve[nom] = complete
         reseau.load_state_dict(etat_sauve, strict=False)                    # un modèle d'avant le vérificateur n'a pas sa tête
         reseau.verif_entraine = bool(forme.get("verif_entraine", False))
