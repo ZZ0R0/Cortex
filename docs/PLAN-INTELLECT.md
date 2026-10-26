@@ -1919,6 +1919,33 @@ en écrit 18 juste (« directed by J. Walter Ruben », « son of Lugaid Íardonn
 même enfant (graphies non rattachées, ou un faux), et compose refuse ; c'est le prochain levier, côté identité. **Ouvert** : la cible « juste ≥
 90 % par relation » n'est atteinte que pour director, dates, country of origin ; « faux sans hausse » n'est pas tenu (+217).
 
+**Le lecteur intégré, deuxième vague (26 octobre 2026, commit ca7063d).** Décidé. *L'évaluation propre* : dev de la supervision est lui-même
+étiqueté à distance ; 60 positifs par relation faible lus à la main (`poc/data/jeux/2wiki/supervision/dev.propre.jsonl`, champ
+`dit_la_relation`) : la phrase dit la relation pour place of birth 30 / 60, place of death 29, place of burial 18, mother 56, employer 50,
+composer 47, educated at 46 ; 30 faux positifs par relation lus (prédits par l'un des deux modèles, étiquette de dev autre) : vrais pour
+place of birth 11 / 30, place of death 22 / 24, burial 7 / 7, mother 25 / 30, composer 11 / 30. F1 propre (précision corrigée par ces
+deux lectures, rappel sur les positifs qui disent la relation), petit / MiniLM v2 (33,8 M de paramètres, 135 Mo, 4 446 phrases/s contre
+27 596) : place of birth 0,858 / 0,786, place of death 0,649 / 0,549, burial 0,714 / 0,756, mother 0,709 / 0,823, employer 0,148 / 0,077,
+composer 0,876 / 0,890, educated at 0,606 / 0,722 ; moyenne 0,651 / 0,658 (+0,7 point, sous les 2 points demandés) : **MiniLM non retenu**
+(il gagne sur mother et educated at, perd sur les lieux ; sur Wikipédia il coûterait ≈ 70 h de carte). *Les faux lus* (40 par relation sur la
+canonique) : father — 5 viennent des règles, 5 graphies de la bonne personne, 9 morceaux de nom (« 1st prince », « duke archipelago »),
+4 le sujet lui-même (« vermudo iii » père de « bermudo iii »), 17 vraies erreurs ; place of birth — 101 / 170 existent sans lecteur, ceux du
+lecteur sont des non-lieux (« collins english dictionary », « dor », « antony », « new york times ») ; director — l'analyse coupe « black-
+and- white » en deux phrases et le vrai réalisateur n'est le candidat d'aucune paire, le lecteur en écrit un autre. *Corrigé* : la phrase
+coupée au tiret est recollée (`lecteur.phrases_recollees`) ; à l'écriture (`relation_corrigee`) : le sens (« his son X » lu father →
+child), le sexe (titre, ou prénom compté dans les pères et mères de train : `lexiques.json`, `supervision_distante.py --lexiques`),
+le lieu après in / at / near / from et connu (lexique de 18 397 lieux de train, `lieux.LIEUX_CONNUS`, tête de lieu ou type de division),
+le pronom (« he » sujet d'un director, « it » d'un father : non), l'objet fait de titres ou d'ordinaux, le sujet carrefour (un mot, ou titre
++ un mot, sauf le titre de l'article), la génération dans une même lignée (le père d'« adolf iii » n'est pas de rang ≥ 3). Mesurés et retirés :
+nationalité restreinte aux pays du lexique (32 justes de moins pour 8 faux de moins), objet de personne qui ressemble à un lieu (21 justes de
+moins, 2 faux de plus), objet contenu dans le nom du sujet (justes en baisse). La passe refait tout quand le code d'ingestion change
+(empreinte des `.py`). *Bout en bout*, HEAD 3e27a67 avec la consolidation, témoin `CORTEX_SANS_LECTEUR=1` → lecteur, coup sur coup, 0
+candidat sans prédiction : banc juste 24 273 → 27 289 (78,0 → 87,7 %), faux 795 → 932, non écrit 5 593 → 2 553 ; father 74,6 → 87,9 %
+(faux 65 → 173), mother 65,4 → 75,3 (36 → 49), country of citizenship 76,5 → 87,0 (106 → 145), place of birth 54,6 → 62,2 (105 → 117),
+place of death 34,1 → 36,4 (45 → 45), composer 29,8 → 60,3 (2 → 21) ; compose justes 5 485 → 6 923 (43,6 → 55,0 %), fausses 512 → 854.
+La consolidation met à 0 10 057 faits « père » avec le lecteur contre 149 sans : le lecteur écrit encore plusieurs pères par sujet — c'est
+la précision du père qui reste le premier chantier. **Ouvert.**
+
 **La consolidation (26 octobre 2026 ; `poc/ingestion/consolidation.py`, `tests/test_consolidation.py`, une ligne dans `vers_takalaya.main`
 après l'ingestion et avant `base.sleep()`).** Décidé pour le père et la mère ; mesuré et non retenu pour les dates et les lieux. *Le
 problème, sur un cas* : la base canonique 2wiki-contextes donne à `joan ii of navarre` cinq pères — `louis x`, `louis x france`,
