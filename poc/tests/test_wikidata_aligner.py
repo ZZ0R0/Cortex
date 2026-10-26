@@ -62,7 +62,7 @@ def test_valeurs():
     assert date_concorde("d:1971-12-22", (1971, 12, 22), False) == "jour"
     assert date_concorde("d:1971-00-00", (1971, 12, 22), False) is None
     assert date_concorde("d:1971-00-00", (1971, 12, 22), True) == "annee"
-    assert date_concorde("d:1971-00-00", (1971, 1, 1), False) == "annee"
+    assert date_concorde("d:1971-00-00", (1971, 1, 1), False) is None
     assert date_concorde("d:1971-03-00", (1971, 1, 1), False) == "mois"
     assert date_concorde("d:1972-12-22", (1971, 12, 22), True) is None
     assert lire_quantite("+11825551") == 11825551 and lire_quantite("+3") is None and lire_quantite("+2.5") == 2.5

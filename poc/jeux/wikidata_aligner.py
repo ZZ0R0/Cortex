@@ -20,8 +20,8 @@ Ce qu'il fait, pour chaque article :
   selon le sexe Wikidata (P21) pour une personne (P31 = Q5) ;
 - chaque fait du sujet : un élément par son libellé, ses alias, le titre de son article, son gentilé (P1549 : « Polish ») — une occurrence
   comprise dans un nom propre plus long (« Warsaw » dans « University of Warsaw ») n'est pas l'objet ; une date par les dates écrites
-  (`date_concorde` : le dump « truthy » n'a pas la précision — une année seule n'est prise que si Wikidata écrit le 1er janvier, signe
-  d'une précision à l'année, ou si la phrase l'annonce : « born », parenthèse…) ; une quantité par son nombre écrit (100 ou plus, ou à
+  (`date_concorde` : le dump « truthy » n'a pas la précision ; une année seule n'est prise que si la phrase l'annonce : « born »,
+  parenthèse…) ; une quantité par son nombre écrit (100 ou plus, ou à
   virgule) ; une chaîne par elle-même (4 caractères au moins). La première occurrence dans l'article est gardée ;
 - les faits entre deux autres entités d'une même phrase : seulement entre entités résolues sans ambiguïté — un objet d'un fait du sujet
   (le contexte le désigne), ou un nom propre qui est le titre d'un seul article (`titre_unique` de la base) ;
@@ -61,7 +61,7 @@ if str(RACINE_POC) not in sys.path:
     sys.path.insert(0, str(RACINE_POC))
 
 from jeux.supervision_distante import DATES, MOTS_COMMUNS, annonce_une_relation, base_de_date, nom_court, sans_parenthese  # noqa: E402
-from jeux.supervision_paragraphe import est_un_fusionnable, noms_propres  # noqa: E402
+from jeux.supervision_paragraphe import OUVERTURE, est_un_fusionnable, noms_propres  # noqa: E402
 from ingestion.regles.lieux import PAYS_DE_L_ADJECTIF  # noqa: E402
 
 # les mots courants qui ne sont jamais une écriture d'entité (« He », « One ») ; les gentilés de `MOTS_COMMUNS` (« Polish ») en sont retirés
@@ -100,13 +100,35 @@ MOTIF_OEUVRE_BY = re.compile(r"\b(?:painting|portrait|sculpture|statue|fresco|dr
 # ---------------------------------------------------------------------------------------------------------------------------------
 # Le texte
 
-def decouper_paragraphes(texte: str) -> list[tuple[int, int]]:
-    """Les paragraphes d'un article du corpus exporté : les suites de mots séparés par une seule espace (deux espaces ou plus = un saut
-    de ligne remplacé), de 30 caractères au moins (les titres de section, « History », sont écartés).
+FIN_DE_PROSE = re.compile(r"[.!?:;][\"'”’)\]]*$")
+SUITE_DE_PHRASE = re.compile(r"^[a-z–—\-),;:(]")
 
-    Exemple : « Anarchism is a … socialism).  Humans have lived … » → [(0, 520), (522, 1730)].
+
+def decouper_paragraphes(texte: str) -> list[tuple[int, int]]:
+    """Les paragraphes de prose d'un article du corpus exporté. Le corpus a remplacé chaque saut de ligne par une espace : deux espaces ou
+    plus séparent deux morceaux. Un morceau qui ne finit pas par une ponctuation de fin (« . ! ? : ; ») et dont le suivant commence par
+    une minuscule ou une ponctuation est recollé au suivant (« William Grut (17 September 1914  – 20 November 2012) was … » : un modèle
+    retiré a laissé deux espaces) ; un morceau qui ne finit toujours pas par une ponctuation de fin n'est pas de la prose — titre de
+    section (« History »), liste, ligne des catégories (« 1984 births Living people People from Yeongju ») — et il est écarté, comme un
+    paragraphe de moins de 30 caractères.
+
+    Exemple : « Anarchism is a philosophy of the left wing.  History  Humans have lived without states for a long time.  1984 births
+    Living people » → [(0, 43), (54, 103)] : le titre de section et la ligne des catégories sont écartés.
     """
-    return [(m.start(), m.end()) for m in re.finditer(r"\S+(?: \S+)*", texte) if m.end() - m.start() >= LONGUEUR_PARAGRAPHE_MIN]
+    morceaux = [(m.start(), m.end()) for m in re.finditer(r"\S+(?: \S+)*", texte)]
+    sortie = []
+    courant = None
+    for k, (d, f) in enumerate(morceaux):
+        courant = (courant[0], f) if courant else (d, f)
+        if FIN_DE_PROSE.search(texte[courant[0]:courant[1]]):
+            if courant[1] - courant[0] >= LONGUEUR_PARAGRAPHE_MIN:
+                sortie.append(courant)
+            courant = None
+        elif k + 1 < len(morceaux) and SUITE_DE_PHRASE.match(texte[morceaux[k + 1][0]:morceaux[k + 1][1]]):
+            continue
+        else:
+            courant = None
+    return sortie
 
 
 def decouper_phrases(texte: str) -> list[tuple[int, int]]:
@@ -196,9 +218,11 @@ def date_concorde(base_texte: str, date_wd: tuple[int, int, int], annoncee: bool
 
     Le dump « truthy » n'a pas la précision : 1971 à l'année y est « 1971-01-01 ». Donc : l'année doit être la même ; le mois écrit, le
     même (ou Wikidata au 1er janvier : précision à l'année) ; le jour écrit, le même (ou Wikidata au 1er du mois). Une année seule n'est
-    prise que si Wikidata est au 1er janvier, ou si la phrase l'annonce (`annoncee` : « born », « released », parenthèse…).
+    prise que si la phrase l'annonce (`annoncee` : « born », « released », parenthèse…) : « Havana, 1920-1940 » dans une bibliographie
+    n'est pas une date de naissance de 1920 (vu sur l'essai du 26 octobre).
     Exemple : (« d:1971-12-22 », (1971, 12, 22), faux) → « jour » ; (« d:1971-00-00 », (1971, 12, 22), faux) → None ;
-    (« d:1971-00-00 », (1971, 12, 22), vrai) → « annee » ; (« d:1971-03-00 », (1971, 1, 1), faux) → « mois ».
+    (« d:1971-00-00 », (1971, 12, 22), vrai) → « annee » ; (« d:1971-00-00 », (1971, 1, 1), faux) → None ;
+    (« d:1971-03-00 », (1971, 1, 1), faux) → « mois ».
     """
     m = re.match(r"d:(\d{4})-(\d\d)-(\d\d)", base_texte)
     if not m:
@@ -209,7 +233,7 @@ def date_concorde(base_texte: str, date_wd: tuple[int, int, int], annoncee: bool
         return None
     annee_seule_wd = (mw, dw) == (1, 1)
     if mo == 0:
-        return "annee" if (annee_seule_wd or annoncee) else None
+        return "annee" if annoncee else None
     if mo != mw and not annee_seule_wd:
         return None
     if j == 0:
@@ -296,6 +320,17 @@ class Fiches:
 # ---------------------------------------------------------------------------------------------------------------------------------
 # L'alignement d'un article
 
+# Les relations qu'une phrase ne dit pas : le sexe (dit par les pronoms, et ses alias « man », « girl » se trouvent partout), le prénom
+# et le nom de famille (ils sont le nom du sujet lui-même), « instance of: human » (« People » dans n'importe quelle phrase).
+RELATIONS_DU_NOM = frozenset({21, 734, 735, 1559})
+
+
+def relation_du_nom(pid: int, sorte: str, valeur: str) -> bool:
+    """Vrai pour un fait qu'on ne cherche pas dans le texte (`RELATIONS_DU_NOM`, et P31 = Q5).
+    Exemple : (21, "e", "6581097") → vrai ; (31, "e", "5") → vrai ; (31, "e", "11424") (film) → faux."""
+    return pid in RELATIONS_DU_NOM or (pid == P_NATURE and valeur == str(Q_HUMAIN))
+
+
 def phrase_de(bornes: list[tuple[int, int]], position: int) -> int:
     """Le rang de la phrase qui contient `position`. Exemple : bornes [(0, 7), (8, 16)], position 9 → 1."""
     for i, (d, f) in enumerate(bornes):
@@ -305,9 +340,10 @@ def phrase_de(bornes: list[tuple[int, int]], position: int) -> int:
 
 
 def compris_dans_un_nom_plus_long(d: int, f: int, noms: list[tuple[int, int]]) -> bool:
-    """Vrai si [d, f) est strictement dans un nom propre plus long du texte : « Warsaw » dans « University of Warsaw ».
-    Exemple : (14, 20) et [(0, 20)] → vrai ; (14, 20) et [(14, 20)] → faux."""
-    return any(d2 <= d and f <= f2 and (d2, f2) != (d, f) for d2, f2 in noms)
+    """Vrai si un nom propre du texte recouvre [d, f) et déborde : « Warsaw » dans « University of Warsaw », « the United States »
+    devant « Army » (« United States Army »). Exemple : (14, 20) et [(0, 20)] → vrai ; (0, 17) et [(4, 22)] → vrai ; (14, 20) et
+    [(14, 20)] → faux ; (0, 17) et [(4, 17)] → faux (« the » devant le nom propre)."""
+    return any(d < f2 and f > d2 and (d2 < d or f2 > f) for d2, f2 in noms)
 
 
 def motifs_de(phrase: str, debut_objet: int) -> list[str]:
@@ -329,13 +365,14 @@ def aligner_article(titre: str, q: int, texte: str, fiches: Fiches) -> dict:
     → faits [place of birth Warsaw, date of birth 22 December 1971, country of citizenship Polish, occupation film director …].
     """
     comptes: Counter = Counter()
-    faits_s = fiches.faits(q)
+    faits_bruts = fiches.faits(q)
+    natures = {int(v) for p, s, v in faits_bruts if p == P_NATURE and s == "e"}
+    sexe = next((int(v) for p, s, v in faits_bruts if p == P_SEXE and s == "e"), None)
+    faits_s = list(dict.fromkeys(f for f in faits_bruts if not relation_du_nom(*f)))
     comptes["faits_wikidata"] = len(faits_s)
     par_pid_wd = Counter(p for p, _, _ in faits_s)
     objets = [int(v) for p, s, v in faits_s if s == "e"]
     noms = fiches.noms(objets + [q])
-    natures = {int(v) for p, s, v in faits_s if p == P_NATURE and s == "e"}
-    sexe = next((int(v) for p, s, v in faits_s if p == P_SEXE and s == "e"), None)
     personne = Q_HUMAIN in natures
     paragraphes = decouper_paragraphes(texte)
     phrases_par_paragraphe = [[(a + d, a + f) for d, f in decouper_phrases(texte[a:b])] for a, b in paragraphes]
@@ -360,15 +397,22 @@ def aligner_article(titre: str, q: int, texte: str, fiches: Fiches) -> dict:
         for d, f in occurrences(texte, forme):
             if not chevauche(d, f, mentions_s):
                 mentions_s.append((d, f))
+    # le nom de famille seul, dans l'article d'une personne : la convention de Wikipédia (« Davis was born in Cushing, Maine ») ;
+    # un autre membre de la famille est écrit en entier (« George Davis ») et n'est pas pris : seul le nom propre réduit au nom court l'est
     court = nom_court(titre) if personne else None
     if court and len(court) >= 3:
-        autres_avec_le_court = [n for i in range(len(paragraphes)) for n in noms_propres_du(i)
-                                if court in texte[n[0]:n[1]].split() and not chevauche(n[0], n[1], mentions_s)
-                                and texte[n[0]:n[1]] != court]
-        if not autres_avec_le_court:
-            for d, f in occurrences(texte, court):
-                if not chevauche(d, f, mentions_s):
+        for i in range(len(paragraphes)):
+            for d, f in noms_propres_du(i):
+                if texte[d:f] == court and not chevauche(d, f, mentions_s):
                     mentions_s.append((d, f))
+    # une première phrase qui s'ouvre sur un nom suivi de « ( », « , », « is », « was » : le titre écrit autrement (« Bahavu Usanase
+    # Jeannette is a Rwandan actress » dans l'article « Bahavu Jeannette »)
+    if phrases_par_paragraphe and phrases_par_paragraphe[0]:
+        d0, f0 = phrases_par_paragraphe[0][0]
+        if not any(d0 <= d < f0 for d, _ in mentions_s):
+            ouverture = OUVERTURE.match(texte[d0:f0])
+            if ouverture and ouverture.end(1) - ouverture.start(1) >= 3:
+                mentions_s.append((d0 + ouverture.start(1), d0 + ouverture.end(1)))
     mentions_s.sort()
     pronoms_s: list[tuple[int, int]] = []
     if personne and sexe in (Q_HOMME, Q_FEMME):
@@ -393,7 +437,7 @@ def aligner_article(titre: str, q: int, texte: str, fiches: Fiches) -> dict:
                 if chevauche(d, f, mentions_s) or chevauche(d, f, occ):
                     continue
                 i = paragraphe_de(d)
-                if i < 0 or (forme[:1].isupper() and compris_dans_un_nom_plus_long(d, f, noms_propres_du(i))):
+                if i < 0 or (texte[d].isupper() and compris_dans_un_nom_plus_long(d, f, noms_propres_du(i))):
                     continue
                 occ.append((d, f))
         if occ:
