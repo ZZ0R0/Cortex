@@ -95,6 +95,36 @@ DESCRIPTION_V2 = re.compile(r"(?<!\w)(?:the|this|that)\s+(?:film|movie|album|son
                             r"sitcom|drama|comedy|anime|manga|ep)(?!\w)", re.IGNORECASE)
 
 
+_MOIS_ECRITS = "January|February|March|April|May|June|July|August|September|October|November|December"
+DATE_DU_TEXTE = re.compile(rf"\b(?:\d{{1,2}}\s+)?(?:{_MOIS_ECRITS})(?:\s+\d{{1,2}},?)?\s+\d{{3,4}}\b|\b(?:1[0-9]{{3}}|20[0-9]{{2}})\b")
+NOMBRE_DU_TEXTE = re.compile(r"\b\d{1,3}(?:,\d{3})+(?:\.\d+)?\b|\b\d{5,}\b")
+
+
+def dates_et_nombres_negatifs(ligne: dict) -> list[tuple[int, int, str]]:
+    """Les dates écrites dans un paragraphe V2 que l'alignement n'a pas marquées : (début, fin, « date »).
+
+    À quoi ça sert : l'alignement V2 ne pose une mention de date ou de nombre QUE pour un fait du sujet (toutes les dates et quantités
+    Wikidata du sujet y ont été cherchées) ; sans autre date, le lecteur apprend que toute date est un fait (essai du 26 octobre 2026 :
+    « In 2002, she also placed first » lu « start of work period 2002 » à 0,99). Une date écrite et non alignée n'est pas une date Wikidata
+    du sujet : elle devient une mention et un négatif (sujet, date). Exemple : « born 7 June 1981 (aligné) … In 2002, she … » → [(…, …,
+    « date ») pour « 2002 »]. Une date dont l'année est celle d'une date déjà marquée n'est pas prise (« 1981 » plus loin peut être la
+    même naissance), ni ce qui recouvre une mention. Les grands nombres (`NOMBRE_DU_TEXTE`) ne sont PAS pris : la population écrite est
+    souvent un recensement plus ancien que celle de Wikidata (« Santa Elena de Uairén … 29,795 »), un négatif y serait faux."""
+    texte = ligne["texte"]
+    occupe = [(d, f) for d, f, *_ in ligne["mentions"]]
+    annees = {a for d, f, g, _ in ligne["mentions"] if g in ("date", "valeur") for a in re.findall(r"\d{3,4}", texte[d:f])}
+    sortie = []
+    for motif, genre in ((DATE_DU_TEXTE, "date"),):
+        for m in motif.finditer(texte):
+            d, f = m.start(), m.end()
+            if any(a < f and d < b for a, b in occupe) or any(a < f and d < b for a, b, _ in sortie):
+                continue
+            if genre == "date" and set(re.findall(r"\d{3,4}", m.group(0))) & annees:
+                continue
+            sortie.append((d, f, genre))
+    return sortie
+
+
 @dataclass(frozen=True)
 class Schema:
     """Ce que le réseau sait dire : ses relations (et la nature de leur objet), les genres de ses mentions, la taille de sa table hachée.
@@ -167,6 +197,10 @@ ANTECEDENTS_MAX = 48
 PAIRES_PAR_ENTITES = 8
 NEGATIFS_DU_TITRE = 24          # à l'entraînement, par paragraphe : les paires « aucune » dont le sujet est le titre, tirées au sort
 NEGATIFS_AUTRES = 24            # et les autres paires « aucune »
+# un négatif V2 que le filtre n'a pas gardé (un côté est le sujet : « He worked for … Fox Film », Wikidata n'a pas l'employeur) : faux une
+# fois sur deux à l'audit (16 sur 28), mais le filtre n'en garde AUCUN où le sujet est un côté — sans eux, le jeu V2 n'apprendrait jamais
+# qu'une paire (sujet, X) peut n'avoir aucune relation. Ils comptent avec ce poids.
+POIDS_NEGATIF_FAIBLE = 0.3
 MENTIONS_MAX = 160
 SEAUX_DISTANCE = (0, 1, 2, 3, 4, 5, 8, 16, 32, 64, 128, 256)   # + un seau « titre »
 SEAU_TITRE = len(SEAUX_DISTANCE)
@@ -250,6 +284,7 @@ class Paragraphe:
     # (« aucune ») ; une paire non listée n'apprend rien. Un fait que le filtre n'a pas gardé (`incertains`) ne compte ni pour ni contre.
     explicite: bool = False
     negatifs: set[tuple[int, int]] = field(default_factory=set)
+    negatifs_faibles: set[tuple[int, int]] = field(default_factory=set)      # les négatifs que le filtre n'a pas gardés : poids réduit
     incertains: dict[tuple[int, int], set[int]] = field(default_factory=dict)
     classes_source: np.ndarray | None = None      # [R] : les classes que la source sait juger (un paragraphe de 2Wiki : les 26 du V1)
 
@@ -333,7 +368,17 @@ def encoder_ligne(ligne: dict, table: TablePlongements, schema: Schema = SCHEMA_
     etiquettes[p.decalage:] = ETIQUETTE_HORS
     pris = np.zeros(n, bool)
     rang = entites_fusionnees(ligne) if explicite else list(range(len(ligne["entites"])))
-    for d, f, genre, e in sorted(ligne["mentions"]):
+    mentions_de_la_ligne = [tuple(m) for m in ligne["mentions"]]
+    entites_genre = [x["genre"] for x in ligne["entites"]]
+    synthetiques = set()
+    if explicite:
+        for d, f, genre in dates_et_nombres_negatifs(ligne):
+            e = len(rang)
+            rang.append(e)
+            entites_genre.append(genre)
+            synthetiques.add(e)
+            mentions_de_la_ligne.append((d, f, genre, e))
+    for d, f, genre, e in sorted(mentions_de_la_ligne):
         etendue = etendue_en_jetons(p.jetons, d, f)
         if etendue is None or etendue[1] > n or pris[etendue[0]:etendue[1]].any() or p.jetons[etendue[1] - 1][2] > f + 1 \
                 or (debut and p.jetons[etendue[0]][1] > d + 1) or genre not in indice_genre:
@@ -350,6 +395,12 @@ def encoder_ligne(ligne: dict, table: TablePlongements, schema: Schema = SCHEMA_
         for k, (j, _, _) in enumerate(p.jetons):
             if not pris[k] and (j.isdigit() or j.lower() in MOIS or j.lower() in PRONOMS_DU_TEXTE):
                 etiquettes[p.decalage + k] = IGNORE
+    elif schema is not SCHEMA_V1:
+        # une ligne V1 (2Wiki) ne marque pas les noms communs objets d'un fait (« politician », « village ») : sans étiquette, pour ne
+        # pas apprendre au lecteur V2 qu'ils sont « hors » quand le jeu V2 les marque
+        for k, (j, _, _) in enumerate(p.jetons):
+            if not pris[k] and j[:1].islower():
+                etiquettes[p.decalage + k] = IGNORE
         for m in DESCRIPTION_V2.finditer(ligne["texte"]):
             etendue = etendue_en_jetons(p.jetons, m.start(), m.end())
             if etendue:
@@ -357,7 +408,7 @@ def encoder_ligne(ligne: dict, table: TablePlongements, schema: Schema = SCHEMA_
                     if not pris[k]:
                         etiquettes[p.decalage + k] = IGNORE
     p.etiquettes = etiquettes
-    p.entites_genre = [x["genre"] for x in ligne["entites"]]
+    p.entites_genre = entites_genre
     presentes = {m[3] for m in p.mentions}
     v1_dans_v2 = schema is not SCHEMA_V1 and not explicite
     for fait in ligne["faits"]:
@@ -372,6 +423,9 @@ def encoder_ligne(ligne: dict, table: TablePlongements, schema: Schema = SCHEMA_
     if explicite:
         p.negatifs = {(rang[h], rang[t]) for h, t, garde in ligne.get("negatifs", []) if garde and rang[h] in presentes
                       and rang[t] in presentes and (rang[h], rang[t]) not in p.faits}
+        p.negatifs |= {(0, e) for e in synthetiques if e in presentes}
+        p.negatifs_faibles = {(rang[h], rang[t]) for h, t, garde in ligne.get("negatifs", []) if not garde and rang[h] in presentes
+                              and rang[t] in presentes and (rang[h], rang[t]) not in p.faits and (rang[h], rang[t]) not in p.negatifs}
     if v1_dans_v2:
         p.classes_source = np.array([r in INDICE_RELATION for r in schema.relations])
     return p
@@ -526,7 +580,8 @@ def paires_de_mentions(p: Paragraphe, base: int, avec_etiquettes: bool, hasard=N
         garde = ~np.isin(groupe, ignores)
         I, J, groupe = I[garde], J[garde], groupe[garde]
     if p.explicite and avec_etiquettes:       # V2 : seules les paires listées (faits gardés, négatifs gardés) sont jugées
-        listees = np.array([h * E + t for h, t in list(p.faits) + list(p.negatifs) if h < E and t < E], np.int64)
+        listees = np.array([h * E + t for h, t in list(p.faits) + list(p.negatifs) + list(p.negatifs_faibles) if h < E and t < E],
+                           np.int64)
         garde = np.isin(groupe, listees)
         I, J, groupe = I[garde], J[garde], groupe[garde]
     if not len(I):
@@ -586,6 +641,8 @@ def paires_de_mentions(p: Paragraphe, base: int, avec_etiquettes: bool, hasard=N
             for r in p.incertains.get((h, t), ()):
                 if not y[k, r]:
                     poids[k, r] = 0.0
+            if (h, t) in p.negatifs_faibles:
+                poids[k] *= POIDS_NEGATIF_FAIBLE
         sortie["etiquettes"] = y
         sortie["poids"] = poids
     return sortie

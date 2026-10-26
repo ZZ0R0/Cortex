@@ -133,13 +133,16 @@ def est_un_verdict(cle: str) -> bool:
     return not cle.startswith("strict:") and cle != "juste et lu" and cle not in CLES_VALEURS_VRAIES
 
 
-def mesurer(base, faits: list[dict], valeurs=None, tous_les_faits: list[dict] | None = None) -> dict:
+def mesurer(base, faits: list[dict], valeurs=None, tous_les_faits: list[dict] | None = None,
+            nouvelles: frozenset[str] | set[str] = frozenset()) -> dict:
     """Les verdicts de tous les faits, par relation et par famille ; rend {global, par_famille, par_relation, faits}.
 
     Avec `valeurs` (`valeurs_vraies.ValeursVraies`, PLAN §8.13) : l'objet est aussi cherché sous la forme que l'alignement a trouvée et sous
     ses alias (défaut A : « footballer » pour « association football player ») ; les valeurs « fausses » qui sont d'autres valeurs vraies du
     sujet sont comptées à part (défaut B : `écrit faux · autre valeur vraie seulement`, `juste et lu parmi les valeurs vraies`).
-    `tous_les_faits` : les faits alignés, filtre compris, dont on lit les formes trouvées (`formes_trouvees`) ; par défaut `faits`."""
+    `tous_les_faits` : les faits alignés, filtre compris, dont on lit les formes trouvées (`formes_trouvees`) ; par défaut `faits`.
+    `nouvelles` : les relations inscrites par `--relations-v2` (`relations_v2.inscrire`, PLAN §8.15), jugées typées et comptées dans leur
+    famille à part."""
     banc = BancMusique(base)
     textes = paragraphes_des_faits(faits)
     formes = formes_trouvees(tous_les_faits if tous_les_faits is not None else faits) if valeurs is not None else {}
@@ -152,6 +155,9 @@ def mesurer(base, faits: list[dict], valeurs=None, tous_les_faits: list[dict] | 
         if valeurs is not None:
             sq.update(noms_et_valeurs(fait, valeurs, formes))
         v = banc.verdict(question, sq)
+        if fait["relation"] in nouvelles:
+            from mesures.relations_v2 import FAMILLE_V2
+            v["famille"] = FAMILLE_V2
         comptes = (par_relation[fait["relation"]], par_famille[v["famille"]])
         par_relation[fait["relation"]]["strict:" + str(v.get("strict", ""))] += 1
         for c in comptes:
@@ -210,6 +216,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--limite", type=int, default=None)
     p.add_argument("--valeurs-vraies", type=Path, default=BASE_WIKIDATA,
                    help="wikidata_enwiki.sqlite (PLAN §8.13 : noms de l'objet et autres valeurs vraies) ; « - » : le banc d'avant, libellé seul")
+    p.add_argument("--relations-v2", action="store_true", help="juger typées les 74 relations du lecteur V2 (mesures/relations_v2.py)")
     a = p.parse_args(argv)
     import takalaya
 
@@ -218,7 +225,12 @@ def main(argv: list[str] | None = None) -> None:
     valeurs = None if str(a.valeurs_vraies) == "-" else ValeursVraies(a.valeurs_vraies)
     debut = time.time()
     base = takalaya.Takalaya.load(str(a.base))
-    rapport = mesurer(base, faits, valeurs, tous)
+    nouvelles: set[str] = set()
+    if a.relations_v2:
+        from mesures.banc_extracteur import RELATIONS_TAKALAYA
+        from mesures.relations_v2 import inscrire
+        nouvelles = inscrire(RELATIONS_TAKALAYA)
+    rapport = mesurer(base, faits, valeurs, tous, nouvelles)
     rapport["duree_s"] = round(time.time() - debut, 1)
     a.sortie.parent.mkdir(parents=True, exist_ok=True)
     with open(str(a.sortie) + ".faits.jsonl", "w", encoding="utf-8") as f:

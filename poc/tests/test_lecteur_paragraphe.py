@@ -204,15 +204,19 @@ def test_encoder_ligne_v2(table):
     assert p.explicite and p.faits[(0, 1)] == {s.indice_relation["located in the administrative territorial entity"]}
     assert p.faits[(1, 2)] == {s.indice_relation["autre"]} and p.faits[(0, 3)] == {s.indice_relation["population"]}
     assert p.incertains[(0, 1)] == {s.indice_relation["country"]}
-    assert p.negatifs == {(0, 4)}                                    # le négatif non gardé n'est pas un négatif
+    date_2010 = len(p.entites_genre) - 1                             # « 2010 », non aligné : une date négative ajoutée
+    assert p.negatifs == {(0, 4), (0, date_2010)}
     assert [m[3] for m in p.mentions].count(4) == 2                  # les deux « Paris » non résolus : une entité
     jetons = [j for j, _, _ in p.jetons]
-    assert p.etiquettes[p.decalage + jetons.index("2010")] == lp.IGNORE      # un nombre que V2 n'a pas marqué : sans étiquette
+    assert p.etiquettes[p.decalage + jetons.index("2010")] == 1 + 2 * lp.SCHEMA_V2.indice_genre["date"]
     assert p.etiquettes[p.decalage + jetons.index("Its")] == lp.IGNORE       # un pronom aussi
     assert p.etiquettes[p.decalage + jetons.index("city")] == lp.ETIQUETTE_HORS
     t = lp.tableaux_du_lot([p])
     paires = set(t["r_qui"])
-    assert paires == {(0, 0, 1), (0, 0, 3), (0, 1, 2), (0, 0, 4)}             # seules les paires listées
+    assert p.negatifs_faibles == {(1, 4)}                            # le négatif non gardé : un négatif faible
+    assert paires == {(0, 0, 1), (0, 0, 3), (0, 1, 2), (0, 0, 4), (0, 0, date_2010), (0, 1, 4)}     # seules les paires listées
+    k = t["r_qui"].index((0, 1, 4))
+    assert t["r_poids"][k, 0] == pytest.approx(lp.POIDS_NEGATIF_FAIBLE)
     k = t["r_qui"].index((0, 0, 1))
     assert t["r_poids"][k, s.indice_relation["country"]] == 0 and t["r_poids"][k, s.indice_relation["director"]] == 1
     k = t["r_qui"].index((0, 0, 3))
@@ -285,3 +289,22 @@ def test_regle_ecrit_les_relations_v2(monkeypatch):
         rlp.forcer_documents(None)
     monkeypatch.setenv(rlp.VARIABLE_DOSSIER, "lecteur_paragraphe_v2")
     assert rlp.dossier_des_predictions() == "lecteur_paragraphe_v2"
+
+
+def test_dates_non_alignees_negatives(table):
+    ligne = _ligne_v2()
+    ligne["texte"] = TEXTE_MESQUITE.replace("in 2010", "in 2010, founded 1880")
+    assert [ligne["texte"][d:f] for d, f, _ in lp.dates_et_nombres_negatifs(ligne)] == ["2010", "1880"]
+    p = lp.encoder_ligne(ligne, table, lp.SCHEMA_V2)
+    nouvelles = {e for e, g in enumerate(p.entites_genre) if g == "date"}
+    assert len(nouvelles) == 2 and {(0, e) for e in nouvelles} <= p.negatifs
+    jetons = [j for j, _, _ in p.jetons]
+    assert p.etiquettes[p.decalage + jetons.index("1880")] == 1 + 2 * lp.SCHEMA_V2.indice_genre["date"]   # B-date
+
+
+def test_ligne_v1_noms_communs_sans_etiquette(table):
+    ligne = sp.aligner_paragraphe("Xawery Żuławski", PHRASES_XAWERY, FAITS_XAWERY, {2})
+    p = lp.encoder_ligne(ligne, table, lp.SCHEMA_V2)
+    jetons = [j for j, _, _ in p.jetons]
+    assert p.etiquettes[p.decalage + jetons.index("director")] == lp.IGNORE
+    assert lp.encoder_ligne(ligne, table).etiquettes[p.decalage + jetons.index("director")] == lp.ETIQUETTE_HORS   # V1 : inchangé
