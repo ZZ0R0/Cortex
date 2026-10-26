@@ -138,3 +138,20 @@ def test_journal_de_la_chaine(tmp_path):
     table = tableau.afficher(journal)
     assert "76.4%" in table and "93/100" in table and "66.7%" in table and table.count("minuscule") == 2
     assert tableau.afficher(tmp_path / "absent.jsonl").startswith("(aucun journal")
+
+
+def test_corrections_de_l_audit():
+    """Les cinq corrections du 26 octobre 2026 (audit_banc.py) : numéros, graphies de l'objet, porteur spécifique, phrase par la relation."""
+    from mesures.banc_extracteur import numeros_differents, objet_apparente, sujet_specifique
+    assert numeros_differents("Frederick II", "frederick iii of sicily") and not numeros_differents("Frederick II", "frederick ii of meissen")
+    assert not meme_nom_a_peu_pres("Frederick II", "frederick iii of sicily")
+    assert objet_apparente("Lwów", "lwów lviv") and objet_apparente("Abel", "king abel denmark")
+    assert objet_apparente("Prince Arthur, Duke of Connaught and Strathearn", "arthur")
+    assert not objet_apparente("Catherine de' Medici", "anne of brittany")
+    assert not sujet_specifique("William II, Duke of Jülich", "william")
+    assert not sujet_specifique("The Original Latin Kings of Comedy", "the original kings of comedy")
+    assert sujet_specifique("John Stuart", "john stuart lord mount stuart")
+    q = {"context": [["George Compton", ["On 26 November 1761 he married Frances, the widow of George Compton, 4th Earl of Northampton.",
+                                         "Compton was the second son of George Compton, 4th Earl of Northampton."]]]}
+    _, phrase, _ = phrase_porteuse(q, "George Compton", "George Compton, 4th Earl of Northampton", "father")
+    assert phrase.startswith("Compton was the second son")

@@ -1,0 +1,507 @@
+# Jugements de l'audit du banc (audit_banc.py), lus à la main le 26 octobre 2026 sur poc/data/mesures/audit_banc.fiches.jsonl (graine 26).
+# id	oui|non|partiel	justification (une ligne)
+nonecrit-000	oui	« founded in 1998 »
+nonecrit-001	oui	« film directed by Oscar Apfel »
+nonecrit-002	oui	« It … directed by J. Lee Thompson » (It = le film)
+nonecrit-003	oui	« The music score was by Arthur Benjamin » dans l'article du film
+nonecrit-004	non	musique pour des films tamouls, pas un lieu de naissance
+nonecrit-005	oui	« released in the same year » = 1987
+nonecrit-006	oui	« directed and narrated by Leslie Howard »
+nonecrit-007	oui	« directed by J. Walter Ruben »
+nonecrit-008	oui	« a.k.a. … is a 1974 … film directed by Chang Cheh » (le sujet coupé en tête de phrase)
+nonecrit-009	oui	parenthèse biographique « ( April 12, 1908- … ) »
+nonecrit-010	non	« London's first expressionistic production » : pas une naissance
+nonecrit-011	non	patron de la Certosa di Pavia : pas une naissance
+nonecrit-012	oui	« in Brisbane, … Queensland, Australia »
+nonecrit-013	non	fondateur de London Films : pas un lieu de mort
+nonecrit-014	oui	parenthèse « ; 29 April 1919 – … »
+nonecrit-015	oui	« tributary of the river Lăpuș in Romania »
+nonecrit-016	oui	« film directed by Alberto De Martino »
+nonecrit-017	non	président d'une académie à Bangalore : pas une naissance
+nonecrit-018	non	deux dames d'honneur citées ensemble, pas sœurs
+nonecrit-019	oui	« co-founded on April 6, 1914 »
+nonecrit-020	oui	« film directed by Carlo Ludovico Bragaglia »
+nonecrit-021	oui	« directed by Terence Fisher »
+nonecrit-022	partiel	« Film composer Hans J. Salter … for his score » : compositeur du film par inférence
+nonecrit-023	non	« owned by », pas « founded by »
+nonecrit-024	partiel	« French title » : origine française par inférence
+nonecrit-025	partiel	« born … in Paris, France » : nationalité par inférence
+nonecrit-026	oui	« song composed by George Gershwin »
+nonecrit-027	non	titre de film « Shanghai Dreams », pas une naissance
+nonecrit-028	oui	« Eochu …, son of Lugaid Íardonn »
+nonecrit-029	oui	« Audley was buried in Darley Abbey »
+nonecrit-030	oui	« son of Vratislaus II … by his third wife Świętosława of Poland »
+nonecrit-031	oui	« The film, written and directed by Alan Sharp »
+nonecrit-032	non	duc de Brunswick-Lüneburg (Hanover) : pas une naissance
+nonecrit-033	oui	« village in … Thessaloniki of Greece »
+nonecrit-034	oui	« film directed by Olivier Megaton »
+nonecrit-035	oui	« documentary film directed by Erin Lee Carr »
+nonecrit-036	oui	« The Sorcerer's Curse is a 2015 … film directed by Colin Teague »
+nonecrit-037	oui	« is a 1926 German silent film »
+nonecrit-038	oui	« only son of the Duchess of Lugo, Infanta Elena of Spain »
+nonecrit-039	oui	« French/ Italian international co-production »
+nonecrit-040	oui	« i is a 2005 Japanese … film » (titre coupé)
+nonecrit-041	non	« Chinese state media » : pas une naissance
+nonecrit-042	oui	« Stony Rapids, Saskatchewan, Canada »
+nonecrit-043	partiel	« horticulturists in America » : nationalité par inférence
+nonecrit-044	oui	« founded in 1984 by Jonathan Gregg »
+nonecrit-045	oui	« song … composed by George Gershwin »
+nonecrit-046	oui	autre phrase : « Compton was the second son of George Compton, 4th Earl of Northampton » (le banc a montré la première phrase qui cite l'objet)
+nonecrit-047	oui	« comedy film directed by Harold Young »
+nonecrit-048	oui	« child of King Mithridates VI … marriage to … Queen Monime »
+nonecrit-049	oui	« is a 1926 Soviet film »
+nonecrit-050	oui	« film directed by Catherine Corsini »
+nonecrit-051	oui	« His parents were King Wu of Zhou and Queen Yi Jiang »
+nonecrit-052	non	« moved to Tiflis » : pas une sépulture
+nonecrit-053	oui	« comedy film directed by Dariush Mehrjui »
+nonecrit-054	non	nom en moyen-perse : pas une nationalité dite
+nonecrit-055	oui	« film directed, co-produced and scripted by Shankar Nag »
+nonecrit-056	non	l'enfant n'est pas nommé dans la phrase
+nonecrit-057	oui	« film directed by Garin Nugroho »
+nonecrit-058	oui	« composed by Jerry Gray »
+nonecrit-059	non	« executive produced the show » : pas créateur
+nonecrit-060	oui	« … Chelyabinsk Oblast, Russia »
+nonecrit-061	oui	« released in year 1966 »
+nonecrit-062	partiel	« Haseki Sultan of Ottoman Sultan Mehmed IV » : épouse par le titre
+nonecrit-063	oui	« Nicky's Family is a 2011 Czech docudrama »
+nonecrit-064	partiel	« Miss Earth Australia » : nationalité par inférence
+nonecrit-065	oui	« Third son of Pierre d'Alcantara Charles Marie »
+nonecrit-066	oui	parenthèse « ( January 24, 1926 – September 21, 2011) »
+nonecrit-067	non	« born in Kottayam » : pas un lieu de mort
+nonecrit-068	non	palais à Varsovie : pas un lieu de mort
+nonecrit-069	oui	parenthèse « ( 29 December 1914 – … ) »
+nonecrit-070	oui	« Kangiqsujuaq, Quebec, Canada »
+nonecrit-071	partiel	« off the southern coast of France » : pays par inférence
+nonecrit-072	oui	« daughter of … King Thibaw and his queen Supayalat »
+nonecrit-073	oui	« film directed by Erle C. Kenton »
+nonecrit-074	partiel	autre phrase : « five songs written and performed by Nico » (le banc a montré la première phrase qui cite l'objet)
+nonecrit-075	oui	« is a 1976 Spanish drama film »
+nonecrit-076	oui	« released in the UK … on 14 May 1965 »
+nonecrit-077	partiel	autre phrase : « Duchess consort of Oldenburg » (le banc a montré la première phrase qui cite l'objet)
+nonecrit-078	oui	parenthèse « ( January 30, 1902- … ) »
+nonecrit-079	oui	« an academic at the universities of Cambridge and Oxford »
+nonecrit-080	oui	« comedy film directed by Kira Muratova »
+nonecrit-081	oui	« a short Dutch silent film by M.H. Laddé »
+nonecrit-082	non	« a British film director » : pas un lieu de naissance
+nonecrit-083	oui	« directed by Gordon Douglas » (le sujet coupé en tête de phrase)
+nonecrit-084	non	trône de Delhi : pas un lieu de mort
+nonecrit-085	oui	« Azuloscurocasinegro is a 2006 … film written and directed by … » (titre original)
+nonecrit-086	oui	« film directed by Carlos Hugo Christensen »
+nonecrit-087	oui	« died … on September 14, 1982 »
+nonecrit-088	oui	« film directed by Youssef Chahine »
+nonecrit-089	partiel	directrice d'Unusual Films, la société de Bob Jones University
+nonecrit-090	oui	« directed by David Bradley »
+nonecrit-091	partiel	« grew gradually after 1952 » : fondation par inférence
+nonecrit-092	non	« Los Angeles Examiner » : pas un lieu de mort
+nonecrit-093	oui	« married him in January 1430 »
+nonecrit-094	oui	« comedy film directed by Franz Wenzler »
+nonecrit-095	oui	« directed by Dino Risi, Ettore Scola and Mario Monicelli »
+nonecrit-096	oui	« comedy film directed by Frederick de Cordova »
+nonecrit-097	oui	« directed by Lew Landers »
+nonecrit-098	oui	« crime film directed by Lewis D. Collins »
+nonecrit-099	oui	« it is directed by Adam McKay »
+nonecrit-100	oui	« directed by William Castle »
+nonecrit-101	oui	« is a 1990 film »
+nonecrit-102	partiel	mort trois semaines après une hospitalisation pour pneumonie : cause par inférence
+nonecrit-103	oui	« is a 1990 American romantic comedy film »
+nonecrit-104	non	conflits avec Philippe III de France : pas une nationalité
+nonecrit-105	oui	« Cooper died of a heart attack »
+nonecrit-106	oui	« silent film directed by Bruno Ziener »
+nonecrit-107	oui	« Arrangiatevi!, internationally released as You're on Your Own, is a … film directed by Mauro Bolognini »
+nonecrit-108	oui	« her civil union with … Efva Attling »
+nonecrit-109	oui	« established in 2003 »
+nonecrit-110	oui	« documentary by … Ruth Behar »
+nonecrit-111	oui	« film written, directed and starred by Adriano Celentano »
+nonecrit-112	oui	« The Birth of Cinema is a 2003 documentary »
+nonecrit-113	partiel	« born … in Guangdong, China » : nationalité par inférence
+nonecrit-114	oui	autre phrase : « After graduating from the University of Kansas » (le banc a montré la première phrase qui cite l'objet)
+nonecrit-115	oui	« directed by Vernon Sewell »
+nonecrit-116	oui	« the son of Ole Michael Ludvigsen Selberg »
+nonecrit-117	partiel	« a mountain in the Peruvian Andes » : pays par inférence
+nonecrit-118	oui	« executive vice president of the Trump Organization »
+nonecrit-119	oui	« film directed by Kamal El Sheikh »
+nonecrit-120	oui	« slasher film directed by Wes Craven »
+nonecrit-121	non	membre de la maison de Hohenzollern de l'Allemagne : pas une nationalité dite
+nonecrit-122	non	la phrase parle de Marc Riley et du groupe the Fall
+nonecrit-123	oui	« with music by George Gershwin »
+nonecrit-124	oui	« is a 1948 American crime film noir »
+nonecrit-125	non	ancien directeur du FTII : employeur, pas des études
+nonecrit-126	non	« born in Buenos Aires » : pas un lieu de mort
+nonecrit-127	oui	autre phrase : « Lord Clare was the son of Thomas de Clare, Lord of Thomond » (le banc a montré la première phrase qui cite l'objet)
+nonecrit-128	oui	« killed at the Battle of Flodden »
+nonecrit-129	non	films gujarati : pas un lieu de naissance
+nonecrit-130	oui	« was a wife of Muhammad »
+nonecrit-131	oui	parenthèse « ( 8 April 1320 – 18 January 1367) »
+nonecrit-132	oui	« 26 June 1966 in Armentières »
+nonecrit-133	non	« sixth-generation grandson of … Kushinadahime » : pas sa mère
+nonecrit-134	partiel	« a member of the Gospel Music Hall of Fame » : distinction par inférence
+nonecrit-135	partiel	« granddaughter of John II of France » : nationalité par inférence
+nonecrit-136	oui	« … directed by Maya Deren »
+nonecrit-137	partiel	« rose to great prominence in the Kingdom of England » : nationalité par inférence
+nonecrit-138	oui	« was born in 1345 in Burg Grebenstein (Grebenstein castle) »
+nonecrit-139	oui	« written and directed by Victor Salva »
+nonecrit-140	non	« Iberian Peninsula » : rien sur la nationalité
+nonecrit-141	non	« west of Constantinople » : pas un lieu de mort
+nonecrit-142	oui	autre phrase : « was the son of Edward Fitzwilliam, an actor » (le banc a montré la première phrase qui cite l'objet)
+nonecrit-143	partiel	« her hometown of Taal, Batangas » : naissance par inférence
+nonecrit-144	oui	autre phrase : « the son of Jonathan Binney who was a signatory… » (le banc a montré la première phrase qui cite l'objet)
+nonecrit-145	oui	« shot and killed by … in Los Angeles, California »
+nonecrit-146	oui	« slasher film directed by Roar Uthaug »
+nonecrit-147	oui	« is a 2018 Indian Tamil language comedy film »
+nonecrit-148	oui	parenthèse « ( 1 July 1966, Liverpool, England) »
+nonecrit-149	oui	« is a 2013 American … comedy film »
+nonecrit-150	oui	« the second son of Cuthwine »
+nonecrit-151	oui	« The publication debuted in spring, 2005 »
+nonecrit-152	non	l'acteur qui joue Perón, pas le réalisateur
+nonecrit-153	oui	« an annual publication … by Quacquarelli Symonds »
+nonecrit-154	partiel	« Lithuanian- American filmmaker » : nationalité dans l'adjectif composé
+nonecrit-155	oui	« is a 1970 British epic … film »
+nonecrit-156	non	le père n'est pas nommé (« Charles William » est dans son propre nom)
+nonecrit-157	oui	« a brackish lake in the U.S. state of Louisiana »
+nonecrit-158	oui	« an Australian coachbuilder »
+nonecrit-159	oui	« the second son of Wichmann the Elder »
+nonecrit-160	oui	« film written, directed and starred by Simona Izzo »
+nonecrit-161	oui	« south- east of Albany, Western Australia »
+nonecrit-162	oui	« Born in Perumthanam, Uzhavoor village »
+nonecrit-163	partiel	« king of the First Babylonian dynasty » : nationalité par inférence
+nonecrit-164	non	« Marquess of Douro » est son propre titre, pas son père
+nonecrit-165	oui	autre phrase : « He was an illegitimate son of Ailéan mac Ruaidhrí » (le banc a montré la première phrase qui cite l'objet)
+nonecrit-166	non	« written by Buddy Holly » : auteur, pas interprète
+nonecrit-167	oui	parenthèse « - la Riera de Gaià, Catalonia, 5 April 2013 »
+nonecrit-168	non	professeur à University College London : pas une naissance
+nonecrit-169	partiel	« chief of the Khamag Mongol confederation » : nationalité par inférence
+nonecrit-170	oui	« the second wife and Queen Consort of King Taejo of Joseon »
+nonecrit-171	oui	« Small was born in New York City »
+nonecrit-172	partiel	« political figure in New Brunswick, Canada » : nationalité par inférence
+nonecrit-173	partiel	« originally from West Baltimore » : naissance par inférence
+nonecrit-174	oui	« is a 2009 Turkish drama film »
+nonecrit-175	oui	« The Bibi Ka Maqbara … to act as her final resting place »
+nonecrit-176	oui	« directed by Lance Comfort »
+nonecrit-177	oui	« comedy film directed by Alekos Sakellarios »
+nonecrit-178	oui	« He was the son of Hippias the sophist »
+nonecrit-179	oui	« It is a 1983 … film directed by Curtis Hanson »
+nonecrit-180	oui	« ( born 26 March 1933) »
+nonecrit-181	partiel	autre phrase : le single classé « in May 1984 » (le banc a montré la première phrase qui cite l'objet)
+nonecrit-182	oui	« directed by Henry Cass »
+nonecrit-183	oui	« daughter of King Pelagius … and his queen, Gaudiosa »
+nonecrit-184	oui	« single … from David Bisbal's 2006 studio album »
+nonecrit-185	oui	parenthèse « ; 23 January 1903 – 16 December 1983) »
+nonecrit-186	oui	« Professor of Composition … at Mills College »
+nonecrit-187	oui	« daughter of Nicholas II … and his third wife Anna of Racibórz »
+nonecrit-188	non	conquête de Séville : pas un lieu de mort
+nonecrit-189	non	« Duke of Greater Poland » est son grand-père : pas une nationalité dite
+nonecrit-190	non	« written by Buddy Holly » : auteur, pas interprète
+nonecrit-191	oui	« animated short by film- maker Benjamin Arthur »
+nonecrit-192	oui	« it is directed by Patrice Leconte »
+nonecrit-193	non	prix de l'État du Karnataka : pas une naissance
+nonecrit-194	oui	« the son of Leofric, Earl of Mercia »
+nonecrit-195	oui	« son of John Browne … and Anne Gore »
+nonecrit-196	oui	« she married to … Christopher Reitz »
+nonecrit-197	non	l'usage du Château de Madrid : pas un lieu de mort
+nonecrit-198	non	fondateur de London Films : pas un lieu de mort
+nonecrit-199	non	« sung by Julio Iglesias » : interprète, pas compositeur
+nonecrit-200	oui	autre phrase : « The daughter of geologist Henry Bolingbroke Woodward » (le banc a montré la première phrase qui cite l'objet)
+nonecrit-201	non	« grew up in Meaux, … east of Paris » : pas une naissance
+nonecrit-202	oui	parenthèse « ( 22 September 1905 – 18 May 1991) »
+nonecrit-203	oui	« The film, directed by Martin Šulík »
+nonecrit-204	oui	« which opened in 1955 »
+nonecrit-205	non	Adrien Brody acteur, pas producteur dans la phrase
+nonecrit-206	oui	« is a 1973 Mexican comedy film directed by Fernando Cortés »
+nonecrit-207	non	« fighting the English » : pas sa nationalité
+nonecrit-208	oui	« found dead at his home in Goring-on-Thames, Oxfordshire »
+nonecrit-209	non	« moved to Hollywood » : pas un lieu de mort
+nonecrit-210	partiel	« heir apparent of Thomas Stanley » : fils par inférence
+nonecrit-211	oui	parenthèse « (…, 10 October 1964) »
+nonecrit-212	oui	« Un giorno da leoni (… A Day for Lionhearts) is a 1961 … film directed by Nanni Loy »
+nonecrit-213	oui	parenthèse « – 9 May 1981 in Frankfurt am Main) »
+nonecrit-214	oui	« the recipient of Ekushey Padak in 2017 »
+nonecrit-215	oui	parenthèse « ( 30 October 1913 – 9 December 1962) »
+nonecrit-216	oui	« premiere on March 3, 2016 »
+nonecrit-217	partiel	« vice president of the United States » : nationalité par inférence
+nonecrit-218	oui	« Sans lendemain) is a 1939 French drama film directed by Max Ophüls »
+nonecrit-219	oui	« single released … by Greek pop singer Anna Vissi »
+nonecrit-220	oui	« written and directed by James Young »
+nonecrit-221	oui	« an R&B hit for Aretha Franklin in 1977 »
+nonecrit-222	oui	« co-written and directed by Roman Polanski »
+nonecrit-223	oui	« the third wife of the Mughal emperor Shah Jahan »
+nonecrit-224	oui	« officially released on 5 September 2000 »
+nonecrit-225	oui	« in the U.S. state of Michigan »
+nonecrit-226	oui	« documentary film directed and produced by Steven Okazaki »
+nonecrit-227	oui	« a graduate of the University of Wisconsin-Madison »
+nonecrit-228	oui	« At the Battle of Arsuf, James … was himself cut down »
+nonecrit-229	partiel	autre phrase : « Minamata, Japan » (le lieu d'un épisode) (le banc a montré la première phrase qui cite l'objet)
+nonecrit-230	oui	« son of Eberhard of Limburg »
+nonecrit-231	oui	« film written and directed by Lee Yong-ju »
+nonecrit-232	oui	autre phrase : « The only son of Charles Boyle, 4th Earl of Orrery » (le banc a montré la première phrase qui cite l'objet)
+nonecrit-233	oui	« children born to King Henry II … and his wife, Catherine de' Medici »
+nonecrit-234	non	« English-Australian » : nationalité, pas lieu de naissance
+nonecrit-235	oui	« chief queen consort of King Kyaswa »
+nonecrit-236	non	« buried in Saint Thomas, Brno » : sépulture, pas lieu de mort
+nonecrit-237	non	« Ottoman Turkish » : la langue du nom
+nonecrit-238	oui	« … county, Norway »
+nonecrit-239	partiel	adapté de l'œuvre scénique de Ralph Benatzky : compositeur par inférence
+nonecrit-240	partiel	« Hong Kong-American director » : naissance par inférence
+nonecrit-241	oui	« released on 28 August 2008 »
+nonecrit-242	oui	« war film directed by León Klimovsky »
+nonecrit-243	oui	« son of Genghis Khan by his chief khatun Börte »
+nonecrit-244	oui	« a queen of the Mauryan Emperor, Ashoka »
+nonecrit-245	partiel	« New York- based » : pays par inférence
+nonecrit-246	oui	parenthèse « ( January 16, 1835- December 19, 1909) »
+nonecrit-247	oui	« Changhua County, Taiwan »
+nonecrit-248	non	« settled in Bad Kissingen » : pas un lieu de mort
+nonecrit-249	oui	autre phrase : « The daughter of Hirini Moko Mead » (le banc a montré la première phrase qui cite l'objet)
+nonecrit-250	oui	« founded in 1984 by Jonathan Gregg »
+nonecrit-251	oui	« faculty member at the University of Wisconsin–Madison »
+nonecrit-252	oui	« film directed by Gracia Querejeta »
+nonecrit-253	oui	« directed by Robert Wise »
+nonecrit-254	partiel	général du royaume de Wei « period of China » : nationalité par inférence
+nonecrit-255	non	« American Psycho 2 » : un titre, pas une nationalité
+nonecrit-256	oui	« documentary film directed by Rithy Panh »
+nonecrit-257	oui	« is a 2010 drama film »
+nonecrit-258	oui	« The music was composed … by Fred Frith »
+nonecrit-259	non	l'enfant n'est pas nommé (c'est son propre nom)
+nonecrit-260	non	ses œuvres près d'Édimbourg : pas un lieu de mort
+nonecrit-261	oui	« director Manish Gupta's first … feature film »
+nonecrit-262	oui	parenthèse « ( 13 December 1944 in Menzel Temime— … ) »
+nonecrit-263	oui	« documentary film directed by Yuri Ozerov »
+nonecrit-264	non	« her native France » : la France d'Isabelle, pas celle d'Hugues
+nonecrit-265	partiel	« clip created by animator Bill Reeves » : réalisateur par inférence
+nonecrit-266	oui	« sons of Duke Georg August … and of Grand Duchess Catherine Mikhailovna »
+nonecrit-267	oui	« horror film directed by George Archainbaud »
+nonecrit-268	oui	« It was released in 1995 »
+nonecrit-269	oui	« documentary miniseries … directed by Louis Malle »
+nonecrit-270	oui	« from … DEFA studios and director Günter Reisch »
+nonecrit-271	non	Funck auteur du scénario, pas compositeur
+nonecrit-272	oui	« composed by Nusrat Fateh Ali Khan »
+nonecrit-273	oui	« crime film directed by Norman Lee »
+nonecrit-274	non	« Ari'imate » est son propre nom, pas son père
+nonecrit-275	partiel	fragment « possibly by Laodice V »
+nonecrit-276	oui	« comedy film directed by Arthur Crabtree »
+nonecrit-277	oui	« a daughter of Otto-William … and Ermentrude de Roucy »
+nonecrit-278	oui	parenthèse « (7 March 1771 – 3 April 1853) »
+nonecrit-279	oui	« is a 2011 German horror film »
+nonecrit-280	oui	« born Raja Lumu bin Daeng Chelak »
+nonecrit-281	non	tournées aux États-Unis : pas une nationalité
+nonecrit-282	oui	parenthèse « ( Buenos Aires, Argentina, 27 October 1974) »
+nonecrit-283	oui	« comedy film directed by Alexis Granowsky »
+nonecrit-284	partiel	« a king of the Hellenic Seleucid Empire » : nationalité par inférence
+nonecrit-285	oui	« It was written, directed, and produced by Arnold Leibovit »
+nonecrit-286	non	un théâtre à Branson : pas un lieu de mort
+nonecrit-287	non	« Lord Pelham of Stanmer » : un titre, pas un lieu de mort
+nonecrit-288	non	« Born at Eyüp Palace, Constantinople » : naissance, pas mort
+nonecrit-289	oui	« Show Me Love, is a 2018 Swedish film directed … by Hannes Holm »
+nonecrit-290	oui	« a village in northwestern Syria »
+nonecrit-291	oui	« performed by Hammond »
+nonecrit-292	non	« moving to Hollywood » : pas un lieu de mort
+nonecrit-293	partiel	« adapted in an eponymous film by Jean-Pierre Denis » (l'article est le roman)
+nonecrit-294	oui	« An international co-production between the United States, … »
+nonecrit-295	partiel	album « ( 1993) » : sortie de la chanson par inférence
+nonecrit-296	partiel	« knighted by Henry VII of England » : nationalité par inférence
+nonecrit-297	non	« Magna Germania » : pas un lieu de mort
+nonecrit-298	oui	« a graduate of Concordia University's … School of Cinema »
+nonecrit-299	oui	« daughter of King John VI … and his spouse Carlota Joaquina of Spain »
+# « écrit faux » : oui = la base écrit pour ce sujet et ce rôle une valeur fausse ; partiel [homonyme] = la valeur est celle d'un homonyme
+# (même nom, autre entité) ; non avec [juste] = la base a la bonne valeur sous une autre graphie, [manque] = la base n'a pas de valeur de
+# ce rôle pour ce sujet (le banc a pris le fait d'une autre entité, ou un événement qui ne porte pas la relation), [hors] = la base suit le
+# texte et c'est la preuve du jeu qui diffère.
+ecritfaux-000	non	[juste] « lwów lviv » est Lwów (la parenthèse collée au nom)
+ecritfaux-001	non	[manque] serve{patient: prison sentence} ne dit pas un employeur
+ecritfaux-002	non	[manque] « lord francis conyngham » est une autre personne que le 2nd Baron
+ecritfaux-003	non	[manque] write{agent: venu} est le scénariste, pas un compositeur
+ecritfaux-004	oui	pere: « prussian general » au lieu de Gustav von Rauch
+ecritfaux-005	oui	graduate{origine: school} : l'objet coupé
+ecritfaux-006	non	[manque] receive{patient: certification} ne dit pas la distinction
+ecritfaux-007	non	[manque] write{…} : les auteurs des chansons, pas la compositrice
+ecritfaux-008	partiel	[homonyme] direct{duccio tessari, kiss kiss bang bang} : le film de 1966
+ecritfaux-009	oui	conjoint « valide hatun » : un titre lu comme une épouse
+ecritfaux-010	non	[manque] « william » : un autre William (résolution par le prénom)
+ecritfaux-011	non	[hors] Hong Kong ; la phrase ne dit pas la nationalité
+ecritfaux-012	non	[manque] « the original kings of comedy » : l'autre film
+ecritfaux-013	non	[juste] « arthur » est le prince Arthur
+ecritfaux-014	non	[manque] Lorraine Miller et Sara Clark sont d'autres épouses, vraies
+ecritfaux-015	oui	pere: Henry Tracy, 8th Viscount, au lieu de Charles Hanbury
+ecritfaux-016	partiel	pere: Chesterfield : paternité disputée, le texte nomme Charles II
+ecritfaux-017	non	[manque] perform{michael jackson, day} : une autre chanson
+ecritfaux-018	non	[manque] « william » : un autre William
+ecritfaux-019	non	[manque] Canada est vrai aussi ; American manque
+ecritfaux-020	non	[manque] receive / win sans la distinction
+ecritfaux-021	non	[manque] « frederick iii of sicily » : une autre personne (numéro différent)
+ecritfaux-022	non	[juste] « king albert » est Albert I of Germany
+ecritfaux-023	non	[manque] d'autres Maria
+ecritfaux-024	non	[manque] « iranian actor » est vrai ; model manque
+ecritfaux-025	oui	die{lieu: car crash} : un lieu faux
+ecritfaux-026	oui	publication 2012 au lieu de 2013
+ecritfaux-027	oui	pere: Sir Charles William Rouse-Boughton, faux
+ecritfaux-028	non	[manque] Canada est vrai ; South Africa manque
+ecritfaux-029	non	[juste] « moritz » est Moritz, Landgrave of Hesse
+ecritfaux-030	non	[juste] « casimir » est Casimir I of Kuyavia
+ecritfaux-031	non	[manque] « gomes echigues » : une autre personne
+ecritfaux-032	oui	die{lieu: plane crash} : un lieu faux
+ecritfaux-033	non	[hors] la phrase dit « stars John Ireland », pas la réalisation ; le reste est un homonyme
+ecritfaux-034	partiel	[homonyme] le remake de 2014
+ecritfaux-035	partiel	[homonyme] un autre Walter Boyd (1754)
+ecritfaux-036	partiel	[homonyme] Margaret of Valois, Countess of Blois
+ecritfaux-037	non	[hors] le texte dit directed by Gaston Quiribet, starring Gerald Ames : la base suit le texte
+ecritfaux-038	partiel	University College Oxford au lieu d'Oriel College (une autre phrase)
+ecritfaux-039	non	[manque] Geraldine Lux Flanagan est une épouse vraie
+ecritfaux-040	non	[hors] Alexandria, Egypt : la base suit le texte
+ecritfaux-041	non	[manque] d'autres Helena
+ecritfaux-042	oui	lieu_naissance rio de janeiro : le lieu de mort de la parenthèse
+ecritfaux-043	partiel	bury{lieu: ground} : un lieu vide de sens
+ecritfaux-044	partiel	[homonyme] le grand-père Karl Theodor (1921)
+ecritfaux-045	non	[hors] Inde : le film est indien
+ecritfaux-046	non	[manque] « peter king » : une autre personne
+ecritfaux-047	non	[juste] « king abel denmark » est Abel
+ecritfaux-048	non	[juste] « artuk bey » est Artuq
+ecritfaux-049	partiel	India ; la phrase dit ministre en Afghanistan
+ecritfaux-050	partiel	[homonyme] The Grass Is Greener (1960)
+ecritfaux-051	non	[manque] Philip II of France / of Macedon : d'autres personnes
+ecritfaux-052	non	[manque] United States est vrai ; Austria manque
+ecritfaux-053	non	[manque] work{lieu: character development} ne dit pas un employeur
+ecritfaux-054	non	[manque] receive / win sans la distinction
+ecritfaux-055	partiel	[homonyme] un autre Jim Kennedy
+ecritfaux-056	non	[manque] « seven times seven » : un autre film
+ecritfaux-057	non	[juste] « frankfurt » (am Main coupé)
+ecritfaux-058	oui	die{lieu: age} : un lieu faux
+ecritfaux-059	oui	pere: George Willis Pack au lieu de Charles Lathrop Pack
+ecritfaux-060	non	[manque] Jan III, Jan IV : d'autres personnes
+ecritfaux-061	non	[manque] « hero » : un mot commun
+ecritfaux-062	non	[manque] « henry » : d'autres Henry
+ecritfaux-063	non	[juste] Prowent, aujourd'hui dans Kórnik : la base suit le texte
+ecritfaux-064	non	[manque] « richard jones » : une autre personne
+ecritfaux-065	non	[hors] le texte dit directed by Y. Stepchuk : la base suit le texte
+ecritfaux-066	non	[manque] « lady » : un mot commun
+ecritfaux-067	non	[manque] Vera Lynn l'a enregistrée aussi ; Andy Williams manque
+ecritfaux-068	non	[juste] « sultan abdülaziz ottoman empire » est Abdülaziz
+ecritfaux-069	partiel	[homonyme] le Noose de Léon Mathot
+ecritfaux-070	oui	die{lieu: age} : un lieu faux
+ecritfaux-071	partiel	[homonyme] le film d'Iram Haq (2017)
+ecritfaux-072	non	[juste] « queen athenais » est Athenais Philostorgos I
+ecritfaux-073	non	[hors] Hong Kong : la base suit le texte
+ecritfaux-074	non	[juste] « perm rsfsr » est Perm
+ecritfaux-075	non	[manque] « mission » : un mot commun
+ecritfaux-076	oui	direct{agent: myeong} : le nom du réalisateur coupé
+ecritfaux-077	oui	naissance 1749 au lieu de 1694
+ecritfaux-078	oui	mort 1783 au lieu de 1792
+ecritfaux-079	non	[juste] italy + scotland pour « Italian–Scottish »
+ecritfaux-080	non	[juste] Balabista, en Macédoine : plus précis
+ecritfaux-081	non	[manque] Marie Trintignant est vraie ; Vanessa Paradis manque
+ecritfaux-082	non	[manque] form{agent: merger} ne dit pas le fondateur
+ecritfaux-083	partiel	[homonyme] Claude of France, fille de Louis XII
+ecritfaux-084	non	[juste] « general peregrine bertie 3rd duke of ancaster »
+ecritfaux-085	non	[manque] Flinders University est vrai ; l'école de cinéma manque
+ecritfaux-086	non	[juste] « castellina » (in Chianti coupé)
+ecritfaux-087	partiel	[homonyme] le film de 1963 de B. S. Ranga
+ecritfaux-088	non	[manque] France est vrai ; Egypt manque
+ecritfaux-089	non	[manque] « silent night » : la chanson, pas le film
+ecritfaux-090	oui	pere: Władysław I of Płock, faux
+ecritfaux-091	non	[manque] « sweet » / un autre How Sweet It Is
+ecritfaux-092	oui	bear{lieu: branch} : un lieu faux
+ecritfaux-093	non	[hors] le texte dit directed by Gordon Douglas : la base suit le texte
+ecritfaux-094	oui	lieu_mort « mbs » : faux
+ecritfaux-095	non	[manque] d'autres interprètes, vrais
+ecritfaux-096	oui	marry{patient: husband} : le mari non résolu
+ecritfaux-097	oui	lieu_naissance « d. odense » : le lieu de mort
+ecritfaux-098	partiel	[homonyme] le film de Phil Rosen (1940)
+ecritfaux-099	non	[hors] 1949 : la base suit la sortie, la preuve dit 1950
+# « écrit juste » : oui = le fait écrit dans la base est bien ce fait ; partiel = la bonne valeur, mais portée par un mot générique (le prénom, un mot du titre)
+ecritjuste-000	oui	la base a la relation et la bonne valeur
+ecritjuste-001	oui	la base a la relation et la bonne valeur
+ecritjuste-002	oui	la base a la relation et la bonne valeur
+ecritjuste-003	oui	la base a la relation et la bonne valeur
+ecritjuste-004	oui	la base a la relation et la bonne valeur
+ecritjuste-005	partiel	porté par « william » (le prénom seul), pas par William the Silent
+ecritjuste-006	oui	la base a la relation et la bonne valeur
+ecritjuste-007	oui	la base a la relation et la bonne valeur
+ecritjuste-008	oui	la base a la relation et la bonne valeur
+ecritjuste-009	oui	la base a la relation et la bonne valeur
+ecritjuste-010	oui	la base a la relation et la bonne valeur
+ecritjuste-011	oui	la base a la relation et la bonne valeur
+ecritjuste-012	oui	la base a la relation et la bonne valeur
+ecritjuste-013	oui	la base a la relation et la bonne valeur
+ecritjuste-014	oui	la base a la relation et la bonne valeur
+ecritjuste-015	oui	la base a la relation et la bonne valeur
+ecritjuste-016	oui	la base a la relation et la bonne valeur
+ecritjuste-017	oui	la base a la relation et la bonne valeur
+ecritjuste-018	oui	la base a la relation et la bonne valeur
+ecritjuste-019	oui	la base a la relation et la bonne valeur
+ecritjuste-020	oui	la base a la relation et la bonne valeur
+ecritjuste-021	oui	la base a la relation et la bonne valeur
+ecritjuste-022	oui	la base a la relation et la bonne valeur
+ecritjuste-023	oui	la base a la relation et la bonne valeur
+ecritjuste-024	oui	la base a la relation et la bonne valeur
+ecritjuste-025	oui	la base a la relation et la bonne valeur
+ecritjuste-026	oui	la base a la relation et la bonne valeur
+ecritjuste-027	oui	la base a la relation et la bonne valeur
+ecritjuste-028	oui	la base a la relation et la bonne valeur
+ecritjuste-029	oui	la base a la relation et la bonne valeur
+ecritjuste-030	oui	la base a la relation et la bonne valeur
+ecritjuste-031	oui	la base a la relation et la bonne valeur
+ecritjuste-032	oui	la base a la relation et la bonne valeur
+ecritjuste-033	oui	la base a la relation et la bonne valeur
+ecritjuste-034	oui	la base a la relation et la bonne valeur
+ecritjuste-035	oui	la base a la relation et la bonne valeur
+ecritjuste-036	oui	la base a la relation et la bonne valeur
+ecritjuste-037	oui	la base a la relation et la bonne valeur
+ecritjuste-038	oui	la base a la relation et la bonne valeur
+ecritjuste-039	oui	la base a la relation et la bonne valeur
+ecritjuste-040	oui	la base a la relation et la bonne valeur
+ecritjuste-041	oui	la base a la relation et la bonne valeur
+ecritjuste-042	oui	la base a la relation et la bonne valeur
+ecritjuste-043	oui	la base a la relation et la bonne valeur
+ecritjuste-044	oui	la base a la relation et la bonne valeur
+ecritjuste-045	oui	la base a la relation et la bonne valeur
+ecritjuste-046	oui	la base a la relation et la bonne valeur
+ecritjuste-047	oui	la base a la relation et la bonne valeur
+ecritjuste-048	oui	la base a la relation et la bonne valeur
+ecritjuste-049	oui	la base a la relation et la bonne valeur
+ecritjuste-050	oui	la base a la relation et la bonne valeur
+ecritjuste-051	oui	la base a la relation et la bonne valeur
+ecritjuste-052	oui	la base a la relation et la bonne valeur
+ecritjuste-053	oui	la base a la relation et la bonne valeur
+ecritjuste-054	oui	la base a la relation et la bonne valeur
+ecritjuste-055	oui	la base a la relation et la bonne valeur
+ecritjuste-056	oui	la base a la relation et la bonne valeur
+ecritjuste-057	oui	la base a la relation et la bonne valeur
+ecritjuste-058	oui	la base a la relation et la bonne valeur
+ecritjuste-059	oui	la base a la relation et la bonne valeur
+ecritjuste-060	oui	la base a la relation et la bonne valeur
+ecritjuste-061	oui	la base a la relation et la bonne valeur
+ecritjuste-062	oui	la base a la relation et la bonne valeur
+ecritjuste-063	oui	la base a la relation et la bonne valeur
+ecritjuste-064	oui	la base a la relation et la bonne valeur
+ecritjuste-065	oui	la base a la relation et la bonne valeur
+ecritjuste-066	oui	la base a la relation et la bonne valeur
+ecritjuste-067	oui	la base a la relation et la bonne valeur
+ecritjuste-068	partiel	porté par « girl » (le mot de tête), pas par He's My Girl
+ecritjuste-069	oui	la base a la relation et la bonne valeur
+ecritjuste-070	oui	la base a la relation et la bonne valeur
+ecritjuste-071	oui	la base a la relation et la bonne valeur
+ecritjuste-072	oui	la base a la relation et la bonne valeur
+ecritjuste-073	oui	la base a la relation et la bonne valeur
+ecritjuste-074	oui	la base a la relation et la bonne valeur
+ecritjuste-075	oui	la base a la relation et la bonne valeur
+ecritjuste-076	oui	la base a la relation et la bonne valeur
+ecritjuste-077	oui	la base a la relation et la bonne valeur
+ecritjuste-078	oui	la base a la relation et la bonne valeur
+ecritjuste-079	oui	la base a la relation et la bonne valeur
+ecritjuste-080	oui	la base a la relation et la bonne valeur
+ecritjuste-081	oui	la base a la relation et la bonne valeur
+ecritjuste-082	oui	la base a la relation et la bonne valeur
+ecritjuste-083	oui	la base a la relation et la bonne valeur
+ecritjuste-084	oui	la base a la relation et la bonne valeur
+ecritjuste-085	oui	la base a la relation et la bonne valeur
+ecritjuste-086	oui	la base a la relation et la bonne valeur
+ecritjuste-087	oui	la base a la relation et la bonne valeur
+ecritjuste-088	oui	la base a la relation et la bonne valeur
+ecritjuste-089	oui	la base a la relation et la bonne valeur
+ecritjuste-090	oui	la base a la relation et la bonne valeur
+ecritjuste-091	oui	la base a la relation et la bonne valeur
+ecritjuste-092	oui	la base a la relation et la bonne valeur
+ecritjuste-093	oui	la base a la relation et la bonne valeur
+ecritjuste-094	oui	la base a la relation et la bonne valeur
+ecritjuste-095	oui	la base a la relation et la bonne valeur
+ecritjuste-096	oui	la base a la relation et la bonne valeur
+ecritjuste-097	oui	la base a la relation et la bonne valeur
+ecritjuste-098	oui	la base a la relation et la bonne valeur
+ecritjuste-099	oui	la base a la relation et la bonne valeur

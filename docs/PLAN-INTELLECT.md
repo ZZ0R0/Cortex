@@ -1478,6 +1478,85 @@ fondées / borne / précision quand il répond / refus justifiés / éditabilit�
 (commit cb3b2b8, base 2wiki-contextes) : couverture 76,4 %, compose 35,2 %, banc 72,3 %, marcheur « guidees » exact 48,2 %, fondées 37,6 %,
 borne 62,8 %, précision quand il répond 49,7 %, refus justifiés 74 / 74, éditabilité 93 / 100.
 
+**Le banc tracé (26 octobre 2026 ; `poc/mesures/tracer_fait.py`, `poc/mesures/audit_banc.py`, jugements versionnés dans
+`poc/mesures/audit_banc.jugements.tsv`, résultats dans `poc/data/mesures/audit_banc.jsonl/.json/.txt` ; `tests/test_tracer_fait.py` 5 tests, `tests/test_audit_banc.py` 3,
+`tests/test_banc_extracteur.py` +1).** Le banc ci-dessus
+aligne un fait et une phrase par les noms : la phrase « He moved to Brooklyn » contient l'objet d'un fait (X, place of birth, Brooklyn) sans
+dire que X y est né. Ses quatre verdicts sont donc des bornes, pas la vérité. Deux outils la donnent. **Le traceur** (`tracer_fait.tracer`)
+rejoue l'ingestion réelle sur le paragraphe du fait — les mots analysés relus dans `poc/data/analyse/2wiki-contextes/`, puis chaque étape
+d'`operations_du_document` dans son ordre (dates, noms propres, titre, pronoms, sujet au titre, identité, groupes, relatives,
+coréférence, règles, extracteur, écriture dans une base neuve qui ne contient que ce paragraphe) — et rend la première étape où le fait
+disparaît : *spaCy* (spaCy a coupé la phrase en deux, le sujet dans l'une, l'objet dans l'autre), *fusion* (l'objet ou le sujet écrit en
+entier n'est jamais un seul mot : « The Rug Maker's Daughter » devient `rug maker` + `daughter`), *coréférence* (le sujet n'est pas nommé, ou
+nommé autrement, et aucun mot n'est ramené à lui : « Un giorno da leoni (internationally released as A Day for Lionhearts) is a 1961 film
+directed by Nanni Loy »), *règle* (les deux sont des mots de la même phrase de l'arbre, et rien ne les relie), *rôle* (relié par un autre
+rôle : la date de « Franny Griffiths( 1 July 1966, Liverpool, England) » écrite `moment`, pas `naissance`), *écriture* (produit puis
+écarté : `forme_utile` refuse « holocaust 2000 », un chiffre), *résolution* (écrit sous une graphie que le banc ne cherche pas), *rejeu ≠
+base* (le code actuel l'écrit, la base canonique ne l'a pas). Le rejeu est vérifié contre `operations_du_document` lui-même (identique sur
+les 203 faits tracés). **L'audit** (`audit_banc.py`) tire 300 « non écrit », 100 « écrit faux » et 100 « écrit juste » (graine 26, verdicts
+du banc sur la base canonique avant correction : juste 22 616, faux 1 211, non écrit 6 753, absent 540) ; chaque fiche a été lue (le fait, la
+phrase, ce que la base contient) et jugée : oui = la phrase dit le fait ; partiel = par inférence (« born in Paris, France » pour une
+nationalité) ; non = la phrase cite l'objet sans dire le fait. Pour « écrit faux », la justification porte une étiquette : [juste] (la bonne
+valeur sous une autre graphie : « arthur » pour Prince Arthur, Duke of Connaught), [manque] (le banc a pris le fait d'une autre entité —
+« william » pour William II, Duke of Jülich — ou un événement qui ne dit pas la relation — `serve{patient: prison sentence}` pour un
+employeur), [hors] (la base suit le texte, la preuve du jeu diffère : « directed by Gaston Quiribet » quand le jeu dit Gerald Ames),
+partiel [homonyme] (la valeur d'un autre film du même titre : le *Kiss Kiss Bang Bang* de 1966).
+**Ce que l'audit trouve.** Parmi les « non écrit », **73,8 % sont de vrais manques** [68,6 ; 78,5] (203 oui, 37 partiel, 60 non) ; 13 des
+« non » d'abord lus étaient dits par une AUTRE phrase du paragraphe que celle montrée (« Compton was the second son of George Compton, 4th
+Earl » après « he married Frances, the widow of George Compton ») : jugés oui ou partiel, et le banc corrigé. Parmi les « écrit faux »,
+**28 % sont vraiment faux** [20,1 ; 37,5] (20 oui — dont `die{lieu: car crash}`, `die{lieu: age}`, `bear{lieu: branch}`, un père
+« prussian general » —, 16 partiel dont 12 homonymes), 16 % sont justes sous une autre graphie, 39 % sont des manques (le fait d'une autre
+entité ou d'un événement voisin), 9 % hors. Parmi les « écrit juste », **99 % sont justes** (98 oui ; 2 partiels : la valeur portée par un mot
+générique, `william →lieu_naissance→ dillenburg` pour William the Silent, `direct{patient: girl}` pour *He's My Girl*). **Le vrai rappel**
+(la part des faits que les paragraphes disent et que la base a juste : J / (J + F + M), J = Σ compte du banc × part « juste », F et M de même,
+la part « hors » sortie) **= 78,7 %** [77,2 ; 80,0] (bootstrap stratifié, 2 000 tirages) ; **la vraie précision** (J / (J + F), parmi les
+faits que la base écrit pour ce sujet et ce rôle, la part de justes) **= 97,6 %** [95,9 ; 98,7]. En nombres : ≈ 22 584 justes, ≈ 565 faux,
+≈ 5 555 manques sur ≈ 28 704 faits exprimés (et non 31 120 : 540 sont absents des paragraphes, ≈ 1 880 « non écrit » ou « écrit faux » ne sont
+pas dits par le paragraphe ou contredisent la preuve). Le banc brut disait 72,7 % de justes et 94,9 % de précision (22 616 / 23 827). **La cible « 100 % » se lit donc : rappel 78,7 → 100
+%, ≈ 5 550 faits à faire entrer, et ≈ 565 faux à retirer.**
+**Les pertes par étape** (les 203 « non écrit » jugés oui, tracés ; × 6 753 / 300 = 22,5 pour l'estimé sur la base) : règle 83 (41 %, ≈ 1 870),
+fusion 40 (20 %, ≈ 900), coréférence 37 (18 %, ≈ 830), rôle 18 (9 %, ≈ 405), écriture 12 (6 %, ≈ 270), spaCy 6 (3 %), rejeu ≠ base 6 (3 %),
+résolution 1. Par relation (spaCy / fusion / coréférence / règle / rôle / écriture / résolution / rejeu) : director 3 / 17 / 19 / 21 / 3 / 8 / 0 /
+0 (71) ; publication date 0 / 5 / 3 / 6 / 2 / 3 / 1 / 0 (20) ; father 0 / 7 / 0 / 10 / 0 / 0 / 0 / 0 (17) ; country 0 / 1 / 1 / 11 / 0 / 0 / 0 / 0 (13) ;
+mother 0 / 1 / 0 / 9 / 3 / 0 / 0 / 0 (13) ; date of birth 0 / 1 / 2 / 0 / 3 / 0 / 0 / 3 (9) ; date of death 1 / 0 / 1 / 1 / 3 / 0 / 0 / 3 (9) ; spouse
+1 / 1 / 0 / 5 / 1 / 0 / 0 / 0 (8) ; composer 0 / 0 / 3 / 4 / 0 / 0 / 0 / 0 (7) ; les 13 autres relations 0 à 5 chacune (la table entière, avec deux
+exemples par case : `audit_banc.txt`). Les cinq pertes les plus lourdes : règle × director (21, ≈ 470 : « … film released by RKO Radio
+Pictures, directed by J. Walter Ruben » — `directed` rattaché à RKO, la propagation du sujet s'arrête au premier participe) ; coréférence ×
+director (19, ≈ 430 : le titre original ou un alias en sujet, « Adieu Bonaparte or Bonaparte in Egypt (translit. Weda'an Bonapart) is a 1985
+film directed by Youssef Chahine », ou un sujet coupé en tête de phrase, « a.k.a. 5 Masters Of Death is a 1974 … film directed by Chang
+Cheh ») ; fusion × director (17, ≈ 380 : les titres à apostrophe, deux-points ou tiret coupés — « Devil's Playground », « L' eroe sono io »,
+« Outside the Three- Mile Limit ») ; règle × country (11, ≈ 250 : « a tributary of the river Lăpuș in Romania », « in Brisbane, …,
+Queensland, Australia » — le pays en fin de chaîne de lieux) ; règle × father et mother (19, ≈ 430 : « Eochu Uairches, son of Lugaid Íardonn »
+en apposition, « He was born in Bergen as the son of … », « by his third wife Świętosława of Poland »).
+**Les corrections qu'elles appellent, et qui les porte.** *Règle* (≈ 1 870) : la propagation du sujet à travers les participes enchaînés
+(released by X, directed by Y ; produced by…, directed by), « son / daughter of X » en apposition et après « as », « wife / queen consort of
+X », « by his wife X », le pays en fin d'une suite de lieux, « graduate of », « faculty member at », « recipient of » — **le lecteur appris**
+(§8.3.2 : il lit la paire d'entités dans la phrase, quelle que soit la forme de l'arbre ; sa base `2wiki-contextes.lecteur` passe la
+couverture de 76,9 à 85,2 %). *Fusion* (≈ 900) : les titres à apostrophe possessive, deux-points, tiret espacé, « L' » ; la suite de lieux
+collée en un nom (« stony rapids saskatchewan canada ») ; le père et le fils du même nom confondus en un mot (« george compton ») —
+**entités / écriture** (`fusionner_titre`, `fusionner_noms_propres`) et **identité** pour les homonymes de famille. *Coréférence* (≈ 830) :
+le sujet de la première phrase sous son titre original ou son nom de naissance (« Gérard Oury (born Max-Gérard Houry Tannenbaum; … ) »), un
+nom partiel (« The center », « Small », « Audley »), un sujet implicite hors de la première phrase (« The music score was by Arthur Benjamin »)
+— **identité** (alias du titre : « born X », « a.k.a. », « released as ») et **entités** (`ramener_sujet_au_titre`, `ramener_references`).
+*Rôle* (≈ 405) : la parenthèse biographique collée au nom ou suivie d'un lieu (« Griffiths( 1 July 1966, Liverpool » → `moment`) — **entités /
+écriture** (`dates.py`) ; « died of a heart attack » en `possession`, « his queen Supayalat » en `possession` — **lecteur appris**.
+*Écriture* (≈ 270) : `forme_utile` écarte tout nom qui contient un chiffre (« Taken 2 », « Scream 3 », « Long Vacations of 36 ») —
+**entités / écriture** (un titre d'article ou un nom propre fusionné doit passer). *Rejeu ≠ base* (6, des dates de parenthèse) : déjà écrits
+par le `dates.py` en cours (non commité) ; la prochaine réingestion les rattrape. Les ≈ 565 faux : surtout un lieu de mort qui n'est pas un
+lieu (`car crash`, `plane crash`, `age`, `ground`) et un père mal rattaché — **entités / écriture** (un rôle `lieu` doit être un nom propre)
+et **identité**.
+**Les corrections du banc** (`banc_extracteur.py`, mesurées sur la même base) : un numéro régnal ou ordinal différent sépare deux noms
+(`numeros_differents` : « Frederick II » ≠ « frederick iii of sicily ») ; la valeur écrite compte juste sous une graphie plus courte ou plus
+longue (`objet_apparente` : « lwów lviv », « king abel denmark », « arthur ») ; « écrit faux » ne compte que les faits d'un porteur qui a tous
+les mots du sujet (`sujet_specifique` : plus « william », « henry », « the original kings of comedy ») ; « écrit faux » ne compte plus
+`write` pour composer, `serve` / `join` / `work` pour employer, `receive` / `win` pour award, `form` / `start` / `create` pour founded by
+(`tetes_strictes`) ; la phrase est celle qui contient l'objet ET un mot de la relation (`DECLENCHEURS` : « son of », « born », « buried »…),
+à défaut la première ; une année à zéros (« 0010 » du nouveau `dates.py`) s'aligne sur « 10 BC ». Résultat : sur la base canonique, en 111 s, **écrit juste 72,7 → 73,2 %** (22 770), **écrit faux 3,9 → 2,9 %** (911), non écrit
+21,7 → 22,2 % (6 911), absent 1,7 % (528) ; 148 « faux » passent à juste, 153 à non écrit, 8 « juste » à non écrit (des numéros
+différents : le père de Louis IV, Count of Chiny lu sur Louis II), et 231 « non écrit » montrent maintenant la phrase qui dit le fait. Le
+vrai rappel et la vraie précision ci-dessus sont estimés sur les verdicts d'avant correction (ceux de l'échantillon lu) ; les questions du
+test sans chemin (§8.1.2) : extracteur 73,7 %, plafond du jeu 7,8 %.
+
 **La supervision distante (§8.3.1, la nuit du 25 au 26 octobre 2026 : `poc/jeux/supervision_distante.py`,
 `tests/test_supervision_distante.py`, données dans `poc/data/jeux/2wiki/supervision/`).** Le lecteur appris (§8.3.2) est un classifieur
 « phrase avec deux entités marquées → relation ou aucune » ; il lui faut des phrases étiquetées. On les tire des faits de preuve de 2Wiki

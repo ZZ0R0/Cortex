@@ -67,6 +67,9 @@ MOTS_COURANTS = frozenset({"the", "of", "and", "film", "band", "king", "prince",
 # Construite en lisant la base (26 octobre 2026, 4 000 questions du dev) : pour chaque relation, les rôles qui relient effectivement les deux
 # entités d'un fait de preuve, les plus fréquents retenus quand ils portent bien la relation (`star{patient: film, agent: X}` relie souvent
 # le film à son réalisateur-acteur, mais ce n'est pas le fait « director » : on ne le compte pas).
+# `tetes_strictes` (facultatif) : les têtes d'événement qui peuvent dire « écrit faux » ; les autres ne comptent que pour « écrit juste ».
+# Ajouté le 26 octobre 2026 après l'audit : `serve{patient: prison sentence}` comptait comme un employeur faux, `write{agent: le
+# scénariste}` comme un compositeur faux, `receive{patient: certification}` comme une distinction fausse (9 des 100 « écrit faux » lus).
 RELATIONS_TAKALAYA: dict[str, dict] = {
     "director": dict(liens=[], evenements=[("direct", {"patient"}, {"agent"})]),
     "date of birth": dict(liens=["naissance"], evenements=[("bear", {"agent", "patient"}, {"moment"})], date=True),
@@ -85,13 +88,16 @@ RELATIONS_TAKALAYA: dict[str, dict] = {
     "country of origin": dict(liens=["pays", "nationalite"], evenements=[], stricts={"pays"}),
     "country": dict(liens=["pays"], evenements=[]),
     "performer": dict(liens=[], evenements=[(t, {"patient"}, {"agent"}) for t in ("perform", "sing", "record")]),
-    "composer": dict(liens=[], evenements=[(t, {"patient"}, {"agent"}) for t in ("compose", "write")]),
+    "composer": dict(liens=[], evenements=[(t, {"patient"}, {"agent"}) for t in ("compose", "write")], tetes_strictes={"compose"}),
     "producer": dict(liens=[], evenements=[("produce", {"patient"}, {"agent"})]),
     "educated at": dict(liens=[], evenements=[(t, {"agent", "patient"}, {"lieu", "patient", "origine", "destination"}) for t in ("study", "graduate", "attend", "enrol", "educate", "earn")]),
-    "employer": dict(liens=[], evenements=[(t, {"agent", "patient"}, {"lieu", "destination", "patient", "beneficiaire"}) for t in ("work", "serve", "join", "employ")]),
-    "award received": dict(liens=[], evenements=[(t, {"agent", "patient"}, {"patient"}) for t in ("win", "receive", "award", "garner", "earn")]),
+    "employer": dict(liens=[], evenements=[(t, {"agent", "patient"}, {"lieu", "destination", "patient", "beneficiaire"}) for t in ("work", "serve", "join", "employ")],
+                     tetes_strictes={"employ"}),
+    "award received": dict(liens=[], evenements=[(t, {"agent", "patient"}, {"patient"}) for t in ("win", "receive", "award", "garner", "earn")],
+                           tetes_strictes={"award"}),
     "cause of death": dict(liens=[], evenements=[("die", {"agent", "patient"}, {"cause", "de", "origine"})]),
-    "founded by": dict(liens=[], evenements=[(t, {"patient"}, {"agent"}) for t in ("found", "establish", "form", "start", "create")]),
+    "founded by": dict(liens=[], evenements=[(t, {"patient"}, {"agent"}) for t in ("found", "establish", "form", "start", "create")],
+                       tetes_strictes={"found", "establish"}),
     "publisher": dict(liens=[], evenements=[("publish", {"patient"}, {"agent"})]),
     "editor": dict(liens=[], evenements=[("edit", {"patient"}, {"agent"})]),
     "creator": dict(liens=[], evenements=[("create", {"patient"}, {"agent"})]),
@@ -136,11 +142,49 @@ def meme_nom_a_peu_pres(a: str, b: str) -> bool:
     au moins deux (ou un seul, de cinq lettres au moins, quand le long n'en a pas plus de deux : « Wunna » ≈ « maung wunna »).
     Exemple : « John Stuart » ≈ « john stuart lord mount stuart » ; « Theoderic the Great » ≈ « theoderic the great king of the ostrogoths » ;
     « H. Lawrence » ≠ « katherine mansfield » ; « Stuart » ≠ « john stuart lord mount stuart » (un seul mot, trop ambigu)."""
+    if numeros_differents(a, b):
+        return False
     ma, mb = mots_de_contenu(a), mots_de_contenu(b)
     court, long_ = (ma, mb) if len(ma) <= len(mb) else (mb, ma)
     if not court or not court <= long_:
         return False
     return len(court) >= 2 or (len(long_) <= 2 and len(next(iter(court))) >= 5)
+
+
+NUMERO_REGNAL = re.compile(r"(?<!\w)(i{1,3}|iv|v|vi{1,3}|ix|x|xi{1,3}|\d+(?:st|nd|rd|th))(?!\w)")
+
+
+def numeros_differents(a: str, b: str) -> bool:
+    """Deux noms qui portent chacun un numéro (régnal ou ordinal) et pas le même : « Frederick II » / « frederick iii of sicily », « George
+    Compton, 6th Earl » / « george compton 4th earl » — deux personnes. Corrigé le 26 octobre 2026 après l'audit (`audit_banc.py`) : 3 des 100
+    « écrit faux » lus étaient un autre numéro du même prénom."""
+    na, nb = set(NUMERO_REGNAL.findall(a.lower())), set(NUMERO_REGNAL.findall(b.lower()))
+    return bool(na) and bool(nb) and not (na & nb)
+
+
+def objet_apparente(objet: str, nom_base: str) -> bool:
+    """La valeur écrite dans la base est-elle l'objet sous une écriture plus courte ou plus longue ? En plus de `meme_nom_a_peu_pres` : tous
+    les mots de l'objet dans le nom de la base avec au plus deux de plus (« Lwów » / « lwów lviv », « Abel » / « king abel denmark », « Perm » /
+    « perm rsfsr ») ; ou tous les mots du nom de la base dans l'objet, dont un de cinq lettres au moins (« Prince Arthur, Duke of Connaught » /
+    « arthur », « Albert I of Germany » / « king albert »), sans numéro différent.
+    Corrigé le 26 octobre 2026 après l'audit : 17 des 100 « écrit faux » lus avaient la bonne valeur sous une autre graphie."""
+    if meme_nom_a_peu_pres(objet, nom_base):
+        return True
+    if not nom_base or numeros_differents(objet, nom_base):
+        return False
+    mo, mb = mots_de_contenu(objet), mots_de_contenu(nom_base)
+    if mo and mo <= mb and len(mb - mo) <= 2 and any(len(m) >= 4 for m in mo):
+        return True
+    return bool(mb) and mb <= mo and any(len(m) >= 5 for m in mb)
+
+
+def sujet_specifique(sujet: str, nom_base: str) -> bool:
+    """Le porteur d'un fait est-il le sujet, et pas un nom plus vague que la résolution a atteint (« william » pour « William II, Duke of
+    Jülich », « the original kings of comedy » pour « The Original Latin Kings of Comedy ») ? Vrai si tous les mots de contenu du sujet sont dans
+    le nom de la base (qui peut être plus long : « john stuart lord mount stuart ») et qu'aucun numéro ne diffère. Sert à « écrit faux » : un
+    fait d'une autre entité ne dit pas que la base se trompe sur le sujet (26 des 100 « écrit faux » lus, 26 octobre 2026)."""
+    ms, mb = mots_de_contenu(sujet), mots_de_contenu(nom_base)
+    return bool(ms) and ms <= mb and not numeros_differents(sujet, nom_base)
 
 
 def titres_apparentes(nom: str, question: dict) -> list[str]:
@@ -166,6 +210,7 @@ def phrase_contient(phrase: str, objet: str, strict: bool = False) -> bool:
     date = variantes_date(objet) if CHIFFRES.search(objet) else None
     if date is not None:
         annee, mois = date
+        annee = annee.lstrip("0") or "0"   # « 1 August 10 » : la base de date écrit « 0010 », la phrase « 10 BC »
         if not re.search(rf"(?<!\d){annee}(?!\d)", phrase):
             return False
         if mois == 0:
@@ -178,25 +223,53 @@ def phrase_contient(phrase: str, objet: str, strict: bool = False) -> bool:
     return any(re.search(r"(?<!\w)" + re.escape(v) + r"(?!\w)", phrase) for v in variantes)
 
 
-def phrase_porteuse(question: dict, sujet: str, objet: str) -> tuple[str, str, str]:
+# Les mots qui disent la relation dans une phrase (racines, en minuscules) : à objet égal, la phrase qui en contient un est préférée. Ajouté
+# le 26 octobre 2026 après l'audit : 9 des 300 « non écrit » lus montraient la première phrase qui cite l'objet (« On 26 November 1761 he
+# married Frances, the widow of George Compton… ») alors qu'une phrase suivante du même paragraphe dit le fait (« Compton was the second son
+# of George Compton, 4th Earl »).
+DECLENCHEURS = {
+    "father": ("son of", "daughter of", "child of", "father", "children of", "sons of", "daughters of", "heir of", " bin ", "ibn "),
+    "mother": ("son of", "daughter of", "child of", "mother", "children of", "sons of", "daughters of", "by his wife", "and his wife", "queen"),
+    "child": ("son", "daughter", "child", "father of", "mother of"),
+    "spouse": ("married", "wife", "husband", "spouse", "consort", "widow", "union"),
+    "sibling": ("brother", "sister", "sibling"),
+    "place of birth": ("born", "birth", "native", "b."),
+    "place of death": ("died", "death", "killed", "d.", "–", "- "),
+    "place of burial": ("buried", "burial", "interred", "grave", "resting place", "tomb", "mausoleum"),
+    "date of birth": ("born", "(", "b."), "date of death": ("died", "(", "d."),
+    "educated at": ("graduat", "studied", "educated", "attended", "alumn", "student", "degree", "school"),
+    "employer": ("work", "professor", "employ", "joined", "served", "faculty", "president", "member"),
+    "director": ("direct", "film by", "documentary by"), "composer": ("compos", "music", "score"),
+    "performer": ("perform", "recorded", "sung", "single", "album", "hit for"),
+    "cause of death": ("died", "death", "of a"), "founded by": ("found", "establish", "created"),
+    "inception": ("found", "establish", "opened", "formed", "created", "debuted", "since"),
+    "publication date": ("released", "film", "published", "premiere", "album", "single"),
+    "award received": ("award", "won", "prize", "recipient", "received", "medal"),
+}
+
+
+def phrase_porteuse(question: dict, sujet: str, objet: str, relation: str = "") -> tuple[str, str, str]:
     """La phrase du contexte qui porte le fait : (titre du paragraphe, phrase, mode), ou ("", "", "") si aucune.
 
     Exemple : pour (Blind Shaft, director, Li Yang) et le paragraphe « Blind Shaft » dont une phrase est « Blind Shaft is a 2003 film
     directed by Li Yang », rend ("Blind Shaft", cette phrase, "article du sujet, sujet nommé").
-    Ce qu'elle fait : (1) dans le paragraphe dont le titre est le sujet, la première phrase qui contient l'objet — le mode dit si le sujet
+    Ce qu'elle fait : (1) dans le paragraphe dont le titre est le sujet, la première phrase qui contient l'objet et un mot de la relation
+    (`DECLENCHEURS`), à défaut la première qui contient l'objet — le mode dit si le sujet
     y est nommé ou implicite (« He was born… ») ; (2) sinon, dans tout paragraphe, la première phrase qui contient les deux ; (3) sinon,
     dans le paragraphe dont le titre est l'objet, une phrase qui contient le sujet (« Y is the father of S » dans l'article de Y).
     """
     forme_sujet, forme_objet = forme_du_titre(sujet), forme_du_titre(objet)
     contexte = question.get("context", [])
+    declencheurs = DECLENCHEURS.get(relation, ())
     for titre, phrases in contexte:
         if forme_du_titre(titre) != forme_sujet:
             continue
-        for phrase in phrases:
+        candidates = [p for p in phrases if phrase_contient(p.lower(), objet)]
+        if candidates:
+            phrase = next((p for p in candidates if any(d in p.lower() for d in declencheurs)), candidates[0])
             bas = phrase.lower()
-            if phrase_contient(bas, objet):
-                mode = "article du sujet, sujet nommé" if phrase_contient(bas, sujet) else "article du sujet, sujet implicite"
-                return titre, phrase, mode
+            mode = "article du sujet, sujet nommé" if phrase_contient(bas, sujet) else "article du sujet, sujet implicite"
+            return titre, phrase, mode
     for titre, phrases in contexte:
         for phrase in phrases:
             bas = phrase.lower()
@@ -268,6 +341,7 @@ class Banc:
         if table is None:
             return []
         stricts = table.get("stricts")
+        tetes_strictes = {self.tete(t) for t in table.get("tetes_strictes", ())} if "tetes_strictes" in table else None
         out: list[tuple[int, str, int, bool]] = []
         for s in sujets:
             if self.base.is_compound(s):
@@ -291,9 +365,10 @@ class Banc:
                 parties = [(self.roles.get(r, ""), p) for r, p in self.base.parts(ev)]
                 if not any(p == s and r in roles_sujet for r, p in parties):
                     continue
+                tete_stricte = tetes_strictes is None or self.base.head(ev) in tetes_strictes
                 for r, p in parties:
                     if p != s and r in roles_objet:
-                        out.append((p, self.base.render(ev), s, stricts is None or r in stricts))
+                        out.append((p, self.base.render(ev), s, tete_stricte and (stricts is None or r in stricts)))
         return out
 
     def relies_autrement(self, sujets: set[int], objets: set[int]) -> str:
@@ -349,7 +424,7 @@ class Banc:
             precision = ""
             if cible in objets or (self.etendre([cible]) & objets):
                 precision = "exact"
-            elif not est_date and not self.base.is_compound(cible) and meme_nom_a_peu_pres(objet, self.base.name(cible) or ""):
+            elif not est_date and not self.base.is_compound(cible) and objet_apparente(objet, self.base.name(cible) or ""):
                 precision = "graphie"   # « john stuart lord mount stuart » écrit pour « John Stuart » : le fait est là, sous un autre nom
             elif valeur_preuve is not None:
                 m = VALEUR_DATE.search(self.base.render(cible))
@@ -365,10 +440,10 @@ class Banc:
                 resultat.update(verdict="écrit juste", precision="générique", base=[lien])
                 return resultat
         # 2. la phrase
-        titre, phrase, lecture = phrase_porteuse(question, sujet, objet)
+        titre, phrase, lecture = phrase_porteuse(question, sujet, objet, relation)
         resultat.update(titre=titre, phrase=phrase, lecture=lecture)
         textes = sorted({t for _, t, _, _ in faits})[:3]
-        faux = [t for _, t, _, strict in faits if strict]
+        faux = [t for _, t, s, strict in faits if strict and (s in ids_s_titres or sujet_specifique(sujet, self.base.name(s) or ""))]
         if not phrase:
             resultat.update(verdict="absent des paragraphes", base=textes, sous_cause="autre objet écrit" if faux else "")
             return resultat
@@ -394,8 +469,11 @@ class Banc:
 
 # ── les deux mesures ──
 
-def mesurer(base, questions: list[dict], banc: Banc | None = None, exemples_max: int = 5) -> dict:
-    """La table des verdicts par relation sur tous les faits de preuve des questions, avec les exemples."""
+def mesurer(base, questions: list[dict], banc: Banc | None = None, exemples_max: int = 5, faits: list | None = None) -> dict:
+    """La table des verdicts par relation sur tous les faits de preuve des questions, avec les exemples.
+
+    Avec `faits` (une liste), chaque verdict y est ajouté, avec le rang de sa question et de son fait de preuve (`q`, `f`) : c'est ce que
+    `audit_banc.py` tire au sort et ce que `tracer_fait.py` rejoue."""
     banc = banc or Banc(base)
     par_relation: dict[str, Counter] = defaultdict(Counter)
     total: Counter = Counter()
@@ -404,9 +482,11 @@ def mesurer(base, questions: list[dict], banc: Banc | None = None, exemples_max:
     sous_causes_par_relation: dict[str, Counter] = defaultdict(Counter)
     exemples: dict[str, dict[str, list]] = defaultdict(lambda: {"non écrit": [], "écrit faux": []})
     exemples_causes: dict[str, dict] = {}
-    for q in questions:
-        for sujet, relation, objet in q.get("evidences", []):
+    for rang_q, q in enumerate(questions):
+        for rang_f, (sujet, relation, objet) in enumerate(q.get("evidences", [])):
             v = banc.verdict(q, sujet, relation, objet)
+            if faits is not None:
+                faits.append({"q": rang_q, "f": rang_f, **v})
             par_relation[relation]["total"] += 1
             par_relation[relation][v["verdict"]] += 1
             total[v["verdict"]] += 1
@@ -543,6 +623,7 @@ def main(argv: list[str] | None = None) -> None:
                    help="le fichier des démonstrations du marcheur (§8.1.2) ; « - » pour ne pas classer les questions sans chemin")
     p.add_argument("--limite", type=int, default=None)
     p.add_argument("--sortie", type=Path, default=RACINE_POC / "data" / "mesures" / "banc_extracteur", help="sans extension : .json et .txt")
+    p.add_argument("--faits", type=Path, default=None, help="écrit aussi chaque verdict, un par ligne (JSONL), pour audit_banc.py")
     args = p.parse_args(argv)
     import takalaya
 
@@ -555,7 +636,13 @@ def main(argv: list[str] | None = None) -> None:
         questions = questions[: args.limite]
     t0 = time.time()
     banc = Banc(base)
-    rapport = mesurer(base, questions, banc)
+    faits: list | None = [] if args.faits else None
+    rapport = mesurer(base, questions, banc, faits=faits)
+    if args.faits:
+        args.faits.parent.mkdir(parents=True, exist_ok=True)
+        with open(args.faits, "w", encoding="utf-8") as f:
+            for v in faits:
+                f.write(json.dumps(v, ensure_ascii=False) + "\n")
     rapport["base"], rapport["jeu"] = str(args.base), str(args.jeu)
     rapport["duree_s"] = round(time.time() - t0)
     print(f"verdicts en {rapport['duree_s']} s")
