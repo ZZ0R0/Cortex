@@ -119,7 +119,12 @@ faits de preuve du dev de 2Wiki (verdict par fait : écrit juste / écrit faux /
 juste = 100 % des faits que les paragraphes expriment, écrit faux = 0. Point de départ (base canonique 64 bits du 26 octobre) : écrit
 juste 72,7 %, faux 3,9 %, non écrit 21,7 %, absent 1,7 %. **Après la première vague (26 octobre, entités et écriture, identité, lecteur
 appris intégré en passe séparée, banc corrigé) : écrit juste 87,6 %, faux 3,2 %, non écrit 8,2 %, absent 1,1 % ; compose 51,8 %.**
-Le journal de toutes les mesures : `poc/mesures/tableau.py --afficher`. Pourquoi c'est le levier : une question demande deux ou trois faits, donc
+Le journal de toutes les mesures : `poc/mesures/tableau.py --afficher`.
+**La mesure de « proprement » est le verdict strict du banc (« juste et lu », commit 25c3d33)** : la valeur qu'un lecteur prendrait
+(compte le plus haut) est la bonne. Le verdict « écrit juste » compte juste dès qu'UNE valeur est la bonne et cache la pollution :
+sur la canonique, 87,6 % écrit juste mais 74,5 % juste et lu (3 311 ambigus, 727 où la mauvaise valeur domine) ; avec la consolidation
+du père et de la mère : 76,0 % (father 58 → 68 %). Réserves les plus lourdes : director (2 964 faits avec une valeur fausse en plus de la
+juste), country of citizenship 63 %, place of birth 56 %, spouse 65 %. Pourquoi c'est le levier : une question demande deux ou trois faits, donc
 0,73² ≈ 53 % des questions ont tous leurs faits — c'est le plafond observé du marcheur, qui convertit déjà 78 % de ce que la base permet.
 Les agents de ce chantier tournent sur Opus ; attribution des commits : `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 
