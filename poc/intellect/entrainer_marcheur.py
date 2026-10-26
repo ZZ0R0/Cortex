@@ -42,7 +42,7 @@ sys.path.insert(0, str(RACINE_POC))
 
 from intellect.compose import meme_reponse  # noqa: E402
 from intellect.marcheur import (CASE_REPONDRE, FINALES, H, K, PARENTHESE_FINALE, But, Candidat, Demonstration, Depart, Encodeur, Etat, Graphe,  # noqa: E402
-                                Marcheur, ReseauMarcheur, Sortie, au_test, chaine_de_preuves, charger, demo_guidee, exemples_de_demonstration,
+                                Marcheur, ReseauMarcheur, Sortie, au_test, chaine_de_la_question, charger, demo_guidee, exemples_de_demonstration,
                                 finale_attendue, lots,
                                 Tenseurs, nom_de_sortie, partage, perte_cases_justes, plus_courts_chemins, profil_par_question,
                                 profil_remettre, sous_buts)
@@ -97,8 +97,8 @@ def preparer_question(q: dict) -> dict:
         if guidees:
             # la démonstration guidée par la chaîne de preuves (un bond = un fait nommé par la question) ; pour une entité seule, la chaîne
             # doit finir sur la réponse (sinon elle décrit autre chose) ; pour deux entités, elle finit sur le sous-but
-            chaine = chaine_de_preuves(q, texte)
-            if chaine and (deux or meme_reponse(chaine[-1][1], q["answer"]) or meme_reponse(q["answer"], chaine[-1][1])):
+            chaine = chaine_de_la_question(q, texte, deux)
+            if chaine:
                 d = demo_guidee(g, e, chaine)
         par_preuves.append(d is not None)
         if d is None:
@@ -638,7 +638,7 @@ def main(argv: list[str] | None = None) -> None:
     t0 = time.time()
     torch.manual_seed(args.graine)
     random.seed(args.graine)
-    suffixe = f"{args.base.stem}.{args.mode}{'.sauts' if args.sauts else ''}{'.guidees' if args.demos == 'guidees' else ''}{'' if args.sans_alias_gratuit else '.alias'}"   # les démonstrations dépendent des sorties : avec l'alias gratuit, un autre cache
+    suffixe = f"{args.base.stem}.{args.mode}{'.sauts' if args.sauts else ''}{'.guidees' if args.demos == 'guidees' else ''}{'' if args.sans_alias_gratuit else '.alias'}.d2"   # les démonstrations dépendent des sorties : avec l'alias gratuit, un autre cache ; « d2 » : la version des démonstrations (26 octobre : coupure à R_MAX qui garde les faits, démonstrations guidées réparées), un cache d'avant n'est pas relu
     global LONGUEUR_MAX
     LONGUEUR_MAX = H if args.demos == "guidees" else LONGUEUR_DEMO          # une démonstration guidée fait jusqu'à H pas (deux bonds de deux)
 

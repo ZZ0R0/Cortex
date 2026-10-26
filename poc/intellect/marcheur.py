@@ -61,7 +61,8 @@ RACINE_POC = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RACINE_POC))
 
 from ingestion.dates import analyser_date_texte, valeur_de_date  # noqa: E402
-from intellect.compose import meme_pays, meme_reponse, pays_canonique  # noqa: E402  (la reconnaissance des réponses et la décision « compose »)
+from intellect.compose import (TITRES_DE_PERSONNE, meme_lieu, meme_pays, meme_personne, meme_reponse, normaliser_nom,  # noqa: E402
+                               pays_canonique)  # (la reconnaissance des réponses et la décision « compose »)
 from intellect.plongements import Plongements  # noqa: E402
 from intellect.sans_modele import normaliser  # noqa: E402
 
@@ -295,7 +296,16 @@ class Graphe:
             groupes.setdefault(s.cle_relation, []).append(s)
         rels = [Relation(c[0], c[1], c[2], c[3], cibles[: self.k], sum(x.compte for x in cibles)) for c, cibles in groupes.items()]
         rels.sort(key=lambda x: (-x.total, -len(x.cibles), x.genre, x.role))
-        rels = rels[: self.r_max]
+        if len(rels) > self.r_max:
+            # la coupure à `r_max` garde d'abord les liens de fait (rôles de ROLES_FAITS), puis les événements, puis les liens génériques ;
+            # l'ordre des relations gardées reste celui des comptes. Sans cette priorité, `david lynch` (68 relations) perdait
+            # `→lieu_naissance→ missoula montana` (compte 1) derrière 64 relations plus comptées, presque toutes `→agent→ verbe`.
+            def priorite(r: Relation) -> int:
+                if r.genre == "lien":
+                    return 0 if self.nom_du_role.get(r.role, "") in ROLES_FAITS else 2
+                return 1
+            gardees = set(sorted(range(len(rels)), key=lambda i: (priorite(rels[i]), i))[: self.r_max])
+            rels = [r for i, r in enumerate(rels) if i in gardees]
         if self.sauts:
             for genre in SAUTS:
                 cibles = [s for s in self.sorties_de_saut(noeud) if s.genre == genre]
@@ -404,7 +414,8 @@ class Depart:
     resolveur)` trouve les entités dans la question seule (la mesure honnête).
     Exemple : « Which film came out first, Blind Shaft or The Mask Of Fu Manchu? » avec les titres « Blind Shaft », « The Mask of Fu
     Manchu », « Charles Brabin »… → `[("Blind Shaft", 639), ("The Mask of Fu Manchu", 481)]`, dans l'ordre de la question.
-    Ce qu'elle fait (`titres`) : chaque titre (avec et sans sa parenthèse finale) est cherché en minuscules dans la question ; les plus
+    Ce qu'elle fait (`titres`) : chaque titre (avec et sans sa parenthèse finale) est cherché en minuscules dans la question, entre deux
+    frontières de mot (sinon le titre « LE » se trouvait dans « released » et « Movie (disambiguation) » dans « movies ») ; les plus
     longs d'abord, sans recouvrement ; chaque titre trouvé est résolu en notion par `Resolveur.resoudre`. Sans contexte (une question posée
     à la main), repli : les suites de mots en casse de titre.
     """
@@ -427,7 +438,8 @@ class Depart:
             for forme in {t.lower(), PARENTHESE_FINALE.sub("", t.lower())}:
                 if len(forme) < 2:
                     continue
-                for m in re.finditer(re.escape(forme), ql):
+                # entre deux frontières de mot : le titre « LE » n'est pas dans « released », ni « Movie » dans « movies »
+                for m in re.finditer(r"(?<!\w)" + re.escape(forme) + r"(?!\w)", ql):
                     trouves.append((m.start(), m.end(), t))
         trouves.sort(key=lambda x: -(x[1] - x[0]))
         pris: list[tuple[int, int, str]] = []
@@ -471,23 +483,43 @@ class But:
     inconnus), un pays par son nom canonique, le reste par le texte normalisé (« del norte colorado » vaut pour « Colorado »). C'est le côté
     des étiquettes (la réponse connue), pas la politique.
 
-    Exemple : `But(graphe, "April 17, 1882")(date{valeur: 18820417})` → vrai ; `But(graphe, "United States")(american)` → vrai.
+    Exemple : `But(graphe, "April 17, 1882")(date{valeur: 18820417})` → vrai ; `But(graphe, "United States")(american)` → vrai ;
+    `But(graphe, "Alain Robbe-Grillet")(alain robbe grillet)` → vrai (le tiret vaut une espace : la base écrit les noms sans tiret).
+    Trois niveaux (`niveau`), du plus sûr au plus large :
+    - `exact` : le nom normalisé égal (avec ou sans tiret), la date par sa valeur, le pays par son nom canonique ;
+    - `defaut` : `exact`, plus un nom qui finit par l'attendu (« del norte colorado » pour « Colorado ») — le comportement d'avant ;
+    - `large` : `defaut`, plus un lieu sans ses englobants (`compose.meme_lieu` : « béziers hérault » pour « Béziers »), une personne sans
+      ses titres (`compose.meme_personne`), et un nom qui COMMENCE par l'attendu (« davao city » pour « Davao », « tisch school arts » pour
+      « Tisch », « forest lawn memorial park cemetery » pour « Forest Lawn Memorial Park » : 2Wiki abrège l'objet que l'article écrit en
+      entier). Le large ramasse aussi des coïncidences (« ricky davao ») : `demo_guidee` ne s'en sert que si l'exact ne trouve rien d'aussi court.
+    Les alias d'un nœud comptent comme lui (sauf pour une date).
     """
 
-    def __init__(self, graphe: Graphe, attendu: str) -> None:
+    def __init__(self, graphe: Graphe, attendu: str, niveau: str = "defaut") -> None:
         self.g = graphe
         self.attendu = attendu
+        self.niveau = niveau
         d = analyser_date_texte(attendu)
         self.date = valeur_de_date(d) if d else None       # « 18820417 », « 18820000 »
         self.pays = pays_canonique(attendu)
         self.norme = normaliser(attendu)
+        self.norme_nom = normaliser_nom(attendu)           # « alain robbe grillet » (le tiret en espace), `normaliser` donne « alain robbegrillet »
         self.cache: dict[int, bool] = {}
+        self.cache_direct: dict[int, bool] = {}
 
     def __call__(self, noeud: int) -> bool:
         r = self.cache.get(noeud)
         if r is None:
-            r = self._juste(noeud) or (self.date is None and any(self._juste(a) for a in self.g.alias(noeud)))
+            r = self.direct(noeud) or (self.date is None and any(self.direct(a) for a in self.g.alias(noeud)))
             self.cache[noeud] = r
+        return r
+
+    def direct(self, noeud: int) -> bool:
+        """Le nœud lui-même est l'attendu (sans passer par ses alias) : c'est ce qui départage deux nœuds d'arrivée d'un bond."""
+        r = self.cache_direct.get(noeud)
+        if r is None:
+            r = self._juste(noeud)
+            self.cache_direct[noeud] = r
         return r
 
     def _juste(self, noeud: int) -> bool:
@@ -506,8 +538,17 @@ class But:
             p = pays_canonique(nom)
             if p is not None:
                 return p == self.pays
-        n = normaliser(nom)
-        return n == self.norme or (len(self.norme) >= 4 and n.endswith(" " + self.norme))
+        n, nn = normaliser(nom), normaliser_nom(nom)
+        if n == self.norme or (nn == self.norme_nom and nn):
+            return True
+        if self.niveau == "exact":
+            return False
+        if len(self.norme) >= 4 and n.endswith(" " + self.norme):
+            return True
+        if self.niveau != "large":
+            return False
+        return (meme_lieu(nom, self.attendu) or meme_personne(nom, self.attendu)
+                or (len(self.norme_nom) >= 4 and nn.startswith(self.norme_nom + " ")))
 
 
 @dataclass
@@ -1484,22 +1525,47 @@ def partage(question: str) -> str:
     return "validation" if h % 10 == 1 else "entrainement"
 
 
-def sous_buts(q: dict, entites: list[tuple[str, int | None]]) -> list[str | None]:
-    """Pour une question à deux entités, ce que chaque marche doit atteindre, lu dans les preuves de 2Wiki (`evidences`, les triplets
-    (sujet, relation, objet)) : on part du titre de l'entité et on suit les triplets de sujet en objet jusqu'au bout.
-    Exemple : El Tonto → director → Charlie Day → date of birth → « February 9, 1976 » : le sous-but de l'entité 1 est cette date."""
-    out: list[str | None] = []
-    for texte, _ in entites[:2]:
-        sujet = normaliser(PARENTHESE_FINALE.sub("", texte))
-        but = None
-        for _ in range(4):
-            suivant = next((o for s, _, o in q.get("evidences", []) if normaliser(PARENTHESE_FINALE.sub("", s)) == sujet), None)
-            if suivant is None:
-                break
-            but = suivant
-            sujet = normaliser(PARENTHESE_FINALE.sub("", suivant))
-        out.append(but)
-    return out
+RANG_DE_NOM = re.compile(r"^(?:\d+(?:st|nd|rd|th)|[ivx]+|jr|sr)$")   # « 2nd », « iii », « jr » : un rang ne se confond jamais avec un autre
+
+
+def mots_de_nom(texte: str) -> list[str]:
+    """Les mots porteurs d'un nom de preuve : sans parenthèses ni guillemets, sans titres ni particules (`compose.TITRES_DE_PERSONNE`).
+    Exemple : « Margaret Beaufort, Countess of Richmond » → [« margaret », « beaufort », « richmond »] ; « Eochaid (or Eochu) Ailtlethan »
+    → [« eochaid », « ailtlethan »]."""
+    t = re.sub(r"\([^)]*\)", " ", texte or "").replace('"', " ")
+    return [m for m in normaliser_nom(t).split() if m not in TITRES_DE_PERSONNE]
+
+
+def ressemblance_de_noms(a: str, b: str, mots_min: int = 1) -> int:
+    """Deux noms d'une même chaîne de preuves désignent-ils la même entité ? 2 : le même nom normalisé (parenthèses ôtées) ; 1 : les mots
+    porteurs de l'un sont tous dans l'autre (une initiale vaut un mot qui commence par elle, deux rangs sans rang commun s'excluent, le plus court
+    a au moins `mots_min` mots porteurs) ; 0 sinon.
+
+    À quoi ça sert : 2Wiki écrit le sujet d'un fait comme la première phrase de l'article, pas comme le titre ni comme l'objet du fait
+    précédent : « Philip V » (objet de « spouse ») puis « Philip V of Spain » (sujet de « father ») ; le titre « Clara Novello » et le sujet
+    « Clara Anastasia Novello » ; « Albert G. Simms » et « Albert Gallatin Simms ». Lue à l'égalité stricte, la chaîne s'arrêtait au
+    premier bond (ou n'avait aucun bond) : 22 des 60 premières questions sachables où la démonstration guidée échouait.
+    Exemple : (« Arthur Gore, 2nd Earl of Arran », « Arthur Saunders Gore, 2nd Earl of Arran ») → 1 ; (« Arthur Gore, 1st Earl of Arran »,
+    « Arthur Gore, 2nd Earl of Arran ») → 0 (deux rangs) ; (« Hungarian », « Hungarian Rhapsody (1979 film) », mots_min=2) → 0.
+    """
+    na = normaliser_nom(re.sub(r"\([^)]*\)", " ", a or ""))
+    nb = normaliser_nom(re.sub(r"\([^)]*\)", " ", b or ""))
+    if na and na == nb:
+        return 2
+    ma, mb = mots_de_nom(a), mots_de_nom(b)
+    if not ma or not mb:
+        return 0
+    rangs_a, rangs_b = {m for m in ma if RANG_DE_NOM.match(m)}, {m for m in mb if RANG_DE_NOM.match(m)}
+    if rangs_a and rangs_b and not rangs_a & rangs_b:
+        return 0
+    petit, grand = sorted((ma, mb), key=len)
+    if len(petit) < mots_min:
+        return 0
+
+    def dedans(m: str) -> bool:
+        return m in grand or (len(m) == 1 and any(g.startswith(m) for g in grand))
+
+    return 1 if all(dedans(m) for m in petit) else 0
 
 
 def chaine_de_preuves(q: dict, texte: str) -> list[tuple[str, str]]:
@@ -1507,16 +1573,71 @@ def chaine_de_preuves(q: dict, texte: str) -> list[tuple[str, str]]:
 
     Exemple : « Who is the mother of the director of film Polish-Russian War (Film)? », entité « Polish-Russian War (Film) » →
     [("director", "Xawery Żuławski"), ("mother", "Małgorzata Braunek")] ; pour une comparaison, un seul bond par entité
-    ([("publication date", "2003")]). Ce qu'elle fait : comme `sous_buts`, mais garde chaque bond au lieu du dernier seulement.
+    ([("publication date", "2003")]) ; « Maria Luisa of Savoy » → [("spouse", "Philip V"), ("father", "Louis, Grand Dauphin")] alors que la
+    seconde preuve a pour sujet « Philip V of Spain ».
+    Ce qu'elle fait : depuis le titre de l'entité, prend la preuve pas encore employée dont le sujet ressemble le plus au sujet courant
+    (`ressemblance_de_noms` : le même nom d'abord, sinon un nom inclus dans l'autre ; à égalité, la première dans l'ordre de 2Wiki), et
+    continue depuis son objet ; au plus 4 bonds, chaque preuve une fois. Depuis un objet, l'inclusion demande deux mots porteurs au nom
+    court : sinon la valeur « Hungarian » (nationalité du premier réalisateur) se prolongeait dans « Hungarian Rhapsody (1979 film) », le
+    film de l'autre entité ; depuis le titre, un mot suffit (le sujet « Olaf » pour le titre « Olaf (II) Haraldsen »).
     """
-    sujet = normaliser(PARENTHESE_FINALE.sub("", texte))
+    preuves = list(q.get("evidences", []))
+    employees: set[int] = set()
+    sujet = texte
     out: list[tuple[str, str]] = []
     for _ in range(4):
-        suivant = next(((r, o) for s, r, o in q.get("evidences", []) if normaliser(PARENTHESE_FINALE.sub("", s)) == sujet), None)
-        if suivant is None:
+        meilleur: tuple[int, int] | None = None
+        for i, (s, _, _) in enumerate(preuves):
+            if i in employees:
+                continue
+            score = ressemblance_de_noms(s, sujet, mots_min=1 if not out else 2)
+            if score and (meilleur is None or score > meilleur[0]):
+                meilleur = (score, i)
+        if meilleur is None:
             break
-        out.append(suivant)
-        sujet = normaliser(PARENTHESE_FINALE.sub("", suivant[1]))
+        employees.add(meilleur[1])
+        _, r, o = preuves[meilleur[1]]
+        out.append((r, o))
+        sujet = o
+    return out
+
+
+def chaine_de_la_question(q: dict, texte: str, deux: bool) -> list[tuple[str, str]]:
+    """La chaîne de preuves qu'une démonstration guidée suit depuis l'entité `texte`.
+
+    À quoi ça sert : pour une question à une entité, la chaîne doit finir sur la réponse (sinon elle décrit autre chose) et s'y arrêter.
+    Quand les noms ne se lisent pas de proche en proche (« Charles VII of Naples » objet, « Charles III of Spain » sujet : le même roi sous
+    deux règnes ; « Kaneto Shindō » puis « Shindo »), les preuves de 2Wiki d'une question à une entité sont données dans l'ordre de la
+    chaîne : on les prend dans cet ordre.
+    Exemple : « Who is Ferdinand I Of The Two Sicilies's paternal grandfather? », preuves [(Ferdinand I…, father, Charles VII of Naples),
+    (Charles III of Spain, father, Philip V)], réponse « Philip V » → [("father", "Charles VII of Naples"), ("father", "Philip V")].
+    Ce qu'elle fait : `chaine_de_preuves` ; pour deux entités, rien de plus ; pour une, coupée au premier bond dont l'objet est la réponse
+    (`meme_reponse`), sinon les preuves dans leur ordre si la dernière a la réponse pour objet, sinon rien.
+    """
+    chaine = chaine_de_preuves(q, texte)
+    if deux:
+        return chaine
+
+    def est_reponse(o: str) -> bool:
+        return meme_reponse(o, q["answer"]) or meme_reponse(q["answer"], o)
+
+    fin = next((i for i, (_, o) in enumerate(chaine) if est_reponse(o)), None)
+    if fin is not None:
+        return chaine[:fin + 1]
+    preuves = q.get("evidences", [])
+    if preuves and est_reponse(preuves[-1][2]):
+        return [(r, o) for _, r, o in preuves]
+    return []
+
+
+def sous_buts(q: dict, entites: list[tuple[str, int | None]]) -> list[str | None]:
+    """Pour une question à deux entités, ce que chaque marche doit atteindre : le dernier objet de la chaîne de preuves de l'entité
+    (`chaine_de_preuves`). Exemple : El Tonto → director → Charlie Day → date of birth → « February 9, 1976 » : le sous-but de l'entité 1 est
+    cette date."""
+    out: list[str | None] = []
+    for texte, _ in entites[:2]:
+        c = chaine_de_preuves(q, texte)
+        out.append(c[-1][1] if c else None)
     return out
 
 
@@ -1528,7 +1649,34 @@ def _arrivee(graphe: Graphe, depart: int, chemin: list[tuple[int, int]]) -> int:
     return graphe.sorties(n)[i].cible
 
 
-def demo_guidee(graphe: Graphe, depart: int, chaine: list[tuple[str, str]], h_par_bond: int = 2, chemins_max: int = 6) -> Demonstration | None:
+def bonds_possibles(graphe: Graphe, departs: list[int], objet: str, h: int = 2, chemins_max: int = 6) -> list[tuple[int, Demonstration, But]]:
+    """Les façons de faire un bond de la chaîne de preuves : les plus courts chemins (≤ `h` pas, sorties directes) d'un des nœuds de
+    départ vers l'objet du fait, la plus sûre d'abord.
+
+    À quoi ça sert : l'objet du fait précédent peut être plusieurs nœuds (« björk » et « icelandic musician björk », tous deux à un pas du
+    morceau « Pluto ») ; un seul porte le fait suivant (`björk →lieu_naissance→ reykjavík`). L'objet peut être écrit plus court par 2Wiki que
+    par la base (« Davao » pour `davao city`). Et le niveau large peut trouver une coïncidence plus courte que le vrai nœud (`louis iii count
+    of blois` → un « louis » à un pas, quand `louis ii count of blois` est à deux) : c'est le bond suivant qui départage, d'où une liste.
+    Exemple : départs [`icelandic musician björk`, `björk`], objet « Reykjavík » → [(`björk`, la démonstration d'un pas `→lieu_naissance→`,
+    le but exact)] (rien depuis le premier départ).
+    Ce qu'elle fait : pour chaque départ, dans l'ordre donné (le meilleur d'abord), la recherche en largeur vers `But(objet, "exact")` et vers
+    `But(objet, "large")` ; les deux sont proposées, la plus courte d'abord, l'exacte d'abord à longueur égale (et le large n'est pas repris
+    s'il arrive aux mêmes nœuds que l'exact). Rend des (départ, démonstration, but).
+    """
+    out: list[tuple[int, Demonstration, But]] = []
+    for s in departs:
+        options = []
+        for rang, niveau in enumerate(("exact", "large")):
+            but = But(graphe, objet, niveau)
+            d = plus_courts_chemins(graphe, s, but, h=h, sorties_fn=graphe.sorties_directes, chemins_max=chemins_max)
+            if d is not None and d.chemins and all(d.buts != o[2].buts for o in options):
+                options.append((d.longueur, rang, d, but))
+        out += [(s, d, but) for _, _, d, but in sorted(options, key=lambda o: (o[0], o[1]))]
+    return out
+
+
+def demo_guidee(graphe: Graphe, depart: int, chaine: list[tuple[str, str]], h_par_bond: int = 2, chemins_max: int = 6,
+                essais_max: int = 64) -> Demonstration | None:
     """La démonstration guidée par les preuves : un plus court chemin par bond de la chaîne (≤ `h_par_bond` pas, sorties directes), de
     l'entité à l'objet du premier bond, puis de là à l'objet du suivant, mis bout à bout. Rien si un bond n'a pas de chemin.
 
@@ -1539,28 +1687,45 @@ def demo_guidee(graphe: Graphe, depart: int, chaine: list[tuple[str, str]], h_pa
     Exemple : depuis `polish russian war`, chaîne [("director", "Xawery Żuławski"), ("mother", "Małgorzata Braunek")] →
     `Demonstration(longueur=2, …)` de rôles « patient→agent(direct) · enfant→parent(parent) » ; chaîne [("director", "Li Yang")] (un
     autre film) → `None`.
-    Ce qu'elle fait : pour chaque bond, `plus_courts_chemins` depuis le nœud courant vers `But(graphe, objet)` ; les bonnes sorties
-    (`bons`) de chaque bond s'additionnent ; les chemins sont les concaténations de ceux qui se suivent (le bond suivant part du nœud
-    d'arrivée du premier chemin gardé) ; `longueur` est la somme ; `buts` ceux du dernier bond.
+    Ce qu'elle fait : une recherche en profondeur sur les bonds : pour chaque bond, les façons de le faire (`bonds_possibles`) depuis les
+    nœuds d'arrivée du bond précédent (ceux dont le nom est l'objet d'abord, puis ceux qui ne le sont que par un alias ou par le niveau
+    large) ; la première suite de bonds qui va jusqu'au bout est gardée (au plus `essais_max` bonds essayés). Quand le bond suivant part
+    d'un seul des nœuds d'arrivée, le bond précédent est recalculé vers lui seul : ses bonnes sorties (`bons`) ne mènent plus aux autres
+    (avant, elles menaient à tous, et la suite partait toujours du premier chemin trouvé, même quand c'était l'autre nœud qui portait le
+    fait suivant). Les bonnes sorties des bonds s'additionnent ; les chemins sont les concaténations de ceux des bonds ; `longueur` est la
+    somme ; `buts` ceux du dernier bond.
     """
-    courant = depart
+    essais = [0]
+
+    def suite(k: int, departs: list[int]) -> list[Demonstration] | None:
+        if k == len(chaine):
+            return []
+        for s, d, but in bonds_possibles(graphe, departs, chaine[k][1], h=h_par_bond, chemins_max=chemins_max):
+            essais[0] += 1
+            if essais[0] > essais_max:
+                return None
+            reste = suite(k + 1, sorted(d.buts, key=lambda n: (not but.direct(n), n)))
+            if reste is not None:
+                if reste and len(d.buts) > 1:
+                    vers = reste[0].depart
+                    restreint = plus_courts_chemins(graphe, s, lambda n, v=vers: n == v, h=d.longueur, sorties_fn=graphe.sorties_directes,
+                                                    chemins_max=chemins_max)
+                    d = restreint if restreint is not None else d
+                return [d] + reste
+        return None
+
+    segments = suite(0, [depart])
+    if segments is None:
+        return None
     bons: dict[int, set[int]] = {}
     chemins: list[list[tuple[int, int]]] = [[]]
-    longueur = developpes = 0
-    buts: set[int] = {depart}
-    for _, objet in chaine:
-        d = plus_courts_chemins(graphe, courant, But(graphe, objet), h=h_par_bond, sorties_fn=graphe.sorties_directes, chemins_max=chemins_max)
-        if d is None or not d.chemins:
-            return None
+    for d in segments:
         for n, v in d.bons.items():
             bons.setdefault(n, set()).update(v)
         chemins = [c1 + c2 for c1 in chemins for c2 in d.chemins][:chemins_max]
-        longueur += d.longueur
-        developpes += d.developpes
-        buts = d.buts
-        courant = _arrivee(graphe, courant, d.chemins[0])
-        chemins = [c for c in chemins if _arrivee(graphe, depart, c) == courant] or chemins[:1]
-    return Demonstration(depart, longueur, {n: sorted(v) for n, v in bons.items()}, buts, chemins, developpes, False)
+    buts = segments[-1].buts if segments else {depart}
+    return Demonstration(depart, sum(d.longueur for d in segments), {n: sorted(v) for n, v in bons.items()}, buts, chemins,
+                         sum(d.developpes for d in segments), False)
 
 
 def finale_attendue(q: dict, entites: list[tuple[str, int | None]]) -> str | None:
@@ -1568,10 +1733,12 @@ def finale_attendue(q: dict, entites: list[tuple[str, int | None]]) -> str | Non
     a = q["answer"].strip().lower()
     if a in ("yes", "no"):
         return "oui" if a == "yes" else "non"
+    reponses = {q["answer"], PARENTHESE_FINALE.sub("", q["answer"])}
     for k, (texte, _) in enumerate(entites[:2]):
-        t = PARENTHESE_FINALE.sub("", texte)
-        if meme_reponse(t, q["answer"]) or meme_reponse(q["answer"], t):
-            return f"entite_{k + 1}"
+        for t in {texte, PARENTHESE_FINALE.sub("", texte)}:
+            # le titre et la réponse, chacun avec et sans sa parenthèse finale : « 1990-Sick (Get 'Em All) » est un titre entier
+            if any(meme_reponse(t, a) or meme_reponse(a, t) for a in reponses):
+                return f"entite_{k + 1}"
     return None
 
 

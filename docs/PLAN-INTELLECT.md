@@ -2054,6 +2054,76 @@ masquait par le vote des homonymes : « Laram Quta (Sud Yungas) » →pays→ `b
 `bolivia` 5) ; (3) la canonique `2wiki-contextes.rkyv` et `2wiki-tout.rkyv` ne sont pas reconstruites (la variante est à côté) ; 2wiki-tout a
 49 977 articles en 19 064 formes partagées.
 
+**Les démonstrations guidées réparées (26 octobre 2026, §8.8 étape 4 ; `poc/intellect/marcheur.py`, `entrainer_marcheur.py`, 5 tests de
+plus dans `test_marcheur.py`).** *Ce que c'est* : une démonstration guidée est le chemin que l'imitation montre au marcheur ; elle suit la
+chaîne de preuves de 2Wiki bond par bond dans la base (« Ronnie Rocket → director → David Lynch », puis « David Lynch → place of birth →
+Missoula, Montana »), un plus court chemin de ≤ 2 pas par bond. *La mesure* : les 6 557 questions de `dev.sachable.json` (tous les faits de
+preuve écrits justes et lus sans ambiguïté), base canonique `2wiki-contextes.rkyv`, départ par les titres, alias gratuit ; deux taux par
+question : « chemin » (une démonstration existe, guidée ou repli vers la réponse) et « preuves » (la démonstration guidée existe pour chaque
+entité). *Avant* : chemin 5 976 (91,1 %), preuves 5 487 (83,7 %) ; 1 070 questions sans démonstration guidée. *Les causes*, la première que
+l'ancien code rencontre en rejouant chaque question, et combien la correction en répare :
+1. **Le but trop strict** (430, 386 réparées) : `But` comparait par `normaliser`, qui supprime le tiret (« Alain Robbe-Grillet » →
+   « alain robbegrillet », la base écrit `alain robbe grillet`) ; un lieu sans ses englobants n'était pas reconnu ; 2Wiki abrège l'objet que
+   l'article écrit en entier (« Davao » pour `davao city`, « Tisch » pour `tisch school arts`, « Grammy » pour `grammy award nomination`).
+   Correction : trois niveaux (`exact` : nom égal avec ou sans tiret, date par valeur, pays canonique ; `defaut` : l'ancien, plus le tiret ;
+   `large` : plus `meme_lieu`, `meme_personne`, et un nom qui commence par l'attendu). Un bond essaie l'exact et le large, le plus court
+   d'abord, l'exact d'abord à longueur égale ; le bond suivant départage (recherche en profondeur sur les bonds, `bonds_possibles`).
+2. **La chaîne de preuves coupée** (429, 344 réparées) : la chaîne se lisait à l'égalité stricte des noms, or 2Wiki écrit le sujet d'un
+   fait comme la première phrase de son article : « Philip V » (objet de spouse) puis « Philip V of Spain » (sujet de father) ; le titre
+   « Clara Novello », le sujet « Clara Anastasia Novello ». Correction : `ressemblance_de_noms` (même nom, ou les mots porteurs de l'un
+   inclus dans l'autre ; une initiale vaut un mot qui commence par elle ; deux rangs sans rang commun s'excluent — « 1st Earl » contre
+   « 2nd Earl » ; depuis un objet, deux mots au moins, sinon « Hungarian » se prolongeait dans « Hungarian Rhapsody (1979 film) ») ; pour une
+   question à une entité, la chaîne s'arrête sur la réponse, et à défaut les preuves sont prises dans leur ordre (« Charles VII of Naples »
+   puis « Charles III of Spain » : le même roi) — `chaine_de_la_question`.
+3. **Le titre pris dans un mot, la réponse à parenthèse** (21, 21) : `Depart.titres_dans` trouvait le titre « LE » dans « released » et
+   « Movie (disambiguation) » dans « movies » ; `finale_attendue` ôtait la parenthèse du titre mais pas de la réponse (« 1990-Sick (Get 'Em
+   All) »). Correction : frontières de mot ; titre et réponse comparés avec et sans parenthèse.
+4. **La coupure à R_MAX = 64 relations** (11, 11) : `david lynch` a 68 relations ; `→lieu_naissance→ missoula montana` (compte 1) tombait
+   derrière 64 relations plus comptées, presque toutes `→agent→ verbe`. Correction : au-delà de R_MAX, les liens de fait (ROLES_FAITS) passent
+   d'abord, puis les événements, puis les liens génériques ; l'ordre des relations gardées reste celui des comptes.
+5. **Le mauvais nœud d'arrivée** (7, 7) : le bond « performer → Björk » arrive sur `björk` et sur `icelandic musician björk` ; le bond suivant
+   partait toujours du premier chemin trouvé, et les bonnes sorties du bond menaient aux deux. Correction : le bond suivant essaie chaque
+   nœud d'arrivée (le nom exact d'abord), et le bond précédent est recalculé vers celui qui a servi.
+6. **La coupure à K = 64 cibles par relation** (6, 1) et **le bond sans chemin de ≤ 2 pas** (166, 9) : des coupures de la base (ci-dessous).
+
+*Après* (même base, même script) : **chemin 6 311 (96,2 %), preuves 6 262 (95,5 %)** ; l'écart chemin − preuves passe de 489 à 49 questions.
+Par type, chemin / preuves, avant → après : comparison 98,9 / 98,9 → 99,9 / 99,9 % (2 113) ; bridge_comparison 99,4 / 95,9 → 99,8 / 99,0 %
+(1 865) ; **compositional 83,5 / 69,3 → 92,8 / 91,3 %** (1 899) ; **inference 65,7 / 43,2 → 85,0 / 84,1 %** (680). 779 des 1 070 réparées ;
+4 « réussites » d'avant ne réussissent plus et elles étaient fausses : la chaîne lue à l'égalité stricte s'arrêtait au réalisateur, le bond de
+la date n'était jamais vérifié (`william wellman`, le fait est sur `william a. wellman`). Contrôle de la qualité : la part des démonstrations
+guidées qui passent par un lien générique reste 0,8 % (85 sur 10 230 marches, contre 73 sur 9 472). Le cache des démonstrations de
+`entrainer_marcheur.py` porte le suffixe `.d2` (un cache d'avant n'est pas relu) ; un modèle entraîné avant voit d'autres indices de
+relations sur les nœuds de plus de 64 relations : à réentraîner.
+
+*Ce qui reste : 295 questions, des coupures de la base*, classées par le premier bond qui échoue (liste :
+`poc/data/jeux/2wiki/dev.sachable.coupures.jsonl`, champ `apres`). Côté sujet — le nœud atteint par le bond précédent ne porte pas le fait,
+un autre nœud le porte (trouvé parmi les sources et les événements de l'objet, par les mots du nom) :
+- **nom plus long** (68 : le nœud atteint contient le nom du porteur) : `highness prince yi seok` / `yi seok` (father → Prince Yi Kang) ;
+  `supreme leader kim jong un` / `kim jong un` (father → Kim Jong-il) ; `lalla latifa hammou` / `lalla latifa` (place of birth → Khenifra) ;
+- **graphie** (42) : `catherine de medici` / `catherine de' medici` (place of birth → Florence) ; `archduke leopold salvator austria` /
+  `archduke leopold salvator of austria` (mother) ; `david nevins jr.` / `david nevins jr` (place of birth → Boston) ;
+- **homonyme ou autre valeur** (33 : le nœud atteint porte la relation, vers une autre valeur) : `przemysław of toszek` (father → Casimir I
+  of Oświęcim ; porteur ressemblant `przemysław of oświęcim`) ; `ferdinand philippe duke of orléans` (mother → Maria Amalia of Naples and
+  Sicily) ; `grand duchess kira kirillovna of russia` (mother → Victoria Melita) ;
+- **nom plus court** (18 : le nœud atteint est contenu dans le nom du porteur) : `william wellman` / `william a. wellman` (date of birth) ;
+  `eleanor aragon` / `eleanor of aragon queen of portugal` (father → Ferdinand I) ; `susan cullen ward` / `susan barbara cullen ward` (date
+  of death).
+Côté objet — le nœud atteint a la relation, mais l'objet n'est pas une notion sous la graphie de 2Wiki (76) :
+- **objet plus court dans la base** (57) : `beatrice of provence` →epoux→ `charles i` (Charles I of Naples) ; `christopher o'neill` →
+  `princess madeleine` ; `fritz wendhausen` → `königstein` (Königstein im Taunus) ;
+- **objet plus long dans la base** (7) : `surender reddy` → `jammikunta karimnagar telangana` (Karimnagar) ; `enrique cahen salaberry` →
+  `premio ace award best cinema director` (ACE Award) ; `catherine elisabeth of brunswick lüneburg` → un groupe nominal fusionné qui
+  commence par `magnus ii duke brunswick lüneburg` ;
+- **fait absent du nœud atteint** (12 + 58 sans porteur ressemblant = 70) : `jerzy skolimowski` et `xawery żuławski` (educated at → National
+  Film School in Łódź) ; `kaneto shindō` (place of birth → Hiroshima, preuve au sujet « Shindo ») ; `margaret beaufort countess of richmond`
+  (educated at → St John's College).
+**Ouvert** : (1) ces 295 questions sont « sachables » au sens du banc, qui juge chaque fait isolément en résolvant son sujet par son nom ; la
+chaîne demande que le nœud atteint soit ce sujet — c'est la matière des étapes 1 à 3 de §8.8 (« nom plus long / plus court » : les liens
+`précise` / `généralise` ; « homonyme » : la clé d'article et le lecteur au niveau du paragraphe) ; (2) une démonstration garde toutes les sorties
+d'un plus court chemin, y compris une coïncidence de même longueur à côté du fait (« Tiger Cage (film) » : pour le père du réalisateur
+`yuen woo ping`, à côté de `enfant→pere(parent)`, `agent→patient(direct)` vers `yuen siu tien`) ; le niveau large et les bonds de deux pas
+ne sont pas filtrés par le rôle que la relation de 2Wiki attend.
+
 ## 7.3 — Le calendrier, et les points de décision
 
 | Phase | Durée estimée | Décision à prendre avant |

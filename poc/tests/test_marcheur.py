@@ -306,3 +306,83 @@ def test_alias_gratuit():
     assert "≈→lieu_mort→" not in {nom_de_sortie(g0, s) for s in g0.toutes_les_sorties(xz)}
     d = plus_courts_chemins(g, t.id("polish russian war"), But(g, "Kraków"))
     assert d is not None and d.longueur == 2 and d.roles(g) == "patient→agent(direct) · ≈→lieu_mort→"
+
+
+# ───────────────────────────── les démonstrations guidées réparées (26 octobre 2026) ─────────────────────────────
+
+def test_chaine_de_preuves_noms_ecrits_autrement():
+    """La chaîne se lit de proche en proche même quand 2Wiki écrit le sujet d'un fait autrement que l'objet du précédent ou que le
+    titre ; deux rangs différents ne se confondent pas ; une valeur d'un mot ne se prolonge pas dans le titre de l'autre entité ; à une
+    entité, les preuves dans leur ordre quand les noms ne se lisent pas, et la chaîne s'arrête sur la réponse."""
+    from intellect.marcheur import chaine_de_la_question, chaine_de_preuves, ressemblance_de_noms
+    q = {"answer": "Louis, Grand Dauphin", "evidences": [["Maria Luisa of Savoy", "spouse", "Philip V"],
+                                                          ["Philip V of Spain", "father", "Louis, Grand Dauphin"]]}
+    assert chaine_de_preuves(q, "Maria Luisa of Savoy") == [("spouse", "Philip V"), ("father", "Louis, Grand Dauphin")]
+    q = {"answer": "London", "evidences": [["Clara Anastasia Novello", "father", "Vincent Novello"], ["Vincent Novello", "place of birth", "London"]]}
+    assert chaine_de_preuves(q, "Clara Novello") == [("father", "Vincent Novello"), ("place of birth", "London")]
+    assert ressemblance_de_noms("Albert G. Simms", "Albert Gallatin Simms") == 1
+    assert ressemblance_de_noms("Lady Margaret Beaufort", "Margaret Beaufort, Countess of Richmond") == 1
+    assert ressemblance_de_noms("Arthur Gore, 1st Earl of Arran", "Arthur Gore, 2nd Earl of Arran") == 0
+    assert ressemblance_de_noms("Polish-Russian War (film)", "Polish-Russian War") == 2
+    q = {"answer": "yes", "evidences": [["My Father's Happy Years", "director", "Sándor Simó"], ["Hungarian Rhapsody (1979 film)", "director", "Miklós Jancsó"],
+                                        ["Sándor Simó", "country of citizenship", "Hungarian"], ["Miklós Jancsó", "country of citizenship", "Hungarian"]]}
+    assert chaine_de_preuves(q, "My Father's Happy Years") == [("director", "Sándor Simó"), ("country of citizenship", "Hungarian")]
+    assert sous_buts(q, [("My Father's Happy Years", 1), ("Hungarian Rhapsody (1979 film)", 2)]) == ["Hungarian", "Hungarian"]
+    # Charles VII de Naples et Charles III d'Espagne sont le même roi : les noms ne se lisent pas, l'ordre des preuves si
+    q = {"answer": "Philip V", "evidences": [["Ferdinand I of the Two Sicilies", "father", "Charles VII of Naples"], ["Charles III of Spain", "father", "Philip V"]]}
+    assert chaine_de_preuves(q, "Ferdinand I of the Two Sicilies") == [("father", "Charles VII of Naples")]
+    assert chaine_de_la_question(q, "Ferdinand I of the Two Sicilies", deux=False) == [("father", "Charles VII of Naples"), ("father", "Philip V")]
+    q = {"answer": "Vincent Novello", "evidences": [["Clara Novello", "father", "Vincent Novello"], ["Vincent Novello", "place of birth", "London"]]}
+    assert chaine_de_la_question(q, "Clara Novello", deux=False) == [("father", "Vincent Novello")]
+
+
+def test_but_trois_niveaux():
+    """Le tiret vaut une espace dès le niveau exact ; « davao city » ne vaut pour « Davao » qu'au niveau large ; « ricky davao » (un nom
+    qui finit par l'attendu) au niveau par défaut, jamais à l'exact."""
+    t = base_minuscule()
+    g = Graphe(t)
+    rg, ville, acteur = t.intern("alain robbe grillet"), t.intern("davao city"), t.intern("ricky davao")
+    assert But(g, "Alain Robbe-Grillet", "exact")(rg)
+    assert not But(g, "Davao", "exact")(ville) and not But(g, "Davao")(ville) and But(g, "Davao", "large")(ville)
+    assert But(g, "Davao")(acteur) and not But(g, "Davao", "exact")(acteur)
+    assert But(g, "22 December 1971", "exact")(next(s.cible for s in g.sorties(t.id("xawery żuławski")) if nom_de_sortie(g, s) == "→naissance→"))
+
+
+def test_relations_la_coupure_garde_les_faits():
+    """Au-delà de `r_max` relations, les liens de fait passent avant les liens génériques : `→lieu_naissance→` (compte 1) reste offert
+    derrière cinq rôles génériques plus comptés."""
+    t = base_minuscule()
+    n = t.intern("david lynch")
+    for i, role in enumerate(["agent", "patient", "attribut", "qualifie", "complement"]):
+        t.accumulate(n, t.role(role), t.intern(f"verbe {i}"), 5)
+    t.accumulate(n, t.role("lieu_naissance"), t.intern("missoula montana"), 1)
+    g = Graphe(t, mode="relations", r_max=3)
+    noms = [nom_de_relation(g, r) for r in g.relations(n)]
+    assert len(noms) == 3 and "→lieu_naissance→" in noms
+    d = plus_courts_chemins(g, n, But(g, "Missoula, Montana"), sorties_fn=g.sorties_directes)
+    assert d is not None and d.longueur == 1
+
+
+def test_demo_guidee_le_bon_noeud_d_arrivee():
+    """Le premier bond arrive sur deux nœuds (« björk » par le nom exact, « icelandic musician björk » par le niveau large) ; seul le second
+    porte le fait suivant : la démonstration part de lui, et ses bonnes sorties ne mènent plus à l'autre."""
+    from intellect.marcheur import demo_guidee
+    t = base_minuscule()
+    chanson, exact, long_ = t.intern("pluto song"), t.intern("björk"), t.intern("icelandic musician björk")
+    t.accumulate(chanson, t.role("membre"), exact, 2)
+    t.accumulate(chanson, t.role("epoux"), long_, 1)
+    t.accumulate(long_, t.role("lieu_naissance"), t.intern("reykjavík"), 1)
+    g = Graphe(t, mode="relations")
+    d = demo_guidee(g, chanson, [("performer", "Björk"), ("place of birth", "Reykjavík")])
+    assert d is not None and d.longueur == 2 and d.buts == {t.id("reykjavík")}
+    assert {g.sorties(chanson)[i].cible for i in d.bons[chanson]} == {long_}
+    assert all(g.sorties(c[0][0])[c[0][1]].cible == long_ for c in d.chemins)
+    assert demo_guidee(g, chanson, [("performer", "Björk")]).buts == {exact}      # seul, le bond garde le nom exact
+
+
+def test_depart_frontieres_de_mot_et_finale_a_parenthese():
+    """Un titre court n'est pas pris dans un mot de la question ; la finale reconnaît une réponse qui garde sa parenthèse."""
+    assert Depart.titres_dans("Which film was released more recently, The Matriarch or Le Donk?", ["LE", "The Matriarch", "Le Donk"]) == ["The Matriarch", "Le Donk"]
+    assert Depart.titres_dans("Do the movies Alpha and Beta originate from the same country?", ["Movie (disambiguation)", "Alpha"]) == ["Alpha"]
+    q = {"answer": "1990-Sick (Get 'Em All)"}
+    assert finale_attendue(q, [("1990-Sick (Get 'Em All)", 1), ("Who's Laughing Now (song)", 2)]) == "entite_1"
