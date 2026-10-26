@@ -557,6 +557,7 @@ def _travail_operations(tache: tuple[str, list[str | None]]) -> tuple[list[list[
     """Passe 2 d'une part, dans un ouvrier : les opérations de chacun de ses documents (dans l'ordre), le pic mémoire (Mo)."""
     part, titres_part = tache
     c = _CONTEXTE_INGESTION
+    c["part_en_cours"] = part   # la règle du lecteur appris y lit le fichier de prédictions de cette part (regles/lecteur_appris.py)
     resultats: list[list[tuple]] = []
     for n, mots in enumerate(analyse.lire_analyse(Path(part))):
         titre = titres_part[n] if n < len(titres_part) else None

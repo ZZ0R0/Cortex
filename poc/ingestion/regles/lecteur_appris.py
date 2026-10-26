@@ -12,21 +12,28 @@ Exemple : titre « Pervert! », « Pervert! is a 2005 comedy horror film directe
 (pervert, jonathan yudis) → `("direct", [("agent", "jonathan yudis"), ("patient", "pervert")], False)` ; « aucune » pour (pervert, 2005)
 au-dessus du seuil ? non : la date 2005 est « publication date » à 0,97 → le lien `(pervert, publication, d:2005-00-00)`.
 
-Le modèle : `poc/data/modeles/lecteur.pt` (ou `CORTEX_LECTEUR=<chemin>`), chargé à la première phrase dans chaque processus ouvrier de
-l'ingestion, sur la carte si elle est là (`CORTEX_LECTEUR_APPAREIL=cpu` sinon) ; sans fichier, la règle n'écrit rien et le dit une fois.
-Sous pytest, la règle est inactive sauf `CORTEX_LECTEUR` explicite ou `forcer_lecteur()` (les tests ne doivent pas dépendre du modèle sur
-le disque). La mesure témoin : `CORTEX_SANS_LECTEUR=1 vers_takalaya.py …` ingère sans cette règle.
+Les prédictions : la règle ne charge AUCUN modèle. La passe de lecture (`ingestion/passe_lecteur.py`, un seul processus sur la carte) a
+prédit d'avance chaque candidat de chaque part d'analyse et écrit `lecteur/partNNNN.jsonl.gz` dans le dossier des parts (une ligne par candidat :
+document, phrase, sujet, objet, relation, confiance, empreinte `lecteur.cle_entree`), et `lecteur/seuils.json`
+(les seuils par relation du modèle). Pendant l'ingestion, la règle recalcule les candidats de son paragraphe (`lecteur.candidats`, sans
+modèle), retrouve chaque prédiction par son empreinte dans le fichier de la part en cours (`vers_takalaya._CONTEXTE_INGESTION["part_en_cours"]`,
+posé par l'ouvrier), applique le seuil de la relation et écrit. Sans fichier de prédictions pour la part, elle n'écrit rien et le dit une
+fois par processus. Pourquoi : une copie du modèle sur la carte dans chacun des 12 ouvriers de l'ingestion a fait déborder les 16 Go de la
+carte le 26 octobre 2026 (base Wikipédia-01, `CUDA out of memory`).
+Sous pytest, la règle ne lit que ce que `forcer_lecteur()` lui donne (les tests ne dépendent pas des fichiers du disque). La mesure témoin : `CORTEX_SANS_LECTEUR=1 vers_takalaya.py …` ingère sans cette règle.
 """
 
 from __future__ import annotations
 
+import gzip
+import json
 import os
 import sys
 from pathlib import Path
 
 from cortex.extraction import Mot
 from ingestion.dates import ROLE_MORT, ROLE_NAISSANCE, ROLE_PUBLICATION, ROLE_TEMPS
-from ingestion.lecteur import AUCUNE, CHEMIN_MODELE_DEFAUT, RELATIONS_DATE, Lecteur, candidats
+from ingestion.lecteur import AUCUNE, RELATIONS_DATE, candidats, cle_entree
 from ingestion.regles.lieux import (AUTRES_NOMS_DU_PAYS, PAYS_DE_L_ADJECTIF, ROLE_LIEU_MORT, ROLE_LIEU_NAISSANCE, ROLE_NATIONALITE,
                                     ROLE_PAYS, _liens_lieu, _liens_pays)
 from ingestion.vers_takalaya import inscrire_regle
@@ -60,33 +67,122 @@ ROLE_DE_LA_DATE = {"date of birth": ROLE_NAISSANCE, "date of death": ROLE_MORT, 
 ROLE_DU_LIEU = {"place of birth": ROLE_LIEU_NAISSANCE, "place of death": ROLE_LIEU_MORT}
 PAYS_CANONIQUE: dict[str, str] = {**{autre: pays for pays, autres in AUTRES_NOMS_DU_PAYS.items() for autre in autres}, **PAYS_DE_L_ADJECTIF}
 
-_ETAT: dict = {"lecteur": None, "essaye": False, "force": None}
+# les prédictions vont dans un SOUS-DOSSIER des parts : `parallele.parts_analysees` lit `part*.gz` dans le dossier même, et y prendrait
+# un `part0000.lecteur.jsonl.gz` pour une part d'analyse (constaté le 26 octobre 2026 : 1 024 « parts » au lieu de 512)
+DOSSIER_PREDICTIONS = "lecteur"             # <dossier des parts>/lecteur/part0007.jsonl.gz
+FICHIER_SEUILS = "seuils.json"              # <dossier des parts>/lecteur/seuils.json : {"modele": …, "seuils": {relation: seuil}, "parts": …}
+
+_ETAT: dict = {"force": None, "part": None, "predictions": None, "dits": set()}
+
+
+def chemin_predictions(part: Path | str) -> Path:
+    """Le fichier de prédictions d'une part d'analyse : `…/2wiki-contextes/part0007.gz` → `…/2wiki-contextes/lecteur/part0007.jsonl.gz`."""
+    part = Path(part)
+    return part.parent / DOSSIER_PREDICTIONS / (part.name.removesuffix(".gz") + ".jsonl.gz")
+
+
+class PredictionsDuLecteur:
+    """Les prédictions d'une part, retrouvées par empreinte, avec les seuils par relation : l'objet que la règle interroge.
+
+    À quoi ça sert : rendre à la règle, pour chaque candidat de son paragraphe, ce que le lecteur a dit pendant la passe de lecture.
+    Exemple : `PredictionsDuLecteur({"cle1": ("director", 0.99)}, {"director": 0.29}).lire([e])` avec `cle_entree(e) == "cle1"` →
+    `[("director", 0.99)]` ; à 0,20 de confiance → `[("aucune", 0.20)]` ; un candidat sans prédiction → `[("aucune", 0.0)]`, compté dans
+    `manquants` (et gardé dans `manquantes` si `noter_manquantes` : c'est ce que la passe prédit à son second tour).
+    Ce qu'elle fait : `lire` cherche l'empreinte, compare la confiance au seuil de la relation (2,0 pour une relation sans seuil : jamais
+    écrite).
+    """
+
+    def __init__(self, par_cle: dict[str, tuple[str, float]], seuils: dict[str, float], noter_manquantes: bool = False) -> None:
+        self.par_cle = par_cle
+        self.seuils = seuils
+        self.noter_manquantes = noter_manquantes
+        self.manquantes: dict[str, object] = {}
+        self.trouves = 0
+        self.manquants = 0
+
+    @staticmethod
+    def lire_fichier(chemin: Path | str) -> dict[str, tuple[str, float]]:
+        """Le fichier `lecteur/partNNNN.jsonl.gz` → {empreinte: (relation, confiance)}."""
+        par_cle: dict[str, tuple[str, float]] = {}
+        with gzip.open(chemin, "rt", encoding="utf-8") as f:
+            for ligne in f:
+                d = json.loads(ligne)
+                par_cle[d["cle"]] = (d["relation"], float(d["confiance"]))
+        return par_cle
+
+    def lire(self, entrees: list) -> list[tuple[str, float]]:
+        sortie = []
+        for e in entrees:
+            cle = cle_entree(e)
+            trouve = self.par_cle.get(cle)
+            if trouve is None:
+                self.manquants += 1
+                if self.noter_manquantes and cle not in self.manquantes:
+                    self.manquantes[cle] = e
+                sortie.append((AUCUNE, 0.0))
+                continue
+            self.trouves += 1
+            relation, confiance = trouve
+            if relation != AUCUNE and confiance < self.seuils.get(relation, 2.0):
+                relation = AUCUNE
+            sortie.append((relation, confiance))
+        return sortie
 
 
 def forcer_lecteur(lecteur) -> None:
-    """Impose le lecteur (un objet avec `lire(entrees) -> [(relation, confiance)]`) : pour les tests, qui ne lisent pas le disque."""
+    """Impose la source des prédictions (un objet avec `lire(entrees) -> [(relation, confiance)]`, seuils appliqués) : pour les tests, et
+    pour la passe de lecture qui collecte les candidats. `None` rend la main aux fichiers de prédictions."""
     _ETAT["force"] = lecteur
 
 
+def _dire_une_fois(message: str) -> None:
+    if message not in _ETAT["dits"]:
+        _ETAT["dits"].add(message)
+        print(f"  lecteur appris : {message}", file=sys.stderr)
+
+
+def part_en_cours() -> str | None:
+    """La part d'analyse que l'ouvrier de l'ingestion est en train de lire : `_CONTEXTE_INGESTION["part_en_cours"]` du module
+    `vers_takalaya` qui tourne — celui importé comme `ingestion.vers_takalaya`, ou le script lui-même (`__main__`, quand
+    `vers_takalaya.py` est lancé directement : ses ouvriers exécutent la copie `__main__`)."""
+    for nom in ("__main__", "ingestion.vers_takalaya"):
+        module = sys.modules.get(nom)
+        contexte = getattr(module, "_CONTEXTE_INGESTION", None) if module is not None else None
+        if contexte and contexte.get("part_en_cours"):
+            return contexte["part_en_cours"]
+    return None
+
+
+def seuils_du_dossier(dossier: Path) -> dict[str, float] | None:
+    """Les seuils par relation écrits par la passe de lecture dans `<dossier des parts>/lecteur/seuils.json` ; `None` sans fichier."""
+    chemin = dossier / DOSSIER_PREDICTIONS / FICHIER_SEUILS
+    if not chemin.exists():
+        return None
+    return {r: float(v) for r, v in json.loads(chemin.read_text(encoding="utf-8"))["seuils"].items()}
+
+
 def lecteur_courant():
-    """Le lecteur chargé une fois par processus ; `None` sans fichier de modèle (ou sous pytest sans `CORTEX_LECTEUR`)."""
+    """La source des prédictions pour le paragraphe en cours : l'objet forcé s'il y en a un ; sinon les prédictions de la part en cours,
+    lues une fois par part ; `None` (la règle n'écrit rien, dit une fois) hors d'un ouvrier d'ingestion ou sans fichier."""
     if _ETAT["force"] is not None:
         return _ETAT["force"]
-    if _ETAT["essaye"]:
-        return _ETAT["lecteur"]
-    _ETAT["essaye"] = True
-    chemin = os.environ.get("CORTEX_LECTEUR")
-    if chemin is None:
-        if "pytest" in sys.modules:
-            return None
-        chemin = CHEMIN_MODELE_DEFAUT
-    if not Path(chemin).exists():
-        print(f"  lecteur appris : pas de modèle à {chemin}, la règle n'écrit rien", file=sys.stderr)
+    part = part_en_cours()
+    if part is None:
+        _dire_une_fois("pas de part d'analyse en cours (ingestion séquentielle ?) : la règle n'écrit rien")
         return None
-    import torch
-    torch.set_num_threads(2)   # six ouvriers d'ingestion sur la même machine : pas 80 fils chacun
-    _ETAT["lecteur"] = Lecteur.charger(chemin)
-    return _ETAT["lecteur"]
+    if part != _ETAT["part"]:
+        precedentes = _ETAT["predictions"]
+        if precedentes is not None and precedentes.manquants:   # la passe n'a pas vu ce que l'ingestion demande : à dire, pas à taire
+            print(f"  lecteur appris : {Path(_ETAT['part']).name} : {precedentes.manquants:,} candidats sans prédiction sur "
+                  f"{precedentes.manquants + precedentes.trouves:,} (relancer passe_lecteur.py)", file=sys.stderr)
+        _ETAT["part"], _ETAT["predictions"] = part, None
+        fichier = chemin_predictions(part)
+        seuils = seuils_du_dossier(Path(part).parent)
+        if fichier.exists() and seuils is not None:
+            _ETAT["predictions"] = PredictionsDuLecteur(PredictionsDuLecteur.lire_fichier(fichier), seuils)
+        else:
+            _dire_une_fois(f"pas de prédictions dans {Path(part).parent} (lancer ingestion/passe_lecteur.py) : la règle n'écrit rien")
+    return _ETAT["predictions"]
 
 
 def pays_canonique(nom: str) -> str:
@@ -132,8 +228,8 @@ def ecrire(relation: str, sujet: str, objet: str, nature: str, evenements: list[
 def regle(mots: list[Mot], titre: str | None) -> tuple[list[Evenement], list[Lien]]:
     """La règle inscrite dans `REGLES_RELATIONS` : les faits lus par le lecteur dans le paragraphe, dédoublonnés.
 
-    Ce qu'elle fait : les candidats (`lecteur.candidats`), une prédiction par lot (`Lecteur.lire`, les seuils appliqués), `ecrire` pour chaque
-    relation retenue. Rien sans lecteur.
+    Ce qu'elle fait : les candidats (`lecteur.candidats`), leurs prédictions retrouvées dans le fichier de la part (`lecteur_courant().lire`,
+    les seuils appliqués), `ecrire` pour chaque relation retenue. Rien sans prédictions.
     """
     lecteur = lecteur_courant()
     if lecteur is None:

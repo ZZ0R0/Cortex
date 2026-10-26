@@ -1,0 +1,244 @@
+"""La passe de lecture : le lecteur appris prédit d'avance tous les candidats d'une source, dans UN processus sur la carte (PLAN §7.4).
+
+À quoi ça sert : la règle `regles/lecteur_appris.py` tournait dans chacun des 12 ouvriers de l'ingestion avec sa propre copie du modèle sur
+la carte (690 Mo chacune) : le 26 octobre 2026, la base Wikipédia-01 s'est arrêtée sur un `CUDA out of memory`. Ici, la lecture est sortie
+de l'ingestion : des ouvriers sur le processeur refont, part par part, exactement le chemin de l'ingestion jusqu'à la règle
+(`vers_takalaya.operations_du_document`, avec les mêmes groupes nominaux connus et les mêmes titres) et rendent les candidats que la règle
+soumet (`lecteur.candidats`) ; le processus principal, seul à tenir le modèle sur la carte, les prédit par lots et écrit à côté de chaque
+part `lecteur/partNNNN.jsonl.gz` (un sous-dossier : `part*.gz` dans le dossier même serait pris pour une part d'analyse) — une ligne par candidat : document (rang dans la part), phrase (rang dans le paragraphe), sujet, objet,
+relation (la plus probable, avant seuil), confiance, et l'empreinte `cle` (`lecteur.cle_entree`) par laquelle la règle la retrouve.
+Les seuils par relation du modèle (calés sur la validation pour une précision ≥ 90 %) vont dans `lecteur/seuils.json`, avec l'état de la passe.
+
+Deux tours : les paragraphes se lisent phrase par phrase et `entites.ramener_references` se sert des faits déjà écrits par les règles sur
+les phrases précédentes (« his father » → le père lu juste avant) ; un fait du lecteur peut donc changer les mots — et les candidats — de
+la phrase suivante. Le tour 1 collecte les candidats avec un lecteur qui ne dit rien ; le tour 2 refait le chemin avec les prédictions du
+tour 1 (seuils appliqués, comme à l'ingestion) et prédit les candidats nouveaux. Le nombre de candidats nouveaux du tour 2 est rapporté.
+
+Exemple : `passe_lecteur.py --source 2wiki-contextes` → `data/analyse/2wiki-contextes/lecteur/part0000.jsonl.gz` … `part0511.jsonl.gz`, puis
+`vers_takalaya.py --source 2wiki-contextes …` ingère avec ces prédictions. Reprenable : une part dont les deux tours sont notés dans
+`lecteur/seuils.json` pour le même modèle (chemin, taille, date) n'est pas refaite ; un autre modèle refait tout.
+"""
+
+from __future__ import annotations
+
+import argparse
+import gzip
+import json
+import multiprocessing
+import os
+import sys
+import time
+from pathlib import Path
+
+RACINE_POC = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(RACINE_POC))
+
+from cortex import analyse  # noqa: E402
+from ingestion import vers_takalaya  # noqa: E402
+import numpy as np  # noqa: E402
+
+from ingestion.lecteur import CHEMIN_MODELE_DEFAUT, CLASSES, Lecteur, PetitLecteur, TablePlongements, masque_classes  # noqa: E402
+from ingestion.regles import lecteur_appris  # noqa: E402
+from ingestion.regles.lecteur_appris import DOSSIER_PREDICTIONS, FICHIER_SEUILS, PredictionsDuLecteur, chemin_predictions  # noqa: E402
+
+DONNEES = RACINE_POC / "data"
+TOURS = 2
+_OUVRIER: dict = {"table": None, "lot": 1024}
+
+
+def identite_du_modele(chemin: Path) -> dict:
+    """Ce qui distingue un fichier de modèle d'un autre pour la reprise : chemin résolu, taille, date de modification."""
+    st = chemin.stat()
+    return {"chemin": str(chemin.resolve()), "taille": st.st_size, "mtime": int(st.st_mtime)}
+
+
+def lire_etat(dossier: Path) -> dict:
+    """L'état de la passe (`<dossier des parts>/lecteur/seuils.json`) ou un état vide."""
+    chemin = dossier / DOSSIER_PREDICTIONS / FICHIER_SEUILS
+    return json.loads(chemin.read_text(encoding="utf-8")) if chemin.exists() else {}
+
+
+def ecrire_etat(dossier: Path, etat: dict) -> None:
+    """Écrit l'état par un fichier temporaire renommé : un arrêt au milieu ne laisse pas un JSON coupé."""
+    (dossier / DOSSIER_PREDICTIONS).mkdir(exist_ok=True)
+    temporaire = dossier / DOSSIER_PREDICTIONS / (FICHIER_SEUILS + ".tmp")
+    temporaire.write_text(json.dumps(etat, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(temporaire, dossier / DOSSIER_PREDICTIONS / FICHIER_SEUILS)
+
+
+# ── les ouvriers (processeur) ──
+
+def _init_ouvrier(groupes_connus: set[str], chemin_modele: str, lot: int) -> None:
+    """Un ouvrier de la passe : les règles inscrites et l'index des groupes, comme un ouvrier d'ingestion (`vers_takalaya._init_operations`) ;
+    pour le petit modèle, sa table des mots (lue dans le fichier du modèle, sur le processeur) : l'ouvrier construit lui-même les tableaux
+    d'entrée du réseau, le processus de la carte n'a plus que le passage dans le réseau à faire."""
+    vers_takalaya._init_operations(groupes_connus)
+    import torch
+    torch.set_num_threads(1)
+    sauve = torch.load(chemin_modele, map_location="cpu", weights_only=False, mmap=True)
+    if sauve["genre"] == "petit":
+        _OUVRIER["table"] = TablePlongements(sauve["table_mots"], np.zeros((len(sauve["table_mots"]), 1), np.float16))  # seuls les rangs servent ici
+    _OUVRIER["lot"] = lot
+
+
+def tableaux_par_lots(entrees: list, table: TablePlongements, lot: int) -> tuple[list[int], list[tuple]]:
+    """Les entrées triées par longueur et coupées en lots de `lot`, chaque lot en tableaux (`PetitLecteur.tableaux`) avec ses masques de
+    classes ; rend (l'ordre : le rang d'origine de chaque entrée dans l'ordre des lots, les lots). Trier évite de remplir un lot de phrases
+    courtes jusqu'à la longueur de la plus longue phrase de la part."""
+    ordre = sorted(range(len(entrees)), key=lambda i: len(entrees[i].mots))
+    lots = []
+    for debut in range(0, len(ordre), lot):
+        morceau = [entrees[i] for i in ordre[debut:debut + lot]]
+        lots.append((PetitLecteur.tableaux(morceau, table), np.stack([masque_classes(e.objet_date) for e in morceau])))
+    return ordre, lots
+
+
+def candidats_de_la_part(tache: tuple[str, list[str | None], int]) -> tuple[str, int, list[tuple], int, int, tuple | None]:
+    """Les candidats nouveaux d'une part, dans un ouvrier.
+
+    À quoi ça sert : rendre au processus de la carte ce qu'il doit prédire, sans rien oublier de ce que la règle demandera à l'ingestion.
+    Exemple : (`…/part0003.gz`, ses 107 titres, tour 1) → (`…/part0003.gz`, 1, [(0, 0, "pervert", "jonathan yudis", "3f1c…", Entree), …],
+    107 documents, 2 315 candidats demandés).
+    Ce qu'elle fait : impose à la règle une source de prédictions qui note ce qui lui manque (`PredictionsDuLecteur(noter_manquantes=True)`) :
+    vide au tour 1, les prédictions du tour 1 (seuils appliqués) au tour 2 ; passe chaque document par `operations_du_document` ; rend les
+    candidats notés, dédoublonnés par empreinte dans la part, avec le rang du document ; pour le petit modèle, les tableaux par lots
+    (`tableaux_par_lots`) au lieu des entrées.
+    """
+    part, titres_part, tour = tache
+    connues = PredictionsDuLecteur.lire_fichier(chemin_predictions(part)) if tour > 1 else {}
+    seuils = lecteur_appris.seuils_du_dossier(Path(part).parent) or {} if tour > 1 else {}
+    collecte = PredictionsDuLecteur(connues, seuils, noter_manquantes=True)
+    lecteur_appris.forcer_lecteur(collecte)
+    c = vers_takalaya._CONTEXTE_INGESTION
+    nouvelles: list[tuple] = []
+    n = -1
+    for n, mots in enumerate(analyse.lire_analyse(Path(part))):
+        titre = titres_part[n] if n < len(titres_part) else None
+        vers_takalaya.operations_du_document(mots, titre, c["groupes_connus"], c["lg_max"])
+        for cle, e in collecte.manquantes.items():
+            nouvelles.append((n, e.infos["phrase"], e.infos["sujet"], e.infos["objet"], cle, e))
+            collecte.par_cle[cle] = ("aucune", 0.0)   # vue : pas une seconde fois dans la part
+        collecte.manquantes.clear()
+    lots = None
+    if _OUVRIER["table"] is not None and nouvelles:
+        ordre, paquets = tableaux_par_lots([x[5] for x in nouvelles], _OUVRIER["table"], _OUVRIER["lot"])
+        nouvelles = [nouvelles[i][:5] for i in ordre]
+        lots = paquets
+    return part, tour, nouvelles, n + 1, collecte.trouves + collecte.manquants, lots
+
+
+# ── le processus de la carte ──
+
+def predire_et_ecrire(lecteur: Lecteur, part: str, tour: int, nouvelles: list[tuple], lot: int, lots: list | None = None) -> tuple[int, float]:
+    """Prédit les candidats d'une part et les écrit dans son fichier (créé au tour 1, complété au tour 2) ; rend (lignes, secondes de calcul).
+    `lots` : les tableaux déjà construits par l'ouvrier (petit modèle), dans l'ordre de `nouvelles` ; sinon les `Entree` (6ᵉ champ)."""
+    t0 = time.time()
+    if not nouvelles:
+        probabilites = None
+    elif lots is not None:
+        probabilites = np.concatenate([lecteur.probabilites_des_tableaux(t, m, lot) for t, m in lots])
+    else:
+        probabilites = lecteur.probabilites([x[5] for x in nouvelles], lot)
+    duree = time.time() - t0
+    lignes = []
+    for i, (document, phrase, sujet, objet, cle, *_) in enumerate(nouvelles):
+        k = int(probabilites[i].argmax())
+        lignes.append(json.dumps({"document": document, "phrase": phrase, "sujet": sujet, "objet": objet, "relation": CLASSES[k],
+                                  "confiance": round(float(probabilites[i, k]), 4), "cle": cle}, ensure_ascii=False))
+    fichier = chemin_predictions(part)
+    temporaire = fichier.with_name(fichier.name + ".tmp")
+    anciennes = []
+    if tour > 1 and fichier.exists():
+        with gzip.open(fichier, "rt", encoding="utf-8") as f:
+            anciennes = [ligne.rstrip("\n") for ligne in f]
+    with gzip.open(temporaire, "wt", encoding="utf-8", compresslevel=3) as f:
+        for ligne in anciennes + lignes:
+            f.write(ligne + "\n")
+    os.replace(temporaire, fichier)
+    return len(lignes), duree
+
+
+def passe(source: str, chemin_modele: Path, processus: int, parts_max: int | None = None, parts_debut: int = 0, tours: int = TOURS,
+          lot: int = 1024, refaire: bool = False) -> dict:
+    """La passe entière sur une source ; rend le rapport (débits, candidats par tour)."""
+    spec = vers_takalaya.SOURCES[source]
+    dossier = DONNEES / "analyse" / source
+    titres_tous = (DONNEES / "corpus" / f"{source}.titres.txt").read_text(encoding="utf-8").split("\n")
+    parts = vers_takalaya.parts_a_lire(dossier, parts_max, parts_debut)
+    identite = identite_du_modele(chemin_modele)
+    etat = lire_etat(dossier)
+    if refaire or etat.get("modele") != identite:
+        etat = {"modele": identite, "seuils": {}, "parts": {}}
+    t_debut = time.time()
+    # les groupes nominaux connus et les documents par part : la même passe 1 que l'ingestion, sur les mêmes parts
+    comptes = vers_takalaya.comptes_par_part(dossier, processus) if parts_debut else []
+    decalage = sum(comptes[:parts_debut])
+    groupes, documents_par_part, _ = vers_takalaya.compter_groupes_parallele(dossier, spec["seuil_groupe"], processus, parts_max, parts_debut)
+    t_groupes = time.time() - t_debut
+    titres = titres_tous[decalage:]
+    titres_de: dict[str, list] = {}
+    debut = 0
+    for part, n in zip(parts, documents_par_part):
+        titres_de[str(part)] = titres[debut:debut + n]
+        debut += n
+    rapport: dict = {"source": source, "parts": len(parts), "processus": processus, "groupes_s": round(t_groupes, 1), "tours": []}
+    contexte = multiprocessing.get_context("fork")
+    with contexte.Pool(processus, initializer=_init_ouvrier, initargs=(groupes, str(chemin_modele), lot)) as pool:
+        # le modèle se charge APRÈS la création des ouvriers : aucun d'eux n'hérite d'un contexte CUDA
+        lecteur = Lecteur.charger(chemin_modele)
+        etat["seuils"] = {r: float(v) for r, v in lecteur.seuils.items()}
+        etat["genre"] = lecteur.genre
+        ecrire_etat(dossier, etat)
+        for tour in range(1, tours + 1):
+            a_faire = [str(p) for p in parts if etat["parts"].get(p.name.removesuffix(".gz"), 0) < tour]
+            t0 = time.time()
+            documents = demandes = lignes = 0
+            calcul = 0.0
+            phrases: set = set()
+            taches = [(p, titres_de[p], tour) for p in a_faire]
+            for part, _, nouvelles, n_docs, n_demandes, lots in pool.imap(candidats_de_la_part, taches):
+                n_lignes, duree = predire_et_ecrire(lecteur, part, tour, nouvelles, lot, lots)
+                documents += n_docs
+                demandes += n_demandes
+                lignes += n_lignes
+                calcul += duree
+                phrases.update((part, x[0], x[1]) for x in nouvelles)
+                etat["parts"][Path(part).name.removesuffix(".gz")] = tour
+                ecrire_etat(dossier, etat)
+            duree_tour = time.time() - t0
+            ligne = {"tour": tour, "parts": len(a_faire), "documents": documents, "candidats_demandes": demandes,
+                     "candidats_nouveaux": lignes, "phrases_nouvelles": len(phrases), "duree_s": round(duree_tour, 1),
+                     "calcul_carte_s": round(calcul, 1),
+                     "parts_par_min": round(len(a_faire) / max(duree_tour, 1e-9) * 60, 1),
+                     "candidats_par_s": round(lignes / max(duree_tour, 1e-9)),
+                     "candidats_par_s_carte": round(lignes / max(calcul, 1e-9))}
+            rapport["tours"].append(ligne)
+            print(f"  tour {tour} : {len(a_faire)} parts, {documents:,} documents, {lignes:,} candidats nouveaux "
+                  f"({len(phrases):,} phrases) sur {demandes:,} demandés, {duree_tour:.0f} s ({ligne['parts_par_min']} parts/min, "
+                  f"{ligne['candidats_par_s']:,} candidats/s ; carte {calcul:.1f} s, {ligne['candidats_par_s_carte']:,} candidats/s)",
+                  file=sys.stderr)
+    rapport["duree_totale_s"] = round(time.time() - t_debut, 1)
+    etat["rapport"] = rapport
+    ecrire_etat(dossier, etat)
+    return rapport
+
+
+def main(argv: list[str] | None = None) -> None:
+    p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    p.add_argument("--source", required=True, choices=list(vers_takalaya.SOURCES))
+    p.add_argument("--modele", type=Path, default=Path(os.environ.get("CORTEX_LECTEUR", CHEMIN_MODELE_DEFAUT)))
+    p.add_argument("--processus", type=int, default=7, help="ouvriers sur le processeur (défaut 7 : 8 processus avec celui de la carte)")
+    p.add_argument("--parts-max", type=int, default=None)
+    p.add_argument("--parts-debut", type=int, default=0)
+    p.add_argument("--tours", type=int, default=TOURS)
+    p.add_argument("--lot", type=int, default=1024)
+    p.add_argument("--refaire", action="store_true", help="refaire toutes les parts même si l'état dit qu'elles sont faites")
+    args = p.parse_args(argv)
+    if os.environ.get("CORTEX_SANS_LECTEUR"):
+        raise SystemExit("CORTEX_SANS_LECTEUR est posé : la règle n'est pas inscrite, la passe ne collecterait rien")
+    rapport = passe(args.source, args.modele, args.processus, args.parts_max, args.parts_debut, args.tours, args.lot, args.refaire)
+    print(json.dumps(rapport, ensure_ascii=False, indent=1))
+
+
+if __name__ == "__main__":
+    main()

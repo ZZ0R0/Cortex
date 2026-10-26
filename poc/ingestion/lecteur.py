@@ -474,18 +474,39 @@ class Lecteur:
         logits = logits.masked_fill(~masque, -1e9)
         return torch.softmax(logits, dim=-1).numpy()
 
+    def probabilites_des_tableaux(self, tableaux: tuple[np.ndarray, ...], masques: np.ndarray, lot: int = 512) -> np.ndarray:
+        """Les probabilités depuis les tableaux du petit modèle déjà construits (`PetitLecteur.tableaux`, calculés dans l'ouvrier qui demande :
+        le serveur n'a plus que le passage dans le réseau à faire) et les masques de classes [n, 27]."""
+        torch = _torch()
+        n = tableaux[0].shape[0]
+        if n == 0:
+            return np.zeros((0, len(CLASSES)), np.float32)
+        sorties = []
+        with torch.no_grad():
+            for debut in range(0, n, lot):
+                morceau = [torch.as_tensor(t[debut:debut + lot]).to(self.appareil) for t in tableaux]
+                with torch.autocast(device_type="cuda", dtype=torch.bfloat16, enabled=self.appareil.startswith("cuda")):
+                    sorties.append(self.reseau(*morceau).float().cpu())
+        logits = torch.cat(sorties).masked_fill(~torch.as_tensor(masques), -1e9)
+        return torch.softmax(logits, dim=-1).numpy()
+
     def predire(self, entrees: list[Entree], lot: int = 512) -> list[tuple[str, float]]:
         p = self.probabilites(entrees, lot)
         return [(CLASSES[int(k)], float(p[i, k])) for i, k in enumerate(p.argmax(1))]
 
-    def lire(self, entrees: list[Entree], lot: int = 512) -> list[tuple[str, float]]:
-        """La relation retenue (ou `AUCUNE`) après les seuils, avec la confiance."""
+    def lire_les_probabilites(self, p: np.ndarray) -> list[tuple[str, float]]:
+        """La relation retenue (ou `AUCUNE`) après les seuils par relation, avec la confiance, pour chaque ligne de `p`."""
         sortie = []
-        for relation, confiance in self.predire(entrees, lot):
+        for i, k in enumerate(p.argmax(1)):
+            relation, confiance = CLASSES[int(k)], float(p[i, k])
             if relation != AUCUNE and confiance < self.seuils.get(relation, 2.0):
                 relation = AUCUNE
             sortie.append((relation, confiance))
         return sortie
+
+    def lire(self, entrees: list[Entree], lot: int = 512) -> list[tuple[str, float]]:
+        """La relation retenue (ou `AUCUNE`) après les seuils, avec la confiance."""
+        return self.lire_les_probabilites(self.probabilites(entrees, lot))
 
 
 def masque_classes(objet_date: bool | None) -> np.ndarray:
@@ -599,3 +620,20 @@ def candidats(mots: list[Mot], titre: str | None, adjectifs_pays: dict[str, str]
                                      {"sujet": base_sujet, "objet": mots[o].base, "nature": nature, "position_objet": o,
                                       "position_sujet": s, "phrase": numero}))
     return sortie
+
+
+def cle_entree(e: Entree) -> str:
+    """L'empreinte d'une entrée : ce qui la rend unique pour le lecteur (titre, phrase en jetons, étendues du sujet et de l'objet).
+
+    À quoi ça sert : la passe de lecture (`passe_lecteur.py`) prédit les entrées hors de l'ingestion et les écrit avec cette empreinte ; la
+    règle (`regles/lecteur_appris.py`) recalcule les candidats du paragraphe pendant l'ingestion et retrouve chaque prédiction par elle, sans
+    dépendre de l'ordre ni du nombre d'appels.
+    Exemple : titre [pervert], phrase [pervert, is, a, 2005, …, directed, by, jonathan, yudis], sujet (0, 1), objet (9, 11) → « 3f1c…» (16
+    caractères hexadécimaux) ; la même phrase avec l'objet (3, 4) (la date) a une autre empreinte.
+    Ce qu'elle fait : blake2b de 8 octets sur le texte « titre \x1f phrase \x1f sujet \x1f objet ».
+    """
+    import hashlib
+    texte = "\x1f".join([" ".join(e.titre), " ".join(e.mots), "-" if e.sujet is None else f"{e.sujet[0]},{e.sujet[1]}",
+                          f"{e.objet[0]},{e.objet[1]}"])
+    return hashlib.blake2b(texte.encode("utf-8"), digest_size=8).hexdigest()
+

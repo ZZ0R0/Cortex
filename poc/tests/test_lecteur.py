@@ -197,3 +197,78 @@ def test_ecrire_respecte_les_natures():
     assert ("j. searle dawley", "lieu_naissance", "del norte colorado") in li and ("del norte colorado", "dans", "colorado") in li
     lecteur_appris.ecrire("spouse", "a", "b", "nom", ev, li)
     assert ("conjoint", [("epoux", "a"), ("epoux", "b")], False) in ev
+
+
+def test_predictions_par_empreinte_et_seuils():
+    """La règle retrouve une prédiction par l'empreinte de l'entrée ; le seuil de la relation s'applique ; un candidat inconnu est compté."""
+    from ingestion.lecteur import Entree, cle_entree
+    from ingestion.regles.lecteur_appris import PredictionsDuLecteur, chemin_predictions
+    e1 = Entree(["pervert"], ["pervert", "is", "a", "film", "directed", "by", "jonathan", "yudis"], (0, 1), (6, 8))
+    e2 = Entree(["pervert"], ["pervert", "is", "a", "film", "directed", "by", "jonathan", "yudis"], (0, 1), (3, 4))
+    e3 = Entree(["x"], ["x", "met", "y"], None, (2, 3))
+    assert cle_entree(e1) != cle_entree(e2) and len(cle_entree(e1)) == 16
+    assert cle_entree(e1) == cle_entree(Entree(list(e1.titre), list(e1.mots), (0, 1), (6, 8), infos={"autre": 1}))
+    p = PredictionsDuLecteur({cle_entree(e1): ("director", 0.99), cle_entree(e2): ("director", 0.20)}, {"director": 0.29},
+                             noter_manquantes=True)
+    assert p.lire([e1, e2, e3]) == [("director", 0.99), (AUCUNE, 0.20), (AUCUNE, 0.0)]
+    assert (p.trouves, p.manquants, list(p.manquantes)) == (2, 1, [cle_entree(e3)])
+    assert str(chemin_predictions("/d/2wiki/part0007.gz")) == "/d/2wiki/lecteur/part0007.jsonl.gz"
+
+
+def _petit_modele_sauve(chemin):
+    """Un petit lecteur appris en 40 pas sur les phrases synthétiques, sauvé au format de `entrainer_lecteur.py`, seuils à 0."""
+    torch.manual_seed(0)
+    lignes = _phrases_synthetiques()
+    entrees = [entree_du_jeu(l) for l in lignes]
+    table = TablePlongements.vide()
+    reseau = PetitLecteur.construire(table, d=32, couches=1, tetes=2, abandon=0.0)
+    optimiseur = torch.optim.AdamW(reseau.parameters(), lr=3e-3)
+    cibles = torch.tensor([e.classe for e in entrees])
+    tableaux = [torch.as_tensor(t) for t in PetitLecteur.tableaux(entrees, table)]
+    for _ in range(40):
+        perte = torch.nn.functional.cross_entropy(reseau(*tableaux), cibles)
+        optimiseur.zero_grad()
+        perte.backward()
+        optimiseur.step()
+    torch.save({"genre": "petit", "etat": reseau.state_dict(), "seuils": {r: 0.0 for r in CLASSES}, "infos": {}, "classes": list(CLASSES),
+                "config": {"d": 32, "couches": 1, "tetes": 2}, "table_mots": table.mots, "table_vecteurs": table.vecteurs}, chemin)
+
+
+def test_passe_de_lecture_puis_regle(tmp_path, monkeypatch):
+    """La passe prédit les candidats d'une petite source et les écrit ; l'ingestion de la même part retrouve TOUS ses candidats."""
+    import gzip
+    import json
+
+    from cortex.analyse import ecrire_analyse, lire_analyse
+    from ingestion import passe_lecteur, vers_takalaya
+    monkeypatch.setenv("CORTEX_LECTEUR_APPAREIL", "cpu")
+    textes = ["Blue River is a film directed by Anna Kowalski.", "Karl Brandt is the son of Hugo Brandt. He was born in Oslo, Norway.",
+              "Ana Ruiz was born on March 3, 1950 in Oslo."]
+    titres = ["Blue River", "Karl Brandt", "Ana Ruiz"]
+    (tmp_path / "corpus").mkdir()
+    (tmp_path / "corpus" / "essai.titres.txt").write_text("\n".join(titres), encoding="utf-8")
+    part = tmp_path / "analyse" / "essai" / "part0000.gz"
+    ecrire_analyse(textes, part)
+    modele = tmp_path / "petit.pt"
+    _petit_modele_sauve(modele)
+    monkeypatch.setattr(passe_lecteur, "DONNEES", tmp_path)
+    monkeypatch.setitem(vers_takalaya.SOURCES, "essai", {"seuil_groupe": 3})
+    rapport = passe_lecteur.passe("essai", modele, processus=1)
+    assert [t["parts"] for t in rapport["tours"]] == [1, 1] and rapport["tours"][0]["candidats_nouveaux"] > 0
+    with gzip.open(tmp_path / "analyse" / "essai" / "lecteur" / "part0000.jsonl.gz", "rt") as f:
+        lignes = [json.loads(l) for l in f]
+    assert len(lignes) == rapport["tours"][0]["candidats_nouveaux"] + rapport["tours"][1]["candidats_nouveaux"]
+    assert {"document", "phrase", "sujet", "objet", "relation", "confiance", "cle"} <= set(lignes[0])
+    assert ("blue river", "anna kowalski") in {(l["sujet"], l["objet"]) for l in lignes}
+    # reprise : rien à refaire
+    assert [t["parts"] for t in passe_lecteur.passe("essai", modele, processus=1)["tours"]] == [0, 0]
+    # l'ingestion de la part : la règle lit le fichier, trouve chaque candidat, écrit
+    vers_takalaya.charger_regles()
+    monkeypatch.setitem(vers_takalaya._CONTEXTE_INGESTION, "part_en_cours", str(part))
+    lecteur_appris.forcer_lecteur(None)
+    monkeypatch.setitem(lecteur_appris._ETAT, "part", None)
+    monkeypatch.setitem(lecteur_appris._ETAT, "predictions", None)
+    operations = [op for mots, titre in zip(lire_analyse(part), titres) for op in vers_takalaya.operations_du_document(mots, titre, set())]
+    lues = lecteur_appris._ETAT["predictions"]
+    assert lues is not None and lues.trouves > 0 and lues.manquants == 0
+    assert any(op[0] == "evenement" and op[1] == "direct" for op in operations)
