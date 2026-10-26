@@ -119,11 +119,11 @@ petit.
 comme les commits précédents) ; il n'y a pas d'identité globale sur cette machine.
 
 **takalaya est codé en entier côté Rust, le 25 octobre 2026**, sauf le pas 4 de l'étape 10 (la bascule du POC, côté Cortex, voir
-ci-dessous). `cargo test` (sans argument) compile et passe : 130 tests, 0 échec, 9 ignorés — les 9 ignorés sont les tests de
+ci-dessous). `cargo test` (sans argument) compile et passe : 135 tests, 0 échec, 10 ignorés (26 octobre 2026) — les 9 ignorés sont les tests de
 performance, lancés par `cargo test --release --test <fichier> -- --ignored --nocapture` et verts (T5.7 46 µs ; T8.7 pli 3,5 ms contre
 1,3 ms ; T8.19 nuit sur 100 000 événements 1,8 s ; T8.12 ouverture mmap 0,3 ms ; T10.9 400 000 liens 0,16 s). `cargo clippy` 0 avec et
 sans `--features python`. Le pont Python : `cargo build --release --features python && cp target/release/libtakalaya.so
-tests/python/takalaya.so && python3 tests/python/test_takalaya.py` → 6/6 (Python 3.13, sans maturin). Décisions D1 à D59 dans
+tests/python/takalaya.so && python3 tests/python/test_takalaya.py` → 7/7 (Python 3.13, sans maturin). Décisions D1 à D59 dans
 `takalaya/SPECS-A-CADRER.md` ; l'état par étape dans `takalaya/SPECS-GLOBALES.md` §4 et `takalaya/roadmap/00-index.md` §3.
 
 **Ce qui a été codé le 25 octobre 2026** (par l'assistant, décision de l'utilisateur) : étape 4 (`lib.rs`, `memory/columns.rs`),
@@ -177,8 +177,10 @@ au pont Python quand on y arrive.
 **takalaya en pointeurs rkyv 64 bits depuis le 26 octobre 2026** (commit `6401349`) : une base de plus de 2 Go se sauve (en 32 bits,
 20 parts de Wikipédia ≈ 3,6 Go paniquaient à la sauvegarde : « number too small to fit in target type »). **Tout `.rkyv` écrit avant
 est illisible par le nouveau module** : à reconstruire depuis les parts d'analyse (2wiki-contextes 2 min, 2wiki-tout 2 min 15 s,
-Wikipédia par étapes). Le module 64 bits est construit (`target/release/libtakalaya.so`) mais PAS encore installé dans le `.venv` :
-l'installer quand plus aucun agent n'écrit de base, puis reconstruire toutes les bases d'un coup. Mesure sur 4 parts de Wikipédia :
+Wikipédia par étapes). Le module 64 bits est INSTALLÉ dans le `.venv` depuis le 26 octobre (avec l'archive mmap complète, D60 : classes Python
+`Archive.open(chemin)` et `Archives.open([chemins])`, toutes les lectures du marcheur sans charger la base — ouverture 23 µs, 0 octet
+résident, ids 64 bits `base << 40 | id` pour plusieurs bases, vocabulaire des rôles accordé par le nom) ; les bases canoniques sont
+reconstruites en 64 bits. Mesure sur 4 parts de Wikipédia :
 24 231 articles, 2,0 M d'événements, 730 Mo, principal 4,1 Go au pic (≈ 1 Go de mémoire par part).
 
 **Wikipédia anglais : analyse spaCy TERMINÉE le 26 octobre 2026** (512 parts, 27 Go, `poc/data/analyse/wikipedia/`, nouveau format avec
