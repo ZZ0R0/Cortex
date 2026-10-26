@@ -127,6 +127,12 @@ du père et de la mère : 76,0 % (father 58 → 68 %). Réserves les plus lourde
 juste), country of citizenship 63 %, place of birth 56 %, spouse 65 %.
 **Deuxième vague (26 octobre, entités v2, consolidation père/mère, lecteur v2) : écrit juste 87,7 %, faux 3,0 %, non écrit 8,2 % ;
 juste et lu 76,1 % (ambigu 2 872, non lu 717, 8 341 faits dont le sujet a plusieurs valeurs) ; compose 55,0 %, ambigus 725.**
+**Troisième vague (26 octobre au soir, PLAN §8.8 : clé d'article, liens precise/generalise, lecteur au niveau du paragraphe en union avec
+le lecteur par phrase — `CORTEX_LECTEURS`, défaut union) : base canonique reconstruite (commit 5966dbc) : écrit juste 90,5 %, faux 2,5 %
+(764), non écrit 6,1 %, absent 1,0 % ; juste et lu 81,3 % (ambigu 1 947, non lu 893, plusieurs valeurs 9 527 — en hausse : les deux
+lecteurs écrivent la même personne sous deux graphies) ; compose 62,0 % ; `dev.sachable.json` = 7 626 questions strictes (60,6 %),
+souples 9 849.** Régressions ouvertes : place of death faux 45 → 79 ; le lecteur au paragraphe à 0 sur employer / award / cause of death.
+`train.sachable.json` (92 450) date d'AVANT cette vague : à refaire (passe paragraphe + reconstruction de 2wiki-tout + banc train).
 L'audit 2 (400 faits lus) : vrai rappel 91,9 %, vraie précision 97,1 % (par la mesure souple) ; 70 à 80 % des « non écrit » de lieu de
 naissance ou de mort sont des phrases qui ne disent pas la relation. Pourquoi c'est le levier : une question demande deux ou trois faits, donc
 0,73² ≈ 53 % des questions ont tous leurs faits — c'est le plafond observé du marcheur, qui convertit déjà 78 % de ce que la base permet.
