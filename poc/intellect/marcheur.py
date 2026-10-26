@@ -696,9 +696,12 @@ class Encodeur:
         self._blocs: dict[tuple, tuple[np.ndarray, np.ndarray, list]] = {}   # (genre, nœud[, relation]) → (actions compactes, rôles, provenances)
 
     def oublier(self, noeud: int) -> None:
-        """Vide ce que le cache sait d'un nœud (après une modification de la base : l'éditabilité) : ses blocs d'actions et son voisinage."""
-        self._voisinage.pop(noeud, None)
-        for cle in [c for c in self._blocs if c[1] == noeud]:
+        """Vide ce que le cache sait d'un nœud (après une modification de la base : l'éditabilité) : ses blocs d'actions et son voisinage,
+        et les blocs de ses alias (leurs sorties reprennent les siennes)."""
+        voisins = {noeud} | (set(self.g._alias.get(noeud, ())) if self.g.alias_gratuit else set())
+        for n in voisins:
+            self._voisinage.pop(n, None)
+        for cle in [c for c in self._blocs if c[1] in voisins]:
             del self._blocs[cle]
 
     def _bloc_sorties(self, cle: tuple, sorties: list[Sortie], doc_courant) -> tuple[np.ndarray, np.ndarray, list]:
@@ -711,7 +714,7 @@ class Encodeur:
         R[len, 2], [provenances]).
         """
         bloc = self._blocs.get(cle)
-        if bloc is not None:
+        if bloc is not None and len(bloc[0]) == len(sorties):      # un bloc périmé (la base a changé sous le cache) est refait
             return bloc
         g = self.g
         n = len(sorties)
@@ -741,7 +744,7 @@ class Encodeur:
         """Le bloc du premier niveau (une ligne par relation), en cache par nœud : rien n'y dépend de l'état."""
         cle = ("rel", noeud)
         bloc = self._blocs.get(cle)
-        if bloc is not None:
+        if bloc is not None and len(bloc[0]) == len(rels):
             return bloc
         g = self.g
         n = len(rels)

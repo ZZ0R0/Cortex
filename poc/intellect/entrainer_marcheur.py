@@ -824,6 +824,14 @@ def main(argv: list[str] | None = None) -> None:
             print(f"seuil de refus calé sur la validation : {marcheur.seuil:.2f} · " + " ".join(f"[{c['seuil']:.2f}: {c['repondus']} rép., préc. {c['precision']:.0%}]" for c in courbe_seuil[::3]), flush=True)
         else:
             marcheur.seuil = float(args.seuil)
+    ev_sans_refus = None
+    if marcheur.faisceau > 1 and marcheur.seuil > 0:
+        seuil_garde = marcheur.seuil
+        marcheur.seuil = 0.0
+        ev_sans_refus = test_final("test.sansrefus")
+        print(f"test au faisceau avec le vérificateur, SANS refus : exact {ev_sans_refus['marcheur']:.1%} (strict {ev_sans_refus['marcheur_strict']:.1%}) · fondées {ev_sans_refus['fondees']:.1%}"
+              f" · précision quand il répond {ev_sans_refus['precision_repondu']:.1%}", flush=True)
+        marcheur.seuil = seuil_garde
     profil_remettre()
     t_test = time.time()
     ev = test_final("test")
@@ -835,8 +843,13 @@ def main(argv: list[str] | None = None) -> None:
     ev_question = ev if entites_q is not None else None
     print(f"test final (imitation + renforcement, époque RL {meilleur_rl['epoque']}, faisceau {marcheur.faisceau}, seuil {marcheur.seuil:.2f}) : exact {ev['marcheur']:.1%} (strict {ev['marcheur_strict']:.1%}) · fondées {ev['fondees']:.1%}"
           f" · compose {ev['compose']:.1%} · borne {ev['borne']:.1%} · refus {ev['refus']} (justifiés {ev['refus_justifies']}) · précision quand il répond {ev['precision_repondu']:.1%} sur {ev['repondus']}", flush=True)
+    if args.modele is None or verif is not None:   # le modèle final est sauvé AVANT l'éditabilité (un plantage de celle-ci ne doit rien perdre)
+        torch.save({"etat": marcheur.reseau.state_dict(), "roles": enc.noms_roles,
+                    "forme": {"mode": args.mode, "sauts": args.sauts, "decision": args.decision, "d": args.d, "couches": args.couches,
+                              "faisceau": marcheur.faisceau, "seuil": marcheur.seuil, "verif_entraine": bool(getattr(marcheur.reseau, "verif_entraine", False))}},
+                   Path(f"{args.jeu}.marcheur{args.etiquette}.pt"))
     ed = editabilite(marcheur, test, args.editabilite) if args.editabilite else None
-    rapport = {"borne": borne, "borne_test": mesurer_borne(prepares, seulement_test=True), "test": ev, "test_imitation_seule": ev_imitation,
+    rapport = {"borne": borne, "test_sans_refus": ev_sans_refus, "borne_test": mesurer_borne(prepares, seulement_test=True), "test": ev, "test_imitation_seule": ev_imitation,
                "test_depart_question": ev_question, "depart": "question" if entites_q is not None else "titres",
                "mode": args.mode, "sauts": args.sauts, "decision": args.decision, "d": args.d, "couches": args.couches, "lot": args.lot, "lr": args.lr,
                "editabilite": ed, "journal": journal, "meilleure_epoque_imitation": meilleur["epoque"], "meilleure_epoque_renforcement": meilleur_rl["epoque"],
