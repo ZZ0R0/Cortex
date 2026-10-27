@@ -173,9 +173,15 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    3,5 % avant relecture → 0,7 % après, gabarit 3,4 % ; 200 questions du dev (compose) : réponse dans la phrase 141 / 141, refus 57 / 59
    quand la trace n'a pas de réponse ; lu 60 + 40 : 2 inventions (un morceau du nom du sujet pris pour un lieu ou un sujet), 3 omissions,
    3 mal écrites. Point d'entrée `poc/intellect/interface_generative.py` (`mettre_en_phrase`), `compose.py --phrase`.
-   **Ensuite** : la discussion sur l'architecture du marcheur (PLAN §8.5.7), la précision du V2 hors de 2Wiki, et les mesures honnêtes
-   proposées le 27 octobre (lire aussi un échantillon des « écrit juste », chiffre brut d'abord, test V2 non filtré, séparer banc et base
-   au journal) — en attente de la réponse de l'utilisateur. Wikipédia et le marcheur restent en pause.
+   Essais à la main de l'assistant (27 octobre après-midi) : la relecture laisse passer « Warsaw, France » (fait fabriqué par
+   juxtaposition), un nom coupé (« Halaevalu Mataʻaho »), un « Yes » que les faits écrits contredisent ; gabarit de refus agrammatical.
+6. **En cours (décision de l'utilisateur, 27 octobre 2026 après-midi), deux agents en parallèle** : (a) **les mesures honnêtes** — lire
+   300 « écrit juste » et 100 « écrit faux » tirés au hasard (le jugement « dit / pas dit » n'avait été posé que sur les échecs : score
+   d'ingestion asymétrique), chiffre brut d'abord au banc et au journal, test du lecteur V2 sans filtre + 100 faits retirés lus, journal
+   séparant « banc » et « base » ; (b) **l'interface générative corrigée** — les trois règles de relecture ci-dessus, gabarit de refus,
+   phrases abîmées retirées du jeu, réentraînement au meilleur dev, test d'éditabilité de la phrase.
+   **Ensuite** : mesurer le marcheur sur `dev.sachable.json` (jamais mesuré sur la base au lecteur V2), puis la discussion sur son
+   architecture (PLAN §8.5.7) ; la précision du V2 hors de 2Wiki (70 %, cible 90 %) avant Wikipédia.
 
 ## Reprise — état au 25 octobre 2026
 
