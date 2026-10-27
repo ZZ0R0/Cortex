@@ -175,11 +175,17 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    3 mal écrites. Point d'entrée `poc/intellect/interface_generative.py` (`mettre_en_phrase`), `compose.py --phrase`.
    Essais à la main de l'assistant (27 octobre après-midi) : la relecture laisse passer « Warsaw, France » (fait fabriqué par
    juxtaposition), un nom coupé (« Halaevalu Mataʻaho »), un « Yes » que les faits écrits contredisent ; gabarit de refus agrammatical.
-6. **En cours (décision de l'utilisateur, 27 octobre 2026 après-midi), deux agents en parallèle** : (a) **les mesures honnêtes** — lire
-   300 « écrit juste » et 100 « écrit faux » tirés au hasard (le jugement « dit / pas dit » n'avait été posé que sur les échecs : score
-   d'ingestion asymétrique), chiffre brut d'abord au banc et au journal, test du lecteur V2 sans filtre + 100 faits retirés lus, journal
-   séparant « banc » et « base » ; (b) **l'interface générative corrigée** — les trois règles de relecture ci-dessus, gabarit de refus,
-   phrases abîmées retirées du jeu, réentraînement au meilleur dev, test d'éditabilité de la phrase.
+6. **Fait le 27 octobre 2026 au soir (décision de l'utilisateur)** : (a) **les mesures honnêtes** (PLAN §8.17) — 300 « écrit juste » et
+   100 « écrit faux » lus : **score d'ingestion symétrique dits clairement 97,3 % [96,0 ; 97,7], avec partiels 95,8 % [94,3 ; 96,3]**
+   (l'asymétrique disait 96,8 / 95,9 : les deux biais se compensent) ; brut 91,8 % (28 559 / 31 120), premier chiffre du banc et du
+   journal ; vraie précision 93,1 % ; des 100 faux, 27 non dits, 23 même entité sous un autre nom (défaut du banc), 11 preuve de 2Wiki
+   fausse. **Lecteur V2 sans filtre : F1 0,729 (P 0,875, R 0,625) au lieu de 0,839** ; des 100 faits retirés par le filtre, 43 dits,
+   23 partiels, 34 bruit. Journal : colonne cause (base / banc / mêlé) ; 887 à 1 231 des +3 773 « juste et lu » venaient du banc.
+   (b) **L'interface générative v2** (PLAN §8.6.7, `interface_generative.pt` = v2, v1 gardé en `.v1.pt`) : 18 règles de relecture
+   (juxtaposition, nom coupé, conclusion contredite → la phrase dit la conclusion des faits et le désaccord avec le répondeur est rendu,
+   sans verbe, mot hors des faits, date / agent / métier / sexe / lieu prêtés…), jeu refiltré 527 600 paires, réentraîné (perte dev
+   0,1576) ; test : invention avant / après relecture 7,0 / 1,9 %, gabarit 7,0 % ; 173 phrases lues : 0 invention, 0 déformation,
+   5 mal écrites, 11 omissions ; éditabilité 48 / 50 lus ; marcheur au gabarit 48,5 % (ses sauts « closest » et rôles bruts).
    **Ensuite** : mesurer le marcheur sur `dev.sachable.json` (jamais mesuré sur la base au lecteur V2), puis la discussion sur son
    architecture (PLAN §8.5.7) ; la précision du V2 hors de 2Wiki (70 %, cible 90 %) avant Wikipédia.
 
