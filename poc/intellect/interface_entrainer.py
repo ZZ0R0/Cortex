@@ -79,15 +79,19 @@ def partages() -> dict[str, list[tuple[str, str]]]:
     return sortie
 
 
-def preparer() -> dict:
-    """Le tokeniseur et les partages en jetons (voir le docstring du module)."""
+def preparer(garder_tokeniseur: bool = False) -> dict:
+    """Le tokeniseur et les partages en jetons (voir le docstring du module). `garder_tokeniseur` : le tokeniseur existant est repris tel
+    quel (le modèle déjà entraîné reste lisible : il est lié à son tokeniseur)."""
     t0 = time.time()
     donnees = partages()
     train = donnees["train"]
     print(f"train {len(train):,} paires ; dev {len(donnees['dev']):,} ; apprentissage du tokeniseur…", flush=True)
-    hasard = random.Random(0)
-    echantillon = hasard.sample(train, min(len(train), 400_000))
-    tok = apprendre_tokeniseur((t for paire in echantillon for t in paire))
+    if garder_tokeniseur and CHEMIN_TOKENISEUR.exists():
+        tok = charger_tokeniseur()
+    else:
+        hasard = random.Random(0)
+        echantillon = hasard.sample(train, min(len(train), 400_000))
+        tok = apprendre_tokeniseur((t for paire in echantillon for t in paire))
     DOSSIER_JETONS.mkdir(parents=True, exist_ok=True)
     stats = {}
     for nom, paires in donnees.items():
@@ -200,7 +204,7 @@ def perte_de_validation(reseau, partage: Partage, appareil: str, jetons_par_lot:
 
 
 def entrainer(nom: str, epoques: int, pas_max: int | None, jetons_par_lot: int, taux_max: float, chargeurs: int,
-              config: dict | None = None) -> dict:
+              config: dict | None = None, chemin_modele: Path = CHEMIN_MODELE) -> dict:
     """La boucle d'apprentissage (voir le docstring du module), avec reprise depuis `interface_generative.dernier.pt` s'il est de la même
     course (`nom`)."""
     import torch
@@ -208,6 +212,8 @@ def entrainer(nom: str, epoques: int, pas_max: int | None, jetons_par_lot: int, 
     from torch.utils.tensorboard import SummaryWriter
 
     appareil = "cuda"
+    chemin_modele = Path(chemin_modele)
+    chemin_dernier = chemin_modele.with_suffix(".dernier.pt")       # (le modèle en service n'est pas écrasé pendant l'entraînement)
     torch.backends.cuda.matmul.allow_tf32 = True
     train, dev = Partage("train"), Partage("dev")
     longueurs = train.longueurs()
@@ -219,8 +225,8 @@ def entrainer(nom: str, epoques: int, pas_max: int | None, jetons_par_lot: int, 
     lots_par_epoque = len(lots_par_longueur(longueurs, jetons_par_lot, np.random.default_rng(0)))
     total = pas_max or epoques * lots_par_epoque
     etat = {"epoque": 0, "pas": 0, "meilleure": float("inf"), "historique": []}
-    if CHEMIN_DERNIER.exists():
-        sauve = torch.load(CHEMIN_DERNIER, map_location="cpu", weights_only=False)
+    if chemin_dernier.exists():
+        sauve = torch.load(chemin_dernier, map_location="cpu", weights_only=False)
         if sauve.get("infos", {}).get("nom") == nom:
             reseau.load_state_dict(sauve["etat"])
             optimiseur.load_state_dict(sauve["optimiseur"])
@@ -295,8 +301,8 @@ def entrainer(nom: str, epoques: int, pas_max: int | None, jetons_par_lot: int, 
         journal.add_text("dev", texte, etat["pas"])
         if perte_dev < etat["meilleure"]:
             etat["meilleure"] = perte_dev
-            sauver(CHEMIN_MODELE, False)
-        sauver(CHEMIN_DERNIER, True)
+            sauver(chemin_modele, False)
+        sauver(chemin_dernier, True)
     etat["duree_totale_s"] = round(time.time() - t_debut, 1)
     journal.close()
     print(f"fini : {etat['pas']:,} pas, meilleure perte de validation {etat['meilleure']:.4f}, {etat['duree_totale_s']:.0f} s")
@@ -314,12 +320,14 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--chargeurs", type=int, default=4)
     p.add_argument("--d", type=int, default=512)
     p.add_argument("--couches", type=int, default=6)
+    p.add_argument("--garder-tokeniseur", action="store_true", help="preparer : reprendre le tokeniseur existant")
+    p.add_argument("--modele", type=Path, default=CHEMIN_MODELE, help="entrainer : où écrire le meilleur modèle (et « .dernier.pt »)")
     args = p.parse_args(argv)
     if args.action == "preparer":
-        preparer()
+        preparer(args.garder_tokeniseur)
     else:
         entrainer(args.nom, args.epoques, args.pas_max, args.jetons_par_lot, args.taux, args.chargeurs,
-                  {"d": args.d, "couches_encodeur": args.couches, "couches_decodeur": args.couches})
+                  {"d": args.d, "couches_encodeur": args.couches, "couches_decodeur": args.couches}, args.modele)
 
 
 if __name__ == "__main__":

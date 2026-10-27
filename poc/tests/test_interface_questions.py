@@ -47,3 +47,30 @@ def test_preuves_remises_en_chaine():
                        ["Simon Wincer", "date of birth", "June 1943"], ["Mitchell Leisen", "date of birth", "October 6, 1898"]]}
     assert Q.faits_de_preuves(q) == [("Free Willy", "director", "Simon Wincer"), ("Simon Wincer", "date of birth", "1943-06"),
                                      ("Midnight", "director", "Mitchell Leisen"), ("Mitchell Leisen", "date of birth", "1898-10-06")]
+
+
+def test_conclusion_des_faits():
+    # (v2, 27 octobre 2026) la conclusion d'une comparaison tirée des seuls faits donnés
+    from intellect.interface_questions import bouts_de_chaine, conclusion_des_faits
+    faits = [("Ladies' Man", "director", "Lothar Mendes"), ("Lothar Mendes", "country of citizenship", "Germany"),
+             ("The Darling of the Rich", "director", "John G. Adolfi"), ("John G. Adolfi", "country of citizenship", "United States")]
+    assert bouts_de_chaine(faits) == [("Ladies' Man", "Germany"), ("The Darling of the Rich", "United States")]
+    assert conclusion_des_faits("Are director of film Ladies' Man and director of film The Darling Of The Rich both from the same "
+                                "country?", faits) == "no"
+    assert conclusion_des_faits("Are A and B from the same country?", [("A", "country", "France"), ("B", "country", "French")]) == "yes"
+    dates = [("Brooks Orpik", "date of birth", "1980-09-26"), ("Tian Tao", "date of birth", "1994-04-08")]
+    assert conclusion_des_faits("Who is older, Brooks Orpik or Tian Tao?", dates) == "Brooks Orpik"
+    assert conclusion_des_faits("Who is younger, Brooks Orpik or Tian Tao?", dates) == "Tian Tao"
+    assert conclusion_des_faits("Who lived longer, Brooks Orpik or Tian Tao?", dates) is None
+    assert conclusion_des_faits("Which film came out first, A or B?", [("A", "publication date", "1948"),
+                                                                        ("B", "publication date", "1948-05")]) is None
+
+
+def test_conclusion_seulement_sur_des_pays():
+    # (v2) une chaîne qui ne finit pas sur un pays ne se compare pas (« Stuart Sender » au bout d'un saut director, un rôle de takalaya)
+    from intellect.interface_questions import conclusion_des_faits
+    assert conclusion_des_faits("Are both movies, Prisoner Of Paradise and Bridge To Terabithia, from the same country?",
+                                [("Prisoner of Paradise", "director", "Stuart Sender"), ("Bridge to Terabithia", "country", "Canada")]) is None
+    assert conclusion_des_faits("Are Moredun Creek and Tuggeranong Creek both located in the same country?",
+                                [["Moredun Creek", "closest", "Claro River"], ["Claro River", "country", "Brazil"],
+                                 ["Tuggeranong Creek", "patient→lieu(locate)", "district"]]) is None

@@ -928,6 +928,9 @@ def main(argv: list[str] | None = None) -> None:
         for k in range(0, len(demandes), 512):
             for ligne, phrase in zip(lignes[k:k + 512], mettre_en_phrases(demandes[k:k + 512])):
                 ligne["phrase"], ligne["phrase_verifiee"], ligne["phrase_source"] = phrase["phrase"], phrase["verifiee"], phrase["source"]
+                # une comparaison dont la réponse contredit les faits de la trace : la phrase dit la conclusion des faits, le désaccord
+                # est gardé ici (`interface_generative.mettre_en_phrases`)
+                ligne["phrase_desaccord"] = phrase["desaccord"]
     with open(sortie, "w", encoding="utf-8") as f:
         for ligne in lignes:
             f.write(json.dumps(ligne, ensure_ascii=False) + "\n")

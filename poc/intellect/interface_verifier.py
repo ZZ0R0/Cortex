@@ -80,6 +80,234 @@ ALIAS_DE_PAYS = {a: set(g) - {a} for g in _GROUPES_DE_PAYS for a in g}
 MOTS_DE_RELATION_COMPTES = ("father", "mother", "spouse", "child", "sibling", "director", "composer", "performer", "producer", "creator")
 
 
+# ── les règles de la v2 (27 octobre 2026) : le verbe, le mot manquant, la juxtaposition de deux lieux, le nom coupé ──
+# Elles servent deux fois : à la relecture (une phrase produite qui les enfreint est rejetée) et au filtre du jeu (`interface_jeu.py` :
+# une phrase de référence qui les enfreint n'est pas apprise).
+
+# les verbes conjugués que les phrases de l'interface emploient (auxiliaires, passés irréguliers, présents des gabarits) ; un mot en
+# minuscules terminé par « ed » compte aussi (« directed », « married »)
+VERBES_CONJUGUES = frozenset("""
+is was are were be been am has have had does did do will would can could may might shall should must know knew
+won wrote became began come came made went took gave led saw grew built ran sang stood held left met fought taught bought brought
+found rose fell drew flew sold sent spent told thought wore lay lies flows runs serves borders stars includes contains follows
+competes plays lives works holds remains becomes belongs consists comprises covers means
+""".split())
+
+
+def masquer_valeurs(phrase: str, valeurs) -> str:
+    """La phrase où chaque valeur de l'entrée écrite (la plus longue d'abord, sans tenir compte de la casse ni de la ponctuation entre
+    ses mots) est remplacée par des espaces : « United » de « United States » ne doit pas compter pour un verbe. Exemple : (« Paris,
+    Japan. », [Paris, Japan]) → «      ,      . »."""
+    for v in sorted({v for v in valeurs if v and v != INCONNU}, key=len, reverse=True):
+        mots = re.findall(r"\w+", v)
+        if not mots:
+            continue
+        motif = re.compile(r"(?<!\w)" + r"[\W_]{1,3}".join(re.escape(m) for m in mots) + r"(?!\w)", re.I)
+        phrase = motif.sub(lambda m: " " * len(m.group()), phrase)
+    return phrase
+
+
+def sans_verbe(phrase: str, valeurs=()) -> bool:
+    """Une phrase sans aucun verbe conjugué, hors des valeurs de l'entrée : « Paris, Japan. » pour (Paris, country, Japan) → vrai ;
+    « Paris is in Japan. » → faux ; « Ayer, A.J. (1989). » → vrai."""
+    reste = masquer_valeurs(phrase, valeurs)
+    for mot in re.findall(r"\w+", reste):
+        bas = mot.lower()
+        if bas in VERBES_CONJUGUES or (mot.islower() and len(mot) > 3 and mot.endswith("ed")):
+            return False
+    return True
+
+
+MOT_MANQUANT = re.compile(
+    r"(?<![\w.])(a|an|the)\s+(of|in|for|by|on|at|and|with|from|is|was)\b|(?<![\w.])(a|an|the)\s*[,;:)]|^(The|A|An)\s+(is|was|of)\b"
+    # « a 1949 directed by », « a 1949 by », « a 1949 American directed by » : l'année sans le nom qu'elle qualifie (« film » perdu)
+    r"|(?<![\w.])(a|an)\s+\d{3,4}\s+(?:[A-Z][a-z]+\s+)?(?:[a-z]+ed\s+by|by|of|in|from|and|with)\b|(?<![\w.])(a|an)\s+\d{3,4}\s*[,.;]"
+    )
+# le sujet perdu en tête : « Is a Japanese manga artist… » (sauf un nom qui commence ainsi : « Are You a Dreamer? was released… »)
+DEBUT_SANS_SUJET = re.compile(r"^(?:Is|Was|Are|Were)\s")
+
+
+def mot_manquant(phrase: str, valeurs=()) -> bool:
+    """Un nom perdu entre un article et la suite : « USS Protector was a of the United States Navy. », « At the , Kozköy… », « The Third
+    Man is a 1949 directed by Carol Reed. » → vrai ; « The Third Man is a 1949 film directed by Carol Reed. » → faux (articles en
+    minuscules seulement : « Samuel A. Lewis » n'est pas un article)."""
+    if MOT_MANQUANT.search(phrase):
+        return True
+    return bool(DEBUT_SANS_SUJET.search(phrase)) and not any(cle(phrase).startswith(cle(v) + " ") for v in valeurs if v and cle(v))
+
+
+# les relations dont l'objet est un lieu (le A de « A, B ») ; celles dont l'objet peut être le lieu englobant ou le pays (le B)
+RELATIONS_DE_LIEU = frozenset({"place of birth", "place of death", "place of burial", "residence", "work location", "location",
+                               "located in the administrative territorial entity", "located in/on physical feature", "headquarters location",
+                               "country", "dans", "location of formation", "capital", "contains the administrative territorial entity",
+                               "contains settlement", "shares border with", "filming location", "narrative location"})
+RELATIONS_DE_PAYS = RELATIONS_DE_LIEU | {"country of citizenship", "country of origin", "country for sport", "applies to jurisdiction"}
+# un fait qui met A dans B : (A, r, B) ; ou (B, r, A) pour les relations inverses
+INCLUSION = frozenset({"country", "located in the administrative territorial entity", "location", "located in/on physical feature",
+                       "dans", "part of"})
+INCLUSION_INVERSE = frozenset({"contains the administrative territorial entity", "contains settlement", "capital", "has part(s)"})
+# les relations qui situent le sujet lui-même : (S, located in, A) et (S, country, B) disent tous deux où est S ; « S is in A, B » n'ajoute
+# rien sur A
+LOCALISATION_DU_SUJET = frozenset({"country", "located in the administrative territorial entity", "location",
+                                   "located in/on physical feature", "dans"})
+
+
+def _motif_de_valeur(valeur: str) -> str:
+    mots = re.findall(r"\w+", valeur)
+    return r"(?<!\w)" + r"[\W_]{1,3}".join(re.escape(m) for m in mots) + r"(?!\w)" if mots else ""
+
+
+def juxtapositions(phrase: str, faits: list[tuple[str, str, str]]) -> list[tuple[str, str]]:
+    """Les paires (A, B) que la phrase écrit « A, B » ou « A in B » — A l'objet d'un fait de lieu, B l'objet d'un fait de lieu ou de pays —
+    sans qu'aucun fait de l'entrée ne mette A dans B. Écrire « born in Warsaw, France » fait lire que Varsovie est en France ; si l'entrée
+    dit seulement (Marie Curie, place of birth, Warsaw) et (Marie Curie, country of citizenship, France), c'est un fait fabriqué par la
+    juxtaposition. Admis : (1) un fait (A, country / located in / location / dans / part of, B), ou l'inverse (B, contains / capital, A) ;
+    (2) A et B situent tous deux le même sujet (S located in A, S country B : « S is in A, B ») ; (3) A et B sont deux objets du même
+    sujet par la même relation (une liste : « starring A, B ») ; (4) « A, B » est écrit à l'intérieur d'une seule valeur (« Los Angeles,
+    California »). Exemple : (« Curie was born in Warsaw, France. », les trois faits de Curie) → [(Warsaw, France)]."""
+    connus = [(s, r, o) for s, r, o in faits if INCONNU not in (s, o)]
+    lieux = {o for _, r, o in connus if r in RELATIONS_DE_LIEU and not est_date_iso(o)}
+    englobants = {o for _, r, o in connus if r in RELATIONS_DE_PAYS and not est_date_iso(o)}
+    valeurs = [x for f in connus for x in (f[0], f[2])]
+    sortie = []
+    for a in lieux:
+        for b in englobants:
+            if cle(a) == cle(b) or not _motif_de_valeur(a) or not _motif_de_valeur(b):
+                continue
+            for m in re.finditer(_motif_de_valeur(a) + r"\s*(?:,|\s+in)\s+(?:the\s+)?" + _motif_de_valeur(b), phrase, flags=re.I):
+                ecrit = f" {cle(m.group())} "
+                if any(ecrit in f" {cle(v)} " for v in valeurs):
+                    continue                                                        # (4)
+                ca, cb = cle(a), cle(b)
+                if any((cle(s) == ca and r in INCLUSION and cle(o) == cb) or (cle(s) == cb and r in INCLUSION_INVERSE and cle(o) == ca)
+                       for s, r, o in connus):
+                    continue                                                        # (1)
+                sujets_a = {(cle(s), r) for s, r, o in connus if cle(o) == ca}
+                sujets_b = {(cle(s), r) for s, r, o in connus if cle(o) == cb}
+                if any(sa == sb and ra in LOCALISATION_DU_SUJET and rb in LOCALISATION_DU_SUJET for sa, ra in sujets_a for sb, rb in sujets_b):
+                    continue                                                        # (2)
+                if sujets_a & sujets_b:
+                    continue                                                        # (3)
+                sortie.append((a, b))
+                break
+    return sortie
+
+
+# les relations dont l'objet est une personne : son nom ne se raccourcit pas (« Henry VIII » pour « Henry VIII the Sparrow, Duke of
+# Głogów » désigne un autre homme)
+RELATIONS_DE_PERSONNE = frozenset({"father", "mother", "spouse", "child", "sibling", "parent", "director", "performer", "composer",
+                                   "producer", "creator", "author", "screenwriter", "founded by", "stepparent", "uncle", "sibling-in-law",
+                                   "relative", "student of", "doctoral advisor", "head of government", "head of state"})
+
+
+def formes_entieres(nom: str) -> list[tuple[str, ...]]:
+    """Les écritures qui nomment une valeur en entier : ses mots (clé) ; et, quand la partie après la première virgule est un seul mot
+    (le lieu qui départage un titre : « Andersonville, Georgia », « Kozköy, Keşan »), la partie avant la virgule. Un titre après la
+    virgule (« John Stafford, 1st Earl of Wiltshire ») fait partie du nom : « John Stafford » seul ne nomme pas cet homme-là."""
+    formes = [tuple(cle(nom).split())]
+    avant, virgule, apres = nom.partition(",")
+    if virgule and len(cle(apres).split()) == 1 and cle(avant):
+        formes.append(tuple(cle(avant).split()))
+    return formes
+
+
+def noms_coupes(phrase: str, faits: list[tuple[str, str, str]], noms=None) -> list[str]:
+    """Les noms de l'entrée écrits seulement en partie, ou en partie avant d'être écrits en entier. Concerne chaque sujet d'un fait et
+    chaque objet d'une relation de personne (`RELATIONS_DE_PERSONNE`), de deux mots ou plus. Une mention partielle est une suite de mots
+    de la phrase, commençant par une majuscule, qui est une suite contiguë des mots du nom sans être le nom entier, hors des autres valeurs
+    écrites en entier (« Curie » de « Pierre Curie » ne mentionne pas Marie Curie). Règle : le nom doit être écrit en entier au moins une
+    fois, et avant toute mention partielle ; après, la reprise courte est permise (« Marie Curie … Curie »).
+    Exemples : (« Camus was born on 7 November 1913. », [(Albert Camus, date of birth, …)]) → [« Camus »] ; « Halaevalu Mataʻaho's spouse
+    is … » pour « Halaevalu Mataʻaho ʻAhomeʻe » → [« Halaevalu Mataʻaho »] ; « Albert Camus was born … Camus died … » → []."""
+    connus = [(s, r, o) for s, r, o in faits if INCONNU not in (s, o)]
+    if noms is None:          # (le filtre du jeu passe ses noms à lui : le sujet à part, pour la marque de mention)
+        noms = {s for s, _, _ in connus if not est_date_iso(s)} | \
+            {o for _, r, o in connus if r in RELATIONS_DE_PERSONNE and not est_date_iso(o)}
+    toutes = sorted({x for f in connus for x in (f[0], f[2]) if not est_date_iso(x)} | set(noms), key=lambda v: -len(cle(v).split()))
+    # les jetons de la phrase, découpés comme `cle` découpe les valeurs (un jeton par mot de la clé, avec le texte et la casse du mot)
+    jetons, bas = [], []
+    for m in re.finditer(r"\w+", phrase):
+        for morceau in cle(m.group()).split():
+            jetons.append((m.group(), m.start()))
+            bas.append(morceau)
+
+    def premiere_entiere(v: str) -> int | None:
+        positions = [k for forme in formes_entieres(v) for k in range(len(bas) - len(forme) + 1) if tuple(bas[k:k + len(forme)]) == forme]
+        return min(positions) if positions else None
+
+    # la première mention entière de chaque nom de plusieurs mots : une reprise courte après elle est la reprise de ce nom-là (« Marie
+    # Curie was born in Warsaw. Curie married Pierre Curie. » : le second « Curie » reprend Marie Curie, il ne coupe pas Pierre Curie)
+    deja = {v: premiere_entiere(v) for v in toutes if len(cle(v).split()) >= 2}
+    sortie = []
+    for nom in noms:
+        mots = tuple(cle(nom).split())
+        if len([m for m in mots if m not in MOTS_OUTILS]) < 2:
+            continue
+        entieres = formes_entieres(nom)
+        # les positions des mentions entières de ce nom, et les jetons pris par les autres valeurs écrites en entier
+        debut_entier = None
+        pris = [False] * len(bas)
+        # (les formes les plus longues d'abord : « Georgetown » de « Georgetown, Kentucky » ne doit pas prendre le premier mot de
+        # « Georgetown Cemetery »)
+        formes = sorted(((forme, v) for v in toutes for forme in (formes_entieres(v) if cle(v) != cle(nom) else entieres)),
+                        key=lambda x: -len(x[0]))
+        for forme, v in formes:
+            n = len(forme)
+            for k in range(len(bas) - n + 1):
+                if tuple(bas[k:k + n]) == forme and not any(pris[k:k + n]):
+                    if cle(v) == cle(nom):
+                        debut_entier = k if debut_entier is None else min(debut_entier, k)
+                    pris[k:k + n] = [True] * n
+        # les mentions partielles : suites libres de jetons qui sont des suites contiguës des mots du nom
+        k = 0
+        while k < len(bas):
+            if pris[k] or not jetons[k][0][:1].isupper():
+                k += 1
+                continue
+            meilleur = 0
+            for i in range(len(mots)):
+                n = 0
+                while k + n < len(bas) and i + n < len(mots) and not pris[k + n] and bas[k + n] == mots[i + n]:
+                    n += 1
+                meilleur = max(meilleur, n)
+            morceau = bas[k:k + meilleur]
+            reprise = any(cle(v) != cle(nom) and p is not None and p < k and f" {' '.join(morceau)} " in f" {cle(v)} "
+                          for v, p in deja.items())
+            # (un morceau qui est aussi un morceau d'un nom qu'on ne juge pas ici — le sujet, quand le filtre du jeu ne juge que les
+            # objets — lui est attribué : « Mahama is married to Lordina Mahama » ne coupe pas Lordina Mahama)
+            reprise = reprise or any(cle(v) != cle(nom) and cle(v) not in {cle(x) for x in noms}
+                                     and f" {' '.join(morceau)} " in f" {cle(v)} " for v in deja)
+            if meilleur and any(m not in MOTS_OUTILS for m in morceau) and (debut_entier is None or k < debut_entier) and not reprise:
+                sortie.append(" ".join(j for j, _ in jetons[k:k + meilleur]))
+                break
+            k += max(1, meilleur)
+    return sortie
+
+
+def proposition_repetee(phrase: str, entree: "Entree") -> bool:
+    """Le même fait dit deux fois : dans chaque segment (coupé aux « : » et « . »), les valeurs de l'entrée remplacées par une marque par
+    valeur, une suite d'au moins 4 jetons qui contient une marque et revient plus loin. Exemple : « Francis Dundas is a citizen of United
+    Kingdom, and Francis Dundas is a citizen of United Kingdom. » → vrai ; « … Lothar Mendes, who is a citizen of Germany, and … John G.
+    Adolfi, who is a citizen of United States » → faux (les marques diffèrent)."""
+    valeurs = sorted({x for f in entree.faits for x in (f[0], f[2]) if x != INCONNU and cle(x) and cle(x) not in MOTS_OUTILS},
+                     key=lambda v: -len(cle(v)))
+    for segment in re.split(r"[.:;!?]\s", phrase):
+        texte = f" {cle(segment)} "
+        for k, v in enumerate(valeurs):
+            texte = texte.replace(f" {cle(v)} ", f" §{k} ")
+        mots = texte.split()
+        for n in range(4, len(mots) // 2 + 1):
+            vues = {}
+            for i in range(len(mots) - n + 1):
+                g = tuple(mots[i:i + n])
+                if not any(m.startswith("§") for m in g):
+                    continue
+                if g in vues and vues[g] + n <= i:
+                    return True
+                vues.setdefault(g, i)
+    return False
+
+
 def defauts_d_ecriture(phrase: str, entree: "Entree | None" = None) -> list[str]:
     """Les défauts d'écriture qui font rejeter une phrase même sans invention : un mot ou un groupe répété (« Norfolk, Norfolk »), une
     phrase tronquée (« Agalliu is a. »), une phrase sans majuscule initiale. Exemple : « Thomas was born in Swardeston, Norfolk, Norfolk. »
@@ -101,6 +329,10 @@ def defauts_d_ecriture(phrase: str, entree: "Entree | None" = None) -> list[str]
         # la proposition de décision d'une comparaison (« A has the director born later: … ») reprend les mots de la question : elle
         # est comptée à part
         tete, _, corps = phrase.partition(": ") if ": " in phrase else ("", "", phrase)
+        # (ce qui suit « I don't know » redit la question : « I don't know where the director of film Zorbek died » ne dit aucun fait
+        # director, il le demande)
+        if entree.question and not entree.faits:
+            corps = re.split(r"\bI don't know\b", corps)[0]
         corps = f" {cle(corps)} "
         for valeur in sorted({cle(x) for f in entree.faits for x in (f[0], f[2]) if x != INCONNU}, key=len, reverse=True):
             corps = corps.replace(f" {valeur} ", " ")     # « Mother » de « Weekend with my Mother » est un nom, pas une relation
@@ -112,21 +344,29 @@ def defauts_d_ecriture(phrase: str, entree: "Entree | None" = None) -> list[str]
             if (permis > 0 or entree.question) and mots_phrase.count(mot) > permis:
                 defauts.append(f"relation répétée : {mot}")
                 break
+    if entree is not None and "répétition" not in defauts and proposition_repetee(phrase, entree):
+        defauts.append("répétition")                # « Francis Dundas is a citizen of United Kingdom, and Francis Dundas is a citizen of
+        #                                             United Kingdom. » pour un seul fait
     if re.search(r"\b(a|an|the|and|by|with|from)\s*[.;:]?\s*$", phrase.strip(), flags=re.I) or not phrase.strip():
         defauts.append("phrase tronquée")
     if phrase[:1].islower():
         defauts.append("minuscule initiale")
-    # (articles en minuscules seulement : « Samuel A. Lewis », « U.S.A » ne sont pas des articles)
-    if re.search(r"(?<![\w.])(a|an|the)\s+(of|in|for|by|on|at|and|with|from|is|was)\b|(?<![\w.])(a|an|the)\s*[,;:)]"
-                 r"|^(The|A|An)\s+(is|was|of)\b", phrase):
-        defauts.append("mot manquant")              # « USS Protector was a of the United States Navy. », « At the , Kozköy… »
+    if mot_manquant(phrase, [x for f in entree.faits for x in (f[0], f[2])] if entree is not None else ()):
+        defauts.append("mot manquant")              # « USS Protector was a of the United States Navy. », « a 1949 directed by »
+    valeurs = [x for f in entree.faits for x in (f[0], f[2])] if entree is not None else []
+    if phrase.strip() and sans_verbe(phrase, valeurs):
+        defauts.append("sans verbe")                # « Paris, Japan. » pour (Paris, country, Japan)
+    if entree is not None and entree.faits:
+        for coupe in dict.fromkeys(noms_coupes(phrase, entree.faits)):
+            defauts.append(f"nom coupé : {coupe}")  # « Camus was born… » pour Albert Camus ; « Halaevalu Mataʻaho's spouse… »
     if entree is not None and entree.faits:
         sujets = {cle(s) for s, _, _ in entree.faits if s != INCONNU}
         texte = f" {cle(phrase)} "
         for objet in sorted({cle(o) for _, _, o in entree.faits if o != INCONNU and cle(o) not in sujets}, key=len, reverse=True):
             texte = texte.replace(f" {objet} ", " ")          # « Olin » de « Franklin W. Olin » ne nomme pas John M. Olin
-        if sujets and not any(any(f" {m} " in texte for m in sj.split() if m not in MOTS_OUTILS and len(m) > 2) or f" {sj} " in texte
-                              for sj in sujets):
+        entier = any(f" {sj} " in f" {cle(phrase)} " for sj in sujets)     # « FC Hlučín … in Hlučín » : le nom entier est écrit
+        if sujets and not entier and not any(any(f" {m} " in texte for m in sj.split() if m not in MOTS_OUTILS and len(m) > 2)
+                                             or f" {sj} " in texte for sj in sujets):
             defauts.append("sujet non nommé")       # « He was the son of Franklin W. Olin. » pour une entrée qui demande le nom
     return defauts
 
@@ -334,6 +574,27 @@ def omissions(phrase: str, entree: Entree) -> list[tuple[str, str, str]]:
     return sortie
 
 
+def conclusion_contredite(phrase: str, entree: "Entree") -> list[str]:
+    """Pour une question de comparaison, la décision écrite (« Yes » / « No », ou le nom choisi, avant le « : ») doit être celle que les
+    faits de l'entrée donnent (`conclusion_des_faits`) ; rend [« yes au lieu de no »] sinon, [] si elle concorde ou si les faits ne
+    permettent pas de conclure. Exemple : « Yes: … Lothar Mendes, who is a citizen of Germany, and … John G. Adolfi, who is a citizen of
+    United States. » → [« yes au lieu de no »]."""
+    from intellect.interface_questions import conclusion_des_faits
+    voulue = conclusion_des_faits(entree.question, entree.faits)
+    if voulue is None:
+        return []
+    tete = phrase.split(": ", 1)[0] if ": " in phrase else ""
+    premier = cle(phrase).split()[:1]
+    if cle(voulue) in ("yes", "no"):
+        ecrite = premier[0] if premier and premier[0] in ("yes", "no") else None
+        return [] if ecrite == cle(voulue) else [f"{ecrite or 'aucune décision'} au lieu de {cle(voulue)}"]
+    autres = [t for t in {s for s, _, _ in entree.faits} if cle(t) != cle(voulue) and t != INCONNU]
+    t = f" {cle(tete)} "
+    if f" {cle(voulue)} " in t and not any(f" {cle(a)} " in t for a in autres):
+        return []
+    return [f"« {tete or phrase[:40]} » au lieu de {voulue}"]
+
+
 @dataclass
 class Relecture:
     """Le résultat de la relecture d'une phrase."""
@@ -344,10 +605,12 @@ class Relecture:
     faits_relus: int            # faits de l'entrée que le lecteur relit
     faits_connus: int
     defauts: list[str] = field(default_factory=list)
+    juxtapositions: list[tuple[str, str]] = field(default_factory=list)    # « Warsaw, France » sans fait qui mette Varsovie en France
+    contradictions: list[str] = field(default_factory=list)               # la décision d'une comparaison que les faits contredisent
 
     @property
     def sans_invention(self) -> bool:
-        return not self.inventions_mots and not self.inventions_relues
+        return not self.inventions_mots and not self.inventions_relues and not self.juxtapositions and not self.contradictions
 
     @property
     def verifiee(self) -> bool:
@@ -385,22 +648,22 @@ class Verificateur:
                 nommes = [s for s in sujets if f" {cle(s)} " in cle_morceau]
                 for s in (nommes or sujets)[:6]:
                     demandes.append((s, morceau))
-                    qui.append(k)
+                    qui.append((k, morceau))
         lectures = self.lecteur.lire(demandes) if (self.lecteur and demandes) else [None] * len(demandes)
-        lus: list[list[tuple[str, str, str]]] = [[] for _ in phrases]
-        for k, lecture in zip(qui, lectures):
+        lus: list[list[tuple[str, str, str, str]]] = [[] for _ in phrases]
+        for (k, morceau), lecture in zip(qui, lectures):
             if lecture is None:
                 continue
             for h, r, t, _ in lecture.faits_nommes():
-                lus[k].append((h, r, t))
+                lus[k].append((h, r, t, morceau))
         sortie = []
         for k, (phrase, e) in enumerate(zip(phrases, entrees)):
             relues = []
             vus = set()
-            for h, r, t in lus[k]:
-                if (cle(h), r, cle(t)) in vus:
+            for h, r, t, morceau in lus[k]:
+                if (cle(h), r, cle(t), morceau) in vus:
                     continue
-                vus.add((cle(h), r, cle(t)))
+                vus.add((cle(h), r, cle(t), morceau))
                 if (re.fullmatch(r"\d{1,2}", t.strip()) or re.fullmatch(rf"(?:{MOIS})\s+\d{{1,2}}|\d{{1,2}}\s+(?:{MOIS})", t.strip())) \
                         and t.strip() in phrase:
                     continue                  # un morceau de date lu seul (« 3 » de « died 3 May 1885 ») : la date est relue par les mots
@@ -417,18 +680,35 @@ class Verificateur:
                 lien_strict = any(not any(r2 in f for f in FAMILLES_TOLEREES) and not meme_famille(r, r2)
                                   and ((_meme(h, s2) and _meme(t, o2)) or (_meme(h, o2) and _meme(t, s2)))
                                   and not any(f" {m} " in bas for m in MOTS_DE_RELATION.get(r2, ())) for s2, r2, o2 in e.faits)
-                if any(r in f for f in FAMILLES_TOLEREES) and not lien_strict:
+                # (v2) et seulement si le lecteur a pu se tromper de sujet DANS la proposition lue : un fait de l'entrée de la même
+                # famille porte cette valeur, et son sujet est nommé dans la proposition. « The director of Prisoner of Paradise is Stuart
+                # Sender, who is in Canada » (Canada : le pays de Bridge to Terabithia, nommé dans une autre proposition) est un fait
+                # fabriqué ; « Wartberg is a mountain of Schwalm-Eder-Kreis, Hesse » lu (Hesse, instance of, mountain) reste toléré
+                cle_m = f" {cle(morceau)} "
+
+                def nomme(s2: str) -> bool:      # nommé dans la proposition, même en partie (« Dinarbey » pour « Dinarbey, Yedisu »)
+                    return f" {cle(s2)} " in cle_m or any(f" {m} " in cle_m for m in cle(s2).split() if m not in MOTS_OUTILS and len(m) > 2)
+                confusion = any((meme_famille(r, r2) or any(r in f and r2 in f for f in FAMILLES_TOLEREES))
+                                and (_meme(t, o2) or _meme(h, o2) or _meme(t, s2)) and nomme(s2) and not _meme(h, s2)
+                                for s2, r2, o2 in e.faits) or \
+                    any((meme_famille(r, r2) or any(r in f and r2 in f for f in FAMILLES_TOLEREES))
+                        and ((_meme(h, s2) and _meme(t, o2)) or (_meme(h, o2) and _meme(t, s2))) for s2, r2, o2 in e.faits)
+                # (et deux morceaux d'une même valeur : « Winnipeg, Manitoba » lu (Manitoba, contains, Winnipeg))
+                une_valeur = any(f" {cle(h)} " in f" {cle(v)} " and f" {cle(t)} " in f" {cle(v)} " and cle(h) != cle(v)
+                                 for f in e.faits for v in (f[0], f[2]))
+                if any(r in f for f in FAMILLES_TOLEREES) and not lien_strict and (confusion or une_valeur):
                     continue
                 relie = any((meme_famille(r, r2) and ((_meme(h, s2) and _meme(t, o2)) or (_meme(h, o2) and _meme(t, s2))))
                             or (inverses(r, r2) and _meme(h, o2) and _meme(t, s2)) for s2, r2, o2 in e.faits)
                 if not relie:
-                    relie = sujet_intermediaire(phrase, h, r, t, e)
+                    relie = sujet_intermediaire(morceau, h, r, t, e)      # (v2 : dans la proposition lue, pas dans toute la phrase)
                 if not relie:
                     relues.append((h, r, t))
             connus = [(s, r, o) for s, r, o in e.faits if INCONNU not in (s, o)]
-            relus = sum(any(meme_famille(r, r2) and _meme(s, h) and _meme(o, t) for h, r2, t in lus[k]) for s, r, o in connus)
+            relus = sum(any(meme_famille(r, r2) and _meme(s, h) and _meme(o, t) for h, r2, t, _ in lus[k]) for s, r, o in connus)
             sortie.append(Relecture(phrase, relire_mots(phrase, e), relues, omissions(phrase, e), relus, len(connus),
-                                    defauts_d_ecriture(phrase, e)))
+                                    defauts_d_ecriture(phrase, e), juxtapositions(phrase, e.faits),
+                                    conclusion_contredite(phrase, e) if e.question else []))
         return sortie
 
 

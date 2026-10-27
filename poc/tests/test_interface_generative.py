@@ -63,3 +63,42 @@ def test_marche_en_faits():
     faits, reponse = G.faits_du_marcheur(ligne, ["El extraño viaje", "Fernando Fernán Gómez"])
     assert faits[:2] == [("El extraño viaje", "director", "Fernando Fernán Gómez"), ("Fernando Fernán Gómez", "date of birth", "1921-08-28")]
     assert faits[2][1] == "director" and reponse == "El extraño viaje"
+
+
+def test_refus_sans_fait_grammatical():
+    # (v2) les formes des questions de 2Wiki, dont la tournure fautive « Where was X died? »
+    attendu = {
+        "Where was the director of film Zorbek died?": "where the director of film Zorbek died",
+        "Where was the place of burial of John Stafford, 1St Earl Of Wiltshire's father?":
+            "where John Stafford, 1St Earl Of Wiltshire's father is buried",
+        "Which album was released first, Pandora'S Piñata or Rat Farm?": "which album was released first, Pandora'S Piñata or Rat Farm",
+        "Who is older, Eliseo Salugta or Serjius?": "who is older, Eliseo Salugta or Serjius",
+        "Are the directors of both films When Lovers Part and Ladies In Distress from the same country?":
+            "whether the directors of both films When Lovers Part and Ladies In Distress are from the same country",
+        "Did the movies A and B, originate from the same country?": "whether the movies A and B originated from the same country",
+        "Where did the performer of song War Pain go to prison?": "where the performer of song War Pain went to prison",
+        "What nationality is the director of film X?": "what nationality the director of film X is",
+        "Which film whose director is younger, A or B?": "which film has the director who is younger, A or B",
+        "Who was born first out of Bora Öztürk and Stanislaw Więciorek?": "who was born first out of Bora Öztürk and Stanislaw Więciorek",
+    }
+    for q, i in attendu.items():
+        assert G.question_indirecte_du_texte(q) == i, q
+
+
+def test_desaccord_de_conclusion(monkeypatch):
+    # (v2) compose répond « yes » mais ses faits donnent deux pays : la phrase dit « No », le désaccord est rendu
+    monkeypatch.setattr(G, "_VERIFICATEUR", V.Verificateur(lecteur=None))
+    monkeypatch.setattr(G, "_MODELE", FauxModele(["Yes: A is from France and B is from Italy."]))
+    r = G.mettre_en_phrases([{"question": "Are A and B from the same country?", "faits": [("A", "country", "France"),
+                                                                                          ("B", "country", "Italy")], "reponse": "yes"}])[0]
+    assert r["desaccord"] == {"reponse_du_repondeur": "yes", "reponse_des_faits": "no"}
+    assert r["phrase"].startswith("No:") and r["source"] == "gabarit"
+
+
+def test_role_brut_au_gabarit(monkeypatch):
+    # (v2) un rôle de takalaya n'est pas une relation : le modèle le traduirait (« citizen of »), seul le gabarit le dit tel quel
+    monkeypatch.setattr(G, "_VERIFICATEUR", V.Verificateur(lecteur=None))
+    monkeypatch.setattr(G, "_MODELE", FauxModele(["Richard L. Bare is a citizen of Turlock, California."]))
+    r = G.mettre_en_phrases([{"faits": [("Richard L. Bare", "agent→lieu(bear)", "Turlock, California")]}])[0]
+    assert r["source"] == "gabarit" and "citizen" not in r["phrase"]
+    assert G.relation_brute("~closest~") and not G.relation_brute("place of birth")

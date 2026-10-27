@@ -135,7 +135,8 @@ def jetons(texte: str) -> list[tuple[str, int, int]]:
 
 def cle(texte: str) -> str:
     """Minuscules, ponctuation en espaces, espaces simples : « Newcastle United F.C. » → « newcastle united f c »."""
-    return " ".join(re.sub(r"[^\w\s]", " ", (texte or "").lower()).split())
+    # (« İ » turc : sa minuscule Python est « i » + un point combinant, que la ponctuation couperait : « İkinci » → « i kinci »)
+    return " ".join(re.sub(r"[^\w\s]", " ", (texte or "").replace("İ", "I").lower()).split())
 
 
 def nom_du_sujet(titre: str) -> str:
@@ -455,6 +456,8 @@ def mots_admis(relations: set[str]) -> frozenset:
 
 
 # les relations Wikidata « de sorte » cherchées dans le reste de la phrase (`realigner_sortes`) : « district », « film », « footballer »
+INCLUSION_WIKIDATA = {17: "country", 131: "located in the administrative territorial entity", 276: "location",
+                      706: "located in/on physical feature"}
 RELATIONS_DE_SORTE = {31: "instance of", 106: "occupation", 279: "subclass of", 7937: "form of creative work", 136: "genre"}
 
 
@@ -475,6 +478,17 @@ class SortesWikidata:
                 alias.add(cle(forme))
             self.noms[q] = (libelle or "", alias)
         return self.noms[q]
+
+    def inclusion(self, qid_a: str | None, qid_b: str | None) -> str | None:
+        """La relation Wikidata qui met le lieu A dans B (country P17, located in the administrative territorial entity P131, location
+        P276, located in/on physical feature P706), ou rien. Exemple : (Aarhus, Denmark) → « country »."""
+        try:
+            qa, qb = int(str(qid_a).lstrip("Q")), str(qid_b).lstrip("Q")
+        except (ValueError, TypeError):
+            return None
+        for (pid,) in self.c.execute("select pid from fait where q = ? and pid in (17, 131, 276, 706) and valeur = ?", (qa, qb)):
+            return INCLUSION_WIKIDATA[pid]
+        return None
 
     def sortes(self, qid: str) -> list[tuple[str, str, set[str]]]:
         """[(relation, libellé, clés des noms)] des relations de sorte du sujet."""
@@ -534,7 +548,7 @@ def realigner_sortes(js: list[Jeton], sortes: list[tuple[str, str, set[str]]]) -
 
 
 def juger_phrase(faits: list[dict], gentiles: dict[str, set[str]] | None = None, hasard: random.Random | None = None,
-                 sortes: list[tuple[str, str, set[str]]] | None = None) -> dict:
+                 sortes: list[tuple[str, str, set[str]]] | None = None, wikidata: "SortesWikidata | None" = None) -> dict:
     """Le verdict du filtre de fidélité sur une phrase et ses faits (tous de la même phrase du jeu V2). Rend {garde, raison, phrase (réduite),
     faits [(sujet, relation, objet)], mention, reste (les mots du reste)}. Raisons du rejet : « sujet absent », « aucun fait gardé »,
     « valeur infidèle » (une date écrite qui n'est pas UNE date de l'année Wikidata), « chiffre hors des faits », « nom propre hors des
@@ -551,11 +565,16 @@ def juger_phrase(faits: list[dict], gentiles: dict[str, set[str]] | None = None,
         return {"garde": False, "raison": "aucun fait gardé"}
     nom = nom_du_sujet(titre)
     triplets: list[tuple[str, str, str]] = []
+    qids = {cle(nom): premier.get("qid_sujet")}          # les qids des valeurs, pour réaligner une juxtaposition (`inclusion`)
     for f in gardes:
         s = f["sujet_tiers"]["nom"] if f["sorte"] == "tiers" and f.get("sujet_tiers") else nom
         o = valeur_de_l_objet(f, gentiles, hasard)
         if o is None:
             return {"garde": False, "raison": "valeur infidèle"}
+        if f["sorte"] == "tiers" and f.get("sujet_tiers"):
+            qids.setdefault(cle(s), f["sujet_tiers"].get("qid"))
+        if "qid" in f["objet"]:
+            qids.setdefault(cle(o), f["objet"]["qid"])
         if (s, f["relation"], o) not in triplets:
             triplets.append((s, f["relation"], o))
     etendues = [(f["position"]["debut"], f["position"]["fin"]) for f in gardes]
@@ -598,9 +617,44 @@ def juger_phrase(faits: list[dict], gentiles: dict[str, set[str]] | None = None,
         raison = "phrase coupée"
     if raison:
         return {"garde": False, "raison": raison, "reste": reste, "relations": sorted(relations)}
-    # la mention du sujet : son nom s'il est écrit, sinon le premier pronom qui le reprend
-    mention = "nom"
+    phrase_reduite = " ".join(texte_garde(js).split())
+    # les règles v2 (les mêmes que la relecture, `interface_verifier.py`) : un mot perdu à l'export du corpus (« was a of the », « At the ,
+    # Wamboin had… »), une phrase sans verbe (« Ayer, A.J. (1989). »), deux lieux juxtaposés sans fait qui les relie (« born in Aarhus,
+    # Denmark » avec seulement le lieu de naissance et la nationalité : le fait (Aarhus, country, Denmark) est réaligné depuis Wikidata,
+    # sinon la phrase est écartée), un nom de personne écrit en partie (« Pierre » pour l'entrée « Pierre Curie »)
+    from intellect.interface_verifier import juxtapositions, mot_manquant, noms_coupes, sans_verbe, formes_entieres, RELATIONS_DE_PERSONNE
+    raison_v2 = None
+    if mot_manquant(phrase_reduite, [nom] + [x for f in triplets for x in (f[0], f[2])]):
+        raison_v2 = "mot manquant"
+    elif sans_verbe(phrase_reduite, [nom] + [x for f in triplets for x in (f[0], f[2])]):
+        raison_v2 = "sans verbe"
+    else:
+        for a, b in juxtapositions(phrase_reduite, triplets):
+            relation = wikidata.inclusion(qids.get(cle(a)), qids.get(cle(b))) if wikidata is not None else None
+            if relation is None:
+                raison_v2 = "juxtaposition"
+                break
+            triplets.append((a, relation, b))
+        if raison_v2 is None and juxtapositions(phrase_reduite, triplets):
+            raison_v2 = "juxtaposition"
+    if raison_v2 is None:
+        autres = {s for s, _, _ in triplets if cle(s) != cle(nom)} | \
+            {o for _, r, o in triplets if r in RELATIONS_DE_PERSONNE and cle(o) != cle(nom)}
+        if noms_coupes(phrase_reduite, triplets, noms=autres):
+            raison_v2 = "nom coupé"
+    if raison_v2:
+        return {"garde": False, "raison": raison_v2, "reste": reste, "relations": sorted(relations)}
+    # la mention du sujet : « nom » s'il est écrit en entier (et pas d'abord en partie), « court » s'il n'est écrit qu'en partie
+    # (« Korzybski studied… » pour Alfred Korzybski : à l'usage, l'entrée demande toujours « nom », et le modèle apprend à écrire le nom
+    # entier), sinon le premier pronom qui le reprend
+    texte_cle = f" {cle(phrase_reduite)} "
+    entier = any(f" {' '.join(f)} " in texte_cle for f in formes_entieres(nom))
+    coupe = bool(noms_coupes(phrase_reduite, triplets, noms={nom}))
+    mention = "nom" if entier and not coupe else "court" if coupe else "nom"
+    if not entier and not coupe:
+        sujet_garde = False                # le sujet n'est écrit que dans une autre valeur (« Palaiologos » de « Michael IX Palaiologos »)
     if not sujet_garde:
+        mention = "nom"
         for k in g:
             bas = js[k].texte.lower()
             if bas in ("he", "she", "it", "they", "his", "her", "its", "their", "him", "them"):
@@ -611,7 +665,7 @@ def juger_phrase(faits: list[dict], gentiles: dict[str, set[str]] | None = None,
         return {"garde": False, "raison": "sujet non retrouvé", "reste": reste, "relations": sorted(relations)}
     if hasard is not None:
         hasard.shuffle(triplets)
-    return {"garde": True, "raison": None, "phrase": " ".join(texte_garde(js).split()), "faits": triplets, "mention": mention,
+    return {"garde": True, "raison": None, "phrase": phrase_reduite, "faits": triplets, "mention": mention,
             "reste": reste, "relations": sorted(relations), "originale": phrase}
 
 
@@ -651,7 +705,7 @@ def _traiter_part(args) -> tuple[list[dict], Counter, Counter, Counter]:
     hasard = random.Random(f"{graine}:{chemin.name}")
     paires, raisons, relations, nb_faits = [], Counter(), Counter(), Counter()
     for (titre, para, rang), faits in phrases_d_une_part(chemin).items():
-        v = juger_phrase(faits, gentiles, hasard, wikidata.sortes(faits[0].get("qid_sujet")))
+        v = juger_phrase(faits, gentiles, hasard, wikidata.sortes(faits[0].get("qid_sujet")), wikidata)
         raisons[v["raison"] or "gardée"] += 1
         if not v["garde"]:
             continue

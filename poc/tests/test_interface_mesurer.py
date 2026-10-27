@@ -21,3 +21,9 @@ def test_contient_reponse():
     assert not M.contient_reponse("Ernest I died in 1517.", "1516-06-12")
     assert M.contient_reponse("No: A is American and B is French.", "no")
     assert M.contient_reponse("He is American.", "United States")
+
+
+def test_faits_de_l_entree():
+    # (v2) les fiches déjà jugées sont relues depuis leur entrée
+    assert M.faits_de_l_entree("<m> nom <f> Ruth <r> instance of <o> impact crater <f> Ruth <r> located on astronomical body <o> Venus") \
+        == [("Ruth", "instance of", "impact crater"), ("Ruth", "located on astronomical body", "Venus")]

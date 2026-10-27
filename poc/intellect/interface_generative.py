@@ -34,8 +34,8 @@ if str(RACINE_POC) not in sys.path:
     sys.path.insert(0, str(RACINE_POC))
 
 from intellect.interface_jeu import cle, entree_des_faits, nom_du_sujet  # noqa: E402
-from intellect.interface_questions import (INCONNU, _phrase, entree_de_question, est_date_iso, phrase_de_reponse,  # noqa: E402
-                                           rendre_chaine)
+from intellect.interface_questions import (INCONNU, _phrase, conclusion_des_faits, entree_de_question, est_date_iso,  # noqa: E402
+                                           phrase_de_reponse, rendre_chaine)
 
 _MODELE = None
 _VERIFICATEUR = None
@@ -79,22 +79,116 @@ def normaliser(faits) -> list[tuple[str, str, str]]:
 
 
 VERBES_AU_PASSE = {"die": "died", "study": "studied", "work": "worked", "live": "lived", "come": "came", "win": "won", "go": "went",
-                   "graduate": "graduated", "marry": "married", "get": "got", "receive": "received", "release": "released"}
+                   "graduate": "graduated", "marry": "married", "get": "got", "receive": "received", "release": "released",
+                   "have": "had", "make": "made", "teach": "taught", "write": "wrote", "leave": "left", "become": "became", "take": "took",
+                   "find": "found", "begin": "began", "be": "was", "do": "did", "give": "gave", "play": "played", "stay": "stayed"}
+VERBES_A_LA_TROISIEME = {"have": "has", "go": "goes", "do": "does", "study": "studies", "be": "is"}
+# les verbes à la base que les questions de 2Wiki emploient après « did / does / do » (« When did X die? », « Did the bands X and Y
+# originate from the same country? ») ; les mots qui suivent le verbe en fin de question (« graduate from », « work at »)
+VERBES_DE_QUESTION = frozenset("""die study work live come win go graduate marry get receive release have make teach write leave become
+take find begin give play stay originate share hail belong attend retire perform direct found start end serve join own""".split())
+PARTICULES_FINALES = frozenset("from at in of for with to on by".split())
+# ce qui, en fin de question avec « is / was », se place après l'auxiliaire : « Where was X born? » → « where X was born »
+MOTS_APRES_AUXILIAIRE = frozenset("""born died buried released located founded established educated based published formed opened
+made directed written produced named from in at of for by""".split())
+
+
+def _conjuguer(verbe: str, auxiliaire: str) -> str:
+    """Le verbe à la base mis au temps de l'auxiliaire retiré : (die, did) → died ; (have, does) → has ; (work, do) → work."""
+    v = verbe.lower()
+    if auxiliaire == "did":
+        if v in VERBES_AU_PASSE:
+            return VERBES_AU_PASSE[v]
+        return v + "d" if v.endswith("e") else v[:-1] + "ied" if v.endswith("y") and v[-2:-1] not in "aeiou" else v + "ed"
+    if auxiliaire == "does":
+        if v in VERBES_A_LA_TROISIEME:
+            return VERBES_A_LA_TROISIEME[v]
+        return v + "es" if v.endswith(("s", "sh", "ch", "x", "o")) else v[:-1] + "ies" if v.endswith("y") and v[-2:-1] not in "aeiou" \
+            else v + "s"
+    return v
 
 
 def question_indirecte_du_texte(question: str) -> str:
-    """Une question directe en question indirecte, pour un refus sans aucun fait : « Who is the mother of X? » → « who the mother of X
-    is » ; « When did X die? » → « when X died » ; une autre tournure → « the answer to "…" »."""
-    q = question.strip().rstrip("?").strip()
-    m = re.match(r"^(Who|What|Where|When|Which|Why|How)\s+(is|was|are|were)\s+(.+)$", q)
+    """Une question directe en question indirecte, pour un refus sans aucun fait (« I don't know … »). Les formes des questions de 2Wiki :
+    - « Who is the mother of X? » → « who the mother of X is » ; « What nationality is X? » → « what nationality X is » ;
+    - « Where was X born? » → « where X was born » ; « Where was the director of film Zorbek died? » (la tournure fautive de 2Wiki) →
+      « where the director of film Zorbek died » ; « Where was the place of burial of X? » → « where X is buried » ;
+    - « When did X die? » → « when X died » ; « Where did X graduate from? » → « where X graduated from » ; « Where does X work at? » →
+      « where X works at » ;
+    - le mot interrogatif sujet reste tel quel : « Who died first, A or B? » → « who died first, A or B » ; « Which film whose director
+      is younger, A or B? » → « which film has the director who is younger, A or B » ;
+    - une question fermée : « Are X and Y both from the same country? » → « whether X and Y are both from the same country » ; « Did the
+      bands X and Y originate from the same country? » → « whether the bands X and Y originated from the same country » ; « Was A or B
+      born first? » → « who was born first, A or B » ;
+    - une autre tournure : « the answer to the question "…" »."""
+    q = " ".join(question.strip().rstrip("?").split())
+    if not q:
+        return "the answer"
+    # « Where was the place of burial / death / birth of X »
+    m = re.match(r"^Where (?:is|was) the place of (burial|death|birth) of (.+)$", q)
     if m:
-        return f"{m.group(1).lower()} {m.group(3)} {m.group(2)}"
-    m = re.match(r"^(Who|What|Where|When|Which|Why|How)\s+did\s+(.+)\s+(\w+)$", q)
+        return {"burial": f"where {m.group(2)} is buried", "death": f"where {m.group(2)} died", "birth": f"where {m.group(2)} was born"}[
+            m.group(1)]
+    # « Was A or B born first »
+    m = re.match(r"^(?:Was|Were|Is) (.+?) or (.+?) (born|died?|released) (first|earlier|later|more recently)$", q)
     if m:
-        verbe = m.group(3).lower()
-        passe = VERBES_AU_PASSE.get(verbe, verbe + ("d" if verbe.endswith("e") else "ed"))
-        return f"{m.group(1).lower()} {m.group(2)} {passe}"
-    return f'the answer to "{question.strip()}"'
+        verbe = "died" if m.group(3).startswith("die") else "was " + m.group(3)
+        return f"who {verbe} {m.group(4)}, {m.group(1)} or {m.group(2)}"
+    # les questions fermées : le sujet est tout ce qui précède le prédicat (« from the same country », « both located in the same
+    # country », « of the same nationality ») ; « Are the directors of both films X and Y from the same country » → sujet « the directors
+    # of both films X and Y »
+    m = re.match(r"^(Are|Is|Was|Were)\s+(.+)$", q)
+    if m:
+        aux, reste = m.group(1).lower(), m.group(2)
+        for motif in (r"^(.+?),?\s+((?:both\s+)?(?:from|located in|located|of|in|based in)\s+the same\b.*)$",
+                      r"^(.+?),?\s+((?:both\s+)?the same\b.*)$", r"^(.+?),?\s+((?:both\s+)?(?:directed|born|from|located)\b.*)$"):
+            c = re.match(motif, reste)
+            if c:
+                return f"whether {c.group(1)} {aux} {c.group(2)}"
+        return f'the answer to the question "{question.strip()}"'
+    m = re.match(r"^(Do|Does|Did)\s+(.+)$", q)
+    if m:
+        aux, mots = m.group(1).lower(), m.group(2).split(" ")
+        for k, w in enumerate(mots):
+            if k > 0 and w in VERBES_DE_QUESTION:
+                sujet = " ".join(mots[:k]).rstrip(",")
+                return f"whether {sujet} {_conjuguer(w, aux)} {' '.join(mots[k + 1:])}".strip()
+        return f'the answer to the question "{question.strip()}"'
+    # une comparaison « …, A or B » : le mot interrogatif est le sujet (« Which album was released first, A or B », « Who is older, A or
+    # B ») : la question se dit telle quelle
+    m = re.match(r"^(Who|Which|What)\b(.*,\s+.+\s+or\s+.+)$", q)
+    if m:
+        reste = re.sub(r"^(\s+\w+) whose (\w+) (is|was) ", r"\1 has the \2 who \3 ", m.group(2))
+        return m.group(1).lower() + reste
+    # « Who was born first out of A and B », « Who is older between A and B » : le mot interrogatif est le sujet
+    if re.match(r"^(?:Who|Which(?: \w+)?) (?:is|was|were|are) (?:born|older|younger|released|founded|established|published|opened)\b", q):
+        return q[:1].lower() + q[1:]
+    # le mot interrogatif (et son nom : « what nationality », « which award ») suivi d'un auxiliaire
+    m = re.match(r"^(Who|Whom|What|Where|When|Which|Why|How)((?:\s+(?:[a-z]+))??)\s+(is|was|are|were|did|does|do)\s+(.+)$", q)
+    if m:
+        wh = (m.group(1).lower() + m.group(2)).strip()
+        aux, reste = m.group(3), m.group(4)
+        mots = reste.split(" ")
+        if aux in ("did", "does", "do"):
+            # le verbe : le dernier mot (avant les particules de fin) qui est un verbe à la base
+            # (le dernier verbe à la base : « Where did X go to prison » → « go » ; « graduate from » → « graduate »)
+            k = max([i for i, w in enumerate(mots) if w in VERBES_DE_QUESTION and i > 0] or [0])
+            if k > 0:
+                return f"{wh} {' '.join(mots[:k])} {_conjuguer(mots[k], aux)} {' '.join(mots[k + 1:])}".strip()
+            return f'the answer to the question "{question.strip()}"'
+        # « was died » : la tournure fautive (« Where was X died? ») → « X died »
+        if mots[-1] == "died":
+            return f"{wh} {' '.join(mots[:-1])} died"
+        if len(mots) > 1 and mots[-1] in MOTS_APRES_AUXILIAIRE:
+            return f"{wh} {' '.join(mots[:-1])} {aux} {mots[-1]}"
+        return f"{wh} {reste} {aux}"
+    # le mot interrogatif est le sujet (« Who died first, A or B », « Which film came out first, A or B », « Which country the
+    # director of film X is from ») : la question se dit telle quelle
+    m = re.match(r"^(Who|Which|What)\b(.*)$", q)
+    if m:
+        reste = re.sub(r"^(\s+\w+) whose (\w+) (is|was) ", r"\1 has the \2 who \3 ", m.group(2))
+        return m.group(1).lower() + reste
+    return f'the answer to the question "{question.strip()}"'
 
 
 def phrase_gabarit(question: str | None, faits: list[tuple[str, str, str]], reponse: str | None = None,
@@ -120,6 +214,12 @@ def reponse_implicite(question: str | None, faits: list[tuple[str, str, str]], r
     return faits[-1][2]
 
 
+def relation_brute(relation: str) -> bool:
+    """Un rôle de takalaya, pas une relation Wikidata : « agent→lieu(bear) », « →possession », « ~closest~ », « closest » → vrai ;
+    « place of birth » → faux."""
+    return "→" in relation or "~" in relation or relation in ("closest", "step", "lie")
+
+
 def mettre_en_phrases(demandes: list[dict], largeur: int = 5) -> list[dict]:
     """Met en phrase un lot de demandes {question?, faits, reponse?, type?} ; rend pour chacune {phrase, verifiee, source (« modele »,
     « gabarit », « refus sans fait »), rang (dans le faisceau), candidats [(phrase, vérifiée, inventions)], relecture (celle de la
@@ -132,9 +232,21 @@ def mettre_en_phrases(demandes: list[dict], largeur: int = 5) -> list[dict]:
         reponse = reponse_implicite(question, faits, None if d.get("reponse") is None else valeur_normalisee(d.get("reponse")))
         if question and any(INCONNU in (s, o) for s, _, o in faits):
             reponse = None
+        # une comparaison : la conclusion que les faits donnés imposent ; si le répondeur en a rendu une autre, la phrase dit celle des
+        # faits (une phrase ne doit pas se contredire : « Yes: A is a citizen of Germany and B is a citizen of United States ») et le
+        # désaccord est rendu à l'appelant (`desaccord`) au lieu d'être caché
+        desaccord = None
+        conclusion = conclusion_des_faits(question, faits) if question else None
+        if conclusion is not None and reponse is not None and cle(conclusion) != cle(reponse):
+            desaccord = {"reponse_du_repondeur": reponse, "reponse_des_faits": conclusion}
+            reponse = conclusion
         entree = entree_de_question(question, reponse, faits) if question else entree_des_faits(faits, "nom")
-        preparees.append({"faits": faits, "question": question, "reponse": reponse, "entree": entree, "type": d.get("type")})
-    avec_faits = [k for k, p in enumerate(preparees) if p["faits"]]
+        preparees.append({"faits": faits, "question": question, "reponse": reponse, "entree": entree, "type": d.get("type"),
+                          "desaccord": desaccord})
+    # un fait dont la relation n'est pas une relation Wikidata (un rôle brut de takalaya laissé par le marcheur : « agent→lieu(bear) »,
+    # « →possession », « closest ») : le modèle n'en a jamais vu, il le traduit en relation connue (« who is a citizen of Turlock,
+    # California » pour « agent→lieu(bear) ») et la relecture ne peut pas le vérifier ; seul le gabarit le dit tel quel
+    avec_faits = [k for k, p in enumerate(preparees) if p["faits"] and not any(relation_brute(r) for _, r, _ in p["faits"])]
     faisceaux = modele().ecrire([preparees[k]["entree"] for k in avec_faits], largeur=largeur) if avec_faits else []
     candidats: dict[int, list[str]] = {k: f for k, f in zip(avec_faits, faisceaux)}
     # la relecture de toutes les phrases du faisceau et du gabarit, en un lot
@@ -163,8 +275,11 @@ def mettre_en_phrases(demandes: list[dict], largeur: int = 5) -> list[dict]:
         else:
             resultat = {"phrase": p["gabarit"], "verifiee": bool(gabarit and gabarit.verifiee), "source": "gabarit", "rang": None,
                         "relecture": gabarit}
-        resultat["candidats"] = [(r.phrase, r.verifiee, r.inventions_mots + [" ".join(map(str, x)) for x in r.inventions_relues])
+        resultat["candidats"] = [(r.phrase, r.verifiee, r.inventions_mots + [" ".join(map(str, x)) for x in r.inventions_relues]
+                                  + [f"{a}, {b} (juxtaposition)" for a, b in r.juxtapositions] + r.contradictions + r.defauts)
                                  for r in modeles]
+        resultat["desaccord"] = p["desaccord"]
+        resultat["reponse"] = p["reponse"]
         resultat["entree"] = p["entree"]
         resultat["faits"] = p["faits"]
         sortie.append(resultat)
@@ -312,6 +427,9 @@ def main(argv: list[str] | None = None) -> None:
             demandes.append({"question": t["question"], "faits": faits, "reponse": reponse, "type": t.get("type")})
         for d, r in zip(demandes, mettre_en_phrases(demandes)):
             print(f"{d['question']}\n  → {r['phrase']}   [{r['source']}, vérifiée : {r['verifiee']}]")
+            if r["desaccord"]:
+                print(f"    désaccord : le répondeur a rendu « {r['desaccord']['reponse_du_repondeur']} », les faits donnent "
+                      f"« {r['desaccord']['reponse_des_faits']} »")
             if args.details:
                 print(f"    faits : {r['faits']}")
         return

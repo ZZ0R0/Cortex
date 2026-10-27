@@ -345,6 +345,94 @@ def decision(question: str, reponse: str, noms: list[str]) -> str | None:
     return f"{reponse} {m.group(1)}"
 
 
+def bouts_de_chaine(faits: list[tuple[str, str, str]]) -> list[tuple[str, str | None]]:
+    """Pour chaque tête de chaîne (un sujet qui n'est l'objet d'aucun fait), la valeur au bout de sa chaîne : [(A, director, M), (M, date of
+    birth, 1905), (B, director, N), (N, date of birth, 1926)] → [(A, 1905), (B, 1926)] ; « ? » ou une chaîne coupée → (A, None)."""
+    objets = {cle(o) for _, _, o in faits}
+    tetes = []
+    for s, _, _ in faits:
+        if s != INCONNU and cle(s) not in objets and cle(s) not in [cle(t) for t in tetes]:
+            tetes.append(s)
+    return [(t, v) for t, v, _ in _bouts(faits, tetes)]
+
+
+def _bouts(faits, tetes) -> list[tuple[str, str | None, str | None]]:
+    """(tête, valeur au bout, relation du dernier saut) pour chaque tête."""
+    sortie = []
+    for t in tetes:
+        courant, valeur, relation, vus = t, None, None, set()
+        while True:
+            suivant = next((f for f in faits if cle(f[0]) == cle(courant) and f not in vus), None)
+            if suivant is None:
+                break
+            vus.add(suivant)
+            valeur, relation = suivant[2], suivant[1]
+            if valeur == INCONNU:
+                valeur = None
+                break
+            courant = valeur
+        sortie.append((t, valeur, relation))
+    return sortie
+
+
+RELATIONS_DE_PAYS_DE_QUESTION = frozenset({"country", "country of citizenship", "country of origin"})
+
+
+def _date_comparable(a: str, b: str) -> int | None:
+    """-1 si la date a est avant b, 1 si après, None si on ne peut pas trancher (égales, ou même année et l'une sans mois)."""
+    if not (est_date_iso(a) and est_date_iso(b)):
+        return None
+    ta = [int(x) * (-1 if a.startswith("-") and k == 0 else 1) for k, x in enumerate(a.lstrip("-").split("-"))]
+    tb = [int(x) * (-1 if b.startswith("-") and k == 0 else 1) for k, x in enumerate(b.lstrip("-").split("-"))]
+    for k in range(min(len(ta), len(tb))):
+        if ta[k] != tb[k]:
+            return -1 if ta[k] < tb[k] else 1
+    return None
+
+
+def conclusion_des_faits(question: str | None, faits: list[tuple[str, str, str]]) -> str | None:
+    """La conclusion qu'une question de comparaison tire des faits donnés, sans rien savoir d'autre : « yes » / « no » pour « … the same
+    country / nationality? » (les deux valeurs au bout des chaînes sont-elles le même pays, gentilés et alias compris) ; la tête de chaîne
+    choisie pour « … first / earlier / older » (la date la plus ancienne) et « … later / more recently / younger » (la plus récente).
+    Rien pour une autre question, une chaîne incomplète, deux dates qu'on ne peut pas départager (« lived longer », « more directors » :
+    rien). Exemple : (« Are director of film Ladies' Man and director of film The Darling Of The Rich both from the same country? »,
+    [(Ladies' Man, director, Lothar Mendes), (Lothar Mendes, country of citizenship, Germany), (The Darling of the Rich, director, John G.
+    Adolfi), (John G. Adolfi, country of citizenship, United States)]) → « no »."""
+    if not question or not faits:
+        return None
+    faits = [tuple(f) for f in faits]
+    q = question.lower()
+    bouts = bouts_de_chaine(faits)
+    if len(bouts) != 2 or any(v is None for _, v in bouts):
+        return None
+    (a, va), (b, vb) = bouts
+    if re.search(r"same (?:country|nationality)", q):
+        # les deux chaînes doivent finir sur un pays (« Stuart Sender » au bout d'un saut director, « district » au bout d'un rôle de
+        # takalaya ne se comparent pas)
+        tetes = [x for x, _ in bouts]
+        derniers = [r for _, _, r in _bouts(faits, tetes)]
+        if any(r not in RELATIONS_DE_PAYS_DE_QUESTION for r in derniers) or est_date_iso(va) or est_date_iso(vb):
+            return None
+        from intellect.compose import meme_pays
+        return "yes" if meme_pays(va, vb) else "no"
+    if re.search(r"lived longer|more (?:directors|producers)|scope", q):
+        return None
+    if "younger" in q:
+        sens = "max"
+    elif "older" in q:
+        sens = "min"
+    elif re.search(r"\b(?:later|more recently)\b", q):
+        sens = "max"
+    elif re.search(r"\b(?:first|earlier)\b", q):
+        sens = "min"
+    else:
+        return None
+    ordre = _date_comparable(va, vb)
+    if ordre is None:
+        return None
+    return a if (ordre < 0) == (sens == "min") else b
+
+
 RELATION_DERIVEE = re.compile(r"\b((?:paternal|maternal) grand(?:father|mother)|(?:father|mother|son|daughter|child|sibling|brother|sister)-in-law"
                               r"|uncle|aunt|step(?:father|mother|parent)|grand(?:child|son|daughter|father|mother)|nephew|niece|cousin)\b")
 

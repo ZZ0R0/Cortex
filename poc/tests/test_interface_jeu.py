@@ -76,3 +76,34 @@ def test_entree_et_valeur():
     f = fait("X", "X was born in Kristiania.", "place of birth", "Kristiania", {"qid": "Q1", "libelle": "Christiania"})
     assert J.valeur_de_l_objet(f, GENTILES) == "Kristiania"      # la forme ne se déduit pas du libellé : on garde la forme
     assert J.nom_du_sujet("The Underground Man (novel)") == "The Underground Man"
+
+
+# ── les règles de la v2 (27 octobre 2026) ──
+class FauxWikidata:
+    """La base Wikidata réduite à l'inclusion d'Aarhus (Q25319) au Danemark (Q35)."""
+    def inclusion(self, qa, qb):
+        return "country" if (qa, qb) == ("Q25319", "Q35") else None
+
+
+def faits_stroustrup(phrase):
+    t = "Bjarne Stroustrup"
+    return [fait(t, phrase, "place of birth", "Aarhus", {"qid": "Q25319", "libelle": "Aarhus"}),
+            fait(t, phrase, "country of citizenship", "Denmark", {"qid": "Q35", "libelle": "Denmark"})]
+
+
+def test_juxtaposition_realignee_ou_ecartee():
+    p = "Bjarne Stroustrup was born in Aarhus, Denmark."
+    v = J.juger_phrase(faits_stroustrup(p), GENTILES, wikidata=FauxWikidata())
+    assert v["garde"] and ("Aarhus", "country", "Denmark") in v["faits"]
+    assert J.juger_phrase(faits_stroustrup(p), GENTILES)["raison"] == "juxtaposition"      # sans la base : écartée
+
+
+def test_mention_courte_et_mot_manquant():
+    def naissance(phrase):
+        return [fait("Bjarne Stroustrup", phrase, "place of birth", "Aarhus", {"qid": "Q25319", "libelle": "Aarhus"})]
+    v = J.juger_phrase(naissance("Stroustrup was born in Aarhus."), GENTILES)
+    assert v["garde"] and v["mention"] == "court"
+    assert J.juger_phrase(naissance("Bjarne Stroustrup was born in Aarhus."), GENTILES)["mention"] == "nom"
+    q = "At the , Wamboin had a population of 1805."
+    f = [fait("Wamboin", q, "population", "1805", {"valeur": "1805"}, sorte_valeur="q")]
+    assert J.juger_phrase(f, GENTILES)["raison"] == "mot manquant"
