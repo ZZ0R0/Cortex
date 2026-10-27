@@ -427,6 +427,51 @@ def genres_inventes(phrase: str, entree: "Entree") -> list[str]:
     return sortie
 
 
+def lieux_non_atteints(phrase: str, entree: "Entree") -> list[str]:
+    """Un lieu de l'entrée écrit après « in », « of », « on », « at » pour un sujet que les faits n'y mettent pas. Le sujet est le dernier
+    nommé avant la préposition parmi les sujets qui ont un fait de lieu ; le lieu doit être l'objet d'un de ses faits, ou un lieu atteint
+    par les faits d'inclusion depuis lui ou depuis l'objet d'un de ses faits (« born in Warsaw, Poland » : Poland depuis Warsaw). Exemple :
+    (Zentbach, located in, Bavaria), (Upper Franconia, located in, Bavaria) et « Zentbach is a river of Upper Franconia, Bavaria » →
+    [« Upper Franconia (Zentbach) »] : Bavaria contient Upper Franconia, rien ne met Zentbach dans Upper Franconia."""
+    connus = [(s, r, o) for s, r, o in entree.faits if INCONNU not in (s, o)]
+    lieux = {o for _, r, o in connus if r in RELATIONS_DE_PAYS and not est_date_iso(o)} | \
+        {s for s, r, _ in connus if r in INCLUSION | INCLUSION_INVERSE}
+    sujets = {s for s, r, o in connus if r in RELATIONS_DE_PAYS and s != s.lower()}     # (« census-designated place » n'est pas un sujet)
+    if not lieux or not sujets:
+        return []
+    mentions = []
+    for s in sujets:
+        formes = {cle(s)} | {m for m in cle(s).split() if m not in MOTS_OUTILS and len(m) > 2}
+        for forme in formes:
+            motif = _motif_de_valeur(forme)
+            for m in re.finditer(motif, phrase, flags=re.I) if motif else ():
+                mentions.append((m.start(), m.end(), s))
+    sortie = []
+    for lieu in sorted(lieux, key=len, reverse=True):
+        motif = _motif_de_valeur(lieu)
+        if not motif:
+            continue
+        for m in re.finditer(r"\b(?:in|of|on|at)\s+(?:the\s+)?(" + motif[len(r"(?<!\w)"):] + ")", phrase, flags=re.I):
+            debut = m.start(1)
+            # (le lieu écrit à l'intérieur d'une autre valeur : « Princess Claude of Orléans » n'est pas « of Orléans »)
+            if any(f" {cle(lieu)} " in f" {cle(v)} " and cle(v) != cle(lieu) and re.search(_motif_de_valeur(v), phrase, flags=re.I)
+                   and any(a.start() <= debut < a.end() for a in re.finditer(_motif_de_valeur(v), phrase, flags=re.I))
+                   for f in connus for v in (f[0], f[2])):
+                continue
+            avant = [x for x in mentions if x[1] <= m.start() and cle(x[2]) != cle(lieu)]
+            if not avant:
+                continue
+            fin = max(x[1] for x in avant)
+            s = next(x[2] for x in avant if x[1] == fin)
+            objets = [o for s2, _, o in connus if cle(s2) == cle(s)]
+            atteints = {cle(x) for x in lieux_du_sujet(s, connus)} | {cle(o) for o in objets}
+            for o in objets:
+                atteints |= {cle(x) for x in lieux_du_sujet(o, connus)}
+            if cle(lieu) not in atteints and not any(f" {cle(lieu)} " in f" {a} " for a in atteints):
+                sortie.append(f"{lieu} ({s})")
+    return list(dict.fromkeys(sortie))
+
+
 def dates_pretees(phrase: str, entree: "Entree") -> list[str]:
     """Une date de l'entrée écrite pour le mauvais sujet. Pour chaque date écrite hors des valeurs (« 1984 Summer Olympics » n'est pas une
     date), le sujet qui la porte est le dernier nommé avant elle parmi les sujets qui ont une date dans l'entrée ; ce sujet doit avoir un
@@ -920,7 +965,8 @@ class Verificateur:
             connus = [(s, r, o) for s, r, o in e.faits if INCONNU not in (s, o)]
             relus = sum(any(meme_famille(r, r2) and _meme(s, h) and _meme(o, t) for h, r2, t, _ in lus[k]) for s, r, o in connus)
             pretes = [f"date prêtée : {d}" for d in dates_pretees(phrase, e)] + [f"agent prêté : {a}" for a in agents_pretes(phrase, e)] \
-                + [f"métier prêté : {m}" for m in metiers_pretes(phrase, e)] + [f"genre non donné : {g}" for g in genres_inventes(phrase, e)]
+                + [f"métier prêté : {m}" for m in metiers_pretes(phrase, e)] + [f"genre non donné : {g}" for g in genres_inventes(phrase, e)] \
+                + [f"lieu non donné : {x}" for x in lieux_non_atteints(phrase, e)]
             sortie.append(Relecture(phrase, relire_mots(phrase, e) + pretes, relues,
                                     omissions(phrase, e), relus, len(connus),
                                     defauts_d_ecriture(phrase, e), juxtapositions(phrase, e.faits),

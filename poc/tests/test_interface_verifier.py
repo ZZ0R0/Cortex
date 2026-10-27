@@ -277,3 +277,13 @@ def test_essais_relus():
     assert V.valeur_repetee("Paris is located in Paris, Japan.", V.Entree([("Paris", "country", "Japan")])) == ["Paris"]
     assert V.valeur_repetee("Fred Rains' child is Claude Rains and Fred Rains is an actor.",
                             V.Entree([("Fred Rains", "child", "Claude Rains"), ("Fred Rains", "occupation", "actor")])) == []
+
+
+def test_lieu_non_atteint():
+    # (v2) lu dans l'éditabilité : « Zentbach is a river of Upper Franconia, Bavaria » (rien ne met Zentbach dans Upper Franconia)
+    e = V.Entree([("Upper Franconia", "located in the administrative territorial entity", "Bavaria"), ("Zentbach", "country", "Germany"),
+                  ("Zentbach", "located in the administrative territorial entity", "Bavaria"), ("Bavaria", "country", "Germany")])
+    assert V.lieux_non_atteints("Zentbach is a river of Upper Franconia, Bavaria, Germany.", e) == ["Upper Franconia (Zentbach)"]
+    assert V.lieux_non_atteints("Zentbach is a river in Bavaria, Germany.", e) == []
+    e = V.Entree([("Marie Curie", "place of birth", "Warsaw"), ("Warsaw", "country", "Poland")])
+    assert V.lieux_non_atteints("Marie Curie was born in Warsaw, Poland.", e) == []
