@@ -17,10 +17,11 @@ devient `occurrence_in(est_annee, nom, [(attribut:nom, «n»), (attribut:context
 `octet` la sépare de la lecture de l'octet 4206, sans se projeter).
 
 La table de passage (PLAN-AGENT §10.9, précisée ici) :
-- `declarer_schema` → `declare_schema("schéma:python")` ; ses sous-calques `types` et `rôles` ne sont pas créés : D67 range types et
-  rôles dans la portée du schéma lui-même. Conséquence : un type et un rôle de même nom sont un seul nœud ; les six noms en commun
-  (cas, commentaire, fonction, gestionnaire, nom, paramètre — V3.md F3 range `paramètre` dans les deux) gardent leur nom pour le type,
-  et le rôle est déclaré `rôle:<nom>` (`NOM_DU_ROLE`). Point ouvert pour takalaya.
+- `declarer_schema` → `declare_schema("schéma:python")` ; ses sous-calques `types` et `rôles` ne sont pas créés : la nature (type ou
+  rôle) fait partie de l'identité d'une entrée du schéma (D76). Les six noms que l'analyseur donne à un type et à un rôle (cas,
+  commentaire, fonction, gestionnaire, nom, paramètre — V3.md F3 range `paramètre` dans les deux) sont deux entrées sous le même nom :
+  `schema_type(S, "paramètre")` ≠ `schema_role(S, "paramètre")` ; `resolve_name_in("vocabulaire", "paramètre", S)` est refusé
+  (`AmbiguousName`) : une lecture par nom dit la nature (`resolve_name_as`).
 - `declarer_type`, `declarer_role` → `declare_type`, `declare_role` ; un rôle de rang (`argument#2`) → `ranked_role(argument, 2)`.
 - `declarer_regle` → `add_rule` : `contient` (une famille développée en ses types ; un type qui se contient lui-même — dossier,
   classe, fonction, lambda, compréhension — n'a pas de règle : `T →contient→ T` est une arête réflexive, refusée par D13), `partie` (`ordonné` → `T →ordonné→ R`, « une au
@@ -64,7 +65,6 @@ DOSSIER_V3 = SORTIE / "v3"
 CHEMIN_DU_MODULE_V3 = DOSSIER_V3 / "takalaya.so"
 FAMILLES = dict(structure=0, stats=1, nature=2, derived=3)
 NOM_DU_SCHEMA = "schéma:python"
-NOMS_EN_COMMUN = {"cas", "commentaire", "fonction", "gestionnaire", "nom", "paramètre"}
 
 
 def charger_takalaya_v3(chemin: Path = CHEMIN_DU_MODULE_V3):
@@ -130,16 +130,6 @@ class Traducteur:
 
     # --- le schéma ---
 
-    def nom_du_role(self, role: str) -> str:
-        """Le nom V3 d'un rôle de l'analyseur : `rôle:<nom>` pour les six noms qu'un type porte aussi (voir l'en-tête).
-
-        Exemple : « paramètre#2 » → « rôle:paramètre#2 » ; « valeur » → « valeur ».
-        """
-        base, rang = base_du_role(role)
-        if base in NOMS_EN_COMMUN:
-            base = "rôle:" + base
-        return base if rang is None else f"{base}#{rang}"
-
     def role(self, role: str) -> int:
         """Le nœud V3 d'un rôle de l'analyseur (structure, renvoi ou attribut), déclaré dans le schéma au premier usage, rang compris.
 
@@ -148,7 +138,7 @@ class Traducteur:
         if role not in self.roles:
             base, rang = base_du_role(role)
             if rang is None:
-                self.roles[role] = self.m.declare_role(self.schema, self.nom_du_role(role))
+                self.roles[role] = self.m.declare_role(self.schema, role)
             else:
                 self.roles[role] = self.m.ranked_role(self.role(base), rang)
         return self.roles[role]

@@ -634,9 +634,12 @@ nœuds, compte par forme 3, plus de 500 fusions sans l'octet), la portée (0 dé
 questions générées, les deux modifications.
 
 **Ce qui reste** :
-1. `⬜` **Un type et un rôle de même nom** (cas, commentaire, fonction, gestionnaire, nom, paramètre). V3.md F3 range `paramètre` dans
-   les types et dans les rôles de `schéma:python` ; D67 nomme types et rôles dans la même portée du schéma, donc `declare_role(S,
-   "paramètre")` rend le type. Contourné dans `vers_v3.py` : le rôle s'appelle `rôle:paramètre`. À trancher côté takalaya.
+1. `✅` **Un type et un rôle de même nom** (cas, commentaire, fonction, gestionnaire, nom, paramètre) — fait le 27 octobre 2026
+   (takalaya D76, décision de l'utilisateur : la nature fait partie de l'identité d'une entrée du schéma, pas de sous-calques) :
+   `declare_type(S, "paramètre")` et `declare_role(S, "paramètre")` rendent deux nœuds sous le même nom ; `schema_type`,
+   `schema_role`, `resolve_name_as` disent la nature ; `resolve_name_in("vocabulaire", "paramètre", S)` sans nature lève
+   `TakalayaError` (`AmbiguousName`). Le contournement `rôle:<nom>` est retiré de `vers_v3.py` ; mêmes chiffres (873 682 opérations,
+   0 erreur, 181 / 181, 0 désaccord, 300 / 300).
 2. `⬜` **`T →contient→ T`** (un dossier contient des dossiers) est une arête réflexive, refusée par D13 : six types de Python n'ont pas
    de règle `contient` (D75, point ouvert).
 3. `⬜` **Après `fold_into`**, l'occurrence remplacée reste dans la base sans étendue, et les composés qui la contenaient la visent

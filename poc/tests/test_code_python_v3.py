@@ -125,3 +125,20 @@ def test_les_modifications_par_une_version(petit_depot):
     assert final["texte de la base = rendu de l'analyseur"] and final["render_source sans version"] and final["le motif neuf à sa place"]
     assert final["les occurrences neuves à leur place"] == ["nombre"] * 3
     assert [list(e) for e in final["étendues des occurrences neuves"]] == [[4150, 4156], [4185, 4191], [4216, 4222]]
+
+
+def test_un_type_et_un_role_de_meme_nom(petit_depot):
+    """D76 : les six noms que l'analyseur donne à un type ET à un rôle (cas, commentaire, fonction, gestionnaire, nom, paramètre) sont
+    deux entrées de `schéma:python`, distinguées par leur nature ; dans `def est_date(base: str)`, la fonction vise le nœud `base` par
+    le rôle `paramètre#1`, et ce nœud a pour type le type `paramètre`. Une recherche par nom sans nature est refusée."""
+    _, _, t, _ = petit_depot
+    m = t.m
+    for nom in ("cas", "commentaire", "fonction", "gestionnaire", "nom", "paramètre"):
+        assert m.schema_type(t.schema, nom) == t.types[nom] != m.schema_role(t.schema, nom) == t.role(nom)
+        assert m.name(t.types[nom]) == m.name(t.role(nom)) == nom
+        with pytest.raises(TK.TakalayaError):
+            m.resolve_name_in("vocabulaire", nom, t.schema)
+    est_date = vers_v3.RepondeurV3(t, "essai").calque("poc/ingestion/dates.py", "est_date")
+    [(base, _)] = m.links_in_family(est_date, t.stats, t.role("paramètre#1"))
+    assert m.general_role(t.role("paramètre#1")) == m.schema_role(t.schema, "paramètre")
+    assert m.calque_type(base) == m.schema_type(t.schema, "paramètre") and t.attribut(base, "nom") == "base"
