@@ -284,6 +284,53 @@ def noms_coupes(phrase: str, faits: list[tuple[str, str, str]], noms=None) -> li
     return sortie
 
 
+def mots_hors_des_faits(phrase: str, entree: "Entree") -> list[str]:
+    """Les mots en minuscules de la phrase qui ne sont ni des mots-outils, ni des mots qui disent une relation présente
+    (`interface_jeu.mots_admis` : « born » avec une date ou un lieu de naissance), ni des mots des gabarits, ni des mots des valeurs de
+    l'entrée et de la question : la règle du filtre du jeu, appliquée à la phrase produite. Exemples : « The Azerbaijan basic is a
+    semi-presidential repcra. » → [basic, repcra] ; « Enrique Fernando was born in saxophonist. » → [saxophonist] ; « The Third Man is a
+    1949 film directed by Carol Reed. » sans fait « instance of film » → [film] (une sorte que les faits ne donnent pas)."""
+    from intellect.interface_jeu import mots_admis
+    admis = mots_admis({r for _, r, _ in entree.faits}) | _mots_des_gabarits()
+    if entree.question:
+        admis = admis | {w.lower() for w in re.findall(r"\w+", entree.question)}
+    return list(dict.fromkeys(w for w in re.findall(r"\w+", phrase)
+                              if w.isalpha() and w.islower() and w not in admis and w not in entree.mots))
+
+
+_MOTS_DES_GABARITS: frozenset | None = None
+
+
+def _mots_des_gabarits() -> frozenset:
+    """Les mots des gabarits (`interface_questions.RELATIONS`, le refus, la décision) : « citizen », « buried », « know »…"""
+    global _MOTS_DES_GABARITS
+    if _MOTS_DES_GABARITS is None:
+        from intellect.interface_questions import GENTILE, RELATIONS
+        mots = set("i don t know but whether answer question yes no came out first earlier later more recently older younger "
+                   "released born died has have the director who which whose what where when why how is was".split())
+        for table in list(RELATIONS.values()) + list(GENTILE.values()):
+            for forme in table.values():
+                mots |= set(re.findall(r"[a-z]+", forme))
+        _MOTS_DES_GABARITS = frozenset(mots)
+    return _MOTS_DES_GABARITS
+
+
+def valeur_repetee(phrase: str, entree: "Entree") -> list[str]:
+    """Une valeur objet écrite deux fois dans un même segment (coupé aux « : », « ; », « . ») alors qu'un seul fait la porte :
+    « … starring Harvey Keitel, Demi Moore, Bruce Willis, John Pankow, Demi Moore, and Glenne Headly. » → [Demi Moore]."""
+    sujets = {cle(s) for s, _, _ in entree.faits}
+    sortie = []
+    for o in {o for _, _, o in entree.faits if o != INCONNU and not est_date_iso(o) and cle(o) not in sujets and len(cle(o)) > 2}:
+        permis = sum(cle(x) == cle(o) for _, _, x in entree.faits)
+        motif = _motif_de_valeur(o)
+        # (« Hlučín » dans « FC Hlučín » n'est pas une seconde écriture de Hlučín : les valeurs qui le contiennent sont masquées)
+        plus_longues = [v for f in entree.faits for v in (f[0], f[2]) if cle(v) != cle(o) and f" {cle(o)} " in f" {cle(v)} "]
+        texte = masquer_valeurs(phrase, plus_longues)
+        if motif and any(len(re.findall(motif, seg, flags=re.I)) > permis for seg in re.split(r"[.:;!?]\s", texte)):
+            sortie.append(o)
+    return sortie
+
+
 def proposition_repetee(phrase: str, entree: "Entree") -> bool:
     """Le même fait dit deux fois : dans chaque segment (coupé aux « : » et « . »), les valeurs de l'entrée remplacées par une marque par
     valeur, une suite d'au moins 4 jetons qui contient une marque et revient plus loin. Exemple : « Francis Dundas is a citizen of United
@@ -344,7 +391,7 @@ def defauts_d_ecriture(phrase: str, entree: "Entree | None" = None) -> list[str]
             if (permis > 0 or entree.question) and mots_phrase.count(mot) > permis:
                 defauts.append(f"relation répétée : {mot}")
                 break
-    if entree is not None and "répétition" not in defauts and proposition_repetee(phrase, entree):
+    if entree is not None and "répétition" not in defauts and (proposition_repetee(phrase, entree) or valeur_repetee(phrase, entree)):
         defauts.append("répétition")                # « Francis Dundas is a citizen of United Kingdom, and Francis Dundas is a citizen of
         #                                             United Kingdom. » pour un seul fait
     if re.search(r"\b(a|an|the|and|by|with|from)\s*[.;:]?\s*$", phrase.strip(), flags=re.I) or not phrase.strip():
@@ -356,6 +403,9 @@ def defauts_d_ecriture(phrase: str, entree: "Entree | None" = None) -> list[str]
     valeurs = [x for f in entree.faits for x in (f[0], f[2])] if entree is not None else []
     if phrase.strip() and sans_verbe(phrase, valeurs):
         defauts.append("sans verbe")                # « Paris, Japan. » pour (Paris, country, Japan)
+    if entree is not None and entree.faits:
+        for mot in mots_hors_des_faits(phrase, entree):
+            defauts.append(f"mot hors des faits : {mot}")   # « semi-presidential repcra », « born in saxophonist »
     if entree is not None and entree.faits:
         for coupe in dict.fromkeys(noms_coupes(phrase, entree.faits)):
             defauts.append(f"nom coupé : {coupe}")  # « Camus was born… » pour Albert Camus ; « Halaevalu Mataʻaho's spouse… »
@@ -696,6 +746,12 @@ class Verificateur:
                 # (et deux morceaux d'une même valeur : « Winnipeg, Manitoba » lu (Manitoba, contains, Winnipeg))
                 une_valeur = any(f" {cle(h)} " in f" {cle(v)} " and f" {cle(t)} " in f" {cle(v)} " and cle(h) != cle(v)
                                  for f in e.faits for v in (f[0], f[2]))
+                # (et un lieu lu pour un sujet qui a ses propres lieux dans l'entrée doit en être atteignable par les faits d'inclusion :
+                # « Al-Qurna District is a district of the Basra Governorate » quand l'entrée met Al-Qurna dans Võru County est fabriqué)
+                if r in INCLUSION | LOCALISATION_DU_SUJET and not une_valeur and lieux_du_sujet(h, e.faits) \
+                        and not any(_meme(t, x) for x in lieux_du_sujet(h, e.faits)):
+                    relues.append((h, r, t))
+                    continue
                 if any(r in f for f in FAMILLES_TOLEREES) and not lien_strict and (confusion or une_valeur):
                     continue
                 relie = any((meme_famille(r, r2) and ((_meme(h, s2) and _meme(t, o2)) or (_meme(h, o2) and _meme(t, s2))))
@@ -710,6 +766,22 @@ class Verificateur:
                                     defauts_d_ecriture(phrase, e), juxtapositions(phrase, e.faits),
                                     conclusion_contredite(phrase, e) if e.question else []))
         return sortie
+
+
+def lieux_du_sujet(sujet: str, faits: list[tuple[str, str, str]]) -> list[str]:
+    """Les lieux où l'entrée met un sujet, de proche en proche par les faits d'inclusion (located in, country, location, dans, part of ;
+    contains et capital dans l'autre sens). Exemple : [(Zentbach, located in, Bavaria), (Bavaria, country, Germany)] depuis Zentbach →
+    [Bavaria, Germany] ; un sujet sans fait de lieu → []."""
+    atteints, file = [], [sujet]
+    while file:
+        x = file.pop()
+        for s, r, o in faits:
+            suivant = o if (r in INCLUSION | LOCALISATION_DU_SUJET and cle(s) == cle(x)) else \
+                s if (r in INCLUSION_INVERSE and cle(o) == cle(x)) else None
+            if suivant and suivant != INCONNU and cle(suivant) not in [cle(a) for a in atteints] and cle(suivant) != cle(sujet):
+                atteints.append(suivant)
+                file.append(suivant)
+    return atteints
 
 
 def sujet_intermediaire(phrase: str, h: str, r: str, t: str, e: "Entree") -> bool:

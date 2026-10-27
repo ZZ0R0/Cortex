@@ -65,7 +65,7 @@ def test_repetition_et_relation_repetee():
     e = V.Entree([("Operation Secret", "director", "Lewis Seiler"), ("Lewis Seiler", "place of birth", "New York, New York")])
     assert V.defauts_d_ecriture("The director of Operation Secret is Lewis Seiler, who was born in New York, New York.", e) == []
     m = V.Entree([("Frederick of Arborea", "mother", "Eleanor")], question="Who is Frederick Of Arborea's mother?")
-    assert V.defauts_d_ecriture("Frederick of Arborea's mother is Eleanor, whose mother is Eleanor.", m) == ["relation répétée : mother"]
+    assert V.defauts_d_ecriture("Frederick of Arborea's mother is Eleanor, whose mother is Eleanor.", m) == ["relation répétée : mother", "répétition"]
     assert V.defauts_d_ecriture("Frederick of Arborea's mother is Eleanor.", m) == []
 
 
@@ -77,7 +77,7 @@ def test_mot_manquant_et_sujet():
     assert V.defauts_d_ecriture("Olin was the son of Franklin W. Olin.", e) == ["nom coupé : Olin"]
     assert V.defauts_d_ecriture("John M. Olin was the son of Franklin W. Olin.", e) == []
     q = V.Entree([("Frederick of Arborea", "mother", "Eleanor")], question="Who is Frederick Of Arborea's mother?")
-    assert V.defauts_d_ecriture("Frederick of Arborea's mother is Eleanor, whose father is Eleanor.", q) == ["relation répétée : father"]
+    assert V.defauts_d_ecriture("Frederick of Arborea's mother is Eleanor, whose father is Eleanor.", q) == ["relation répétée : father", "répétition"]
 
 
 # ── les règles de la v2 (27 octobre 2026) ──
@@ -117,7 +117,10 @@ def test_sans_verbe_et_annee_sans_nom():
     assert V.defauts_d_ecriture("Paris is in Japan.", V.Entree([("Paris", "country", "Japan")])) == []
     third = V.Entree([("The Third Man", "director", "Carol Reed"), ("The Third Man", "publication date", "1949")])
     assert "mot manquant" in V.defauts_d_ecriture("The Third Man is a 1949 directed by Carol Reed.", third)
-    assert V.defauts_d_ecriture("The Third Man is a 1949 film directed by Carol Reed.", third) == []
+    # (« film » sans fait qui le donne est une sorte ajoutée : `mots_hors_des_faits` ; avec le fait, la phrase passe)
+    assert V.defauts_d_ecriture("The Third Man is a 1949 film directed by Carol Reed.", third) == ["mot hors des faits : film"]
+    film = V.Entree(third.faits + [("The Third Man", "instance of", "film")])
+    assert V.defauts_d_ecriture("The Third Man is a 1949 film directed by Carol Reed.", film) == []
     assert not V.mot_manquant("Plantations of Pale Pink is a 1996 EP by Guided by Voices.")
     assert not V.mot_manquant("Hudson River Blues is a 1997 independent film.")
 
@@ -184,3 +187,28 @@ def test_pays_colle_a_une_autre_valeur():
     r = V.Verificateur(lecteur=FauxLecteur()).relire(["The director of Prisoner of Paradise is Stuart Sender, who is in Canada, and "
                                                       "Bridge to Terabithia is in Canada."], [e])[0]
     assert ("Stuart Sender", "country", "Canada") in r.inventions_relues and not r.verifiee
+
+
+def test_mot_hors_des_faits_et_valeur_repetee():
+    # (v2) relues dans les sorties vérifiées du test et de eval-externes
+    e = V.Entree([("Azerbaijan", "basic form of government", "semi-presidential republic")])
+    assert V.mots_hors_des_faits("The Azerbaijan basic is a semi-presidential repcra.", e) == ["basic", "repcra"]
+    e = V.Entree([("Enrique Fernando", "place of birth", "Manila")])
+    assert V.mots_hors_des_faits("Enrique Fernando was born in saxophonist.", e) == ["saxophonist"]
+    assert V.mots_hors_des_faits("Enrique Fernando was born in Manila.", e) == []
+    e = V.Entree([("Mortal Thoughts", "cast member", "Demi Moore"), ("Mortal Thoughts", "cast member", "Bruce Willis")])
+    assert V.valeur_repetee("Mortal Thoughts stars Demi Moore, Bruce Willis and Demi Moore.", e) == ["Demi Moore"]
+    assert V.valeur_repetee("Mortal Thoughts stars Demi Moore and Bruce Willis.", e) == []
+
+
+def test_lieu_fabrique_pour_un_sujet_qui_a_ses_lieux():
+    faits = [("Al-Qurna District", "located in the administrative territorial entity", "Võru County"), ("Basra Governorate", "country", "Iraq"),
+             ("Iraq", "contains the administrative territorial entity", "Basra Governorate"), ("Al-Qurna District", "country", "Iraq")]
+    assert V.lieux_du_sujet("Al-Qurna District", faits) == ["Võru County", "Iraq"]
+
+    class Lit:
+        def lire(self, demandes):
+            return [FauxLecteur.Lecture([("Al-Qurna District", "located in the administrative territorial entity", "Basra Governorate")])
+                    for _ in demandes]
+    r = V.Verificateur(lecteur=Lit()).relire(["Al-Qurna District is a district of the Basra Governorate, Iraq."], [V.Entree(faits)])[0]
+    assert not r.verifiee

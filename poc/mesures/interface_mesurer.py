@@ -306,7 +306,9 @@ def mesurer_editabilite(nombre: int = 50, graine: int = 0) -> dict:
     cas = []
     for p in hasard.sample(paires, len(paires)):
         faits = [tuple(f) for f in p["faits"]]
-        choix = [k for k, f in enumerate(faits) if f[1] in RELATIONS_EDITABLES]
+        # (un fait dont l'objet n'apparaît dans aucun autre fait de l'entrée : sinon l'ancienne valeur reste à dire)
+        choix = [k for k, f in enumerate(faits) if f[1] in RELATIONS_EDITABLES
+                 and sum(cle(f[2]) in (cle(g[0]), cle(g[2])) for g in faits) == 1]
         if not choix:
             continue
         k = hasard.choice(choix)
