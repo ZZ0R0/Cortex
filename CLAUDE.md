@@ -210,7 +210,11 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    chemin 97,1 %. Ouverts : départage des égalités (décision de l'utilisateur), rôles hors table (parent, generalise, alias), MuSiQue.
    (c) **l'analyseur Python** (Cortex, `ast` + `tokenize`) — aller-retour exact sur `poc/` et `takalaya/code/src/`, 300 questions sur le
    code avec leur corrigé ; écrit vers des opérations neutres en attendant l'API V3.
-   L'ingestion de prose attend le passage en calques d'articles (V3 F2). Anglais ; Python pour le code.
+   ~~L'ingestion de prose attend le passage en calques d'articles (V3 F2).~~ **Retiré le 28 octobre (PLAN-AGENT §8.4)** : les capacités
+   de structure de takalaya ne s'appliquent pas au langage naturel (seulement documents, XML, code, dossiers, coffres Obsidian,
+   arborescences, commandes Linux) ; la prose reste des faits. **Cible de la première version : le code, en monde B** (le modèle voit les
+   nœuds avec leur nom et écrit des opérations dans une version ; takalaya rend le texte par une règle de rendu par type ; le modèle peut
+   nommer / renommer) ; les résultats des exécuteurs sont des faits dans la version de la conversation. Anglais ; Python pour le code.
    **(a) fait le 27 octobre au soir** (takalaya 84c14b2 → 9c31440, D61–D73, `roadmap/11-calques-imbriques.md`) : 155 tests verts,
    10 de performance verts, clippy 0, Python 8/8 ; fichiers +12 à +17 %, ingestion +8 à +11 % (clé de 12 octets) ; 11 noms réservés
    ids 56–66 (`dans`, `type`, `importe`, `rang`, `calque`, `alias`, `contient`, `accepte`, `vers`, `unique`, `ordonné`) — Cortex emploie

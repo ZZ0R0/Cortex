@@ -411,6 +411,24 @@ Total : de l'ordre de **six mois** de travail, en comptant que les chiffres d'un
 8. Rappel de l'utilisateur : hors la V3 de takalaya, les points du PDF ont déjà leur solution (lecteur appris, marcheur, interface,
    corpus aligné, trajectoires par recherche dans la base).
 
+## 8.4 — La discussion sur la polyvalence : les réponses de l'utilisateur (28 octobre 2026) `✅`
+
+Préparation (état de l'art chiffré, mesures, objections) : `docs/recherche/polyvalence-preparation.md`.
+
+1. **La cible de la première version : le code.** L'agent modifie et compose du code Python dans les calques de takalaya.
+2. **L'écriture du code : monde B, opérations sur les nœuds.** Le modèle voit les nœuds avec leurs informations (type, parties, et leur
+   **nom**) et écrit des opérations dans une version (`version_replace`, création, retrait…) ; takalaya rend le texte. Le modèle peut être
+   entraîné à **nommer ou renommer** les nœuds créés après les opérations. Conséquence : une règle de rendu par type du schéma (73 types de
+   `schéma:python`), en données dans le calque du type, pour écrire le texte d'un nœud neuf (aujourd'hui `NoText`).
+3. **Les capacités de structure de takalaya (calques, schémas, règles, versions, rendu) ne s'appliquent pas au langage naturel.** Elles
+   servent tout ce qui a une structure définissable : documents, XML, code, dossiers, coffres Obsidian, arborescences de fichiers,
+   commandes Linux. Structurer une biographie ou un paragraphe n'a aucun sens. **Abandonnés** : le plan de paragraphe rangé dans le calque
+   d'un type d'article, et l'ingestion de la prose « en calques d'articles » (lecture de §8.3 point 7 par l'assistant, retirée). La prose
+   reste ce qu'elle est : des faits dans la base (vocabulaire `schéma:prose`, D84), lus par le lecteur V2 et les règles d'ingestion.
+4. **Les résultats des exécuteurs** (calculs `duration`, `compare`, résultats des tests, types relevés par la trace) **sont des faits**
+   écrits dans la version de la conversation, avec leur provenance (quel exécuteur, sur quelle version), relisibles au tour suivant et
+   rembobinés avec la version — pas un texte `<r>` oublié après la réponse.
+
 ---
 
 # 9. Le modèle d'interaction minimal : réalisation et mesures (27 octobre 2026, au soir)
