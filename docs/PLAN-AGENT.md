@@ -410,3 +410,172 @@ Total : de l'ordre de **six mois** de travail, en comptant que les chiffres d'un
    d'articles (V3 F2), qui change sa façon d'écrire.
 8. Rappel de l'utilisateur : hors la V3 de takalaya, les points du PDF ont déjà leur solution (lecteur appris, marcheur, interface,
    corpus aligné, trajectoires par recherche dans la base).
+
+---
+
+# 10. L'analyseur Python : réalisation et mesures (27 octobre 2026, au soir)
+
+`✅` fait · `🔸` proposé · `⬜` ouvert. Chantier 2 du §5, côté Cortex, codé par l'assistant (sous-agent, décision de l'utilisateur du
+27 octobre). L'API de takalaya V3 n'étant pas installée dans le `.venv` de Cortex (point convenu, CLAUDE.md point 7 a), l'analyseur
+écrit vers une **liste d'opérations neutre** qui se traduit une à une en appels de l'API V3 (§10.9).
+
+## 10.1 — Ce qui existe `✅`
+
+Le paquet `poc/code_python/` (10 modules, 27 tests dans `poc/tests/test_code_python_*.py`, un fichier de test par module) :
+
+- `operations.py` : le format des opérations (une par ligne de jsonl) et `Index`, qui les relit pour les lectures (parties, arêtes
+  entrantes et sortantes, dénotations par calque, étendues, texte source) ;
+- `schema.py` : le schéma `schéma:python`, écrit comme opérations ; `portee.py` : la résolution des noms, qui lit ses règles dans le
+  schéma ; `analyseur.py` : dépôt → opérations ;
+- `rendu.py` : opérations + texte source → fichier, et les modifications ; `modification.py` : la modification essayée dans une copie
+  de `poc/` avec ses tests ;
+- `verifier.py` : les opérations contre le schéma, et la portée contre le bytecode de Python ;
+- `questions.py`, `repondeur.py` : les 300 questions et le répondeur direct ; `historique.py` : le jeu des modifications git ;
+  `lecture.py` : l'affichage lisible pour la relecture à la main.
+
+Sorties (non versionnées) : `poc/data/code_python/<projet>/` (`schema_python.jsonl`, `_projet.jsonl`, `fichiers/<chemin>.jsonl`,
+`rapport.json`), `questions.jsonl`, `repondeur.json`, `modifications.json` ; `poc/data/jeux/code/modifications_git.jsonl`.
+
+## 10.2 — Le format des opérations `✅`
+
+Ce qui est écrit, sur l'exemple de `est_date` (poc/ingestion/dates.py, lignes 162-165) :
+
+```python
+def est_date(base: str) -> bool:
+    """« d:1899-12-06 » est une date ; …"""
+    return FORME_DATE.fullmatch(base) is not None
+```
+
+1. Un **calque** par portée : `{"op": "creer_calque", "id": 42374, "parent": 41611, "type": "fonction", "nom": "est_date"}` (41611 est
+   le calque du fichier dates.py, lui-même membre du calque du dossier `ingestion`, membre de `poc`, membre du projet).
+2. Un **nœud** par morceau de syntaxe, créé après ses parties (post-ordre), avec ses parties rangées (F5) :
+   `{"op": "creer_noeud", "id": 42385, "calque": 42374, "type": "appel", "parties": [["fonction", 42383], ["argument#1", 42384]]}`.
+3. Les parties d'un calque par `lier` : `est_date —paramètre#1→ 42378`, `—retour→ 42379` (l'annotation `bool`), `—corps#1→` la
+   docstring, `—corps#2→` le `return`.
+4. Les **renvois** (F8) par `lier` : l'occurrence `FORME_DATE` lue (nœud 42382) `—référence→ 324503`, le symbole FORME_DATE du fichier ;
+   l'occurrence `base` `—référence→ 42378`, le paramètre.
+5. Les **dénotations** par calque (F2) : `{"op": "denoter", "etiquette": "base", "noeud": 42378, "calque": 42374}` ;
+   `FORME_DATE` est dénoté dans le calque du fichier, pas dans celui d'`est_date` : la résolution le trouve en remontant.
+6. Une **étendue** par nœud venu du texte (F7) : `{"op": "etendue", "noeud": 42374, "fichier": 41611, "debut": 10354, "fin": 10670,
+   "ligne": 162, "ligne_fin": 165}` ; le texte source du fichier dans `texte_source`.
+
+Volume : dates.py (713 lignes) = 12 209 opérations (81 calques, 4 754 nœuds, 2 465 liens, 291 dénotations, 4 617 étendues) ; poc/
+entier (180 fichiers) = 862 521 opérations, 339 650 nœuds, 5 458 calques, 99 Mo de jsonl.
+
+## 10.3 — Le schéma et la portée `✅`
+
+**Le schéma** déclare 81 types (un par classe `ast` de Python 3.13 — les 63 classes d'instructions, d'expressions et de motifs y sont,
+test à l'appui —, plus `nom`, `variable`, `commentaire`, `natif`, `module_externe`, `membre_externe` et les calques), les rôles de
+structure et de renvoi (`référence`, `appelle`, `importe`, `attribut_de`, `hérite`), les rôles de rang créés à la demande
+(`argument#1…argument#28`, chacun avec `base` et `rang`), les règles `contient` et `partie` (quel rôle sur quel type, vers quelle
+famille, ordonné ou non), et les **règles de résolution** : `portee`, `invisible_depuis_l_interieur {classe}`,
+`evalue_dans_l_englobant` (décorateurs, défauts, annotations, bases, source de la première clause d'une compréhension),
+`lie_dans_l_englobant` (le `:=` dans une compréhension), `declaration` (`global`, `nonlocal`), `ordre_de_resolution`, `implicite`.
+`portee.py` lit ces règles dans le schéma : retirer la règle de classe des opérations change la résolution (test
+`test_les_regles_sont_des_donnees`).
+
+**La vérification par le bytecode.** Python, en compilant un fichier, décide lui-même où vit chaque nom : `LOAD_FAST` (local),
+`LOAD_DEREF` (variable d'une fonction englobante), `LOAD_GLOBAL` (fichier ou natif lu depuis une fonction), `LOAD_NAME` (fichier ou
+classe lus dans leur propre corps). Pour chaque occurrence résolue, `verifier.py` compare la famille d'instruction que la résolution
+implique à celle que Python a émise, à la position exacte de l'instruction quand elle existe, sinon pour ce nom dans ce code.
+Résultat sur poc/ (180 fichiers) : **102 833 occurrences vérifiées, dont 77 439 à la position exacte, 0 désaccord** ; tests de
+takalaya : 1 163, 0 désaccord. Ignorées : 9 952 dans des annotations que Python ne compile pas, 145 `x: int` sans valeur, 203 noms
+implicites (`__name__`, `__doc__`), 10 déclarations. Le test qui prouve que le contrôle n'est pas vide : sans la règle de classe, il
+compte 2 désaccords sur le fichier d'essai. Les opérations contre le schéma : **0 violation** sur 864 667 opérations.
+
+Ce que la résolution fait, en chiffres : 113 175 occurrences de noms, **toutes résolues** (97 243 vers un symbole du dépôt, 15 729
+vers un natif, 203 implicites) ; 2 466 noms importés, tous résolus (1 390 vers un fichier ou un symbole du dépôt, 1 076 vers un module
+externe classé bibliothèque standard / installé / compilé dans le dossier) ; 26 091 appels : 6 831 vers une fonction ou une classe du
+dépôt, 6 615 natifs, 2 790 externes, **9 855 non résolus (37,8 %)**, dont 9 633 méthodes d'une valeur dont le type n'est pas connu
+statiquement (`liste.append`, `FORME_DATE.fullmatch`, `self.reseau.relations`), 100 attributs d'instance, 66 variables, 46 paramètres.
+
+## 10.4 — L'aller-retour `✅`
+
+Le rendu d'un nœud = les octets du texte source entre ses parties, intercalés avec le rendu de chaque partie ; les feuilles (`nom`,
+`littéral`, `commentaire`) sont rendues depuis leurs attributs, pas depuis le texte. L'aller-retour vérifie donc à la fois que les
+étendues s'emboîtent, que chaque feuille porte le bon texte, et que chaque nœud est atteint. **180 fichiers de poc/ et
+takalaya/code/tests/python/test_takalaya.py : 181 / 181 identiques octet pour octet**, 0 défaut d'emboîtement, 0 nœud non atteint.
+Cas difficiles couverts par test : f-strings imbriquées et concaténées avec un commentaire entre deux morceaux, décorateurs avec
+espaces, `async`, `match`, `except … as`, continuation par `\`, identifiants accentués. Un test corrompt une opération (un nom, une
+étendue) et l'aller-retour échoue : le contrôle n'est pas vide.
+
+## 10.5 — La modification `✅`
+
+- **Le motif de FORME_DATE** : le nœud littéral `r"d:\d{4}-\d{2}-\d{2}"` (trouvé par les opérations : symbole FORME_DATE → son
+  affectation → `re.compile(…)` → `argument#1`) remplacé par `r"d:\d{4}(-\d{2}-\d{2})?"` : 3 octets ajoutés, rien hors du nœud,
+  compile. Dans une copie de poc/ : `tests/test_dates.py` **1 échec, 8 réussis** — le test
+  `test_est_date_refuse_un_nom_au_prefixe_de_date` affirme `not est_date("d:1899")`, l'ancien contrat ; avec une seconde opération qui
+  remplace ce nœud `not est_date("d:1899")` par `est_date("d:1899")` : **9 / 9**.
+- **Le `n` local d'est_annee renommé `nombre`** : ses 3 occurrences changent, le `n` d'est_jour (même nom, autre portée) ne bouge pas,
+  compile, `test_dates.py` 9 / 9.
+- **500 variables locales tirées au hasard** (graine 20261027, parmi 11 246) : 500 / 500 ne changent que leurs occurrences, 500 se
+  compilent, 500 gardent la même partition (la réanalyse range chaque occurrence dans le même symbole), **479 sont le même programme au
+  bytecode près** ; les 21 autres ne se comparent pas par le bytecode (une compréhension de liste de la même fonction lie le même nom :
+  Python 3.13 la met dans le code de la fonction, PEP 709, et les deux variables y partagent une case).
+- Erreur trouvée en chemin et corrigée : renommer `_` en `__renomme` dans une méthode crée un nom que Python transforme en
+  `_Classe__renomme` ; l'opération `renommer` refuse désormais un nom en `__x` sous une classe, un mot-clé, un non-identifiant.
+
+## 10.6 — Les 300 questions et le répondeur direct `✅`
+
+300 questions en anglais sur poc/, 9 sortes, graine 20261027 (état du dépôt noté dans `questions.etat.json` : la réserve de sujets
+suit le dépôt) : callers 37, callees 37, params 37, assigned 35, readers 35, defines 35, importers 35, bases 14 (14 classes seulement
+ont une base), defline 35. Exemple : « Which functions read the module-level name `FORME_DATE` defined in `poc/ingestion/dates.py`? ».
+Le corrigé est calculé sur le modèle en mémoire de l'analyseur ; le **répondeur direct**, qui ne lit que les opérations : **300 / 300**.
+Les deux lisant le même travail, un troisième calcul, sur `ast` seul (sans l'analyseur), refait le corrigé des 6 sortes qui s'y
+prêtent : 191 / 191 concordent. Les sortes callers, callees, readers dépendent de la résolution, contrôlée par le bytecode (§10.3) et
+par la relecture (§10.8).
+
+## 10.7 — Le jeu des modifications git `✅`
+
+`git log` du dépôt Cortex : 120 commits touchent des .py ; **100 modifient au moins une fonction** (une fonction existe des deux côtés
+et son texte propre — ses fonctions internes retirées — a changé) ; les 20 autres n'ajoutent que des fichiers ou ne touchent que des
+tests. Les 100 : 606 fonctions modifiées, 993 ajoutées, 6 supprimées ; 84 commits ont des tests (428 fonctions de test, avec la
+commande pytest qui les lance). Chaque ligne : sha, parent, date, message, fichiers, fonctions (avant, après, lignes), fonction
+principale, tests. 5,3 Mo dans `poc/data/jeux/code/modifications_git.jsonl`.
+
+## 10.8 — La relecture à la main `✅`
+
+30 fichiers d'opérations tirés au hasard (graine 20261027, `lecture.py`) : pour chacun, les calques et leurs dénotations, les
+imports et leur cible, 14 occurrences non locales tirées au hasard (fonction englobante, fichier, import, classe), 8 appels, 3
+étendues, chacun avec la ligne de source et la ligne de sa cible. Lus en entier ; une quarantaine de cas vérifiés contre le source
+quand la ligne affichée ne suffisait pas (fermetures à deux niveaux dans tracer_fait.py, classe interne sautée dans
+`construire_reseau`, `from . import corpus as corpus_mod`, imports dans une fonction, défaut lu dans le calque de la classe) :
+**aucune résolution fausse**. Erreurs trouvées pendant tout le chantier, toutes corrigées : `x: int` sans valeur traité comme une
+affectation (le bytecode n'en a pas : contexte `annotation` désormais) ; le nom en `__x` au renommage (§10.5) ; deux erreurs du
+vérificateur lui-même (le nom qualifié d'un générateur dans un générateur, l'ordre de deux générateurs sur la même ligne). Une limite
+levée : une variable liée une fois à un nom ou un attribut connu (`lire = Lecteur.lire`) est suivie comme alias (+7 appels résolus).
+
+## 10.9 — Ce qui reste pour brancher sur l'API V3 `⬜`
+
+Le pont Python de takalaya (`code/src/python.rs`, étape 11 finie) offre les appels ; la traduction, opération par opération :
+
+| opération | appel V3 |
+|---|---|
+| `declarer_schema`, `declarer_type`, `declarer_role` | `declare_schema(nom)`, `declare_type(schema, nom)`, `declare_role(schema, nom)` |
+| rôle de rang `argument#k` | `ranked_role(argument, k)` |
+| `declarer_regle` | `add_rule(source, rôle_de_règle, cible)` (règles `contient`, `partie` ; les règles de résolution sont à écrire en nœuds) |
+| `creer_calque` | `create_calque(parent, type, nom)` |
+| `creer_noeud` | `compound_in(calque, type, parties, 1)` ; une feuille : `intern_in_calque(calque, texte, type)` |
+| `lier` (partie d'un calque, renvoi) | `accumulate(de, rôle, vers, 1)` (D62 : des liens, jamais des parties) |
+| `denoter` | `denote_in_calque(calque, étiquette, nœud)` ; `import *` : `import_calque(calque, importé)` |
+| `etendue`, `texte_source` | `set_span(nœud, fichier, début, fin)`, `set_source(fichier, texte)` |
+| `remplacer`, `renommer` | `open_version(fichier)` puis `version_replace(v, ancien, nouveau)` (un par occurrence pour renommer), `render_source(fichier, v)` |
+
+Les points à régler avant le branchement, mesurés :
+
+1. `⬜` **L'occurrence.** `compound_in` est hash-consé : deux composés de même forme dans le même calque sont un seul nœud (l'ancrage
+   D64 ne distingue que des calques différents), et `span` garde une étendue par nœud. Sur poc/, **151 590 nœuds sur 316 920 (47,8 %)**
+   ont la forme d'un autre nœud du même calque : 97 302 occurrences de noms sur 113 175 (le `b` lu deux fois dans `calcul`), 26 546
+   littéraux sur 55 889, 3 481 appels sur 26 091. Fusionnés, ils perdraient leurs étendues, donc le rendu et le renommage.
+   `🔸` Proposé : une partie `à: <octet de début>` dans le squelette des nœuds venus du texte (un nombre est un nœud, D45 ; au plus
+   ≈ 100 000 nombres distincts, la taille du plus grand fichier) — l'occurrence devient unique, `matching` sur la forme sans cette partie
+   retrouve toujours les lignes semblables (subsomption, D47). Autre voie : des nœuds-occurrences non hash-consés (`put_in`).
+2. `⬜` **La règle de classe dans `resolve_name`.** `resolve_name(texte, calque)` remonte les calques ; la règle Python
+   `invisible_depuis_l_interieur {classe}` (une méthode ne voit pas les noms de sa classe) n'y est pas : sans elle, `resolve_name`
+   rendrait le `a` de la classe pour le `a` lu dans une méthode. D'ici là, les renvois `référence` écrits par l'analyseur font foi.
+3. `⬜` **Les règles de résolution comme nœuds** : elles sont des données dans les opérations, à écrire en nœuds et arêtes du calque de
+   schéma (`add_rule` ne couvre que des triplets source → cible).
+4. `⬜` **Les appels non résolus (37,8 %)** : des méthodes de valeurs dont le type n'est pas connu sans inférence de types ; hors de ce
+   chantier.
+5. `⬜` **L'installation du module V3 dans le `.venv`**, au point convenu, puis un traducteur `vers_v3.py` qui rejoue les opérations
+   et refait l'aller-retour par `render_source` (cible : 181 / 181 comme ici).
