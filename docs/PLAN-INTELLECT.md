@@ -3490,3 +3490,113 @@ Par relation sur 2Wiki (témoin → V2 union, juste et lu) : father 2 613 → 2 
 - 2wiki-tout et wikipedia : la passe V2 n'est pas faite ; tant qu'elle manque, la règle lit les prédictions V1 de ces sources.
 - Le banc de MuSiQue n'a pas l'option `--relations-v2` (ses relations hors des 26 restent jugées « relié non typé »).
 - Le calage compte pour 0,1 faux un négatif faible au-dessus du seuil, d'après 31 lus ; à vérifier relation par relation.
+
+## 8.17 — Mesures honnêtes : le « dit » jugé des deux côtés, le chiffre brut d'abord, le lecteur V2 sans filtre, la part du banc (27 octobre 2026 ; état : **fait**, mesure seulement)
+
+**De quoi on parle.** L'utilisateur a relevé que le score d'ingestion « exact » du §8.15 (96,8 % = 28 559 / 29 502) était calculé par un
+filtre asymétrique : le jugement « le paragraphe dit-il ce fait ? » n'avait été posé que sur les faits que la base n'a pas (« non écrit »).
+Un « non écrit » dont la phrase ne dit pas le fait sortait du dénominateur ; un « écrit juste » dont la phrase ne dit pas le fait restait
+au numérateur (exemple du problème : le paragraphe cite « Warsaw » sans dire « né à », une règle écrit `lieu_naissance: warsaw`, la preuve
+de 2Wiki dit Warsaw → compté juste et dit). Les « écrit faux » comptaient tous comme dits. Quatre mesures décidées par l'utilisateur ; aucune
+base n'est reconstruite, l'ingestion n'est pas touchée. Code : `poc/mesures/echantillon_dits.py`, `echantillon_filtre_v2.py`,
+`banc_extracteur.py`, `tableau.py`, `ingestion/entrainer_lecteur_paragraphe.py` ; tests `poc/tests/test_mesures_honnetes.py` (9).
+
+### 8.17.1 — Le score d'ingestion symétrique (fait)
+
+- **Le tirage.** 300 « écrit juste » et 100 « écrit faux » tirés au hasard (graine 27, `random.Random(27)` puis 28) parmi les verdicts du banc
+  sur la base canonique `2wiki-contextes.rkyv` (verdicts identiques à `banc_extracteur.canonique8` fait pour fait). Chaque fiche a été lue :
+  la phrase porteuse, son paragraphe, le paragraphe du sujet, et le contexte entier quand le banc ne trouvait pas de phrase (7 justes sur
+  300 : « Philip I of Nassau-Wiesbaden » écrit « …-Idstein » dans le texte). Jugements : `poc/mesures/echantillon_dits.jugements.tsv`
+  (une ligne par fait, avec le texte qui le dit). `dit` suit la règle du §8.15 (oui / partiel / non) ; `origine` dit d'où vient la valeur.
+- **Ce qu'on a lu.** Écrit juste : dit oui 286 (95,3 %, Wilson 92,3–97,2 %), partiel 13, non 1 ; origine : lecture 289, inférence 8
+  (« English filmmaker » pour British, « Canadian-born » pour Canadian), **chance 3** — « Seconds » écrit `compose{agent: bono}` quand le
+  paragraphe dit seulement que Bono chante (non dit) ; Bud Roper, père « elmo roper inc. » (l'entreprise, juste au banc par la graphie) ;
+  « Aldri annet enn bråk … edited by Edith Carlmar » écrit réalisatrice. Écrit faux : dit oui 51, partiel 22, **non 27** ; la valeur écrite
+  est vraiment fausse 53 fois (Imaad Shah : mère « naseeruddin shah », son père), **la même entité sous un autre nom ou plus précise 23 fois**
+  (Mapy Cortés écrite « maría del pilar cordero », Billie Eilish née à « highland park » de Los Angeles : défaut du banc), une autre valeur
+  vraie 13 fois (« So Much Love » interprétée par Ben E King), et **la preuve de 2Wiki est fausse 11 fois** (Glenn Tryon : « born in
+  Juliaetta, Idaho », 2Wiki dit Orlando, la base suit le texte).
+- **La formule.** J = 28 559 écrit juste, F = 586 écrit faux, NE = 357 « non écrit » jugés oui (276 partiels, 133 jamais jugés).
+  Faits dits = J × (part des justes dits) + F × (part des faux dits) + NE ; numérateur = J × (part des justes dits ET d'origine autre que
+  chance). Intervalle à 95 % : les parts tirées 20 000 fois dans leur loi de Jeffreys.
+
+| score (base canonique du 27 octobre) | numérateur / dénominateur | valeur |
+|---|---|---|
+| **brut** : écrit juste / faits de preuve | 28 559 / 31 120 | **91,8 %** |
+| strict : juste et lu / faits de preuve | 26 966 / 31 120 | 86,7 % |
+| asymétrique §8.15, dits clairement | 28 559 / 29 502 | 96,8 % |
+| **symétrique, dits clairement** | 27 131 / 27 882 | **97,3 %** [96,0 ; 97,7] |
+| asymétrique §8.15, avec partiels | 28 559 / 29 778 | 95,9 % |
+| **symétrique, avec partiels** | 28 273 / 29 525 | **95,8 %** [94,3 ; 96,3] |
+| symétrique, borne basse (133 non jugés comptés dits) | | 96,8 % / 95,3 % |
+| vraie précision : (juste ET dit ET lu) / faits écrits (juste + faux) | 27 131 / 29 145 ; avec partiels 28 273 / 29 145 | 93,1 % [90,0 ; 95,0] ; 97,0 % [95,1 ; 97,7] |
+
+- **Ce que ça dit.** Le filtre asymétrique n'a pas gonflé ce score-là : il retirait du numérateur des « écrit juste » mal dits (14 sur 300),
+  mais il comptait dits tous les « écrit faux », dont 27 sur 100 ne le sont pas (souvent parce que la preuve de 2Wiki est fausse). Les deux
+  erreurs se compensent : symétrique avec partiels 95,8 % contre 95,9 %. Le chiffre brut reste 91,8 % ; la cible « 95 % des faits dits »
+  tient avec partiels sur le point estimé, pas sur la borne basse de l'intervalle (94,3 %).
+
+### 8.17.2 — Le chiffre brut d'abord (fait)
+
+- `banc_extracteur.py` : le `.txt` commence par « BRUT (le premier chiffre) : écrit juste 28,559 / 31,120 faits de preuve = 91.8% », puis
+  le strict, puis les scores rapportés aux faits dits, chacun avec son numérateur et son dénominateur (`tete_des_chiffres`) ; le `.json`
+  commence par le bloc `brut` ; `--echantillon-dits` (par défaut le `.tsv` ci-dessus) ajoute le bloc `ingestion_symetrique`. Rapport :
+  `poc/data/mesures/banc_extracteur.canonique8-sym.*`.
+- `tableau.py --afficher` : les colonnes sont, dans l'ordre, la cause (8.17.4), `brut (juste/faits)` (« 28559/31120 91.8% »), `lu✓`,
+  `ingé.asym/dits` (« 96.8%/29502 »), `ingé.sym/dits` (« 97.3%/27882 »), puis couverture, compose, marcheur.
+
+### 8.17.3 — Le lecteur V2 sans filtre (fait)
+
+- **De quoi on parle.** Le F1 du lecteur V2 sur le test du jeu V2 (0,839, §8.16.4) ne compte que les faits gardés par `garde_par_filtre`
+  (§8.12.3) : 170 364 faits sur 72 085 paragraphes. Sans filtre, tous les faits alignés comptent : 246 405 faits sur 88 620 paragraphes
+  (`entrainer_lecteur_paragraphe.py --mesurer-v2 --jeux test,test-sans-filtre --sortie-mesures …`, `corrige_v2(filtre=False)` ; résultat
+  `poc/data/modeles/lecteur_paragraphe_v2.sans-filtre.mesures.*`).
+- **Les chiffres.** 100 relations : filtré F1 0,839 (P 0,876, R 0,804), **sans filtre F1 0,729 (P 0,875, R 0,625)** ; les 26 relations du V1 :
+  0,899 → **0,803** (P 0,913, R 0,885 → 0,716). Le lecteur trouve 17 175 des 76 041 faits retirés (22,6 %). Par relation, la chute est la
+  plus forte où le filtre retire le plus : place of death 0,876 → 0,478, shares border with 0,667 → 0,249, languages spoken 0,425 → 0,060,
+  country 0,946 → 0,789, country of origin 0,903 → 0,684 ; presque nulle sur les dates (date of birth 0,981 → 0,978).
+- **Les retirés lus** (`echantillon_filtre_v2.py`, graine 27, 100 parmi 76 041, `poc/mesures/filtre_v2.jugements.tsv`) : **dit 43**
+  [Wilson 33,7 ; 52,8 %], **partiel 23**, **bruit 34** [25,5 ; 43,7 %]. Dits que le filtre a retirés : la parenthèse biographique sans
+  « died » (« (28 March 1908 in Oldendorf – 4 August 1985 in East Berlin) »), le sujet nommé autrement que le titre (« De Jesús was born …
+  in Santa Cruz, Manila » dans l'article Huseng Batute ; « The 1964 Soviet Chess Championship was the 32nd edition of USSR Chess
+  Championship »), les chaînes de lieux entre tiers (« in the district of Gros-de-Vaud in the canton of Vaud in Switzerland »). Bruit :
+  une nationalité alignée sur une langue (« an English footballer » → languages spoken English), « from the Solomon Islands » pour un lieu
+  de mort, un wikitexte de taxobox. **Le filtre a donc retiré une majorité de faits que la phrase dit (66 % au moins à moitié)** : le
+  0,839 est mesuré sur les formulations faciles ; le 0,729 compte comme manqués environ un tiers de faits retirés qui sont du bruit. Sur
+  les faits retirés que la phrase dit au moins à moitié (≈ 50 000), le lecteur en trouve au plus 34 %.
+
+### 8.17.4 — La part du banc et la part de la base dans le journal (fait)
+
+- **De quoi on parle.** Une ligne du journal (`poc/data/mesures/journal.jsonl`) peut monter parce que la base a changé ou parce que le banc
+  a été corrigé. Chaque ligne porte maintenant `cause` : « base » (même code de banc), « banc » (même base), « mêlé » (les deux),
+  « identique ». Calculée par empreintes (`empreintes.base` : le contenu du `.rkyv` ; `empreintes.banc` : le contenu des fichiers
+  `CODE_DU_BANC`, jugements compris) contre la dernière ligne de la même base ; `--cause` la force.
+- **Les lignes passées** (`CAUSES_DU_JOURNAL`, `tableau.py --completer`) : établies en rejouant le banc de chaque commit (`git archive`) et le
+  banc actuel sur les bases gardées dans `poc/data/takalaya/` (25 bancs). Les bases identifiées : e4ca1fd = `coref2`, canonique3 =
+  `cle-temoin`, canonique4 = `cle`, canonique5 = `lp-union`, canonique6 = `non-ecrit`, canonique7 = `ingestion95`.
+
+| vague (ligne du journal) | cause | part du banc (même base) | part de la base |
+|---|---|---|---|
+| 5021fb0 canonique (72,7 → 87,6 % écrit juste) | mêlé | écrit juste +152, faux −298 (bancs 7dc9d6c + 723e64c rejoués sur `coref2`) | écrit juste +4 482 |
+| ca7063d banc strict | banc | le verdict « juste et lu » est créé | 0 |
+| 3e88e7d canonique3 | base | 0 | juste +39, juste et lu +491 |
+| 3743535 clé d'article | mêlé | 0 sur l'ancienne base ; +24 juste / +271 lu sur la nouvelle | −3 / +261 (banc nouveau) ou −27 / −10 (banc ancien) |
+| 5966dbc lecteur au paragraphe | base | 0 | juste +878, juste et lu +1 362 |
+| 0dee32a homonymes (81,3 → 84,5 % juste et lu) | mêlé | **juste et lu +887** (+18 juste) sur la base canonique5 ; +960 dans l'autre ordre | +100 (−22 juste) ; +27 dans l'autre ordre |
+| 67820dc canonique6 | base | 0 | juste +171, juste et lu +332 |
+| 8cf0d7e / 6907193 métiers, ingestion 95 | base | 0 (le banc actuel redonne la canonique6 à l'identique) | juste +63, juste et lu +53 |
+| **667f75a / cb6e27f lecteur V2 (la dernière vague)** | **base** | **0** (le banc actuel redonne canonique7 et canonique8 fait pour fait) | **juste +165, juste et lu +287, ingé. 96,1 → 96,8 %** |
+
+- **Au total**, du verdict strict (ca7063d, juste et lu 23 193 = 74,5 %) à la canonique du 27 octobre (26 966 = 86,7 %) : +3 773 faits juste et
+  lu, dont **887 à 1 231 viennent de corrections du banc** (homonymes, clé d'article ; 24 à 33 %) et 2 542 à 2 886 de la base. Avec le banc
+  actuel sur toutes les bases (même mesure partout), canonique3 → canonique8 : juste et lu 24 453 → 26 966 (+2 513, la base seule), écrit
+  juste 27 312 → 28 559 (+1 247). L'écrit juste depuis le 26 octobre au matin (e4ca1fd, 22 615) : +5 944, dont environ +170 à +190 par le
+  banc.
+
+### 8.17.5 — Ouvert
+
+- Les 133 « non écrit » jamais jugés de la canonique (la borne basse 96,8 / 95,3 % les compte dits) ; le banc ne relie pas une valeur plus
+  précise ou renommée à la preuve (23 « écrit faux » sur 100 sont la même entité : les compter justes donnerait 97,7 % / 96,2 %).
+- Un seul lecteur (l'assistant) a posé les 500 jugements ; un second lecteur sur 50 d'entre eux mesurerait l'accord.
+- Le jeu V2 : le filtre retire 43 % de faits dits ; un filtre qui ne retire que le bruit (les nationalités alignées sur des langues, les
+  lieux sans verbe de naissance ou de mort hors parenthèse) donnerait un test ni facile ni bruité.
