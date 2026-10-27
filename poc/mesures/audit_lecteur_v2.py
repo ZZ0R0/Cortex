@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""La lecture à la main de ce que le lecteur V2 écrit hors de 2Wiki (PLAN §8.13) : la pollution de la base et la précision de ses faits.
+"""La lecture à la main de ce que le lecteur V2 écrit hors de 2Wiki (PLAN §8.16) : la pollution de la base et la précision de ses faits.
 
     .venv/bin/python poc/mesures/audit_lecteur_v2.py evenements --base poc/data/takalaya/musique-dev.v2.rkyv --source musique-dev \
         --verbe direct --n 30 --sortie poc/mesures/audit_lecteur_v2.direct.a-juger.tsv

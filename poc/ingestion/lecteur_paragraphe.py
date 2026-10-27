@@ -62,7 +62,7 @@ ETIQUETTE_HORS = 0
 NB_ETIQUETTES = 1 + 2 * 4
 IGNORE = -100
 
-# ── le lecteur V2 (PLAN §8.13) : les 100 relations les plus fréquentes du jeu V2 Wikipédia × Wikidata, plus « autre » ──
+# ── le lecteur V2 (PLAN §8.16) : les 100 relations les plus fréquentes du jeu V2 Wikipédia × Wikidata, plus « autre » ──
 # l'ordre : les effectifs des faits gardés du dev du jeu V2 (country 20 087 … facet of 163 ; les 100 font 92,9 % des faits gardés) ; les
 # 26 relations du lecteur V1 y sont toutes, sous leur nom (« founder », le libellé Wikidata actuel de P112, est renommé « founded by »)
 RELATIONS_V2_CENT: tuple[str, ...] = (

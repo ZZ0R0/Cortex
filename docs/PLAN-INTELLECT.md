@@ -3198,3 +3198,173 @@ long que ce que le banc tolère — la valeur écrite est juste). Journal : `tab
 autre personne ; (b) les rôles des lecteurs appris (lecteur V2) ; (c) les règles par relation qui restent (lieu de mort 141 dits non écrits,
 employeur 61, lieu de naissance 49) ; (d) les « partiel » sont des inférences : la règle « ne jamais écrire un fait que la phrase ne dit pas »
 les laisse non écrits, le score « avec partiels » plafonne donc en dessous de 100 %.
+
+## 8.16 — Le lecteur V2 : le lecteur au niveau du paragraphe appris sur le jeu Wikipédia × Wikidata (27 octobre 2026 ; état : **fait**, intégré par défaut)
+
+**De quoi on parle.** Le « lecteur au niveau du paragraphe » (§7.4, `poc/ingestion/lecteur_paragraphe.py`) lit un paragraphe entier et
+rend des faits entre ses entités : pour « Theodor Caroli was the son of Eva Maria Simoniusin and Andreas Caroli », il rend (Theodor
+Caroli, mother, Eva Maria Simoniusin) et (Theodor Caroli, father, Andreas Caroli). Le lecteur V1 a appris sur les paragraphes de 2Wiki
+(166 959 paragraphes, 26 relations). Le lecteur V2 est le même réseau, appris sur le jeu V2 (§8.12 : des paragraphes de tout Wikipédia
+anglais et les faits Wikidata que leur texte écrit) plus le jeu V1, avec 100 relations. Code : `lecteur_paragraphe.py` (le `Schema`,
+l'encodage des lignes V2), `entrainer_lecteur_paragraphe.py` (`--v2`, `--caler-v2`, `--mesurer-v2`), `passe_lecteur_paragraphe.py`,
+`regles/lecteur_paragraphe.py` (`ROLES_V2`), `mesures/relations_v2.py` (la table du banc), `mesures/audit_lecteur_v2.py` (les lectures) ;
+tests `test_lecteur_paragraphe.py` (20), `test_relations_v2.py`, `test_audit_lecteur_v2.py`. Modèle : `poc/data/modeles/lecteur_paragraphe_v2.pt`
+(666 Mo ; `lecteur_paragraphe.pt`, le V1, n'est pas touché).
+
+### 8.16.1 — Les relations apprises et leur rôle dans takalaya (décidé : option B, N = 100)
+
+- **Les 100 relations** sont les plus fréquentes parmi les faits gardés par le filtre du dev V2 (country 20 087 faits … facet of 163 : les
+  100 font 92,9 % des faits ; les 26 font 76,1 %). Un fait d'une autre relation (« taxon common name ») est la classe « autre » : appris
+  (la paire n'est pas « aucune »), jamais écrit. Les 26 relations du V1 sont toutes parmi les 100, sous leur nom ; « founder », le libellé
+  Wikidata actuel de P112, est renommé « founded by ». Trois sortes d'objet : un nom ; une date (10 relations : date of birth, date of death,
+  publication date, inception, point in time, start of work period, start time, date of official opening, end time, dissolved…) ; une
+  valeur (population, un nombre ; un genre de mention « valeur » est ajouté).
+- **L'écriture des 26 relations du V1 est inchangée** (`lecteur_appris.ecrire`, les rôles que lit `banc_extracteur.RELATIONS_TAKALAYA`), sauf
+  occupation : `S →identite→ métier`. Raison : `identite` est déjà la relation de définition « S est un N » que l'extraction écrit
+  (`cortex/extraction.py`, `cop_sujet`) et que §8.14 nettoie ; « Anna Kournikova is a Russian former professional tennis player » donne
+  `anna kournikova →identite→ tennis player`. Pour la même raison instance of (« Pelișor is a castle ») et subclass of vont aussi vers
+  `identite`.
+- **Les 74 relations nouvelles** (`regles/lecteur_paragraphe.ROLES_V2`, écrites seulement quand le `seuils.json` des prédictions dit
+  « schema v2 ») :
+  - un lien `S →rôle→ O` ; les rôles existants repris là où le sens est le même : located in the administrative territorial entity →
+    `dans` (l'englobant d'un lieu, déjà écrit par la règle des lieux et remonté sans coût par le banc et la couverture) ; point in time →
+    `moment` ;
+  - un lien et son inverse quand la relation va du contenant au contenu : contains the administrative territorial entity et contains
+    settlement → `S →contient→ O` et `O →dans→ S` (« Province of La Spezia contains Vezzano Ligure » écrit aussi `vezzano ligure →dans→
+    province of la spezia`) ; has part(s) → `comprend` et `partie_de` ; shares border with → `voisin` dans les deux sens ;
+  - un événement quand la base écrit déjà ce fait ainsi : cast member → `star{agent: acteur, patient: film}` (la forme de « starring X ») ;
+    author et screenwriter → `write{agent, patient}` (« written by X ») ; creator → `create{agent, patient}` ;
+  - un rôle nouveau, nom court en français, pour les autres : member of sports team `equipe`, taxon rank `rang_taxon`, sport `sport`, genre
+    `genre`, position played `poste`, position held `fonction`, location `situe`, parent taxon `taxon_parent`, participant in `participe`,
+    member of political party `parti`, field of work `domaine`, headquarters location `siege`, form of creative work `forme`, member of
+    `membre_de`, record label `label`, country for sport `pays_sportif`, named after `nomme_d_apres`, work location `lieu_travail`,
+    participated in conflict `conflit`, heritage designation `classement`, start of work period et start time `debut`, operator
+    `exploitant`, population `population`, league or competition `ligue`, historic county `comte_historique`, owned by `proprietaire`,
+    instrument `instrument`, date of official opening `ouverture`, residence `residence`, end time et dissolved… `fin`, platform
+    `plateforme`, military branch `armee`, languages spoken… et writing language `langue_de` (« langue » est un mot réservé de takalaya,
+    comme « temps »), original broadcaster `diffuseur`, notable work `oeuvre_notable`, main subject `sujet`, applies to jurisdiction
+    `juridiction`, sports discipline competed in `discipline`, place of publication `lieu_publication`, sports season… `saison_de`, part of
+    the series `serie`, manufacturer `fabricant`, single taken from the album `extrait_de`, connecting line `ligne`, location of formation
+    `lieu_formation`, religion or worldview `religion`, follows `suit`, distributed by `distributeur`, developer `developpeur`, capital
+    `capitale`, mouth of the watercourse `embouchure`, has use `usage`, located in/on physical feature `situe_sur`, significant event
+    `evenement_notable`, competition class `categorie`, student of `eleve_de`, different from `different_de`, facet of `facette_de`.
+- **Le banc** : `banc_wikidata.py --relations-v2` inscrit ces 74 relations dans la table du banc (`mesures/relations_v2.py`) : elles sont
+  jugées typées (« écrit juste » si le rôle attendu relie le sujet à l'objet), dans une famille à part, « relations apprises (V2) ».
+
+### 8.16.2 — Les données de l'entraînement (décidé, fait)
+
+- **Les étiquettes V2.** Une ligne du jeu V2 ne liste que des paires sûres : ses faits et ses négatifs. Une paire non listée n'apprend
+  rien (dans le V1, toute paire non listée était « aucune »). Un fait que le filtre n'a pas gardé (`garde_par_filtre` faux, bruit 21 % à
+  l'audit) ne compte ni pour ni contre sa relation. Trois défauts de ce jeu, vus sur l'essai et après la première époque, corrigés :
+  1. **aucun négatif du sujet** : le filtre a écarté tous les négatifs dont un côté est le sujet (40 parts du dev : 9 658 négatifs gardés, aucun
+     avec le sujet ; 3 194 avec le sujet, aucun gardé)
+     — sans eux, le lecteur écrivait (Anna Kournikova, sports discipline competed in, « FHM ») à 0,8. Remis en **négatifs faibles**
+     (poids 0,3) : les négatifs non gardés, et le sujet avec chaque nom propre non résolu de l'article (un objet d'un fait Wikidata du sujet
+     sous ce nom aurait été résolu) ;
+  2. **une date n'y est marquée que quand elle est un fait** : le lecteur lisait « In 2002, she also placed first » comme start of work
+     period 2002 à 0,99. Chaque date écrite et non alignée devient une mention et un négatif du sujet (pas une année déjà marquée ; pas les
+     nombres : la population écrite est souvent un recensement plus ancien que Wikidata) ;
+  3. **les mots que V2 ne marque jamais** (chiffres, mois, pronoms, « the film ») n'ont pas d'étiquette de mention ; dans une ligne V1, les
+     noms communs non plus (2Wiki ne marque pas « politician » : avant cette correction, occupation était à rappel 0 sur l'essai).
+- **Le tirage équilibré par époque** (`tirage_equilibre`) : une relation dont le train a moins de 40 000 faits prend tous ses paragraphes ;
+  les autres paragraphes sont pris dans un ordre tiré au sort tant qu'ils apportent un fait d'une relation sous 40 000 ; plus 10 % de
+  paragraphes sans fait. Une époque = 2,1 millions de paragraphes sur 9,36 millions, 5,58 millions de faits ; country passe de 2 millions de
+  faits à 346 000 (il accompagne les autres), facet of en garde 14 781 ; le poids d'un positif est √(max / effectif), entre 1 et 10. Plus le
+  train V1 deux fois par époque (333 918 paragraphes), pour ne pas régresser sur 2Wiki.
+- **La lecture en flux** : 16 ouvriers lisent les parts gz et assemblent les lots (au plus 96 paragraphes et 16 384 jetons de lot ×
+  longueur) ; l'index du train (9 355 906 paragraphes) se calcule en 18 s.
+
+### 8.16.3 — L'entraînement
+
+- Le réseau : d = 512, 8 couches, 8 têtes, table hachée de 262 144 seaux (V1 : 384, 6, 6, 32 768) — 162 millions de paramètres appris,
+  dont 134 millions pour la table. bf16, AdamW, taux 3·10⁻⁴ en montée sur 2 % puis cosinus sur les paragraphes vus. Sur la RTX 5070 Ti :
+  958 paragraphes/s au premier essai, **1 290 avec `index_select`** au lieu de l'indexation `m[i]` (dont le gradient triait les indices :
+  29 % du temps de la carte), 1 400 à 1 500 dans la course, 8 Go de la carte.
+- **5 époques, 12 165 106 paragraphes, 2 h 23 min** (1 649 à 1 755 s par époque) ; reprise après l'époque 1 (correction 1 ci-dessus).
+  TensorBoard : `poc/data/journaux/lecteur_v2/v2`. La perte des faits, moyenne de 1 000 pas : 1,82 au départ, 0,48 fin de l'époque 1,
+  0,32 (2), 0,21 (3), 0,24 (4), 0,20 (5) ; mentions 0,43 → 0,06, regroupement 0,25 → 0,026. Validation (structure donnée, seuil 0,5) :
+  rappel des jetons de mention V2 0,935 → 0,955, antécédent juste 0,984 → 0,990 ; faits V1 (2Wiki) P 0,909 → 0,975, R 0,923 → 0,924.
+- **Le calage des seuils** (précision 90 % sur le dev V2, parts paires, 30 000 paragraphes, et la validation V1) : compter chaque négatif
+  faible comme un faux mettait mother à 2,0 (jamais écrit) et father, spouse, sibling, child entre 0,98 et 1,0. Lu : sur 31 négatifs
+  faibles que le modèle met au-dessus de 0,8 (mother, spouse, father, founded by), **28 sont des faits vrais** que Wikidata n'a pas
+  (« son of Eva Maria Simoniusin and Andreas Caroli »). Un négatif faible compte donc 0,1 faux au calage (`POIDS_FAUX_FAIBLE`) : mother
+  0,886, father 0,625, spouse 0,501 ; founded by reste à 2,0.
+
+### 8.16.4 — Le lecteur seul (F1 micro, P / R, V2 contre V1 sur les mêmes paragraphes, `lecteur_paragraphe_v2.mesures.txt`)
+
+| jeu | paragraphes | V2, 100 relations | V1 | V2, les 26 du V1 | V1, les 26 |
+|---|---|---|---|---|---|
+| test V2 | 72 085 | **0,839** (0,876 / 0,804) | 0,457 | **0,899** | 0,686 |
+| dev V2 | 72 164 | 0,838 | 0,455 | 0,899 | 0,685 |
+| eval-externes (64 parts) | 32 593 | **0,799** | 0,482 | 0,869 | 0,687 |
+| 2Wiki dev | 23 761 | — | — | **0,845** (0,910 / 0,788) | 0,815 (0,878 / 0,760) |
+| MuSiQue dev (triplets) | 1 183 | 0,612 | 0,297 | 0,674 | 0,496 |
+
+Par relation (test V2, F1 V2 / V1) : country 0,946 / 0,669, occupation 0,860 / 0, located in 0,790, instance of 0,786, country of
+citizenship 0,917 / 0,798, educated at 0,767 / 0,382, place of birth 0,904 / 0,819, performer 0,896 / 0,351, place of death 0,876 /
+0,652, spouse 0,907 / 0,760, director 0,970 / 0,948 ; faibles : field of work 0,214, country for sport 0,249, work location 0,092,
+location 0,418. Sur 2Wiki : father 0,723 / 0,601, mother 0,649 / 0,633, spouse 0,657 / 0,575, child 0,665 / 0,417 ; perdus : founded by 0 /
+0,424 (seuil 2,0), producer 0,240 / 0,508.
+
+### 8.16.5 — Dans la chaîne : les bancs (chaque base construite au même état du code ; témoin = lecteur V1)
+
+La passe du V2 écrit dans `analyse/<source>/lecteur_paragraphe_v2/` ; un document de plus de 3 000 caractères (un article de Wikipédia) est
+lu paragraphe par paragraphe, découpé comme le jeu V2 (sans titres de section, listes, catégories : un article entier faisait manquer de
+mémoire la carte, et sa ligne des catégories écrivait des faits faux) ; un objet sans mot (« the », « 45 » de « 1:45.009 ») n'est pas
+gardé. 2wiki-contextes 163 s, musique-dev 52 s, wikidata-test 282 s. Trois façons de combiner les deux lecteurs (`CORTEX_LECTEURS`) : union
+(chacun écrit tout), paragraphe (le lecteur par phrase n'écrit rien), priorité (le lecteur par phrase ne remplit que les cases vides).
+
+| | témoin (V1, union) | **V2, union** | V2, paragraphe seul | V2, priorité¹ |
+|---|---|---|---|---|
+| 2Wiki écrit juste | 28 394 | **28 559** | 27 989 | 28 360 |
+| 2Wiki écrit faux | 667 | **586** | 533 | 669 |
+| 2Wiki juste et lu | 26 679 | **26 966** | 26 659 | 26 762 |
+| 2Wiki faits à plusieurs valeurs | 7 401 | 7 228 | 3 866 | 4 557 |
+| compose (12 576 questions du dev) | 62,6 % | **63,9 %** | — | — |
+| wikidata-test, relations de 2Wiki : écrit juste / juste et lu / faux | 86,9 / 70,4 / 6,2 % | **93,7 / 76,6 / 2,5 %** | 91,9 / 76,2 / 2,7 % | 93,1 / 76,4 / 2,8 % |
+| wikidata-test, relations apprises (25 984 faits) : écrit juste / juste et lu / faux | 13,4 / 9,5 / 4,8 % | **68,8 / 44,5 / 5,5 %** | 68,8 / 44,5 / 5,5 % | 68,8 / 44,5 / 5,5 % |
+| MuSiQue, relations de 2Wiki (640) : écrit juste | 60 % | **67 %** | 65 % | 66 % |
+| MuSiQue, autres relations (675) : relié non typé | 30 % | **52 %** | 49 % | 52 % |
+
+¹ mesuré au commit 512f26d (avant la fusion des corrections d'ingestion du §8.15) ; les autres colonnes au code de la fusion (e72cb34 + ce
+chantier). Le témoin y redonne la base canonique du §8.15 (juste et lu 26 679, 85,7 %).
+
+Par relation sur 2Wiki (témoin → V2 union, juste et lu) : father 2 613 → 2 721 (faux 137 → 112), place of birth 1 016 → 1 047, spouse
+905 → 940, place of death 404 → 430, country of origin 576 → 601, child 51 → 66 ; founded by 41 → 24.
+
+### 8.16.6 — Ce qu'il écrit hors du corrigé (lu, `poc/mesures/audit_lecteur_v2.jugements.tsv`)
+
+- **40 faits du lecteur V2 tirés au sort hors de 2Wiki** (au-dessus de leur seuil, avant les filtres de la règle) : **28 justes (70 %)**
+  — wikidata-test 16 / 20, MuSiQue 12 / 20. **La cible de 90 % n'est pas tenue.** Les 12 faux : un pays de diffusion pris pour l'origine
+  (« broadcast in … Bulgaria »), un personnage pris pour un acteur (Peter Pan dans Hook), un genre pris pour une distinction (« rock band
+  Green Day »), le mari d'une autre (Douglas Fairbanks pour Sam De Grasse), le mauvais label, « American » pris pour un lieu, un fait vrai
+  que le paragraphe ne dit pas (Roosevelt Island dans Manhattan), deux nombres coupés (« 46,644 » lu 644, « March 24 » lu 24), une ligne
+  de catégories d'un article court lu entier, deux sujets faux (la commission pour le député, Kosovo pays de la Voïvodine).
+- **La pollution de la base musique-dev** (bases au commit 512f26d), 30 événements `direct{…}` tirés au sort par base : témoin **8 / 30 justes**, V2 union 8 / 30,
+  **V2 sans le lecteur par phrase 20 / 30** ; la base V2 union a 8 497 événements `direct`, la base sans lecteur par phrase 2 083. 30
+  `parent{…}` de la base V2 union : 11 justes, 18 faux, 1 incertain (§8.9 : 11 / 29). Les faux de l'union sont ceux du lecteur par phrase
+  (« direct{agent: rosetta, patient: matt lanter} » pour une distribution, « parent{enfant: zhen zhen, pere: su lin} » pour deux pandas
+  frères et sœurs).
+
+### 8.16.7 — La décision (règle donnée : changer le défaut si 2Wiki ne régresse pas — juste et lu ≥ 26 626, faux ≤ 687 — et si wikidata-test gagne)
+
+- **Le défaut de l'ingestion devient le lecteur V2, en union** : 2Wiki juste et lu 26 966, faux 586 ; wikidata-test gagne sur toutes les
+  familles. `regles/lecteur_paragraphe.dossier_des_predictions` lit `lecteur_paragraphe_v2/` quand la passe V2 a été faite pour la source,
+  sinon `lecteur_paragraphe/` (2wiki-tout, wikipedia n'ont pas encore de passe V2) ; `CORTEX_LECTEUR_PARAGRAPHE_DOSSIER=lecteur_paragraphe`
+  redonne le témoin V1. La passe prend le modèle V2 par défaut. Les bases canoniques `2wiki-contextes.rkyv`, `musique-dev.rkyv`,
+  `wikidata-test.rkyv` sont reconstruites ainsi (= les bases `.v2.rkyv`) ; les précédentes sont gardées en `.avant-v2.rkyv`, les
+  témoins V1 au même code en `.temoin.rkyv`.
+- **Le lecteur par phrase dans l'union** (proposé, pas décidé) : le retirer (mode paragraphe) divise par deux les faits à plusieurs valeurs
+  de 2Wiki (7 228 → 3 866), fait passer `direct` de 8 à 20 justes sur 30 hors de 2Wiki, et l'écrit faux de 586 à 533 ; il coûte 570 faits
+  écrits justes sur 2Wiki et 307 « juste et lu » (26 966 → 26 659 : au-dessus du seuil de la règle, 26 626, mais sous le témoin au même
+  code, 26 679 ; country of citizenship −87, director −88, educated at −16, inception −15). À retirer quand ces relations sont reprises par le V2 ; d'ici là l'union reste, parce que la règle de décision
+  porte sur 2Wiki.
+
+### 8.16.8 — Ouvert
+
+- La précision des faits du V2 hors corrigé (70 % lus) : des négatifs du sujet plus sûrs que les négatifs faibles (le jeu V2 n'en a pas
+  de gardés) ; le tokeniseur coupe « 46,644 » ; un article court est encore lu entier, catégories comprises ; founded by et producer
+  restent sous le V1 sur 2Wiki.
+- 2wiki-tout et wikipedia : la passe V2 n'est pas faite ; tant qu'elle manque, la règle lit les prédictions V1 de ces sources.
+- Le banc de MuSiQue n'a pas l'option `--relations-v2` (ses relations hors des 26 restent jugées « relié non typé »).
+- Le calage compte pour 0,1 faux un négatif faible au-dessus du seuil, d'après 31 lus ; à vérifier relation par relation.

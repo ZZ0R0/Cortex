@@ -19,8 +19,9 @@ autour (« his son » avant l'objet) ne s'appliquent pas : ce lecteur a lu la ph
 
 Les prédictions : aucun modèle ici. `ingestion/passe_lecteur_paragraphe.py` a écrit `lecteur_paragraphe/partNNNN.jsonl.gz` (un document par
 ligne, retrouvé par son titre dans la part en cours) et `lecteur_paragraphe/seuils.json` (seuils par relation, précision de validation,
-schéma du modèle). Le lecteur V2 (PLAN §8.13) écrit dans un autre sous-dossier (`lecteur_paragraphe_v2`), choisi ici par
-`CORTEX_LECTEUR_PARAGRAPHE_DOSSIER` ; ses 74 relations nouvelles s'écrivent par `ROLES_V2`.
+schéma du modèle). Le lecteur V2 (PLAN §8.16) écrit dans un autre sous-dossier (`lecteur_paragraphe_v2`), lu par défaut quand il existe
+(`dossier_des_predictions` ; `CORTEX_LECTEUR_PARAGRAPHE_DOSSIER=lecteur_paragraphe` redonne le témoin V1) ; ses 74 relations nouvelles
+s'écrivent par `ROLES_V2`.
 
 Les deux lecteurs ensemble (`CORTEX_LECTEURS`) : « phrase » (le témoin : cette règle n'écrit rien), « paragraphe » (le lecteur par phrase
 n'écrit rien), « union » (chacun écrit tout), « arbitrage » (une relation dont la précision de validation du paragraphe est ≥ 90 % sur au
@@ -48,11 +49,12 @@ from ingestion.vers_takalaya import ROLE_ALIAS, inscrire_regle
 Evenement = tuple[str, list[tuple[str, str]], bool]
 Lien = tuple[str, str, str]
 
-DOSSIER = "lecteur_paragraphe"
-VARIABLE_DOSSIER = "CORTEX_LECTEUR_PARAGRAPHE_DOSSIER"     # un autre sous-dossier de prédictions (le lecteur V2 : lecteur_paragraphe_v2)
+DOSSIER = "lecteur_paragraphe"                             # les prédictions du lecteur V1
+DOSSIER_V2 = "lecteur_paragraphe_v2"                       # celles du lecteur V2 : le défaut quand la source les a (PLAN §8.16)
+VARIABLE_DOSSIER = "CORTEX_LECTEUR_PARAGRAPHE_DOSSIER"     # forcer un sous-dossier (le témoin V1 : lecteur_paragraphe)
 FICHIER_SEUILS = "seuils.json"
 
-# ── les relations que seul le lecteur V2 écrit (PLAN §8.13) : relation → (« lien », rôle, rôle inverse ou None) ou (« evenement », verbe,
+# ── les relations que seul le lecteur V2 écrit (PLAN §8.16) : relation → (« lien », rôle, rôle inverse ou None) ou (« evenement », verbe,
 # rôle du sujet, rôle de l'objet). Le lien va du sujet à l'objet (`S →rôle→ O`) ; le rôle inverse, quand il y en a un, écrit aussi
 # `O →inverse→ S` (« contains the administrative territorial entity » : S contient O, et O est `dans` S, l'englobant que le banc et la
 # couverture remontent déjà). Une relation de date écrit `S →rôle→ d:AAAA-MM-JJ`, une valeur `S →rôle→ <chiffres>`. Les 26 relations du
@@ -95,10 +97,17 @@ ROLES_V2: dict[str, tuple] = {
 }
 
 
-def dossier_des_predictions() -> str:
-    """Le sous-dossier des parts où lire les prédictions : `CORTEX_LECTEUR_PARAGRAPHE_DOSSIER` s'il est posé (« lecteur_paragraphe_v2 »),
-    sinon `DOSSIER` (« lecteur_paragraphe », le lecteur V1 de la base canonique)."""
-    return os.environ.get(VARIABLE_DOSSIER, "").strip() or DOSSIER
+def dossier_des_predictions(part: str | Path | None = None) -> str:
+    """Le sous-dossier des parts où lire les prédictions : `CORTEX_LECTEUR_PARAGRAPHE_DOSSIER` s'il est posé (« lecteur_paragraphe » : le
+    témoin V1) ; sinon `DOSSIER_V2` quand la passe du lecteur V2 a été faite pour la source de `part` (son `seuils.json` existe) — le
+    défaut depuis le 27 octobre 2026 (PLAN §8.16) ; sinon `DOSSIER` (une source que le lecteur V2 n'a pas encore lue : 2wiki-tout,
+    wikipedia). Exemple : part …/analyse/wikidata-test/part0007.gz, sans variable → « lecteur_paragraphe_v2 »."""
+    force = os.environ.get(VARIABLE_DOSSIER, "").strip()
+    if force:
+        return force
+    if part is not None and (Path(part).parent / DOSSIER_V2 / FICHIER_SEUILS).exists():
+        return DOSSIER_V2
+    return DOSSIER
 MODES = ("phrase", "paragraphe", "union", "arbitrage", "priorite")
 MODE_PAR_DEFAUT = "union"
 JUGES_MINIMUM = 30
@@ -174,7 +183,7 @@ def _charger_seuils_si_besoin() -> None:
     part = part_en_cours()
     if part is None:
         return
-    chemin = Path(part).parent / dossier_des_predictions() / FICHIER_SEUILS
+    chemin = Path(part).parent / dossier_des_predictions(part) / FICHIER_SEUILS
     if chemin.exists():
         d = json.loads(chemin.read_text(encoding="utf-8"))
         _ETAT["seuils"], _ETAT["precisions"] = d.get("seuils", {}), d.get("precision_validation", {})
@@ -193,7 +202,7 @@ def document_courant(titre: str | None) -> dict | None:
     if part != _ETAT["part"]:
         _ETAT["part"], _ETAT["documents"] = part, {}
         _charger_seuils_si_besoin()
-        fichier = Path(part).parent / dossier_des_predictions() / (Path(part).name.removesuffix(".gz") + ".jsonl.gz")
+        fichier = Path(part).parent / dossier_des_predictions(part) / (Path(part).name.removesuffix(".gz") + ".jsonl.gz")
         if fichier.exists():
             with gzip.open(fichier, "rt", encoding="utf-8") as f:
                 for ligne in f:

@@ -141,7 +141,7 @@ def mesurer(base, faits: list[dict], valeurs=None, tous_les_faits: list[dict] | 
     ses alias (défaut A : « footballer » pour « association football player ») ; les valeurs « fausses » qui sont d'autres valeurs vraies du
     sujet sont comptées à part (défaut B : `écrit faux · autre valeur vraie seulement`, `juste et lu parmi les valeurs vraies`).
     `tous_les_faits` : les faits alignés, filtre compris, dont on lit les formes trouvées (`formes_trouvees`) ; par défaut `faits`.
-    `nouvelles` : les relations inscrites par `--relations-v2` (`relations_v2.inscrire`, PLAN §8.15), jugées typées et comptées dans leur
+    `nouvelles` : les relations inscrites par `--relations-v2` (`relations_v2.inscrire`, PLAN §8.16), jugées typées et comptées dans leur
     famille à part."""
     banc = BancMusique(base)
     textes = paragraphes_des_faits(faits)

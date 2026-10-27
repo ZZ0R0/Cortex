@@ -1,4 +1,4 @@
-"""La table du banc pour les relations que seul le lecteur V2 apprend (PLAN §8.13) : où le banc cherche, dans la base, le fait d'une
+"""La table du banc pour les relations que seul le lecteur V2 apprend (PLAN §8.16) : où le banc cherche, dans la base, le fait d'une
 relation hors des 26 de 2Wiki.
 
 À quoi ça sert : `banc_extracteur.RELATIONS_TAKALAYA` dit, pour chaque relation de 2Wiki, quel lien ou quel événement de la base l'écrit

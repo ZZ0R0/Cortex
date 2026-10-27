@@ -246,11 +246,14 @@ def test_tirage_equilibre():
 
 
 def test_morceaux_du_document():
-    from ingestion.passe_lecteur_paragraphe import morceaux_du_document
+    from ingestion.passe_lecteur_paragraphe import morceaux_du_document, objet_lisible
     assert morceaux_du_document("Court.  Texte.", longueur=100) == ["Court.  Texte."]
-    long = "Anarchism is a philosophy.  History  Humans lived without states." + " x" * 50
-    assert morceaux_du_document(long, longueur=20)[0] == "Anarchism is a philosophy."
-    assert morceaux_du_document(long, longueur=20)[1].startswith("History  Humans")
+    long = ("Anarchism is a philosophy of the left wing.  History  Humans have lived without states for a long time.  "
+            "1984 births Living people")
+    assert morceaux_du_document(long, longueur=20) == ["Anarchism is a philosophy of the left wing.",
+                                                       "Humans have lived without states for a long time."]
+    assert not objet_lisible("the", "nom") and not objet_lisible("45", "nom") and objet_lisible("Toruń", "nom")
+    assert objet_lisible("1714", "date")
 
 
 def test_modele_v2_charge_et_lit(table, tmp_path):
@@ -294,6 +297,18 @@ def test_regle_ecrit_les_relations_v2(monkeypatch):
     assert rlp.dossier_des_predictions() == "lecteur_paragraphe_v2"
 
 
+def test_dossier_par_defaut(monkeypatch, tmp_path):
+    from ingestion.regles import lecteur_paragraphe as rlp
+    monkeypatch.delenv(rlp.VARIABLE_DOSSIER, raising=False)
+    part = tmp_path / "part0000.gz"
+    assert rlp.dossier_des_predictions(part) == "lecteur_paragraphe"           # pas de passe V2 pour cette source : le V1
+    (tmp_path / "lecteur_paragraphe_v2").mkdir()
+    (tmp_path / "lecteur_paragraphe_v2" / "seuils.json").write_text("{}", encoding="utf-8")
+    assert rlp.dossier_des_predictions(part) == "lecteur_paragraphe_v2"        # la passe V2 faite : le défaut
+    monkeypatch.setenv(rlp.VARIABLE_DOSSIER, "lecteur_paragraphe")
+    assert rlp.dossier_des_predictions(part) == "lecteur_paragraphe"           # le témoin V1, forcé
+
+
 def test_dates_non_alignees_negatives(table):
     ligne = _ligne_v2()
     ligne["texte"] = TEXTE_MESQUITE.replace("in 2010", "in 2010, founded 1880")
@@ -311,3 +326,13 @@ def test_ligne_v1_noms_communs_sans_etiquette(table):
     jetons = [j for j, _, _ in p.jetons]
     assert p.etiquettes[p.decalage + jetons.index("director")] == lp.IGNORE
     assert lp.encoder_ligne(ligne, table).etiquettes[p.decalage + jetons.index("director")] == lp.ETIQUETTE_HORS   # V1 : inchangé
+
+
+def test_calage_avec_negatifs_faibles():
+    # 8 justes à 0,9, deux négatifs faibles à 0,8 et 0,7, un négatif à 0,55 : jusqu'à 0,7, 8 / (8 + 2 × 0,5) = 89 % avec les poids,
+    # 8 / 10 = 80 % sans
+    p = np.array([[0.9]] * 8 + [[0.8], [0.7], [0.55]])
+    y = np.array([[1]] * 8 + [[0]] * 3)
+    w = np.array([[1.0]] * 8 + [[0.5], [0.5], [1.0]])
+    assert elp.caler_seuils(p, y, 0.85, 0.5, relations=("r",), poids_faux=w)["r"] == pytest.approx(0.7)
+    assert elp.caler_seuils(p, y, 0.85, 0.5, relations=("r",))["r"] == pytest.approx(0.8)

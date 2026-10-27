@@ -3,7 +3,7 @@
 
     .venv/bin/python poc/ingestion/entrainer_lecteur_paragraphe.py --epoques 4
     .venv/bin/python poc/ingestion/entrainer_lecteur_paragraphe.py --evaluer-seulement     # le modèle installé, sur dev
-    .venv/bin/python poc/ingestion/entrainer_lecteur_paragraphe.py --v2 --epoques 6 --ouvriers 16   # le lecteur V2 (PLAN §8.13)
+    .venv/bin/python poc/ingestion/entrainer_lecteur_paragraphe.py --v2 --epoques 5 --ouvriers 16   # le lecteur V2 (PLAN §8.16)
     .venv/bin/python poc/ingestion/entrainer_lecteur_paragraphe.py --v2 --parts-max 5 --epoques 2    # son essai court (≈ 1 % du train)
     .venv/bin/python poc/ingestion/entrainer_lecteur_paragraphe.py --mesurer-v2                     # V2 contre V1, cinq jeux
 
@@ -211,7 +211,7 @@ def mesurer_validation(reseau, lignes: list[str], table: TablePlongements, appar
     reseau.eval()
     R = len(schema.relations)
     justes_e = total_e = justes_c = total_c = 0
-    probabilites, etiquettes, cases = [], [], []
+    probabilites, etiquettes, cases, poids_faux = [], [], [], []
     with torch.no_grad():
         for debut in range(0, len(lignes), lot):
             paragraphes = [encoder_ligne(json.loads(x), table, schema) for x in lignes[debut:debut + lot]]
@@ -235,16 +235,19 @@ def mesurer_validation(reseau, lignes: list[str], table: TablePlongements, appar
                     jugeables = (t["r_classes"] & (t["r_poids"] > 0)).cpu().numpy()
                     explicites = np.array([paragraphes[b].explicite for b, _, _ in t["r_qui"]], bool)[:, None]
                     cases.append(jugeables & (explicites | cases_de_preuve(paragraphes, t["r_qui"], R)))
+                    faibles = ((t["r_poids"] > 0) & (t["r_poids"] < 1)).cpu().numpy()
+                    poids_faux.append(np.where(faibles, POIDS_FAUX_FAIBLE, 1.0).astype(np.float32))
     probabilites = np.concatenate(probabilites) if probabilites else np.zeros((0, R))
     etiquettes = np.concatenate(etiquettes) if etiquettes else np.zeros((0, R))
     cases = np.concatenate(cases) if cases else np.zeros((0, R), bool)
+    poids_faux = np.concatenate(poids_faux) if poids_faux else np.zeros((0, R), np.float32)
     predits = (probabilites >= 0.5) & cases
     vp = float((predits & (etiquettes > 0)).sum())
     reseau.train()
     return {"rappel_jetons_de_mention": round(justes_e / max(1, total_e), 4), "antecedent_juste": round(justes_c / max(1, total_c), 4),
             "faits_precision_05": round(vp / max(1, predits.sum()), 4),
             "faits_rappel_05": round(vp / max(1, ((etiquettes > 0) & cases).sum()), 4),
-            "probabilites": probabilites, "etiquettes_paires": etiquettes, "cases": cases}
+            "probabilites": probabilites, "etiquettes_paires": etiquettes, "cases": cases, "poids_faux": poids_faux}
 
 
 def cases_de_preuve(paragraphes: list, qui: list[tuple[int, int, int]], nb_relations: int = len(RELATIONS)) -> np.ndarray:
@@ -266,7 +269,7 @@ def cases_de_preuve(paragraphes: list, qui: list[tuple[int, int, int]], nb_relat
 
 
 def precisions_aux_seuils(probabilites: np.ndarray, etiquettes: np.ndarray, cases: np.ndarray, seuils: dict[str, float],
-                          relations: tuple[str, ...] = RELATIONS) -> dict:
+                          relations: tuple[str, ...] = RELATIONS, poids_faux: np.ndarray | None = None) -> dict:
     """Par relation, sur la validation, la précision par case de preuve au seuil calé et le nombre de paires jugées au-dessus.
     Exemple : director → {"precision": 0.95, "juges": 2 410} ; publisher (seuil 2,0 : jamais écrit) → {"precision": 0.0, "juges": 0}.
     À quoi ça sert : l'arbitrage entre les deux lecteurs à l'ingestion (`regles/lecteur_paragraphe.py`) donne une relation au lecteur au
@@ -275,31 +278,36 @@ def precisions_aux_seuils(probabilites: np.ndarray, etiquettes: np.ndarray, case
     for k, r in enumerate(relations):
         garde = cases[:, k] & (probabilites[:, k] >= seuils.get(r, 2.0))
         n = int(garde.sum())
-        sortie[r] = {"precision": round(float((etiquettes[garde, k] > 0).mean()) if n else 0.0, 4), "juges": n}
+        y = etiquettes[garde, k] > 0
+        w = poids_faux[garde, k] if poids_faux is not None else np.ones(n)
+        sortie[r] = {"precision": round(float(y.sum() / max(1e-9, (y + w * ~y).sum())) if n else 0.0, 4), "juges": n}
     return sortie
 
 
 def caler_seuils(probabilites: np.ndarray, etiquettes: np.ndarray, precision_voulue: float = 0.90, minimum: float = 0.5,
-                 cases: np.ndarray | None = None, relations: tuple[str, ...] = RELATIONS) -> dict[str, float]:
+                 cases: np.ndarray | None = None, relations: tuple[str, ...] = RELATIONS,
+                 poids_faux: np.ndarray | None = None) -> dict[str, float]:
     """Le seuil par relation : les paires triées par probabilité décroissante de la relation, le plus petit seuil (au moins `minimum`) tel que
     la précision des paires au-dessus soit ≥ `precision_voulue` ; 2,0 (jamais) si aucun n'y arrive. `cases` [P, 26] : ne compter, pour la
     relation r, que les paires dont la case (sujet, r) porte un fait de preuve (`cases_de_preuve`) — la précision de dev ; sans `cases`,
     toutes les paires (un acteur de « starring Y, Z » que 2Wiki ne met pas en preuve compterait faux).
     Exemple : 120 paires au-dessus de 0,5 pour « spouse », dont 100 justes (83 %) ; les 90 plus probables ont 82 justes (91 %) : le seuil est la
-    probabilité de la 90ᵉ."""
+    probabilité de la 90ᵉ. `poids_faux` [P, R] : ce que compte un négatif au-dessus du seuil (1 par défaut ; 0,1 pour un négatif faible du jeu V2,
+    presque toujours vrai quand le modèle y croit — `POIDS_FAUX_FAIBLE`)."""
     seuils = {}
     for k, r in enumerate(relations):
         p = probabilites[:, k]
         y = etiquettes[:, k] > 0
+        w = poids_faux[:, k] if poids_faux is not None else np.ones(len(p))
         if cases is not None:
-            p, y = p[cases[:, k]], y[cases[:, k]]
+            p, y, w = p[cases[:, k]], y[cases[:, k]], w[cases[:, k]]
         ordre = np.argsort(-p)
-        p, y = p[ordre], y[ordre]
+        p, y, w = p[ordre], y[ordre], w[ordre]
         garde = p >= minimum
         if not garde.any():
             seuils[r] = 2.0 if not y.any() else float(minimum)
             continue
-        cumul = np.cumsum(y[garde]) / np.arange(1, garde.sum() + 1)
+        cumul = np.cumsum(y[garde]) / np.maximum(1e-9, np.cumsum(y[garde] + w[garde] * ~y[garde]))
         bons = np.where(cumul >= precision_voulue)[0]
         seuils[r] = float(p[garde][bons[-1]]) if len(bons) else 2.0
     return seuils
@@ -511,7 +519,7 @@ def evaluer_dev(chemin_modele: Path, chemin_dev: Path, sortie: Path, limite: int
     return rapport
 
 
-# ── le lecteur V2 : le jeu Wikipédia × Wikidata (PLAN §8.12, §8.13) ──
+# ── le lecteur V2 : le jeu Wikipédia × Wikidata (PLAN §8.12, §8.16) ──
 
 DOSSIER_V2 = DONNEES / "jeux" / "wikidata-aligne"
 CACHE_V2 = DONNEES / "jeux" / "lecteur_v2"                   # l'index du train, les lignes V1 en parts
@@ -522,6 +530,14 @@ PART_SANS_FAIT = 0.10              # paragraphes sans fait gardé mais avec des 
 TAMPON_PAR_OUVRIER = 4096          # paragraphes encodés avant d'être triés par longueur et coupés en lots
 JETONS_PAR_LOT = 16384             # lot × longueur du plus long, au plus
 PARAGRAPHES_PAR_LOT = 96
+
+
+# un négatif faible (`lecteur_paragraphe.POIDS_NEGATIF_FAIBLE`) au-dessus du seuil compte pour un dixième de faux au calage. Lu le
+# 27 octobre 2026 : sur 31 négatifs faibles du dev V2 que le modèle met au-dessus de 0,8 en mother, spouse, father, founded by, 28 sont des
+# faits vrais que Wikidata n'a pas (« Theodor Caroli was the son of Eva Maria Simoniusin and Andreas Caroli » : la mère n'a pas d'élément).
+# Comptés pour un faux entier, ils mettaient le seuil de mother à 2,0 (jamais écrit) et ceux de father, spouse, sibling, child entre 0,98 et
+# 1,0 (premier calage) ; pour un demi-faux, mother restait à 2,0.
+POIDS_FAUX_FAIBLE = 0.1
 
 
 def parts_du_partage(partage: str, dossier: Path = DOSSIER_V2) -> list[Path]:
@@ -856,9 +872,10 @@ def caler_v2(reseau, table: TablePlongements, appareil: str, nombre_v2: int = 30
     prob = np.concatenate([a["probabilites"], b["probabilites"]])
     etiq = np.concatenate([a["etiquettes_paires"], b["etiquettes_paires"]])
     cases = np.concatenate([a["cases"], b["cases"]])
-    seuils = caler_seuils(prob, etiq, precision_voulue, minimum, cases, schema.relations)
+    poids_faux = np.concatenate([a["poids_faux"], b["poids_faux"]])
+    seuils = caler_seuils(prob, etiq, precision_voulue, minimum, cases, schema.relations, poids_faux)
     seuils[schema.autre] = 2.0
-    return seuils, precisions_aux_seuils(prob, etiq, cases, seuils, schema.relations)
+    return seuils, precisions_aux_seuils(prob, etiq, cases, seuils, schema.relations, poids_faux)
 
 
 # ── la mesure du lecteur seul sur un jeu de paragraphes à faits connus ──
