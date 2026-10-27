@@ -201,6 +201,13 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    texte (`<q>…</q>`, résultats `<r>…</r>` écrits par takalaya, jamais appris) et générer la phrase ; remplace marcheur + interface ;
    l'ingestion (lecteur V2, règles) reste à part ; **taille minimale (≤ 50 M), pas de préentraînement long** tant que la conception
    n'est pas prouvée (décision de l'utilisateur) ; témoin d'abord : le marcheur sur `dev.sachable.json`.
+   **(b) fait le 27 octobre au soir** (PLAN-AGENT §9, commits ccc335a, 869a9b2, d37c48c) : `requetes.py` (resolve, follow, compare,
+   same, duration ; forme `follow #317 director`), 167 078 trajectoires de train exécutées, décodeur 33,4 M (`data/modeles/interaction.pt`
+   = v3, trajectoires + dialogues, 33 min). Dev entier : exact 66,2 % (compose + interface v2 63,6 %), exact sur chemin 97,2 %, précision
+   89,6 %, refus justifiés 3 152 / injustifiés 129 ; dev.sachable 89,1 % ; éditabilité 98/100 (marcheur 75) ; 100 lues : 60 justes, 27
+   refus justifiés, 10 fausses par la base, 0 fausse par le modèle. Sur le test propre du marcheur : 66,2 % contre 72,7 % — écart de la
+   POLITIQUE imitée (plafond 66,8 %, refus à l'égalité §8.5.7), pas du réseau. Dialogues à deux tours : second tour exact 51,9 %, sur
+   chemin 97,1 %. Ouverts : départage des égalités (décision de l'utilisateur), rôles hors table (parent, generalise, alias), MuSiQue.
    (c) **l'analyseur Python** (Cortex, `ast` + `tokenize`) — aller-retour exact sur `poc/` et `takalaya/code/src/`, 300 questions sur le
    code avec leur corrigé ; écrit vers des opérations neutres en attendant l'API V3.
    L'ingestion de prose attend le passage en calques d'articles (V3 F2). Anglais ; Python pour le code.
