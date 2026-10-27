@@ -215,7 +215,12 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    du schéma, portée = bytecode sur 104 000 occurrences, 300/300 questions, 100 commits de modifications (`poc/data/jeux/code/`) ; appels
    non résolus 37,8 % (méthodes sur valeur de type inconnu). Ouvert pour le branchement V3 : 47,8 % des nœuds ont la forme d'un autre du
    même calque et fusionneraient par `compound_in` (une seule étendue par nœud) ; `resolve_name` ne saute pas la classe et ne va pas aux
-   natifs après le fichier.
+   natifs après le fichier. **Corrigé et branché le 27 au soir** (takalaya 5458e40, c362383 : D74 `occurrence_in`, partie réservée
+   `octet` non projetée ; D75 règles `invisible_depuis` / `puis` ; 157 tests ; Cortex d2d3bfd `poc/code_python/vers_v3.py`, V3 chargé
+   par son chemin depuis `poc/data/code_python/v3/takalaya.so`, pas par le `.venv`) : 873 682 opérations en 4,8 s, 0 fusion, aller-retour
+   181/181 depuis les feuilles, portée 0 désaccord sur 114 339, 300/300 questions, versions FORME_DATE et renommage justes. Ouverts : un
+   type et un rôle de même nom (contourné par `rôle:paramètre`), règle `T →contient→ T` refusée par D13, arbre non mis à jour après
+   `fold_into` (texte juste, parents périmés).
 
 ## Reprise — état au 25 octobre 2026
 
