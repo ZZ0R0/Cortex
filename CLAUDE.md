@@ -165,7 +165,7 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    wikidata-test juste et lu 76,6 % (relations de 2Wiki), relations apprises écrit juste 68,8 % ; **précision lue hors corrigé 70 %
    (28/40), cible 90 % non tenue** (personnage pris pour acteur, nombres coupés à la virgule, lignes de catégories). Jeu V2 :
    `poc/data/jeux/wikidata-aligne/` ; dump `poc/data/jeux/wikidata/` (43,6 Go, à supprimer seulement avec l'accord de l'utilisateur).
-   Disque : ~48 Go libres (98 %).
+   Disque : 1,3 To libres (25 %) depuis la suppression de Static-AV le 27 octobre 2026.
 5. **Fait le 27 octobre 2026 (décision de l'utilisateur) : l'interface générative v1** (PLAN §8.6) — modèle encodeur-décodeur de 52,6 M
    entraîné de zéro (`poc/data/modeles/interface_generative.pt`, 15 époques en 65 min, meilleur à l'époque 8) sur 535 379 paires faits →
    phrase du jeu V2 filtrées pour la fidélité (4,5 % des phrases ; 0 ajout sur 50 lues) et 165 708 questions de 2Wiki train écrites par
