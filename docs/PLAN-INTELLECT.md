@@ -2433,7 +2433,7 @@ entre elles), faits absents des paragraphes fournis (258 pères), contradictions
   servent d'exemples dont la sortie attendue est « je ne sais pas ». Mesures : précision quand il répond, refus justifiés (la base n'avait
   pas le fait), refus injustifiés (elle l'avait, sans égalité). État : décidé ; à coder quand le marcheur reprend.
 
-## 8.6 — L'interface générative (décidé par l'utilisateur le 27 octobre 2026 ; état : **fait**, première version mesurée)
+## 8.6 — L'interface générative (décidé par l'utilisateur le 27 octobre 2026 ; état : **fait**, v2 mesurée et lue le 27 octobre au soir, §8.6.7)
 
 **De quoi on parle.** L'interface générative est la couche qui met en phrase ce que takalaya et le répondeur (`compose.py`, le
 marcheur) ont trouvé. Elle ne sait rien : elle reçoit des faits (sujet, relation, objet) et, pour une question, la question et la
@@ -2552,13 +2552,165 @@ trace** (dont 11 refus qui nomment ce qui manque, et 2 où la trace de compose e
 Woodstock, 1st Duke of Gloucester's father is Edward III of England, whose mother is Isabella of France. » ; « The director of Bollywood
 Calling is Nagesh Kukunoor, but I don't know which award Nagesh Kukunoor received. ».
 
-### 8.6.6 — Ouvert
+### 8.6.6 — Ouvert (mis à jour par la v2, §8.6.7)
 
-- Les deux inventions lues passent la relecture des mots parce qu'un morceau du nom du sujet (« Keşan », « Newcomb ») y est admis : à
-  traiter (un morceau du nom du sujet ne doit pas être le sujet d'une autre proposition ni un lieu).
-- Le jeu : les références à mot manquant (« a of », « At the , ») à retirer du filtre et le modèle à réentraîner ; s'arrêter vers
-  l'époque 8 ; les questions à un saut (« Who is X's mother? ») ne sont pas dans le jeu de questions.
-- Le marcheur : 24 % de gabarit, ses rôles sans relation Wikidata ; le test d'éditabilité (§4.3) de la phrase n'est pas fait.
+- **Fait par la v2** : les deux inventions lues de la v1 (« Keşan had a population of 356 » ; « located in Newcomb, New Mexico ») sont
+  rejetées (nom coupé ; morceau du nom du sujet écrit comme un lieu) ; le jeu sans « a of » ni « At the , » et le modèle réentraîné ; le
+  test d'éditabilité fait.
+- **Ouvert** : le jeu n'applique pas encore les règles de relecture ajoutées après sa construction (sexe non donné, métier prêté, agent
+  prêté, lieu non donné, juxtaposition pour une valeur qui n'est pas un lieu) : la relecture des références du test en trouve 6,8 %
+  (« Yang Yang (born 24 August 1976 in Jiamusi…) » sans fait de lieu de naissance ; « Sumska was married to actor Vyacheslav Sumsky » pour
+  le métier de Sumska). Le prochain entraînement doit filtrer le jeu par la relecture entière.
+- **Ouvert** : les questions à un saut (« Who is X's mother? ») ne sont toujours pas dans le jeu de questions.
+- **Ouvert** : le marcheur. Ses sauts sans relation Wikidata (« ~closest~ », « →possession », « agent→lieu(bear) ») ne se convertissent
+  pas en faits existants : « closest » est un saut de proximité, pas un fait ; « →agent Die » est un rôle d'événement sur un verbe mal lu.
+  Sur 200 marches, 80 en ont au moins un ; sur les 48 marches passées au gabarit par la v1, 38. La v2 les envoie toutes au gabarit (la
+  phrase dit le rôle tel quel) : le modèle les traduisait en relation connue (« who is a citizen of Turlock, California » pour
+  « agent→lieu(bear) »), ce que la relecture ne peut pas vérifier. Gabarit du marcheur : 24 % → 48,5 %.
+- **Ouvert** : la trace de compose ne garde que le premier pays d'une personne ; compose répond « yes » à « same country » dès qu'un pays
+  est commun aux deux listes (`pays_tous`). D'où des désaccords (Lothar Mendes : Germany dans la trace, « yes » rendu) ; la trace devrait
+  porter le pays commun.
+
+### 8.6.7 — La v2 (27 octobre 2026 au soir ; état : **fait**, mesurée et lue)
+
+**De quoi on parle.** Les essais du 27 octobre (23 phrases écrites par la v1 à partir de faits donnés à la main et de 14 questions du dev
+de 2Wiki passées par `compose.py`) ont trouvé des phrases fausses que la relecture laissait passer, et des phrases mal écrites. La v2 :
+des règles de relecture nouvelles, le jeu refiltré, le modèle réentraîné, puis les mesures et la lecture à la main.
+
+#### 8.6.7.1 — Les règles de relecture ajoutées (`interface_verifier.py` ; une phrase qui en enfreint une est rejetée, la suivante du faisceau est essayée, à défaut le gabarit)
+
+Chaque règle avec la phrase réelle qui l'a fait poser (v1 → v2) :
+
+- **Juxtaposition** (`juxtapositions`) : « A, B » (ou « A in B » pour un lieu A) où B est l'objet d'un fait de lieu ou de pays et aucun fait
+  ne met A dans B. Faits (Marie Curie, place of birth, Warsaw), (Marie Curie, country of citizenship, France), (Marie Curie, spouse,
+  Pierre Curie) : « Curie was born in Warsaw, France, married to Pierre Curie. » (fait lire Varsovie en France) → « Marie Curie was born
+  in Warsaw and is a citizen of France, and Marie Curie's spouse is Pierre Curie. » (gabarit). Admis : un fait (A, country / located in /
+  location / dans / part of, B) ; A et B situent tous deux le même sujet (« S is in A, B » quand l'entrée a S located in A et S country
+  B) ; une liste (deux objets du même sujet par la même relation) ; « A, B » écrit dans une seule valeur (« Los Angeles, California »).
+- **Nom coupé** (`noms_coupes`) : le sujet de chaque fait et l'objet d'une relation de personne (father, spouse, director…) de deux mots ou
+  plus doivent être écrits en entier au moins une fois, avant toute reprise courte. « Camus was born on 7 November 1913. » → « Albert Camus
+  was born on 7 November 1913. » ; « Halaevalu Mataʻaho's spouse is … » → « Halaevalu Mataʻaho ʻAhomeʻe's spouse is … ». Décidé : la
+  partie avant la virgule compte comme nom entier quand la partie après est un seul mot (le lieu qui départage un titre : « Kozköy » pour
+  « Kozköy, Keşan », « Andersonville » pour « Andersonville, Georgia ») ; un titre après la virgule fait partie du nom (« John Stafford »
+  seul ne nomme pas John Stafford, 1st Earl of Wiltshire : il y a d'autres John Stafford). Les lieux et les pays sont exemptés comme
+  objets (« United States » pour « United States of America »). Un morceau du nom écrit après « in / at / from / near » n'est pas une
+  reprise : « Newcomb High School is a high school located in Newcomb, New Mexico » est rejetée.
+- **Conclusion contredite** (`conclusion_contredite`, `interface_questions.conclusion_des_faits`) : pour une comparaison, la décision écrite
+  (« Yes » / « No », le nom choisi) doit être celle que les faits donnent (deux pays égaux, gentilés et alias compris, `compose.meme_pays` ;
+  la date la plus ancienne pour first / earlier / older, la plus récente pour later / more recently / younger ; rien pour lived longer,
+  more directors, ou quand une chaîne ne finit pas sur un pays). **Décidé : quand la réponse du répondeur contredit ses propres faits,
+  la phrase dit la conclusion des faits, et le désaccord est rendu** (champ `desaccord` de `mettre_en_phrases`, `phrase_desaccord` dans
+  les traces de `compose.py --phrase`). Pourquoi : une phrase lue seule doit être juste d'un bout à l'autre ; comparer deux valeurs
+  écrites dans la phrase n'est pas un savoir ; le désaccord n'est pas caché, il est compté. Exemple (essais, dev de 2Wiki) : « Are director
+  of film Ladies' Man (1931 Film) and director of film The Darling Of The Rich both from the same country? », compose « yes », faits Germany
+  / United States : « Yes: … » → « No: The director of Ladies' Man is Lothar Mendes, who is a citizen of Germany, and … John G. Adolfi, who
+  is a citizen of United States. », `desaccord` = {yes → no}. Le prix : quand le fait de la base est faux, la conclusion l'est aussi (« No:
+  David Wants to Fly is from Sieveking… » : Sieveking est un nom de personne lu comme pays ; l'attendu est « yes »).
+- **Sans verbe** (`sans_verbe`) et **année sans nom** (`mot_manquant`) : « Paris, Japan. » pour (Paris, country, Japan) → « Paris is in
+  Japan. » ; « The Third Man is a 1949 directed by Carol Reed. » → « The Third Man was released in 1949 and was directed by Carol Reed. »
+  (« a 1949 film directed by » est aussi rejetée : voir le mot hors des faits).
+- **Mot hors des faits** (`mots_hors_des_faits`) : la règle du filtre du jeu appliquée à la phrase produite — un mot en minuscules doit
+  être un mot-outil, un mot d'une relation présente, un mot des gabarits ou d'une valeur. Lu : « The Azerbaijan basic is a semi-presidential
+  repcra. », « Enrique Fernando was born in saxophonist. ». Conséquence : « film » sans fait « instance of film » est une sorte ajoutée.
+- **Date prêtée** (`dates_pretees`) : une date de l'entrée écrite pour un autre sujet (le dernier sujet daté nommé avant elle). Lu dans les
+  réponses : « … and the Bag Man was released in 1970. » (2014 dans les faits), vérifiée par la v1.
+- **Agent prêté** (`agents_pretes`) : l'agent d'un participe (« written / directed / produced / composed by », « starring ») doit être
+  l'objet de la relation du participe. Lu : « Attack Force is a … film written and directed by Michael Keusch » (le scénariste est Steven
+  Seagal) → « … directed by Michael Keusch and written by Steven Seagal. ».
+- **Métier prêté** (`metiers_pretes`) et **sexe non donné** (`genres_inventes`) : « Fred Rains was the father of the actor Claude Rains »
+  pour (Fred Rains, child, Claude Rains), (Fred Rains, occupation, actor) → « Fred Rains' child is Claude Rains and Fred Rains is an actor. »
+  (gabarit). Lu aussi : « Asunción Balaguer is the father of the actress Teresa Rabal » (une femme ; la relation child ne dit pas le sexe).
+  Admis : le mot de la relation présente (« mother » pour un fait mother) et les mots de la question.
+- **Nom composé** (dans `relire_mots`) : deux morceaux de deux valeurs collés en un nom. Lu : « … father is Prince Arthur, Duke of
+  Connaught, and Princess Arthur, Duke of Connaught. ».
+- **Lieu fabriqué** (`lieu_fabrique`, `lieux_non_atteints`) : un lieu écrit pour un sujet que les faits d'inclusion n'y mènent pas. Lu dans
+  l'éditabilité : « Al-Qurna District is a district of the Basra Governorate » quand l'entrée met Al-Qurna dans Võru County ; « Zentbach
+  is a river of Upper Franconia, Bavaria » quand rien ne met Zentbach dans Upper Franconia.
+- **Répétition** : un fait dit deux fois (« Francis Dundas is a citizen of United Kingdom, and Francis Dundas is a citizen of United
+  Kingdom. »), une valeur écrite plus de fois que les faits ne la portent (« … Demi Moore, Bruce Willis, …, Demi Moore », « Paris is
+  located in Paris, Japan »).
+- **Le pays toléré** : un fait de lieu ou de sorte lu entre deux valeurs de l'entrée n'est plus toléré que si le vrai sujet est nommé dans
+  la même proposition, ou si un fait relie déjà les deux valeurs. Lu : « The director of Prisoner of Paradise is Stuart Sender, who is in
+  Canada » (Canada est le pays de l'autre film).
+- **Les rôles bruts du marcheur au gabarit** (`relation_brute`), voir §8.6.6.
+- **Le refus sans aucun fait** (`question_indirecte_du_texte`) : « I don't know where the director of film Zorbek died was. » → « I don't
+  know where the director of film Zorbek died. ». Sur les 12 576 questions du dev de 2Wiki : 0 repli « the answer to the question … » ;
+  100 refus lus (un par forme de question tirée au sort) : 100 grammaticaux. Les formes : WH + is/was (+ participe final), WH + did/does
+  (le verbe conjugué), le mot interrogatif sujet (« who died first, A or B »), les questions fermées (« whether … »), « Where was the place
+  of burial of X » → « where X is buried ».
+- Corrigés au passage : le « İ » turc (`cle` le coupait : « İkinci » relu « i kinci », une invention à tort) ; le gabarit des relations en
+  « of » (« The capital of of Magnolia… » → « Magnolia, Arkansas is the capital of Columbia County, Arkansas ») ; la décision d'une
+  comparaison sans le type de la question.
+
+#### 8.6.7.2 — Le jeu et le modèle v2
+
+- `interface_jeu.py` refiltré avec les règles de l'époque (mot manquant, sans verbe, juxtaposition, nom coupé) : train **527 600** paires
+  (v1 535 379 ; rejets nouveaux : mot manquant 3 032, sans verbe 2 047, juxtaposition 1 407, nom coupé 206 ; sujet non retrouvé 15 269),
+  test 5 481, eval-externes 17 335, dev 5 280 ; 0 « a of », 0 « At the , ». Une juxtaposition est d'abord réalignée depuis Wikidata (le
+  fait (Aarhus, country, Denmark) ajouté à l'entrée quand Wikidata le porte : P17, P131, P276, P706), écartée sinon.
+- **La marque de mention « court »** : 41 663 références n'écrivent le sujet qu'en partie (« Korzybski studied… » pour Alfred Korzybski) ;
+  leur entrée dit `<m> court`, et l'interface demande toujours `<m> nom` : le modèle v2 écrit le nom entier (« Albert Camus was born… » au
+  premier rang du faisceau ; la v1 écrivait « Camus » aux trois premiers rangs).
+- Tokeniseur v1 gardé ; même réseau (52,6 M) ; 9 époques, lots de 16 000 jetons (la carte est partagée : 10 Go au lieu de 15), taux
+  6·10⁻⁴ ; meilleure perte de validation **0,1576 à l'époque 7** (la v1 sur le même dev : 0,1605). `interface_generative.pt` = la v2 ;
+  la v1 gardée en `interface_generative.v1.pt`.
+
+#### 8.6.7.3 — Les mesures (`poc/data/mesures/interface.mesures.{json,txt}` ; clés « · v1 » pour le modèle v1 avec la relecture v2)
+
+« Avant » = la première phrase du faisceau relue ; « après » = la phrase rendue ; l'invention « après » est celle des gabarits que la
+relecture rejette à tort (le gabarit ne dit que les faits). Trois colonnes : la v1 telle que publiée (§8.6.5 : ancien test, anciennes
+règles) ; le modèle v1 relu par les règles v2 sur le nouveau test ; la v2.
+
+| test (5 481 phrases) | v1 publiée | modèle v1, règles v2 | v2 |
+|---|---|---|---|
+| invention avant relecture | 3,5 % | 6,9 % | 7,0 % |
+| invention après | 0,7 % | 2,4 % | 1,9 % |
+| défaut d'écriture avant | 3,3 % | 18,7 % | 4,4 % |
+| gabarit | 3,4 % | 15,4 % | 7,0 % |
+| chrF avant / après | 92,6 / 91,6 | 92,7 / 87,6 | 92,4 / 89,1 |
+
+| eval-externes (17 335) | v1 publiée | modèle v1, règles v2 | v2 |
+|---|---|---|---|
+| invention avant / après | 5,8 / 0,7 % | 9,8 / 1,2 % | 10,1 / 1,1 % |
+| gabarit | 4,7 % | 14,6 % | 7,6 % |
+| chrF avant / après | 88,8 / 88,1 | 88,9 / 86,5 | 89,7 / 87,6 |
+
+Ce que disent ces chiffres : les règles v2 trouvent deux fois plus d'inventions dans la première phrase du faisceau (3,5 → 7,0 %) — ce
+sont surtout des sexes non donnés (« the son of »), des métiers prêtés et des lieux non donnés, que la v1 laissait passer ; elles en
+trouvent aussi dans les références (fausses alertes et bruit du jeu : 3,1 → 6,8 % sur le test). Le modèle v2 abaisse le défaut
+d'écriture de 18,7 à 4,4 % (le nom entier) et le gabarit de 15,4 à 7,0 % à règles égales. Le chrF « après » baisse (91,6 → 89,1) parce
+que plus de phrases sortent au gabarit et que le nom entier s'écarte des références qui écrivent « Camus ».
+
+**Questions** (200 du dev de 2Wiki, même tirage) : compose — réponse de la trace dans la phrase 141 / 141, réponse attendue 127 / 127,
+refus 57 / 59, vérifiée 93 % (v1 publiée 97 %), gabarit 7,5 % (3,5 %), désaccords 0 dans ce tirage (2 dans les 14 essais : Lothar
+Mendes, Sieveking) ; marcheur — réponse de la marche 191 / 193, vérifiée 81,5 % (89 %), gabarit 48,5 % (24 %, les rôles bruts), désaccords 2.
+
+**Éditabilité de la phrase** (`interface_mesurer.py editabilite`, `interface.editabilite.jsonl`) : 50 paires du test ; dans chacune l'objet
+d'un fait (qui n'apparaît dans aucun autre fait) est remplacé par l'objet de la même relation pris dans une autre paire (« Milko Kelemen,
+date of birth, 1924-03-30 » → « 1972-05-04 » : « Milko Kelemen (4 May 1972 – 8 March 2018) was a Croatian composer. »). Compte
+automatique : la nouvelle valeur dite et l'ancienne absente **45 / 50** (v1 : 47) ; lu : 3 des 5 restants sont des artefacts du compte
+(l'ancienne valeur « district » est un mot du nom « Al-Qurna District », « national park » de « Biriwal Bulga National Park », «
+census-designated place » d'un fait parasite du jeu) ; les 2 autres écrivent la nouvelle valeur par son seul nom de tête (« a gewog »
+pour « gewog of Bhutan », « a township » pour « township of Iowa »). Aucune phrase ne dit l'ancienne valeur du fait modifié.
+
+#### 8.6.7.4 — La lecture à la main (`poc/data/mesures/interface.jugements.v2.tsv`, colonnes jugement_v2 et note_v2)
+
+173 phrases lues : les 100 fiches de la v1 reproduites (60 sorties de faits, 40 réponses), 50 nouvelles tirées au sort (20 du test, 20 de
+eval-externes, 10 réponses), les 23 essais. **0 invention, 0 déformation lue** ; 5 mal écrites ; 11 omissions ; 157 fidèles.
+
+- 60 sorties de faits : 50 fidèles, 7 omettent (un fait dont l'objet est déjà écrit pour une autre relation : le scénariste ou le directeur
+  de la photographie qui est aussi le réalisateur, 4 fois ; « rock band » pour progressive rock ; Piazza della Signoria ; work location), 3 mal écrites (« USS Protector
+  was a United States Navy . », « La mujer desnuda (1953) is starring … », « The 00 Schneider – … » ). Les 2 inventions de la v1
+  (Keşan, Newcomb) : « Kozköy has a population of 356. » ; Newcomb au gabarit.
+- 40 réponses : 40 fidèles à la trace (dont 11 refus qui nomment ce qui manque et 2 traces fausses dites telles quelles) ; la mal écrite
+  de la v1 (« the Bag Man ») et sa date prêtée sont parties au gabarit.
+- 50 nouvelles : 46 fidèles, 4 omettent.
+- 23 essais : 21 fidèles, 2 mal écrites (« Emperor Shizong (Yelü Ruan » : la valeur de la trace est coupée ; « the Three from the
+  Filling Station » : l'article du titre en minuscule).
+- Exemples : « Albert Camus was born on 7 November 1913. » ; « Marie Curie was born in Warsaw and is a citizen of France, and Marie
+  Curie's spouse is Pierre Curie. » ; « The Third Man was released in 1951 and was directed by Orson Welles. » (après modification) ;
+  « Una prostituta … came out first: Una prostituta … was released in 1970 and The Bag Man was released in 2014. » ; « Fred Rains' child
+  is Claude Rains and Fred Rains is an actor. ».
 
 ## 8.7 — Le rythme
 
