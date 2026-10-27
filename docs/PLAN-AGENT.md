@@ -389,3 +389,24 @@ Total : de l'ordre de **six mois** de travail, en comptant que les chiffres d'un
    (étape 7, déjà codée).
 5. **Le sort du chantier d'ingestion de prose** : il continue en fond (précision du lecteur V2 hors de 2Wiki, F1 sans filtre 0,729)
    ou il attend que la prose passe en calques d'articles (étape 4), qui change sa façon d'écrire.
+
+## 8.3 — Les réponses de l'utilisateur (27 octobre 2026 au soir) `✅`
+
+1. **Un seul modèle pour l'interaction, pas pour le remplissage.** La lecture de la demande de l'utilisateur, la réflexion avec takalaya
+   et la génération ne font qu'un (des pièces qui s'assemblent sont admises : lecture du prompt, puis réflexion + génération) ; **le
+   générateur n'est jamais séparé de l'interaction avec takalaya**. La « lecture » au sens de l'ingestion (remplir la base : lecteur V2,
+   règles) reste à part. Ce qui remplace donc le marcheur + l'interface générative ; le §6.1 se lit ainsi.
+2. **Le modèle reste au strict minimum** tant que la conception n'est pas prouvée : pas de préentraînement de plusieurs jours ; la taille
+   minimale qui fait fonctionner la chaîne (de l'ordre de l'interface actuelle, 50 M, ou moins). Le redimensionnement (§6.3) vient après,
+   quand tout est testé et approuvé. Le §6.4 temps 1 (la langue sur FineWeb-Edu) est reporté à ce moment-là.
+3. **La forme des requêtes** : une convention, au choix de l'assistant — le texte (`<q> … </q>`, `takalaya/V3.md` F12).
+4. **L'identité et l'occurrence** : les composés le gèrent déjà (ancrage D46, subsomption D47) ; la question du §4.3 n'avait pas lieu
+   d'être. **Les calques imbriqués gèrent tout** : l'ancre d'un composé est son calque. La conception concrète de la V3 et ses features :
+   `takalaya/V3.md`.
+5. **Anglais ; Python** quand on passe au code.
+6. **Le parsing structuré** : chaque objet de takalaya (calque, nœud, rôle, type) appartient à son corpus — rôles `fonction`, `variable`
+   pour le code, `agent`, `director` pour la prose — et les calques sont des nœuds (`takalaya/V3.md` F1, F3).
+7. **L'ingestion de prose** : « ok » au §8.2 point 5 — lu par l'assistant comme : elle attend le passage de la prose en calques
+   d'articles (V3 F2), qui change sa façon d'écrire.
+8. Rappel de l'utilisateur : hors la V3 de takalaya, les points du PDF ont déjà leur solution (lecteur appris, marcheur, interface,
+   corpus aligné, trajectoires par recherche dans la base).
