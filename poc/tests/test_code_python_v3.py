@@ -113,7 +113,7 @@ def test_les_questions_par_les_lectures_v3(petit_depot):
 
 
 def test_les_modifications_par_une_version(petit_depot):
-    _, operations, t, _ = petit_depot
+    projet, operations, t, _ = petit_depot
     bilan = vers_v3.modifications(t, "essai", operations, None, avec_tests=False)
     for essai in ("motif de FORME_DATE", "renommage du n d'est_annee"):
         resultat = bilan[essai]
@@ -125,6 +125,18 @@ def test_les_modifications_par_une_version(petit_depot):
     assert final["texte de la base = rendu de l'analyseur"] and final["render_source sans version"] and final["le motif neuf à sa place"]
     assert final["les occurrences neuves à leur place"] == ["nombre"] * 3
     assert [list(e) for e in final["étendues des occurrences neuves"]] == [[4150, 4156], [4185, 4191], [4216, 4222]]
+    # D78 : après fold_into, l'arbre suit le texte — le texte refait depuis les feuilles est celui du fichier, aucune feuille atteinte
+    # n'est un ancien `n` ni l'ancien motif ; la portée lue sur l'arbre et les questions restent justes
+    arbre = bilan["arbre après fold_into (D78)"]
+    for essai in arbre.values():
+        assert essai["texte par les feuilles = texte du fichier"] and essai["défauts"] == 0 and essai["anciens atteints"] == 0, essai
+    assert arbre["motif de FORME_DATE"]["neufs atteints"] == 1 and arbre["renommage du n d'est_annee"]["neufs atteints"] == 3
+    portee = vers_v3.portee_par_l_arbre(t, "essai")
+    assert portee["occurrences"] > 1000 and portee.get("désaccords", 0) == 0, portee["exemples_de_desaccords"]
+    retour = vers_v3.aller_retour(t)
+    assert retour["par_les_feuilles_identiques"] == 2 and retour["defauts"] == 0, retour
+    questions = vers_v3.repondre_aux_questions(t, generer(projet, nombre=45), projet="essai")   # aucun composé retiré ne laisse de lien
+    assert questions["justes"] == questions["questions"], questions["fausses"][:3]
 
 
 def test_un_type_et_un_role_de_meme_nom(petit_depot):

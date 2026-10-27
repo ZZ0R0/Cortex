@@ -4,7 +4,9 @@
 n'était pas encore là. Ce module branche : il lit ces opérations, appelle le pont Python de takalaya V3 (`code/src/python.rs`) une
 opération après l'autre, puis refait sur la base V3 ce que l'analyseur avait mesuré sur ses propres opérations — l'aller-retour octet
 pour octet, la portée (`resolve_name` contre les renvois `référence` de l'analyseur), les 300 questions, les deux modifications (le
-motif de FORME_DATE, le renommage du `n` d'`est_annee`) par une VERSION posée sur le calque du fichier.
+motif de FORME_DATE, le renommage du `n` d'`est_annee`) par une VERSION posée sur le calque du fichier ; après `fold_into`, l'arbre de
+la base suit le texte (takalaya D78 : les composés qui contenaient l'ancien nœud sont reconstruits) — vérifié par le parcours de l'arbre
+sans les étendues (`parcours_de_l_arbre`), la portée lue sur l'arbre (`portee_par_l_arbre`) et les 300 questions refaites.
 
 Le module V3 n'est PAS installé dans le `.venv` de Cortex (un autre chantier tourne sur les bases de l'ancien format) : on charge le
 `.so` construit (`cargo build --release --features python`) copié dans `poc/data/code_python/v3/takalaya.so`, sans toucher à
@@ -665,7 +667,9 @@ def motif_de_forme_date_v3(t: Traducteur, dates: int) -> int:
 
 def nouvelle_occurrence(t: Traducteur, version: int, ancien: int, remplacements: dict[str, str], texte: str) -> int:
     """Dans la version, l'occurrence qui remplace `ancien` : la même forme, les attributs changés (`remplacements` : clé → valeur), et la
-    partie `octet` à l'octet où elle sera écrite (D74) ; son texte est donné à la version (`version_set_text`).
+    partie `octet` à l'octet où elle sera écrite (D74) ; son texte est donné à la version (`version_set_text`) ; son lien `référence`
+    est celui de l'ancienne (takalaya retire les liens sortants de la feuille remplacée, D78 : son contenu a changé, Cortex écrit ceux
+    du nœud neuf).
 
     Exemple : pour la lecture `n` de l'octet 4180, `{"nom": "nombre"}` → `nom{attribut:nom: «nombre», attribut:contexte: «lecture»,
     octet: 4180}` dans la version.
@@ -682,7 +686,10 @@ def nouvelle_occurrence(t: Traducteur, version: int, ancien: int, remplacements:
     parties.append((octet, m.number(str(debut))))
     neuf, _ = m.version_compound_in(version, m.calque_parent(ancien), m.head(ancien), parties, 1)
     m.version_set_text(version, neuf, texte)
-    m.version_replace(version, ancien, neuf)
+    for symbole, compte in m.links_in_family(ancien, t.stats, t.role("référence")):   # le renvoi de l'occurrence : au nœud neuf
+        if compte > 0:
+            m.version_accumulate(version, neuf, t.role("référence"), symbole, compte)
+    m.version_replace(version, ancien, neuf)    # D78 : takalaya reconstruit les composés qui contenaient l'ancien, jusqu'au calque
     return neuf
 
 
@@ -700,6 +707,76 @@ def lancer_les_tests(fichiers_rendus: dict[str, str], tests: list[str], temporai
         return lignes[-1] if lignes else processus.stderr[-300:]
     finally:
         shutil.rmtree(dossier)
+
+
+def parcours_de_l_arbre(t: Traducteur, fichier: int) -> tuple[set[int], int]:
+    """Tous les nœuds atteints depuis un fichier en suivant l'arbre (les parties de structure d'un composé, les liens de structure d'un
+    calque, comptes > 0), SANS regarder les étendues ; et le nombre d'enfants atteints qui n'ont pas d'étendue dans le fichier.
+
+    À quoi ça sert : `rendre_par_les_feuilles` saute un enfant sans étendue et recopie les octets du texte à sa place — le texte refait
+    serait juste même si l'arbre visait encore l'ancien `n` (qui a perdu son étendue). Ce parcours voit l'ancien `n` s'il est encore une
+    partie de la comparaison.
+    """
+    m = t.m
+    structure = {v for k, v in t.roles.items() if not k.startswith("attribut:")} - {t.roles.get(r) for r in
+                                                                                       ("référence", "appelle", "attribut_de", "importe",
+                                                                                        "hérite", "membre")}
+    atteints, sans_etendue, a_voir = {fichier}, 0, [fichier]
+    while a_voir:
+        noeud = a_voir.pop()
+        if m.is_compound(noeud):
+            enfants = [c for r, c in m.parts(noeud) if r in structure]
+        else:
+            enfants = [c for r, c, compte in m.links_typed(noeud) if r in structure and compte > 0]
+        for enfant in enfants:
+            if enfant in atteints:
+                continue
+            atteints.add(enfant)
+            e = m.span(enfant)
+            if e is None or e[0] != fichier:
+                sans_etendue += 1
+            a_voir.append(enfant)
+    return atteints, sans_etendue
+
+
+def arbre_du_fichier(t: Traducteur, fichier: int, anciens: list[int], neufs: list[int]) -> dict:
+    """D78 : après `fold_into`, le texte d'un fichier refait DEPUIS LES FEUILLES lues dans la base (`rendre_par_les_feuilles`) égale le
+    texte du fichier ; en suivant l'arbre sans les étendues (`parcours_de_l_arbre`), aucun nœud remplacé n'est atteint, chaque nœud neuf
+    l'est ; le nombre d'enfants atteints sans étendue est rapporté (un nœud de structure sans texte propre en a, avant comme après). Avant D78 (le binaire du 27 octobre au soir), le texte refait était juste aussi —
+    l'ancien `n`, sans étendue, était sauté et ses octets recopiés —, mais l'arbre atteignait les 3 anciens `n` et 0 nœud neuf."""
+    texte, _, defauts = rendre_par_les_feuilles(t, fichier)
+    atteints, sans_etendue = parcours_de_l_arbre(t, fichier)
+    return {"texte par les feuilles = texte du fichier": texte == t.m.source(fichier), "défauts": defauts,
+            "anciens atteints": sum(1 for a in anciens if a in atteints), "neufs atteints": sum(1 for n in neufs if n in atteints),
+            "enfants sans étendue": sans_etendue}
+
+
+def portee_par_l_arbre(t: Traducteur, projet: str) -> dict:
+    """La portée lue sur l'arbre de la base, telle qu'elle est (après modification comprise) : pour chaque occurrence `nom` atteinte depuis
+    les feuilles d'un fichier, `resolve_name` de son attribut `nom` depuis son calque doit rendre la cible de son lien `référence`.
+
+    Exemple : après le renommage, la lecture `nombre` de l'octet 4216 d'`est_annee` a `référence → symbole n` ; `resolve_name("nombre",
+    est_annee)` doit rendre ce symbole (la dénotation `nombre` écrite après `fold_into`).
+    """
+    bilan = Counter()
+    exemples = []
+    for fichier in t.fichiers[projet]:
+        _, atteints, _ = rendre_par_les_feuilles(t, fichier)
+        for noeud in atteints:
+            if t.type_de(noeud) != "nom":
+                continue
+            cibles = [c for c, compte in t.m.links_in_family(noeud, t.stats, t.role("référence")) if compte > 0]
+            if not cibles:
+                continue
+            bilan["occurrences"] += 1
+            trouve = t.m.resolve_name(t.attribut(noeud, "nom"), t.m.calque_parent(noeud))
+            if trouve == cibles[0]:
+                bilan["accords"] += 1
+            else:
+                bilan["désaccords"] += 1
+                if len(exemples) < 10:
+                    exemples.append({"nom": t.attribut(noeud, "nom"), "ligne": t.m.span_line(noeud), "fichier": t.m.name(fichier)})
+    return {**bilan, "exemples_de_desaccords": exemples}
 
 
 def modifications(t: Traducteur, projet: str, ops: list[dict], temporaire: Path | None, avec_tests: bool = True) -> dict:
@@ -765,13 +842,21 @@ def modifications(t: Traducteur, projet: str, ops: list[dict], temporaire: Path 
     # les deux, consolidés dans la base l'un après l'autre
     attendu_final = appliquer(index, dates_analyseur, modif_motif + modif_nom).decode("utf-8")
     version = m.open_version(dates)
+    ancien_motif = motif_de_forme_date_v3(t, dates)
     neuf_motif = motif(version)[0]
     m.fold_into(version)
+    arbre_apres_motif = arbre_du_fichier(t, dates, [ancien_motif], [neuf_motif])
     version = m.open_version(dates)
+    est_annee = repondeur.calque("poc/ingestion/dates.py", "est_annee")
+    symbole_n = m.resolve_name("n", est_annee)
+    anciens_n = [o for o in m.sources_in_family(symbole_n, t.stats, t.role("référence")) if t.type_de(o) == "nom"]
     neufs_nom = renommage(version)
     m.fold_into(version)
+    m.denote_in_calque(est_annee, "nombre", symbole_n)      # le nom neuf du symbole : la portée n'est pas versionnée (D78, la limite)
+    arbre_apres_nom = arbre_du_fichier(t, dates, anciens_n, neufs_nom)
     texte = m.source(dates)
     octets = texte.encode()
+    bilan["arbre après fold_into (D78)"] = {"motif de FORME_DATE": arbre_apres_motif, "renommage du n d'est_annee": arbre_apres_nom}
     bilan["fold_into des deux"] = {
         "texte de la base = rendu de l'analyseur": texte == attendu_final,
         "render_source sans version": m.render_source(dates) == attendu_final,
@@ -837,6 +922,9 @@ def main() -> None:
     rapport["questions"] = repondre_aux_questions(t, questions)
     rapport["modifications"] = modifications(t, "cortex-poc", operations["cortex-poc"], arguments.temporaire,
                                              avec_tests=not arguments.sans_tests)
+    rapport["après modification"] = {"aller_retour": {k: v for k, v in aller_retour(t).items() if k != "differents"},
+                                      "portee_par_l_arbre": {nom: portee_par_l_arbre(t, nom) for nom in operations},
+                                      "questions": {k: v for k, v in repondre_aux_questions(t, questions).items() if k != "par_sorte"}}
     if not arguments.sans_contre_mesure:
         _, sans_octet = construire(tk, operations, compter_fusions_sans_octet=True)
         rapport["sans_octet (le défaut D74)"] = sans_octet["bilan"]

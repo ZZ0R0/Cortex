@@ -641,8 +641,15 @@ questions générées, les deux modifications.
    `TakalayaError` (`AmbiguousName`). Le contournement `rôle:<nom>` est retiré de `vers_v3.py` ; mêmes chiffres (873 682 opérations,
    0 erreur, 181 / 181, 0 désaccord, 300 / 300).
 2. `⬜` **`T →contient→ T`** (un dossier contient des dossiers) est une arête réflexive, refusée par D13 : six types de Python n'ont pas
-   de règle `contient` (D75, point ouvert).
-3. `⬜` **Après `fold_into`**, l'occurrence remplacée reste dans la base sans étendue, et les composés qui la contenaient la visent
-   toujours : le texte est juste, l'arbre ne l'est plus (D74, la limite). Reconstruire les parents dans la version est à écrire côté
-   Cortex.
+   de règle `contient` (D75, point ouvert). Une exception à D13 pour les arêtes de règle a été codée puis abandonnée le 27 octobre 2026
+   (décision de l'utilisateur : une autre conception — des règles et des réservés propres à chaque type d'objet — est en cours ; D77
+   réservé dans takalaya, rien dans le code).
+3. `✅` **Après `fold_into`, l'arbre suit le texte** — fait le 27 octobre 2026 (takalaya D78, côté takalaya : c'est l'invariant « l'arbre
+   = le texte »). `version_replace` reconstruit les composés qui entourent l'ancien nœud dans le texte, jusqu'au calque (la comparaison
+   `1000 <= n <= 2100`, le `and`, le `return` d'`est_annee`) ; les anciens restent connus, à compte 0, sans étendue, sans liens, leur
+   projection retirée du profil ; `corps#k` vise le `return` neuf. `vers_v3.py` : le renvoi `référence` de l'occurrence renommée est
+   recopié sur la neuve, la dénotation `nombre` écrite après `fold_into` ; `parcours_de_l_arbre` (l'arbre sans les étendues) : 0 ancien
+   atteint (3 avant D78, et 1 pour le motif de FORME_DATE), 3 + 1 neufs atteints (0 avant) ; après modification, 181 / 181
+   identiques par les feuilles, portée lue sur l'arbre 0 désaccord sur 114 339 occurrences, 300 / 300 questions
+   (`rapport.json`, clés « arbre après fold_into (D78) » et « après modification »).
 4. `⬜` L'installation du module V3 dans le `.venv` et la reconstruction des bases, au point convenu (CLAUDE.md, point 7 a).
