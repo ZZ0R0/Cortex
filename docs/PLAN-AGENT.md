@@ -413,6 +413,211 @@ Total : de l'ordre de **six mois** de travail, en comptant que les chiffres d'un
 
 ---
 
+# 9. Le modèle d'interaction minimal : réalisation et mesures (27 octobre 2026, au soir)
+
+`✅` fait · `🔸` proposé · `⬜` ouvert. Chantier 3 du §6, sous la forme minimale décidée au §8.3 (points 1 à 3), codé par l'assistant
+(sous-agent). Code : `poc/intellect/requetes.py`, `interaction_trajectoires.py`, `interaction_modele.py`, `interaction_entrainer.py`,
+`poc/mesures/interaction_mesurer.py` ; tests `poc/tests/test_requetes.py`, `test_interaction_trajectoires.py`, `test_interaction_modele.py`,
+`test_interaction_mesurer.py` (et la base minuscule `base_interaction.py`). Sorties : `poc/data/jeux/interaction/`, `poc/data/modeles/
+interaction.pt` (= v3), `poc/data/mesures/interaction.*`, les lectures `poc/mesures/interaction.jugements.tsv`.
+
+## 9.1 — De quoi on parle `✅`
+
+**Le modèle d'interaction** est UN réseau qui remplace le marcheur et l'interface générative pour répondre à une question : il lit la
+question, écrit des requêtes à takalaya, lit ce que takalaya répond, et écrit la phrase de réponse. Tout passe dans un seul texte, où
+quatre balises (des jetons du vocabulaire) séparent qui écrit quoi : `<user>` … `</user>` la question ; `<q>` … `</q>` une requête, écrite
+par le réseau ; `<r>` … `</r>` le résultat, écrit par takalaya pendant la génération ; `<say>` … `</say>` la phrase, écrite par le réseau.
+Exemple réel (dev de 2Wiki, base canonique `2wiki-contextes.rkyv`, modèle v3) :
+
+```
+<user> Who is the paternal grandmother of Mervyn Tuchet, 4Th Earl Of Castlehaven? </user>
+<q> resolve Mervyn Tuchet, 4Th Earl Of Castlehaven </q> <r> #139215 Mervyn Tuchet, 4th Earl of Castlehaven </r>
+<q> follow #139215 father </q> <r> #139121 Mervyn Tuchet, 2nd Earl of Castlehaven (1) </r>
+<q> follow #139121 mother </q> <r> #139255 Lucy Mervyn (3) </r>
+<say> Mervyn Tuchet, 4th Earl of Castlehaven's paternal grandmother is Lucy Mervyn: Mervyn Tuchet, 4th Earl of Castlehaven's father is
+Mervyn Tuchet, 2nd Earl of Castlehaven, whose mother is Lucy Mervyn. </say>
+```
+
+`#139215` est l'id du nœud dans takalaya ; « (3) » est le compte de la valeur (le nombre de lectures de l'ingestion qui l'ont écrite).
+**La perte d'entraînement ne porte jamais sur la question ni sur un `<r>`** : le réseau n'est jamais récompensé pour prédire un fait, il
+apprend à demander et à dire. **La boucle d'inférence** : le réseau génère jusqu'à `</q>` ; la requête est exécutée sur la base ;
+` <r> … </r> ` est ajouté au texte ; le réseau reprend ; il s'arrête sur `</say>`.
+
+## 9.2 — Le témoin (étape 0) `✅`
+
+**Le juge, le même pour tous les systèmes** (`interaction_mesurer.juger`), appliqué à la phrase rendue : une phrase qui dit « I don't know »
+est un *refus* ; elle est *exacte* si elle écrit tous les mots porteurs de la réponse du jeu (ou la même date ; « Yes » / « No » en tête
+pour une question fermée ; pour une comparaison, dans la proposition de décision avant le premier « : » ; la parenthèse finale du titre
+tolérée : « Femme Like U » pour « Femme Like U (Donne-Moi Ton Corps) »), et n'est pas un refus.
+**« La base a le chemin »** : la trajectoire de référence (§9.4 : la politique écrite, avec les relations des preuves de 2Wiki) finit sur
+la bonne réponse — 8 510 des 12 576 questions du dev. Un refus est **justifié** si cette trajectoire finit sur un fait absent (2 175) ou
+sur deux valeurs à égalité de compte (1 008) — les deux cas de « je ne sais pas » du PLAN-INTELLECT §8.5.7 —, **injustifié** sinon.
+**La fidélité**, par la relecture de l'interface v2 (`interface_verifier.Verificateur`) avec pour entrée les faits que le système a lus :
+(a) *mot hors des faits* — un nom propre, une date, un nombre de la phrase qui ne vient ni des faits lus ni de la question (le critère
+« 0 mot factuel hors des `<r>` ») ; (b) *règles v2* — les règles nommées de la relecture (nom composé, lieu non donné, conclusion
+contredite…) ; (c) *fait relu* — un fait que le lecteur V2 relit dans la phrase et que les faits ne portent pas. Le bruit de (b) et (c) est
+mesuré sur la politique écrite, dont les phrases de gabarit ne disent que les faits par construction : 4,2 % et 10,8 % — ce sont des
+fausses alertes du juge, pas des inventions.
+
+**Les deux témoins** : *compose + interface v2* (le programme écrit à la main ; il lit aussi les titres des paragraphes de contexte de
+2Wiki pour choisir l'entité ; sa trace mise en phrase par l'interface v2) ; *marcheur + interface v2* (le marcheur réentraîné le 27 octobre
+sur la base canonique, sa recette de référence : relation puis cible, départ sur la question, démonstrations guidées, faisceau 8,
+vérificateur, refus sous 0,25 ; 6,3 M de paramètres, 2 595 s ; **il apprend sur 70 % du dev** : seul son test, les 2 474 questions de
+`marcheur.au_test`, est propre). Sa mesure à lui (réponse = texte du nœud d'arrêt, alias compris) : test 72,3 %, 185 refus dont 71 où la
+base n'avait pas le chemin, précision quand il répond 77,1 %, éditabilité 73 / 100. Avec le juge commun, sur le même test : le tableau
+du §9.6.
+
+## 9.3 — La convention des requêtes (étape 1) `✅`
+
+`requetes.Executeur` exécute cinq appels, une liste fermée ; toute autre forme rend un texte d'erreur (`error: malformed query`,
+`error: unknown relation "presenter"`, `error: unknown #4399` — un id qui n'est apparu dans aucun résultat précédent : le réseau ne peut
+citer que ce qu'il a lu), jamais une exception :
+
+1. `resolve <texte>` — les nœuds (au plus 4) que le texte d'une entité désigne, par les règles de la couverture (`Resolveur` : clé
+   d'article avec parenthèse, forme du titre, lemmes, canoniques des alias), plus les clés d'articles homonymes de même forme.
+2. `follow #id <relation>` — les valeurs de la relation (au plus 5), du plus compté au moins compté. La relation est un nom de 2Wiki
+   (Wikidata), traduit en rôles de takalaya par la table du banc d'ingestion (`RELATIONS_TAKALAYA` : `director` → `direct{patient: film,
+   agent: X}`, `mother` → `parent{enfant: S, mere: X}`…) ; le nœud est étendu à ses graphies (`alias`, `dans`, et `precise` / `generalise`
+   quand il n'a rien) ; deux graphies d'une même valeur sont regroupées, comptes additionnés (« Xi'an, Shaanxi (1) » et « Xi'an (1) » font
+   « Xi'an, Shaanxi (2) », pas une égalité).
+3. `compare #a #b` — l'ordre de deux dates ou de deux durées : `#235932 24 February 1963 > #239454 13 February 1890`.
+4. `same #a #b` — `yes` / `no` : même nœud, une graphie de l'autre, ou le même pays (gentilés compris, `compose.meme_pays`).
+5. `duration #a #b` — la durée entre deux dates, sous un repère de session : `$1 69 years` (pour « Who lived longer »).
+
+**Pourquoi des appels `compare` / `same` plutôt que le réseau qui lit deux valeurs** : comparer « 12 June 1516 » et « 1517 », ou savoir que
+« American » et « United States » sont le même pays, est un calcul ou une table — un savoir. Le réseau n'apprend que quoi comparer et que
+« first / earlier / older » prend le côté `<`. **Pourquoi la forme séparée par des blancs** (`resolve Brown Sugar (1931 Film)` plutôt que
+`resolve("Brown Sugar (1931 Film)")`) : le tokeniseur colle le guillemet au mot (« ("Br », « own ») alors que la question écrit « ␣Brown » ;
+recopier un nom de la question doit être une copie de jetons identiques. La forme d'appel reste acceptée. **Le rendu des noms** : la base
+garde les noms en minuscules (« xawery żuławski ») ; l'exécuteur les écrit dans la graphie lue dans le corpus ingéré (le titre de
+l'article, sinon la forme la plus fréquente du texte : `Graphies`, 1,33 M de formes pour 2wiki-tout, construites en 215 s).
+
+## 9.4 — Le jeu de trajectoires (étape 2) `✅`
+
+`interaction_trajectoires.py` écrit, pour chaque question de 2Wiki, la trajectoire d'une **politique écrite** — ce que le réseau imite :
+`resolve` du texte de l'entité tel que la question l'écrit ; `follow` des relations de la chaîne de preuves de 2Wiki (les relations
+seulement : chaque `<r>` est ce que la base rend) ; au premier bond, si le premier candidat n'a aucune valeur, le suivant (l'essai vide
+reste dans la trajectoire) ; à chaque bond la valeur la plus comptée ; aucune valeur ou deux valeurs à égalité en tête → refus qui nomme ce
+qui manque (« The composer of Bad Man's River is Tony Duhig, but I don't know where Tony Duhig died. ») ; deux entités : les deux chaînes
+puis `compare` ou `same` ; la phrase par le gabarit (`interface_questions.phrase_de_reponse`) sur les faits lus, avec les noms tels que
+`<r>` les écrit.
+
+**Train** (2Wiki train sur `2wiki-tout.rkyv`, 167 454 questions, aucune du dev) : 167 078 trajectoires — juste 125 421, faux 12 442,
+refus 29 215 (manque 18 548, égalité 10 667), 376 hors politique (« Which film has more directors ») — en 5 min sur 24 processus ; toutes
+gardées sauf les hors politique (la politique ne dépend pas de la réponse du jeu) : 165 410 suites, 31,8 M de jetons, dont 14,25 M
+comptés par la perte ; 1 % des questions (crc32) en validation. **Dev de référence** (le dev sur la base canonique, même politique) :
+juste 8 510, faux 815, manque 2 175, égalité 1 008, hors politique 68.
+
+## 9.5 — Le modèle (étape 3) `✅`
+
+Un transformeur décodeur entraîné de zéro : d = 512, 8 couches, 8 têtes, couche cachée 2 048, positions rotatives (RoPE), plongements
+partagés avec la sortie ; tokeniseur BPE au niveau de l'octet, 16 000 entrées, les huit balises en jetons spéciaux, **les chiffres un par
+un** (`#81234` → 6 jetons : recopier un id est une copie de chiffres). **33,4 M de paramètres.** Génération gloutonne, par lots de 256,
+cache des clés et valeurs ; le contexte finit toujours par l'espace qui précède `<q>` (dans le flux d'entraînement ce jeton n'est pas
+compté : sans lui, la première version continuait la question au lieu d'écrire `<q>`).
+
+- **v1** (trajectoires seules) : 8 époques, 1 566 s, 171 000 jetons/s, perte de validation 0,0019 (99,98 % des jetons comptés justes).
+- **v3, le modèle gardé** (`interaction.pt`) : la même recette de zéro sur trajectoires + dialogues (§9.7 : 236 512 suites, 43,0 M de
+  jetons), 8 époques, 1 984 s, perte de validation 0,0015, 10,2 Go de carte. (v2 = v1 continuée 3 époques sur le mélange : dialogues
+  équivalents, mais −1,2 point sur les questions à un tour ; abandonnée.)
+- Inférence : 12 576 questions en 287 s, 4,29 requêtes par question en moyenne.
+
+## 9.6 — Les mesures (étape 4) `✅`
+
+Chiffres bruts d'abord ; le témoin marcheur sur le dev entier est optimiste (80 % de ces questions sont ses questions d'entraînement), sa
+ligne propre est le test (2 474). Les quatre colonnes de droite sont sur le même ensemble que leur ligne.
+
+| dev entier (12 576) | exact | exact sur chemin (8 510) | refus : justifiés / injustifiés | précision quand il répond | mot hors des faits |
+|---|---|---|---|---|---|
+| compose + interface v2 | 7 993 (63,6 %) | 7 596 (89,3 %) | 2 662 / 968 | 89,3 % | 0,04 % |
+| marcheur + interface v2 (optimiste) | 9 735 (77,4 %) | 8 048 (94,6 %) | 676 / 182 | 83,1 % | 0,05 % |
+| politique écrite (le plafond de l'imitation) | 8 398 (66,8 %) | 8 370 (98,4 %) | 3 174 / 0 | 89,3 % | 0,04 % |
+| **modèle d'interaction v3** | **8 330 (66,2 %)** | **8 274 (97,2 %)** | **3 152 / 129** | **89,6 %** | **0,44 %** |
+
+| test du marcheur (2 474, jamais vues par lui) | exact | exact sur chemin (1 665) | refus : justifiés / injustifiés | précision quand il répond |
+|---|---|---|---|---|
+| compose + interface v2 | 1 552 (62,7 %) | 1 480 (88,9 %) | 548 / 192 | 89,5 % |
+| marcheur + interface v2 | **1 799 (72,7 %)** | 1 551 (93,2 %) | 149 / 36 | 78,6 % |
+| modèle d'interaction v3 | 1 637 (66,2 %) | **1 623 (97,5 %)** | **632 / 28** | **90,2 %** |
+
+| `dev.sachable` (8 947 : tous les faits en base, justes et lus) | exact | refus : justifiés / injustifiés |
+|---|---|---|
+| compose + interface v2 | 7 454 (83,3 %) | 459 / 697 |
+| marcheur + interface v2 (optimiste) / sur son test ∩ sachable (1 733) | 8 158 (91,2 %) / 1 541 (88,9 %) | 69 / 98 · 13 / 25 |
+| modèle d'interaction v3 / sur le test du marcheur ∩ sachable | 7 975 (89,1 %) / 1 548 (89,3 %) | 501 / 68 · 99 / 17 |
+
+**Ce que disent ces chiffres.** (1) Le modèle imite la politique écrite presque sans écart : sur 12 508 questions où elle a une trajectoire,
+12 138 ont exactement les mêmes requêtes et la même phrase, 113 les mêmes requêtes et une autre phrase (un nom rare recopié de travers :
+« Melfordpied » pour « Millepied » en v1 ; une répétition sans fin, « käbibibi… »), 257 d'autres requêtes (161 une autre relation, surtout
+les rares : « presenter », « has part » ; 77 un texte d'entité recopié de travers : « resolve Alex I » pour « Alex Matthiessen »). Requêtes
+mal formées : 48 sur ≈ 53 950. (2) **Sur le test propre du marcheur, le modèle est 6,5 points sous lui en exact** (66,2 contre 72,7 %), **et
+au-dessus partout ailleurs** : exact sur chemin 97,5 contre 93,2 %, précision quand il répond 90,2 contre 78,6 %, refus justifiés 632
+contre 149, sur les questions sachables 89,3 contre 88,9 %. L'écart d'exact vient de la politique, pas du réseau (la politique écrite fait
+66,8 %) : sur ce test, 117 questions où la trajectoire de référence n'a pas le fait, 91 où elle a deux valeurs à égalité et 27 où la
+valeur la plus comptée n'est pas celle du jeu sont répondues juste par le marcheur seul (à l'inverse, 88 questions dont la base a le
+chemin sont répondues juste par le modèle seul) — le marcheur départage les égalités (« Julian Richards (1) ; Fangoria (1) » : le réalisateur est la personne, pas le
+magazine) et il passe par des rôles hors de la table (`parent` sans sexe pour une mère, `generalise`, un alias) ; le modèle refuse, comme
+le §8.5.7 le demande. Le repli `parent` pour mère et père, essayé dans la politique, donne +29 justes et +22 faux sur le dev de
+référence : gardé hors. (3) Fidélité : 0,44 % des phrases ont un mot hors des faits lus (55 sur 12 576 : des noms recopiés de travers),
+contre 0,04 % pour les gabarits ; règles v2 4,2 % et fait relu 11,0 %, au niveau du bruit mesuré sur les gabarits (4,2 et 10,8 %).
+
+**L'éditabilité** (`interaction_mesurer.py editabilite`) : 100 questions à une entité de `dev.sachable` auxquelles le modèle répond juste ;
+dans une copie de la base (`…/scratchpad/2wiki-contextes.edite-v3.rkyv`, la canonique n'est pas touchée), la valeur du dernier fait lu est
+changée (une date + 10 ans ; un nom → la valeur de la même relation lue pour une autre de ces questions) par les gestes de l'éditabilité du
+marcheur (lien remis à 0 et réécrit, ou événement remis à 0 et recréé) ; mêmes questions, même modèle, sans réentraînement :
+**98 / 100 suivent** (v1 : 99) — « Chuck Berry … who was born in St. Louis, Missouri » devient « … who was born in Düsseldorf, Germany » ;
+1 « reste » est un artefact du compte (le nom ancien « George I, Prince of Anhalt-Dessau » est inclus dans le sujet « George III, Prince of
+Anhalt-Dessau ») ; 1 « autre » (refus après la modification). **Le marcheur, sur les 100 mêmes modifications** : 75 suivent (73 des 97 qu'il
+répondait juste).
+
+**Les 100 réponses lues** (`poc/mesures/interaction.jugements.tsv` : tirage graine 3 sur le dev entier, trajectoire complète, jugement et
+note ; lues sur v1, 99 sont identiques en v3, la 100e rejugée) : **60 justes fondées, 27 refus justifiés, 10 fausses par la base, 2 phrases
+mal écrites (réponse juste), 1 refus injustifié (erreur du modèle), 0 fausse par le modèle, 0 juste par hasard.** Les fausses par la base :
+la valeur la plus comptée est la mauvaise (Paul Bern : « Dorothy Millette (3) ; Jean Harlow (2) ») ou mal lue (« Kedah » pour un père,
+« grammy award for »). Les mal écrites : un nom sans graphie dans le corpus reste en minuscules (« thomas onslow 2nd baron onslow of clandon
+park surrey ») ; une valeur coupée par l'ingestion (« Mitau (Jelgava »). L'erreur du modèle : « Who is the mother of Infante Philip, Duke Of
+Calabria? » → `follow #92035 mother` → `none` → refus, alors que la chaîne de 2Wiki (father → spouse) est en base. Le juge automatique se
+trompe 3 fois sur ces 100 (« US » contre « United States », « La Riera de Gaià » contre « Riera de Gaià, Catalonia ») : les chiffres
+automatiques sont légèrement sous-estimés, pour tous les systèmes.
+
+## 9.7 — Les dialogues à deux tours (étape 5) `✅`
+
+**Ce que c'est** : depuis une question composée de 2Wiki à deux relations (r1, r2), un premier tour qui demande r1 (« Who directed
+Polish-Russian War (Film)? ») et un second qui demande r2 sur la personne du premier tour sans la nommer (« And who is the mother of the
+director? »). Le second tour est posé après la réponse du modèle lui-même (son texte entier et ses repères de session, pas la référence) :
+pour répondre, il doit reprendre l'id lu au premier tour. Exemple réel (v3) :
+
+```
+… <say> The director of Polish-Russian War is Xawery Żuławski. </say>
+<user> And who is the mother of the director? </user> <q> follow #57 mother </q> <r> #80 Małgorzata Braunek (2) </r>
+<say> Xawery Żuławski's mother is Małgorzata Braunek. </say>
+```
+
+Jeu : 71 807 dialogues du train (sur 167 454 questions ; 95 647 n'ont pas la forme : une autre relation, ou le premier tour sans réponse
+en base), 4 672 du dev. Mesures sur les 4 672 du dev : **v3 — premier tour exact 93,8 % ; second tour exact 2 426 (51,9 %), exact sur
+chemin 2 416 / 2 489 (97,1 %), refus 1 682 (1 668 justifiés, 14 injustifiés), 100 % des seconds tours sans `resolve` (l'id du premier tour
+est repris), 20 requêtes mal formées.** Le témoin sans dialogues dans l'entraînement (v1) : premier tour 9,0 %, second tour 0,1 % (il n'a
+jamais vu une question à une seule relation). Le second tour exact (51,9 %) est borné par la base : la politique écrite y fait 2 489
+(53,3 %).
+
+## 9.8 — Ce qui reste `⬜`
+
+1. **L'écart d'exact avec le marcheur (6,5 points sur son test) est dans la politique** : le départage des égalités par la nature des
+   valeurs (une personne contre un magazine) et les rôles hors de la table. Les deux demandent une décision : le §8.5.7 dit « je ne sais
+   pas » à l'égalité ; un départage par le type des valeurs (la nature du nœud dans takalaya) serait une règle de l'exécuteur, mesurée
+   comme le repli `parent`.
+2. **Les relations rares** (161 trajectoires où le réseau choisit une autre relation) et les noms longs recopiés de travers : plus de
+   questions pour les relations rares (les questions générées depuis takalaya, `poc/jeux/generer.py`), ou un pointeur de copie.
+3. **Les questions hors des tournures de 2Wiki** : le modèle n'a vu que les gabarits de 2Wiki et ceux des dialogues ; une question écrite
+   autrement n'est pas mesurée. MuSiQue (relations différentes) est la mesure suivante.
+4. **Le renforcement** (§6.4 temps 3) n'est pas fait : l'imitation suffit à atteindre la politique (97,2 % d'exact sur chemin) ; c'est la
+   politique qu'il faut améliorer, et la récompense de takalaya (réponse juste, refus justifié) le permettrait sans réécrire la politique
+   à la main.
+5. **takalaya V3** : l'exécuteur lit l'API actuelle (`Archive` / `Takalaya`) ; le passage aux calques changera `resolve` et `follow`, pas la
+   convention.
+
+---
+
 # 10. L'analyseur Python : réalisation et mesures (27 octobre 2026, au soir)
 
 `✅` fait · `🔸` proposé · `⬜` ouvert. Chantier 2 du §5, côté Cortex, codé par l'assistant (sous-agent, décision de l'utilisateur du
