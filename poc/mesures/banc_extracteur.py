@@ -39,6 +39,13 @@ Avec `--jugements-dits` (par défaut `poc/mesures/faits_dits.jugements.tsv`, PLA
 aux faits que les paragraphes disent — chaque « non écrit » porte un jugement lu (oui / partiel / non, `faits_dits.py`) ; un « non écrit »
 jamais jugé est compté à part (« non jugé »), jamais deviné. La section INGESTION EXACTE du `.txt`, le bloc `ingestion_exacte` du `.json`.
 
+Avec `--echantillon-dits` (par défaut `poc/mesures/echantillon_dits.jugements.tsv`, PLAN §8.17) : le score symétrique — le « dit » jugé
+aussi sur un échantillon lu de 300 « écrit juste » et 100 « écrit faux » (`echantillon_dits.py`), avec son intervalle à 95 %.
+
+L'ordre des chiffres (décision de l'utilisateur, 27 octobre 2026) : le `.txt` commence par le chiffre BRUT (écrit juste / tous les faits de
+preuve, les deux nombres), puis le strict (juste et lu), puis seulement les scores rapportés aux faits dits, chacun avec son dénominateur
+(`tete_des_chiffres`) ; le `.json` commence par le bloc `brut`.
+
 Ce qu'il écrit : `poc/data/mesures/banc_extracteur.json` (tout) et `.txt` (le lisible) : une table par relation (les quatre verdicts en
 nombre et en %), le total, et pour chaque relation cinq exemples de « non écrit » et cinq de « écrit faux » avec la phrase et ce que la
 base contient.
@@ -889,9 +896,39 @@ def classer_questions_sans_chemin(base, questions: list[dict], chemin_demos: Pat
     }
 
 
+def tete_des_chiffres(rapport: dict) -> list[str]:
+    """Les premières lignes du rapport (décision de l'utilisateur, 27 octobre 2026) : le chiffre BRUT d'abord — écrit juste / tous les faits
+    de preuve, avec les deux nombres —, puis le strict, puis seulement les scores rapportés aux faits que les paragraphes disent, chacun
+    avec son numérateur et son dénominateur.
+
+    Exemple (base canonique du 27 octobre) : « BRUT : écrit juste 28,559 / 31,120 faits de preuve = 91.8% », « STRICT : juste et lu 26,966 /
+    31,120 = 86.7% », « RAPPORTÉ AUX FAITS DITS, asymétrique (§8.15) : 28,559 / 29,502 = 96.8% … », « … symétrique (§8.17) : 27,131 / 27,882
+    = 97.3% [96.0% ; 97.7%] »."""
+    n, juste = rapport["faits"], rapport["verdicts"]["écrit juste"]
+    l = [f"BRUT (le premier chiffre) : écrit juste {juste:,} / {n:,} faits de preuve = {juste / max(n, 1):.1%}"]
+    if rapport.get("stricts"):
+        lu = rapport["stricts"]["juste et lu"]
+        l.append(f"STRICT : juste et lu {lu:,} / {n:,} faits de preuve = {lu / max(n, 1):.1%}")
+    e = rapport.get("ingestion_exacte")
+    if e:
+        l.append(f"RAPPORTÉ AUX FAITS DITS, asymétrique (§8.15 : « dit » jugé sur les seuls « non écrit ») : {e['ecrit_juste']:,} / {e['dits']:,} = "
+                 f"{e['score_dits']:.1%} · avec partiels {e['ecrit_juste']:,} / {e['dits_avec_partiels']:,} = {e['score_avec_partiels']:.1%}"
+                 + (f" · non jugés {e['non_juge']:,}" if e.get("non_juge") else ""))
+    sym = rapport.get("ingestion_symetrique")
+    if sym:
+        for nom, titre in (("dits", "dits clairement"), ("avec_partiels", "avec partiels")):
+            x = sym.get(nom)
+            if x:
+                l.append(f"RAPPORTÉ AUX FAITS DITS, symétrique (§8.17 : « dit » jugé aussi sur {sym['echantillon']['écrit juste']['lus']} écrit juste et "
+                         f"{sym['echantillon']['écrit faux']['lus']} écrit faux lus), {titre} : {x['justes_et_dits_estimes']:,} / {x['dits_estimes']:,} = "
+                         f"{x['score']:.1%} [IC 95 % {x['score_ic95'][0]:.1%} ; {x['score_ic95'][1]:.1%}]")
+    return l
+
+
 def lisible(rapport: dict) -> str:
-    l = [f"base {rapport.get('base', '?')} · questions {rapport['questions']:,} · faits de preuve {rapport['faits']:,}",
-         "VERDICTS : " + " · ".join(f"{k} {rapport['verdicts'][k]:,} ({rapport['taux'][k]:.1%})" for k in VERDICTS), "",
+    l = [f"base {rapport.get('base', '?')} · questions {rapport['questions']:,} · faits de preuve {rapport['faits']:,}"]
+    l += tete_des_chiffres(rapport)
+    l += ["VERDICTS : " + " · ".join(f"{k} {rapport['verdicts'][k]:,} ({rapport['taux'][k]:.1%})" for k in VERDICTS), "",
          f"{'relation':<24} {'total':>6}  {'juste':>13}  {'faux':>12}  {'non écrit':>13}  {'absent':>13}  imprécis  graphie  table"]
     for r, c in rapport["par_relation"].items():
         t = c["total"]
@@ -913,6 +950,9 @@ def lisible(rapport: dict) -> str:
     if rapport.get("ingestion_exacte"):
         from mesures.faits_dits import lisible_score
         l += [""] + lisible_score(rapport["ingestion_exacte"])
+    if rapport.get("ingestion_symetrique"):
+        from mesures.echantillon_dits import lisible as lisible_symetrique
+        l += [""] + lisible_symetrique(rapport["ingestion_symetrique"])
     l += ["", "sous-causes des « non écrit » (cause dans la base · où la phrase a été trouvée) :"]
     for c, n in rapport["sous_causes_non_ecrit"].items():
         l.append(f"  {n:>6,}  {c}")
@@ -978,6 +1018,9 @@ def main(argv: list[str] | None = None) -> None:
                    help="wikidata_enwiki.sqlite : classe aussi les valeurs fausses qui sont d'autres valeurs vraies (PLAN §8.13) ; absent = non")
     p.add_argument("--jugements-dits", type=Path, default=RACINE_POC / "mesures" / "faits_dits.jugements.tsv",
                    help="les jugements des « non écrit » (faits_dits.py, PLAN §8.15) : le score d'ingestion exact ; « - » pour ne pas le calculer")
+    p.add_argument("--echantillon-dits", type=Path, default=RACINE_POC / "mesures" / "echantillon_dits.jugements.tsv",
+                   help="les jugements de l'échantillon lu des « écrit juste » et « écrit faux » (echantillon_dits.py, PLAN §8.17) : le score "
+                        "symétrique ; « - » pour ne pas le calculer")
     args = p.parse_args(argv)
     import takalaya
 
@@ -1007,6 +1050,16 @@ def main(argv: list[str] | None = None) -> None:
         from mesures.faits_dits import charger_jugements, score_ingestion
         rapport["ingestion_exacte"] = score_ingestion(faits, charger_jugements(args.jugements_dits))
         rapport["ingestion_exacte"]["jugements"] = str(args.jugements_dits)
+        if str(args.echantillon_dits) != "-" and args.echantillon_dits.exists():
+            # le score symétrique (PLAN §8.17) : les parts « dit » de l'échantillon lu (tiré sur la base canonique du 27 octobre 2026),
+            # appliquées aux comptes de CETTE base — exact sur la base du tirage, approché sur une autre
+            from mesures.echantillon_dits import charger_jugements as charger_echantillon, score_symetrique
+            rapport["ingestion_symetrique"] = score_symetrique(faits, charger_jugements(args.jugements_dits),
+                                                               charger_echantillon(args.echantillon_dits))
+            rapport["ingestion_symetrique"]["jugements"] = str(args.echantillon_dits)
+    # le premier chiffre (27 octobre 2026) : en tête du .json aussi
+    rapport = {"brut": {"ecrit_juste": rapport["verdicts"]["écrit juste"], "faits": rapport["faits"], "taux": rapport["taux"]["écrit juste"]},
+               **rapport}
     rapport["base"], rapport["jeu"] = str(args.base), str(args.jeu)
     rapport["duree_s"] = round(time.time() - t0)
     print(f"verdicts en {rapport['duree_s']} s")

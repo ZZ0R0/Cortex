@@ -880,10 +880,15 @@ def caler_v2(reseau, table: TablePlongements, appareil: str, nombre_v2: int = 30
 
 # ── la mesure du lecteur seul sur un jeu de paragraphes à faits connus ──
 
-def corrige_v2(partage: str, parts: list[Path] | None = None, limite: int | None = None) -> list[dict]:
+def corrige_v2(partage: str, parts: list[Path] | None = None, limite: int | None = None, filtre: bool = True) -> list[dict]:
     """Les paragraphes d'un partage V2 qui ont au moins un fait gardé, au format de `juger` : {titre, texte, cle, faits: [[h, relation, t,
     coréférence, fusion, nom du sujet, forme de l'objet]]} — les faits gardés par le filtre, la relation renommée (« founder » → « founded
-    by »), hors de la liste des 100 écartés (« autre » n'est pas une relation que le lecteur écrit). Exemple : test → 94 645 paragraphes lus."""
+    by »), hors de la liste des 100 écartés (« autre » n'est pas une relation que le lecteur écrit). Exemple : test → 94 645 paragraphes lus.
+
+    Avec `filtre=False` (27 octobre 2026, mesures honnêtes) : TOUS les faits alignés, gardés ou non par `garde_par_filtre` (§8.12.3) — le
+    filtre retire un tiers des faits du test (182 874 gardés sur 275 660), dont des phrases qui disent le fait sous une forme que ses mots
+    par relation ne reconnaissent pas ; la mesure filtrée seule ne voit que les formulations faciles. Exemple : « Ajax … In Etruscan legend »
+    (participated in conflict, Trojan War, non gardé) entre au corrigé."""
     sortie = []
     for chemin in (parts if parts is not None else parts_du_partage(partage)):
         with gzip.open(chemin, "rt", encoding="utf-8") as f:
@@ -891,7 +896,7 @@ def corrige_v2(partage: str, parts: list[Path] | None = None, limite: int | None
                 x = json.loads(ligne)
                 faits = []
                 for fait in x["faits"]:
-                    if len(fait) > 8 and not fait[8]:
+                    if filtre and len(fait) > 8 and not fait[8]:
                         continue
                     r = dict(SCHEMA_V2.renommer).get(fait[1], fait[1])
                     if r in SCHEMA_V2.indice_relation and r != SCHEMA_V2.autre:
@@ -993,6 +998,11 @@ def mesurer_v2(chemin_v2: Path = CHEMIN_MODELE_V2, chemin_v1: Path = CHEMIN_MODE
             corrige = corrige_musique()
         elif jeu == "eval-externes":
             corrige = corrige_v2(jeu, parts_du_partage(jeu)[:parts_externes])
+        elif jeu.endswith("-sans-filtre"):
+            # tous les faits alignés, sans `garde_par_filtre` (« test-sans-filtre ») : à lire à côté du chiffre filtré
+            partage = jeu.removesuffix("-sans-filtre")
+            parts = parts_du_partage(partage)[:parts_externes] if partage == "eval-externes" else None
+            corrige = corrige_v2(partage, parts, filtre=False)
         else:
             corrige = corrige_v2(jeu)
         r2, _ = lire_et_juger(v2, corrige, relations)
@@ -1035,7 +1045,10 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--calage-v2", type=int, default=30000)
     p.add_argument("--nom-journal", default="v2")
     p.add_argument("--reprendre", action="store_true")
-    p.add_argument("--jeux", default="dev,test,eval-externes,2wiki-dev,musique-dev")
+    p.add_argument("--jeux", default="dev,test,eval-externes,2wiki-dev,musique-dev",
+                   help="les jeux de --mesurer-v2 ; « test-sans-filtre » : le test V2 avec tous les faits alignés (sans garde_par_filtre)")
+    p.add_argument("--sortie-mesures", type=Path, default=None,
+                   help="--mesurer-v2 : écrire <ceci>.mesures.json / .txt au lieu de <modèle>.mesures.* (ne pas écraser la mesure de référence)")
     a = p.parse_args(argv)
     import torch
     appareil = "cuda" if torch.cuda.is_available() else "cpu"
@@ -1064,7 +1077,7 @@ def main(argv: list[str] | None = None) -> None:
             sauve.setdefault("infos", {})["precision_validation"] = precision
             torch.save(sauve, sortie)
             journal(f"seuils recalés : {json.dumps({r: round(v, 3) for r, v in sauve['seuils'].items()}, ensure_ascii=False)}")
-        mesurer_v2(sortie, jeux=tuple(a.jeux.split(",")))
+        mesurer_v2(sortie, jeux=tuple(a.jeux.split(",")), sortie=a.sortie_mesures)
         return
 
     if a.recaler:

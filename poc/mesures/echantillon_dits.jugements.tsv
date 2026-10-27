@@ -1,0 +1,408 @@
+# Échantillon lu des « écrit juste » et « écrit faux » du banc de 2Wiki (mesures honnêtes, 27 octobre 2026 ; PLAN-INTELLECT §8.17).
+# Tirage : poc/mesures/echantillon_dits.py, graine 27, 300 « écrit juste » + 100 « écrit faux » parmi les verdicts du banc sur la base canonique
+# poc/data/takalaya/2wiki-contextes.rkyv (= banc_extracteur.canonique8, verdicts identiques fait pour fait) ; fiches :
+# poc/data/mesures/echantillon_dits.fiches.jsonl. Chaque fiche lue (phrase porteuse, paragraphe, paragraphe du sujet, contexte entier quand la
+# phrase manquait). dit = la phrase, avec son paragraphe, dit-elle la relation telle que 2Wiki la pose (oui / partiel / non, règle de faits_dits.py).
+# origine (écrit juste) = lecture / chance / inference ; (écrit faux) = vraiment faux / autre valeur vraie / même valeur / preuve fausse.
+# phrase = le texte qui dit le fait (vide si aucun). Lu par l'assistant (Opus), un fait à la fois.
+# id	verdict	sujet	relation	objet	titre	dit	origine	phrase	justification
+ej-000	écrit juste	Tsarevna Catherine Ivanovna of Russia	mother	Praskovia Saltykova	Tsarevna Catherine Ivanovna of Russia	oui	lecture	was a daughter of Tsar Ivan V and Praskovia Saltykova	« daughter of … and Praskovia Saltykova »
+ej-001	écrit juste	Éric Ruf	country of citizenship	French	Éric Ruf	oui	lecture	is a French actor, set designer and theatre director	« is a French actor »
+ej-002	écrit juste	What Made Her Do It?	director	Shigeyoshi Suzuki	What Made Her Do It?	oui	lecture	is a 1930 Japanese silent film directed by Shigeyoshi Suzuki	« film directed by »
+ej-003	écrit juste	Balthasar of Nassau-Wiesbaden-Idstein	father	Philip I of Nassau-Wiesbaden		oui	lecture	was the youngest son of Count Philip I of Nassau-Wiesbaden-Idstein	« youngest son of Count Philip I » (le banc n'a pas trouvé la phrase : nom écrit -Idstein)
+ej-004	écrit juste	Edward Sedgwick	date of birth	November 7, 1889	Edward Sedgwick	oui	lecture	Edward Sedgwick( November 7, 1889 – March 7, 1953)	parenthèse biographique
+ej-005	écrit juste	Cape Fear (1962 film)	director	J. Lee Thompson	Cape Fear (1962 film)	oui	lecture	subsequently directed by J. Lee Thompson	« It … directed by J. Lee Thompson » (It = le film)
+ej-006	écrit juste	Jules Dassin	date of birth	December 18, 1911	Jules Dassin	oui	lecture	(December 18, 1911 – March 31, 2008)	parenthèse biographique
+ej-007	écrit juste	Vikramaditya Motwane	date of birth	6 December 1976	Vikramaditya Motwane	oui	lecture	( born 6 December 1976)	« born 6 December 1976 »
+ej-008	écrit juste	Inna	place of birth	Mangalia	Inna	oui	lecture	Born in Mangalia and raised in Neptun, she studied	« Born in Mangalia » (she = Inna)
+ej-009	écrit juste	Steff Gruber	date of birth	3 April 1953	Steff Gruber	oui	lecture	( born 3 April 1953 in Zurich, Switzerland)	« born 3 April 1953 »
+ej-010	écrit juste	Claustrophobia	director	Mark Tapio Kines	Claustrophobia (2003 film)	oui	lecture	a 2003 horror thriller written and directed by Mark Tapio Kines	« written and directed by »
+ej-011	écrit juste	Elia Kazan	date of death	September 28, 2003	Elia Kazan	oui	lecture	(born Elias Kazantzoglou ; September 7, 1909 – September 28, 2003)	parenthèse biographique
+ej-012	écrit juste	Jack the Bear	publication date	1993	Jack the Bear	oui	lecture	Jack the Bear is a 1993 American drama film	« is a 1993 … film »
+ej-013	écrit juste	Jesse Santana	country of citizenship	American	Jesse Santana	oui	lecture	is an American pornographic actor	« is an American … actor »
+ej-014	écrit juste	Isaac II Angelos	father	Andronikos Doukas Angelos	Isaac II Angelos	oui	lecture	His father Andronikos Doukas Angelos was a military leader	« His father Andronikos Doukas Angelos »
+ej-015	écrit juste	Francis II, Duke of Lorraine	father	Charles III	Francis II, Duke of Lorraine	oui	lecture	was the son of Charles III, Duke of Lorraine and Claude of Valois	« son of Charles III, Duke of Lorraine »
+ej-016	écrit juste	Killing on Adrenaline	publication date	1998	Killing on Adrenaline	oui	lecture	The album was released by Morbid Records of Germany in 1998	« released … in 1998 »
+ej-017	écrit juste	The Sound	director	Jenna Mattison	The Sound (film)	partiel	lecture	Direction of the film has been reported differently in sources to have been by Jenna Mattison … and by Nina Ljeti	la réalisation est disputée entre deux noms : à moitié dit
+ej-018	écrit juste	Björk	place of birth	Reykjavík	Björk	oui	lecture	Born and raised in Reykjavík, Björk began her music career	« Born and raised in Reykjavík »
+ej-019	écrit juste	Douglas Sirk	date of birth	26 April 1897		oui	lecture	( born Hans Detlef Sierck; 26 April 1897 – 14 January 1987)	parenthèse biographique (le banc n'a pas trouvé la phrase)
+ej-020	écrit juste	Inaara Aga Khan	spouse	Aga Khan IV	Inaara Aga Khan	oui	lecture	was the second wife of the Aga Khan IV	« second wife of the Aga Khan IV »
+ej-021	écrit juste	León Klimovsky	place of death	Madrid	León Klimovsky	oui	lecture	He died the following year in Madrid from a heart attack.	« He died … in Madrid »
+ej-022	écrit juste	Clara Law	place of birth	Macau	Clara Law	oui	lecture	(born 29 May 1957 in Macau)	« born … in Macau »
+ej-023	écrit juste	Henri Verneuil	date of birth	15 October 1920	Henri Verneuil	oui	lecture	( 15 October 1920 – 11 January 2002)	parenthèse biographique
+ej-024	écrit juste	John Boorman	country of citizenship	British	John Boorman	partiel	inference	is an English filmmaker	« English filmmaker » pour British : nationalité par inférence ; la base a england, rattaché au Royaume-Uni
+ej-025	écrit juste	Tran Anh Hung	country of citizenship	French	Tran Anh Hung	oui	lecture	is a Vietnamese- born French film director	« French film director »
+ej-026	écrit juste	In the Name of My Daughter	director	André Téchiné	In the Name of My Daughter	oui	lecture	a 2014 French drama film directed by André Téchiné	« directed by »
+ej-027	écrit juste	Beatrice of Bohemia	spouse	Otto III	Beatrice of Bohemia	oui	lecture	She married Margrave Otto III	« She married Margrave Otto III »
+ej-028	écrit juste	Al Strachan	country of citizenship	Canadian	Al Strachan	oui	lecture	is a Canadian sports author and journalist	« is a Canadian … author »
+ej-029	écrit juste	Tiffany Jones (film)	country of origin	British	Tiffany Jones (film)	oui	lecture	is a 1973 British comedy film	« 1973 British comedy film »
+ej-030	écrit juste	Raiders of Red Gap	director	Sam Newfield	Raiders of Red Gap	oui	lecture	a 1943 American Western film directed by Sam Newfield	« directed by »
+ej-031	écrit juste	William C. McGann	date of birth	April 15, 1893	William C. McGann	oui	lecture	( April 15, 1893 – November 15, 1977)	parenthèse biographique
+ej-032	écrit juste	Un ticket pour l'espace	director	Éric Lartigau	Un ticket pour l'espace	oui	lecture	a French comedy film directed by Éric Lartigau	« directed by »
+ej-033	écrit juste	Yesterday's Guys Used No Arsenic	director	José A. Martínez Suárez	Yesterday's Guys Used No Arsenic	oui	lecture	a 1976 Argentine black comedy crime film directed by José A. Martínez Suárez	« directed by »
+ej-034	écrit juste	Come to the Stable	director	Henry Koster	Come to the Stable	oui	lecture	It was directed by Henry Koster.	« It was directed by »
+ej-035	écrit juste	Bohemond IV of Antioch	father	Bohemond III of Antioch	Bohemond IV of Antioch	oui	lecture	He was the younger son of Bohemond III of Antioch.	« younger son of »
+ej-036	écrit juste	Lady Zhang	spouse	Lü Shao	Lady Zhang (Lü Shao's wife)	oui	lecture	was the wife of Lü Shao (Prince Yin)	« wife of Lü Shao »
+ej-037	écrit juste	Ted Geoghegan	place of birth	Beaverton	Ted Geoghegan	oui	lecture	(born August 10, 1979 in Beaverton, Oregon, United States)	« born … in Beaverton »
+ej-038	écrit juste	T. Prakash Rao	date of birth	24 November 1924	T. Prakash Rao	oui	lecture	( 24 November 1924 – 1 July 1992)	parenthèse biographique
+ej-039	écrit juste	Luis Vigoreaux	spouse	Lydia Echevarría	Luis Vigoreaux	oui	lecture	His wife, Lydia Echevarría, was convicted in 1986	« His wife, Lydia Echevarría »
+ej-040	écrit juste	Racing Toward Diversity	inception	2009	Racing Toward Diversity	oui	lecture	It was founded in 2009 by the South Bend Tribune	« founded in 2009 »
+ej-041	écrit juste	Robert Thornby	date of death	March 6, 1953	Robert Thornby	oui	lecture	( March 27, 1888 – March 6, 1953)	parenthèse biographique
+ej-042	écrit juste	Sargent Shriver	date of death	January 18, 2011	Sargent Shriver	oui	lecture	(November 9, 1915 – January 18, 2011)	parenthèse biographique
+ej-043	écrit juste	Life's Greatest Game	director	Emory Johnson	Life's Greatest Game	oui	lecture	a 1924 American silent drama directed by Emory Johnson	« directed by »
+ej-044	écrit juste	Herbert Wilcox	date of death	15 May 1977	Herbert Wilcox	oui	lecture	( 19 April 1890 – 15 May 1977)	parenthèse biographique
+ej-045	écrit juste	Loafer (2011 film)	director	Ashok Pati	Loafer (2011 film)	oui	lecture	a 2011 Oriya film written& directed by Ashok Pati	« directed by »
+ej-046	écrit juste	Fortunella	director	Eduardo De Filippo	Fortunella (film)	oui	lecture	a 1958 Italian film directed by Eduardo De Filippo	« directed by »
+ej-047	écrit juste	Claude "Butch" Harmon	father	Claude Harmon		oui	lecture	He is the son of 1948 Masters Tournament champion Claude Harmon Sr.	« son of … Claude Harmon Sr. » (le banc n'a pas trouvé la phrase)
+ej-048	écrit juste	Maurizio Acerbo	date of birth	4 December 1965	Maurizio Acerbo	oui	lecture	( born 4 December 1965 in Pescara)	« born 4 December 1965 »
+ej-049	écrit juste	Stephen II	father	Theobald III	Stephen, Count of Blois	oui	lecture	was the son of Theobald III, count of Blois, and Gersent of Le Mans	« son of Theobald III »
+ej-050	écrit juste	Man-Trap	director	Edmond O'Brien	Man-Trap	oui	lecture	The film was directed by Edmond O'Brien	« directed by »
+ej-051	écrit juste	Zhang Yang	educated at	Central Academy of Drama	Zhang Yang (director)	oui	lecture	then went to the Central Academy of Drama, graduating in 1992	« went to the Central Academy of Drama, graduating »
+ej-052	écrit juste	Meet Him and Die	publication date	1976	Meet Him and Die	oui	lecture	Meet Him and Die is a 1976 film	« is a 1976 film »
+ej-053	écrit juste	Roland Reber	date of birth	August 11, 1954	Roland Reber	oui	lecture	( born August 11, 1954 in Ludwigshafen)	« born August 11, 1954 »
+ej-054	écrit juste	Escape from East Berlin	director	Robert Siodmak	Escape from East Berlin	oui	lecture	thriller film directed by Robert Siodmak	« directed by »
+ej-055	écrit juste	Frederick III, Landgrave of Hesse-Homburg	date of death	8 June 1746	Frederick III, Landgrave of Hesse-Homburg	oui	lecture	died: 8 June 1746 in 's-Hertogenbosch	« died: 8 June 1746 »
+ej-056	écrit juste	Ada de Warenne	spouse	Henry of Scotland	Ada de Warenne	oui	lecture	the Anglo- Norman wife of Henry of Scotland	« wife of Henry of Scotland »
+ej-057	écrit juste	Jacquetta of Luxembourg	mother	Margherita del Balzo	Jacquetta of Luxembourg	oui	lecture	eldest daughter of Peter I of Luxembourg … and his wife Margaret of Baux (Margherita del Balzo of Andria)	« daughter of … and his wife Margaret of Baux »
+ej-058	écrit juste	Walkover	director	Jerzy Skolimowski	Walkover (film)	oui	lecture	a 1965 Polish drama film directed by Jerzy Skolimowski	« directed by »
+ej-059	écrit juste	Sam Newfield	date of death	November 10, 1964	Sam Newfield	oui	lecture	( December 6, 1899- November 10, 1964)	parenthèse biographique
+ej-060	écrit juste	Seconds	composer	Bono	Seconds (song)	non	chance		le paragraphe dit que Bono chante, pas qu'il a composé « Seconds » ; la base a compose{agent: bono} sans phrase qui le dise
+ej-061	écrit juste	Cyrano and d'Artagnan	director	Abel Gance	Cyrano and d'Artagnan	oui	lecture	a 1964 French adventure film directed by Abel Gance	« directed by »
+ej-062	écrit juste	Barry Levinson	country of citizenship	American	Barry Levinson	oui	lecture	is an American filmmaker	« is an American filmmaker »
+ej-063	écrit juste	Mahatma: Life of Gandhi, 1869–1948	director	Vithalbhai Jhaveri	Mahatma: Life of Gandhi, 1869–1948	oui	lecture	was directed and scripted by Vithalbhai Jhaveri	« directed and scripted by »
+ej-064	écrit juste	Munnettam	director	Sreekumaran Thampi	Munnettam	oui	lecture	directed by Sreekumaran Thampi	« directed by »
+ej-065	écrit juste	Walter Hugo Khouri	place of birth	São Paulo	Walter Hugo Khouri	oui	lecture	(São Paulo, 21 October 1929 – São Paulo, 27 June 2003)	parenthèse biographique, lieu avant la date de naissance
+ej-066	écrit juste	Pearls III (Close to the Edge)	publication date	1991	Pearls III (Close to the Edge)	oui	lecture	Issued on CD, vinyl and cassette in 1991	« Issued … in 1991 »
+ej-067	écrit juste	Charles I of England	father	King James VI of Scotland	Charles I of England	oui	lecture	as the second son of King James VI of Scotland	« second son of King James VI »
+ej-068	écrit juste	Duilio Coletti	country of citizenship	Italian	Duilio Coletti	oui	lecture	was an Italian film director	« was an Italian film director »
+ej-069	écrit juste	Hilary Thayer Hamann	date of birth	November 7, 1962	Hilary Thayer Hamann	oui	lecture	(born November 7, 1962, in New York City)	« born November 7, 1962 »
+ej-070	écrit juste	Paulding Farnham	spouse	Sally James Farnham	Paulding Farnham	oui	lecture	Farnham married American sculptor Sally James Farnham in 1896.	« married »
+ej-071	écrit juste	I'll Follow You Down	director	Richie Mehta	I'll Follow You Down	oui	lecture	written and directed by Richie Mehta	« directed by »
+ej-072	écrit juste	Johann of Limburg	father	Dietrich II of Isenberg-Limburg	Johann of Limburg	oui	lecture	son of Dietrich II of Isenberg-Limburg	« son of »
+ej-073	écrit juste	Suzanne Farrington	mother	Vivien Leigh	Suzanne Farrington	oui	lecture	She was the only child of Vivien Leigh	« only child of Vivien Leigh »
+ej-074	écrit juste	Cyril Gardner	date of birth	30 May 1898	Cyril Gardner	oui	lecture	( 30 May 1898- 30 December 1942)	parenthèse biographique
+ej-075	écrit juste	Dorothea of Denmark, Duchess of Mecklenburg	father	Frederick I of Denmark	Dorothea of Denmark, Duchess of Mecklenburg	oui	lecture	She was the daughter of king Frederick I of Denmark	« daughter of king Frederick I »
+ej-076	écrit juste	Jean-Mandé Sigogne	date of birth	6 April 1763	Jean-Mandé Sigogne	oui	lecture	( 6 April 1763 – 9 November 1844)	parenthèse biographique
+ej-077	écrit juste	Father of Four	publication date	1953	Father of Four	oui	lecture	is a 1953 Danish family comedy	« is a 1953 … comedy »
+ej-078	écrit juste	Martin Šulík	educated at	Academy of Performing Arts in Bratislava	Martin Šulík	oui	lecture	He studied film directing at the Academy of Performing Arts in Bratislava	« studied … at »
+ej-079	écrit juste	Alberto Cavalcanti	date of death	August 23, 1982	Alberto Cavalcanti	oui	lecture	(February 6, 1897 – August 23, 1982)	parenthèse biographique
+ej-080	écrit juste	ETL SEMKO	country	Swedish	ETL SEMKO	partiel	inference	was, until 1990, the body responsible for testing and certifying electric appliances in Sweden	le pays de l'organisme se déduit de « in Sweden » et du nom suédois ; pas dit
+ej-081	écrit juste	Alexander Hall	date of death	July 30, 1968	Alexander Hall	oui	lecture	( January 11, 1894 – July 30, 1968)	parenthèse biographique
+ej-082	écrit juste	School for Husbands	director	Andrew Marton	School for Husbands	oui	lecture	a 1937 British comedy film directed by Andrew Marton	« directed by »
+ej-083	écrit juste	Berit Aunli	father	Kristen Kvello	Berit Aunli	oui	lecture	She is the daughter of Kristen Kvello.	« daughter of »
+ej-084	écrit juste	Nickel Queen	director	John McCallum	Nickel Queen	oui	lecture	directed by her husband John McCallum	« directed by »
+ej-085	écrit juste	Aditya 369	director	Singeetam Srinivasa Rao	Aditya 369	oui	lecture	written and directed by Singeetam Srinivasa Rao	« directed by »
+ej-086	écrit juste	Nietzchka Keene	country of citizenship	American	Nietzchka Keene	oui	lecture	was an American film director	« was an American film director »
+ej-087	écrit juste	Ride Lonesome	director	Budd Boetticher	Ride Lonesome	oui	lecture	Western film directed by Budd Boetticher	« directed by »
+ej-088	écrit juste	John Francis Dillon	place of birth	New York	John Francis Dillon (director)	oui	lecture	He was born in New York, New York	« born in New York »
+ej-089	écrit juste	Antikarisma	has part	Shahin Najafi	Antikarisma	partiel	inference	an Iranian rockband formed by Iranian singer Shahin Najafi	« formed by » : le fondateur, membre par inférence (has part)
+ej-090	écrit juste	Andre DeToth	date of birth	May 15, 1913	Andre DeToth	oui	lecture	( May 15, 1913 – October 27, 2002)	parenthèse biographique
+ej-091	écrit juste	Violet Tendencies	director	Casper Andreas	Violet Tendencies	oui	lecture	a 2010 romantic comedy film directed by Casper Andreas	« directed by »
+ej-092	écrit juste	How Moscha Came Back	director	Phillips Smalley	How Moscha Came Back	oui	lecture	comedy short directed by Phillips Smalley	« directed by »
+ej-093	écrit juste	La Playa DC	director	Juan Andrés Arango	La Playa DC	oui	lecture	written and directed by Juan Andrés Arango	« directed by »
+ej-094	écrit juste	Teguh Karya	date of birth	22 September 1937	Teguh Karya	oui	lecture	( born Steve Liem Tjoan Hok, 22 September 1937 – 11 December 2001)	parenthèse biographique
+ej-095	écrit juste	The Singing Detective (film)	director	Keith Gordon	The Singing Detective (film)	oui	lecture	comedy film directed by Keith Gordon	« directed by »
+ej-096	écrit juste	Frankie Laine	country of citizenship	America	Frankie Laine	oui	lecture	was an American singer, songwriter, and actor	« was an American singer » (le banc a montré la phrase « America's Number One »)
+ej-097	écrit juste	Thomas Funck	spouse	Eva Funck	Thomas Funck	oui	lecture	He was married to Eva Funck	« married to »
+ej-098	écrit juste	This World Made Itself; Myth and Infrastructure; Dreaming of Lucid Living	director	Miwa Matreyek	This World Made Itself; Myth and Infrastructure; Dreaming of Lucid Living	oui	lecture	is a 2014 animated film by artist Miwa Matreyek	« film by »
+ej-099	écrit juste	Brooks Orpik	date of birth	September 26, 1980	Brooks Orpik	oui	lecture	( born September 26, 1980)	« born September 26, 1980 »
+ej-100	écrit juste	Allá en el trópico	publication date	1940	Allá en el trópico	oui	lecture	is a 1940 Mexican comedy musical film	« is a 1940 … film »
+ej-101	écrit juste	Santee	director	Gary Nelson	Santee (film)	oui	lecture	Western film directed by Gary Nelson	« directed by »
+ej-102	écrit juste	2 Chainz	place of birth	College Park, Georgia	2 Chainz	oui	lecture	Born and raised in College Park, Georgia, he	« Born and raised in College Park »
+ej-103	écrit juste	Henry Cass	date of birth	24 June 1902	Henry Cass	oui	lecture	( 24 June 1902 – 1989)	parenthèse biographique
+ej-104	écrit juste	See You in the Morning	composer	Michael Small	See You in the Morning (film)	oui	lecture	The film's music was composed by Michael Small.	« music was composed by »
+ej-105	écrit juste	Ragnall Guthfrithson	father	Gofraid ua Ímair	Ragnall Guthfrithson	oui	lecture	He was the son of Gofraid ua Ímair	« son of »
+ej-106	écrit juste	Rustlers' Rhapsody	director	Hugh Wilson	Rustlers' Rhapsody	oui	lecture	The film was written and directed by Hugh Wilson	« directed by »
+ej-107	écrit juste	Fog and Sun	director	José María Forqué	Fog and Sun	oui	lecture	a 1951 Spanish film directed by José María Forqué	« directed by »
+ej-108	écrit juste	Kettle of Fish	director	Claudia Myers	Kettle of Fish (film)	oui	lecture	written and directed by Claudia Myers	« directed by »
+ej-109	écrit juste	Three Men to Kill	director	Jacques Deray	Three Men to Kill	oui	lecture	released in 1980, directed by Jacques Deray	« directed by »
+ej-110	écrit juste	Carlos Gardel	country of citizenship	Argentine	Carlos Gardel	partiel	lecture	was a French Argentine singer, songwriter	nationalité dans l'adjectif composé « French Argentine » (même règle que « Lithuanian- American »)
+ej-111	écrit juste	Louis IX, Landgrave of Hesse-Darmstadt	place of death	Pirmasens	Louis IX, Landgrave of Hesse-Darmstadt	oui	lecture	On 6 April 1790 Louis died in Pirmasens.	« died in Pirmasens »
+ej-112	écrit juste	Gülçiçek Hatun	spouse	Murad I	Gülçiçek Hatun	oui	lecture	was the first wife of Ottoman Sultan Murad I	« first wife of »
+ej-113	écrit juste	Emily Eavis	father	Michael Eavis	Emily Eavis	oui	lecture	She is the youngest daughter of the festival's founder and organiser Michael Eavis	« youngest daughter of »
+ej-114	écrit juste	Antiochus III of Commagene	mother	Iotapa	Antiochus III of Commagene	oui	lecture	He was the son and successor of King Mithridates III of Commagene and Iotapa	« son … of … and Iotapa »
+ej-115	écrit juste	Mario Costa (director)	date of death	22 October 1995	Mario Costa (director)	oui	lecture	( Rome, 30 May 1904 – Rome, 22 October 1995)	parenthèse biographique
+ej-116	écrit juste	Jim Kouf	award received	Edgar Award	Jim Kouf	oui	lecture	He received the 1988 Edgar Award for Best Motion Picture Screenplay	« received the … Edgar Award »
+ej-117	écrit juste	Prince Carlos of Bourbon-Two Sicilies	father	Prince Alfonso	Prince Carlos of Bourbon-Two Sicilies	oui	lecture	was the son of Prince Alfonso of the Two Sicilies, Count of Caserta	« son of Prince Alfonso »
+ej-118	écrit juste	William Bentinck, 1st Earl of Portland	place of death	Buckinghamshire	William Bentinck, 1st Earl of Portland	oui	lecture	– 23 November 1709, in Bulstrode Park, Buckinghamshire)	parenthèse biographique, lieu après la date de mort
+ej-119	écrit juste	Zoltán Fábri	date of birth	15 October 1917	Zoltán Fábri	oui	lecture	( 15 October 1917 – 23 August 1994)	parenthèse biographique
+ej-120	écrit juste	Michael D. Moore	country of citizenship	American	Mickey Moore	oui	lecture	was a Canadian-born American film director	« American film director »
+ej-121	écrit juste	Asaad Abu Gilel al-Taie	date of birth	March 3, 1952	Asaad Abu Gilel al-Taie	oui	lecture	( born March 3, 1952)	« born March 3, 1952 »
+ej-122	écrit juste	Fiorile	publication date	1993	Fiorile	oui	lecture	Fiorile is a 1993 Italian drama film	« is a 1993 … film »
+ej-123	écrit juste	Strictly Illegal	country of origin	British	Strictly Illegal	oui	lecture	is a 1935 British comedy film	« 1935 British comedy film »
+ej-124	écrit juste	Ida Turay	date of death	2 June 1997	Ida Turay	oui	lecture	( 28 September 1907 – 2 June 1997)	parenthèse biographique
+ej-125	écrit juste	James Conmee	date of birth	October 13, 1848	James Conmee	oui	lecture	( October 13, 1848 – July 23, 1913)	parenthèse biographique
+ej-126	écrit juste	Hans J. Salter	country of citizenship	Austrian	Hans J. Salter	partiel	lecture	was an Austrian-American film composer	nationalité dans l'adjectif composé « Austrian-American »
+ej-127	écrit juste	Géza von Bolváry	date of birth	26 December 1897	Géza von Bolváry	oui	lecture	(full name Géza Maria von Bolváry-Zahn; 26 December 1897 – 10 August 1961)	parenthèse biographique
+ej-128	écrit juste	Margo Howard	father	Jules Lederer	Margo Howard	oui	lecture	She is the only child of businessman/innovator Jules Lederer and Eppie Lederer	« only child of Jules Lederer »
+ej-129	écrit juste	Gustaf Molander	date of birth	18 November 1888	Gustaf Molander	oui	lecture	(18 November 1888 – 19 June 1973)	parenthèse biographique
+ej-130	écrit juste	Marleen Gorris	date of birth	9 December 1948	Marleen Gorris	oui	lecture	( born 9 December 1948)	« born 9 December 1948 »
+ej-131	écrit juste	The Man with the Magic Box	director	Bodo Kox	The Man with the Magic Box	oui	lecture	thriller film directed by Polish film director Bodo Kox	« directed by »
+ej-132	écrit juste	Right to Dream	composer	Mariah Carey	Right to Dream	oui	lecture	It was written by Mariah Carey and Willie Nelson	chanson « written by » : la composition
+ej-133	écrit juste	Blake Edwards	country of citizenship	American	Blake Edwards	oui	lecture	was an American filmmaker	« was an American filmmaker »
+ej-134	écrit juste	Shanghai Dreams	publication date	2005	Shanghai Dreams	oui	lecture	Shanghai Dreams is a 2005 Chinese film	« is a 2005 … film »
+ej-135	écrit juste	Julio Medem	date of birth	21 October 1958	Julio Medem	oui	lecture	( born 21 October 1958)	« born 21 October 1958 »
+ej-136	écrit juste	De damescoupeur	publication date	1919	De damescoupeur	oui	lecture	De damescoupeur is a 1919 Dutch silent comedy film	« is a 1919 … film »
+ej-137	écrit juste	Nights on the Road	director	Rudolf Jugert	Nights on the Road	oui	lecture	drama film directed by Rudolf Jugert	« directed by »
+ej-138	écrit juste	Ole Bornedal	place of birth	Nørresundby	Ole Bornedal	oui	lecture	Bornedal was born in Nørresundby, Denmark.	« was born in Nørresundby »
+ej-139	écrit juste	Pepin of Herstal	father	Ansegisel	Pepin of Herstal	oui	lecture	The son of the powerful Frankish statesman Ansegisel, Pepin worked	« The son of … Ansegisel »
+ej-140	écrit juste	Frederikke av Württemberg	father	Frederick Augustus, Duke of Württemberg-Neuenstadt		oui	lecture	She was born to Frederick Augustus, Duke of Württemberg-Neuenstadt and Albertine Sophie Esther of Eberstein.	« born to Frederick Augustus » (le banc n'a pas trouvé la phrase : sujet écrit « Frederica »)
+ej-141	écrit juste	Nancy Drew… Trouble Shooter	country of origin	American	Nancy Drew… Trouble Shooter	oui	lecture	is a 1939 American comedy film	« 1939 American comedy film »
+ej-142	écrit juste	Rashid Mohamed	date of birth	9 November 1979	Rashid Mohamed	oui	lecture	( born Rachid Khouia on 9 November 1979 in Salé, Morocco)	« born … on 9 November 1979 »
+ej-143	écrit juste	One Precious Year	director	Henry Edwards	One Precious Year	oui	lecture	drama film directed by Henry Edwards	« directed by »
+ej-144	écrit juste	Sabotage (1936 film)	director	Alfred Hitchcock	Sabotage (1936 film)	oui	lecture	espionage thriller film directed by Alfred Hitchcock	« directed by »
+ej-145	écrit juste	The Last Dragon	director	Michael Schultz	The Last Dragon	oui	lecture	and directed by Michael Schultz	« directed by »
+ej-146	écrit juste	Valérie Guignabodet	country of citizenship	French	Valérie Guignabodet	oui	lecture	was a French film director and screenwriter	« was a French film director »
+ej-147	écrit juste	Oscar Apfel	date of birth	January 17, 1878	Oscar Apfel	oui	lecture	( January 17, 1878 – March 21, 1938)	parenthèse biographique
+ej-148	écrit juste	Lancelot Oduwa Imasuen	date of birth	21 July 1971	Lancelot Oduwa Imasuen	oui	lecture	( born 21 July 1971)	« born 21 July 1971 »
+ej-149	écrit juste	Al lupo al lupo	director	Carlo Verdone	Al lupo al lupo	oui	lecture	a 1992 Italian comedy film directed by Carlo Verdone	« directed by »
+ej-150	écrit juste	Mirza Shah Abbas	father	Bahadur Shah II	Mirza Shah Abbas	oui	lecture	as the son of Emperor Bahadur Shah II	« son of Emperor Bahadur Shah II »
+ej-151	écrit juste	Astronauts Gone Wild	director	Bart Sibrel	Astronauts Gone Wild	oui	lecture	documentary video produced and directed by Bart Sibrel	« directed by »
+ej-152	écrit juste	Esclavo de Sus Besos	performer	David Bisbal	Esclavo de Sus Besos	oui	lecture	is a song performed by Spanish singer David Bisbal	« performed by »
+ej-153	écrit juste	Gülşah Hatun	spouse	Mehmed the Conqueror	Gülşah Hatun	oui	lecture	was a consort of Sultan Mehmed the Conqueror	« consort of »
+ej-154	écrit juste	Gunman's Walk	director	Phil Karlson	Gunman's Walk	oui	lecture	Western film directed by Phil Karlson	« directed by »
+ej-155	écrit juste	John Beach	date of birth	January 1, 1812	John Beach	oui	lecture	( January 1, 1812 – August 31, 1874)	parenthèse biographique
+ej-156	écrit juste	Squadron of Honor	director	Charles C. Coleman	Squadron of Honor	oui	lecture	action film directed by Charles C. Coleman	« directed by »
+ej-157	écrit juste	Sidney Olcott	country of citizenship	Canadian	Sidney Olcott	partiel	inference	was a Canadian- born film producer, director	« Canadian-born » dit le lieu de naissance, la nationalité par inférence
+ej-158	écrit juste	Elle boit pas, elle fume pas, elle drague pas, mais... elle cause !	director	Michel Audiard	Elle boit pas, elle fume pas, elle drague pas, mais... elle cause !	oui	lecture	is a French comedy film directed by Michel Audiard	« directed by »
+ej-159	écrit juste	John Ince (actor)	date of birth	August 29, 1878	John Ince (actor)	oui	lecture	( August 29, 1878 – April 10, 1947)	parenthèse biographique
+ej-160	écrit juste	Roberto Gavaldón	date of death	September 4, 1986	Roberto Gavaldón	oui	lecture	( June 7, 1909 in Jiménez, Chihuahua – September 4, 1986 in Mexico City)	parenthèse biographique
+ej-161	écrit juste	Un uomo ritorna	director	Max Neufeld	Un uomo ritorna	oui	lecture	a 1946 Italian drama film directed by Max Neufeld	« directed by »
+ej-162	écrit juste	Julia Drusilla	mother	Agrippina the Elder	Julia Drusilla	oui	lecture	the second daughter and fifth child of Germanicus and Agrippina the Elder	« daughter … of Germanicus and Agrippina the Elder »
+ej-163	écrit juste	A Sound of Thunder (film)	country of origin	United States	A Sound of Thunder (film)	oui	lecture	It is a co-production film between the United Kingdom, the United States, Germany, and the Czech Republic.	coproduction : chaque pays est un pays d'origine
+ej-164	écrit juste	Arthur Dreifuss	country of citizenship	German	Arthur Dreifuss	partiel	inference	was a German- born American film director	« German-born » dit le lieu de naissance, la nationalité allemande par inférence
+ej-165	écrit juste	Christy Cabanne	date of birth	April 16, 1888	Christy Cabanne	oui	lecture	( April 16, 1888 – October 15, 1950)	parenthèse biographique
+ej-166	écrit juste	John Massari	place of birth	New York	John Massari	oui	lecture	(born Giovanni Massari in New York City, New York)	« born … in New York City »
+ej-167	écrit juste	Back to Life	performer	Alicia Keys	Back to Life (Alicia Keys song)	oui	lecture	is a song by American singer-songwriter Alicia Keys	« a song by »
+ej-168	écrit juste	Carl Duser	country of citizenship	American	Carl Duser	oui	lecture	is a retired American Major League Baseball pitcher	« American … pitcher »
+ej-169	écrit juste	Jean Yarbrough	date of death	August 2, 1975	Jean Yarbrough	oui	lecture	(August 22, 1901 – August 2, 1975)	parenthèse biographique
+ej-170	écrit juste	Romulus and the Sabines	director	Richard Pottier	Romulus and the Sabines	oui	lecture	an Italian adventure comedy film from 1961, directed by Richard Pottier	« directed by »
+ej-171	écrit juste	Edward L. Cahn	date of birth	February 12, 1899	Edward L. Cahn	oui	lecture	( February 12, 1899 – August 25, 1963)	parenthèse biographique
+ej-172	écrit juste	Elmer W. Conti	date of birth	April 9, 1921	Elmer W. Conti	oui	lecture	( April 9, 1921 – January 4, 1988)	parenthèse biographique
+ej-173	écrit juste	John Chilton	date of birth	16 July 1932	John Chilton	oui	lecture	( 16 July 1932 – 25 February 2016)	parenthèse biographique
+ej-174	écrit juste	Wolfgang Herrndorf	date of birth	12 June 1965	Wolfgang Herrndorf	oui	lecture	( 12 June 1965 – 26 August 2013)	parenthèse biographique
+ej-175	écrit juste	Lucien Bonaparte Webster	date of birth	March 17, 1801	Lucien Bonaparte Webster	oui	lecture	( March 17, 1801 – November 4, 1853)	parenthèse biographique
+ej-176	écrit juste	Jacob van Huysum	father	Justus van Huysum	Jacob van Huysum	oui	lecture	Both his father Justus van Huysum (1659–1716), and his brother	« his father Justus van Huysum »
+ej-177	écrit juste	Face of a Fugitive	director	Paul Wendkos	Face of a Fugitive	oui	lecture	Western film directed by Paul Wendkos	« directed by »
+ej-178	écrit juste	Melanie Mayron	date of birth	October 20, 1952	Melanie Mayron	oui	lecture	(born October 20, 1952)	« born October 20, 1952 »
+ej-179	écrit juste	The Life of the Party	director	Ralph Dawson	The Life of the Party (1934 film)	oui	lecture	comedy film directed by Ralph Dawson	« directed by »
+ej-180	écrit juste	The Fighting Vigilantes	director	Ray Taylor	The Fighting Vigilantes	oui	lecture	Western film directed by Ray Taylor	« directed by »
+ej-181	écrit juste	Millard Webb	spouse	Mary Eaton	Millard Webb	oui	lecture	Mary Eaton married Webb in 1929, but they separated.	« married »
+ej-182	écrit juste	Mona Tyndall	date of birth	14 April 1921	Mona Tyndall	oui	lecture	( 14 April 1921 – 7 June 2000)	parenthèse biographique
+ej-183	écrit juste	Far from the Madding Crowd (2015 film)	country of origin	British	Far from the Madding Crowd (1967 film)	oui	lecture	Far from the Madding Crowd is a 2015 British romantic drama film	« 2015 British … film » (le banc avait pris la phrase du film de 1967, même titre court)
+ej-184	écrit juste	Slunce, seno, jahody	director	Zdeněk Troška	Slunce, seno, jahody	oui	lecture	Written and directed by Zdeněk Troška	« directed by »
+ej-185	écrit juste	Patrick Lussier	country of citizenship	Canadian	Patrick Lussier	partiel	lecture	is a Canadian- American filmmaker and editor	nationalité dans l'adjectif composé « Canadian-American »
+ej-186	écrit juste	Pjer Žalica	spouse	Jasna Žalica	Pjer Žalica	oui	lecture	He is married to Bosnian actress Jasna Žalica	« married to »
+ej-187	écrit juste	Sikuru Hathe	publication date	2007	Sikuru Hathe	oui	lecture	Sikuru Hathe is a 2007 Sri Lankan Sinhala comedy film	« is a 2007 … film »
+ej-188	écrit juste	John Baxter (director)	date of birth	31 December 1896	John Baxter (director)	oui	lecture	( 31 December 1896 – 21 January 1975)	parenthèse biographique
+ej-189	écrit juste	Air Bud: Spikes Back	publication date	2003	Air Bud: Spikes Back	oui	lecture	a 2003 direct to video film	« a 2003 … film »
+ej-190	écrit juste	George Feilding, 1st Earl of Desmond	father	William Feilding	George Feilding, 1st Earl of Desmond	oui	lecture	the second son of William Feilding, 1st Earl of Denbigh	« second son of »
+ej-191	écrit juste	Mahler (film)	director	Ken Russell	Mahler (film)	oui	lecture	It was written and directed by Ken Russell	« directed by »
+ej-192	écrit juste	The Death Kiss	director	Edwin L. Marin	The Death Kiss	oui	lecture	was the first film directed by Edwin L. Marin	« directed by »
+ej-193	écrit juste	Erdmann August of Brandenburg-Bayreuth	father	Christian, Margrave of Brandenburg-Bayreuth		oui	lecture	He was the seventh of the nine children of Christian, Margrave of Brandenburg- Bayreuth	« children of Christian » (le banc n'a pas trouvé la phrase)
+ej-194	écrit juste	Esmé Stewart, 3rd Duke of Lennox	place of burial	Westminster Abbey	Esmé Stewart, 3rd Duke of Lennox	oui	lecture	He died in 1624 and was interred, on 6 August 1624, in Westminster Abbey.	« interred … in Westminster Abbey »
+ej-195	écrit juste	Chang Cheh	date of death	22 June 2002	Chang Cheh	oui	lecture	( 10 February 1923 – 22 June 2002)	parenthèse biographique
+ej-196	écrit juste	Geierwand	country	Italy	Geierwand	oui	lecture	is a mountain in the Dolomites in South Tyrol, Italy	« in South Tyrol, Italy »
+ej-197	écrit juste	Esther Schiff Goldfrank	date of death	23 April 1997	Esther Schiff Goldfrank	oui	lecture	( 1896 – 23 April 1997)	parenthèse biographique
+ej-198	écrit juste	Aldri annet enn bråk	director	Edith Carlmar	Aldri annet enn bråk	partiel	chance	is a 1954 Norwegian comedy- drama film, edited by Edith Carlmar	l'article dit « edited by » ; la réalisation n'est que déduite d'un autre article (« Edith Carlmar's 1954 film ») ; la base a direct{agent: edith carlmar}
+ej-199	écrit juste	Julien Duvivier	date of birth	8 October 1896	Julien Duvivier	oui	lecture	( 8 October 1896, in Lille – 29 October 1967, in Paris)	parenthèse biographique
+ej-200	écrit juste	Dik Trom en zijn dorpsgenoten	director	Ernst Winar	Dik Trom en zijn dorpsgenoten	oui	lecture	a 1947 Dutch film directed by Ernst Winar	« directed by »
+ej-201	écrit juste	Amiskwi River	country	Canada	Amiskwi River	oui	lecture	is a stream … in British Columbia, Canada	« in British Columbia, Canada »
+ej-202	écrit juste	Jon Sullivan	country of citizenship	Australian	Jon Sullivan	oui	lecture	an Australian politician	« an Australian politician »
+ej-203	écrit juste	The Great Man's Lady	director	William A. Wellman	The Great Man's Lady	oui	lecture	western film directed by William A. Wellman	« directed by »
+ej-204	écrit juste	Dances with Wolves	director	Kevin Costner	Dances with Wolves	oui	lecture	starring, directed and produced by Kevin Costner	« directed … by »
+ej-205	écrit juste	Mistel (Red Main)	country	Germany	Mistel (Red Main)	oui	lecture	Mistel is a river of Bavaria, Germany.	« river of Bavaria, Germany »
+ej-206	écrit juste	Cinema Is Everywhere	publication date	2011	Cinema Is Everywhere	oui	lecture	Cinema is Everywhere is a 2011 documentary film	« is a 2011 documentary film »
+ej-207	écrit juste	Éric Rohmer	date of death	11 January 2010	Éric Rohmer	oui	lecture	(21 March 192011 January 2010)	parenthèse biographique
+ej-208	écrit juste	Devils Lake (North Dakota)	country	U.S.	Devils Lake (Michigan)	oui	lecture	Devils Lake is a lake in the U.S. state of North Dakota.	« in the U.S. state » (le banc avait pris la phrase du lac du Michigan)
+ej-209	écrit juste	Hal Needham	date of birth	March 6, 1931	Hal Needham	oui	lecture	( March 6, 1931 – October 25, 2013)	parenthèse biographique
+ej-210	écrit juste	Prince Moriyoshi	father	Emperor Go-Daigo	Prince Moriyoshi	oui	lecture	He was the son of Emperor Go-Daigo	« son of »
+ej-211	écrit juste	Jayam Manade	director	Tatineni Prakash Rao	Jayam Manade	oui	lecture	and directed by Tatineni Prakash Rao	« directed by »
+ej-212	écrit juste	Bisheh, Lorestan	country	Iran	Bisheh, Lorestan	oui	lecture	Lorestan Province, Iran	« … Lorestan Province, Iran »
+ej-213	écrit juste	Phillips Smalley	date of death	May 2, 1939	Phillips Smalley	oui	lecture	(August 7, 1865 – May 2, 1939)	parenthèse biographique
+ej-214	écrit juste	George Melford	date of death	April 25, 1961	George Melford	oui	lecture	( born George Henry Knauff, February 19, 1877 – April 25, 1961)	parenthèse biographique
+ej-215	écrit juste	Kind of Love	publication date	1992	Kind of Love	oui	lecture	The album was issued in December 1992	« issued in December 1992 »
+ej-216	écrit juste	Roger III, Duke of Apulia	father	Roger II of Sicily	Roger III, Duke of Apulia	oui	lecture	was the eldest son of King Roger II of Sicily and Elvira of Castile	« eldest son of King Roger II »
+ej-217	écrit juste	María Kodama	spouse	Jorge Luis Borges	María Kodama	oui	lecture	is the widow of Argentine author Jorge Luis Borges	« widow of »
+ej-218	écrit juste	Zhu Gaoxu	father	Yongle Emperor	Zhu Gaoxu	oui	lecture	was the second son of the Yongle Emperor and Empress Ren Xiao Wen	« second son of the Yongle Emperor »
+ej-219	écrit juste	Chiquilla	performer	Julio Iglesias	Chiquilla (Julio Iglesias song)	oui	lecture	Chiquilla is a ballad sung by Julio Iglesias	« sung by »
+ej-220	écrit juste	Countess Palatine Anna Magdalena of Birkenfeld-Bischweiler	place of birth	Strasbourg	Countess Palatine Anna Magdalena of Birkenfeld-Bischweiler	oui	lecture	( 14 February 1640, Strasbourg – 12 December 1693, Babenhausen)	parenthèse biographique, lieu après la date de naissance
+ej-221	écrit juste	Magic	performer	Nick Drake	Magic (Nick Drake song)	partiel	inference	is the second listed song from Nick Drake's 2004 compilation album	l'interprète se déduit de « Nick Drake's … album » ; pas dit
+ej-222	écrit juste	Aaj Ki Baat	director	Leela Chitnis	Aaj Ki Baat	oui	lecture	a 1955 Hindi language Bollywood film directed by Leela Chitnis	« directed by »
+ej-223	écrit juste	Marian Smoluchowski	country of citizenship	Austro-Hungarian Empire	Marian Smoluchowski	partiel	inference	was a Polish physicist who worked in the Polish territories of the Austro-Hungarian Empire	la nationalité austro-hongroise se déduit du lieu de travail ; pas dite
+ej-224	écrit juste	The Week of the Sphinx	country of origin	Italian	The Week of the Sphinx	oui	lecture	is a 1990 Italian comedy- drama film	« 1990 Italian … film »
+ej-225	écrit juste	Live a Little, Love a Little	director	Norman Taurog	Live a Little, Love a Little	oui	lecture	It was directed by Norman Taurog	« directed by »
+ej-226	écrit juste	The Monastery of Sendomir	publication date	1920	The Monastery of Sendomir	oui	lecture	The Monastery of Sendomir is a 1920 Swedish drama	« is a 1920 … drama »
+ej-227	écrit juste	Burning Birds	publication date	2016	Burning Birds	oui	lecture	The film was premiered in the main competition of the 21st Busan International Film Festival in 2016.	« premiered … in 2016 » (la première phrase dit « a 2018 … film »)
+ej-228	écrit juste	Bloody Moon	director	Jesús Franco	Bloody Moon	oui	lecture	a 1981 slasher film directed by Jesús Franco	« directed by »
+ej-229	écrit juste	Jezebel	father	Ithobaal I	Jezebel	oui	lecture	was the daughter of Ithobaal I of Sidon	« daughter of »
+ej-230	écrit juste	Pavithran (Tamil film director)	country of citizenship	Indian	Pavithran (Tamil film director)	oui	lecture	Pavithran is an Indian film director	« is an Indian film director »
+ej-231	écrit juste	Halit Refiğ	date of birth	5 March 1934	Halit Refiğ	oui	lecture	(5 March 1934 – 11 October 2009)	parenthèse biographique
+ej-232	écrit juste	Francis Dundas	father	Robert Dundas of Arniston	Francis Dundas	oui	lecture	was the second son of Robert Dundas of Arniston and Jean Grant	« second son of »
+ej-233	écrit juste	Modern Minds and Pastimes	publication date	June 26, 2007	Modern Minds and Pastimes	oui	lecture	It was released on June 26, 2007.	« released on June 26, 2007 »
+ej-234	écrit juste	Yim Ho	country of citizenship	Chinese	Yim Ho	partiel	inference	is a Hong Kong director	« Hong Kong director » pour Chinese : par inférence
+ej-235	écrit juste	The Messenger	director	Oren Moverman	The Messenger (2009 film)	oui	lecture	It is the directorial debut of Oren Moverman	« directorial debut of »
+ej-236	écrit juste	Rod Stewart	country of citizenship	British	Rod Stewart	oui	lecture	is a British rock singer and songwriter	« British rock singer »
+ej-237	écrit juste	The Little Shepherd of Kingdom Come	director	Andrew V. McLaglen	The Little Shepherd of Kingdom Come	oui	lecture	film directed by Andrew V. McLaglen	« directed by »
+ej-238	écrit juste	Maxwell Shane	date of death	October 25, 1983	Maxwell Shane	oui	lecture	(August 26, 1905 – October 25, 1983)	parenthèse biographique
+ej-239	écrit juste	Amol Redij	date of birth	18 September 1977	Amol Redij	oui	lecture	( born 18 September 1977)	« born 18 September 1977 »
+ej-240	écrit juste	Beatrice I, Abbess of Quedlinburg	father	Henry III	Beatrice I, Abbess of Quedlinburg	oui	lecture	as the only child of the Holy Roman Emperor Henry III and his first wife	« only child of … Henry III »
+ej-241	écrit juste	Josef Berne	date of birth	January 19, 1904	Josef Berne	oui	lecture	( January 19, 1904 – December 19, 1964)	parenthèse biographique
+ej-242	écrit juste	Karl Markovics	date of birth	29 August 1963	Karl Markovics	oui	lecture	( born 29 August 1963)	« born 29 August 1963 »
+ej-243	écrit juste	Smiley (2012 film)	country of origin	American	Smiley (2012 film)	oui	lecture	is a 2012 American slasher horror film	« 2012 American … film »
+ej-244	écrit juste	Tim Russert	date of birth	May 7, 1950	Tim Russert	oui	lecture	(May 7, 1950 – June 13, 2008)	parenthèse biographique
+ej-245	écrit juste	Frank McDonald (director)	date of death	March 8, 1980	Frank McDonald (director)	oui	lecture	( November 9, 1899 Baltimore, Maryland – March 8, 1980 Oxnard, California)	parenthèse biographique
+ej-246	écrit juste	The English Marriage	director	Reinhold Schünzel	The English Marriage	oui	lecture	a 1934 German comedy film directed by Reinhold Schünzel	« directed by »
+ej-247	écrit juste	Adam Curtis	date of birth	26 May 1955	Adam Curtis	oui	lecture	(born 26 May 1955)	« born 26 May 1955 »
+ej-248	écrit juste	David Hemmings	country of citizenship	English	David Hemmings	oui	lecture	was an English actor, director, and producer	« was an English actor »
+ej-249	écrit juste	Madame la Presidente	director	Frank Lloyd	Madame la Presidente	oui	lecture	and directed by Frank Lloyd	« directed by »
+ej-250	écrit juste	Anna Kostka	spouse	Aleksander Ostrogski	Anna Kostka	oui	lecture	She married Aleksander Ostrogski in 1592.	« married »
+ej-251	écrit juste	The Nouvelles	country of origin	British	The Nouvelles	oui	lecture	The Nouvelles are a British indie music band	« a British … band »
+ej-252	écrit juste	Small Town Boy	director	Glenn Tryon	Small Town Boy	oui	lecture	a 1937 American film directed by Glenn Tryon	« directed by »
+ej-253	écrit juste	Benito Perojo	date of birth	14 June 1894	Benito Perojo	oui	lecture	(Madrid, 14 June 1894 – Madrid, 11 November 1974)	parenthèse biographique
+ej-254	écrit juste	Invisible Ghost	director	Joseph H. Lewis	Invisible Ghost	oui	lecture	and directed by Joseph H. Lewis	« directed by »
+ej-255	écrit juste	Gambling on the High Seas	director	George Amy	Gambling on the High Seas	oui	lecture	a 1940 American drama film directed by George Amy	« directed by »
+ej-256	écrit juste	Murad II	mother	Emine Hatun	Murad II	oui	lecture	His mother was Valide Sultan Emine Hatun	« His mother was »
+ej-257	écrit juste	Sunburn (1979 film)	director	Richard C. Sarafian	Sunburn (1979 film)	oui	lecture	detective film directed by Richard C. Sarafian	« directed by »
+ej-258	écrit juste	Thomas Jahn	date of birth	9 July 1965	Thomas Jahn	oui	lecture	( born 9 July 1965)	« born 9 July 1965 »
+ej-259	écrit juste	Princess Elisabeth of Saxe-Altenburg (1826–1896)	father	Joseph, Duke of Saxe-Altenburg	Princess Elisabeth of Saxe-Altenburg (1826–1896)	oui	lecture	was a daughter of Joseph, Duke of Saxe-Altenburg and his wife	« daughter of Joseph »
+ej-260	écrit juste	Archduchess Rosa of Austria	spouse	Philipp Albrecht, Duke of Württemberg	Archduchess Rosa of Austria	oui	lecture	Through her marriage to Philipp Albrecht, Duke of Württemberg, Rosa was also a member of the House of Württemberg	« her marriage to Philipp Albrecht »
+ej-261	écrit juste	Wenceslaus I, Duke of Legnica	father	Bolesław III the Generous		oui	lecture	He was the eldest son of Bolesław III the Generous, Duke of Legnica- Brieg	« eldest son of » (le banc n'a pas trouvé la phrase)
+ej-262	écrit juste	Rafael Gil	date of death	10 July 1986	Rafael Gil	oui	lecture	( 22 May 1913 – 10 July 1986)	parenthèse biographique
+ej-263	écrit juste	Panayiotis Pounnas	date of birth	August 14, 1969	Panayiotis Pounnas	oui	lecture	( born August 14, 1969)	« born August 14, 1969 »
+ej-264	écrit juste	Gerald Patterson	date of death	13 June 1967	Gerald Patterson	oui	lecture	(17 December 1895 – 13 June 1967)	parenthèse biographique
+ej-265	écrit juste	Rostislav of Tmutarakan	father	Vladimir of Novgorod	Rostislav of Tmutarakan	oui	lecture	His father Vladimir of Novgorod was the eldest son of Yaroslav I of Kiev.	« His father Vladimir of Novgorod »
+ej-266	écrit juste	Entranced Earth	publication date	1967	Entranced Earth	oui	lecture	is a 1967 Brazilian" Cinema Novo" drama film	« is a 1967 … film »
+ej-267	écrit juste	Thieves	director	André Téchiné	Thieves (1996 film)	oui	lecture	a 1996 French drama film directed by André Téchiné	« directed by »
+ej-268	écrit juste	J. Charles Haydon	place of death	Baltimore	J. Charles Haydon	oui	lecture	He was born in Frederick, Maryland and died in Baltimore, Maryland.	« died in Baltimore »
+ej-269	écrit juste	Delbert Mann	country of citizenship	America	Delbert Mann	oui	lecture	was an American television and film director	« was an American … director »
+ej-270	écrit juste	L'ultimo travestimento	director	Augusto Genina	L'ultimo travestimento	oui	lecture	a 1916 Italian film directed by Augusto Genina	« directed by »
+ej-271	écrit juste	Gero II, Margrave of the Saxon Ostmark	father	Thietmar, Margrave of Meissen	Gero II, Margrave of the Saxon Ostmark	oui	lecture	was the eldest son of Thietmar, Margrave of Meissen	« eldest son of Thietmar »
+ej-272	écrit juste	Bolko III of Strzelce	father	Bolko II of Opole	Bolko III of Strzelce	oui	lecture	He was the second son of Duke Bolko II of Opole	« second son of »
+ej-273	écrit juste	Heaven's Rain	director	Paul Brown	Heaven's Rain	oui	lecture	The film is directed by Paul Brown	« directed by »
+ej-274	écrit juste	His Last Haul	director	Marshall Neilan	His Last Haul	oui	lecture	crime drama film directed by Marshall Neilan	« directed by »
+ej-275	écrit juste	Diplomats	director	Harry Piel	Diplomats (film)	oui	lecture	a 1918 German silent film directed by Harry Piel	« directed by »
+ej-276	écrit juste	Robert Wise	date of birth	September 10, 1914	Robert Wise	oui	lecture	(September 10, 1914 – September 14, 2005)	parenthèse biographique
+ej-277	écrit juste	Sohrab Modi	date of death	28 January 1984	Sohrab Modi	oui	lecture	(2 November 1897 – 28 January 1984)	parenthèse biographique
+ej-278	écrit juste	Werner Jaegerhuber	date of birth	17 March 1900	Werner Jaegerhuber	oui	lecture	( 17 March 1900- 20 May 1953)	parenthèse biographique
+ej-279	écrit juste	Heaven, We Inherit a Castle	director	Peter Paul Brauer	Heaven, We Inherit a Castle	oui	lecture	a 1943 German comedy film directed by Peter Paul Brauer	« directed by »
+ej-280	écrit juste	Louis Bélanger	place of birth	Beauport, Quebec	Louis Bélanger	oui	lecture	(born 1964 in Beauport, Quebec)	« born … in Beauport, Quebec »
+ej-281	écrit juste	Sunset in Naples	publication date	1955	Sunset in Naples	oui	lecture	is a 1955 Italian film	« is a 1955 Italian film »
+ej-282	écrit juste	Home by Spring	director	Dwight H. Little	Home by Spring	oui	lecture	a 2018 romantic drama film directed by Dwight H. Little	« directed by »
+ej-283	écrit juste	Lucio Fulci	country of citizenship	Italian	Lucio Fulci	oui	lecture	was an Italian film director	« was an Italian film director »
+ej-284	écrit juste	Princess Marie of Waldeck and Pyrmont	mother	Princess Helena of Nassau	Princess Marie of Waldeck and Pyrmont	oui	lecture	the third daughter of George Victor, Prince of Waldeck and Pyrmont and his wife, Princess Helena of Nassau	« daughter of … and his wife, Princess Helena »
+ej-285	écrit juste	Look at Me	director	Agnès Jaoui	Look at Me (film)	oui	lecture	a 2004 French drama-comedy film directed by Agnès Jaoui	« directed by »
+ej-286	écrit juste	William Herbert, 2nd Earl of Pembroke	father	William Herbert, 1st Earl of Pembroke	William Herbert, 2nd Earl of Pembroke	oui	lecture	He was the son of William Herbert, 1st Earl of Pembroke and Anne Devereux.	« son of »
+ej-287	écrit juste	Valley of the Redwoods	director	William Witney	Valley of the Redwoods	oui	lecture	a 1960 American action film directed by William Witney	« directed by »
+ej-288	écrit juste	Marmalade Revolution	director	Erland Josephson	Marmalade Revolution	oui	lecture	drama film directed by and starring Erland Josephson	« directed by »
+ej-289	écrit juste	Misaele Draunibaka	date of birth	April 6, 1992	Misaele Draunibaka	oui	lecture	( born April 6, 1992)	« born April 6, 1992 »
+ej-290	écrit juste	The Glass Sphinx	publication date	1967	The Glass Sphinx	oui	lecture	is an Italian- American 1967 adventure film	« 1967 adventure film »
+ej-291	écrit juste	Christy Cabanne	date of death	October 15, 1950	Christy Cabanne	oui	lecture	( April 16, 1888 – October 15, 1950)	parenthèse biographique
+ej-292	écrit juste	Bing Crosby	country of citizenship	America	Bing Crosby	oui	lecture	was an American singer, comedian and actor	« was an American singer » (le banc a montré la phrase « brought to America »)
+ej-293	écrit juste	Baha al-Dawla	father	'Adud al-Dawla	Baha al-Dawla	oui	lecture	He was the third son of 'Adud al-Dawla.	« third son of »
+ej-294	écrit juste	George Hypolite	date of birth	August 1, 1987	George Hypolite	oui	lecture	( born August 1, 1987)	« born August 1, 1987 »
+ej-295	écrit juste	Smudge (band)	country of origin	Australia	Smudge (band)	oui	lecture	Smudge are an Australian rock and indie pop trio	« an Australian … trio »
+ej-296	écrit juste	Island of Doomed Men	country of origin	American	Island of Doomed Men	oui	lecture	is a 1940 American film noir crime film	« 1940 American … film »
+ej-297	écrit juste	Burns Worthington "Bud" Roper	father	Elmo Roper		oui	chance	which was founded as Elmo Roper, Inc. by his father Elmo Roper	le paragraphe dit le père, mais la base a écrit pere: « elmo roper inc. » (l'entreprise) ; juste au banc par la graphie seulement
+ej-298	écrit juste	Ansegisel	father	Arnulf	Ansegisel	oui	lecture	was the younger son of Saint Arnulf, bishop of Metz	« younger son of Saint Arnulf »
+ej-299	écrit juste	William Clemens (film director)	country of citizenship	American	William Clemens (film director)	oui	lecture	was an American film director	« was an American film director »
+ef-000	écrit faux	Fernando Cortés	spouse	Mapy Cortés	Fernando Cortés	oui	même valeur	Fernando Cortés married Puerto Rican childhood friend María del Pilar Cordero, who adopted the stage name of Mapy Cortés.	la base a « maría del pilar cordero » : la même personne sous son nom civil (le banc ne relie pas les deux noms)
+ef-001	écrit faux	Between Day and Night	country of origin	German	Between Day and Night	oui	autre valeur vraie	is a 1975 East German drama film	la base a east germany, fidèle au texte ; 2Wiki dit German
+ef-002	écrit faux	Maximilian Schell	place of birth	Vienna	Maximilian Schell	non	autre valeur vraie	Born in Austria, his parents were involved in the arts	le paragraphe dit « Born in Austria », pas Vienne ; la base a austria, vrai et moins précis
+ef-003	écrit faux	Casper Andreas	country of citizenship	Sweden	Casper Andreas	partiel	autre valeur vraie	(born September 28, 1972 in Sweden) is an American actor	né en Suède (nationalité suédoise par inférence) ; la base a united states, que le texte dit (« an American actor »)
+ef-004	écrit faux	M. B. Sreenivasan	place of death	Lakshadweep	M. B. Sreenivasan	oui	vraiment faux	died suddenly of a heart attack while conducting a choir in the Lakshadweep islands	la base a lieu_mort→ « mbs » (son surnom)
+ef-005	écrit faux	Magnus Bäcklund	place of birth	Värmland	Magnus Bäcklund	oui	même valeur	Magnus was born in Alstakan, Gunnarskog parish, Värmland.	la base a « alstakan gunnarskog parish värmland » : la chaîne entière fondue en un nom, qui contient Värmland
+ef-006	écrit faux	QS World University Rankings	publisher	Quacquarelli Symonds	QS World University Rankings	oui	vraiment faux	is an annual publication of university rankings by Quacquarelli Symonds (QS)	la base a pour éditeur « times higher education qs world university rankings »
+ef-007	écrit faux	Audata	country of citizenship	Macedon	Audata	partiel	même valeur	was an Illyrian princess and later a Macedonian queen	reine de Macédoine : nationalité par inférence ; la base a « macedonia », le nom courant du royaume de Macédoine
+ef-008	écrit faux	Eric Hung	father	Ang It-hong	Eric Hung	oui	vraiment faux	a tribute album to his father Ang It-hong	la base a pere: « ang » (nom coupé)
+ef-009	écrit faux	Archduke Karl Salvator of Austria	country of citizenship	Italian	Archduke Karl Salvator of Austria	non	vraiment faux	in Italian Carlo Salvatore … in German Karl Salvator	le paragraphe donne ses noms en italien et en allemand, pas sa nationalité ; la base a germany (lu dans « in German »)
+ef-010	écrit faux	Glenn Tryon	place of birth	Orlando, Florida	Glenn Tryon	non	preuve fausse	He was born in Juliaetta, Idaho	le paragraphe dit né à Juliaetta et mort à Orlando ; 2Wiki met Orlando en naissance ; la base suit le texte
+ef-011	écrit faux	Billie Eilish	place of birth	Los Angeles	Billie Eilish	oui	même valeur	Born and raised in Highland Park, Los Angeles, Eilish began singing	la base a « highland park », un quartier de Los Angeles : plus précis
+ef-012	écrit faux	Louis de Vilmorin	father	Philippe André de Vilmorin	Louis de Vilmorin	non	vraiment faux	the grandson of Philippe André de Vilmorin	le paragraphe dit petit-fils, pas fils ; la base a pour père le sujet lui-même
+ef-013	écrit faux	George C. Scott	child	Campbell Scott	George C. Scott	non	vraiment faux		aucun paragraphe ne dit que Campbell Scott est son enfant ; la base a parent{enfant: delmer daves, pere: george c. scott}
+ef-014	écrit faux	21 Savage	country of citizenship	United Kingdom	21 Savage	oui	vraiment faux	Officials stated that he is a citizen of the United Kingdom	la base a northern ireland et united states
+ef-015	écrit faux	Fernando Cortés	spouse	Mapy Cortés	Fernando Cortés	oui	même valeur	Fernando Cortés married Puerto Rican childhood friend María del Pilar Cordero, who adopted the stage name of Mapy Cortés.	même fait que ef-000 (autre question)
+ef-016	écrit faux	Kunigunde of Poland	father	Władysław I the Elbow-high	Kunigunde of Poland	oui	vraiment faux	was a daughter of Władysław I the Elbow-high	la base a pere: « władysław i of płock », un homonyme
+ef-017	écrit faux	Franciszek Ksawery Branicki	place of death	Bila Tserkva	Franciszek Ksawery Branicki	oui	même valeur	– 1819 Biała Cerkiew, Russian Empire)	la base a « biała cerkiew russian empire » : Bila Tserkva sous son nom polonais
+ef-018	écrit faux	Copkiller	publication date	1982	Copkiller	non	preuve fausse	is a 1983 Italian crime thriller film	le texte dit un film de 1983 tourné en 1982 ; 2Wiki dit 1982 ; la base a 1983
+ef-019	écrit faux	Mara Branković	spouse	Murad II	Mara Branković	partiel	même valeur	She entered the harem of Sultan Murad II of the Ottoman Empire.	« entered the harem » : épouse par inférence ; la base a « sultan murad ii ottoman empire », la même personne sous un nom fondu
+ef-020	écrit faux	Hugh MacDiarmid	place of death	Edinburgh	Hugh MacDiarmid	non	preuve fausse	He died at his cottage Brownsbank, near Biggar, in 1978	le texte dit mort à Brownsbank, Édimbourg n'est que le lieu où il a enseigné ; la base suit le texte
+ef-021	écrit faux	Reginald I of Guelders	place of death	Montfort	Reginald I of Guelders	oui	même valeur	(1255 – Monfort, October 9, 1326)	la base a « monfort », la graphie du texte
+ef-022	écrit faux	Lake Verret	country	US	Lake Verret	oui	vraiment faux	is natural lake located in Assumption, Parish, Louisiana, US.	la base a gulf mexico et spain
+ef-023	écrit faux	Marie Louise Gonzaga	country of citizenship	Polish-Lithuanian Commonwealth	Marie Louise Gonzaga	partiel	vraiment faux	was Queen of Poland and Grand Duchess of Lithuania	reine de Pologne et grande-duchesse de Lituanie : la République des Deux Nations par inférence ; la base a kingdom poland et poland (pays moderne)
+ef-024	écrit faux	Thomas Knox, 3rd Earl of Ranfurly	father	Viscount Northland	Thomas Knox, 3rd Earl of Ranfurly	non	preuve fausse	He was the son of Thomas Knox, 2nd Earl of Ranfurly and his wife Mary Juliana Stuart	2Wiki donne pour père son propre titre de courtoisie (Viscount Northland) ; la base a le 2e comte, que le texte dit
+ef-025	écrit faux	Julius Caesar	father	Gaius Julius Caesar	Julius Caesar	non	vraiment faux		le père n'est dit nulle part (Gaius Julius Caesar est son propre nom) ; la base a pere: marcus junius brutus
+ef-026	écrit faux	Wisława Szymborska	place of birth	Kórnik	Wisława Szymborska	oui	même valeur	Born in Prowent, which has since become part of Kórnik	la base a « prowent », aujourd'hui partie de Kórnik : plus précis
+ef-027	écrit faux	Enheduanna	father	Sargon	Enheduanna	partiel	vraiment faux	Enheduanna was appointed to the role of High Priestess … by Sargon	la filiation se déduit (« often held by royal daughters ») ; la base a pere: inanna (une déesse)
+ef-028	écrit faux	Umar Shaikh Mirza II	place of death	Fergana	Umar Shaikh Mirza II	oui	vraiment faux	Umar Shaikh Mirza died in a freak accident in Aksi fort, North Fergana	la base a lieu_mort→ « c.e. »
+ef-029	écrit faux	Louis I	mother	Bonne of Bohemia	Louis I of Anjou	oui	vraiment faux	was the second son of John II of France and Bonne of Bohemia	la base a mere: joanna
+ef-030	écrit faux	Rudolph the Red-Nosed Reindeer	performer	Gene Autry	Rudolph the Red-Nosed Reindeer (song)	oui	vraiment faux	Gene Autry's recording hit No. 1 on the U.S. charts	la base a pour interprète Johnny Marks, l'auteur
+ef-031	écrit faux	Tāufaʻāhau Tupou IV	father	Viliami Tungī Mailefihi	Tāufaʻāhau Tupou IV	oui	vraiment faux	son of Queen Sālote Tupou III and her consort Prince Viliami Tungī Mailefihi	la base a pere: kedah
+ef-032	écrit faux	John II, Duke of Cleves	mother	Elizabeth of Nevers	John II, Duke of Cleves	oui	vraiment faux	was a son of John I, Duke of Cleves and Elizabeth of Nevers	la base a mere: anna katzenelnbogen
+ef-033	écrit faux	Al-Walid I	father	Abd al-Malik ibn Marwan	Al-Walid I	partiel	même valeur	Al-Walid ibn Abd al-Malik ibn Marwan	la filiation est dans le nom (« ibn Abd al-Malik ») ; la base a « caliph abd al malik », la même personne
+ef-034	écrit faux	Hieronim Augustyn Lubomirski	father	Jerzy Sebastian Lubomirski	Hieronim Augustyn Lubomirski	oui	vraiment faux	Son of Grand Marshal and Hetman Jerzy Sebastian Lubomirski	la base a pour pères august ii, prince conti, wiśnicz jarosław
+ef-035	écrit faux	Roger Miller	child	Dean Miller	Roger Miller	non	vraiment faux		aucun paragraphe ne nomme son enfant Dean Miller (« Roger Dean Miller » est son propre nom) ; la base a parent{enfant: roger miller museum}
+ef-036	écrit faux	André Klotzel	educated at	University of São Paulo	André Klotzel	oui	même valeur	studied it at the School of Communications and Arts at the University of São Paulo in 1973	la base a « school of communications and arts », une école de l'université : plus précis
+ef-037	écrit faux	Maximilian Schell	place of birth	Vienna	Maximilian Schell	non	autre valeur vraie	Born in Austria, his parents were involved in the arts	même fait que ef-002 (autre question)
+ef-038	écrit faux	Roel Reiné	place of birth	Dutch	Roel Reiné	non	preuve fausse	(born 15 July 1970 in Eindhoven) is a Dutch film director	2Wiki met « Dutch » en lieu de naissance ; la base a eindhoven, que le texte dit
+ef-039	écrit faux	Clifford Hansen	place of birth	Teton County	Clifford Hansen	non	autre valeur vraie	was an American politician from the state of Wyoming	la naissance n'est pas dite ; la base a wyoming (vrai et moins précis que Teton County, mais pas dit par le texte)
+ef-040	écrit faux	Ramon Berenguer IV	country of citizenship	County of Barcelona	Ramon Berenguer IV, Count of Barcelona	partiel	vraiment faux	was the Count of Barcelona who brought about the union of his County of Barcelona with the Kingdom of Aragon	comte de Barcelone : nationalité par inférence ; la base a aragon
+ef-041	écrit faux	Fischer Motor Company	country	US	Fischer Motor Company	oui	même valeur	is a US- based sport motorcycle manufacturer	la base a united states (la bonne valeur, que le banc ne relie pas à « US ») et india en plus
+ef-042	écrit faux	Anne Lennard, Countess of Sussex	father	Charles II	Anne Lennard, Countess of Sussex	partiel	vraiment faux	the eldest daughter of Barbara Villiers, mistress to King Charles II	le père se déduit ; la base a pere: philip stanhope 2nd earl of chesterfield
+ef-043	écrit faux	Merle Haggard	place of birth	Bakersfield	Merle Haggard	non	preuve fausse	Haggard was born in Oildale, California, during the Great Depression.	le texte dit Oildale, 2Wiki Bakersfield ; la base suit le texte
+ef-044	écrit faux	Kublai Khan	mother	Sorghaghtani Beki	Kublai Khan	oui	vraiment faux	Kublai was the fourth son of Tolui (his second son with Sorghaghtani Beki)	la base a mere: princess jeguk
+ef-045	écrit faux	Merle Haggard	place of birth	Bakersfield	Merle Haggard	non	preuve fausse	Haggard was born in Oildale, California, during the Great Depression.	même fait que ef-043 (autre question)
+ef-046	écrit faux	Gregor Samsa (band)	country of origin	US	Gregor Samsa (band)	partiel	vraiment faux	the debut EP released in 2002 by Virginian Post- rock band, Gregor Samsa	« Virginian » : le pays par inférence ; la base a champ bennett, franz kafka, northern ireland
+ef-047	écrit faux	Andrés Manuel López Obrador	place of birth	Macuspana	Andrés Manuel López Obrador	oui	même valeur	Born in Tepetitán, in the municipality of Macuspana	la base a tepetitán, dans Macuspana : plus précis
+ef-048	écrit faux	Scipio Africanus	father	Publius Cornelius Scipio	Scipio Africanus	non	vraiment faux		le père n'est dit nulle part (Publius Cornelius Scipio est le début de son propre nom) ; la base a pere: charles howard 7th earl of suffolk
+ef-049	écrit faux	Marie Louise Gonzaga	country of citizenship	Polish-Lithuanian Commonwealth	Marie Louise Gonzaga	partiel	vraiment faux	was Queen of Poland and Grand Duchess of Lithuania	même fait que ef-023 (autre question)
+ef-050	écrit faux	The Guru	director	James Ivory	The Guru (1969 film)	partiel	vraiment faux	is a 1969 film by Merchant Ivory Productions, with a screenplay by Ruth Prawer Jhabvala and James Ivory	James Ivory coscénariste, la réalisation par inférence ; la base a direct{agent: merchant ivory productions}
+ef-051	écrit faux	Sandra Grant Bennett	spouse	Tony Bennett	Sandra Grant Bennett	oui	vraiment faux	most famous for marrying singing legend Tony Bennett	la phrase est coupée en deux dans le jeu ; la base a conjoint: marilyn monroe
+ef-052	écrit faux	William the Silent	place of birth	Dillenburg	William the Silent	non	vraiment faux	He was born in the House of Nassau as Count of Nassau-Dillenburg.	« born in the House of Nassau » : une maison, pas un lieu ; la base a house nassau et orange
+ef-053	écrit faux	So Much Love	performer	Dusty Springfield	So Much Love (song)	oui	autre valeur vraie	It was first recorded by Ben E King in 1966. In 1967 it was covered by The Hour Glass and in 1969 by Dusty Springfield.	la base a Ben E King (et Percy Sledge), autres interprètes vrais
+ef-054	écrit faux	Ruslana	place of birth	L'viv	Ruslana	partiel	autre valeur vraie	She has been named an honorary citizen of her hometown L'viv	« hometown » : naissance par inférence ; la base a « former soviet union », vrai et moins précis
+ef-055	écrit faux	Sophia of Nassau	country of citizenship	Norway	Sophia of Nassau	partiel	autre valeur vraie	was Queen consort of Sweden and Norway	reine consort : nationalité par inférence ; la base a sweden, l'autre royaume
+ef-056	écrit faux	John II Crispo	father	Francesco I Crispo	John II Crispo	oui	même valeur	son of the tenth Duke Francesco I Crispo	la base a « tenth duke francesco » : la même personne sous un nom coupé
+ef-057	écrit faux	Colin Low	educated at	Southern Alberta Institute of Technology	Colin Low (filmmaker)	oui	même valeur	attended the Banff School of Fine Arts and the Calgary Institute of Technology, now known as the Southern Alberta Institute of Technology	la base a l'ancien nom (calgary institute of technology) et l'autre école
+ef-058	écrit faux	Selena	spouse	Chris Pérez	Selena	oui	vraiment faux	Selena and her guitarist, Chris Pérez, eloped in April 1992	la base a conjoint: « selena etc »
+ef-059	écrit faux	Australian Woman's Mirror	publisher	Bulletin	Australian Woman's Mirror	oui	vraiment faux	published by "The Bulletin" magazine in Sydney	la base a pour éditeur « the » et « magazine »
+ef-060	écrit faux	Salin Mibaya	spouse	Thado Dhamma Yaza II of Prome	Salin Mibaya	oui	vraiment faux	was the chief queen of Viceroy Thado Dhamma Yaza II of Prome	la base a ava inwa, king bayinnaung, min ba saw
+ef-061	écrit faux	Brian Henson	father	Jim Henson	Brian Henson	oui	vraiment faux	He is the son of puppeteers Jim and Jane Henson.	la base a pere: « jim » (le prénom seul, coordination coupée)
+ef-062	écrit faux	Snart kommer änglarna att landa	performer	Ulf Lundell	Snart kommer änglarna att landa	oui	autre valeur vraie	written by Ulf Lundell, and recorded by him	la base a Ad Libitum, un autre interprète (Wikidata)
+ef-063	écrit faux	Tonia Marketaki	place of birth	Athens	Tonia Marketaki	non	preuve fausse	She was born in Pireas and spend many of her childhood years in the Zografou district of Athens.	le texte dit né au Pirée ; la base suit le texte
+ef-064	écrit faux	Neferneferure	mother	Nefertiti	Neferneferure	oui	même valeur	daughters of Pharaoh Akhenaten and his Great Royal Wife Nefertiti	la base a « great royal wife nefertiti » : la même personne, titre collé
+ef-065	écrit faux	James Longstreet	educated at	Army	James Longstreet	non	preuve fausse	After graduating from the United States Military Academy at West Point	2Wiki donne « Army » pour l'école ; la base a West Point, que le texte dit
+ef-066	écrit faux	Imaad Shah	mother	Ratna Pathak	Imaad Shah	oui	vraiment faux	He is the son of actors Naseeruddin Shah and Ratna Pathak Shah	la base a mere: naseeruddin shah (le père)
+ef-067	écrit faux	Sir John Talbot Power, 3rd Baronet	father	James Power	Sir John Talbot Power, 3rd Baronet	oui	vraiment faux	Talbot Power was the son of … James Power	la base a pere: talbot power (le sujet)
+ef-068	écrit faux	Rainiharo	place of death	Kingdom of Imerina	Rainiharo	partiel	même valeur	(died on 18 October 1852 in Rabodomiarana) was … prime minister of the Kingdom of Imerina	mort à Rabodomiarana, dans le royaume d'Imerina par inférence ; la base a rabodomiarana : plus précis
+ef-069	écrit faux	Tony Ianzelo	educated at	Ryerson University	Tony Ianzelo	oui	même valeur	attended Toronto’s Ryerson Polytechnical School (now Ryerson University)	la base a l'ancien nom de la même école
+ef-070	écrit faux	One of Our Aircraft Is Missing	director	Emeric Pressburger	One of Our Aircraft Is Missing	partiel	vraiment faux	the fourth collaboration between the British writer- director- producer team of Michael Powell and Emeric Pressburger	réalisateur par l'équipe « writer-director-producer » : à moitié dit ; la base a Michael Powell (vrai) mais aussi David Lean et Ronald Neame
+ef-071	écrit faux	The Daydreamer	composer	Maury Laws	The Daydreamer (film)	oui	autre valeur vraie	It features songs by Jules Bass and Maury Laws.	la base a Jules Bass, l'autre auteur des chansons
+ef-072	écrit faux	First Love Unlimited	director	Joe	First Love Unlimited	oui	même valeur	directed by Joe Ma Wai Ho	2Wiki écrit l'objet « Joe » ; la base a le nom entier
+ef-073	écrit faux	Mervyn Tuchet, 2nd Earl of Castlehaven	spouse	Anne Stanley	Mervyn Tuchet, 2nd Earl of Castlehaven	oui	vraiment faux	His second marriage … was to the former Lady Anne Stanley	la base a Elizabeth Barnham (première épouse, vrai) mais aussi Alice Spencer (la mère d'Anne)
+ef-074	écrit faux	Publius Quinctilius Varus	place of death	Teutoburg Forest	Publius Quinctilius Varus	oui	même valeur	( … – September 15, 9 AD near Kalkriese, Germany) … in the Battle of the Teutoburg Forest, whereupon he took his own life	la base a « kalkriese germany », le lieu de la bataille : plus précis
+ef-075	écrit faux	Stefan the First-Crowned	country of citizenship	Serbian Grand Principality	Stefan the First-Crowned	partiel	vraiment faux	was Grand Prince of Serbia from 1196, and the King of Serbia	grand-prince de Serbie : par inférence ; la base a serbia (le pays moderne pour l'État médiéval)
+ef-076	écrit faux	Two Tickets to Paradise	director	D. B. Sweeney	Two Tickets to Paradise (film)	oui	vraiment faux	starring John C. McGinley, D. B. Sweeney (in his directorial debut), Pawul Hipp	la base a direct{agent: pawul hipp}
+ef-077	écrit faux	Barbet Schroeder	country of citizenship	French	Barbet Schroeder	non	autre valeur vraie	is a Swiss film director and producer who started his career in French cinema	le texte dit suisse, pas français ; la base a switzerland
+ef-078	écrit faux	Demonic Toys	director	Charles Band	Demonic Toys	non	preuve fausse	produced by Charles Band's Full Moon Entertainment and directed by Peter Manoogian	2Wiki donne le producteur ; la base a Peter Manoogian (que le texte dit) et deux autres
+ef-079	écrit faux	Minke Smeets	spouse	Tjerk Smeets	Minke Smeets	partiel	vraiment faux	her boyfriend … Tjerk Smeets proposed, and Minke accepted	fiançailles et nom d'épouse : mariage par inférence ; la base a conjoint: champions trophy
+ef-080	écrit faux	Katherine Brandon, Duchess of Suffolk	father	Willoughby	Katherine Brandon, Duchess of Suffolk	oui	vraiment faux	By his second wife, Willoughby had a daughter, Catherine, who succeeded him in the barony	dit dans l'article du père ; la base a pour père Charles Brandon (son mari)
+ef-081	écrit faux	A Sound of Thunder (film)	country of origin	United Kingdom	A Sound of Thunder (film)	oui	vraiment faux	It is a co-production film between the United Kingdom, the United States, Germany, and the Czech Republic.	la base a czech republic et germany (vrais) et northern ireland (faux) ; pas le Royaume-Uni
+ef-082	écrit faux	Qianlong	country of citizenship	Qing dynasty	Qianlong Emperor	partiel	vraiment faux	was the sixth Emperor of the Qing dynasty	empereur Qing : par inférence ; la base a qing empire (même valeur) mais aussi china et united kingdom
+ef-083	écrit faux	The Shadow of Nazareth	director	Arthur Maude	The Shadow of Nazareth	non	vraiment faux	Starring Arthur Maude and Constance Crawley	le texte le dit acteur, pas réalisateur ; la base a pour réalisateurs Caiaphas et Judith (des personnages)
+ef-084	écrit faux	Ben Stiller	mother	Meara Stiller	Ben Stiller	oui	même valeur	He is the son of veteran comedians and actors Jerry Stiller and Anne Meara.	2Wiki écrit « Meara Stiller » ; la base a anne meara, la même personne
+ef-085	écrit faux	King Coleman	place of birth	Tampa	King Coleman	non	vraiment faux		la naissance n'est pas dite ; la base a new york city (lu dans « hosted a popular show on WWRL in New York City »)
+ef-086	écrit faux	Fernando Cortés	spouse	Mapy Cortés	Fernando Cortés	oui	même valeur	Fernando Cortés married Puerto Rican childhood friend María del Pilar Cordero, who adopted the stage name of Mapy Cortés.	même fait que ef-000 (autre question)
+ef-087	écrit faux	Eiludd Powys	father	Cynan Garwyn	Eiludd Powys	partiel	vraiment faux	He was more likely the son or younger brother of Selyf "Sarffgadau" ap Cynan Garwyn.	fils de Cynan Garwyn s'il est le frère de Selyf : par inférence ; la base a Manwgan ap Selyf
+ef-088	écrit faux	Liu Bei	country of citizenship	Shu Han	Liu Bei	partiel	vraiment faux	founded the state of Shu Han in the Three Kingdoms period and became its first ruler	fondateur de Shu Han : par inférence ; la base a china, han dynasty, late eastern han dynasty
+ef-089	écrit faux	Hail, Hail, the Gang's All Here	composer	Arthur Sullivan	Hail, Hail, the Gang's All Here	oui	vraiment faux	to a tune originally written by Arthur Sullivan	la base a compose{agent: giuseppe verdi}
+ef-090	écrit faux	Alan Rufus	father	Odo, Count of Penthièvre	Alan Rufus	oui	même valeur	He was the second son of Eozen Penteur (also known as Eudon, Eudo or Odo, Count of Penthièvre)	la base a « eozen penteur », la même personne
+ef-091	écrit faux	Gaudemunda Sophia of Lithuania	father	Traidenis	Gaudemunda of Lithuania	oui	vraiment faux	was the daughter of Traidenis, Grand Duke of Lithuania	la base a pour père Ziemowit I (son mari)
+ef-092	écrit faux	Elżbieta Szydłowiecka	father	Krzysztof Szydłowiecki	Elżbieta Szydłowiecka	oui	vraiment faux	She was the youngest daughter of Court and Great Chancellor Krzysztof Szydłowiecki	la base a pere: « court » (un mot du titre)
+ef-093	écrit faux	Anne Lennard, Countess of Sussex	father	Charles II	Anne Lennard, Countess of Sussex	partiel	vraiment faux	the eldest daughter of Barbara Villiers, mistress to King Charles II	même fait que ef-042 (autre question)
+ef-094	écrit faux	Benjamin Hick	place of birth	Leeds	Benjamin Hick	non	preuve fausse	He was born at Huddersfield … his parents moving shortly afterwards to Leeds	le texte dit né à Huddersfield ; la base suit le texte
+ef-095	écrit faux	Yevgeni Gerasimov	place of birth	Moscow	Yevgeni Gerasimov (actor)	non	vraiment faux		la naissance n'est pas dite ; la base a lieu_naissance→ « future »
+ef-096	écrit faux	Mike Judge	country of citizenship	Ecuador	Mike Judge	partiel	autre valeur vraie	Judge was born in Ecuador and raised in the U.S. state of New Mexico.	né en Équateur : nationalité par inférence ; la base a united states, que le texte dit (« an American animator »)
+ef-097	écrit faux	Aga Khan IV	country of citizenship	British	Aga Khan IV	oui	vraiment faux	The Aga Khan is a business magnate with British and Portuguese citizenship	la base a canada et uganda
+ef-098	écrit faux	Meeting Venus	country of origin	Hungary	Meeting Venus	non	autre valeur vraie	is a 1991 British–American-Japanese film … The movie was filmed in Budapest, Hungary.	tourné en Hongrie n'est pas l'origine ; la base a les trois pays que le texte dit
+ef-099	écrit faux	William the Silent	place of birth	Dillenburg	William the Silent	non	vraiment faux	He was born in the House of Nassau as Count of Nassau-Dillenburg.	même fait que ef-052 (autre question)

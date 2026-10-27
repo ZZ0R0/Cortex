@@ -147,7 +147,8 @@ def lisible_score(s: dict) -> list[str]:
     """Le texte du score d'ingestion exact (la section INGESTION EXACTE du `.txt` du banc)."""
     def p(x):
         return f"{x:.1%}" if isinstance(x, (int, float)) else "—"
-    l = [f"INGESTION EXACTE (PLAN §8.15 : écrit juste / faits que les paragraphes disent, jugés à la lecture) : "
+    l = [f"INGESTION EXACTE, ASYMÉTRIQUE (PLAN §8.15 : écrit juste / faits que les paragraphes disent ; le « dit » n'est jugé que sur les "
+         f"« non écrit », voir §8.17 pour le symétrique) : "
          f"dits clairement {s['ecrit_juste']:,} / {s['dits']:,} = {p(s['score_dits'])} · avec partiels {s['ecrit_juste']:,} / "
          f"{s['dits_avec_partiels']:,} = {p(s['score_avec_partiels'])}",
          f"  dénominateur = écrit juste {s['ecrit_juste']:,} + écrit faux {s['ecrit_faux']:,} + non écrit dit {s['non_ecrit_oui']:,} "
