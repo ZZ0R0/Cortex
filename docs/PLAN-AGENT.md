@@ -464,10 +464,11 @@ entier (180 fichiers) = 862 521 opérations, 339 650 nœuds, 5 458 calques, 99 M
 
 ## 10.3 — Le schéma et la portée `✅`
 
-**Le schéma** déclare 81 types (un par classe `ast` de Python 3.13 — les 63 classes d'instructions, d'expressions et de motifs y sont,
-test à l'appui —, plus `nom`, `variable`, `commentaire`, `natif`, `module_externe`, `membre_externe` et les calques), les rôles de
-structure et de renvoi (`référence`, `appelle`, `importe`, `attribut_de`, `hérite`), les rôles de rang créés à la demande
-(`argument#1…argument#28`, chacun avec `base` et `rang`), les règles `contient` et `partie` (quel rôle sur quel type, vers quelle
+**Le schéma** déclare 73 types (les 63 classes `ast` d'instructions, d'expressions et de motifs de Python 3.13 y sont toutes, test à
+l'appui — plusieurs classes partagent un type : `For` et `AsyncFor` sont `boucle_pour` —, plus `nom`, `variable`, `commentaire`,
+`natif`, `module_externe`, `membre_externe` et les calques), 54 rôles de structure et de renvoi (`référence`, `appelle`, `importe`,
+`attribut_de`, `hérite` pour les renvois), 961 rôles de rang créés à la demande (`argument#1…argument#37`, `corps#1…`, chacun avec
+`base` et `rang`), les règles `contient` et `partie` (quel rôle sur quel type, vers quelle
 famille, ordonné ou non), et les **règles de résolution** : `portee`, `invisible_depuis_l_interieur {classe}`,
 `evalue_dans_l_englobant` (décorateurs, défauts, annotations, bases, source de la première clause d'une compréhension),
 `lie_dans_l_englobant` (le `:=` dans une compréhension), `declaration` (`global`, `nonlocal`), `ordre_de_resolution`, `implicite`.
@@ -570,9 +571,12 @@ Les points à régler avant le branchement, mesurés :
    `🔸` Proposé : une partie `à: <octet de début>` dans le squelette des nœuds venus du texte (un nombre est un nœud, D45 ; au plus
    ≈ 100 000 nombres distincts, la taille du plus grand fichier) — l'occurrence devient unique, `matching` sur la forme sans cette partie
    retrouve toujours les lignes semblables (subsomption, D47). Autre voie : des nœuds-occurrences non hash-consés (`put_in`).
-2. `⬜` **La règle de classe dans `resolve_name`.** `resolve_name(texte, calque)` remonte les calques ; la règle Python
-   `invisible_depuis_l_interieur {classe}` (une méthode ne voit pas les noms de sa classe) n'y est pas : sans elle, `resolve_name`
-   rendrait le `a` de la classe pour le `a` lu dans une méthode. D'ici là, les renvois `référence` écrits par l'analyseur font foi.
+2. `⬜` **Les règles de Python dans `resolve_name`.** `resolve_name(texte, calque)` (takalaya `calque.rs`, `resolve_scoped`, lu le
+   27 octobre) remonte TOUT le chemin des calques, avec leurs imports, puis la base. Deux règles de Python n'y sont pas : (a)
+   `invisible_depuis_l_interieur {classe}` — sans elle, le `a` lu dans une méthode rendrait le `a` de la classe ; (b) `arret
+   {fichier}` — après le fichier, Python va aux natifs, pas au dossier ni au projet ; il faudra un `import_calque(fichier, natifs)`
+   (le calque `python:natifs` est un frère du dossier, pas un ancêtre) ou les natifs dénotés plus haut. D'ici là, les renvois
+   `référence` écrits par l'analyseur font foi.
 3. `⬜` **Les règles de résolution comme nœuds** : elles sont des données dans les opérations, à écrire en nœuds et arêtes du calque de
    schéma (`add_rule` ne couvre que des triplets source → cible).
 4. `⬜` **Les appels non résolus (37,8 %)** : des méthodes de valeurs dont le type n'est pas connu sans inférence de types ; hors de ce
