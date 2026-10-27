@@ -252,7 +252,11 @@ class InterfaceGenerative:
         reseau = construire_reseau(**sauve["config"])
         reseau.load_state_dict(sauve["etat"])
         reseau.to(appareil).eval()
-        tok = charger_tokeniseur(Path(sauve.get("tokeniseur", CHEMIN_TOKENISEUR)))
+        # le chemin enregistré est absolu : s'il n'existe plus (modèle entraîné dans un autre dossier), le tokeniseur posé à côté du modèle
+        chemin_tok = Path(sauve.get("tokeniseur", CHEMIN_TOKENISEUR))
+        if not chemin_tok.exists():
+            chemin_tok = Path(chemin).with_name(chemin_tok.name)
+        tok = charger_tokeniseur(chemin_tok)
         return cls(reseau, tok, appareil, sauve.get("infos"))
 
     def encoder_textes(self, textes: list[str]):

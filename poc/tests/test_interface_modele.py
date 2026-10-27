@@ -35,3 +35,14 @@ def test_tokeniseur(tmp_path):
     assert "<f>" in e.tokens and "<r>" in e.tokens
     assert M.nombre_de_parametres(M.construire_reseau(vocabulaire=300, d=32, couches_encodeur=1, couches_decodeur=1, tetes=4,
                                                      cachee=64)) > 0
+
+
+def test_charger_tokeniseur_a_cote_du_modele(tmp_path):
+    # le modèle garde le chemin absolu de son tokeniseur ; entraîné dans un autre dossier (supprimé depuis), il prend celui posé à côté
+    M.apprendre_tokeniseur(["<f> Ruth <r> instance of <o> impact crater", "Ruth is an impact crater."] * 20,
+                           tmp_path / "interface_generative.tokeniseur.json", taille=300)
+    config = dict(vocabulaire=300, d=32, couches_encodeur=1, couches_decodeur=1, tetes=4, cachee=64)
+    torch.save({"config": config, "etat": M.construire_reseau(**config).state_dict(),
+                "tokeniseur": "/dossier/disparu/interface_generative.tokeniseur.json"}, tmp_path / "interface_generative.pt")
+    modele = M.InterfaceGenerative.charger(tmp_path / "interface_generative.pt", appareil="cpu")
+    assert "<f>" in modele.tokeniseur.encode("<f> Ruth").tokens
