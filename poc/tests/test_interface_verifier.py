@@ -192,7 +192,7 @@ def test_pays_colle_a_une_autre_valeur():
 def test_mot_hors_des_faits_et_valeur_repetee():
     # (v2) relues dans les sorties vérifiées du test et de eval-externes
     e = V.Entree([("Azerbaijan", "basic form of government", "semi-presidential republic")])
-    assert V.mots_hors_des_faits("The Azerbaijan basic is a semi-presidential repcra.", e) == ["basic", "repcra"]
+    assert V.mots_hors_des_faits("The Azerbaijan basic is a semi-presidential repcra.", e) == ["repcra"]   # « basic » : de la relation
     e = V.Entree([("Enrique Fernando", "place of birth", "Manila")])
     assert V.mots_hors_des_faits("Enrique Fernando was born in saxophonist.", e) == ["saxophonist"]
     assert V.mots_hors_des_faits("Enrique Fernando was born in Manila.", e) == []
@@ -212,3 +212,12 @@ def test_lieu_fabrique_pour_un_sujet_qui_a_ses_lieux():
                     for _ in demandes]
     r = V.Verificateur(lecteur=Lit()).relire(["Al-Qurna District is a district of the Basra Governorate, Iraq."], [V.Entree(faits)])[0]
     assert not r.verifiee
+
+
+def test_gabarit_sans_fausse_alerte():
+    e = V.Entree([("Central Jakarta", "country", "Indonesia"), ("Plaza Senayan", "instance of", "shopping mall"),
+                  ("Plaza Senayan", "country", "Indonesia"), ("Plaza Senayan", "located in the administrative territorial entity", "Central Jakarta")])
+    assert not V.proposition_repetee("Central Jakarta is in Indonesia and Plaza Senayan is a shopping mall and is in Indonesia and is "
+                                     "located in Central Jakarta.", e)
+    e = V.Entree([("Komodo", "genre", "horror film")])
+    assert V.mots_hors_des_faits("The genre of Komodo is horror film.", e) == []

@@ -219,6 +219,11 @@ def gabarit(relation: str, forme: str, sujet: str, objet: str = "") -> str:
         # une relation au participe (« located on astronomical body », « followed by », « replaced by ») : « {S} is {relation} {O} »
         table = {"prop": "{S} is {relation} {O}", "rel": "which is {relation} {O}", "gn": "what {S} is {relation}",
                  "qi": "what {S} is {relation}"}
+    if table is None and relation.endswith(" of"):
+        # (v2) une relation qui finit par « of » (« capital of », « facet of ») : (Magnolia, capital of, Columbia County) → « Magnolia is
+        # the capital of Columbia County » (le gabarit général écrivait « The capital of of Magnolia is Columbia County », à l'envers)
+        table = {"prop": "{S} is the {relation} {O}", "rel": "which is the {relation} {O}", "gn": "what {S} is the {relation}",
+                 "qi": "what {S} is the {relation}"}
     table = table or {"prop": "The {relation} of {S} is {O}", "rel": "whose {relation} is {O}", "gn": "the {relation} of {S}",
                       "qi": "what the {relation} of {S} is"}
     if forme in ("prop", "rel") and relation in GENTILE and est_gentile(objet):

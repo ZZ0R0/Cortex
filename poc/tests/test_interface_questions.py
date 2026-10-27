@@ -74,3 +74,9 @@ def test_conclusion_seulement_sur_des_pays():
     assert conclusion_des_faits("Are Moredun Creek and Tuggeranong Creek both located in the same country?",
                                 [["Moredun Creek", "closest", "Claro River"], ["Claro River", "country", "Brazil"],
                                  ["Tuggeranong Creek", "patient→lieu(locate)", "district"]]) is None
+
+
+def test_gabarit_des_relations_en_of():
+    from intellect.interface_questions import rendre_chaine
+    assert rendre_chaine([("Magnolia, Arkansas", "capital of", "Columbia County, Arkansas")]) == \
+        "Magnolia, Arkansas is the capital of Columbia County, Arkansas"

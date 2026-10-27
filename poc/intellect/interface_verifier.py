@@ -291,7 +291,9 @@ def mots_hors_des_faits(phrase: str, entree: "Entree") -> list[str]:
     semi-presidential repcra. » → [basic, repcra] ; « Enrique Fernando was born in saxophonist. » → [saxophonist] ; « The Third Man is a
     1949 film directed by Carol Reed. » sans fait « instance of film » → [film] (une sorte que les faits ne donnent pas)."""
     from intellect.interface_jeu import mots_admis
-    admis = mots_admis({r for _, r, _ in entree.faits}) | _mots_des_gabarits()
+    # (le gabarit général dit le nom de la relation : « the genre of Komodo is horror film »)
+    admis = mots_admis({r for _, r, _ in entree.faits}) | _mots_des_gabarits() | \
+        {w for _, r, _ in entree.faits for w in re.findall(r"[a-z]+", r.lower())}
     if entree.question:
         admis = admis | {w.lower() for w in re.findall(r"\w+", entree.question)}
     return list(dict.fromkeys(w for w in re.findall(r"\w+", phrase)
@@ -333,7 +335,7 @@ def valeur_repetee(phrase: str, entree: "Entree") -> list[str]:
 
 def proposition_repetee(phrase: str, entree: "Entree") -> bool:
     """Le même fait dit deux fois : dans chaque segment (coupé aux « : » et « . »), les valeurs de l'entrée remplacées par une marque par
-    valeur, une suite d'au moins 4 jetons qui contient une marque et revient plus loin. Exemple : « Francis Dundas is a citizen of United
+    valeur, une suite d'au moins 4 jetons qui contient deux marques (un sujet et un objet) et revient plus loin. Exemple : « Francis Dundas is a citizen of United
     Kingdom, and Francis Dundas is a citizen of United Kingdom. » → vrai ; « … Lothar Mendes, who is a citizen of Germany, and … John G.
     Adolfi, who is a citizen of United States » → faux (les marques diffèrent)."""
     valeurs = sorted({x for f in entree.faits for x in (f[0], f[2]) if x != INCONNU and cle(x) and cle(x) not in MOTS_OUTILS},
@@ -347,7 +349,7 @@ def proposition_repetee(phrase: str, entree: "Entree") -> bool:
             vues = {}
             for i in range(len(mots) - n + 1):
                 g = tuple(mots[i:i + n])
-                if not any(m.startswith("§") for m in g):
+                if len({m for m in g if m.startswith("§")}) < 2:      # un fait entier : son sujet et son objet
                     continue
                 if g in vues and vues[g] + n <= i:
                     return True
@@ -748,8 +750,7 @@ class Verificateur:
                                  for f in e.faits for v in (f[0], f[2]))
                 # (et un lieu lu pour un sujet qui a ses propres lieux dans l'entrée doit en être atteignable par les faits d'inclusion :
                 # « Al-Qurna District is a district of the Basra Governorate » quand l'entrée met Al-Qurna dans Võru County est fabriqué)
-                if r in INCLUSION | LOCALISATION_DU_SUJET and not une_valeur and lieux_du_sujet(h, e.faits) \
-                        and not any(_meme(t, x) for x in lieux_du_sujet(h, e.faits)):
+                if r in INCLUSION | LOCALISATION_DU_SUJET and lieu_fabrique(h, t, e.faits):
                     relues.append((h, r, t))
                     continue
                 if any(r in f for f in FAMILLES_TOLEREES) and not lien_strict and (confusion or une_valeur):
@@ -782,6 +783,27 @@ def lieux_du_sujet(sujet: str, faits: list[tuple[str, str, str]]) -> list[str]:
                 atteints.append(suivant)
                 file.append(suivant)
     return atteints
+
+
+def lieu_fabrique(h: str, t: str, faits: list[tuple[str, str, str]]) -> bool:
+    """Un fait de lieu lu (h dans t) que l'entrée contredit par omission : h est un sujet de l'entrée qui a ses propres lieux, t est une
+    valeur de l'entrée écrite en entier, et rien ne met h dans t — ni de proche en proche (`lieux_du_sujet`), ni à l'envers (t dans h :
+    le lecteur a inversé), ni par un sujet situé dans les deux (S in h et S in t : « a hromada of Ukraine, located in Sievierodonetsk
+    Raion »), et t n'est pas un morceau du nom de h (« Grambling, Louisiana » lu dans « Louisiana »). Exemple : « Al-Qurna District is a
+    district of the Basra Governorate » quand l'entrée met Al-Qurna dans Võru County et Basra Governorate en Irak → vrai."""
+    ch, ct = cle(h), cle(t)
+    sujets = {cle(s) for s, _, _ in faits}
+    valeurs = {cle(v) for f in faits for v in (f[0], f[2])}
+    if ch not in sujets or ct not in valeurs or f" {ct} " in f" {ch} " or f" {ch} " in f" {ct} ":
+        return False
+    lieux_h = lieux_du_sujet(h, faits)
+    if not lieux_h or any(_meme(t, x) for x in lieux_h) or any(_meme(h, x) for x in lieux_du_sujet(t, faits)):
+        return False
+    for s in sujets:
+        lieux_s = [cle(x) for x in lieux_du_sujet(s, faits)]
+        if ch in lieux_s and ct in lieux_s:
+            return False
+    return True
 
 
 def sujet_intermediaire(phrase: str, h: str, r: str, t: str, e: "Entree") -> bool:
