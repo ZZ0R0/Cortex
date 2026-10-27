@@ -221,3 +221,22 @@ def test_gabarit_sans_fausse_alerte():
                                      "located in Central Jakarta.", e)
     e = V.Entree([("Komodo", "genre", "horror film")])
     assert V.mots_hors_des_faits("The genre of Komodo is horror film.", e) == []
+
+
+def test_date_pretee_au_mauvais_sujet():
+    # (v2) lu dans les réponses : « … and the Bag Man was released in 1970 » (2014 dans les faits), vérifiée par la v1 des règles
+    q = "Which film came out first, Una Prostituta or The Bag Man?"
+    e = V.Entree([("Una prostituta", "publication date", "1970"), ("The Bag Man", "publication date", "2014")], q)
+    assert V.dates_pretees("Una prostituta came out first: Una prostituta was released in 1970 and the Bag Man was released in 1970.", e) \
+        == ["1970 (The Bag Man)"]
+    assert V.dates_pretees("Una prostituta came out first: Una prostituta was released in 1970 and the Bag Man was released in 2014.", e) \
+        == []
+    e = V.Entree([("X Y", "date of birth", "1900-05-12"), ("X Y", "place of birth", "Paris")])
+    assert V.dates_pretees("X Y was born in Paris on 12 May 1900.", e) == []
+
+
+def test_morceau_du_nom_pris_pour_un_lieu():
+    # (v2) lu : « Newcomb High School is a high school located in Newcomb, New Mexico, USA. » — Newcomb n'est dans aucun fait
+    faits = [("Newcomb High School", "located in the administrative territorial entity", "New Mexico"), ("Newcomb High School", "country", "USA")]
+    assert V.noms_coupes("Newcomb High School is a high school located in Newcomb, New Mexico, USA.", faits) == ["Newcomb"]
+    assert V.noms_coupes("Newcomb High School is a high school in New Mexico, USA.", faits) == []

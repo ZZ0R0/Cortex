@@ -466,7 +466,8 @@ def phrase_de_reponse(question: str, reponse: str | None, faits: list[tuple[str,
             sujets.append(s)
     objets = {cle(o) for _, _, o in faits}
     tetes = [s for s in sujets if cle(s) not in objets]
-    if type_question in ("comparison", "bridge_comparison") or cle(reponse) in ("yes", "no"):
+    if type_question in ("comparison", "bridge_comparison") or cle(reponse) in ("yes", "no") or \
+            conclusion_des_faits(question, faits) is not None:
         reponse = next((s for s in tetes if cle(s) == cle(reponse)), reponse)     # la graphie des faits, pas celle de la question
         d = decision(question, reponse, tetes)
         return _phrase(f"{d}: {chaine}" if d else f"The answer is {reponse}: {chaine}")

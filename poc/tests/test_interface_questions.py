@@ -80,3 +80,10 @@ def test_gabarit_des_relations_en_of():
     from intellect.interface_questions import rendre_chaine
     assert rendre_chaine([("Magnolia, Arkansas", "capital of", "Columbia County, Arkansas")]) == \
         "Magnolia, Arkansas is the capital of Columbia County, Arkansas"
+
+
+def test_decision_sans_le_type():
+    from intellect.interface_questions import phrase_de_reponse
+    assert phrase_de_reponse("Which film was released more recently, Chandipriya or Jade Goddess Of Mercy?", "Jade Goddess of Mercy",
+                             [("Chandipriya", "publication date", "1980"), ("Jade Goddess of Mercy", "publication date", "2003")]) == \
+        "Jade Goddess of Mercy was released more recently: Chandipriya was released in 1980 and Jade Goddess of Mercy was released in 2003."

@@ -273,6 +273,13 @@ def noms_coupes(phrase: str, faits: list[tuple[str, str, str]], noms=None) -> li
             morceau = bas[k:k + meilleur]
             reprise = any(cle(v) != cle(nom) and p is not None and p < k and f" {' '.join(morceau)} " in f" {cle(v)} "
                           for v, p in deja.items())
+            # (un morceau du nom écrit comme un lieu, après « in », « at », « from », « of », même après le nom entier : « Newcomb High
+            # School is a high school located in Newcomb, New Mexico » fait de Newcomb un lieu que l'entrée ne donne pas)
+            apres_preposition = k > 0 and bas[k - 1] in ("in", "at", "from", "near")
+            if meilleur and debut_entier is not None and k > debut_entier and apres_preposition and not reprise \
+                    and any(m not in MOTS_OUTILS for m in morceau):
+                sortie.append(" ".join(j for j, _ in jetons[k:k + meilleur]))
+                break
             # (un morceau qui est aussi un morceau d'un nom qu'on ne juge pas ici — le sujet, quand le filtre du jeu ne juge que les
             # objets — lui est attribué : « Mahama is married to Lordina Mahama » ne coupe pas Lordina Mahama)
             reprise = reprise or any(cle(v) != cle(nom) and cle(v) not in {cle(x) for x in noms}
@@ -330,6 +337,43 @@ def valeur_repetee(phrase: str, entree: "Entree") -> list[str]:
         texte = masquer_valeurs(phrase, plus_longues)
         if motif and any(len(re.findall(motif, seg, flags=re.I)) > permis for seg in re.split(r"[.:;!?]\s", texte)):
             sortie.append(o)
+    return sortie
+
+
+def dates_pretees(phrase: str, entree: "Entree") -> list[str]:
+    """Une date de l'entrée écrite pour le mauvais sujet. Pour chaque date écrite hors des valeurs (« 1984 Summer Olympics » n'est pas une
+    date), le sujet qui la porte est le dernier nommé avant elle parmi les sujets qui ont une date dans l'entrée ; ce sujet doit avoir un
+    fait à cette date. Exemple : (Una prostituta…, publication date, 1970), (The Bag Man, publication date, 2014) et « Una prostituta…
+    was released in 1970 and the Bag Man was released in 1970. » → [« 1970 (The Bag Man) »]. « X was born in Paris on 12 May 1900 » :
+    Paris n'a pas de date, le sujet est X."""
+    porteurs = {}
+    for s, _, o in entree.faits:
+        if est_date_iso(o) and s != INCONNU:
+            porteurs.setdefault(s, []).append(date_en_tuple(o))
+    if not porteurs:
+        return []
+    autres = [v for f in entree.faits for v in (f[0], f[2]) if v != INCONNU and not est_date_iso(v)]
+    masquee = masquer_valeurs(phrase, autres)
+    # les mentions des porteurs (le nom entier, ou ses mots à majuscule : « Camus » pour Albert Camus)
+    mentions = []
+    for s in porteurs:
+        formes = {cle(s)} | {m for m in cle(s).split() if m not in MOTS_OUTILS and len(m) > 2}
+        for forme in sorted(formes, key=len, reverse=True):
+            motif = _motif_de_valeur(forme)
+            for m in re.finditer(motif, phrase, flags=re.I) if motif else ():
+                mentions.append((m.start(), m.end(), s))
+    sortie = []
+    for m in DATE_ECRITE.finditer(masquee):
+        ecrite = date_en_tuple(m.group())
+        if not ecrite or not date_couverte(ecrite, [d for ds in porteurs.values() for d in ds]):
+            continue                  # (une date hors de l'entrée est une invention de mots, jugée ailleurs)
+        avant = [x for x in mentions if x[1] <= m.start()]
+        if not avant:
+            continue
+        fin = max(x[1] for x in avant)
+        sujets = {x[2] for x in avant if x[1] == fin}
+        if not any(date_couverte(ecrite, porteurs[s]) for s in sujets):
+            sortie.append(f"{m.group()} ({sorted(sujets)[0]})")
     return sortie
 
 
@@ -724,6 +768,14 @@ class Verificateur:
                 if not e.valeur_couverte(t) or not e.valeur_couverte(h):
                     relues.append((h, r, t))
                     continue
+                # une date de l'entrée lue pour un sujet qui n'a aucun fait de cette date, quand un autre sujet l'a par la même famille
+                # de relation : le lecteur se trompe de sujet entre deux propositions (« Chandipriya was released in 1980 and Jade
+                # Goddess of Mercy was released in 2003 » relu (Jade Goddess of Mercy, publication date, 1980)) ; l'attribution des dates
+                # est jugée par `dates_pretees`, qui suit l'ordre de la phrase
+                if DATE_ECRITE.fullmatch(t.strip()) or est_date_iso(t.strip()):
+                    a_cette_date = [(s2, r2) for s2, r2, o2 in e.faits if est_date_iso(o2) and _meme(t, o2)]
+                    if not any(_meme(h, s2) for s2, _ in a_cette_date) and any(meme_famille(r, r2) for _, r2 in a_cette_date):
+                        continue
                 # toléré seulement si aucun fait de l'entrée ne relie ces deux valeurs par une relation stricte d'une autre famille
                 # (« Aktan Abdykalykov is a citizen of Sokuluk District » quand Sokuluk District est son lieu de naissance : invention)
                 # (sauf si la phrase dit aussi la relation stricte par ses mots : « who was born in Chillán, Chile » lu « citizen of
@@ -743,8 +795,10 @@ class Verificateur:
                 confusion = any((meme_famille(r, r2) or any(r in f and r2 in f for f in FAMILLES_TOLEREES))
                                 and (_meme(t, o2) or _meme(h, o2) or _meme(t, s2)) and nomme(s2) and not _meme(h, s2)
                                 for s2, r2, o2 in e.faits) or \
-                    any((meme_famille(r, r2) or any(r in f and r2 in f for f in FAMILLES_TOLEREES))
-                        and ((_meme(h, s2) and _meme(t, o2)) or (_meme(h, o2) and _meme(t, s2))) for s2, r2, o2 in e.faits)
+                    any((_meme(h, s2) and _meme(t, o2)) or (_meme(h, o2) and _meme(t, s2)) for s2, r2, o2 in e.faits)
+                # (le dernier cas : un fait de l'entrée relie déjà h et t, le lecteur a mal nommé la relation — « who was born in Sokuluk
+                # District, Kyrgyzstan » relu (Aktan Abdykalykov, country of citizenship, Kyrgyzstan) ; une relation stricte contraire
+                # est jugée par `lien_strict`)
                 # (et deux morceaux d'une même valeur : « Winnipeg, Manitoba » lu (Manitoba, contains, Winnipeg))
                 une_valeur = any(f" {cle(h)} " in f" {cle(v)} " and f" {cle(t)} " in f" {cle(v)} " and cle(h) != cle(v)
                                  for f in e.faits for v in (f[0], f[2]))
@@ -763,7 +817,8 @@ class Verificateur:
                     relues.append((h, r, t))
             connus = [(s, r, o) for s, r, o in e.faits if INCONNU not in (s, o)]
             relus = sum(any(meme_famille(r, r2) and _meme(s, h) and _meme(o, t) for h, r2, t, _ in lus[k]) for s, r, o in connus)
-            sortie.append(Relecture(phrase, relire_mots(phrase, e), relues, omissions(phrase, e), relus, len(connus),
+            sortie.append(Relecture(phrase, relire_mots(phrase, e) + [f"date prêtée : {d}" for d in dates_pretees(phrase, e)], relues,
+                                    omissions(phrase, e), relus, len(connus),
                                     defauts_d_ecriture(phrase, e), juxtapositions(phrase, e.faits),
                                     conclusion_contredite(phrase, e) if e.question else []))
         return sortie
