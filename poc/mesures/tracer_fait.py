@@ -3,6 +3,7 @@
 
     .venv/bin/python poc/mesures/tracer_fait.py --sujet "Wearing Velvet Slippers Under A Golden Umbrella" --relation director --objet "Wunna"
     .venv/bin/python poc/mesures/tracer_fait.py --echantillon 20 --faits <verdicts du banc, JSONL>
+    .venv/bin/python poc/mesures/tracer_fait.py --dits --faits <verdicts du banc, JSONL> --sortie <JSONL>   # tous les faits dits non écrits
 
 À quoi ça sert : le banc (`banc_extracteur.py`) dit qu'un fait n'est pas dans la base (« non écrit ») ; il ne dit pas OÙ il s'est perdu.
 Ce module rejoue l'ingestion réelle (`ingestion/vers_takalaya.operations_du_document`, dans son ordre) sur le paragraphe qui porte le fait,
@@ -65,6 +66,7 @@ from mesures.banc_extracteur import (RELATIONS_TAKALAYA, Banc, meme_nom_a_peu_pr
 DONNEES = RACINE_POC / "data"
 DOSSIER_PARTS = DONNEES / "analyse" / "2wiki-contextes"
 FICHIER_TITRES = DONNEES / "corpus" / "2wiki-contextes.titres.txt"
+FICHIER_CORPUS = DONNEES / "corpus" / "2wiki-contextes.txt"
 FICHIER_CACHE = DONNEES / "mesures" / "tracer_fait.cache.json"   # les groupes retenus (seuil 3) et le nombre de documents par part
 SEUIL_GROUPE = 3                                                 # celui de la source « 2wiki-contextes » (vers_takalaya.SOURCES)
 DISTANCE_MAX = 6      # au-delà, un sujet grammatical plus proche de l'objet que le sujet désigne une coréférence manquée ; « X is a film directed by Y » : 5 arcs
@@ -288,9 +290,16 @@ class Rejoueur:
                 if self.cache_part is None or self.cache_part[0] != k:
                     self.cache_part = (k, list(analyse.lire_analyse(self.parts[k])))
                 vt._CONTEXTE_INGESTION["part_en_cours"] = str(self.parts[k])   # la règle du lecteur appris lit les prédictions de cette part
+                vt._CONTEXTE_INGESTION["texte_en_cours"] = self.texte_brut(rang)   # la ponctuation perdue par l'analyse (PLAN §8.15)
                 return self.cache_part[1][rang - debut]
             debut += n
         return None
+
+    def texte_brut(self, rang: int) -> str | None:
+        """La ligne `rang` du corpus (`FICHIER_CORPUS`), comme l'ouvrier de l'ingestion la donne à `vers_takalaya.lieux_par_la_parenthese_brute`."""
+        if getattr(self, "_lignes", None) is None:
+            self._lignes = FICHIER_CORPUS.read_text(encoding="utf-8").split("\n") if FICHIER_CORPUS.exists() else []
+        return self._lignes[rang] if rang < len(self._lignes) else None
 
     def etapes(self, mots: list[Mot], titre: str | None) -> tuple[list[tuple[str, list[Mot]]], list[tuple], list[dict]]:
         """Lance `operations_du_document` lui-même, instrumenté, et rend ce que chaque étape a produit.
@@ -325,6 +334,7 @@ class Rejoueur:
 
         etape(vt, "detecter_dates", "dates")
         etape(vt, "fusionner_noms_propres", "noms propres")
+        etape(vt, "fusionner_noms_au_de", "noms au de")
         etape(vt, "fusionner_titre", "titre")
         etape(vt, "ramener_pronoms", "pronoms")
         etape(vt, "ramener_sujet_au_titre", "sujet au titre", couple=True)
@@ -335,7 +345,8 @@ class Rejoueur:
 
         def references(*a, **k):
             sortie = origine_refs(*a, **k)
-            enregistres.append(("coréférence", sortie))
+            if not etat["regles"]:     # la seconde préparation, pour les lecteurs appris (vers_takalaya._preparer), n'est pas une étape
+                enregistres.append(("coréférence", sortie))
             etat["regles"] = True          # tout appel de règle qui suit porte sur la phrase entière
             return sortie
         remplacer(entites, "ramener_references", references)
@@ -724,6 +735,8 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--faits", type=Path, help="les verdicts du banc (banc_extracteur.py --faits) pour --echantillon")
     p.add_argument("--echantillon", type=int, default=0, help="N faits « non écrit » tirés au sort dans --faits")
     p.add_argument("--graine", type=int, default=0)
+    p.add_argument("--dits", action="store_true",
+                   help="tous les « non écrit » de --faits jugés dits (oui ou partiel) dans faits_dits.jugements.tsv, un par fait (PLAN §8.15)")
     p.add_argument("--sortie", type=Path, default=None)
     args = p.parse_args(argv)
     import takalaya
@@ -741,13 +754,23 @@ def main(argv: list[str] | None = None) -> None:
                     break
             if a_tracer:
                 break
+    elif args.dits:
+        from mesures.faits_dits import charger_jugements, cle_du_fait, index_sans_titre, jugement_du_fait
+        jugements = charger_jugements()
+        par_sans_titre = index_sans_titre(jugements)
+        vus: set[str] = set()
+        for f in (json.loads(l) for l in open(args.faits, encoding="utf-8")):
+            j = jugement_du_fait(f, jugements, par_sans_titre) if f["verdict"] == "non écrit" else None
+            if j and j["jugement"] in ("oui", "partiel") and cle_du_fait(f) not in vus:
+                vus.add(cle_du_fait(f))
+                a_tracer.append((questions[f["q"]], f["sujet"], f["relation"], f["objet"], f["titre"], f["phrase"], f["lecture"]))
     elif args.echantillon:
         faits = [json.loads(l) for l in open(args.faits, encoding="utf-8")]
         non_ecrits = [f for f in faits if f["verdict"] == "non écrit"]
         for f in random.Random(args.graine).sample(non_ecrits, min(args.echantillon, len(non_ecrits))):
             a_tracer.append((questions[f["q"]], f["sujet"], f["relation"], f["objet"], f["titre"], f["phrase"], f["lecture"]))
     resultats = [tracer(rejoueur, *x, base_canonique=base) for x in a_tracer]
-    for t in resultats:
+    for t in resultats if not args.dits else ():
         print(lisible(t), "\n")
     print(Counter(t["verdict"] for t in resultats).most_common())
     if args.sortie:

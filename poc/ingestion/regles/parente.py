@@ -55,6 +55,7 @@ CONJOINTS = {"wife": "mere", "consort": "mere", "widow": "mere", "husband": "per
 # Dans « daughter of King Pelagius and his queen, Gaudiosa », « daughter of Emperor Pedro I and his mistress, Domitila » : la compagne du père,
 # nommée dans la filiation, est la mère. Pas des mots de parenté ailleurs (« X was the queen of Y » n'est pas un mariage à coup sûr).
 COMPAGNES_DU_PERE = frozenset({"queen", "mistress", "concubine", "khatun"})
+COMPAGNES_AJOUTEES = frozenset({"empress"})   # « daughter of Byzantine emperor Justin II and his empress Sophia » (PLAN §8.15, `mere_par_mariage`)
 # « a son of George XII … by his second marriage to Mariam Tsitsishvili » : le « by » mène au mariage, le mariage à la mère
 MOTS_DU_MARIAGE = frozenset({"marriage", "union", "relationship", "liaison"})
 FRATRIE = {"brother", "sister", "sibling", "twin"}
@@ -157,9 +158,30 @@ def _nom_propre(mots: list[Mot], k: int) -> bool:
         return False
     if m.base.endswith("-") or not any(c.isalpha() for c in m.base):   # « half- » (de « half-brother », coupé au tiret), « 2 »
         return False
+    if correction_active("noms_au_de") and _nom_d_institution(m.base):
+        return False   # « a brother of the Order of St. John of Jerusalem » (un nom fusionné par `entites.fusionner_noms_au_de`) : pas une personne
     # « king france », « king bohemia », « grand duke mecklenburg » (« King of France » fusionné par les groupes connus) : un titre et un
     # royaume, personne — la base écrivait `parent{pere: king france}` et `king france →alias→ france`
     return not all(x in TITRES or x.startswith(ORDINAUX) or x in ("the", "of") or _est_lieu_connu(x) for x in m.base.split(" "))
+
+
+def _racine(mots: list[Mot], k: int) -> int:
+    """La racine de l'arbre (la phrase) qui contient la position `k`."""
+    g, vus = k, set()
+    while 0 <= mots[g].gouverneur < len(mots) and g not in vus:
+        vus.add(g)
+        g = mots[g].gouverneur
+    return g
+
+
+def _nom_d_institution(base: str) -> bool:
+    """« order of st. john of jerusalem », « university of bergen », « st john's college » : un nom d'établissement, d'ordre ou d'édifice
+    (`entites.TETES_A_COMPLEMENT`, en tête ou devant « of »), pas une personne."""
+    from ingestion.entites import TETES_A_COMPLEMENT, TETES_APRES_POSSESSIF
+    morceaux = base.split(" ")
+    return morceaux[0] in TETES_A_COMPLEMENT or any(w in TETES_A_COMPLEMENT and i + 1 < len(morceaux) and morceaux[i + 1] == "of"
+                                                    for i, w in enumerate(morceaux)) \
+        or any(w.endswith("'s") and i + 1 < len(morceaux) and morceaux[i + 1] in TETES_APRES_POSSESSIF for i, w in enumerate(morceaux))
 
 
 def _est_personne(mots: list[Mot], k: int) -> bool:
@@ -292,6 +314,10 @@ def _porteur(mots: list[Mot], k: int) -> int | None:
                 R = mots[racine_conj]
                 if R.relation == "pobj" and R.prefixe in PREPOSITIONS_LIEU and R.gouverneur >= 0:
                     return _sujet_de(mots, mots[R.gouverneur].gouverneur)
+                autre = _parente_apposee(mots, racine_conj)
+                if autre is not None:
+                    g = autre
+                    continue
                 return gov
             g = gov
             continue
@@ -300,6 +326,11 @@ def _porteur(mots: list[Mot], k: int) -> int | None:
                 return _sujet_de(mots, gov)
             g = gov
             continue
+        if m.relation == "pobj" and mots[gov].gouverneur >= 0 and g != k:
+            autre = _parente_apposee(mots, g)
+            if autre is not None:
+                g = autre        # « the great-grandson of Henry Ford and the son of Henry Ford II » : « son » coordonné à « Henry Ford »
+                continue
         if m.relation == "pobj" and mots[gov].gouverneur >= 0:
             tete = mots[mots[gov].gouverneur]
             # « one of the daughters of », « the most competent of Y's sons », « born as the seventeenth child of »
@@ -319,6 +350,27 @@ def _porteur(mots: list[Mot], k: int) -> int | None:
                     return a
             return None
         return None
+    return None
+
+
+PARENTES_ELOIGNEES = frozenset({"grandson", "granddaughter", "grandchild", "grandnephew", "grandniece", "nephew", "niece", "stepson",
+                                "stepdaughter", "great-grandson", "great-granddaughter", "great grandson", "great granddaughter", "cousin"})
+
+
+def _parente_apposee(mots: list[Mot], p: int) -> int | None:
+    """« He was a grandson of Genghis Khan, the fifth son of Jochi » : l'analyse appose « son » à « Genghis Khan », complément de « grandson
+    of » — la personne dont parle « son » est celle dont parle « grandson ». Rend la position du nom de parenté éloignée
+    (`PARENTES_ELOIGNEES`) dont `p` (un nom propre) est le complément « of », ou `None`. Témoin : `CORTEX_SANS_CORRECTION=parente_apposee`
+    (PLAN §8.15 : Gia Coppola, Edsel Ford II, Mamie Lincoln Isham)."""
+    if not correction_active("parente_apposee") or mots[p].relation != "pobj":
+        return None
+    prep = mots[p].gouverneur
+    if not (0 <= prep < len(mots)) or mots[prep].base != "of":
+        return None
+    tete = mots[prep].gouverneur
+    if 0 <= tete < len(mots) and mots[tete].categorie == "NOUN" and (mots[tete].base in PARENTES_ELOIGNEES
+                                                                    or mots[tete].base.split(" ")[-1] in PARENTES_ELOIGNEES):
+        return tete
     return None
 
 
@@ -354,6 +406,9 @@ def _personne_nommee(mots: list[Mot], k: int, exclus: set[int]) -> list[int]:
         for a in _enfants(mots, gov, ("attr",)):
             if _nom_propre(mots, a) and a not in exclus:
                 trouves.append(a)
+                if mots[k].forme.lower() == "parents" and correction_active("mere_par_mariage"):
+                    # « Her parents were Judith of Kleve and Waleran IV, Duke of Limburg » : les deux parents (PLAN §8.15)
+                    trouves += [x for x in _conjoints_de(mots, a) if _nom_propre(mots, x) and x not in exclus]
             elif _parente(mots[a].base) is None:
                 # pas quand l'attribut est lui-même un nom de parenté : « Her father was the son of John I » — John I est le père du père,
                 # pas celui de la personne (la base écrivait `parent{enfant: isabella of bourbon, pere: john i}`)
@@ -477,6 +532,18 @@ def _absorber(mots: list[Mot], n: int, pris: set[int], personnes: list[int], exc
                 if mots[c].categorie == "PROPN" and not est_date(mots[c].base):
                     pris.update(_enfants(mots, q, ("cc",)))
                     _absorber(mots, c, pris, personnes, exclus)
+    # « the son of George Godolphin Osborne, 10th Duke of Leeds and Lady Katherine Frances Lambton » : l'analyse coordonne la mère au titre
+    # apposé au père (« duke »), pas au lieu du titre — une personne coordonnée au titre est la personne suivante (`mere_apres_titre`, PLAN
+    # §8.15 : 9 mères « non écrit » dites sur 2Wiki, 26 octobre 2026)
+    # Seulement une femme nommée par un titre féminin (« Lady », « Princess », « Countess »…), coordonnée directement au titre, sans parenté à
+    # elle : « Lord High Treasurer of England » (une fonction) et « sister of Edmund FitzAlan, 9th Earl » (une autre parente) ne sont pas la
+    # mère — 4 des 40 opérations nouvelles lues sans cette garde
+    if correction_active("mere_apres_titre") and mots[n].relation == "appos" and _est_titre(mots, n):
+        for c in _enfants(mots, n, ("conj",)):
+            titre_c = _titre_devant(mots, c) or mots[c].base.split(" ")[0]
+            if c not in exclus and c not in personnes and c not in pris and _est_personne(mots, c) and _sexe(titre_c) == "mere" \
+                    and not any(mots[p].base == "of" for p in _enfants(mots, c, ("prep",)) if _parente(mots[c].base) is not None):
+                personnes.append(c)
 
 
 # les royaumes et provinces des désignations nobles qu'une coordination peut suivre : « King of France and Navarre », « Castile and León »
@@ -682,6 +749,11 @@ def _sexe_de_la_designation(formes: list[str]) -> str:
     return "parent"
 
 
+def _compagnes() -> frozenset[str]:
+    """Les mots qui désignent la compagne du père (`COMPAGNES_DU_PERE`, plus `COMPAGNES_AJOUTEES` sauf témoin `mere_par_mariage`)."""
+    return COMPAGNES_DU_PERE | COMPAGNES_AJOUTEES if correction_active("mere_par_mariage") else COMPAGNES_DU_PERE
+
+
 def _parents_par_qui(mots: list[Mot], k: int, candidats: list[int]) -> list[int]:
     """L'autre parent d'une filiation, quand la phrase ne le coordonne pas au premier : « by Y », « by his marriage to Y », « and his queen,
     Y », « and a wealthy heiress, Y » accroché au titre du père.
@@ -713,11 +785,16 @@ def _parents_par_qui(mots: list[Mot], k: int, candidats: list[int]) -> list[int]
     sortie: list[int] = []
     for t in tetes:
         for prep in _enfants(mots, t, ("prep",)):
-            if mots[prep].base != "by":
+            # « the youngest daughter of Emperor Henry III from his second marriage with Agnes of Poitou » : « from » ne vaut que pour le
+            # mariage (PLAN §8.15)
+            if mots[prep].base != "by" and not (mots[prep].base == "from" and correction_active("mere_par_mariage")):
                 continue
             for q in _pobj_de(mots, prep):
                 if _parente(mots[q].base) in CONJOINTS:
                     continue                                   # « by his wife Z » : déjà pris par `_parents_de`
+                if mots[prep].base == "from" and (mots[q].base.split(" ")[-1] not in MOTS_DU_MARIAGE or _possesseur(mots, q) is None
+                                                  or mots[_possesseur(mots, q)].forme.lower() != "his"):
+                    continue   # « son of Gruoch, from her first marriage to Gille Coemgáin » : le mariage de la mère, l'autre est le père
                 if mots[q].base.split(" ")[-1] in MOTS_DU_MARIAGE:
                     if _possesseur(mots, q) is None:
                         continue                               # « Electress of the Palatinate by marriage to Rupert I » : son mariage à elle
@@ -733,7 +810,7 @@ def _parents_par_qui(mots: list[Mot], k: int, candidats: list[int]) -> list[int]
                     sortie.append(q)               # « by Audata » : un seul mot, mais le « by » d'une filiation nomme une personne
     for c in candidats:
         for z in _conjoints_de(mots, c):
-            if mots[z].base.split(" ")[-1] in COMPAGNES_DU_PERE and _possesseur(mots, z) is not None:
+            if mots[z].base.split(" ")[-1] in _compagnes() and _possesseur(mots, z) is not None:
                 sortie.append(z)
     premier = min(candidats)
     for a in _enfants(mots, k, ("appos",)):
@@ -818,7 +895,7 @@ def _parents_de(mots: list[Mot], k: int, consommes: set[int], candidats_donnes: 
             continue
         vus.add(c)
         mot = _parente(mots[c].base)
-        if c in par_qui and mots[c].base.split(" ")[-1] in COMPAGNES_DU_PERE and _possesseur(mots, c) is not None:
+        if c in par_qui and mots[c].base.split(" ")[-1] in _compagnes() and _possesseur(mots, c) is not None:
             nommee = next((z for z in _personne_nommee(mots, c, {k}) if z not in vus), None)
             if nommee is not None:
                 parents.append((nommee, "mere", None))

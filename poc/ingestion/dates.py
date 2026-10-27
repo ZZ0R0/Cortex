@@ -545,6 +545,41 @@ def _sujet(mots: list[Mot], verbe: int) -> int | None:
     return None
 
 
+def _nom_d_etablissement(base: str) -> bool:
+    """« edinburgh college of art », « university of bergen » : un nom d'établissement fusionné (`entites.fusionner_noms_au_de`), qui ne naît ni
+    ne meurt."""
+    from ingestion.entites import TETES_A_COMPLEMENT
+    morceaux = base.split(" ")
+    return any(w in TETES_A_COMPLEMENT and i + 1 < len(morceaux) and morceaux[i + 1] == "of" for i, w in enumerate(morceaux))
+
+
+def _oeuvre_datee(mots: list[Mot], i: int) -> int | None:
+    """Le sujet (nom propre) d'une copule dont l'attribut est une œuvre, quand la date `i` est son année écrite
+    par « from » ou « of » : la date pend à la copule elle-même (« is a Portuguese film comedy from 1943 »), ou à une œuvre complément
+    (« of ») de l'attribut (« is the title of an Austrian film of 1935 »). Rend la position du sujet, ou `None`. Témoin :
+    `CORTEX_SANS_CORRECTION=publication_oeuvre`."""
+    if not correction_active("publication_oeuvre"):
+        return None
+    prep = mots[i].gouverneur
+    if mots[i].relation != "pobj" or not (0 <= prep < len(mots)) or mots[prep].base not in ("from", "of"):
+        return None
+    tete = mots[prep].gouverneur
+    if not (0 <= tete < len(mots)):
+        return None
+    copule = None
+    if mots[tete].base == "be" and mots[tete].categorie in ("AUX", "VERB") and _oeuvre_en_attribut(mots, tete):
+        copule = tete
+    elif _designe_une_oeuvre(mots, tete) and mots[tete].relation == "pobj":
+        p2 = mots[tete].gouverneur
+        attr = mots[p2].gouverneur if 0 <= p2 < len(mots) and mots[p2].base == "of" else -1
+        if 0 <= attr < len(mots) and mots[attr].relation == "attr" and 0 <= mots[attr].gouverneur < len(mots):
+            copule = mots[attr].gouverneur
+    if copule is None:
+        return None
+    sujet = next((k for k, m in enumerate(mots) if m.gouverneur == copule and m.relation in ("nsubj", "nsubjpass")), None)
+    return sujet if sujet is not None and mots[sujet].categorie == "PROPN" else None
+
+
 def _remonter(mots: list[Mot], k: int) -> int | None:
     """Le premier gouverneur de `k` qui est une notion (en sautant les prépositions)."""
     g = mots[k].gouverneur
@@ -588,12 +623,21 @@ def regles_dates(mots: list[Mot]) -> list[tuple[str, str, str]]:
             continue
         porteur = _remonter(mots, a)
         porteur_b = _remonter(mots, b)
+        if porteur is not None and correction_active("noms_au_de") and _nom_d_etablissement(mots[porteur].base):
+            continue   # « trained as an architect at Edinburgh College of Art (1963–67) » : les années d'études, pas une vie
         if porteur is not None and mots[porteur].categorie == "PROPN" and porteur_b in (porteur, a) \
                 and mots[a].relation in ("appos", "npadvmod", "nummod", "dep", "parataxis", "conj"):
             sortie += [(mots[a].base, ROLE_NAISSANCE, mots[porteur].base), (mots[b].base, ROLE_MORT, mots[porteur].base)]
             attribuees.update((a, b))
     for i in positions:
         if i in attribuees:
+            continue
+        # 1c. « O Costa do Castelo is a Portuguese film comedy from 1943 » (la date pend à la copule, qui n'est pas une notion), « … is the
+        # title of an Austrian film of 1935 » (la date pend à l'œuvre complément de l'attribut) : l'année de l'œuvre sujet de la copule
+        # (`publication_oeuvre`, PLAN §8.15)
+        porteur_oeuvre = _oeuvre_datee(mots, i)
+        if porteur_oeuvre is not None:
+            sortie.append((mots[i].base, ROLE_PUBLICATION, mots[porteur_oeuvre].base))
             continue
         g = _remonter(mots, i)
         if g is None:
@@ -614,6 +658,22 @@ def regles_dates(mots: list[Mot]) -> list[tuple[str, str, str]]:
         # 3. l'année d'une œuvre
         if verbe in VERBES_PUBLICATION:
             sujet = _sujet(mots, g)
+            if correction_active("publication_oeuvre") and any(m.gouverneur == g and m.relation == "dobj" for m in mots):
+                sujet = None   # « Charles issued a new Church Order » : le sujet publie, l'objet est publié (PLAN §8.15)
+            if correction_active("publication_oeuvre"):
+                # « … a Swedish black comedy film which was released … on 26 November 1999 » : la relative a pour antécédent le nom
+                # commun attribut (« film ») — l'œuvre est le sujet de la copule. Essayé et retiré : le verbe coordonné sans sujet prenant
+                # celui du verbe dont il dépend (« It was partly filmed …, however released … ») ; sur 40 opérations nouvelles lues, 4 fausses
+                # (« Jay-Z … founding … and subsequently released his debut album in 1996 » donnait l'année à Jay-Z)
+                # « a Pakistani Urdu film directed by Mubasher Lucman which was released … » : la relative pend au réalisateur, complément
+                # d'agent d'une participiale de l'œuvre attribut — l'œuvre, pas le réalisateur, est sortie
+                if sujet is not None and mots[sujet].relation == "pobj" and mots[g].relation == "relcl":
+                    agent = mots[sujet].gouverneur
+                    participe = mots[agent].gouverneur if 0 <= agent < len(mots) and mots[agent].relation == "agent" else -1
+                    if 0 <= participe < len(mots) and mots[participe].relation == "acl" and 0 <= mots[participe].gouverneur < len(mots):
+                        sujet = mots[participe].gouverneur
+                if sujet is not None and mots[sujet].categorie == "NOUN" and mots[sujet].relation == "attr" and _designe_une_oeuvre(mots, sujet):
+                    sujet = _sujet(mots, mots[sujet].gouverneur) if mots[sujet].gouverneur >= 0 else sujet
             if sujet is not None:
                 sortie.append((mots[i].base, ROLE_PUBLICATION, mots[sujet].base))
                 continue

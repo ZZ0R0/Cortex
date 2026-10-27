@@ -427,6 +427,10 @@ NON_LIEUX_AJOUTES = frozenset({"family", "line", "branch", "time", "term", "even
 _NON_LIEUX_TOUS = NON_LIEUX | NON_LIEUX_AJOUTES if correction_active("lieux_communs") else NON_LIEUX
 
 
+TETES_D_ETABLISSEMENT = frozenset({"university", "college", "academy", "institute", "school", "conservatory", "seminary", "museum", "library",
+                                   "society", "order", "bank", "foundation", "orchestra", "theatre", "theater", "hall"})
+
+
 def _est_lieu(m: Mot) -> bool:
     """Un mot qui peut être un lieu : un nom propre, ou un nom commun fusionné qui finit par un lieu connu (« northwestern syria ») — mais
     jamais un mot de `NON_LIEUX` (« home », « world war i », « road accident »), quelle que soit sa catégorie."""
@@ -435,6 +439,9 @@ def _est_lieu(m: Mot) -> bool:
     mots_base = m.base.split(" ")
     if mots_base[-1] in _NON_LIEUX_TOUS or any(w in ("war", "battle", "accident") for w in mots_base):
         return False
+    if correction_active("noms_au_de") and (mots_base[0] in TETES_D_ETABLISSEMENT and "of" in mots_base
+                                            or mots_base[-1] in ("school", "university", "college", "academy", "institute")):
+        return False   # « a graduate from the University of Wisconsin », « Alto International School » : un établissement, pas un lieu
     if m.categorie == "PROPN":
         return True
     return m.categorie == "NOUN" and any(" ".join(m.base.split(" ")[-n:]) in LIEUX_CONNUS for n in (1, 2, 3))
@@ -749,6 +756,8 @@ VERBES_MORT_DONNEE = frozenset({"execute", "kill", "slay", "assassinate", "murde
 # Les événements dans lesquels on meurt : « died in a plane crash near Monterrey » — le lieu est celui de l'événement.
 EVENEMENTS_DE_MORT = frozenset({"crash", "accident", "fire", "explosion", "collision", "shipwreck", "bombing", "attack", "earthquake",
                                 "massacre", "raid", "ambush", "skirmish", "shooting", "avalanche", "flood", "storm", "sinking"})
+# « Gerhard died 18 May 1360 in a tournament in Düsseldorf » (PLAN §8.15, témoin `mort_la_meme`)
+EVENEMENTS_DE_MORT_AJOUTES = frozenset({"tournament", "duel", "siege", "joust"})
 PREPOSITIONS_DE_L_EVENEMENT = frozenset({"in", "at", "near", "outside", "off", "over"})
 # « died from a heart attack in San Diego » : le lieu pend à la maladie
 MALADIES_DE_MORT = frozenset({"attack", "illness", "cancer", "stroke", "pneumonia", "disease", "failure", "complication", "injury", "wound",
@@ -785,7 +794,8 @@ def _lieux_de_l_evenement(mots: list[Mot], v: int) -> list[int]:
         if mots[p].base not in ("in", "during", "from", "of", "after"):
             continue
         for e in _objets(mots, p):
-            if mots[e].categorie == "NOUN" and mots[e].base.split(" ")[-1] in (EVENEMENTS_DE_MORT if mots[p].base in ("in", "during")
+            evenements = EVENEMENTS_DE_MORT | (EVENEMENTS_DE_MORT_AJOUTES if correction_active("mort_la_meme") else frozenset())
+            if mots[e].categorie == "NOUN" and mots[e].base.split(" ")[-1] in (evenements if mots[p].base in ("in", "during")
                                                                                else MALADIES_DE_MORT):
                 sortie += _lieux_par_preposition(mots, e, PREPOSITIONS_DE_L_EVENEMENT, profondeur=2)
     return sortie
@@ -803,8 +813,9 @@ def _lieu_du_where(mots: list[Mot], v: int) -> list[int]:
     g = mots[v].gouverneur
     if mots[v].relation == "relcl" and 0 <= g < len(mots) and any(m.gouverneur == v and m.base == "where" for m in mots):
         h = mots[g].gouverneur
+        verbes = VERBES_DE_DEPLACEMENT | ({"bear"} if correction_active("mort_la_meme") else set())   # « born in Mitau, where he also died »
         deplacement = mots[g].relation == "pobj" and 0 <= h < len(mots) and mots[h].base in ("to", "in", "at", "near") \
-            and 0 <= mots[h].gouverneur < len(mots) and mots[mots[h].gouverneur].base in VERBES_DE_DEPLACEMENT
+            and 0 <= mots[h].gouverneur < len(mots) and mots[mots[h].gouverneur].base in verbes
         # « belonging to her son John, where she died » : l'antécédent est une personne — seul un lieu connu, une chaîne de lieux, ou le
         # complément d'un verbe de déplacement (« moved to Florence, where he died ») est pris
         if _est_lieu(mots[g]) and (deplacement or mots[g].base in LIEUX_CONNUS or len(decouper_chaine(mots[g].base)) > 1):
@@ -817,6 +828,47 @@ def _lieu_du_where(mots: list[Mot], v: int) -> list[int]:
                 if mots[o].categorie == "NOUN" and mots[o].base.split(" ")[-1] in ("home", "house", "residence", "apartment", "estate"):
                     sortie += [c for c in _dependants(mots, o, frozenset({"compound"})) if _est_lieu(mots[c]) and c < o]
     return sortie
+
+
+VERBES_D_UN_LIEU_DE_VIE = frozenset({"bear", "live", "reside", "settle", "move", "base", "work", "return", "retire", "relocate", "stay",
+                                     "remain", "spend"})
+NOMS_D_HABITANT = frozenset({"resident", "native", "inhabitant"})
+MEMES_LIEUX = frozenset({"same city", "same town", "same place", "same village", "city", "town"})
+
+
+def _lieu_du_meme_endroit(mots: list[Mot], v: int) -> list[int]:
+    """« He was born in Houston, Texas, and died there », « born in Calcutta and died in the same city », « A resident of Paramus, New
+    Jersey, Olsen … died there » : le lieu de mort est le dernier lieu de vie nommé avant `die` dans la même phrase (PLAN §8.15).
+
+    Exemple : [he, be, bear, in, houston texas, and, die, there] → [houston texas] ; « died there » sans lieu de vie avant (« He went to Paris
+    to study. He died there ») → [] : on ne passe pas d'une phrase à l'autre.
+    Ce qu'elle fait : `die` doit porter « there » (advmod) ou « in the same city / town / place » ; le lieu est le dernier nom de lieu
+    (`_est_lieu`), avant `die` dans sa phrase, complément de « in / at » d'un verbe de `VERBES_D_UN_LIEU_DE_VIE` ou de « of » d'un nom
+    d'habitant (« resident of X »). Témoin : `CORTEX_SANS_CORRECTION=mort_la_meme`."""
+    if not correction_active("mort_la_meme"):
+        return []
+    la = any(mots[c].base == "there" for c in _dependants(mots, v, frozenset({"advmod"})))
+    if not la:
+        for p in _dependants(mots, v, frozenset({"prep"})):
+            if mots[p].base == "in" and any(mots[o].base in MEMES_LIEUX and any(mots[d].base == "same" for d in _dependants(mots, o)) or
+                                            mots[o].base.startswith("same ") for o in _objets(mots, p)):
+                la = True
+    if not la:
+        return []
+    debut = _debuts_de_phrase(mots).get(v, 0)
+    for j in range(v - 1, debut - 1, -1):
+        if not _est_lieu(mots[j]) or mots[j].relation != "pobj":
+            continue
+        p = mots[j].gouverneur
+        if not (0 <= p < len(mots)) or mots[p].base not in ("in", "at", "of"):
+            continue
+        h = mots[p].gouverneur
+        if not (0 <= h < len(mots)):
+            continue
+        if (mots[p].base in ("in", "at") and mots[h].categorie == "VERB" and mots[h].base in VERBES_D_UN_LIEU_DE_VIE) or \
+                (mots[p].base == "of" and mots[h].base.split(" ")[-1] in NOMS_D_HABITANT):
+            return [j]
+    return []
 
 
 def _mort_donnee_ou_accidentelle(mots: list[Mot], ctx: _Contexte, liens: list) -> None:
@@ -848,7 +900,7 @@ def _mort_donnee_ou_accidentelle(mots: list[Mot], ctx: _Contexte, liens: list) -
                 continue
             lieux = _lieux_de_la_mort_donnee(mots, v)
         elif m.base in VERBES_MORT:
-            lieux = _lieux_de_l_evenement(mots, v) + _lieu_du_where(mots, v)
+            lieux = _lieux_de_l_evenement(mots, v) + _lieu_du_where(mots, v) + _lieu_du_meme_endroit(mots, v)
         elif m.base == "find" and _au_passif(mots, v) and any(x.gouverneur == v and x.base == "dead" for x in mots):
             lieux = _lieux_par_preposition(mots, v, PREPOSITIONS_DE_LIEU) + _lieu_du_where(mots, v)   # « was found dead at his home in X »
         else:

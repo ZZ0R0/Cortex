@@ -192,6 +192,128 @@ def fusionner_noms_propres(mots: list[Mot]) -> list[Mot]:
     return _refaire_indices(mots, pris, formes)
 
 
+# Les noms d'établissement, de distinction, d'édifice ou de bataille qui prennent un complément « of » dans leur nom propre (PLAN §8.15) :
+# « University of Bergen », « Order of the British Empire », « Basilica of Superga », « Bank of America », « National Artist of the
+# Philippines ». Mesuré le 26 octobre 2026 : 99 faits « non écrit » que le paragraphe dit, perdus à la fusion des noms, dont 32 par un nom
+# coupé au « of » ou au « 's ». Pas les titres de personne (« Duke of York », « King of Spain ») ni les lieux (« Kingdom of Hungary ») : les
+# règles de parenté et de lieux lisent elles-mêmes leur « of ». Pas les batailles (« Battle of Uhud ») : `lieux._est_lieu` refuse « battle »
+# comme lieu de mort, le nom fusionné devenait une circonstance (essayé : 2 faits perdus).
+TETES_A_COMPLEMENT = frozenset({
+    "university", "college", "academy", "institute", "institution", "school", "conservatory", "conservatoire", "seminary", "polytechnic",
+    "museum", "library", "gallery", "society", "order", "hall", "basilica", "cathedral", "church", "abbey", "priory", "chapel", "monastery",
+    "convent", "temple", "mosque", "shrine", "palace", "castle", "fortress", "bank", "artist", "hero", "medal",
+    "legion", "cemetery", "theatre", "theater", "orchestra", "foundation", "walk"})
+# « St John's College », « Canada's Walk of Fame », « People's Artist of the RSFSR », « Lincoln's Inn » : le nom après « 's »
+TETES_APRES_POSSESSIF = frozenset({"college", "church", "cathedral", "hospital", "school", "university", "abbey", "chapel", "hall", "inn", "walk",
+                                   "artist", "park", "basilica", "priory"})
+# « Member of the Order of the British Empire », « Knight of the Order of the Garter » : le grade fait partie de la distinction
+GRADES_D_ORDRE = frozenset({"member", "officer", "commander", "knight", "companion", "dame", "grand"})
+# « China University of Political Science and Law », « Mimar Sinan University of Fine Arts » : la discipline coordonnée reste dans le nom
+DISCIPLINES = frozenset({"law", "arts", "art", "science", "sciences", "technology", "letters", "music", "design", "commerce", "economics",
+                         "medicine", "engineering", "business", "humanities", "culture", "sport", "sports", "crafts", "industry", "agriculture",
+                         "mines", "drama", "dance", "architecture", "literature", "philosophy", "theology", "management", "education"})
+
+
+def fusionner_noms_au_de(mots: list[Mot]) -> list[Mot]:
+    """Un nom propre d'établissement, de distinction, d'édifice ou de bataille coupé au « of » ou au « 's » redevient un seul mot.
+
+    À quoi ça sert : `fusionner_noms_propres` ne fusionne que des noms propres contigus ; « He was a professor at the University of Bergen »
+    donnait trois mots, `university`, `of`, `bergen`, et la carrière écrivait au mieux `work{lieu: bergen}` ; « Ferguson was appointed a Member
+    of the Order of Canada » ne donnait aucune distinction (`member`, `order`, `canada`). Les groupes connus (`fusionner_groupes_contigus`) ne
+    recollent que les groupes vus trois fois dans le corpus.
+    Exemple : [he, be, a, professor, at, the, University, of, Bergen] → [… at, the, `university of bergen`(PROPN, pobj → at)] ; [educate, at,
+    St John, 's, College Cambridge] → [educate, at, `st john's college cambridge`] ; [induct, into, the, Rock, and, Roll, Hall, of, Fame] →
+    [induct, into, the, `rock and roll hall of fame`] ; [the, son, of, Constance, of, Austria] inchangé (une personne : la parenté lit son
+    « of ») ; [Duke, of, York] inchangé.
+    Ce qu'elle fait : pour chaque nom propre (pas une date) dont le dernier mot est une tête de `TETES_A_COMPLEMENT` (ou un grade d'ordre
+    suivi de « of the Order »), suivi de « of » (« the » permis) et d'un nom propre complément de ce « of », allonge le nom ; recommence sur le
+    nouveau dernier nom (« Order of the British Empire »). Avant : un nom propre suivi de « 's » et d'un nom propre dont le premier mot est dans
+    `TETES_APRES_POSSESSIF`. Après : « and » suivi d'une discipline (`DISCIPLINES`) coordonnée au dernier nom. À gauche : les noms propres et
+    les « and » contigus qui dépendent du nom (« Rock and Roll »). Le groupe devient UN mot PROPN, de base la suite des bases (« 's » collé au
+    mot d'avant), qui garde la relation de son membre gouverné hors du groupe (`_refaire_indices`). Témoin : `CORTEX_SANS_CORRECTION=noms_au_de`.
+    """
+    if not correction_active("noms_au_de"):
+        return mots
+    n = len(mots)
+
+    def nom(k: int) -> bool:
+        return 0 <= k < n and mots[k].categorie == "PROPN" and bool(mots[k].base) and not mots[k].base.startswith("d:")
+
+    def complement_de(k: int, fin: int) -> int | None:
+        """Après le nom qui finit en `fin` (le groupe commençant en `k`) : « of » [« the »] NOM, le « of » gouverné dans le groupe et le nom
+        gouverné par le « of » ; rend la position du nom, ou None."""
+        p = fin + 1
+        if p >= n or mots[p].base != "of" or mots[p].categorie != "ADP" or not (k <= mots[p].gouverneur <= fin):
+            return None
+        q = p + 1
+        if q < n and mots[q].base == "the" and mots[q].categorie == "DET":
+            q += 1
+        # le nom gouverné par le « of », précédé de ses composants (« the British Empire » : « british », qualificatif retiré par
+        # `fusionner_noms_propres`, reste un mot à part, composant de « empire »)
+        r = q
+        while nom(r) and mots[r].gouverneur != p and q <= r < q + 3:
+            r += 1
+        if not nom(r) or mots[r].gouverneur != p or not all(nom(x) and q <= mots[x].gouverneur <= r for x in range(q, r)):
+            return None
+        return r
+
+    pris: dict[int, int] = {}
+    formes: dict[int, str] = {}
+    i = 0
+    while i < n:
+        if not nom(i) or i in pris:
+            i += 1
+            continue
+        debut, fin = i, i
+        allonge = False
+        # « St John 's College » : le possessif, puis le nom d'établissement
+        if i + 2 < n and mots[i + 1].base in ("'s", "’s") and mots[i + 1].categorie == "PART" and nom(i + 2) \
+                and mots[i + 2].base.split(" ")[0] in TETES_APRES_POSSESSIF:
+            fin, allonge = i + 2, True
+        while True:
+            dernier = mots[fin].base.split(" ")[-1]
+            q = complement_de(debut, fin)
+            if q is None:
+                break
+            suivant = mots[q].base.split(" ")[0]
+            if dernier in TETES_A_COMPLEMENT or (dernier in GRADES_D_ORDRE and suivant == "order"):
+                fin, allonge = q, True
+                continue
+            break
+        if not allonge:
+            i += 1
+            continue
+        # « … University of Political Science and Law » : la discipline coordonnée au dernier nom
+        tete_du_groupe = mots[debut].base.split(" ")[-1]
+        if tete_du_groupe in TETES_A_COMPLEMENT and fin + 2 < n and mots[fin + 1].base in ("and", "&") and mots[fin + 1].categorie == "CCONJ":
+            d = fin + 2
+            if mots[d].base in DISCIPLINES and mots[d].relation == "conj" and mots[d].gouverneur == fin:
+                fin = d
+        # à gauche : « Rock and Roll Hall » — noms propres et « and » contigus qui dépendent du groupe
+        premier = debut
+        for j in range(premier - 1, max(-1, premier - 5), -1):
+            if nom(j) and all((nom(x) or (mots[x].base == "and" and mots[x].categorie == "CCONJ")) and j <= mots[x].gouverneur <= fin
+                              for x in range(j, premier)):
+                debut = j
+        membres = list(range(debut, fin + 1))
+        libres = [p for p in membres if not (debut <= mots[p].gouverneur <= fin)]
+        tete = libres[0] if libres else fin
+        morceaux: list[str] = []
+        for p in membres:
+            b = mots[p].base
+            if b in ("'s", "’s") and morceaux:
+                morceaux[-1] += "'s"
+            elif b:
+                morceaux.append(b)
+        for p in membres:
+            pris[p] = tete
+        formes[tete] = " ".join(morceaux)
+        i = fin + 1
+    if not formes:
+        return mots
+    return _refaire_indices(mots, pris, formes, {t: "PROPN" for t in formes})
+
+
 # ce qui peut séparer deux mots d'un même groupe nominal sans le casser : « United States Army Corps OF Engineers », « THE »
 ENTRE_MOTS = frozenset({"DET", "ADP", "PART", "CCONJ"})
 
@@ -1262,7 +1384,100 @@ def ramener_nom_de_famille(mots: list[Mot], titre: str, deja_vus: list[str] | No
     return sortie
 
 
-CAS_COREFERENCE_DEFAUT = "type,famille"   # « parent » et « famille_vus » mesurés et écartés (voir le PLAN §7.4, 26 octobre 2026)
+TITRES_DEVANT_LE_PRENOM = frozenset({"king", "queen", "prince", "princess", "emperor", "empress", "duke", "duchess", "count", "countess",
+                                     "earl", "baron", "baroness", "lord", "lady", "sir", "dame", "saint", "st.", "st", "pope", "archduke",
+                                     "archduchess", "infante", "infanta", "grand", "crown", "sultan", "shah", "tsar", "czar", "dr.", "dr"})
+
+
+def prenoms_du_titre(mots: list[Mot], titre: str) -> set[str]:
+    """Les prénoms sous lesquels le texte nomme le sujet d'un article de personne : le premier prénom, et le nom qui précède « of » ou la
+    première virgule quand il a plusieurs mots.
+
+    Exemple : « Gerhard VI of Jülich, Count of Berg and Ravensberg » → {"gerhard", "gerhard vi"} ; « Zelda Fitzgerald » → {"zelda"} ; « Marie
+    Henriette of Austria » → {"marie", "marie henriette"} ; « Kaikhosro, Prince of Mukhrani » → {"kaikhosro"} ; « Saint Arnulf of Metz » →
+    {"arnulf"} ; rien pour une œuvre (`titre_est_une_oeuvre`), un titre d'un seul mot, un premier mot de moins de trois lettres, un chiffre,
+    un mot de `PAS_UN_NOM_DE_FAMILLE` (« The », « Wheeling High School »), un mois, une langue.
+    Ce qu'elle fait : le titre sans parenthèse ; sa tête avant la première virgule, puis avant « of / de / von / van / the » ; les titres de
+    personne retirés devant (`TITRES_DEVANT_LE_PRENOM`)."""
+    brut = re.sub(r"\s*\([^)]*\)\s*$", "", titre).strip()
+    if re.search(r"\d", brut.split(",")[0]) or len(forme_du_titre(titre).split(" ")) < 2 or titre_est_une_oeuvre(mots, titre):
+        return set()
+    avant_virgule = forme_du_titre(brut.split(",")[0])
+    tete = re.split(r"\s(?:of|de|del|della|von|van|der|the)\s", avant_virgule)[0].strip()
+    coupe_au_de = tete != avant_virgule      # « Marie Henriette of Austria » : « marie henriette » est un prénom ; « Robert Henley, 2nd Earl … » :
+    morceaux = tete.split(" ")                # « robert henley » est aussi le nom du père (le 1er comte) — seul le prénom est gardé
+    while morceaux and morceaux[0] in TITRES_DEVANT_LE_PRENOM:
+        morceaux = morceaux[1:]
+    if not morceaux:
+        return set()
+    premier = morceaux[0]
+    if len(premier) < 3 or not premier.isalpha() or premier in PAS_UN_NOM_DE_FAMILLE or premier in MOIS_ANGLAIS or premier in LANGUES:
+        return set()
+    sortie = {premier}
+    if len(morceaux) >= 2 and coupe_au_de and not any(NUMERAL_DU_TITRE.match(w) for w in morceaux):
+        sortie.add(" ".join(morceaux))
+    return sortie - {forme_du_titre(titre)}
+
+
+NUMERAL_DU_TITRE = re.compile(r"^(?:[ivxl]{1,5}|\d{1,2}(?:st|nd|rd|th)?)$")
+
+
+def ramener_prenom(mots: list[Mot], titre: str) -> list[Mot]:
+    """Cas (f) : un nom propre qui est le prénom du sujet de l'article (`prenoms_du_titre`) devient le titre (PLAN §8.15).
+
+    À quoi ça sert : les articles de souverains et de nobles, et beaucoup d'articles de femmes, nomment leur sujet par son prénom : « Gerhard
+    died 18 May 1360 in a tournament in Düsseldorf » (titre « Gerhard VI of Jülich, Count of Berg and Ravensberg »), « Zelda died seven years
+    later in a fire » (« Zelda Fitzgerald »), « In 1751 Charlotte married the Hon. George Townshend ». Le cas (d) (`ramener_nom_de_famille`) ne
+    prend que le dernier mot d'un titre sans « of » ni virgule : 14 faits « non écrit » dits restaient sans sujet (26 octobre 2026).
+    Exemple : titre « James of Avesnes », « At the Battle of Arsuf, James was thrown from his saddle » → `james of avesnes`(PROPN, nsubjpass).
+    Ce qu'elle fait : rien si le paragraphe nomme une autre personne de même prénom (un nom propre de plusieurs mots qui commence par le
+    prénom et n'est pas le début du titre : « William Herbert, 2nd Earl of Pembroke » dans l'article du 1er comte) ; sinon chaque nom propre
+    égal à un prénom du titre prend le titre — sauf apposé à un nom de parenté possédé (« her mother Anne »). Témoin :
+    `CORTEX_SANS_CORRECTION=prenom_du_titre`."""
+    if not correction_active("prenom_du_titre"):
+        return mots
+    prenoms = prenoms_du_titre(mots, titre)
+    if not prenoms:
+        return mots
+    forme = forme_du_titre(titre)
+    mots_forme = forme.split(" ")
+    premiers = {p for p in prenoms if " " not in p}
+    for m in mots:
+        morceaux = m.base.split(" ")
+        if m.categorie == "PROPN" and len(morceaux) > 1 and morceaux[0] in premiers and m.base not in prenoms \
+                and morceaux != mots_forme[:len(morceaux)]:
+            return mots                       # un homonyme de prénom dans le paragraphe (« raoul i », « robert henley ») : on ne devine pas
+    for i, m in enumerate(mots[:-1]):
+        suivant = mots[i + 1].base.split(" ")[0]
+        if m.categorie == "PROPN" and m.base in premiers and NUMERAL_DU_TITRE.match(suivant) and f"{m.base} {suivant}" != " ".join(mots_forme[:2]):
+            return mots                       # « son of Raoul I of Lusignan » dans l'article de Raoul II : un homonyme numéroté
+    dependants = _dependants(mots)
+    sortie = list(mots)
+    for i, m in enumerate(mots):
+        if m.categorie != "PROPN" or m.base not in prenoms:
+            continue
+        if i + 2 < len(mots) and mots[i + 1].base == "of" and mots[i + 2].categorie == "PROPN" \
+                and f"{m.base} of {mots[i + 2].base}" not in forme:
+            continue                          # « daughter of John … and Barbara of Saxe-Wittenberg » : une autre Barbara (titre « Barbara of Brandenburg »)
+        candidats = ([m.gouverneur] if m.relation == "appos" and m.gouverneur >= 0 else []) + \
+            [d for d in dependants.get(i, []) if mots[d].relation == "appos"]
+        if any(mots[c].categorie == "NOUN" and mots[c].base.split(" ")[-1] in PERSONNES_COMMUNES - PROFESSIONS
+               and any(mots[d].relation == "poss" for d in dependants.get(c, [])) for c in candidats):
+            continue                          # « her mother Anne » : un parent
+        sortie[i] = _au_titre(m, forme)
+    return sortie
+
+
+CAS_COREFERENCE_DEFAUT = "type,famille"   # « parent » et « famille_vus » mesurés et écartés (voir le PLAN §7.4, 26 octobre 2026) ; « prenom » (§8.15)
+# mesuré et laissé hors des cas par défaut : +2 écrit juste au banc de 2Wiki, et sur les opérations nouvelles lues dans le corpus des faits
+# faux que l'extracteur et les règles rattachaient au sujet (« Adelolf was the father of … an illegitimate son named Baldwin (died 973) » :
+# une mort en 973 pour Adelolf) — à activer par `CORTEX_COREF=type,famille,prenom`
+
+
+def cas_de_coreference() -> set[str]:
+    """Les cas actifs de `ramener_references` : la variable d'environnement `CORTEX_COREF` (des noms séparés par des virgules), sinon
+    `CAS_COREFERENCE_DEFAUT`."""
+    return set(os.environ.get("CORTEX_COREF", CAS_COREFERENCE_DEFAUT).split(","))
 
 
 def ramener_references(mots: list[Mot], titre: str | None, deja_vus: list[str] | None = None, faits_avant=None,
@@ -1275,7 +1490,8 @@ def ramener_references(mots: list[Mot], titre: str | None, deja_vus: list[str] |
     (« politician », « lawyer », « businessman ») sont ses types : « the politician » le désignerait aussi.
     Ce qu'elle fait : rien sans titre ; sinon, dans l'ordre, les cas actifs — « type » (`types_du_titre` + `ramener_type` : cas a et e),
     « sans_copule » (`ramener_oeuvre_sans_copule`), « parent » (`ramener_parents`, cas c ; il faut `faits_avant`), « famille »
-    (`ramener_nom_de_famille`, cas d), « famille_vus » (la même avec les autres noms du paragraphe). `cas` vaut par défaut la variable
+    (`ramener_nom_de_famille`, cas d), « famille_vus » (la même avec les autres noms du paragraphe), « prenom » (`ramener_prenom`, cas f).
+    `cas` vaut par défaut la variable
     d'environnement `CORTEX_COREF` (liste séparée par des virgules), sinon `CAS_COREFERENCE_DEFAUT`.
     """
     if not titre:
@@ -1284,7 +1500,7 @@ def ramener_references(mots: list[Mot], titre: str | None, deja_vus: list[str] |
     if not forme or len(forme) < 3:
         return mots
     if cas is None:
-        cas = set(os.environ.get("CORTEX_COREF", CAS_COREFERENCE_DEFAUT).split(","))
+        cas = cas_de_coreference()
     if "type" in cas or "sans_copule" in cas:
         types = types_du_titre(mots, titre)
         if "type" in cas:
@@ -1295,4 +1511,6 @@ def ramener_references(mots: list[Mot], titre: str | None, deja_vus: list[str] |
         mots = ramener_parents(mots, titre, faits_avant)
     if "famille" in cas or "famille_vus" in cas:
         mots = ramener_nom_de_famille(mots, titre, deja_vus, autres_noms="famille_vus" in cas)
+    if "prenom" in cas:
+        mots = ramener_prenom(mots, titre)
     return mots

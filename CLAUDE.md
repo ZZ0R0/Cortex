@@ -150,8 +150,12 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
 
 1. **Base canonique** (`poc/data/takalaya/2wiki-contextes.rkyv`, commit 67820dc : homonymes §8.8.5, valeurs fausses sur le bon sujet
    §8.10, non écrit §8.11) : écrit juste 28 331 (91,0 %), faux 687, non écrit 1 854, absent 248 ; **juste et lu 26 626 (85,6 %)** ;
-   compose 62,5 %. Rapporté aux faits que les paragraphes disent vraiment (≈ 29 650 à 29 870 : l'audit §8.11 de 520 « non écrit » lus
-   trouve 34 à 46 % dits) : **stricte ≈ 89–90 %, souple ≈ 95 %**. Banc : `poc/data/mesures/banc_extracteur.canonique6.*`.
+   compose 62,5 %. Banc : `poc/data/mesures/banc_extracteur.canonique6.*`.
+   **Score d'ingestion exact (PLAN §8.15, décidé par l'utilisateur : écrit juste / faits que les paragraphes disent ; les 1 504 « non
+   écrit » distincts lus un par un, `poc/mesures/faits_dits.jugements.tsv`, calculé par le banc à chaque passage)** : canonique6 **dits
+   clairement 95,8 %** (28 331 / 29 562), **avec partiels 94,8 %** (28 331 / 29 883). Après le §8.15 (branche fusionnée, base à reconstruire
+   par l'assistant principal ; mesuré sur `2wiki-contextes.ingestion95.rkyv`) : écrit juste 28 394, faux 667, juste et lu 26 679 (85,7 %),
+   compose 62,6 % — **dits clairement 96,1 % (28 394 / 29 555), avec partiels 95,0 % (28 394 / 29 876)**, 10 faits non jugés.
 2. **Jeux sachables refaits** : `dev.sachable.json` 8 674 questions strictes sur 12 576 (69,0 %), souples 9 990 ; `train.sachable.json`
    137 720 sur 167 454 (82,2 %, optimiste : les lecteurs ont vu train), souples 153 130. Base de train : `2wiki-tout.rkyv` (1,3 Go).
 3. **Ce qui reste sur 2Wiki** : vraies valeurs multiples comptées contre la base (double nationalité ≈ 1/3 des pollués, mariages

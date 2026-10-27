@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 import time
 from collections import Counter
@@ -48,8 +49,8 @@ from cortex.comptage import NOMS_A_CHIFFRES, correction_active, declarer_noms_a_
 from cortex.corpus import nettoyer_balisage  # noqa: E402
 from cortex.extraction import Mot, fusionner_groupes, groupes, index_groupes, triplets  # noqa: E402
 from ingestion.dates import ROLE_TEMPS, detecter_dates, est_date, liens_de_la_parenthese, regles_dates, valeur_de_date  # noqa: E402
-from ingestion.entites import (CLES_PARTAGEES, cle_du_sujet, declarer_cles_partagees,  # noqa: E402
-                               fusionner_groupes_contigus, fusionner_noms_propres, fusionner_titre, forme_du_titre,
+from ingestion.entites import (CLES_PARTAGEES, cle_du_sujet, declarer_cles_partagees, prenoms_du_titre,  # noqa: E402
+                               fusionner_groupes_contigus, fusionner_noms_au_de, fusionner_noms_propres, fusionner_titre, forme_du_titre,
                                propager_sujet_relatives, ramener_pronoms, ramener_sujet_au_titre)
 
 ROLE_ALIAS = "alias"   # « charles saunders →alias→ charles joel saunders » : le nom long du sujet de l'article (entites.ramener_sujet_au_titre)
@@ -97,6 +98,15 @@ CORRECTIONS = {
     "liste_en_nmod": "extraction.sujets_des_attributs_coordonnes : « a composer, pianist, violinist and music teacher » lu composer nmod teacher",
     "metier_sans_gentile": "lieux.metier_sans_gentile : `identite` vers « lawyer », plus « american lawyer » (la nationalité est écrite à part)",
     "identite_non_attribut": "extraction._attribut_de_sorte : « was married », « a member of X », « the son of Y » → qualite, plus identite",
+    "prenom_du_titre": "entites.ramener_prenom (hors défaut : CORTEX_COREF=type,famille,prenom) : « Gerhard died … » dans « Gerhard VI of Jülich » → le titre",
+    "mort_la_meme": "lieux._lieu_du_meme_endroit : « born in Houston and died there », « born in Mitau, where he also died », « died in a tournament in X »",
+    "carriere_plus": "carriere._carriere_plus : « appointed a Member of the Order of Canada », « an inductee of », « matriculated at », « his education at », « a student at »",
+    "parenthese_brute": "lieux_par_la_parenthese_brute : « (– Saronno, 29 September 1355) » — le lieu après le tiret du texte brut est la mort",
+    "mere_apres_titre": "parente._absorber : « son of X, 10th Duke of Leeds and Lady Katherine Lambton » — la personne coordonnée au titre du père",
+    "mere_par_mariage": "parente : « daughter of Henry III from his second marriage with Agnes », « and his empress Sophia », « Her parents were A and B »",
+    "publication_oeuvre": "dates : « a Portuguese film comedy from 1943 », « a film which was released … on 26 November 1999 » → la date de l'œuvre",
+    "parente_apposee": "parente._parente_apposee : « a grandson of Genghis Khan, the fifth son of Jochi » — le fils est le sujet, pas Genghis Khan",
+    "noms_au_de": "entites.fusionner_noms_au_de : « University of Bergen », « Order of the British Empire », « St John's College » restent un nom",
     "gentile_qualifiant": "lieux.GENTILES_QUI_QUALIFIENT : « American football player », « French horn player » : pas de nationalité, gentilé gardé",
 }
 
@@ -332,6 +342,39 @@ def charger_regles() -> None:
         inscrire_regle(regle)
 
 
+# les règles qui lisent des prédictions faites d'avance sur les mots de la préparation SANS `fusionner_noms_au_de` (voir `operations_du_document`)
+MODULES_DES_LECTEURS = frozenset({"ingestion.regles.lecteur_appris", "ingestion.regles.lecteur_paragraphe"})
+
+
+def _preparer(mots: list[Mot], titre: str | None, groupes_connus: set[str], lg_max: int, operations: list[tuple],
+              nouvelles: bool = True, prenom: bool = True) -> tuple[list[Mot], str | None, bool]:
+    """La préparation des mots d'un document avant les règles : dates, noms propres (avec ou sans la fusion au « of »), titre, pronoms, sujet
+    au titre, identité (ses alias vont dans `operations`), groupes connus, relatives, coréférence (avec ou sans le prénom).
+
+    Exemple : « He was a professor at the University of Bergen. » sous le titre « Bjørn Helland-Hansen » → [bjørn helland hansen, be, a,
+    professor, at, the, `university of bergen`] avec `nouvelles` (les étapes du §8.15 : `fusionner_noms_au_de`, le cas « prenom » de la
+    coréférence), [… the, university, of, bergen] sans ; rend aussi l'alias du sujet (`ramener_sujet_au_titre`) et si la fusion au « of » a
+    changé quelque chose. `prenom=False` : avec la fusion au « of », sans le prénom (les mots de l'extracteur général).
+    Ce qu'elle fait : les étapes d'`operations_du_document`, dans leur ordre (voir sa docstring)."""
+    mots = detecter_dates(mots)                                        # les dates d'abord (ingestion/dates.py) : « may » d'une date
+    mots = fusionner_noms_propres(mots)
+    change = False
+    if nouvelles:
+        fusionnes = fusionner_noms_au_de(mots)                         # « University of Bergen » : un nom (entites.py, PLAN §8.15)
+        change = len(fusionnes) != len(mots)
+        mots = fusionnes
+    mots = ramener_pronoms(fusionner_titre(mots, titre), titre)       # puis les entités (entites.py)
+    mots, alias = ramener_sujet_au_titre(mots, titre)                  # le sujet de la première phrase est l'article
+    from ingestion.identite import rattacher_document; mots = rattacher_document(mots, titre, operations)  # noqa: E702  chaque nom propre → la graphie de son article (identite.py), l'alias dans operations
+    if groupes_connus:
+        mots = fusionner_groupes_contigus(mots, groupes_connus, lg_max)
+    mots = propager_sujet_relatives(mots)                              # « X is a film directed by Y » : X est le patient de direct
+    from ingestion.entites import cas_de_coreference, ramener_references
+    cas = cas_de_coreference() if nouvelles and prenom else cas_de_coreference() - {"prenom"}
+    mots = ramener_references(mots, titre, faits_avant=lambda fin, m=mots: [e for regle in REGLES_RELATIONS if not getattr(regle, "sans_references", False) for e in regle(m[:fin], titre)[0]], cas=cas)  # « the band », « his father », « Hamasaki » → l'entité désignée (entites.py §8.2.2)
+    return mots, alias, change
+
+
 def operations_du_document(mots: list[Mot], titre: str | None, groupes_connus: set[str], lg_max: int = 0) -> list[tuple]:
     """Tout ce qu'un document analysé donne à écrire dans la base, calculé SANS la base : des tuples sérialisables.
 
@@ -349,14 +392,19 @@ def operations_du_document(mots: list[Mot], titre: str | None, groupes_connus: s
     """
     operations: list[tuple] = []
     bruts = mots                                                       # les mots avant toute fusion (autres_noms.py)
-    mots = detecter_dates(mots)                                        # les dates d'abord (ingestion/dates.py) : « may » d'une date
-    mots = ramener_pronoms(fusionner_titre(fusionner_noms_propres(mots), titre), titre)  # puis les entités (entites.py)
-    mots, alias = ramener_sujet_au_titre(mots, titre)                  # le sujet de la première phrase est l'article
-    from ingestion.identite import rattacher_document; mots = rattacher_document(mots, titre, operations)  # noqa: E702  chaque nom propre → la graphie de son article (identite.py), l'alias dans operations
-    if groupes_connus:
-        mots = fusionner_groupes_contigus(mots, groupes_connus, lg_max)
-    mots = propager_sujet_relatives(mots)                              # « X is a film directed by Y » : X est le patient de direct
-    from ingestion.entites import ramener_references; mots = ramener_references(mots, titre, faits_avant=lambda fin, m=mots: [e for regle in REGLES_RELATIONS if not getattr(regle, "sans_references", False) for e in regle(m[:fin], titre)[0]])  # noqa: E702  « the band », « his father », « Hamasaki » → l'entité désignée (entites.py §8.2.2)
+    mots, alias, au_de_change = _preparer(bruts, titre, groupes_connus, lg_max, operations, nouvelles=True)
+    # les lecteurs appris lisent des prédictions calculées d'avance sur les mots de la préparation d'AVANT le §8.15 (`passe_lecteur.py`,
+    # empreinte `lecteur.cle_entree` : les mots de la phrase et les étendues) ; leur donner les mots fusionnés au « of » ou ramenés par le
+    # prénom perdait leurs prédictions (« Zita married … » ramené au titre : la mère écrite par le lecteur disparaissait, 5 faits ; « member of
+    # the Gospel Music Hall of Fame » : 3). Ils reçoivent donc la préparation sans ces deux étapes, calculée quand l'une d'elles peut agir.
+    from ingestion.entites import cas_de_coreference
+    prenoms = prenoms_du_titre(bruts, titre) if titre and correction_active("prenom_du_titre") and "prenom" in cas_de_coreference() else set()
+    prenom_present = bool(prenoms) and any(m.categorie == "PROPN" and m.base in prenoms for m in bruts)
+    mots_des_lecteurs = _preparer(bruts, titre, groupes_connus, lg_max, [], nouvelles=False)[0] if au_de_change or prenom_present else mots
+    # l'extracteur général (`cortex.extraction.triplets`) écrit tout verbe de la phrase avec ses compléments : rattacher au sujet de l'article
+    # ses événements par le prénom lui donnait des faits faux (« Man Singh had wanted to marry Krishna Kumari » → marry ; « he married his
+    # daughter Bertha to Rudolph » → marry{patient: bertha}) : 4 des 40 opérations nouvelles lues. Il reçoit les mots sans le cas « prenom ».
+    mots_de_l_extracteur = _preparer(bruts, titre, groupes_connus, lg_max, [], nouvelles=True, prenom=False)[0] if prenom_present else mots
     if alias and titre and forme_utile(alias):
         operations.append(("lien", forme_du_titre(titre), ROLE_ALIAS, alias))   # « charles saunders →alias→ charles joel saunders »
     # les dates : des liens explicites (naissance, mort, publication, temps) vers leur porteur, en quantités
@@ -369,7 +417,7 @@ def operations_du_document(mots: list[Mot], titre: str | None, groupes_connus: s
     # les règles d'extraction par relation (REGLES_RELATIONS) : chacune rend des événements et des liens à écrire
     operations.append(("document",))
     for regle in REGLES_RELATIONS:
-        evenements_regle, liens_regle = regle(mots, titre)
+        evenements_regle, liens_regle = regle(mots_des_lecteurs if getattr(regle, "__module__", "") in MODULES_DES_LECTEURS else mots, titre)
         for verbe, parties, nie in evenements_regle:
             operations.append(("evenement", verbe, list(parties), bool(nie)))
         for source, role, cible in liens_regle:
@@ -399,20 +447,20 @@ def operations_du_document(mots: list[Mot], titre: str | None, groupes_connus: s
     evenements: dict[tuple[int, bool], tuple[str, list[tuple[str, str]]]] = {}
     ecartes = 0
     from ingestion.regles.lieux import membre_de_liste_admis
-    for t in triplets(mots):
+    for t in triplets(mots_de_l_extracteur):
         if t.coordonne_a and not membre_de_liste_admis(t.coordonne_a, t.cible):
             continue   # « a British artist, portrait and figurative painter » : « portrait » n'est pas un attribut de Sara Page
         if est_date(t.source):
             # une date dans un événement : la partie `temps`, en quantité (la préposition ne dit rien : « in 1995 » n'est pas un lieu)
-            if 0 <= t.position < len(mots) and mots[t.position].categorie == "VERB" and forme_utile(t.cible):
+            if 0 <= t.position < len(mots_de_l_extracteur) and mots_de_l_extracteur[t.position].categorie == "VERB" and forme_utile(t.cible):
                 evenements.setdefault((t.position, t.negation), (t.cible, []))[1].append((ROLE_TEMPS, t.source))
             continue
         if t.source == t.cible or not forme_utile(t.source) or not forme_utile(t.cible):
             ecartes += 1
             continue
-        if 0 <= t.position < len(mots) and mots[t.position].categorie == "VERB":
+        if 0 <= t.position < len(mots_de_l_extracteur) and mots_de_l_extracteur[t.position].categorie == "VERB":
             role = t.role
-            if role == "lieu" and t.cible in VERBES_DU_LIEU_NOMME and correction_active("lieux_communs") and not lieu_plausible(t.source, mots):
+            if role == "lieu" and t.cible in VERBES_DU_LIEU_NOMME and correction_active("lieux_communs") and not lieu_plausible(t.source, mots_de_l_extracteur):
                 role = "circonstance"     # « died at the age of 53 », « died in a car crash » : `die{lieu: age}` était un lieu de mort faux
             elif role in ("possession", "origine") and t.cible == "die" and correction_active("cause_mort"):
                 role = "cause"            # « Cooper died of a heart attack » : `die{possession: heart attack}`, la cause de la mort (audit 2, rôle)
@@ -423,7 +471,85 @@ def operations_du_document(mots: list[Mot], titre: str | None, groupes_connus: s
         operations.append(("ecartes", ecartes))
     for (_, nie), (verbe, parties) in evenements.items():
         operations.append(("evenement", verbe, parties, nie))
+    operations = lieux_par_la_parenthese_brute(operations, titre, _CONTEXTE_INGESTION.get("texte_en_cours"))
     return operations_a_la_cle(identites_sans_gentile(operations), titre)
+
+
+MARQUES_DE_NAISSANCE = frozenset({"born", "b", "née", "nee", "baptised", "baptized", "bapt", "christened"})
+MARQUES_DE_MORT = frozenset({"died", "d", "death", "killed", "executed"})
+TIRET_DE_PARENTHESE = re.compile(r"\s*[–—]\s*|\s+-\s+|(?<=\d)-(?=\s*\D)|^\s*-\s*")
+
+
+def moities_de_la_parenthese(texte: str | None) -> tuple[str, str] | None:
+    """La parenthèse biographique du début du texte brut, coupée au tiret : (avant, après), en minuscules, sans ponctuation.
+
+    À quoi ça sert : le cache d'analyse a perdu les tirets et les parenthèses — « Matteo II Visconti (– Saronno, 29 September 1355) » y est
+    [matteo ii visconti, saronno, 29, september, 1355] ; la règle des lieux prend le lieu devant l'unique date pour une naissance. Le texte
+    brut dit de quel côté du tiret est chaque lieu.
+    Exemple : « Matteo II Visconti (– Saronno, 29 September 1355) was co-ruler of Milan » → ("", "saronno 29 september 1355") ; « Christina of
+    Saxony (b. Torgau, 25 December 1461 – d. Odense, 8 December 1521), was … » → ("b torgau 25 december 1461", "d odense 8 december
+    1521") ; « Roberto Rodríguez Ruelas (Mexico City, 1909-1995) » → ("mexico city 1909", "1995") ; sans parenthèse dans les 200 premiers
+    caractères, ou sans tiret dedans → None.
+    Ce qu'elle fait : la première parenthèse ouverte avant le 200e caractère, jusqu'à sa fermeture (une parenthèse intérieure est sautée) ;
+    le premier tiret (demi-cadratin, cadratin, trait d'union entouré d'espaces, ou collé à une année et suivi d'autre chose qu'un chiffre)."""
+    if not texte:
+        return None
+    ouverte = texte.find("(")
+    if ouverte < 0 or ouverte > 200:
+        return None
+    profondeur, fin = 0, None
+    for i in range(ouverte, min(len(texte), ouverte + 400)):
+        if texte[i] == "(":
+            profondeur += 1
+        elif texte[i] == ")":
+            profondeur -= 1
+            if profondeur == 0:
+                fin = i
+                break
+    if fin is None:
+        return None
+    dedans = texte[ouverte + 1:fin]
+    coupe = TIRET_DE_PARENTHESE.search(dedans)
+    if coupe is None:
+        return None
+
+    def propre(t: str) -> str:
+        return re.sub(r"\s+", " ", re.sub(r"[^\w\s']", " ", t.replace("-", " "))).strip().lower()
+    return propre(dedans[:coupe.start()]), propre(dedans[coupe.end():])
+
+
+def lieux_par_la_parenthese_brute(operations: list[tuple], titre: str | None, texte: str | None) -> list[tuple]:
+    """Les lieux de naissance et de mort du sujet de l'article remis du bon côté du tiret de sa parenthèse biographique (PLAN §8.15).
+
+    Exemple : « Matteo II Visconti (– Saronno, 29 September 1355) » : la règle des lieux écrit `matteo ii visconti →lieu_naissance→ saronno` ;
+    « saronno » n'est qu'après le tiret → `→lieu_mort→ saronno`. « María Díaz de Padilla (1334 –Seville, July 1361) » de même. « (Paris, 1900
+    – Paris, 1980) » : des deux côtés, rien ne change.
+    Ce qu'elle fait : sans texte brut (ingestion séquentielle, tests), rien ; sinon `moities_de_la_parenthese` ; pour chaque lien
+    `lieu_naissance` / `lieu_mort` dont la source est le titre de l'article (sa forme), le premier maillon du lieu (`lieux.decouper_chaine`)
+    cherché comme suite de mots dans chaque moitié : seulement après le tiret → `lieu_mort`, seulement avant → `lieu_naissance` — sauf
+    quand la moitié porte une marque contraire (« born », « b. » après le tiret ; « died », « d. » avant). Témoin :
+    `CORTEX_SANS_CORRECTION=parenthese_brute`."""
+    if not texte or not titre or not correction_active("parenthese_brute"):
+        return operations
+    moities = moities_de_la_parenthese(texte)
+    if moities is None:
+        return operations
+    avant, apres = (f" {m} " for m in moities)
+    from ingestion.regles.lieux import ROLE_LIEU_MORT, ROLE_LIEU_NAISSANCE, decouper_chaine
+    sujet = forme_du_titre(titre)
+    sortie = []
+    for o in operations:
+        if o[0] == "lien" and o[1] == sujet and o[2] in (ROLE_LIEU_NAISSANCE, ROLE_LIEU_MORT):
+            maillons = decouper_chaine(o[3])
+            premier = f" {(maillons[0] if maillons else o[3]).replace('-', ' ')} "
+            dans_avant, dans_apres = premier in avant, premier in apres
+            # une marque explicite l'emporte sur le côté du tiret : « (– born in 1946 in Khenifra) » est une naissance
+            if dans_apres and not dans_avant and o[2] == ROLE_LIEU_NAISSANCE and not MARQUES_DE_NAISSANCE & set(apres.split()):
+                o = ("lien", o[1], ROLE_LIEU_MORT, o[3])
+            elif dans_avant and not dans_apres and o[2] == ROLE_LIEU_MORT and not MARQUES_DE_MORT & set(avant.split()):
+                o = ("lien", o[1], ROLE_LIEU_NAISSANCE, o[3])
+        sortie.append(o)
+    return sortie
 
 
 def identites_sans_gentile(operations: list[tuple]) -> list[tuple]:
@@ -834,20 +960,58 @@ def operations_sures(mots: list[Mot], titre: str | None, groupes_connus: set[str
         return [("erreur_document", titre, f"{type(erreur).__name__}: {erreur}")]
 
 
-def _travail_operations(tache: tuple[str, list[str | None]]) -> tuple[list[list[tuple]], float]:
-    """Passe 2 d'une part, dans un ouvrier : les opérations de chacun de ses documents (dans l'ordre), le pic mémoire (Mo)."""
-    part, titres_part = tache
+def _travail_operations(tache: tuple) -> tuple[list[list[tuple]], float]:
+    """Passe 2 d'une part, dans un ouvrier : les opérations de chacun de ses documents (dans l'ordre), le pic mémoire (Mo).
+
+    La tâche : (part, titres de la part[, corpus, décalage en octets de la première ligne de la part]) ; avec le corpus, chaque document a son
+    texte brut dans `_CONTEXTE_INGESTION["texte_en_cours"]` (la ponctuation que l'analyse a perdue : `lieux_par_la_parenthese_brute`)."""
+    part, titres_part = tache[0], tache[1]
+    corpus, decalage = (tache[2], tache[3]) if len(tache) >= 4 else (None, None)
     c = _CONTEXTE_INGESTION
     c["part_en_cours"] = part   # la règle du lecteur appris y lit le fichier de prédictions de cette part (regles/lecteur_appris.py)
     resultats: list[list[tuple]] = []
-    for n, mots in enumerate(analyse.lire_analyse(Path(part))):
-        titre = titres_part[n] if n < len(titres_part) else None
-        resultats.append(operations_sures(mots, titre, c["groupes_connus"], c["lg_max"]))
+    fichier = open(corpus, "rb") if corpus else None
+    try:
+        if fichier is not None:
+            fichier.seek(decalage)
+        for n, mots in enumerate(analyse.lire_analyse(Path(part))):
+            titre = titres_part[n] if n < len(titres_part) else None
+            c["texte_en_cours"] = fichier.readline().decode("utf-8", "replace").rstrip("\n") if fichier is not None else None
+            resultats.append(operations_sures(mots, titre, c["groupes_connus"], c["lg_max"]))
+    finally:
+        c["texte_en_cours"] = None
+        if fichier is not None:
+            fichier.close()
     return resultats, _memoire_pic_mo()
 
 
+def decalages_des_parts(corpus: Path, documents_par_part: list[int], premiere_ligne: int = 0) -> list[int]:
+    """Le décalage en octets, dans le fichier du corpus, de la première ligne de chaque part (un document par ligne, dans l'ordre des parts).
+
+    Exemple : un corpus de 5 lignes de 10 octets, parts de [2, 3] documents → [0, 20] ; avec `premiere_ligne` 1 (`--parts-debut`) → [10, 30].
+    Ce qu'elle fait : une lecture du fichier ligne à ligne, en binaire."""
+    decalages: list[int] = []
+    bornes = []
+    total = premiere_ligne
+    for n in documents_par_part:
+        bornes.append(total)
+        total += n
+    with open(corpus, "rb") as f:
+        ligne, position = 0, 0
+        for borne in bornes:
+            while ligne < borne:
+                lue = f.readline()
+                if not lue:
+                    break
+                position += len(lue)
+                ligne += 1
+            decalages.append(position)
+    return decalages
+
+
 def ingerer_parallele(base, dossier_parts: Path, titres: list[str] | None, groupes_connus: set[str], documents_par_part: list[int],
-                      processus: int, parts_max: int | None = None, parts_debut: int = 0) -> dict:
+                      processus: int, parts_max: int | None = None, parts_debut: int = 0, corpus: Path | None = None,
+                      decalages: list[int] | None = None) -> dict:
     """Passe 2 sur plusieurs cœurs : les ouvriers calculent les opérations, le principal les écrit. Rend le rapport (+ `memoire_ouvrier_mo`).
 
     `titres` commence au premier document de la première part lue : avec `parts_debut` K, l'appelant passe `titres[d_K:]` (voir
@@ -869,14 +1033,17 @@ def ingerer_parallele(base, dossier_parts: Path, titres: list[str] | None, group
     ing = Ingestion(base, groupes_connus)
     taches = []
     debut = 0
-    for part, n in zip(parts, documents_par_part):
+    for k, (part, n) in enumerate(zip(parts, documents_par_part)):
         titres_part = titres[debut:debut + n] if titres else []
-        taches.append((str(part), titres_part))
+        if corpus is not None and decalages is not None:
+            taches.append((str(part), titres_part, str(corpus), decalages[k]))   # le texte brut de chaque document (la ponctuation)
+        else:
+            taches.append((str(part), titres_part))
         debut += n
     pic = 0.0
     ecrits = 0
     with mp.Pool(processus, initializer=_init_operations, initargs=(groupes_connus, NOMS_A_CHIFFRES, CLES_PARTAGEES)) as pool:
-        for (operations_part, memoire), (_, titres_part) in zip(
+        for (operations_part, memoire), (_, titres_part, *_) in zip(
                 _resultats_en_ordre(pool, _travail_operations, taches, TACHES_EN_VOL_PAR_PROCESSUS * processus), taches):
             pic = max(pic, memoire)
             for n, operations in enumerate(operations_part):
@@ -1018,8 +1185,11 @@ def main(argv: list[str] | None = None) -> None:
     t0 = time.time()
     base = takalaya.Takalaya(LANGUE_TEXTES, **FAMILLES)
     if processus_ingestion > 1:
+        # le texte brut de chaque document, pour la ponctuation que l'analyse a perdue (la parenthèse « (– Saronno, 1355) », PLAN §8.15)
+        decalages = decalages_des_parts(corpus_texte, documents_par_part, decalage_titres) \
+            if corpus_texte.exists() and correction_active("parenthese_brute") else None
         rapport = ingerer_parallele(base, dossier_parts, titres, groupes_connus, documents_par_part, processus_ingestion, parts_max,
-                                    parts_debut)
+                                    parts_debut, corpus_texte if decalages is not None else None, decalages)
     else:
         rapport = ingerer(base, documents_analyses(dossier_parts, parts_max, parts_debut), titres, groupes_connus)
     duree_ingestion = time.time() - t0

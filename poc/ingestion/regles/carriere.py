@@ -101,6 +101,14 @@ MOTS_GENERIQUES = frozenset({"rights", "news", "arts", "sciences", "science", "s
 # « the winner of the King of the Ring tournament » : un titre de tournoi coupé par la fusion, pas une distinction
 TITRES_GENERIQUES = frozenset({"king", "queen", "prince", "princess", "title", "champion", "crown", "miss", "mister", "mr."})
 MOTS_DE_DISTINCTION = frozenset({"award", "prize", "medal", "order", "cross", "title", "honour", "honor", "fame", "decoration", "star"})
+# PLAN §8.15 (témoin `carriere_plus`) : la distinction conférée par un verbe de nomination au passif — « Ferguson was appointed a Member of the
+# Order of Canada », « Bernal was declared a National Artist of the Philippines », « he was named a "State Artist" » ; le nom doit porter un
+# mot de distinction (« was appointed Governor of Texas » n'en est pas une)
+VERBES_DE_NOMINATION = frozenset({"appoint", "name", "declare", "make", "create", "elect", "proclaim", "confer"})
+MOTS_DE_DISTINCTION_NOMMEE = MOTS_DE_DISTINCTION | {"artist", "hero", "laureate"}
+LAUREATS_PLUS = frozenset({"inductee", "honoree"})               # « an inductee of the Canadian Music Hall of Fame »
+ETUDIANTS = frozenset({"student", "commoner"})                     # « a student at the Juilliard School », « a commoner of St. John's College »
+VERBES_D_ENTREE = frozenset({"enter", "matriculate"})              # « he entered Jesus College, Oxford », « matriculated at Christ Church »
 
 
 def _dernier(base: str) -> str:
@@ -233,6 +241,8 @@ def _porteur(ctx: _Contexte, mots: list[Mot], s: int | None, oeuvre: bool = Fals
     sujet ; rien si le sujet n'est pas un nom propre (« the company worked … »)."""
     if s is None or mots[s].categorie != "PROPN" or _dernier(mots[s].base) in MOTS_D_ORGANISATION:
         return None                                       # « Xerox Corporation … from the University of Rochester » : pas une personne
+    if correction_active("carriere_plus") and _dernier(mots[s].base) in METIERS:
+        return None                                       # « Assistant Director », étiqueté nom propre : un métier, pas la personne
     porteurs = ctx.porteurs(s)
     if not porteurs:
         return None
@@ -362,7 +372,64 @@ def regle(mots: list[Mot], titre: str | None) -> tuple[list[Evenement], list[tup
                     continue
                 for d, nom in _distinctions(mots, o):
                     emettre("receive", s, "patient", d, nom)
+        if correction_active("carriere_plus"):
+            _carriere_plus(mots, k, emettre)
     return evenements, []
+
+
+def _carriere_plus(mots: list[Mot], k: int, emettre) -> None:
+    """Les formes ajoutées le 26 octobre 2026 au soir (PLAN §8.15) sur les faits « non écrit » que le paragraphe dit, pour le mot `k` :
+    0. l'employeur derrière la discipline d'un métier : « Professor of economics at Florida Atlantic University » ;
+    1. la distinction conférée par un verbe de nomination au passif (`VERBES_DE_NOMINATION`) : son attribut (oprd, attr, dobj, xcomp)
+       nom propre portant un mot de `MOTS_DE_DISTINCTION_NOMMEE` (« was appointed a Member of the Order of Canada ») ;
+    2. « an inductee / honoree of D » ; « a member of the X Hall of Fame » ;
+    3. les études : « matriculated at X », « entered X College » (l'objet porte un mot d'établissement), « his education at X » (le
+       possesseur est la personne), « a student at / of X », « a commoner of X College ».
+    Exemple : « Ishmael Bernal was declared a National Artist of the Philippines » → receive{agent: ishmael bernal, patient: national artist
+    of the philippines} ; « Thomas followed his father to court after his education at St John's College, Cambridge » → study{agent: thomas
+    wyatt, lieu: st john's college cambridge}."""
+    m = mots[k]
+    dernier = _dernier(m.base)
+    # « a Professor of economics at Florida Atlantic University », « Lecturer in Chemistry at the Royal School of Mines » : le « at » pend à
+    # la discipline, pas au métier
+    if _est_metier(m):
+        for p in _dependants(mots, k, frozenset({"prep"})):
+            if mots[p].base not in ("of", "in"):
+                continue
+            for o in _objets(mots, p):
+                if mots[o].categorie in ("NOUN", "PROPN") and not _est_organisation(mots[o], True):
+                    for org in _organisations(mots, o, frozenset({"at"}), profondeur=1):
+                        if _est_organisation(mots[org], True):     # un mot d'organisation dans le nom (« studi » coupé de « … degli Studi Sociali » non)
+                            emettre("work", _sujet_du_nom(mots, k), "lieu", org)
+    if m.categorie == "VERB" and m.base in VERBES_DE_NOMINATION and _au_passif(mots, k):
+        for o in _dependants(mots, k, frozenset({"oprd", "attr", "dobj", "xcomp"})):
+            if mots[o].categorie == "PROPN" and set(mots[o].base.split(" ")) & MOTS_DE_DISTINCTION_NOMMEE:
+                for d, nom in _distinctions(mots, o):
+                    emettre("receive", _sujet_du_verbe(mots, k), "patient", d, nom)
+    if m.categorie == "NOUN" and (dernier in LAUREATS_PLUS or dernier == "member"):
+        for p in _dependants(mots, k, frozenset({"prep"})):
+            if mots[p].base != "of":
+                continue
+            objets = _objets(mots, p)
+            objets += [c for o in objets for c in _dependants(mots, o, frozenset({"conj"}))]   # « … Hall of Fame and Canada's Walk of Fame »
+            for o in objets:
+                if dernier == "member" and "hall of fame" not in mots[o].base:
+                    continue
+                for d, nom in _distinctions(mots, o):
+                    emettre("receive", _sujet_du_nom(mots, k), "patient", d, nom)
+    if m.categorie == "VERB" and m.base in VERBES_D_ENTREE:
+        etablissements = _organisations(mots, k, frozenset({"at", "to"}))
+        etablissements += [d for d in _dependants(mots, k, frozenset({"dobj"}))
+                           if _est_organisation(mots[d], True) and set(mots[d].base.split(" ")) & ETABLISSEMENTS]
+        for o in etablissements:
+            emettre("study", _sujet_du_verbe(mots, k), "lieu", o)
+    if m.categorie == "NOUN" and m.base == "education":
+        possesseurs = [c for c in _dependants(mots, k, frozenset({"poss"})) if mots[c].categorie == "PROPN"]
+        for o in _organisations(mots, k, frozenset({"at"})) if possesseurs else []:
+            emettre("study", possesseurs[0], "lieu", o)
+    if m.categorie == "NOUN" and dernier in ETUDIANTS and not m.forme.lower().endswith("s"):   # « when they were students at » : pas lui
+        for o in _organisations(mots, k, frozenset({"at", "of"})):
+            emettre("study", _sujet_du_nom(mots, k), "lieu", o)
 
 
 inscrire_regle(regle)

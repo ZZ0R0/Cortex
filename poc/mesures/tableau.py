@@ -18,7 +18,8 @@ Ce qu'une ligne contient (chaque champ `null` si le rapport n'a pas été donné
   `couverture.py` ;
 - `compose` : questions, justes, fausses, taux, lus dans le `.jsonl` de `compose.py` (une ligne par question, champ `juste`) ;
 - `banc` : le taux « écrit juste » total et par relation principale, et le taux strict « juste et lu » (la valeur la plus comptée est la
-  bonne : colonne `lu✓`), lus dans le `.json` de `banc_extracteur.py` ;
+  bonne : colonne `lu✓`), et le score d'ingestion exact (écrit juste / faits que les paragraphes disent, colonne `ingé.`, PLAN §8.15),
+  lus dans le `.json` de `banc_extracteur.py` ;
 - `marcheur` : exact, fondées, borne, précision quand il répond, refus et refus justifiés, éditabilité (« 93/100 »), lus dans le `.json`
   du marcheur (`test`, `editabilite`).
 """
@@ -77,6 +78,10 @@ def lire_banc(chemin: Path) -> dict:
             "absent": taux.get("absent des paragraphes"),
             # le verdict strict (26 octobre 2026) : la valeur la plus comptée est la bonne (`banc_extracteur.lecture_stricte`)
             "juste_et_lu": r.get("taux_strict"),
+            # le score d'ingestion exact (PLAN §8.15) : écrit juste / faits dits, avec et sans les « partiel » ; non jugés à part
+            "ingestion_dits": (r.get("ingestion_exacte") or {}).get("score_dits"),
+            "ingestion_avec_partiels": (r.get("ingestion_exacte") or {}).get("score_avec_partiels"),
+            "ingestion_non_juges": (r.get("ingestion_exacte") or {}).get("non_juge"),
             "strict_par_relation": {rel: round(c.get("juste et lu", 0) / c["total"], 4) for rel, c in r.get("par_relation", {}).items()
                                     if rel in RELATIONS_PRINCIPALES and c.get("total") and "juste et lu" in c},
             "par_relation": {rel: round(c["écrit juste"] / c["total"], 4) for rel, c in r.get("par_relation", {}).items()
@@ -120,12 +125,12 @@ def afficher(journal: Path = JOURNAL, n: int = 10) -> str:
     if not Path(journal).exists():
         return f"(aucun journal : {journal})"
     lignes = [json.loads(l) for l in Path(journal).read_text(encoding="utf-8").splitlines() if l.strip()][-n:]
-    entete = f"{'date':<16} {'commit':<8} {'base':<18} {'couv.':>6} {'compose':>8} {'banc✓':>6} {'lu✓':>6} {'exact':>6} {'fond.':>6} {'borne':>6} {'préc.':>6} {'refus':>9} {'édit.':>7}  note"
+    entete = f"{'date':<16} {'commit':<8} {'base':<18} {'couv.':>6} {'compose':>8} {'banc✓':>6} {'lu✓':>6} {'ingé.':>6} {'exact':>6} {'fond.':>6} {'borne':>6} {'préc.':>6} {'refus':>9} {'édit.':>7}  note"
     out = [entete, "-" * len(entete)]
     for l in lignes:
         c, k, b, m = l.get("couverture") or {}, l.get("compose") or {}, l.get("banc") or {}, l.get("marcheur") or {}
         refus = f"{m['refus_justifies']}/{m['refus']}" if m.get("refus") is not None and m.get("refus_justifies") is not None else "—"
-        out.append(f"{l['date'][:16]:<16} {l['commit']:<8} {l['base'][:18]:<18} {pct(c.get('totale')):>6} {pct(k.get('taux')):>8} {pct(b.get('ecrit_juste')):>6} {pct(b.get('juste_et_lu')):>6} "
+        out.append(f"{l['date'][:16]:<16} {l['commit']:<8} {l['base'][:18]:<18} {pct(c.get('totale')):>6} {pct(k.get('taux')):>8} {pct(b.get('ecrit_juste')):>6} {pct(b.get('juste_et_lu')):>6} {pct(b.get('ingestion_dits')):>6} "
                    f"{pct(m.get('exact')):>6} {pct(m.get('fondees')):>6} {pct(m.get('borne')):>6} {pct(m.get('precision_repondu')):>6} {refus:>9} "
                    f"{m.get('editabilite') or '—':>7}  {l.get('note', '')[:40]}")
     return "\n".join(out)

@@ -3068,3 +3068,133 @@ canoniques au compte près, puis ont été supprimés). Verdicts : `poc/data/mes
   « parmi les valeurs vraies », §8.13) ; et des métiers écrits sous un autre mot que Wikidata (« attorney » pour lawyer).
 - « male » / « former » / « professional » devant le métier (« male television actor », « former professional footballer ») ne sont pas
   retirés ; les gentilés au milieu du groupe non plus (« african american actor »).
+
+## 8.15 — Le score d'ingestion exact, et les faits que les paragraphes disent sans que la base les ait (27 octobre 2026 dans la nuit ; état : **fait**)
+
+**De quoi on parle.** L'objectif fixé par l'utilisateur est « 95 % d'ingestion sur 2Wiki » : le nombre de faits de preuve « écrit juste » (la
+bonne valeur est dans la base, même avec une fausse à côté) divisé par le nombre de faits que les paragraphes DISENT. Un fait « non écrit »
+du banc (§8.1.1) a une phrase qui contient ses deux noms, mais elle peut ne pas dire le fait : « Nemtsov criticized … the Sochi Olympics »
+contient « Sochi » sans dire que Boris Nemtsov y est né. Jusqu'ici ce dénominateur était extrapolé de 520 « non écrit » lus (§8.11 : 29 650 à
+29 870 faits dits, score 94,8 à 95,6 %).
+
+### 8.15.1 — La mesure exacte (décidé par l'utilisateur, fait)
+
+- **La règle.** Chaque « non écrit » reçoit un jugement lu : `oui` (la phrase porteuse, avec son paragraphe, dit la relation telle que 2Wiki
+  la pose ; un pronom qui renvoie au sujet compte), `partiel` (à moitié ou par inférence : « killed by an arrow while besieging Viseu » pour
+  le lieu de mort, « Queen of Germany » pour la nationalité), `non` (l'objet est cité sans que le fait soit dit : « an American film
+  director » pour un lieu de naissance). Le score « dits clairement » = écrit juste / (écrit juste + écrit faux + non écrit `oui`) ; « avec
+  partiels » ajoute les `partiel` au dénominateur. Les « absent des paragraphes » sont dehors ; les « écrit faux » restent dedans (la base a
+  écrit une valeur pour ce rôle). Un fait est identifié par `sujet|relation|objet|titre` (le titre du paragraphe porteur, qui ne dépend que
+  du jeu) ; un fait jugé garde son jugement ; un « non écrit » jamais jugé est compté à part (« non jugé »), jamais deviné — le banc donne
+  alors aussi la borne basse qu'aurait le score s'il était dit.
+- **La lecture.** Les 1 504 faits distincts « non écrit » de la base canonique6 : 448 avaient un jugement des trois audits du §8.11 (796
+  jugements repris, avec leur titre) ; les 1 056 autres ont été lus en 8 lots de 132 (un agent par lot, chaque jugement écrit après lecture de
+  la phrase porteuse, de son paragraphe et du paragraphe du sujet ; 20 jugements tirés au hasard relus : tous conformes à la règle).
+  Fichier : `poc/mesures/faits_dits.jugements.tsv` (1 852 jugements). Les cas difficiles tranchés : « (Mexico City, 1909-1995) » partiel pour
+  le lieu de mort ; « raised in X » partiel pour la naissance ; « assassinated in X » partiel, « executed in X » oui (comme « executed … in
+  Pest ») ; un homonyme que 2Wiki confond (le paragraphe dit le fait sous le nom du sujet) : oui.
+- **Le score exact de la base canonique6** (commit 67820dc ; 1 854 occurrences « non écrit » : 544 `oui`, 321 `partiel`, 989 `non`) :
+  **dits clairement 28 331 / 29 562 = 95,8 %, avec partiels 28 331 / 29 883 = 94,8 %** — dans l'intervalle extrapolé. Par relation (dits
+  clairement) : réalisateur 99,2 %, date de naissance 99,8 %, père 94,4 %, nationalité 93,4 %, lieu de naissance 88,8 % (341 « non écrit »
+  non dits sur 497), mère 90,3 %, **lieu de mort 78,1 %** (383 non dits sur 520), employeur 50,4 %, études 76,1 %, distinction 73,9 %.
+- **Les outils.** `poc/mesures/faits_dits.py` (le score sur un fichier de verdicts, `--fiches` : les « non écrit » sans jugement à lire,
+  `--consolider`) ; `banc_extracteur.py --jugements-dits` (par défaut ce fichier : section INGESTION EXACTE du `.txt`, bloc
+  `ingestion_exacte` du `.json`) ; colonne `ingé.` de `tableau.py` ; `tracer_fait.py --dits` (tous les faits dits non écrits). Tests :
+  `poc/tests/test_faits_dits.py`.
+
+### 8.15.2 — Les causes, sur tous les faits dits et non écrits (mesuré)
+
+`tracer_fait.py --dits` sur les 730 faits distincts jugés `oui` ou `partiel` (base métiers = main, commit 8cf0d7e), en `oui` + `partiel` :
+**règle 160 + 121** (les deux noms dans la même phrase de l'arbre, aucune règle ne les relie), **rôle 94 + 77** (une opération les relie
+sous un autre rôle ; surtout les lecteurs appris, l'autre chantier), **fusion 99 + 39** (dont 32 `oui` : un nom coupé au « of » ou au « 's »
+— « University of Bergen », « National Artist of the Philippines », « St John's College » — et 29 où le sujet est nommé autrement que le
+titre), **coréférence 79 + 32** (dont une quinzaine de souverains nommés par leur prénom : « Gerhard died … in Düsseldorf »), spaCy 16 + 6,
+écriture 4 + 1, résolution 2. Par relation, en `oui` : mère 25 règle (la mère coordonnée au titre du père, « Her parents were A and B »,
+« from his second marriage with Y »), employeur 19 règle (« Professor of economics at X »), lieu de mort 18 règle et 15 rôle (la
+parenthèse « (– Saronno, 1355) » lue naissance : le cache d'analyse a perdu le tiret ; « born in X and died there »), date de sortie 11
+(« a film from 1943 », « a film which was released … on 26 November 1999 »).
+
+### 8.15.3 — Les corrections (décidé et fait ; un témoin `CORTEX_SANS_CORRECTION=<nom>` chacune)
+
+Apport mesuré de chacune (base complète moins elle, en écrit juste / écrit faux / juste et lu) :
+1. `noms_au_de` (+5 / −3 / +2, et la condition des suivantes) — `entites.fusionner_noms_au_de`, après `fusionner_noms_propres` : un nom
+   propre dont la tête est un établissement, une distinction ou un édifice (`TETES_A_COMPLEMENT` : university, college, order, hall, basilica,
+   bank…) suivi de « of » (« the » permis) et d'un nom propre complément de ce « of » devient un mot : « university of bergen », « member of
+   the order of the british empire » ; « St John 's College » de même (`TETES_APRES_POSSESSIF`) ; la discipline coordonnée reste
+   (« china university of political science and law ») ; les noms propres et « and » contigus à gauche qui en dépendent (« rock and roll
+   hall of fame »). Pas les personnes (« Constance of Austria » : la parenté lit son « of »), ni les titres (« Duke of York »), ni les lieux
+   (« Kingdom of Hungary »), ni les batailles (`lieux._est_lieu` refuse « battle »). Gardes ajoutées après lecture : un nom d'établissement
+   n'est ni un lieu (« a graduate from the University of Wisconsin » donnait un lieu de naissance), ni le porteur d'une paire de dates
+   (« Edinburgh College of Art (1963–67) » donnait une naissance et une mort au collège), ni une personne de la parenté (« a brother of the
+   Order of St. John of Jerusalem »).
+2. **Les lecteurs appris et l'extracteur gardent la préparation d'avant** (pas de témoin à part). Les prédictions des lecteurs sont
+   calculées d'avance sur les mots (`passe_lecteur.py`, empreinte des mots de la phrase et des étendues) ; toute retouche de la préparation
+   les perdait (« member of the Gospel Music Hall of Fame » : 3 faits justes perdus ; avec le prénom, « Zita married … » : 5). Ils reçoivent
+   donc la préparation sans `fusionner_noms_au_de` ni le prénom (`vers_takalaya._preparer(nouvelles=False)`, calculée seulement quand une
+   de ces étapes agit) ; `tracer_fait` rejoue la même chose.
+3. `carriere_plus` (+18 / −2 / +16) — `carriere._carriere_plus` : la distinction conférée par un verbe de nomination au passif (« Ferguson was
+   appointed a Member of the Order of Canada », « declared a National Artist of the Philippines », « named a "State Artist" » ; le nom porte un
+   mot de distinction : « appointed Governor of Texas » n'en est pas une) ; « an inductee of D », « a member of the X Hall of Fame » ; les études
+   « matriculated at X », « entered Jesus College », « his education at X », « a student at X » (pas « students » : « when they were students
+   at » parle des parents) ; l'employeur derrière la discipline du métier (« adjunct professor of songwriting at Point University »). Le
+   porteur n'est jamais un nom de métier étiqueté nom propre (« Assistant Director »).
+4. `parenthese_brute` (+10 / −10 / +14) — le cache d'analyse a perdu la ponctuation : « Matteo II Visconti (– Saronno, 29 September 1355) »
+   y est [matteo ii visconti, saronno, 29 september 1355], et la règle des lieux prenait Saronno pour la naissance. L'ouvrier reçoit
+   maintenant la ligne brute de chaque document (`decalages_des_parts` : le décalage en octets de chaque part dans le corpus ;
+   `_CONTEXTE_INGESTION["texte_en_cours"]`) ; `lieux_par_la_parenthese_brute` coupe la parenthèse biographique au tiret
+   (`moities_de_la_parenthese`) et remet chaque lieu du sujet du bon côté (seulement après le tiret → mort, seulement avant → naissance),
+   sauf marque contraire (« (– born in 1946 in Khenifra) »). Deux faits « écrit juste » perdus, fidèles au texte : « Friedrich Kettler (… 1569
+   in Mitau – 1642) » dit la naissance à Mitau, la preuve de 2Wiki la mort ; « Elizabeth Fox (1771 – London, November 1845) » l'inverse.
+5. `mort_la_meme` (+8 / 0 / +8) — `lieux._lieu_du_meme_endroit` : « born in Houston, Texas, and died there », « born in Calcutta and died in
+   the same city », « A resident of Paramus, New Jersey, Olsen … died there » (le dernier lieu de vie de la même phrase) ; « born in Mitau,
+   where he also died » (`_lieu_du_where` accepte « bear ») ; « died … in a tournament in Düsseldorf » (tournoi, duel, siège).
+6. `publication_oeuvre` (+8 / 0 / +8) — `dates._oeuvre_datee` : « is a Portuguese film comedy from 1943 » (la date pend à la copule), « the
+   title of an Austrian film of 1935 » ; la relative de l'attribut (« a … film which was released … on 26 November 1999 » : l'année allait à
+   « film ») et celle du réalisateur (« directed by Mubasher Lucman which was released ») vont à l'œuvre ; jamais au sujet d'un verbe qui a
+   un objet (« Charles issued a new Church Order »). Essayé et retiré : le verbe coordonné sans sujet prenant celui du verbe dont il dépend
+   (« Jay-Z … subsequently released his debut album in 1996 » donnait l'année à Jay-Z).
+7. `mere_par_mariage` (+7 / −1 / +6) — `parente` : « daughter of Emperor Henry III from his second marriage with Agnes of Poitou » (« from »,
+   seulement « his » : « son of Gruoch, from her first marriage to Gille Coemgáin » est le mariage de la mère) ; « and his empress Sophia » ;
+   « Her parents were Judith of Kleve and Waleran IV » (les deux attributs coordonnés).
+8. `parente_apposee` (+7 / −1 / +6) — `parente._parente_apposee` : « She is a granddaughter of Francis Ford Coppola, the daughter of Gian-Carlo
+   Coppola » — l'analyse appose « daughter » à Francis Ford Coppola ; l'enfant est le sujet de « granddaughter ».
+9. `mere_apres_titre` (+3 / −1 / +2) — `parente._absorber` : « son of George Godolphin Osborne, 10th Duke of Leeds and Lady Katherine Frances
+   Lambton » : la mère est coordonnée au titre apposé au père ; seulement une personne de titre féminin, sans parenté à elle (« Lord High
+   Treasurer of England », « sister of Edmund FitzAlan, 9th Earl » ne sont pas la mère).
+- **Essayé et retiré** : un parent d'un seul mot complément de « son of » (« the son of Valerian and Mariniana » : +6 au banc, mais dans le
+  corpus environ 15 justes pour 9 faux lus : « Turki I bin Abdulaziz » coupé en « turki », « daughter of castellan and voivode Stanisław »,
+  « Cuilén (Mediaeval Gaelic …) », « Montferrat ») ; **le prénom du titre** (`entites.ramener_prenom`, cas « prenom » de la coréférence, hors
+  défaut, `CORTEX_COREF=type,famille,prenom` pour l'essayer) : +2 au banc, et des faits faux rattachés au sujet (« Adelolf was the father of …
+  an illegitimate son named Baldwin (died 973) » : une mort en 973 pour Adelolf) ; ses gardes restent écrites (un homonyme numéroté ou « Barbara
+  of Saxe-Wittenberg » dans l'article de Barbara of Brandenburg ne sont pas le sujet).
+
+### 8.15.4 — Les mesures (fait)
+
+Base `poc/data/takalaya/2wiki-contextes.ingestion95.rkyv` ; témoin (les neuf corrections coupées) identique octet pour octet à la base de main
+(`2wiki-contextes.metiers.rkyv`). Banc `poc/data/mesures/banc_extracteur.ingestion95.*`. Écrit juste 28 334 → **28 394** (+60) ; écrit faux
+681 → **667** ; non écrit 1 857 → 1 813 (dont dits `oui` 544 → 494) ; juste et lu 26 621 → **26 679** (85,5 → 85,7 %) ; compose 62,4 → 62,6 %
+(7 852 → 7 877). **Score d'ingestion exact : dits clairement 95,9 → 96,1 % (28 394 / 29 555), avec partiels 94,8 → 95,0 % (28 394 /
+29 876)** ; 10 non jugés (borne basse 96,0 / 95,0 %). Par relation (dits clairement) : lieu de mort 78,2 → 81,5 % (écrit juste 415 → 432),
+distinction 73,9 → 83,5 % (85 → 96), études 76,1 → 78,9 % (169 → 176), mère 90,3 → 91,0 % (1 001 → 1 010), père 94,4 → 94,7 %, date de sortie
+99,2 → 99,5 % ; employeur 50,4 → 49,6 % (59 → 58 : « Stanford » n'est plus reconnu dans « stanford graduate school of business », nom plus
+long que ce que le banc tolère — la valeur écrite est juste). Journal : `tableau.py --afficher` (deux lignes, « §8.15 avant / après »).
+
+- **Hors de 2Wiki** (bases à moi, même code) : MuSiQue (`musique-dev.ingestion95`, `banc_musique.ingestion95.*`) verdicts identiques fait pour
+  fait sauf un « juste et lu » devenu ambigu (Matt Cohen, University of Toronto) ; wikidata-test (`wikidata-test.ingestion95.banc.*`) écrit
+  juste 28 696 → 28 791, écrit faux 2 060 → 2 052, objet non résolu 4 952 → 4 818 (les noms d'établissement et de distinction sont des
+  notions), juste et lu 23 303 → 23 308 ; relations de 2Wiki 86,7 → 86,9 %.
+- **La précision lue.** (a) 40 faits du banc devenus « écrit juste » : 39 lisent la valeur de la phrase ; le quarantième (« son of Charles I
+  of Albret » écrit `pere: charles`) venait du parent d'un seul mot, retiré. (b) Les opérations nouvelles de tout le corpus (celles que la base
+  a avec les corrections et pas sans, sur 4 000 à 7 000 documents tirés), huit tirages de 40 lus au fil des corrections : 34, 33, 34, 30, 35,
+  33, 34 justes, puis **38 / 40 sur le dernier tirage, après les gardes** ; les deux fautes : « named the House of Blues/Sirius' Emerging
+  Artist of the month » écrit `receive{patient: emerge artist}` (nom coupé), « Emeritus Professor at the University of Texas at Austin »
+  écrit `work{lieu: austin}`. Chaque faute des tirages précédents a donné une garde ou le retrait de la correction (voir 8.15.3).
+
+### 8.15.5 — Ce qui reste pour 100 % des faits dits (ouvert)
+
+688 faits distincts dits et toujours non écrits (412 `oui`, 276 `partiel`) : règle 140 + 121, rôle 83 + 78, fusion 88 + 38, coréférence 79 +
+32, spaCy 16 + 6, écriture 4 + 1, résolution 2. Les leviers, par poids : (a) la coréférence par le prénom et par un autre nom que le titre
+(« Bergling died by suicide in Muscat » dans l'article Avicii) — elle demande un extracteur qui ne rattache pas au sujet des événements d'une
+autre personne ; (b) les rôles des lecteurs appris (lecteur V2) ; (c) les règles par relation qui restent (lieu de mort 141 dits non écrits,
+employeur 61, lieu de naissance 49) ; (d) les « partiel » sont des inférences : la règle « ne jamais écrire un fait que la phrase ne dit pas »
+les laisse non écrits, le score « avec partiels » plafonne donc en dessous de 100 %.

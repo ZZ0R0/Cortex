@@ -35,6 +35,10 @@ Avec `--valeurs-vraies wikidata_enwiki.sqlite` (PLAN §8.13) : chaque fait est r
 banc ajoute, sans changer les verdicts, si les valeurs « fausses » ne sont que d'autres valeurs vraies du sujet (William Trager a étudié à
 Rutgers et à Harvard) — `faux_valeurs_vraies` et `strict_valeurs_vraies` dans `--faits`, la section VALEURS VRAIES dans le `.txt`.
 
+Avec `--jugements-dits` (par défaut `poc/mesures/faits_dits.jugements.tsv`, PLAN §8.15) : le score d'ingestion exact, écrit juste rapporté
+aux faits que les paragraphes disent — chaque « non écrit » porte un jugement lu (oui / partiel / non, `faits_dits.py`) ; un « non écrit »
+jamais jugé est compté à part (« non jugé »), jamais deviné. La section INGESTION EXACTE du `.txt`, le bloc `ingestion_exacte` du `.json`.
+
 Ce qu'il écrit : `poc/data/mesures/banc_extracteur.json` (tout) et `.txt` (le lisible) : une table par relation (les quatre verdicts en
 nombre et en %), le total, et pour chaque relation cinq exemples de « non écrit » et cinq de « écrit faux » avec la phrase et ce que la
 base contient.
@@ -906,6 +910,9 @@ def lisible(rapport: dict) -> str:
                          f"{c['juste non lu']:>7,} {c['plusieurs valeurs']:>9,} {c['fausses en plus']:>8,}")
     if rapport.get("valeurs_vraies"):
         l += [""] + lisible_valeurs_vraies(rapport["valeurs_vraies"], rapport["faits"])
+    if rapport.get("ingestion_exacte"):
+        from mesures.faits_dits import lisible_score
+        l += [""] + lisible_score(rapport["ingestion_exacte"])
     l += ["", "sous-causes des « non écrit » (cause dans la base · où la phrase a été trouvée) :"]
     for c, n in rapport["sous_causes_non_ecrit"].items():
         l.append(f"  {n:>6,}  {c}")
@@ -969,6 +976,8 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--faits", type=Path, default=None, help="écrit aussi chaque verdict, un par ligne (JSONL), pour audit_banc.py")
     p.add_argument("--valeurs-vraies", type=Path, default=None,
                    help="wikidata_enwiki.sqlite : classe aussi les valeurs fausses qui sont d'autres valeurs vraies (PLAN §8.13) ; absent = non")
+    p.add_argument("--jugements-dits", type=Path, default=RACINE_POC / "mesures" / "faits_dits.jugements.tsv",
+                   help="les jugements des « non écrit » (faits_dits.py, PLAN §8.15) : le score d'ingestion exact ; « - » pour ne pas le calculer")
     args = p.parse_args(argv)
     import takalaya
 
@@ -981,17 +990,23 @@ def main(argv: list[str] | None = None) -> None:
         questions = questions[: args.limite]
     t0 = time.time()
     banc = Banc(base)
-    faits: list | None = [] if args.faits else None
+    calculer_exact = str(args.jugements_dits) != "-" and args.jugements_dits.exists()
+    faits: list | None = [] if (args.faits or calculer_exact) else None
     valeurs = None
     if args.valeurs_vraies:
         from mesures.valeurs_vraies import ValeursVraies
         valeurs = ValeursVraies(args.valeurs_vraies)
     rapport = mesurer(base, questions, banc, faits=faits, valeurs=valeurs)
-    if args.faits:
+    if args.faits and faits is not None:
         args.faits.parent.mkdir(parents=True, exist_ok=True)
         with open(args.faits, "w", encoding="utf-8") as f:
             for v in faits:
                 f.write(json.dumps(v, ensure_ascii=False) + "\n")
+    if calculer_exact:
+        # le score d'ingestion exact (PLAN §8.15) : écrit juste / faits que les paragraphes disent, chaque « non écrit » jugé à la lecture
+        from mesures.faits_dits import charger_jugements, score_ingestion
+        rapport["ingestion_exacte"] = score_ingestion(faits, charger_jugements(args.jugements_dits))
+        rapport["ingestion_exacte"]["jugements"] = str(args.jugements_dits)
     rapport["base"], rapport["jeu"] = str(args.base), str(args.jeu)
     rapport["duree_s"] = round(time.time() - t0)
     print(f"verdicts en {rapport['duree_s']} s")
