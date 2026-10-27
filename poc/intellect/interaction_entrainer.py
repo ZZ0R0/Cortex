@@ -1,0 +1,258 @@
+#!/usr/bin/env python3
+"""Entraîner le modèle d'interaction sur le jeu de trajectoires (PLAN-AGENT §6.4 temps 2, sans le temps 1 : pas de préentraînement,
+décision de l'utilisateur du 27 octobre 2026).
+
+    cd poc && ../.venv/bin/python intellect/interaction_entrainer.py --preparer
+    cd poc && ../.venv/bin/python intellect/interaction_entrainer.py --epoques 8 --nom v1
+
+À quoi ça sert : apprendre au réseau de `interaction_modele.py` à écrire les requêtes et la phrase d'une trajectoire, la question et les
+résultats de takalaya étant donnés. Exemple d'un pas : après `<user> Where was the director of film Ronnie Rocket born? </user>`, la cible
+est `<q> resolve Ronnie Rocket </q>` ; après `<r> #81 Ronnie Rocket </r>`, la cible est `<q> follow #81 director </q>` ; après le
+dernier `<r>`, la cible est la phrase. La perte (entropie croisée) ne compte que ces jetons-là (`masque_de_perte`) : jamais la question,
+jamais un résultat — le réseau n'est pas récompensé pour prédire un fait.
+
+Ce qu'il fait :
+1. `--preparer` : lit `data/jeux/interaction/train.jsonl.gz` (les trajectoires de `interaction_trajectoires.py` sur le train de 2Wiki,
+   les questions du dev tenues à l'écart), garde celles dont l'issue est juste, faux, manque ou égalité (la politique s'applique),
+   apprend le tokeniseur sur 200 000 d'entre elles, encode tout (jetons en uint16, masque en uint8, `data/jeux/interaction/jetons/`) ;
+   1 % des questions (par crc32 du texte) tenues pour la validation.
+2. l'entraînement : AdamW, montée linéaire puis cosinus, bf16, lots d'environ `--jetons-par-lot` jetons rangés par longueur, abandon 0,1 ;
+   la perte de validation à chaque époque, le meilleur état gardé (`data/modeles/interaction.pt`) ; TensorBoard dans
+   `data/journaux/interaction/<nom>`.
+"""
+
+from __future__ import annotations
+
+import argparse
+import gzip
+import json
+import math
+import random
+import sys
+import time
+import zlib
+from pathlib import Path
+
+import numpy as np
+
+RACINE_POC = Path(__file__).resolve().parents[1]
+if str(RACINE_POC) not in sys.path:
+    sys.path.insert(0, str(RACINE_POC))
+
+from intellect.interaction_modele import (CHEMIN_MODELE, CHEMIN_TOKENISEUR, LONGUEUR_MAX, PAD, apprendre_tokeniseur,  # noqa: E402
+                                          charger_tokeniseur, construire_reseau, masque_de_perte, nombre_de_parametres)
+
+DOSSIER = RACINE_POC / "data" / "jeux" / "interaction"
+ISSUES_GARDEES = ("juste", "faux", "manque", "egalite")
+
+
+def en_validation(question: str) -> bool:
+    """1 % des questions, toujours les mêmes : crc32 % 100 == 7."""
+    return zlib.crc32(question.encode()) % 100 == 7
+
+
+def lire_textes(chemins: list[Path]) -> list[tuple[str, str]]:
+    """(question, texte de la trajectoire) des trajectoires gardées."""
+    sortie = []
+    for chemin in chemins:
+        with gzip.open(chemin, "rt", encoding="utf-8") as f:
+            for ligne in f:
+                t = json.loads(ligne)
+                if t.get("issue") in ISSUES_GARDEES and t.get("texte"):
+                    sortie.append((t["question"], t["texte"]))
+    return sortie
+
+
+def preparer(chemins: list[Path], dossier: Path, chemin_tok: Path = CHEMIN_TOKENISEUR, taille_tok: int = 16000) -> dict:
+    """Tokeniseur + encodage (voir le docstring du module) ; rend le résumé (nombre de suites, de jetons, de jetons comptés)."""
+    textes = lire_textes(chemins)
+    hasard = random.Random(0)
+    echantillon = [t for _, t in hasard.sample(textes, min(200_000, len(textes)))]
+    tok = apprendre_tokeniseur(echantillon, chemin_tok, taille_tok)
+    dossier.mkdir(parents=True, exist_ok=True)
+    resume = {}
+    for part in ("train", "validation"):
+        choisis = [(q, t) for q, t in textes if en_validation(q) == (part == "validation")]
+        ids_tous, masques, longueurs = [], [], []
+        trop_longues = 0
+        for k in range(0, len(choisis), 20000):
+            for enc in tok.encode_batch([t for _, t in choisis[k:k + 20000]]):
+                ids = enc.ids
+                if len(ids) > LONGUEUR_MAX:
+                    trop_longues += 1
+                    continue
+                ids_tous.append(np.array(ids, dtype=np.uint16))
+                masques.append(np.array(masque_de_perte(ids, tok), dtype=np.uint8))
+                longueurs.append(len(ids))
+        np.save(dossier / f"{part}.ids.npy", np.concatenate(ids_tous))
+        np.save(dossier / f"{part}.masque.npy", np.concatenate(masques))
+        np.save(dossier / f"{part}.longueurs.npy", np.array(longueurs, dtype=np.int32))
+        resume[part] = {"suites": len(longueurs), "jetons": int(sum(longueurs)), "jetons_comptes": int(sum(int(m.sum()) for m in masques)),
+                        "trop_longues": trop_longues, "longueur_moyenne": round(float(np.mean(longueurs)), 1),
+                        "longueur_max": int(max(longueurs))}
+    (dossier / "resume.json").write_text(json.dumps(resume, indent=1), encoding="utf-8")
+    return resume
+
+
+class Donnees:
+    """Les suites encodées, découpées en lots de longueur voisine (rangées par longueur, lots mélangés)."""
+
+    def __init__(self, dossier: Path, part: str) -> None:
+        self.ids = np.load(dossier / f"{part}.ids.npy")
+        self.masque = np.load(dossier / f"{part}.masque.npy")
+        self.longueurs = np.load(dossier / f"{part}.longueurs.npy")
+        self.debuts = np.concatenate([[0], np.cumsum(self.longueurs)[:-1]])
+
+    def lots(self, jetons_par_lot: int, melanger: bool, graine: int = 0):
+        ordre = np.argsort(self.longueurs + (np.random.default_rng(graine).random(len(self.longueurs)) * 8 if melanger else 0))
+        lots, courant, maxi = [], [], 0
+        for i in ordre:
+            n = int(self.longueurs[i])
+            if courant and max(maxi, n) * (len(courant) + 1) > jetons_par_lot:
+                lots.append(courant)
+                courant, maxi = [], 0
+            courant.append(i)
+            maxi = max(maxi, n)
+        if courant:
+            lots.append(courant)
+        if melanger:
+            random.Random(graine).shuffle(lots)
+        return lots
+
+    def tenseurs(self, lot: list[int], appareil: str):
+        import torch
+        L = int(max(self.longueurs[i] for i in lot))
+        ids = np.full((len(lot), L), PAD, dtype=np.int64)
+        masque = np.zeros((len(lot), L), dtype=np.float32)
+        for b, i in enumerate(lot):
+            d, n = self.debuts[i], self.longueurs[i]
+            ids[b, :n] = self.ids[d:d + n]
+            masque[b, :n] = self.masque[d:d + n]
+        ids = torch.from_numpy(ids).to(appareil, non_blocking=True)
+        masque = torch.from_numpy(masque).to(appareil, non_blocking=True)
+        return ids[:, :-1], ids[:, 1:], masque[:, 1:]
+
+
+def perte_masquee(logits, cibles, masque):
+    """L'entropie croisée moyenne sur les jetons comptés (masque = 1) ; rend (perte, nombre de jetons comptés)."""
+    import torch.nn.functional as F
+    pertes = F.cross_entropy(logits.float().reshape(-1, logits.shape[-1]), cibles.reshape(-1), reduction="none")
+    m = masque.reshape(-1)
+    n = m.sum()
+    return (pertes * m).sum() / n.clamp(min=1), n
+
+
+def evaluer(reseau, donnees: Donnees, appareil: str, jetons_par_lot: int) -> dict:
+    import torch
+    reseau.eval()
+    total, n_total, justes = 0.0, 0.0, 0.0
+    with torch.no_grad(), torch.autocast(device_type="cuda", dtype=torch.bfloat16, enabled=appareil == "cuda"):
+        for lot in donnees.lots(jetons_par_lot, False):
+            x, y, m = donnees.tenseurs(lot, appareil)
+            logits = reseau(x)
+            perte, n = perte_masquee(logits, y, m)
+            total += float(perte) * float(n)
+            n_total += float(n)
+            justes += float(((logits.argmax(-1) == y).float() * m).sum())
+    reseau.train()
+    return {"perte": total / max(1, n_total), "jetons_justes": justes / max(1, n_total)}
+
+
+def entrainer(args) -> dict:
+    import torch
+    from torch.utils.tensorboard import SummaryWriter
+    torch.manual_seed(args.graine)
+    appareil = "cuda" if torch.cuda.is_available() else "cpu"
+    tok = charger_tokeniseur(args.tokeniseur)
+    train, validation = Donnees(args.dossier, "train"), Donnees(args.dossier, "validation")
+    reseau = construire_reseau(tok.get_vocab_size(), d=args.d, couches=args.couches, tetes=args.tetes, cachee=4 * args.d,
+                               abandon=args.abandon).to(appareil)
+    n_params = nombre_de_parametres(reseau)
+    lots_par_epoque = len(train.lots(args.jetons_par_lot, True))
+    pas_total = lots_par_epoque * args.epoques
+    decroissance = [p for n, p in reseau.named_parameters() if p.dim() >= 2]
+    sans = [p for n, p in reseau.named_parameters() if p.dim() < 2]
+    opt = torch.optim.AdamW([{"params": decroissance, "weight_decay": 0.1}, {"params": sans, "weight_decay": 0.0}], lr=args.lr,
+                            betas=(0.9, 0.95), fused=appareil == "cuda")
+
+    def taux(pas: int) -> float:
+        if pas < args.montee:
+            return args.lr * (pas + 1) / args.montee
+        x = (pas - args.montee) / max(1, pas_total - args.montee)
+        return args.lr * (0.1 + 0.9 * 0.5 * (1 + math.cos(math.pi * min(1.0, x))))
+
+    tb = SummaryWriter(str(RACINE_POC / "data" / "journaux" / "interaction" / args.nom))
+    print(f"{n_params:,} paramètres · {len(train.longueurs):,} suites d'entraînement · {lots_par_epoque:,} lots par époque · "
+          f"{len(validation.longueurs):,} de validation", flush=True)
+    journal = []
+    meilleur = math.inf
+    pas = 0
+    t0 = time.time()
+    for epoque in range(1, args.epoques + 1):
+        t_e = time.time()
+        jetons = 0
+        for k, lot in enumerate(train.lots(args.jetons_par_lot, True, graine=epoque)):
+            for g in opt.param_groups:
+                g["lr"] = taux(pas)
+            x, y, m = train.tenseurs(lot, appareil)
+            with torch.autocast(device_type="cuda", dtype=torch.bfloat16, enabled=appareil == "cuda"):
+                logits = reseau(x)
+            perte, _ = perte_masquee(logits, y, m)
+            opt.zero_grad(set_to_none=True)
+            perte.backward()
+            torch.nn.utils.clip_grad_norm_(reseau.parameters(), 1.0)
+            opt.step()
+            jetons += x.numel()
+            pas += 1
+            if pas % 50 == 0:
+                tb.add_scalar("train/perte", float(perte), pas)
+                tb.add_scalar("train/lr", taux(pas), pas)
+            if pas % 500 == 0:
+                print(f"  époque {epoque} · pas {pas:,} / {pas_total:,} · perte {float(perte):.4f} · {jetons / (time.time() - t_e):,.0f} jetons/s",
+                      flush=True)
+        ev = evaluer(reseau, validation, appareil, args.jetons_par_lot)
+        duree = time.time() - t_e
+        tb.add_scalar("validation/perte", ev["perte"], epoque)
+        tb.add_scalar("validation/jetons_justes", ev["jetons_justes"], epoque)
+        journal.append({"epoque": epoque, "validation_perte": round(ev["perte"], 5), "validation_jetons_justes": round(ev["jetons_justes"], 5),
+                        "duree_s": round(duree), "jetons_par_s": round(jetons / duree)})
+        print(f"époque {epoque} : validation perte {ev['perte']:.4f} · jetons justes {ev['jetons_justes']:.2%} · {duree:.0f} s", flush=True)
+        if ev["perte"] < meilleur:
+            meilleur = ev["perte"]
+            args.sortie.parent.mkdir(parents=True, exist_ok=True)
+            torch.save({"etat": reseau.state_dict(), "config": reseau.config, "epoque": epoque, "validation": ev}, args.sortie)
+    tb.close()
+    rapport = {"parametres": n_params, "epoques": args.epoques, "meilleure_validation_perte": round(meilleur, 5), "journal": journal,
+               "duree_s": round(time.time() - t0), "reglages": {k: str(v) for k, v in vars(args).items()},
+               "carte": torch.cuda.get_device_name(0) if appareil == "cuda" else "cpu",
+               "memoire_carte_go": round(torch.cuda.max_memory_allocated() / 1e9, 2) if appareil == "cuda" else 0}
+    args.sortie.with_suffix(".json").write_text(json.dumps(rapport, indent=1, ensure_ascii=False), encoding="utf-8")
+    return rapport
+
+
+def main(argv: list[str] | None = None) -> None:
+    p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    p.add_argument("--preparer", action="store_true")
+    p.add_argument("--trajectoires", type=Path, nargs="*", default=[DOSSIER / "train.jsonl.gz"])
+    p.add_argument("--dossier", type=Path, default=DOSSIER / "jetons")
+    p.add_argument("--tokeniseur", type=Path, default=CHEMIN_TOKENISEUR)
+    p.add_argument("--sortie", type=Path, default=CHEMIN_MODELE)
+    p.add_argument("--epoques", type=int, default=8)
+    p.add_argument("--d", type=int, default=512)
+    p.add_argument("--couches", type=int, default=8)
+    p.add_argument("--tetes", type=int, default=8)
+    p.add_argument("--abandon", type=float, default=0.1)
+    p.add_argument("--lr", type=float, default=6e-4)
+    p.add_argument("--montee", type=int, default=1000)
+    p.add_argument("--jetons-par-lot", type=int, default=32000)
+    p.add_argument("--nom", default=time.strftime("%Y%m%d-%H%M%S"))
+    p.add_argument("--graine", type=int, default=0)
+    args = p.parse_args(argv)
+    if args.preparer:
+        print(json.dumps(preparer(args.trajectoires, args.dossier, args.tokeniseur), indent=1))
+        return
+    print(json.dumps(entrainer(args), indent=1, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()
