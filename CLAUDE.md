@@ -236,6 +236,16 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    dans `schéma:prose`, lu par la nuit et la comparaison à travers le schéma. Exigences : extensible sans Rust (un schéma inconnu du
    code), déterministe (octet pour octet), granulaire (chaque règle a son id, versionnable). Ensuite : discussion sur la polyvalence de
    takalaya (code, génération de paragraphes) ; audit d'optimisation lancé en parallèle.
+   **Fait le 28 octobre** (takalaya 3197681, a397151, fd18fb8 ; D79–D86 ; Cortex f1c6f0c) : règle = nœud `règle{sorte, cible, au_moins,
+   au_plus, pour}` rangé dans le calque du type ; types et rôles = calques (valeurs propres, rôles propres à un type) ; héritage par
+   `est→` (plus proche gagne, même étage → la plus stricte) ; 9 sortes (contient, accepte, ordonné, vers, parmi, invisible_depuis, puis,
+   par_tête, office) ; noyau réservé 38 noms (premier mot = id 39) ; la prose (polarité, temps, comparateurs, natures…) en données dans
+   `schéma:prose`, créé au premier `event` ; offices (négation, hyperonyme, supérieur, inférieur, axe, mesure) lus par la nuit, `fill`,
+   `compare`. 166 tests, prose rejouée identique caractère pour caractère, perf ≤ +7 % (T2.19 +15 % par les aides de test). Python :
+   1 550 règles-nœuds, 0 violation, 181/181, 300/300 ; dossier dans fonction refusé. **Bascule Cortex toujours à faire** (`prose()` avant
+   `vocabulary_id("polarité")`). Rapports : `docs/recherche/audit-optimisation.md` (goulots : spaCy nom par nom 78 % du banc, tables
+   Large jamais gelées 394 µs → 0,5 µs, 5 programmes en `load`, nuit 48 Go, ingestion 12 ouvriers sur 80, Wikipédia ~50 h → ~8–10 h) et
+   `docs/recherche/polyvalence-preparation.md`.
 
 ## Reprise — état au 25 octobre 2026
 
