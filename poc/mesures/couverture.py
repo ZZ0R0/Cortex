@@ -53,6 +53,118 @@ from ingestion.dates import analyser_date_texte, valeur_de_date  # noqa: E402
 from ingestion.entites import cle_d_article, forme_du_titre  # noqa: E402
 
 CHIFFRES = re.compile(r"\d")
+PARENTHESE_FINALE = re.compile(r"\s*\([^)]*\)\s*$")
+LOT_SPACY = 256                                       # textes par lot de `nlp.pipe` (audit d'optimisation n° 1 : 2,27 → 0,22 ms par nom)
+DOSSIER_CACHE_LEMMES = RACINE_POC / "data" / "cache" / "lemmes"
+
+
+def texte_pour_lemmes(texte: str) -> str:
+    """Le texte que `Resolveur.lemmes` passe à spaCy : sans la parenthèse finale, le tiret remplacé par une espace (entites.py).
+    Exemple : « Fame (1936 film) » → « Fame » ; « Weston-super-Mare » → « Weston super Mare »."""
+    return PARENTHESE_FINALE.sub("", texte).replace("-", " ")
+
+
+class CacheLemmes:
+    """Les jetons de spaCy (lemme en minuscules, catégorie `pos_`, ponctuation) de chaque texte déjà analysé, gardés sur le disque.
+
+    À quoi ça sert : `Resolveur.lemmes` passait chaque nom dans le modèle complet, un à la fois, à chaque lancement : 60 s sur 75 s du banc
+    (26 272 noms distincts du dev de 2Wiki, 2,27 ms chacun, mesuré le 28 octobre 2026). Le dev est rejoué à chaque mesure : les mêmes noms
+    reviennent. Avec ce cache, un nom déjà vu ne repasse plus par spaCy, d'un lancement à l'autre et d'un programme à l'autre (le banc,
+    `compose.py`, l'exécuteur des requêtes).
+    Exemple : « The Uninvited Guest » → [("the", "DET", False), ("uninvited", "ADJ", False), ("guest", "PROPN", False)], lu dans
+    `data/cache/lemmes/<empreinte>.jsonl` à la ligne `["The Uninvited Guest", [["the", "DET", 0], …]]`.
+    Ce qu'il fait : la clé est le texte exact passé à spaCy ; le fichier est propre à un modèle (nom, version, version de spaCy, composants
+    actifs : `empreinte`) — un autre modèle écrit dans un autre fichier. Les jetons gardés sont ceux de spaCy, pas le résultat filtré : un
+    changement de `CATEGORIES_NOTION` ne rend pas le cache faux. Les textes nouveaux sont ajoutés en fin de fichier (`O_APPEND`, une
+    écriture par lot : plusieurs processus peuvent écrire en même temps sans mêler leurs lignes) ; une ligne coupée (processus tué en
+    pleine écriture) est ignorée à la lecture. `nlp.pipe` par lots de 256 rend les mêmes lemmes et les mêmes `pos_` que l'appel isolé sur
+    les 26 272 noms du banc (vérifié le 28 octobre 2026) ; sans l'analyseur syntaxique, 130 diffèrent (« a » PRON → DET) : il reste actif.
+    `CORTEX_CACHE_LEMMES=0` coupe l'écriture et la lecture du disque (le cache en mémoire reste).
+    """
+
+    def __init__(self, nlp, dossier: Path = DOSSIER_CACHE_LEMMES) -> None:
+        import hashlib
+        import os
+        import spacy
+        self.nlp = nlp
+        meta = getattr(nlp, "meta", {}) or {}
+        identite = f"{meta.get('lang', '?')}_{meta.get('name', '?')}-{meta.get('version', '?')}|spacy-{spacy.__version__}|{','.join(nlp.pipe_names)}"
+        self.empreinte = hashlib.blake2b(identite.encode(), digest_size=6).hexdigest()
+        self.identite = identite
+        self.disque = os.environ.get("CORTEX_CACHE_LEMMES", "1") != "0"
+        self.chemin = dossier / f"{meta.get('name', 'modele')}-{meta.get('version', '?')}-{self.empreinte}.jsonl"
+        self.jetons: dict[str, tuple[tuple[str, str, bool], ...]] = {}
+        self.lu = False
+        self.appels_spacy = 0   # textes passés à spaCy par ce processus (le reste vient du cache)
+
+    def _lire(self) -> None:
+        self.lu = True
+        if not self.disque or not self.chemin.exists():
+            return
+        with open(self.chemin, "rb") as f:
+            for ligne in f:
+                if not ligne.endswith(b"\n"):
+                    continue
+                try:
+                    texte, jetons = json.loads(ligne)
+                except ValueError:
+                    continue
+                self.jetons[texte] = tuple((l, p, bool(q)) for l, p, q in jetons)
+
+    def _ecrire(self, nouveaux: list[tuple[str, tuple]]) -> None:
+        if not self.disque or not nouveaux:
+            return
+        import os
+        donnees = "".join(json.dumps([t, [[l, p, int(q)] for l, p, q in j]], ensure_ascii=False) + "\n" for t, j in nouveaux).encode()
+        try:
+            self.chemin.parent.mkdir(parents=True, exist_ok=True)
+            fd = os.open(self.chemin, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
+            try:
+                os.write(fd, donnees)
+            finally:
+                os.close(fd)
+        except OSError:
+            self.disque = False   # disque plein ou dossier en lecture seule : le cache reste en mémoire
+
+    @staticmethod
+    def _jetons(doc) -> tuple[tuple[str, str, bool], ...]:
+        return tuple((t.lemma_.lower(), t.pos_, t.is_punct) for t in doc)
+
+    def jetons_de(self, texte: str) -> tuple[tuple[str, str, bool], ...]:
+        """Les jetons d'un texte (déjà prétraité, `texte_pour_lemmes`) : du cache, sinon d'un appel isolé à spaCy, aussitôt gardé."""
+        if not self.lu:
+            self._lire()
+        j = self.jetons.get(texte)
+        if j is None:
+            j = self._jetons(self.nlp(texte))
+            self.appels_spacy += 1
+            self.jetons[texte] = j
+            self._ecrire([(texte, j)])
+        return j
+
+    def prechauffer(self, textes) -> int:
+        """Analyse d'un coup, par lots de `LOT_SPACY` (`nlp.pipe`), les textes (prétraités) qui ne sont pas encore dans le cache ; rend leur
+        nombre. Exemple : 26 272 noms du banc en 5,6 s au lieu de 58 s un par un, mêmes jetons."""
+        if not self.lu:
+            self._lire()
+        a_faire = [t for t in dict.fromkeys(textes) if t not in self.jetons]
+        for debut in range(0, len(a_faire), LOT_SPACY * 16):
+            morceau = a_faire[debut:debut + LOT_SPACY * 16]
+            nouveaux = [(t, self._jetons(d)) for t, d in zip(morceau, self.nlp.pipe(morceau, batch_size=LOT_SPACY))]
+            self.jetons.update(nouveaux)
+            self.appels_spacy += len(nouveaux)
+            self._ecrire(nouveaux)
+        return len(a_faire)
+
+
+_CACHES_LEMMES: dict[int, CacheLemmes] = {}
+
+
+def cache_lemmes(nlp) -> CacheLemmes:
+    """Le cache des lemmes du modèle `nlp`, un par processus et par modèle (partagé par tous les `Resolveur`)."""
+    if id(nlp) not in _CACHES_LEMMES:
+        _CACHES_LEMMES[id(nlp)] = CacheLemmes(nlp)
+    return _CACHES_LEMMES[id(nlp)]
 
 
 def est_lien_d_homonyme(nom_court: str | None, nom_cle: str | None) -> bool:
@@ -177,8 +289,16 @@ class Resolveur:
         return self.base.find(unite, [(self.base.vocabulary_id("valeur"), nombre)])
 
     def lemmes(self, texte: str) -> list[str]:
-        texte = re.sub(r"\s*\([^)]*\)\s*$", "", texte).replace("-", " ")  # sans la parenthèse finale ; le tiret sépare (entites.py)
-        return [t.lemma_.lower() for t in self.nlp(texte) if t.pos_ in CATEGORIES_NOTION and not t.is_punct]
+        """Les lemmes en minuscules des mots porteurs de sens d'un nom (sans la parenthèse finale ; le tiret sépare, entites.py).
+        Exemple : « Tangled Destinies (1932 film) » → ["tangle", "destiny"]. Les jetons de spaCy viennent du cache (`CacheLemmes`)."""
+        jetons = cache_lemmes(self.nlp).jetons_de(texte_pour_lemmes(texte))
+        return [lemme for lemme, pos, ponctuation in jetons if pos in CATEGORIES_NOTION and not ponctuation]
+
+    def prechauffer(self, textes) -> int:
+        """Passe d'un coup dans spaCy, par lots (`CacheLemmes.prechauffer`), les noms qu'un appelant va résoudre : `resoudre` les trouvera
+        ensuite dans le cache. Rend le nombre de textes analysés. Les noms qui ne passent pas par les lemmes (un chiffre : une date, ou un
+        titre à chiffre) sont sautés. Exemple : le banc prépare les sujets, objets et titres apparentés de ses 31 120 faits avant de juger."""
+        return cache_lemmes(self.nlp).prechauffer(texte_pour_lemmes(t) for t in textes if t and not CHIFFRES.search(t))
 
     def resoudre_dans_le_contexte(self, texte: str, titres: list[str] | None = None, question: str | None = None,
                                   autre_que_la_question: bool = False) -> tuple[list[int], str]:
@@ -390,6 +510,7 @@ def phrase_porteuse(question: dict, sujet: str, objet: str) -> str:
 
 def mesurer(base, questions: list[dict], sauts: int, largeur: int, souple: bool = False, alias: bool = True) -> dict:
     resolveur = Resolveur(base, souple, alias)
+    resolveur.prechauffer([n for q in questions for s, _, o in q.get("evidences", []) for n in (s, o)])   # spaCy par lots, une fois
     chemins = Chemins(base, largeur, alias)
     par_relation: dict[str, Counter] = defaultdict(Counter)
     causes: Counter = Counter()

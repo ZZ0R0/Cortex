@@ -730,6 +730,19 @@ def autres_valeurs_du_fait(valeurs, q_sujet: int | None, q_objet: int | None, re
     return [v for v in toutes if v not in demandees], "confirmé"
 
 
+def noms_a_resoudre(questions: list[dict]) -> list[str]:
+    """Les noms que `Banc.verdict` résoudra pour ces questions : sujet, objet, et les titres du contexte qui les écrivent autrement
+    (`titres_apparentes`). À quoi ça sert : les passer d'un coup dans spaCy (`Resolveur.prechauffer`) au lieu d'un à la fois.
+    Exemple : une question à la preuve (« John Stuart », father, « John Stuart, 2nd Earl of Bute ») et au paragraphe « John Stuart, Lord Mount
+    Stuart » → [« John Stuart », « John Stuart, 2nd Earl of Bute », « John Stuart, Lord Mount Stuart », …]. Un nom oublié ici est résolu
+    quand même, un à la fois : la liste ne change aucun verdict, seulement le temps."""
+    noms: list[str] = []
+    for q in questions:
+        for sujet, _, objet in q.get("evidences", []):
+            noms += [sujet, objet] + titres_apparentes(sujet, q) + titres_apparentes(objet, q)
+    return list(dict.fromkeys(noms))
+
+
 def mesurer(base, questions: list[dict], banc: Banc | None = None, exemples_max: int = 5, faits: list | None = None, valeurs=None) -> dict:
     """La table des verdicts par relation sur tous les faits de preuve des questions, avec les exemples.
 
@@ -739,6 +752,7 @@ def mesurer(base, questions: list[dict], banc: Banc | None = None, exemples_max:
     valeurs vraies passées au banc ; le rapport gagne `valeurs_vraies` (la couverture du lien, les « écrit faux » qui ne sont que d'autres
     valeurs vraies, le verdict strict « parmi les valeurs vraies ») — les verdicts existants ne changent pas."""
     banc = banc or Banc(base)
+    banc.resolveur.prechauffer(noms_a_resoudre(questions))   # spaCy par lots, une fois (audit d'optimisation n° 1)
     vv: Counter = Counter()                # la classification par les valeurs vraies, à part
     vv_par_relation: dict[str, Counter] = defaultdict(Counter)
     par_relation: dict[str, Counter] = defaultdict(Counter)
