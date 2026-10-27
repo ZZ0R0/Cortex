@@ -564,22 +564,82 @@ Le pont Python de takalaya (`code/src/python.rs`, étape 11 finie) offre les app
 
 Les points à régler avant le branchement, mesurés :
 
-1. `⬜` **L'occurrence.** `compound_in` est hash-consé : deux composés de même forme dans le même calque sont un seul nœud (l'ancrage
+1. `✅` (27 octobre 2026 au soir : takalaya D74, la partie `octet` ; voir §10.10) **L'occurrence.** `compound_in` est hash-consé : deux composés de même forme dans le même calque sont un seul nœud (l'ancrage
    D64 ne distingue que des calques différents), et `span` garde une étendue par nœud. Sur poc/, **151 590 nœuds sur 316 920 (47,8 %)**
    ont la forme d'un autre nœud du même calque : 97 302 occurrences de noms sur 113 175 (le `b` lu deux fois dans `calcul`), 26 546
    littéraux sur 55 889, 3 481 appels sur 26 091. Fusionnés, ils perdraient leurs étendues, donc le rendu et le renommage.
    `🔸` Proposé : une partie `à: <octet de début>` dans le squelette des nœuds venus du texte (un nombre est un nœud, D45 ; au plus
    ≈ 100 000 nombres distincts, la taille du plus grand fichier) — l'occurrence devient unique, `matching` sur la forme sans cette partie
    retrouve toujours les lignes semblables (subsomption, D47). Autre voie : des nœuds-occurrences non hash-consés (`put_in`).
-2. `⬜` **Les règles de Python dans `resolve_name`.** `resolve_name(texte, calque)` (takalaya `calque.rs`, `resolve_scoped`, lu le
+2. `✅` (27 octobre 2026 au soir : takalaya D75, les règles `invisible_depuis` et `puis` ; voir §10.10) **Les règles de Python dans
+   `resolve_name`.** `resolve_name(texte, calque)` (takalaya `calque.rs`, `resolve_scoped`, lu le
    27 octobre) remonte TOUT le chemin des calques, avec leurs imports, puis la base. Deux règles de Python n'y sont pas : (a)
    `invisible_depuis_l_interieur {classe}` — sans elle, le `a` lu dans une méthode rendrait le `a` de la classe ; (b) `arret
    {fichier}` — après le fichier, Python va aux natifs, pas au dossier ni au projet ; il faudra un `import_calque(fichier, natifs)`
    (le calque `python:natifs` est un frère du dossier, pas un ancêtre) ou les natifs dénotés plus haut. D'ici là, les renvois
    `référence` écrits par l'analyseur font foi.
-3. `⬜` **Les règles de résolution comme nœuds** : elles sont des données dans les opérations, à écrire en nœuds et arêtes du calque de
-   schéma (`add_rule` ne couvre que des triplets source → cible).
+3. `🔸` **Les règles de résolution comme nœuds** : elles sont des données dans les opérations, à écrire en nœuds et arêtes du calque de
+   schéma (`add_rule` ne couvre que des triplets source → cible). Fait pour les deux que `resolve_name` lit (D75) ; les autres
+   (`evalue_dans_l_englobant`, `declaration`, `implicite`, `lie_dans_l_englobant`) sont appliquées par l'analyseur à l'écriture (où il
+   ancre une occurrence, où il écrit une dénotation) : `resolve_name` n'en a pas besoin (§10.10, 0 désaccord).
 4. `⬜` **Les appels non résolus (37,8 %)** : des méthodes de valeurs dont le type n'est pas connu sans inférence de types ; hors de ce
    chantier.
-5. `⬜` **L'installation du module V3 dans le `.venv`**, au point convenu, puis un traducteur `vers_v3.py` qui rejoue les opérations
-   et refait l'aller-retour par `render_source` (cible : 181 / 181 comme ici).
+5. `🔸` **L'installation du module V3 dans le `.venv`**, au point convenu, puis un traducteur `vers_v3.py` qui rejoue les opérations
+   et refait l'aller-retour par `render_source` (cible : 181 / 181 comme ici). Le traducteur est fait (§10.10), sans installer : il
+   charge le `.so` construit depuis `poc/data/code_python/v3/takalaya.so`. L'installation reste au point convenu.
+
+## 10.10 — Le branchement sur takalaya V3 `✅` (27 octobre 2026, au soir)
+
+Codé par l'assistant (sous-agent). `poc/code_python/vers_v3.py` rejoue les opérations jsonl de l'analyseur dans un objet `Takalaya` V3,
+par le pont Python, puis refait chaque mesure des §10.3 à §10.6 en ne lisant que la base V3. Le module V3 n'est pas installé dans le
+`.venv` (un autre chantier tourne sur les bases de l'ancien format) : `charger_takalaya_v3()` charge le `.so` par son chemin
+(`ExtensionFileLoader`), sans toucher à `sys.modules` — l'ancien module et le V3 vivent dans le même processus (vérifié par
+`pytest tests/test_couverture.py tests/test_code_python_v3.py tests/test_parente.py`, 14 verts) ; `import takalaya` rend toujours
+`.venv/.../site-packages/takalaya.so`, sans `occurrence_in`.
+
+**Ce que deviennent les opérations**, sur un exemple : la lecture `n` d'`est_annee` (octet 4180 de `poc/ingestion/dates.py`)
+`{"op": "creer_noeud", "type": "nom", "attributs": {"nom": "n", "contexte": "lecture"}}` + son `etendue` devient
+`occurrence_in(est_annee, nom, [(attribut:nom, «n»), (attribut:contexte, «lecture»)], dates.py, 4180, 4181)` : chaque attribut est une
+partie vers une notion (son texte) ou un nombre ; la partie `octet` (D74) sépare cette lecture de celle de l'octet 4206 sans se
+projeter. Un nœud sans étendue (une variable, un natif, un module externe) passe par `compound_in`. `lier` → `accumulate` ; `denoter`
+→ `denote_in_calque` ; `creer_calque` → `create_calque` (un nom déjà pris dans le parent — deux `<listcomp>` dans une fonction, jamais
+un nom que Python lie — devient `<listcomp>@<octet>` : 1 131 cas) ; les règles `partie` → `unique` / `ordonné` / `vers`, `contient` →
+`contient` ; `invisible_depuis_l_interieur {classe}` → `classe →invisible_depuis→ calque` ; `arret {fichier}` → `fichier →puis→
+python:natifs`, le calque des natifs rangé dans `schéma:python` (D75).
+
+**Chiffres** (`poc/data/code_python/v3/rapport.json` ; `cd poc && ../.venv/bin/python -m code_python.vers_v3`) :
+
+| mesure | résultat |
+|---|---|
+| opérations rejouées (180 fichiers de `poc/` + `test_takalaya.py`) | 873 682, en 4,8 s ; 0 erreur de schéma ; +317 Mo de mémoire pendant la traduction |
+| nœuds venus du texte (`occurrence_in`) | 320 038, **0 fusionné** ; sans l'octet (`compound_in`) : 88 628 fusionnés |
+| la base | 432 197 ids ; 157,7 Mo sur le disque (le jsonl : 104,2 Mo) ; `load` 0,48 s et +216 Mo ; `Archive.open` 0,7 ms et +0,1 Mo |
+| aller-retour (`render_source`, et le rendu par les feuilles lues dans la base) | **181 / 181** identiques octet pour octet ; 0 défaut d'emboîtement, 0 nœud non atteint |
+| portée : `resolve_name` contre les renvois `référence` | **0 désaccord** sur 114 339 occurrences (97 446 + 1 126 vers un symbole, 15 729 + 38 vers un natif) ; sans les règles de D75 : 15 768 désaccords |
+| les 300 questions, par les lectures V3 | **300 / 300** (callers 37, callees 37, params 37, assigned 35, readers 35, defines 35, importers 35, bases 14, defline 35) |
+| le motif de FORME_DATE par une version posée sur `dates.py` | rendu = rendu de l'analyseur, 3 octets ajoutés, rien hors du littéral, compile, `tests/test_dates.py` 1 échec / 8 (l'ancien contrat, §10.5) ; `rewind_version` → fichier identique |
+| le renommage du `n` d'`est_annee` par une version | 3 occurrences neuves, rendu = rendu de l'analyseur, rien d'autre, compile, `tests/test_dates.py` 9 / 9 ; `rewind_version` → identique |
+| les deux, consolidés par `fold_into` | le texte de la base = le rendu de l'analyseur ; le littéral neuf et les trois `nombre` à leur place, étendues (4150, 4156), (4185, 4191), (4216, 4222) |
+
+Les lectures du répondeur V3 (`RepondeurV3`) : un calque par son chemin = `resolve_name` étage par étage depuis le projet (gardé si son
+parent est le bon) ; « qui appelle » = `sources_in_family(cible, stats, appelle)` ; les paramètres = les liens `paramètre#1…` du
+calque ; « assigné où » = les liens entrants `référence` du symbole dont l'attribut `contexte` est une liaison, puis `span_line` ;
+« quels fichiers importent » = `matching(nom_importé, {attribut:module_résolu: «module»})` ; les bases = les liens `base#k` et leurs
+étendues.
+
+**Tests** : `poc/tests/test_code_python_v3.py` (6 tests, sautés si le `.so` manque) sur un petit dépôt — le vrai `dates.py` et un
+fichier où une méthode `Schema.hacher` lit le `hacher` importé (le cas réel de `lecteur_paragraphe.py`, ligne 173), des natifs, une
+classe dans une classe : le chargement à côté de l'ancien module, la traduction et l'aller-retour, les trois `n` d'`est_annee` (trois
+nœuds, compte par forme 3, plus de 500 fusions sans l'octet), la portée (0 désaccord ; sans les règles, les natifs et `hacher`), 45
+questions générées, les deux modifications.
+
+**Ce qui reste** :
+1. `⬜` **Un type et un rôle de même nom** (cas, commentaire, fonction, gestionnaire, nom, paramètre). V3.md F3 range `paramètre` dans
+   les types et dans les rôles de `schéma:python` ; D67 nomme types et rôles dans la même portée du schéma, donc `declare_role(S,
+   "paramètre")` rend le type. Contourné dans `vers_v3.py` : le rôle s'appelle `rôle:paramètre`. À trancher côté takalaya.
+2. `⬜` **`T →contient→ T`** (un dossier contient des dossiers) est une arête réflexive, refusée par D13 : six types de Python n'ont pas
+   de règle `contient` (D75, point ouvert).
+3. `⬜` **Après `fold_into`**, l'occurrence remplacée reste dans la base sans étendue, et les composés qui la contenaient la visent
+   toujours : le texte est juste, l'arbre ne l'est plus (D74, la limite). Reconstruire les parents dans la version est à écrire côté
+   Cortex.
+4. `⬜` L'installation du module V3 dans le `.venv` et la reconstruction des bases, au point convenu (CLAUDE.md, point 7 a).
