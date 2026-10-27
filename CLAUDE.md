@@ -204,6 +204,18 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    (c) **l'analyseur Python** (Cortex, `ast` + `tokenize`) — aller-retour exact sur `poc/` et `takalaya/code/src/`, 300 questions sur le
    code avec leur corrigé ; écrit vers des opérations neutres en attendant l'API V3.
    L'ingestion de prose attend le passage en calques d'articles (V3 F2). Anglais ; Python pour le code.
+   **(a) fait le 27 octobre au soir** (takalaya 84c14b2 → 9c31440, D61–D73, `roadmap/11-calques-imbriques.md`) : 155 tests verts,
+   10 de performance verts, clippy 0, Python 8/8 ; fichiers +12 à +17 %, ingestion +8 à +11 % (clé de 12 octets) ; 11 noms réservés
+   ids 56–66 (`dans`, `type`, `importe`, `rang`, `calque`, `alias`, `contient`, `accepte`, `vers`, `unique`, `ordonné`) — Cortex emploie
+   déjà `dans`, `contient`, `alias` comme liens comptés (sans collision ; une partie `dans` d'un futur événement serait lue comme un
+   ancrage). **Bascule NON faite** : tous les `.rkyv` actuels sont illisibles par le module V3, ids décalés de +11 ; procédure : installer
+   `libtakalaya.so` dans le `.venv`, reconstruire `2wiki-contextes` et `2wiki-tout` (renommer l'ancien d'abord), recalculer ce qui garde
+   des ids, banc (attendu 28 559) et pytest — seulement quand rien ne lit `poc/data/takalaya/`.
+   **(c) fait le 27 octobre au soir** (`poc/code_python/`, PLAN-AGENT §10, commits c764770 → bde414c) : aller-retour 181/181, 0 violation
+   du schéma, portée = bytecode sur 104 000 occurrences, 300/300 questions, 100 commits de modifications (`poc/data/jeux/code/`) ; appels
+   non résolus 37,8 % (méthodes sur valeur de type inconnu). Ouvert pour le branchement V3 : 47,8 % des nœuds ont la forme d'un autre du
+   même calque et fusionneraient par `compound_in` (une seule étendue par nœud) ; `resolve_name` ne saute pas la classe et ne va pas aux
+   natifs après le fichier.
 
 ## Reprise — état au 25 octobre 2026
 
