@@ -23,9 +23,8 @@ La table de passage (PLAN-AGENT §10.9, précisée ici) :
   `schema_type(S, "paramètre")` ≠ `schema_role(S, "paramètre")` ; `resolve_name_in("vocabulaire", "paramètre", S)` est refusé
   (`AmbiguousName`) : une lecture par nom dit la nature (`resolve_name_as`).
 - `declarer_type`, `declarer_role` → `declare_type`, `declare_role` ; un rôle de rang (`argument#2`) → `ranked_role(argument, 2)`.
-- `declarer_regle` → `add_rule` : `contient` (une famille développée en ses types de sorte « nœud » — un calque contenu est nommé
-  dans la règle, la famille `structure` de l'analyseur rangeant aussi `projet`, `dossier`, `fichier` ; un type qui se contient lui-même — dossier,
-  classe, fonction, lambda, compréhension — a sa règle réflexive, `fonction →contient→ fonction`, permise depuis D77), `partie` (`ordonné` → `T →ordonné→ R`, « une au
+- `declarer_regle` → `add_rule` : `contient` (une famille développée en ses types ; un type qui se contient lui-même — dossier,
+  classe, fonction, lambda, compréhension — n'a pas de règle : `T →contient→ T` est une arête réflexive, refusée par D13), `partie` (`ordonné` → `T →ordonné→ R`, « une au
   plus » → `T →unique→ R`, la famille visée → `R →vers→ U` pour chaque type U de la famille), `invisible_depuis_l_interieur {classe}`
   → `classe →invisible_depuis→ calque` (la nature : depuis tout calque qu'elle contient), `arret {fichier, puis: python:natifs}` →
   `fichier →puis→ python:natifs` (D75). Le calque `python:natifs` est créé DANS le calque du schéma (D75 : les natifs sont ceux du
@@ -120,7 +119,6 @@ class Traducteur:
         self.noms_de_type: dict[int, str] = {}          # et retour
         self.roles: dict[str, int] = {}                 # nom de rôle (analyseur, rang compris) → nœud V3
         self.familles_de_type: dict[str, str] = {}      # type → famille (instruction, expression, motif, structure)
-        self.sortes_de_type: dict[str, str] = {}        # type → sorte (« nœud » ou « calque »)
         self.natifs: int | None = None
         self.ids: dict[str, dict[int, int]] = {}        # projet → id de l'analyseur → id V3
         self.noms_pris: set[tuple[int, str]] = set()    # (calque parent, nom) déjà donnés par create_calque
@@ -128,7 +126,6 @@ class Traducteur:
         self.compter_fusions_sans_octet = compter_fusions_sans_octet
         self.noeuds_du_fichier: dict[int, set[int]] = defaultdict(set)   # fichier V3 → les nœuds V3 qui y ont une étendue
         self.bilan_schema: dict[str, list] = defaultdict(list)
-        self.regles_contient: dict[str, set[str]] = defaultdict(set)   # type contenant → les types qu'il contient (règles écrites)
         self.bilan = Counter()
 
     # --- le schéma ---
@@ -157,7 +154,6 @@ class Traducteur:
                 self.types[o["type"]] = self.m.declare_type(self.schema, o["type"])
                 self.noms_de_type[self.types[o["type"]]] = o["type"]
                 self.familles_de_type[o["type"]] = o["famille"]
-                self.sortes_de_type[o["type"]] = o["sorte"]
             elif o["op"] == "declarer_role":
                 self.role(o["role"])
             elif o["op"] == "declarer_regle":
@@ -169,13 +165,14 @@ class Traducteur:
             par_famille[famille].append(self.types[nom])
         for o in regles:
             if o["regle"] == "contient":
-                # une famille se développe en ses types de sorte « nœud » ; un calque contenu se nomme (`fichier`, `classe`…) : la famille
-                # `structure` de l'analyseur range aussi `projet`, `dossier`, `fichier`, qu'une fonction ne contient pas (D77)
-                cibles = [c for contenu in o["contenus"] for c in ([self.types[contenu]] if contenu in self.types else
-                                                                     [u for u in par_famille[contenu] if self.sortes_de_type[self.noms_de_type[u]] == "nœud"])]
-                for cible in dict.fromkeys(cibles):      # `fonction →contient→ fonction` : une règle réflexive, permise (D77)
+                cibles = [c for contenu in o["contenus"] for c in ([self.types[contenu]] if contenu in self.types else par_famille[contenu])]
+                if self.types[o["type"]] in cibles:      # `dossier →contient→ dossier` serait une arête réflexive (D13) : refusée
+                    sautes = self.bilan_schema["règles contient non écrites (le type se contient lui-même)"]
+                    if o["type"] not in sautes:
+                        sautes.append(o["type"])
+                    continue
+                for cible in cibles:
                     self.m.add_rule(self.types[o["type"]], r["contient"], cible)
-                    self.regles_contient[o["type"]].add(self.noms_de_type[cible])
             elif o["regle"] == "partie":
                 sorte = r["ordonné"] if o["nombre"] == "ordonné" else r["unique"]
                 self.m.add_rule(self.types[o["type"]], sorte, self.role(o["role"]))
@@ -798,8 +795,7 @@ def construire(tk, operations: dict[str, list[dict]], compter_fusions_sans_octet
     duree = time.perf_counter() - debut
     mesure = {"secondes": round(duree, 1), "memoire_residente_mo": round(memoire_residente_mo(), 1),
               "memoire_ajoutee_mo": round(memoire_residente_mo() - memoire_avant, 1),
-              "ids_alloues": t.m.allocated(), "bilan": dict(t.bilan), "schema": dict(t.bilan_schema),
-              "regles_contient": {type_: len(contenus) for type_, contenus in sorted(t.regles_contient.items())}}
+              "ids_alloues": t.m.allocated(), "bilan": dict(t.bilan), "schema": dict(t.bilan_schema)}
     return t, mesure
 
 

@@ -142,26 +142,3 @@ def test_un_type_et_un_role_de_meme_nom(petit_depot):
     [(base, _)] = m.links_in_family(est_date, t.stats, t.role("paramètre#1"))
     assert m.general_role(t.role("paramètre#1")) == m.schema_role(t.schema, "paramètre")
     assert m.calque_type(base) == m.schema_type(t.schema, "paramètre") and t.attribut(base, "nom") == "base"
-
-
-def test_les_regles_contient_completes(petit_depot):
-    '''D77 : les règles `contient` de schéma:python sont toutes écrites, réflexives comprises (`dossier →contient→ dossier`,
-    `fonction →contient→ fonction`) ; une famille ne se développe qu'en ses types de sorte « nœud » (la famille `structure` de
-    l'analyseur range aussi `dossier` et `fichier`) ; la traduction passe sans refus ; une fonction se range dans une fonction, un dossier
-    non, une fonction pas dans un dossier.'''
-    _, _, t, mesure = petit_depot
-    m = t.m
-    contient = m.vocabulary_id("contient")
-    regles = lambda type_: {u for u, _ in m.links_in_family(t.types[type_], vers_v3.FAMILLES["nature"], contient)}
-    for type_ in ("dossier", "classe", "fonction", "lambda", "compréhension"):
-        assert t.types[type_] in regles(type_), type_
-    assert t.types["fichier"] not in regles("fichier") and t.types["dossier"] not in regles("fonction")
-    assert "règles contient non écrites (le type se contient lui-même)" not in mesure["schema"]
-    assert mesure["regles_contient"]["fonction"] > 50 and mesure["regles_contient"]["dossier"] == 2
-    est_date = vers_v3.RepondeurV3(t, "essai").calque("poc/ingestion/dates.py", "est_date")
-    interne = m.create_calque(est_date, t.types["fonction"], "interne_du_test")
-    assert m.calque_path(interne)[:2] == [interne, est_date]
-    with pytest.raises(TK.TakalayaError, match="ne contient pas le type"):
-        m.create_calque(est_date, t.types["dossier"], "dossier_dans_une_fonction")
-    with pytest.raises(TK.TakalayaError, match="ne contient pas le type"):
-        m.create_calque(m.calque_parent(m.calque_parent(est_date)), t.types["fonction"], "fonction_dans_un_dossier")
