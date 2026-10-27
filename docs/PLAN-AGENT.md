@@ -808,9 +808,10 @@ par le pont Python, puis refait chaque mesure des §10.3 à §10.6 en ne lisant 
 partie vers une notion (son texte) ou un nombre ; la partie `octet` (D74) sépare cette lecture de celle de l'octet 4206 sans se
 projeter. Un nœud sans étendue (une variable, un natif, un module externe) passe par `compound_in`. `lier` → `accumulate` ; `denoter`
 → `denote_in_calque` ; `creer_calque` → `create_calque` (un nom déjà pris dans le parent — deux `<listcomp>` dans une fonction, jamais
-un nom que Python lie — devient `<listcomp>@<octet>` : 1 131 cas) ; les règles `partie` → `unique` / `ordonné` / `vers`, `contient` →
-`contient` ; `invisible_depuis_l_interieur {classe}` → `classe →invisible_depuis→ calque` ; `arret {fichier}` → `fichier →puis→
-python:natifs`, le calque des natifs rangé dans `schéma:python` (D75).
+un nom que Python lie — devient `<listcomp>@<octet>` : 1 131 cas) ; les règles (des nœuds depuis takalaya D79, point 2 ci-dessous) :
+`partie` → `accepte{au_plus: 1}` / `ordonné` dans le type, `vers` dans le rôle ; `contient` → `contient` dans le type, complète ;
+`invisible_depuis_l_interieur {classe}` → `invisible_depuis{calque}` dans `classe` ; `arret {fichier}` → `puis{python:natifs}` dans
+`fichier`, le calque des natifs rangé dans `schéma:python` (D75).
 
 **Chiffres** (`poc/data/code_python/v3/rapport.json` ; `cd poc && ../.venv/bin/python -m code_python.vers_v3`) :
 
@@ -845,10 +846,21 @@ questions générées, les deux modifications.
    `schema_role`, `resolve_name_as` disent la nature ; `resolve_name_in("vocabulaire", "paramètre", S)` sans nature lève
    `TakalayaError` (`AmbiguousName`). Le contournement `rôle:<nom>` est retiré de `vers_v3.py` ; mêmes chiffres (873 682 opérations,
    0 erreur, 181 / 181, 0 désaccord, 300 / 300).
-2. `⬜` **`T →contient→ T`** (un dossier contient des dossiers) est une arête réflexive, refusée par D13 : six types de Python n'ont pas
-   de règle `contient` (D75, point ouvert). Une exception à D13 pour les arêtes de règle a été codée puis abandonnée le 27 octobre 2026
-   (décision de l'utilisateur : une autre conception — des règles et des réservés propres à chaque type d'objet — est en cours ; D77
-   réservé dans takalaya, rien dans le code).
+2. `✅` **`T →contient→ T`** (un dossier contient des dossiers, une fonction des fonctions) — fait le 27 octobre 2026 dans la nuit
+   (takalaya D79 à D85, décision de l'utilisateur : des règles et des réservés propres à chaque type d'objet). **Une règle est un
+   nœud** : le composé `règle{sorte: contient, cible: fonction, dans: fonction}` rangé dans le calque du type `fonction` ; les arêtes
+   partent de la règle, aucune n'est réflexive (D13 intact). `vers_v3.py` écrit désormais toutes les règles `contient` de
+   `schéma:python`, réflexives comprises (`regle(type, sorte, cible, au_plus=…)`, `add_rule` rend l'id de la règle-nœud) ; « une au
+   plus » devient `accepte{cible: R, au_plus: 1}` (l'ancienne sorte `unique` n'existe plus) ; **une famille ne se développe qu'en ses
+   types de sorte `nœud`** (un calque contenu se nomme : la famille `structure` contient `dossier`, `fichier` et `projet`, qu'elle
+   laissait ranger dans une fonction ; `schema.py` `contient_type` suit la même règle). Les réservés de takalaya passent de 69 à 38
+   (D84 : `invisible_depuis` 29, `puis` 30, `octet` 14 ; le vocabulaire de la prose devient des données de `schéma:prose`).
+   **Mesuré** (`rapport.json` du 27 octobre 2026 à 23 h 50) : 873 682 opérations, 0 erreur de schéma (0 violation), **1 550
+   règles-nœuds** ; traduction 4,0 s contre 4,7 s avec le module d'avant (trois passes chacun, en alternance : le cache des règles
+   résolues de takalaya, D86) ; 433 716 ids (432 197 avant : les règles sont des nœuds) ; 158,0 Mo sur le disque ; aller-retour
+   **181 / 181** ; portée **0 désaccord** sur 114 339 occurrences (0,80 s contre 0,84 s) ; **300 / 300** questions ; après les deux
+   modifications : 181 / 181, 0 désaccord, 300 / 300. Un dossier, un fichier mis dans une fonction sont refusés (`TypeNotContained`),
+   une fonction dans une fonction passe (`poc/tests/test_code_python_v3.py`, `test_les_regles_sont_des_noeuds_completes`).
 3. `✅` **Après `fold_into`, l'arbre suit le texte** — fait le 27 octobre 2026 (takalaya D78, côté takalaya : c'est l'invariant « l'arbre
    = le texte »). `version_replace` reconstruit les composés qui entourent l'ancien nœud dans le texte, jusqu'au calque (la comparaison
    `1000 <= n <= 2100`, le `and`, le `return` d'`est_annee`) ; les anciens restent connus, à compte 0, sans étendue, sans liens, leur

@@ -428,6 +428,9 @@ class Schema:
         return famille == voulu
 
     def contient_type(self, type_calque: str, type_membre: str) -> bool:
-        """Un calque de `type_calque` peut-il contenir un nœud de `type_membre` ? (règle `contient`, par type ou par famille)"""
+        """Un calque de `type_calque` peut-il contenir un nœud de `type_membre` ? (règle `contient`, par type ou par famille ; une
+        famille ne donne que ses types de sorte `nœud` : un calque contenu se nomme — sinon la famille `structure` laisserait ranger un
+        dossier, un fichier ou le projet dans une fonction, takalaya D79)"""
         permis = self.contient.get(type_calque, set())
-        return type_membre in permis or self.famille(type_membre) in permis
+        par_famille = self.famille(type_membre) in permis and self.types[type_membre].get("sorte") == "nœud"
+        return type_membre in permis or par_famille

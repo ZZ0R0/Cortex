@@ -56,7 +56,7 @@ def test_le_module_v3_ne_remplace_pas_l_ancien():
     assert hasattr(TK.Takalaya, "occurrence_in") and "code_python/v3" in TK.__file__
     assert sys.modules.get("takalaya") is not TK
     m = TK.Takalaya("en", **vers_v3.FAMILLES)
-    assert (m.vocabulary_id("invisible_depuis"), m.vocabulary_id("puis"), m.vocabulary_id("octet")) == (67, 68, 69)
+    assert (m.vocabulary_id("invisible_depuis"), m.vocabulary_id("puis"), m.vocabulary_id("octet")) == (29, 30, 14)   # D84 : 38 réservés
 
 
 def test_traduction_sans_erreur_et_aller_retour_exact(petit_depot):
@@ -154,3 +154,29 @@ def test_un_type_et_un_role_de_meme_nom(petit_depot):
     [(base, _)] = m.links_in_family(est_date, t.stats, t.role("paramètre#1"))
     assert m.general_role(t.role("paramètre#1")) == m.schema_role(t.schema, "paramètre")
     assert m.calque_type(base) == m.schema_type(t.schema, "paramètre") and t.attribut(base, "nom") == "base"
+
+
+def test_les_regles_sont_des_noeuds_completes(petit_depot):
+    """takalaya D79 : les règles `contient` de schéma:python sont complètes, réflexives comprises (`dossier contient dossier`,
+    `fonction contient fonction` : des règles-nœuds rangées dans le type, aucune arête réflexive) ; un dossier mis dans une fonction est
+    refusé ; une fonction dans une fonction passe ; « une au plus » est `accepte{au_plus: 1}`."""
+    _, _, t, mesure = petit_depot
+    m = t.m
+    contient = m.vocabulary_id("contient")
+    fonction, dossier, fichier = t.types["fonction"], t.types["dossier"], t.types["fichier"]
+    regles = lambda type_: [m.rule(r) for r in m.rules_of(type_)]
+    assert any(r["sorte"] == contient and r["cible"] == fonction for r in regles(fonction))
+    assert any(r["sorte"] == contient and r["cible"] == dossier for r in regles(dossier))
+    assert all(r["calque"] == fonction for r in regles(fonction))
+    assert mesure["regles_noeuds"] > 100 and "règles contient non écrites (le type se contient lui-même)" not in mesure["schema"]
+    est_date = vers_v3.RepondeurV3(t, "essai").calque("poc/ingestion/dates.py", "est_date")
+    avant = m.allocated()
+    with pytest.raises(TK.TakalayaError, match="ne contient pas"):
+        m.create_calque(est_date, dossier, "un dossier dans une fonction")
+    with pytest.raises(TK.TakalayaError, match="ne contient pas"):
+        m.create_calque(est_date, fichier, "un fichier dans une fonction")
+    assert m.allocated() == avant
+    interne = m.create_calque(est_date, fonction, "interne")                   # une fonction dans une fonction
+    assert m.calque_parent(interne) == est_date
+    unes = [r for r in regles(t.types["appel"]) if r["sorte"] == m.vocabulary_id("accepte") and r["au_plus"] == 1]
+    assert unes, "« une au plus » s'écrit accepte{au_plus: 1}"

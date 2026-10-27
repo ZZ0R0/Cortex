@@ -25,11 +25,13 @@ La table de passage (PLAN-AGENT §10.9, précisée ici) :
   `schema_type(S, "paramètre")` ≠ `schema_role(S, "paramètre")` ; `resolve_name_in("vocabulaire", "paramètre", S)` est refusé
   (`AmbiguousName`) : une lecture par nom dit la nature (`resolve_name_as`).
 - `declarer_type`, `declarer_role` → `declare_type`, `declare_role` ; un rôle de rang (`argument#2`) → `ranked_role(argument, 2)`.
-- `declarer_regle` → `add_rule` : `contient` (une famille développée en ses types ; un type qui se contient lui-même — dossier,
-  classe, fonction, lambda, compréhension — n'a pas de règle : `T →contient→ T` est une arête réflexive, refusée par D13), `partie` (`ordonné` → `T →ordonné→ R`, « une au
-  plus » → `T →unique→ R`, la famille visée → `R →vers→ U` pour chaque type U de la famille), `invisible_depuis_l_interieur {classe}`
-  → `classe →invisible_depuis→ calque` (la nature : depuis tout calque qu'elle contient), `arret {fichier, puis: python:natifs}` →
-  `fichier →puis→ python:natifs` (D75). Le calque `python:natifs` est créé DANS le calque du schéma (D75 : les natifs sont ceux du
+- `declarer_regle` → `add_rule`, une **règle-nœud** (takalaya D79 : `règle{sorte, cible, au_plus, dans: T}` rangée dans le calque du
+  type ou du rôle T qu'elle règle — aucune arête réflexive) : `contient` (une famille développée en ses types ; complète, `dossier
+  contient dossier` et `fonction contient fonction` compris ; une famille ne donne que ses types de sorte `nœud`, un calque contenu se
+  nomme : la famille `structure` ne laisse plus ranger un dossier ni un fichier dans une fonction), `partie` (`ordonné` → `ordonné{cible: R}` dans T, « une au plus » →
+  `accepte{cible: R, au_plus: 1}` dans T, la famille visée → `vers{cible: U}` dans R pour chaque type U de la famille),
+  `invisible_depuis_l_interieur {classe}` → `invisible_depuis{cible: calque}` dans `classe` (la nature : depuis tout calque qu'elle
+  contient), `arret {fichier, puis: python:natifs}` → `puis{cible: python:natifs}` dans `fichier` (D75). Le calque `python:natifs` est créé DANS le calque du schéma (D75 : les natifs sont ceux du
   langage). Les autres règles de résolution sont déjà appliquées par l'analyseur (l'endroit où il ancre chaque occurrence).
 - `creer_calque` → `create_calque(parent, type, nom)` ; un nom déjà pris dans le parent (deux `<listcomp>` dans une fonction : 562 cas
   sur poc/, jamais un nom que Python lie) devient `<listcomp>@<octet de début>`.
@@ -74,7 +76,7 @@ def charger_takalaya_v3(chemin: Path = CHEMIN_DU_MODULE_V3):
 
     À quoi ça sert : l'ancien module (installé dans le `.venv`) et le V3 doivent pouvoir vivre dans le même processus — un `pytest` lancé
     sur tout `poc/tests` importe l'ancien pour les autres tests. Exemple : `tk = charger_takalaya_v3()` ; `tk.Takalaya("en", **FAMILLES)
-    .vocabulary_id("octet")` → 69 ; `import takalaya` rend toujours l'ancien.
+    .vocabulary_id("octet")` → 14 (takalaya D84 : 38 réservés) ; `import takalaya` rend toujours l'ancien.
     Ce qu'elle fait : un `ExtensionFileLoader` sous le nom `takalaya` (le nom de la fonction d'initialisation du `.so`), exécuté dans un
     module neuf ; vérifie que c'est bien la V3 (`occurrence_in`, D74).
     """
@@ -121,6 +123,7 @@ class Traducteur:
         self.noms_de_type: dict[int, str] = {}          # et retour
         self.roles: dict[str, int] = {}                 # nom de rôle (analyseur, rang compris) → nœud V3
         self.familles_de_type: dict[str, str] = {}      # type → famille (instruction, expression, motif, structure)
+        self.sortes_de_type: dict[str, str] = {}        # type → sorte (calque, nœud)
         self.natifs: int | None = None
         self.ids: dict[str, dict[int, int]] = {}        # projet → id de l'analyseur → id V3
         self.noms_pris: set[tuple[int, str]] = set()    # (calque parent, nom) déjà donnés par create_calque
@@ -128,6 +131,7 @@ class Traducteur:
         self.compter_fusions_sans_octet = compter_fusions_sans_octet
         self.noeuds_du_fichier: dict[int, set[int]] = defaultdict(set)   # fichier V3 → les nœuds V3 qui y ont une étendue
         self.bilan_schema: dict[str, list] = defaultdict(list)
+        self.regles_ecrites: set[int] = set()                  # les ids des règles-nœuds de schéma:python (D79)
         self.bilan = Counter()
 
     # --- le schéma ---
@@ -147,7 +151,7 @@ class Traducteur:
 
     def declarer(self, operations: list[dict]) -> None:
         """Les opérations `declarer_*` → le schéma V3 : types, rôles, règles (la table de l'en-tête). Idempotent (deux projets)."""
-        r = {nom: self.m.vocabulary_id(nom) for nom in ("contient", "unique", "ordonné", "vers", "accepte", "invisible_depuis", "puis")}
+        r = {nom: self.m.vocabulary_id(nom) for nom in ("contient", "ordonné", "vers", "accepte", "invisible_depuis", "puis")}
         regles = []
         for o in operations:
             if o["op"] == "declarer_schema":
@@ -156,37 +160,48 @@ class Traducteur:
                 self.types[o["type"]] = self.m.declare_type(self.schema, o["type"])
                 self.noms_de_type[self.types[o["type"]]] = o["type"]
                 self.familles_de_type[o["type"]] = o["famille"]
+                self.sortes_de_type[o["type"]] = o.get("sorte", "nœud")
             elif o["op"] == "declarer_role":
                 self.role(o["role"])
             elif o["op"] == "declarer_regle":
                 regles.append(o)
         if self.natifs is None:
             self.natifs = self.m.create_calque(self.schema, self.types["natifs"], "python:natifs")
-        par_famille = defaultdict(list)
+        par_famille = defaultdict(list)                  # pour `vers` : tous les types de la famille
+        noeuds_par_famille = defaultdict(list)           # pour `contient` : ses types de sorte `nœud` (un calque contenu se nomme)
         for nom, famille in self.familles_de_type.items():
             par_famille[famille].append(self.types[nom])
+            if self.sortes_de_type[nom] == "nœud":
+                noeuds_par_famille[famille].append(self.types[nom])
         for o in regles:
             if o["regle"] == "contient":
-                cibles = [c for contenu in o["contenus"] for c in ([self.types[contenu]] if contenu in self.types else par_famille[contenu])]
-                if self.types[o["type"]] in cibles:      # `dossier →contient→ dossier` serait une arête réflexive (D13) : refusée
-                    sautes = self.bilan_schema["règles contient non écrites (le type se contient lui-même)"]
-                    if o["type"] not in sautes:
-                        sautes.append(o["type"])
-                    continue
-                for cible in cibles:
-                    self.m.add_rule(self.types[o["type"]], r["contient"], cible)
+                cibles = [c for contenu in o["contenus"] for c in ([self.types[contenu]] if contenu in self.types else noeuds_par_famille[contenu])]
+                for cible in cibles:                     # D79 : `dossier contient dossier` est une règle-nœud rangée dans `dossier`
+                    self.regle(self.types[o["type"]], r["contient"], cible)
             elif o["regle"] == "partie":
-                sorte = r["ordonné"] if o["nombre"] == "ordonné" else r["unique"]
-                self.m.add_rule(self.types[o["type"]], sorte, self.role(o["role"]))
+                if o["nombre"] == "ordonné":
+                    self.regle(self.types[o["type"]], r["ordonné"], self.role(o["role"]))
+                else:                                    # « une au plus » : `accepte{au_plus: 1}` (D82 ; l'ancien `unique`)
+                    self.regle(self.types[o["type"]], r["accepte"], self.role(o["role"]), au_plus=1)
                 if o["vers"] != "tout":
                     for cible in par_famille[o["vers"]]:
-                        self.m.add_rule(self.role(o["role"]), r["vers"], cible)
+                        self.regle(self.role(o["role"]), r["vers"], cible)
             elif o["regle"] == "invisible_depuis_l_interieur":
-                for cache in o["types"]:                 # « depuis tout calque contenu » : la cible `calque` (la nature 60, D75)
-                    self.m.add_rule(self.types[cache], r["invisible_depuis"], self.m.vocabulary_id("calque"))
+                for cache in o["types"]:                 # « depuis tout calque contenu » : la cible `calque` (la nature, D75)
+                    self.regle(self.types[cache], r["invisible_depuis"], self.m.vocabulary_id("calque"))
             elif o["regle"] == "arret":
                 assert o["puis"] == "python:natifs", o
-                self.m.add_rule(self.types[o["type"]], r["puis"], self.natifs)
+                self.regle(self.types[o["type"]], r["puis"], self.natifs)
+
+    def regle(self, calque: int, sorte: int, cible: int, au_plus: int | None = None) -> int:
+        """Une règle-nœud (takalaya D79) rangée dans le calque d'un type ou d'un rôle de `schéma:python` ; comptée une fois (la même
+        règle écrite deux fois — deux projets — est le même nœud).
+
+        Exemple : `regle(fonction, contient, fonction)` rend l'id de `règle{sorte: contient, cible: fonction, dans: fonction}`.
+        """
+        identifiant = self.m.add_rule(calque, sorte, cible, au_plus=au_plus)
+        self.regles_ecrites.add(identifiant)
+        return identifiant
 
     def regles_d_attributs(self, operations: list[dict]) -> None:
         """Les rôles `attribut:<clé>` acceptés par chaque type qui les porte (une liste : ordonnée) — sinon un type qui a des règles
@@ -198,7 +213,7 @@ class Traducteur:
                 for cle, valeur in (o.get("attributs") or {}).items():
                     vus.add((o["type"], cle, isinstance(valeur, list)))
         for type_, cle, liste in sorted(vus):
-            self.m.add_rule(self.types[type_], ordonne if liste else accepte, self.role("attribut:" + cle))
+            self.regle(self.types[type_], ordonne if liste else accepte, self.role("attribut:" + cle))
 
     # --- le contenu ---
 
@@ -880,7 +895,8 @@ def construire(tk, operations: dict[str, list[dict]], compter_fusions_sans_octet
     duree = time.perf_counter() - debut
     mesure = {"secondes": round(duree, 1), "memoire_residente_mo": round(memoire_residente_mo(), 1),
               "memoire_ajoutee_mo": round(memoire_residente_mo() - memoire_avant, 1),
-              "ids_alloues": t.m.allocated(), "bilan": dict(t.bilan), "schema": dict(t.bilan_schema)}
+              "ids_alloues": t.m.allocated(), "bilan": dict(t.bilan), "schema": dict(t.bilan_schema),
+              "regles_noeuds": len(t.regles_ecrites)}
     return t, mesure
 
 
