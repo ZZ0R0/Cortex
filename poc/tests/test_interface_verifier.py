@@ -240,3 +240,28 @@ def test_morceau_du_nom_pris_pour_un_lieu():
     faits = [("Newcomb High School", "located in the administrative territorial entity", "New Mexico"), ("Newcomb High School", "country", "USA")]
     assert V.noms_coupes("Newcomb High School is a high school located in Newcomb, New Mexico, USA.", faits) == ["Newcomb"]
     assert V.noms_coupes("Newcomb High School is a high school in New Mexico, USA.", faits) == []
+
+
+def test_nom_compose_de_deux_valeurs():
+    # (v2) lu : « Princess Margaret of Connaught's father is Prince Arthur, Duke of Connaught, and Princess Arthur, Duke of Connaught. »
+    e = V.Entree([("Princess Margaret of Connaught", "father", "Prince Arthur, Duke of Connaught")])
+    assert V.relire_mots("Princess Margaret of Connaught's father is Prince Arthur, Duke of Connaught, and Princess Arthur, Duke of "
+                         "Connaught.", e) == ["nom composé : Princess Arthur, Duke of Connaught"]
+    assert V.relire_mots("Princess Margaret of Connaught's father is Prince Arthur, Duke of Connaught.", e) == []
+
+
+def test_agent_metier_et_genre_pretes():
+    # (v2) lus : « written and directed by Michael Keusch » (le scénariste est Steven Seagal), « the actor Claude Rains » (le métier est
+    # celui de Fred Rains), « Asunción Balaguer is the father of … » (la relation child ne dit pas le sexe)
+    e = V.Entree([("Attack Force", "director", "Michael Keusch"), ("Attack Force", "screenwriter", "Steven Seagal"),
+                  ("Attack Force", "cast member", "Steven Seagal")])
+    assert V.agents_pretes("Attack Force is a film written and directed by Michael Keusch, and starring Steven Seagal.", e) == \
+        ["written by Michael Keusch"]
+    assert V.agents_pretes("Attack Force is a film directed by Michael Keusch and starring Steven Seagal.", e) == []
+    e = V.Entree([("Fred Rains", "child", "Claude Rains"), ("Fred Rains", "occupation", "actor")])
+    assert V.metiers_pretes("Fred Rains was the father of the actor Claude Rains.", e) == ["actor Claude Rains"]
+    assert V.metiers_pretes("Fred Rains is an actor; Fred Rains' child is Claude Rains.", e) == []
+    e = V.Entree([("Asunción Balaguer", "child", "Teresa Rabal")])
+    assert V.genres_inventes("Asunción Balaguer is the father of Teresa Rabal.", e) == ["father"]
+    assert V.genres_inventes("Asunción Balaguer's child is Teresa Rabal.", e) == []
+    assert V.genres_inventes("Who is X's husband? X's husband is Y.", V.Entree([("X", "spouse", "Y")], "Who is X's husband?")) == []

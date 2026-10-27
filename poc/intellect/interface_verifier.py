@@ -340,6 +340,89 @@ def valeur_repetee(phrase: str, entree: "Entree") -> list[str]:
     return sortie
 
 
+# les participes qui nomment leur agent après « by », et les relations qui le portent ; « starring » nomme la distribution
+PARTICIPES_D_AGENT = {"directed": {"director"}, "written": {"screenwriter", "author"}, "produced": {"producer"},
+                      "composed": {"composer"}, "performed": {"performer"}, "recorded": {"performer"}, "sung": {"performer"},
+                      "founded": {"founded by", "founder"}, "created": {"creator"}, "designed": {"architect", "designer"},
+                      "published": {"publisher"}, "edited": {"editor"}, "illustrated": {"illustrator"}, "operated": {"operator"},
+                      "owned": {"owned by"}, "starring": {"cast member"}}
+
+
+def agents_pretes(phrase: str, entree: "Entree") -> list[str]:
+    """Un agent écrit après un participe (« written and directed by X », « produced by X », « starring X, Y and Z ») doit être l'objet
+    d'un fait de la relation de ce participe. Exemple : (Attack Force, director, Michael Keusch), (Attack Force, screenwriter, Steven
+    Seagal) et « … written and directed by Michael Keusch » → [« written by Michael Keusch »]. Les participes inconnus de
+    `PARTICIPES_D_AGENT` ne sont pas jugés."""
+    valeurs = sorted({o for _, _, o in entree.faits if o != INCONNU and not est_date_iso(o)}, key=lambda v: -len(v))
+    par_relation: dict[str, set[str]] = {}
+    for _, r, o in entree.faits:
+        par_relation.setdefault(r, set()).add(cle(o))
+    sortie = []
+    motif = re.compile(r"\b((?:(?:" + "|".join(PARTICIPES_D_AGENT) + r")(?:\s*,\s*|\s+and\s+))*(?:" + "|".join(PARTICIPES_D_AGENT) +
+                       r"))(\s+by)?\s+(?:the\s+)?")
+    for m in motif.finditer(phrase):
+        participes = re.findall("|".join(PARTICIPES_D_AGENT), m.group(1))
+        if any(x != "starring" for x in participes) and not m.group(2):
+            continue                     # « directed » sans « by » : pas d'agent nommé
+        if "starring" in participes and m.group(2):
+            continue
+        # les noms qui suivent : des valeurs de l'entrée séparées par « , » et « and »
+        reste, noms = phrase[m.end():], []
+        while True:
+            v = next((v for v in valeurs if re.match(_motif_de_valeur(v), reste, flags=re.I)), None)
+            if v is None:
+                break
+            noms.append(v)
+            fin = re.match(_motif_de_valeur(v), reste, flags=re.I).end()
+            suite = re.match(r"\s*(?:,\s*(?:and\s+)?|\s+and\s+)", reste[fin:])
+            if not suite:
+                break
+            reste = reste[fin + suite.end():]
+        for participe in participes:
+            for nom in noms:
+                if not any(cle(nom) in par_relation.get(r, set()) for r in PARTICIPES_D_AGENT[participe]):
+                    sortie.append(f"{participe} by {nom}" if participe != "starring" else f"starring {nom}")
+    return sortie
+
+
+def metiers_pretes(phrase: str, entree: "Entree") -> list[str]:
+    """Le métier ou la sorte d'un sujet écrit devant le nom d'un autre : « Fred Rains was the father of the actor Claude Rains » pour
+    (Fred Rains, occupation, actor) ; « married to the actor Vyacheslav Sumsky » pour l'occupation de Hanna Sumska. Rend [« actor
+    Claude Rains »] ; rien quand l'autre a ce métier dans l'entrée."""
+    sortie = []
+    noms = {v for f in entree.faits for v in (f[0], f[2]) if v != INCONNU and not est_date_iso(v)}
+    for s, r, o in entree.faits:
+        if r not in ("occupation", "instance of", "position held") or INCONNU in (s, o):
+            continue
+        for n in noms:
+            if cle(n) in (cle(s), cle(o)) or any(cle(x) == cle(n) and r2 == r and cle(y) == cle(o) for x, r2, y in entree.faits):
+                continue
+            if re.search(r"\b" + _motif_de_valeur(o) + r"\s+" + _motif_de_valeur(n), phrase, flags=re.I):
+                sortie.append(f"{o} {n}")
+    return sortie
+
+
+# les mots qui disent un sexe que la relation ne dit pas (la relation child ne dit pas si le parent est un père ou une mère)
+MOTS_DE_GENRE = {"child": ("father", "mother", "son", "daughter", "sons", "daughters"), "spouse": ("husband", "wife"),
+                 "sibling": ("brother", "sister", "brothers", "sisters"), "father": ("son", "daughter"), "mother": ("son", "daughter"),
+                 "parent": ("father", "mother", "son", "daughter")}
+
+
+def genres_inventes(phrase: str, entree: "Entree") -> list[str]:
+    """Les mots de parenté qui donnent un sexe que les faits ne donnent pas : (Asunción Balaguer, child, Teresa Rabal) écrit « Asunción
+    Balaguer is the father of … » → [« father »] ; « X's father is Y » pour (X, father, Y) → [] (le sexe est celui de la relation).
+    Admis : le mot d'une relation présente (« mother » pour un fait mother) et les mots de la question (« Who is X's husband? »)."""
+    relations = {r for _, r, _ in entree.faits}
+    admis = set(relations) | ({w.lower() for w in re.findall(r"\w+", entree.question)} if entree.question else set())
+    texte = f" {cle(masquer_valeurs(phrase, [v for f in entree.faits for v in (f[0], f[2])]))} "
+    sortie = []
+    for r in relations:
+        for mot in MOTS_DE_GENRE.get(r, ()):
+            if mot not in admis and f" {mot} " in texte and mot not in sortie:
+                sortie.append(mot)
+    return sortie
+
+
 def dates_pretees(phrase: str, entree: "Entree") -> list[str]:
     """Une date de l'entrée écrite pour le mauvais sujet. Pour chaque date écrite hors des valeurs (« 1984 Summer Olympics » n'est pas une
     date), le sujet qui la porte est le dernier nommé avant elle parmi les sujets qui ont une date dans l'entrée ; ce sujet doit avoir un
@@ -546,21 +629,24 @@ class Entree:
                 self.nombres.add(v)
             self._ajouter(v)
             for alias in ALIAS_DE_PAYS.get(cle(v), ()):
-                self._ajouter(alias)
+                self._ajouter(alias, v)
                 for g in gentiles["vers_gentiles"].get(alias, ()):
-                    self._ajouter(g)
+                    self._ajouter(g, v)
             for g in gentiles["vers_gentiles"].get(cle(v), ()):
-                self._ajouter(g)
+                self._ajouter(g, v)
             for p in gentiles["vers_pays"].get(cle(v), ()):
-                self._ajouter(p)
+                self._ajouter(p, v)
 
-    def _ajouter(self, valeur: str) -> None:
+    def _ajouter(self, valeur: str, source: str | None = None) -> None:
         mots = tuple(cle(valeur).split())
         self.mots.update(m for m in mots if not m.isdigit())
         self.suites.add(mots)
+        if not hasattr(self, "sources"):
+            self.sources: dict[tuple[str, ...], set[str]] = {}
         for i in range(len(mots)):
             for j in range(i + 1, min(len(mots), i + 10) + 1):
                 self.suites.add(mots[i:j])
+                self.sources.setdefault(mots[i:j], set()).add(cle(source or valeur))
 
     def valeur_couverte(self, texte: str) -> bool:
         """Un nom (lu par le lecteur, ou écrit) est une valeur de l'entrée : une date couverte, ou une suite contiguë des mots d'une valeur.
@@ -609,6 +695,8 @@ def relire_mots(phrase: str, entree: Entree) -> list[str]:
     # les suites de mots des valeurs de l'entrée : la plus longue d'abord, à partir de chaque mot
     mots = [(x.group(), x.start(), x.end()) for x in re.finditer(r"\w+", phrase)]
     k = 0
+    precedent = None
+    composes: list[str] = []
     while k < len(mots):
         meilleur = 0
         for n in range(min(10, len(mots) - k), 0, -1):
@@ -618,8 +706,18 @@ def relire_mots(phrase: str, entree: Entree) -> list[str]:
         if meilleur:
             a, z = mots[k][1], mots[k + meilleur - 1][2]
             couvert[a:z] = [True] * (z - a)
+            suite = tuple(cle(w) for w, _, _ in mots[k:k + meilleur])
+            # (v2) deux morceaux de deux valeurs différentes collés en un seul nom, sans ponctuation entre eux et à majuscule tous
+            # deux : « … and Princess Arthur, Duke of Connaught » (« Princess » du sujet, « Arthur, Duke of Connaught » du père)
+            if precedent is not None and precedent[1] == a - 1 and phrase[precedent[1]:a] == " " and mots[k][0][:1].isupper() \
+                    and precedent[3] and not (getattr(entree, "sources", {}).get(precedent[2], set())
+                                                & getattr(entree, "sources", {}).get(suite, set())) \
+                    and any(x not in MOTS_OUTILS for x in precedent[2]) and any(x not in MOTS_OUTILS for x in suite):
+                composes.append(f"nom composé : {phrase[precedent[0]:z]}")
+            precedent = (a, z, suite, mots[k][0][:1].isupper())
             k += meilleur
         else:
+            precedent = None
             k += 1
     morceau: list[str] = []
     for rang, (w, a, z) in enumerate(mots):
@@ -644,7 +742,7 @@ def relire_mots(phrase: str, entree: Entree) -> list[str]:
             morceau = []
     if morceau:
         inventions.append(" ".join(morceau))
-    return inventions
+    return inventions + composes
 
 
 def omissions(phrase: str, entree: Entree) -> list[tuple[str, str, str]]:
@@ -817,7 +915,9 @@ class Verificateur:
                     relues.append((h, r, t))
             connus = [(s, r, o) for s, r, o in e.faits if INCONNU not in (s, o)]
             relus = sum(any(meme_famille(r, r2) and _meme(s, h) and _meme(o, t) for h, r2, t, _ in lus[k]) for s, r, o in connus)
-            sortie.append(Relecture(phrase, relire_mots(phrase, e) + [f"date prêtée : {d}" for d in dates_pretees(phrase, e)], relues,
+            pretes = [f"date prêtée : {d}" for d in dates_pretees(phrase, e)] + [f"agent prêté : {a}" for a in agents_pretes(phrase, e)] \
+                + [f"métier prêté : {m}" for m in metiers_pretes(phrase, e)] + [f"genre non donné : {g}" for g in genres_inventes(phrase, e)]
+            sortie.append(Relecture(phrase, relire_mots(phrase, e) + pretes, relues,
                                     omissions(phrase, e), relus, len(connus),
                                     defauts_d_ecriture(phrase, e), juxtapositions(phrase, e.faits),
                                     conclusion_contredite(phrase, e) if e.question else []))
