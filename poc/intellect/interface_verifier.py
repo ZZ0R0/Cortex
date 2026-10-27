@@ -796,6 +796,8 @@ def lieu_fabrique(h: str, t: str, faits: list[tuple[str, str, str]]) -> bool:
     valeurs = {cle(v) for f in faits for v in (f[0], f[2])}
     if ch not in sujets or ct not in valeurs or f" {ct} " in f" {ch} " or f" {ch} " in f" {ct} ":
         return False
+    if h == h.lower():
+        return False             # un mot de sorte pris pour sujet par le lecteur (« village », « census-designated place »)
     lieux_h = lieux_du_sujet(h, faits)
     if not lieux_h or any(_meme(t, x) for x in lieux_h) or any(_meme(h, x) for x in lieux_du_sujet(t, faits)):
         return False
