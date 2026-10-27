@@ -16,6 +16,7 @@ octets du littéral changent dans dates.py.
 from __future__ import annotations
 
 import difflib
+import keyword
 from dataclasses import dataclass, field
 
 from code_python.operations import Index
@@ -112,10 +113,21 @@ def appliquer(index: Index, fichier: int, modifications: list[dict]) -> bytes:
         if m["op"] == "remplacer":
             remplacements[m["noeud"]] = m["texte"].encode("utf-8")
         elif m["op"] == "renommer":
+            verifier_le_nouveau_nom(index, m["noeud"], m["etiquette"])
             renommages[m["noeud"]] = m["etiquette"]
         else:
             raise ValueError(f"opération de modification inconnue : {m['op']}")
     return Rendu(index).rendre(fichier, remplacements, renommages)
+
+
+def verifier_le_nouveau_nom(index: Index, symbole: int, nom: str) -> None:
+    """Refuse une étiquette qui n'est pas un identifiant Python, un mot-clé, ou un nom en `__x` sous une classe (Python le transformerait
+    en `_Classe__x` : le renommage changerait le programme — cas trouvé par les renommages au hasard, 27 octobre 2026)."""
+    if not nom.isidentifier() or keyword.iskeyword(nom):
+        raise ValueError(f"{nom!r} n'est pas un identifiant Python")
+    if nom.startswith("__") and not nom.endswith("__") and \
+            any(index.types.get(c) == "classe" for c in index.chemin_de_calques(symbole)[1:]):
+        raise ValueError(f"{nom!r} sous une classe serait transformé par Python en _Classe{nom}")
 
 
 def octets_changes(avant: bytes, apres: bytes) -> list[tuple[int, int]]:
