@@ -146,26 +146,27 @@ dump Wikidata complet** (un fait Wikidata du sujet entre au corrigé quand son o
 par un audit lu, filtré par relation ; partage par article 98/1/1 ; articles des évaluations — dev 2Wiki, dev MuSiQue, validation
 HotpotQA, sujets PopQA — exclus du train). La correction à la main sert au test, pas à l'entraînement (1 500 h pour 213 000 faits).
 Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8 « Le jeu V2 Wikipédia × Wikidata ».
-## POINT DE REPRISE — état au 26 octobre 2026, 21 h
+## POINT DE REPRISE — état au 27 octobre 2026
 
-1. **Base canonique** (`poc/data/takalaya/2wiki-contextes.rkyv`, commit 67820dc : homonymes §8.8.5, valeurs fausses sur le bon sujet
-   §8.10, non écrit §8.11) : écrit juste 28 331 (91,0 %), faux 687, non écrit 1 854, absent 248 ; **juste et lu 26 626 (85,6 %)** ;
-   compose 62,5 %. Banc : `poc/data/mesures/banc_extracteur.canonique6.*`.
-   **Score d'ingestion exact (PLAN §8.15, décidé par l'utilisateur : écrit juste / faits que les paragraphes disent ; les 1 504 « non
-   écrit » distincts lus un par un, `poc/mesures/faits_dits.jugements.tsv`, calculé par le banc à chaque passage)** : canonique6 **dits
-   clairement 95,8 %** (28 331 / 29 562), **avec partiels 94,8 %** (28 331 / 29 883). Après le §8.15 (branche fusionnée, base à reconstruire
-   par l'assistant principal ; mesuré sur `2wiki-contextes.ingestion95.rkyv`) : écrit juste 28 394, faux 667, juste et lu 26 679 (85,7 %),
-   compose 62,6 % — **dits clairement 96,1 % (28 394 / 29 555), avec partiels 95,0 % (28 394 / 29 876)**, 10 faits non jugés.
-2. **Jeux sachables refaits** : `dev.sachable.json` 8 674 questions strictes sur 12 576 (69,0 %), souples 9 990 ; `train.sachable.json`
-   137 720 sur 167 454 (82,2 %, optimiste : les lecteurs ont vu train), souples 153 130. Base de train : `2wiki-tout.rkyv` (1,3 Go).
-3. **Ce qui reste sur 2Wiki** : vraies valeurs multiples comptées contre la base (double nationalité ≈ 1/3 des pollués, mariages
-   multiples, coréalisateurs) — question de verdict du banc, ouverte ; coréférence ; noms coupés au « of » (`fusionner_noms_propres`) ;
-   rôles faux des lecteurs appris (lecteur par phrase surtout) ; ranger à part au banc les ≈ 1 100 faits cités sans être dits.
-4. **Hors de 2Wiki (banc MuSiQue, §8.9)** : à relation égale, −18 points d'écrit juste ; le lecteur par phrase écrit surtout du faux
-   (`direct` 2 justes sur 30 tirés dans la base). D'où le **jeu V2** (Wikipédia × Wikidata, avec négatifs) : agent en cours, worktree
-   `../Cortex-wikidata` branche `jeu-v2`, dump Wikidata truthy 43,6 Go en téléchargement dans `poc/data/jeux/wikidata/`.
-5. **Ensuite** : réentraîner les lecteurs sur le jeu V2 (décision à prendre), puis la discussion sur l'architecture du marcheur
-   (règle « je ne sais pas » décidée, PLAN §8.5.7). Wikipédia et le marcheur restent en pause.
+1. **Base canonique** (`poc/data/takalaya/2wiki-contextes.rkyv`, main 6907193 : homonymes §8.8.5, valeurs fausses §8.10, non écrit
+   §8.11, métiers §8.14, ingestion 95 §8.15) : écrit juste 28 394 (91,2 %), faux 667, non écrit 1 813, absent 246 ; juste et lu 26 679
+   (85,7 %) ; compose 62,6 %. **Score d'ingestion exact (décidé par l'utilisateur, cible 95 % : écrit juste / faits que les paragraphes
+   disent ; les 1 504 « non écrit » distincts lus un par un, `poc/mesures/faits_dits.jugements.tsv`, calculé par le banc à chaque
+   passage) : dits clairement 96,1 % (28 394 / 29 555), avec partiels 95,0 % (28 394 / 29 876) — CIBLE ATTEINTE.** Banc :
+   `poc/data/mesures/banc_extracteur.canonique7.*`. Option `--valeurs-vraies` du banc (§8.13) : autre valeur vraie selon Wikidata classée
+   à part (juste et lu parmi les valeurs vraies 86,2 % sur canonique6).
+2. **Jeux sachables refaits** : `dev.sachable.json` 8 719 questions strictes sur 12 576 (69,3 %), souples 10 041 ; `train.sachable.json`
+   137 818 sur 167 454 (82,3 %, optimiste : les lecteurs ont vu train), souples 153 278. Base de train : `2wiki-tout.rkyv` (1,3 Go).
+3. **Ce qui reste sur 2Wiki** : 688 faits dits non écrits (412 clairs, 276 partiels) : règle absente 261, rôle faux des lecteurs appris
+   161, fusion 126, coréférence 111 ; pollution (juste ambigu 1 190, non lu 508) surtout par le lecteur par phrase ; nationalités
+   modernes pour des États anciens (Poland pour la République des Deux Nations).
+4. **Hors de 2Wiki** : banc MuSiQue §8.9 (à relation égale −18 points ; le lecteur par phrase écrit surtout du faux) ; **jeu V2
+   Wikipédia × Wikidata fait (§8.12)** : `poc/data/jeux/wikidata-aligne/` (train 5,19 M articles, 18,0 M faits gardés, 14,3 M négatifs ;
+   bruit lu 6,7 %), dump `poc/data/jeux/wikidata/` (43,6 Go, à supprimer seulement avec l'accord de l'utilisateur ; l'extrait de 3,5 Go
+   suffit à refaire le jeu). wikidata-test (20 000 articles) après métiers + ingestion 95 : relations de 2Wiki écrit juste ≈ 87 %.
+5. **En cours : le lecteur V2** (agent, worktree `../Cortex-lecteur-v2`, option B décidée sur recommandation : 100 relations nommées +
+   « autre ») ; intégré à la canonique seulement s'il gagne hors de 2Wiki sans régresser sur 2Wiki. **Ensuite** : la discussion sur
+   l'architecture du marcheur (règle « je ne sais pas » décidée, PLAN §8.5.7). Wikipédia et le marcheur restent en pause.
 
 ## Reprise — état au 25 octobre 2026
 
