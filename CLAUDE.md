@@ -166,8 +166,13 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    (28/40), cible 90 % non tenue** (personnage pris pour acteur, nombres coupés à la virgule, lignes de catégories). Jeu V2 :
    `poc/data/jeux/wikidata-aligne/` ; dump `poc/data/jeux/wikidata/` (43,6 Go, à supprimer seulement avec l'accord de l'utilisateur).
    Disque : ~48 Go libres (98 %).
-5. **Ensuite** : la discussion sur l'architecture du marcheur (règle « je ne sais pas » décidée, PLAN §8.5.7), et la précision du V2
-   hors de 2Wiki. Wikipédia et le marcheur restent en pause.
+5. **En cours (décision de l'utilisateur, 27 octobre 2026) : l'interface générative** — un petit modèle entraîné de zéro (pas de LLM
+   existant), entrée = les faits de la trace (et la question), sortie = une phrase ; entraîné sur les paires faits → phrase du jeu V2
+   filtrées pour la fidélité (la phrase n'ajoute aucun nom, date ou nombre absent des faits) ; chaque phrase relue par le lecteur V2,
+   rejetée si elle contient un fait absent de l'entrée (retour au gabarit) ; « je ne sais pas » nomme ce qui manque. PLAN §8.6.
+   **Ensuite** : la discussion sur l'architecture du marcheur (PLAN §8.5.7), la précision du V2 hors de 2Wiki, et les mesures honnêtes
+   proposées le 27 octobre (lire aussi un échantillon des « écrit juste », chiffre brut d'abord, test V2 non filtré, séparer banc et base
+   au journal) — en attente de la réponse de l'utilisateur. Wikipédia et le marcheur restent en pause.
 
 ## Reprise — état au 25 octobre 2026
 
