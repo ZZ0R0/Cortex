@@ -42,9 +42,9 @@ SORTIE = RACINE_POC / "data" / "code_python"
 
 # Les dépôts analysés : racine du dépôt, dossier analysé (relatif à la racine), racine des modules (l'entrée de sys.path), exclusions
 PROJETS = {
-    "cortex-poc": {"racine": Path("/home/zyx/Documents/Cortex"), "dossier": "poc", "modules": "poc",
+    "cortex-poc": {"racine": RACINE_POC.parent, "dossier": "poc", "modules": "poc",
                    "exclus": ["poc/data", ".venv"]},
-    "takalaya-tests": {"racine": Path("/home/zyx/Documents/takalaya"), "dossier": "code/tests/python", "modules": "code/tests/python",
+    "takalaya-tests": {"racine": RACINE_POC.parent / "takalaya", "dossier": "code/tests/python", "modules": "code/tests/python",
                        "exclus": []},
 }
 

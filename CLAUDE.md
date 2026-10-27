@@ -220,13 +220,22 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    par son chemin depuis `poc/data/code_python/v3/takalaya.so`, pas par le `.venv`) : 873 682 opérations en 4,8 s, 0 fusion, aller-retour
    181/181 depuis les feuilles, portée 0 désaccord sur 114 339, 300/300 questions, versions FORME_DATE et renommage justes. Ouverts : un
    type et un rôle de même nom (contourné par `rôle:paramètre`), règle `T →contient→ T` refusée par D13, arbre non mis à jour après
-   `fold_into` (texte juste, parents périmés).
+   `fold_into` (texte juste, parents périmés). **Suite le 27 au soir** : D76 (la nature fait partie de l'identité d'une entrée de
+   schéma : type `paramètre` ≠ rôle `paramètre`) et D78 (après un remplacement, les parents sont reconstruits : l'arbre suit le texte)
+   codés, 159 tests ; D77 (exception à D13) annulé. **Décidé par l'utilisateur (27 au soir), à coder** : (1) un type est un calque qui
+   contient ses propres règles et valeurs ; (2) une règle est un nœud (composé `règle {sorte, cible, au_plus, au_moins…}` rangé dans le
+   calque du type) et non une arête — `fonction` contient `fonction` sans arête réflexive ; (3) `reserved.rs` réduit au noyau que le
+   moteur exécute (calques, squelette, sortes de règle), le vocabulaire de la prose (polarité, temps, comparateurs…) passe en données
+   dans `schéma:prose`, lu par la nuit et la comparaison à travers le schéma. Exigences : extensible sans Rust (un schéma inconnu du
+   code), déterministe (octet pour octet), granulaire (chaque règle a son id, versionnable). Ensuite : discussion sur la polyvalence de
+   takalaya (code, génération de paragraphes) ; audit d'optimisation lancé en parallèle.
 
 ## Reprise — état au 25 octobre 2026
 
-**Où est le code.** Les deux dépôts sont côte à côte : `/home/zyx/Documents/Cortex/` et `/home/zyx/Documents/takalaya/`
-(cloné depuis `git@github.com:ZZ0R0/takalaya.git` le 25 octobre 2026 ; la copie locale manquait sur cette machine). Si
-`takalaya/` manque à nouveau, le recloner à cet endroit. L'identité git des deux dépôts est locale (`ZYX <zyx@3X1F.home>`,
+**Où est le code.** takalaya vit DANS Cortex : `/home/zyx/Documents/Cortex/takalaya/` (dépôt git séparé, ignoré par le `.gitignore`
+de Cortex ; remote `git@github.com:ZZ0R0/takalaya.git`). Déplacé là le 27 octobre 2026 au soir (décision de l'utilisateur ; il était
+côte à côte depuis le reclonage du 25 octobre). Si `takalaya/` manque, le recloner à cet endroit. Les chemins entre les deux dépôts sont
+relatifs (`takalaya/code/tests/calques.rs` lit `../../poc`). L'identité git des deux dépôts est locale (`ZYX <zyx@3X1F.home>`,
 comme les commits précédents) ; il n'y a pas d'identité globale sur cette machine.
 
 **takalaya est codé en entier côté Rust, le 25 octobre 2026**, sauf le pas 4 de l'étape 10 (la bascule du POC, côté Cortex, voir
