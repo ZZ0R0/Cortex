@@ -583,6 +583,8 @@ class Projet:
         self.denotations: list[tuple[str, int, int]] = []
         self.implicites: dict[tuple[int, str], int] = {}
         self.compteurs: Counter = Counter()
+        self.liaisons_de_variable: dict[int, tuple[list, Portee]] = {}
+        self.parent_de: dict[int, tuple[str, int]] | None = None
         self.projet = self.creer_calque("projet", None, nom, None, None, None)
         self.calque_natifs = self.creer_calque("natifs", self.projet, "python:natifs", None, None, None)
         self.calque_externes = self.creer_calque("externes", self.projet, "externes", None, None, None)
@@ -733,6 +735,7 @@ class Projet:
                         symbole = liaisons[0].noeud
                     else:
                         symbole = self.creer("variable", portee.calque, {"nom": nom}, [], None, None, analyse.id)
+                        self.liaisons_de_variable[symbole] = (liaisons, portee)
                     portee.symboles[nom] = symbole
                     self.denotations.append((nom, symbole, portee.calque))
         for analyse in self.fichiers.values():
@@ -889,20 +892,42 @@ class Projet:
                 return ("classe" if "classmethod" in portee.decorateurs else "instance", portee.parent.calque)
             return ("inconnu", "paramètre")
         if noeud.type == "variable":
-            return ("inconnu", "variable")
+            return self.valeur_d_un_alias(symbole, profondeur)
         return ("inconnu", noeud.type)
 
-    def valeur(self, expression: int, portee: Portee) -> tuple:
+    def valeur_d_un_alias(self, variable: int, profondeur: int) -> tuple:
+        """Une variable liée UNE fois, par `x = <nom ou attribut>` (une seule cible), désigne ce que désigne cette expression.
+
+        Exemple : `nn = torch.nn` dans une fonction, puis `nn.Linear(d, d)` → `torch.nn.Linear` (membre externe) ; `lire = Lecteur.lire`
+        → la méthode. Sinon (deux liaisons, valeur calculée) : inconnu.
+        """
+        liaisons, portee = self.liaisons_de_variable.get(variable, ([], None))
+        if len(liaisons) != 1 or liaisons[0].sorte != "affectation":
+            return ("inconnu", "variable")
+        if self.parent_de is None:
+            self.parent_de = {partie: (role, n.id) for n in self.noeuds.values() for role, partie in n.parties}
+        role, parent = self.parent_de.get(liaisons[0].noeud, (None, None))
+        noeud = self.noeuds.get(parent)
+        if noeud is None or noeud.type != "affectation" or role != "cible#1" or \
+                sum(1 for r, _ in noeud.parties if r.startswith("cible#")) != 1:
+            return ("inconnu", "variable")
+        expression = dict(noeud.parties)["valeur"]
+        if self.noeuds[expression].type not in ("nom", "attribut"):
+            return ("inconnu", "variable")
+        valeur = self.valeur(expression, portee, profondeur + 1)
+        return valeur if valeur[0] != "inconnu" else ("inconnu", "variable")
+
+    def valeur(self, expression: int, portee: Portee, profondeur: int = 0) -> tuple:
         """Ce que désigne une expression : un nom (par son renvoi `référence`), ou un attribut d'une valeur connue."""
         noeud = self.noeuds[expression]
         if noeud.type == "nom":
             for role, cible in noeud.renvois:
                 if role == "référence":
-                    return self.valeur_du_symbole(cible)
+                    return self.valeur_du_symbole(cible, profondeur)
             return ("inconnu", "nom non résolu")
         if noeud.type == "attribut":
             objet = dict(noeud.parties)["objet"]
-            return self.membre_de_valeur(self.valeur(objet, portee), noeud.attributs["nom"])
+            return self.membre_de_valeur(self.valeur(objet, portee, profondeur), noeud.attributs["nom"])
         if noeud.type in ("fonction", "classe"):
             return (noeud.type, expression)
         return ("inconnu", f"expression {noeud.type}")

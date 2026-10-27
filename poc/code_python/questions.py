@@ -220,6 +220,12 @@ def main() -> None:
         for q in questions:
             sortie.write(json.dumps(q, ensure_ascii=False) + "\n")
     print(json.dumps(Counter(q["sorte"] for q in questions), ensure_ascii=False), len(questions), "questions →", arguments.sortie)
+    import subprocess
+    etat = {"commit": subprocess.run(["git", "rev-parse", "HEAD"], cwd=projet.racine, capture_output=True, text=True).stdout.strip(),
+            "fichiers_analyses": len(projet.fichiers), "graine": arguments.graine, "questions": len(questions),
+            "note": "le tirage est fixe par la graine, mais la réserve de sujets suit l'état du dépôt : régénérer sur un autre état "
+                    "donne d'autres questions"}
+    arguments.sortie.with_suffix(".etat.json").write_text(json.dumps(etat, ensure_ascii=False, indent=1), encoding="utf-8")
     accords, ecarts = Counter(), []
     for q in questions:
         independant = corrige_independant(q, projet.racine)
