@@ -265,3 +265,15 @@ def test_agent_metier_et_genre_pretes():
     assert V.genres_inventes("Asunción Balaguer is the father of Teresa Rabal.", e) == ["father"]
     assert V.genres_inventes("Asunción Balaguer's child is Teresa Rabal.", e) == []
     assert V.genres_inventes("Who is X's husband? X's husband is Y.", V.Entree([("X", "spouse", "Y")], "Who is X's husband?")) == []
+
+
+def test_essais_relus():
+    # (v2) lus dans les 23 essais avec le modèle v2 : « … married to Pierre Curie, France. » et « Paris is located in Paris, Japan. »
+    curie = [("Marie Curie", "place of birth", "Warsaw"), ("Marie Curie", "country of citizenship", "France"),
+             ("Marie Curie", "spouse", "Pierre Curie")]
+    assert V.juxtapositions("Marie Curie was born in Warsaw, and was married to Pierre Curie, France.", curie) == [("Pierre Curie", "France")]
+    assert V.juxtapositions("Respect is a political party in Haiti.", [("Respect", "country", "Haiti"),
+                                                                       ("Respect", "instance of", "political party")]) == []
+    assert V.valeur_repetee("Paris is located in Paris, Japan.", V.Entree([("Paris", "country", "Japan")])) == ["Paris"]
+    assert V.valeur_repetee("Fred Rains' child is Claude Rains and Fred Rains is an actor.",
+                            V.Entree([("Fred Rains", "child", "Claude Rains"), ("Fred Rains", "occupation", "actor")])) == []

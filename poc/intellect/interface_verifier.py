@@ -166,7 +166,10 @@ def juxtapositions(phrase: str, faits: list[tuple[str, str, str]]) -> list[tuple
     sujet par la même relation (une liste : « starring A, B ») ; (4) « A, B » est écrit à l'intérieur d'une seule valeur (« Los Angeles,
     California »). Exemple : (« Curie was born in Warsaw, France. », les trois faits de Curie) → [(Warsaw, France)]."""
     connus = [(s, r, o) for s, r, o in faits if INCONNU not in (s, o)]
-    lieux = {o for _, r, o in connus if r in RELATIONS_DE_LIEU and not est_date_iso(o)}
+    # (v2, lu dans les essais : « … was married to Pierre Curie, France. » : A peut être toute valeur, une personne aussi)
+    # (« A in B » seulement pour un A lieu : « a political party in Haiti » dit le pays du parti, pas celui de « political party »)
+    lieux = {x for s, _, o in connus for x in (s, o) if not est_date_iso(x)}
+    vrais_lieux = {o for _, r, o in connus if r in RELATIONS_DE_LIEU and not est_date_iso(o)}
     englobants = {o for _, r, o in connus if r in RELATIONS_DE_PAYS and not est_date_iso(o)}
     valeurs = [x for f in connus for x in (f[0], f[2])]
     sortie = []
@@ -174,13 +177,14 @@ def juxtapositions(phrase: str, faits: list[tuple[str, str, str]]) -> list[tuple
         for b in englobants:
             if cle(a) == cle(b) or not _motif_de_valeur(a) or not _motif_de_valeur(b):
                 continue
-            for m in re.finditer(_motif_de_valeur(a) + r"\s*(?:,|\s+in)\s+(?:the\s+)?" + _motif_de_valeur(b), phrase, flags=re.I):
+            liaison = r"\s*(?:,|\s+in)\s+" if a in vrais_lieux else r"\s*,\s+"
+            for m in re.finditer(_motif_de_valeur(a) + liaison + r"(?:the\s+)?" + _motif_de_valeur(b), phrase, flags=re.I):
                 ecrit = f" {cle(m.group())} "
                 if any(ecrit in f" {cle(v)} " for v in valeurs):
                     continue                                                        # (4)
                 ca, cb = cle(a), cle(b)
-                if any((cle(s) == ca and r in INCLUSION and cle(o) == cb) or (cle(s) == cb and r in INCLUSION_INVERSE and cle(o) == ca)
-                       for s, r, o in connus):
+                if any((cle(s) == ca and r in INCLUSION | RELATIONS_DE_PAYS and cle(o) == cb)
+                       or (cle(s) == cb and r in INCLUSION_INVERSE and cle(o) == ca) for s, r, o in connus):
                     continue                                                        # (1)
                 sujets_a = {(cle(s), r) for s, r, o in connus if cle(o) == ca}
                 sujets_b = {(cle(s), r) for s, r, o in connus if cle(o) == cb}
@@ -327,10 +331,10 @@ def _mots_des_gabarits() -> frozenset:
 def valeur_repetee(phrase: str, entree: "Entree") -> list[str]:
     """Une valeur objet écrite deux fois dans un même segment (coupé aux « : », « ; », « . ») alors qu'un seul fait la porte :
     « … starring Harvey Keitel, Demi Moore, Bruce Willis, John Pankow, Demi Moore, and Glenne Headly. » → [Demi Moore]."""
-    sujets = {cle(s) for s, _, _ in entree.faits}
     sortie = []
-    for o in {o for _, _, o in entree.faits if o != INCONNU and not est_date_iso(o) and cle(o) not in sujets and len(cle(o)) > 2}:
-        permis = sum(cle(x) == cle(o) for _, _, x in entree.faits)
+    # (v2, lu dans les essais : le sujet aussi — « Paris is located in Paris, Japan. » pour le seul fait (Paris, country, Japan))
+    for o in {x for f in entree.faits for x in (f[0], f[2]) if x != INCONNU and not est_date_iso(x) and len(cle(x)) > 2}:
+        permis = sum(cle(o) in (cle(s), cle(x)) for s, _, x in entree.faits)
         motif = _motif_de_valeur(o)
         # (« Hlučín » dans « FC Hlučín » n'est pas une seconde écriture de Hlučín : les valeurs qui le contiennent sont masquées)
         plus_longues = [v for f in entree.faits for v in (f[0], f[2]) if cle(v) != cle(o) and f" {cle(o)} " in f" {cle(v)} "]
