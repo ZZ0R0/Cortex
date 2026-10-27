@@ -232,9 +232,6 @@ def main() -> None:
         print("  ", json.dumps(e, ensure_ascii=False)[:300])
 
 
-if __name__ == "__main__":
-    main()
-
 
 def corrige_independant(question: dict, racine: Path) -> object | None:
     """Le corrigé recalculé sans l'analyseur, sur l'arbre `ast` des fichiers seulement, pour les sortes qui s'y prêtent (rien sinon).
@@ -325,3 +322,7 @@ def corrige_independant(question: dict, racine: Path) -> object | None:
             visiter(ast.Module(body=[instruction], type_ignores=[]), False, False)
         return sorted(lignes)
     return None
+
+
+if __name__ == "__main__":
+    main()
