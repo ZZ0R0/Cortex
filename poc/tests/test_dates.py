@@ -153,3 +153,10 @@ def test_annees_anciennes_designation_et_mort():
             assert (date, role) in {(d, r) for d, r, _ in regles_dates(mots)}, (phrase, regles_dates(mots))
     mots = detecter_dates(next(analyser(["Jeonji of Baekje (died 420) (r. 405–420) was the eighteenth king of Baekje."])))
     assert "d:0405-00-00" not in {m.base for m in mots}
+
+
+def test_est_date_refuse_un_nom_au_prefixe_de_date():
+    """« D:Ream » en minuscules commence par « d: » : ce n'est pas une date (l'ingestion de 2wiki-tout s'arrêtait dessus)."""
+    from ingestion.dates import est_date
+    assert est_date("d:1899-12-06") and est_date("d:1994-00-00")
+    assert not est_date("d:ream") and not est_date("d:") and not est_date("d:1899")

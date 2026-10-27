@@ -156,8 +156,13 @@ def valeur_de_date(base: str) -> str:
     return base[len(PREFIXE_DATE):].replace("-", "")
 
 
+FORME_DATE = re.compile(r"d:\d{4}-\d{2}-\d{2}")   # la forme de `base_date`, et rien d'autre
+
+
 def est_date(base: str) -> bool:
-    return base.startswith(PREFIXE_DATE)
+    """« d:1899-12-06 » est une date ; « d:ream » (le groupe D:Ream, en minuscules) n'en est pas une : le préfixe seul envoyait « ream »
+    à takalaya comme nombre et arrêtait l'ingestion de 2wiki-tout (27 octobre 2026)."""
+    return FORME_DATE.fullmatch(base) is not None
 
 
 def analyser_date_texte(texte: str) -> str | None:
