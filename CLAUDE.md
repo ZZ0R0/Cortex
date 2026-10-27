@@ -111,7 +111,10 @@ petit.
   précision à mesure qu'on avance.
 - Chaque point porte son état : décidé, proposé, ou ouvert.
 
-## Périmètre actuel (décision de l'utilisateur, 26 octobre 2026)
+## Périmètre actuel (décision de l'utilisateur, 26 octobre 2026 — REMPLACÉ le 27 octobre au soir par le point 7 du point de reprise)
+
+Depuis le 27 octobre 2026 au soir, le périmètre est celui de `docs/PLAN-AGENT.md` (takalaya V3, le modèle d'interaction minimal,
+l'analyseur Python) ; la cible d'ingestion ci-dessous est atteinte (score symétrique 97,3 % / 95,8 %) et le chantier attend la V3.
 
 **On ne travaille que sur l'ingestion : 100 % des faits écrits dans les paragraphes doivent être en base, proprement, avant tout
 autre chantier** (marcheur, Wikipédia, interface générative : en pause). La mesure : `poc/mesures/banc_extracteur.py` sur les 31 120
@@ -186,8 +189,21 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    sans verbe, mot hors des faits, date / agent / métier / sexe / lieu prêtés…), jeu refiltré 527 600 paires, réentraîné (perte dev
    0,1576) ; test : invention avant / après relecture 7,0 / 1,9 %, gabarit 7,0 % ; 173 phrases lues : 0 invention, 0 déformation,
    5 mal écrites, 11 omissions ; éditabilité 48 / 50 lus ; marcheur au gabarit 48,5 % (ses sauts « closest » et rôles bruts).
-   **Ensuite** : mesurer le marcheur sur `dev.sachable.json` (jamais mesuré sur la base au lecteur V2), puis la discussion sur son
-   architecture (PLAN §8.5.7) ; la précision du V2 hors de 2Wiki (70 %, cible 90 %) avant Wikipédia.
+7. **NOUVELLE DIRECTION, validée par l'utilisateur le 27 octobre 2026 au soir** (`docs/PLAN-AGENT.md`, §8.3 pour ses réponses ;
+   `takalaya/V3.md`, validé en entier) : un agent qui converse et, à terme, code dans les calques de takalaya. Trois chantiers lancés
+   en sous-agents le 27 au soir :
+   (a) **takalaya V3** (Rust, assistant) — calques imbriqués : calque = nœud, portée par dénotation écrite dans un calque, vocabulaire
+   par corpus (calque de schéma), règles comme données, rang dans le rôle, clé élargie (rôle d'id > 2²⁴), étendues et rendu, versions
+   posées sur un calque ; ordre F6 → F1/F8 → F2/F5 → F3/F4 → F10/F7 → F9/F11 ; `takalaya/roadmap/11-calques-imbriques.md`, D61+.
+   **Le nouveau module n'est installé dans le `.venv` de Cortex qu'à un point convenu** (le format d'archive change : toutes les bases à
+   reconstruire).
+   (b) **le modèle d'interaction minimal** (`poc/intellect/`) — UN modèle pour lire la demande, interroger takalaya par requêtes en
+   texte (`<q>…</q>`, résultats `<r>…</r>` écrits par takalaya, jamais appris) et générer la phrase ; remplace marcheur + interface ;
+   l'ingestion (lecteur V2, règles) reste à part ; **taille minimale (≤ 50 M), pas de préentraînement long** tant que la conception
+   n'est pas prouvée (décision de l'utilisateur) ; témoin d'abord : le marcheur sur `dev.sachable.json`.
+   (c) **l'analyseur Python** (Cortex, `ast` + `tokenize`) — aller-retour exact sur `poc/` et `takalaya/code/src/`, 300 questions sur le
+   code avec leur corrigé ; écrit vers des opérations neutres en attendant l'API V3.
+   L'ingestion de prose attend le passage en calques d'articles (V3 F2). Anglais ; Python pour le code.
 
 ## Reprise — état au 25 octobre 2026
 
