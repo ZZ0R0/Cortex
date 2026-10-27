@@ -63,12 +63,17 @@ def lire_textes(chemins: list[Path]) -> list[tuple[str, str]]:
     return sortie
 
 
-def preparer(chemins: list[Path], dossier: Path, chemin_tok: Path = CHEMIN_TOKENISEUR, taille_tok: int = 16000) -> dict:
-    """Tokeniseur + encodage (voir le docstring du module) ; rend le résumé (nombre de suites, de jetons, de jetons comptés)."""
+def preparer(chemins: list[Path], dossier: Path, chemin_tok: Path = CHEMIN_TOKENISEUR, taille_tok: int = 16000,
+             garder_tokeniseur: bool = False) -> dict:
+    """Tokeniseur + encodage (voir le docstring du module) ; rend le résumé (nombre de suites, de jetons, de jetons comptés). Avec
+    `garder_tokeniseur`, le tokeniseur existant est repris (pour continuer l'entraînement d'un modèle sur un jeu élargi)."""
     textes = lire_textes(chemins)
     hasard = random.Random(0)
-    echantillon = [t for _, t in hasard.sample(textes, min(200_000, len(textes)))]
-    tok = apprendre_tokeniseur(echantillon, chemin_tok, taille_tok)
+    if garder_tokeniseur and Path(chemin_tok).exists():
+        tok = charger_tokeniseur(chemin_tok)
+    else:
+        echantillon = [t for _, t in hasard.sample(textes, min(200_000, len(textes)))]
+        tok = apprendre_tokeniseur(echantillon, chemin_tok, taille_tok)
     dossier.mkdir(parents=True, exist_ok=True)
     resume = {}
     for part in ("train", "validation"):
@@ -167,6 +172,8 @@ def entrainer(args) -> dict:
     train, validation = Donnees(args.dossier, "train"), Donnees(args.dossier, "validation")
     reseau = construire_reseau(tok.get_vocab_size(), d=args.d, couches=args.couches, tetes=args.tetes, cachee=4 * args.d,
                                abandon=args.abandon).to(appareil)
+    if args.depuis is not None:
+        reseau.load_state_dict(torch.load(args.depuis, map_location=appareil, weights_only=False)["etat"])
     n_params = nombre_de_parametres(reseau)
     lots_par_epoque = len(train.lots(args.jetons_par_lot, True))
     pas_total = lots_par_epoque * args.epoques
@@ -247,9 +254,11 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--jetons-par-lot", type=int, default=32000)
     p.add_argument("--nom", default=time.strftime("%Y%m%d-%H%M%S"))
     p.add_argument("--graine", type=int, default=0)
+    p.add_argument("--garder-tokeniseur", action="store_true", help="--preparer : reprend le tokeniseur existant")
+    p.add_argument("--depuis", type=Path, default=None, help="un modèle sauvé dont l'entraînement repart (mêmes dimensions)")
     args = p.parse_args(argv)
     if args.preparer:
-        print(json.dumps(preparer(args.trajectoires, args.dossier, args.tokeniseur), indent=1))
+        print(json.dumps(preparer(args.trajectoires, args.dossier, args.tokeniseur, garder_tokeniseur=args.garder_tokeniseur), indent=1))
         return
     print(json.dumps(entrainer(args), indent=1, ensure_ascii=False))
 

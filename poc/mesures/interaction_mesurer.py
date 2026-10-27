@@ -71,9 +71,12 @@ def juger(question: str, type_question: str, attendu: str, phrase: str) -> dict:
         return {"exact": False, "refus": refus}
     if cle(attendu) in ("yes", "no"):
         return {"exact": cle(phrase).startswith(cle(attendu)), "refus": False}
+    # la réponse du jeu avec ou sans sa parenthèse finale (« Femme Like U (Donne-Moi Ton Corps) » : le titre de l'article ; la base écrit
+    # « Femme Like U »), comme `marcheur.finale_attendue`
+    formes = [attendu] + ([re.sub(r"\s*\([^)]*\)\s*$", "", attendu)] if re.search(r"\)\s*$", attendu) else [])
     if type_question in ("comparison", "bridge_comparison") and ":" in phrase:
-        return {"exact": contient_reponse(phrase.split(":", 1)[0], attendu), "refus": False}
-    return {"exact": contient_reponse(phrase, attendu), "refus": False}
+        return {"exact": any(contient_reponse(phrase.split(":", 1)[0], f) for f in formes), "refus": False}
+    return {"exact": any(contient_reponse(phrase, f) for f in formes), "refus": False}
 
 
 def charger_oracle(chemin: Path = ORACLE) -> dict[str, dict]:
@@ -391,6 +394,96 @@ def editabilite(lignes: list[dict], interacteur, ex, nombre: int = 100, graine: 
     return {"total": len(choisis), **{k: comptes.get(k, 0) for k in ("suit", "reste", "autre")}, "exemples": choisis}
 
 
+def mesurer_dialogues(interacteur, ex, chemin: Path, limite: int | None = None, lot: int = 256) -> tuple[list[dict], dict]:
+    """Les dialogues à deux tours du dev (`interaction_trajectoires.dialogue`, sur la base canonique) : le modèle répond au premier tour ;
+    le second tour est posé APRÈS sa propre réponse (son texte entier, ses repères de session), pas après celle de la référence. Rend les
+    lignes du second tour (jugées, relues) et un résumé : exact au premier tour, au second, part des seconds tours qui reprennent le nœud
+    du premier sans `resolve`."""
+    with gzip.open(chemin, "rt", encoding="utf-8") as f:
+        dialogues = [d for d in map(json.loads, f) if d.get("texte")]
+    if limite:
+        dialogues = dialogues[:limite]
+    lignes, premiers = [], []
+    t0 = time.time()
+    for k in range(0, len(dialogues), lot):
+        morceau = dialogues[k:k + lot]
+        tour1 = interacteur.repondre([d["tours"][0]["question"] for d in morceau], ex, lot=lot)
+        tour2 = interacteur.repondre([d["tours"][1]["question"] for d in morceau], ex, sessions=[c.session for c in tour1],
+                                     prefixes=[c.texte for c in tour1], lot=lot)
+        for d, c1, c2 in zip(morceau, tour1, tour2):
+            j1 = juger(d["tours"][0]["question"], "compositional", d["tours"][0]["attendu"] or "", c1.say or "")
+            premiers.append(j1)
+            lignes.append({"question": d["question"], "type": "dialogue", "attendu": d["tours"][1]["attendu"], "phrase": c2.say or "",
+                           "tour1": {"question": d["tours"][0]["question"], "phrase": c1.say, "appels": c1.requetes, **j1},
+                           "question_tour2": d["tours"][1]["question"], "appels": c2.requetes, "requetes": len(c2.requetes),
+                           "mal_formees": c2.mal_formees, "reprend_sans_resolve": not any(q.startswith("resolve") for q, _ in c2.requetes),
+                           "faits": faits_lus(c1.resultats + c2.resultats), "issue_reference": d["issue"]})
+        print(f"  dialogues : {len(lignes):,} / {len(dialogues):,} · {time.time() - t0:.0f} s", flush=True)
+    for l in lignes:
+        l.update(juger(l["question_tour2"], "compositional", l["attendu"], l["phrase"]))
+    relire(lignes)
+    oracle = {l["question"]: {"issue": l["issue_reference"]} for l in lignes}
+    resume = {"dialogues": len(lignes), "tour 1 exact_%": round(100 * sum(p["exact"] for p in premiers) / max(1, len(premiers)), 1),
+              "tour 2": resumer_lignes(lignes, oracle),
+              "tour 2 sans resolve_%": round(100 * sum(l["reprend_sans_resolve"] for l in lignes) / max(1, len(lignes)), 1)}
+    return lignes, resume
+
+
+JUGEMENTS = ("juste fondée", "juste par hasard", "fausse par la base", "fausse par le modèle", "refus justifié", "refus injustifié",
+             "phrase mal écrite")
+
+
+def fiches(nom: str, nombre: int = 100, graine: int = 3) -> Path:
+    """`nombre` conversations du modèle tirées au sort sur le dev entier, en .tsv à lire et juger à la main : la question, la réponse du jeu,
+    l'issue de la trajectoire de référence, chaque requête et son résultat, la phrase, le jugement automatique, et deux colonnes vides
+    (jugement, note) — les jugements possibles : `JUGEMENTS`."""
+    import random
+    lignes = [json.loads(x) for x in open(DOSSIER_MESURES / f"interaction.{nom}.jsonl", encoding="utf-8")]
+    oracle = charger_oracle()
+    tirage = random.Random(graine).sample(lignes, min(nombre, len(lignes)))
+    chemin = DOSSIER_MESURES / f"interaction.{nom}.jugements.tsv"
+    with open(chemin, "w", encoding="utf-8") as f:
+        f.write("\t".join(["n", "question", "type", "attendu", "issue_reference", "trajectoire", "phrase", "exact_auto", "refus_auto",
+                           "jugement", "note"]) + "\n")
+        for k, l in enumerate(tirage):
+            trajectoire = " ‖ ".join(f"{q} → {r}" for q, r in l["appels"])
+            f.write("\t".join(str(x).replace("\t", " ").replace("\n", " ") for x in
+                              [k + 1, l["question"], l["type"], l["attendu"], oracle.get(l["question"], {}).get("issue", ""), trajectoire,
+                               l["phrase"], l["exact"], l["refus"], "", ""]) + "\n")
+    return chemin
+
+
+def editabilite_du_marcheur(exemples: list[dict], chemin_copie: Path, chemin_modele: Path) -> dict:
+    """Les mêmes modifications de la base (`exemples` de `editabilite`, la copie modifiée sauvée) posées au marcheur : il marche sur la
+    copie (ses plongements sont ceux de la base intacte : les ids ne changent pas) ; « suit » : sa réponse (le texte du nœud d'arrêt) est
+    la nouvelle valeur ; « reste » : l'ancienne ; « autre » sinon. Compté sur toutes les questions modifiées et sur celles auxquelles il
+    répondait juste avant (`interaction.marcheur.jsonl`)."""
+    import shutil
+    import torch
+    from intellect.marcheur import Depart, charger
+    from mesures.interface_mesurer import contient_reponse
+    plongements = BASE_CANONIQUE.with_suffix(".plongements.npz")
+    cible = chemin_copie.with_suffix(".plongements.npz")
+    if not cible.exists():
+        shutil.copy(plongements, cible)
+    avant = {json.loads(x)["question"]: json.loads(x) for x in open(DOSSIER_MESURES / "interaction.marcheur.jsonl", encoding="utf-8")}
+    base, graphe, enc, marcheur = charger(chemin_copie, chemin_modele)
+    depart = Depart(base, "question")
+    with torch.no_grad():
+        reponses = marcheur.repondre_lot([(e["question"], None, depart.entites(e["question"])) for e in exemples])
+    comptes, comptes_justes = Counter(), Counter()
+    for e, r in zip(exemples, reponses):
+        texte = r.texte or ""
+        cas = "suit" if texte and contient_reponse(texte, e["nouvelle"]) and not contient_reponse(texte, e["ancienne"]) else \
+            "reste" if texte and contient_reponse(texte, e["ancienne"]) else "autre"
+        e["marcheur_apres"], e["marcheur_cas"] = texte, cas
+        comptes[cas] += 1
+        if avant.get(e["question"], {}).get("exact"):
+            comptes_justes[cas] += 1
+    return {"total": len(exemples), **{k: comptes.get(k, 0) for k in ("suit", "reste", "autre")},
+            "justes_avant": sum(comptes_justes.values()), **{f"{k}_parmi_justes_avant": comptes_justes.get(k, 0) for k in ("suit", "reste", "autre")}}
+
+
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sous = p.add_subparsers(dest="commande", required=True)
@@ -417,6 +510,21 @@ def main(argv: list[str] | None = None) -> None:
     o = sous.add_parser("oracle")
     o.add_argument("--base", type=Path, default=BASE_CANONIQUE)
     o.add_argument("--corpus", type=Path, default=RACINE_POC / "data" / "corpus" / "2wiki-contextes")
+    di = sous.add_parser("dialogues")
+    di.add_argument("--modele", type=Path, default=RACINE_POC / "data" / "modeles" / "interaction.pt")
+    di.add_argument("--tokeniseur", type=Path, default=RACINE_POC / "data" / "modeles" / "interaction.tokeniseur.json")
+    di.add_argument("--base", type=Path, default=BASE_CANONIQUE)
+    di.add_argument("--corpus", type=Path, default=RACINE_POC / "data" / "corpus" / "2wiki-contextes")
+    di.add_argument("--jeu", type=Path, default=RACINE_POC / "data" / "jeux" / "interaction" / "dev.dialogues.jsonl.gz")
+    di.add_argument("--nom", default="modele")
+    di.add_argument("--limite", type=int, default=None)
+    em = sous.add_parser("editabilite-marcheur")
+    em.add_argument("--nom", default="v1")
+    em.add_argument("--copie", type=Path, required=True)
+    em.add_argument("--modele", type=Path, default=DOSSIER_2WIKI / "dev.json.marcheur.temoin-canonique.pt")
+    fi = sous.add_parser("fiches")
+    fi.add_argument("--nom", default="modele")
+    fi.add_argument("--nombre", type=int, default=100)
     r = sous.add_parser("resumer")
     r.add_argument("--systeme", required=True)
     r.add_argument("--relire", action="store_true", help="refait la relecture des phrases (les deux mesures de fidélité)")
@@ -437,6 +545,30 @@ def main(argv: list[str] | None = None) -> None:
         with open(DOSSIER_MESURES / f"interaction.{args.systeme}.jsonl", "w", encoding="utf-8") as f:
             for l in lignes:
                 f.write(json.dumps(l, ensure_ascii=False) + "\n")
+    elif args.commande == "dialogues":
+        from intellect.interaction_modele import Interacteur
+        from intellect.requetes import charger_executeur
+        _, ex = charger_executeur(args.base, args.corpus)
+        lignes, resume = mesurer_dialogues(Interacteur.charger(args.modele, args.tokeniseur), ex, args.jeu, args.limite)
+        with open(DOSSIER_MESURES / f"interaction.{args.nom}.dialogues.jsonl", "w", encoding="utf-8") as f:
+            for l in lignes:
+                f.write(json.dumps(l, ensure_ascii=False) + "\n")
+        tout = json.loads(RESUME.read_text(encoding="utf-8")) if RESUME.exists() else {}
+        tout[f"dialogues · interaction:{args.nom}"] = resume
+        RESUME.write_text(json.dumps(tout, indent=1, ensure_ascii=False), encoding="utf-8")
+        print(json.dumps(resume, indent=1, ensure_ascii=False))
+        return
+    elif args.commande == "editabilite-marcheur":
+        exemples = [json.loads(x) for x in open(DOSSIER_MESURES / f"interaction.{args.nom}.editabilite.jsonl", encoding="utf-8")]
+        resume = editabilite_du_marcheur(exemples, args.copie, args.modele)
+        tout = json.loads(RESUME.read_text(encoding="utf-8")) if RESUME.exists() else {}
+        tout[f"éditabilité · marcheur (mêmes modifications que interaction:{args.nom})"] = resume
+        RESUME.write_text(json.dumps(tout, indent=1, ensure_ascii=False), encoding="utf-8")
+        print(json.dumps(resume, indent=1, ensure_ascii=False))
+        return
+    elif args.commande == "fiches":
+        print(fiches(args.nom, args.nombre))
+        return
     elif args.commande == "editabilite":
         from intellect.interaction_modele import Interacteur
         from intellect.requetes import charger_executeur
@@ -498,6 +630,8 @@ def main(argv: list[str] | None = None) -> None:
             with open(chemin, "w", encoding="utf-8") as f:
                 for l in lignes:
                     f.write(json.dumps(l, ensure_ascii=False) + "\n")
+    for l in lignes:                      # le juge rejoué : la même règle pour toutes les sorties, même anciennes
+        l.update(juger(l["question"], l["type"], l["attendu"], l["phrase"]))
     valeurs = resumer(nom, lignes, oracle)
     if lignes and "juste_natif" in lignes[0]:
         valeurs["exact natif (réponse du système, sans la phrase)"] = {

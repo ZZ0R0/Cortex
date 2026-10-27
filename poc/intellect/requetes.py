@@ -66,7 +66,8 @@ VALEURS_MAX = 5
 MOIS_ANGLAIS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
 # les relations dont un rôle non strict (`parent{enfant: S, parent: X}`, sexe inconnu) ne remplace jamais le rôle strict : la mère n'est
 # pas « un parent quelconque » ; pour les autres (publication par `moment`, compositeur par `write`), le rôle non strict sert quand le
-# strict manque
+# strict manque. (Mesuré le 27 octobre : les `parent` privés de l'autre parent écrit, en repli, donnent +29 justes et +22 faux sur le dev
+# de référence — gardé hors de la politique.)
 SANS_REPLI = frozenset({"father", "mother"})
 REQUETE = re.compile(r"^\s*([a-z_]+)\s*\((.*)\)\s*$", re.S)
 ARGUMENT = re.compile(r'\s*(?:"((?:[^"\\]|\\.)*)"|(#\d+)|(\$\d+))\s*(?:,|$)')

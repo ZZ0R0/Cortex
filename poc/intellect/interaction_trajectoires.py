@@ -168,6 +168,8 @@ def reponse_juste(reponse: str | None, attendu: str) -> bool:
     from intellect.interface_jeu import MOTS_OUTILS
     if not reponse:
         return False
+    if re.search(r"\)\s*$", attendu) and reponse_juste(reponse, re.sub(r"\s*\([^)]*\)\s*$", "", attendu)):
+        return True                      # « Femme Like U (Donne-Moi Ton Corps) » : la base écrit « Femme Like U »
     if meme_reponse(reponse, attendu):
         return True
     iso = date_iso_de_texte(attendu)

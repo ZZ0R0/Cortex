@@ -129,7 +129,7 @@ def construire_reseau(vocabulaire: int = TAILLE_VOCABULAIRE, d: int = 512, couch
             self.abandon = nn.Dropout(abandon)
             nn.init.normal_(self.plongement.weight, std=0.02)
 
-        def forward(self, ids, positions=None, masque_cles=None, caches=None):
+        def forward(self, ids, positions=None, masque_cles=None, caches=None, dernier_seulement: bool = False):
             """ids [B, T] ; positions [B, T] (défaut 0…T−1) ; masque_cles [B, Tk] vrai = jeton réel (défaut : pas de remplissage) ;
             sans cache : attention causale sur la suite ; avec cache : les T jetons voient le cache et sont causaux entre eux."""
             B, T = ids.shape
@@ -147,6 +147,8 @@ def construire_reseau(vocabulaire: int = TAILLE_VOCABULAIRE, d: int = 512, couch
             x = self.abandon(self.plongement(ids))
             for k, bloc in enumerate(self.blocs):
                 x = bloc(x, positions, masque, None if caches is None else caches[k])
+            if dernier_seulement:          # à l'inférence, seul le dernier jeton prédit : [B, 1, V] au lieu de [B, T, V]
+                x = x[:, -1:]
             return self.n_fin(x) @ self.plongement.weight.T
 
     return Reseau()
@@ -210,7 +212,7 @@ class Interacteur:
         generes: list[list[int]] = [[] for _ in range(B)]
         termine = [None] * B
         with torch.no_grad(), torch.autocast(device_type="cuda", dtype=torch.bfloat16, enabled=self.appareil == "cuda"):
-            logits = self.reseau(ids, positions, masque, caches)[:, -1]
+            logits = self.reseau(ids, positions, masque, caches, dernier_seulement=True)[:, -1]
             pos = positions[:, -1]
             for _ in range(longueur_max):
                 logits = logits.float()
