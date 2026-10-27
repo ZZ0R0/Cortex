@@ -640,8 +640,11 @@ questions générées, les deux modifications.
    `schema_role`, `resolve_name_as` disent la nature ; `resolve_name_in("vocabulaire", "paramètre", S)` sans nature lève
    `TakalayaError` (`AmbiguousName`). Le contournement `rôle:<nom>` est retiré de `vers_v3.py` ; mêmes chiffres (873 682 opérations,
    0 erreur, 181 / 181, 0 désaccord, 300 / 300).
-2. `⬜` **`T →contient→ T`** (un dossier contient des dossiers) est une arête réflexive, refusée par D13 : six types de Python n'ont pas
-   de règle `contient` (D75, point ouvert).
+2. `✅` **`T →contient→ T`** — fait le 27 octobre 2026 (takalaya D77 : une règle de schéma peut être réflexive, l'exception à D13 ;
+   un lien compté réflexif reste refusé). `vers_v3.py` écrit les 285 règles `contient` de `schéma:python`, dont `dossier →contient→
+   dossier`, `classe`, `fonction`, `lambda`, `compréhension` ; une famille ne se développe qu'en ses types de sorte « nœud » (la famille
+   `structure` de l'analyseur range aussi `projet`, `dossier`, `fichier`). 873 682 opérations, 0 refus ; un dossier dans une fonction
+   est refusé (`TypeNotContained`).
 3. `⬜` **Après `fold_into`**, l'occurrence remplacée reste dans la base sans étendue, et les composés qui la contenaient la visent
    toujours : le texte est juste, l'arbre ne l'est plus (D74, la limite). Reconstruire les parents dans la version est à écrire côté
    Cortex.
