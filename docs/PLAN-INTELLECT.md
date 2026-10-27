@@ -2433,10 +2433,132 @@ entre elles), faits absents des paragraphes fournis (258 pères), contradictions
   servent d'exemples dont la sortie attendue est « je ne sais pas ». Mesures : précision quand il répond, refus justifiés (la base n'avait
   pas le fait), refus injustifiés (elle l'avait, sans égalité). État : décidé ; à coder quand le marcheur reprend.
 
-## 8.6 — L'interface générative (après 8.5)
+## 8.6 — L'interface générative (décidé par l'utilisateur le 27 octobre 2026 ; état : **fait**, première version mesurée)
 
-La mise en phrase du chemin et de la réponse : d'abord des gabarits par relation (non génératif), puis un petit décodeur entraîné sur
-nos seuls chemins → phrases, soumis au test d'éditabilité. Pas avant que 8.5.1 soit stable.
+**De quoi on parle.** L'interface générative est la couche qui met en phrase ce que takalaya et le répondeur (`compose.py`, le
+marcheur) ont trouvé. Elle ne sait rien : elle reçoit des faits (sujet, relation, objet) et, pour une question, la question et la
+réponse, et elle écrit une phrase anglaise qui ne dit que ces faits. Exemple réel (dev de 2Wiki, trace de `compose.py`) : la question
+« Who is the mother of the director of film Polish-Russian War? », les faits (Polish-Russian War, director, Xawery Żuławski) et
+(Xawery Żuławski, mother, Małgorzata Braunek) → « The director of Polish-Russian War is Xawery Żuławski, whose mother is Małgorzata
+Braunek. ». Avant ce chantier, la sortie était la réponse seule (« małgorzata braunek »). Code : `poc/intellect/interface_jeu.py`
+(le jeu), `interface_questions.py` (les gabarits, le refus, le jeu de questions), `interface_modele.py` (le réseau), `interface_entrainer.py`,
+`interface_verifier.py` (la relecture), `interface_generative.py` (le point d'entrée), `poc/mesures/interface_mesurer.py` ; tests
+`test_interface_*.py` (7 fichiers, 30 tests). Branché sur `compose.py --phrase`.
+
+### 8.6.1 — Les décisions (décidé par l'utilisateur, 27 octobre 2026)
+
+- **Un petit modèle entraîné de zéro**, pas un modèle de langue existant : un modèle préentraîné apporte ses propres connaissances, donc
+  des inventions. Encodeur-décodeur, tokeniseur à nous.
+- **Entrée** : la question éventuelle, la réponse (`<a>`), une marque de mention du sujet (`<m> nom`, ou le pronom écrit `<m> he` pour
+  les phrases d'entraînement qui l'emploient), puis les faits `<f> sujet <r> relation <o> objet` ; une date en AAAA, AAAA-MM ou AAAA-MM-JJ
+  (la précision écrite) ; « ? » pour un objet inconnu. **Sortie** : une phrase.
+- **Filtre de fidélité du jeu, obligatoire** ; **relecture de chaque phrase produite**, la phrase rejetée au moindre fait ajouté, la
+  suivante du faisceau essayée, à défaut le gabarit ; **« je ne sais pas » nomme ce qui manque** (§8.5.7), jamais « il n'en a pas ».
+
+### 8.6.2 — Le jeu faits → phrase (fait ; `poc/data/jeux/interface/`)
+
+- **La source** : le jeu V2 (§8.12) lu à l'envers. Pour chaque phrase d'un article, ses faits Wikidata alignés deviennent l'entrée et
+  la phrase la sortie. Le problème : une phrase de Wikipédia dit presque toujours plus que ses faits alignés (« … was a Norwegian military
+  officer and government official » : « government official » n'est pas un fait aligné). Appris sur elle, le modèle apprendrait à
+  ajouter.
+- **Le filtre** (`juger_phrase`) : seuls les faits gardés par le filtre du jeu V2 couvrent la phrase (leur forme écrite, le sujet tiers,
+  le sujet : son nom ou une suite de ses mots, « Quinn » pour « Wayne Quinn ») ; puis trois réductions sûres — une parenthèse sans rien
+  de couvert est retirée (« Respect (Regwoupman Sitwayen Pou Espwa) is a political party in Haiti. » → « Respect is a political party
+  in Haiti. »), un dernier élément coordonné non couvert est retiré (« an American actor and singer » → « an American actor »), un
+  qualifiant non couvert juste avant un nom commun couvert est retiré (« a German medieval chronicler » → « a German chronicler » ;
+  jamais un ordinal, un superlatif, une négation, une quantité) ; enfin le reste ne doit contenir **aucun chiffre, aucun mot à
+  majuscule, et que des mots-outils ou des mots de relation admis pour les relations présentes** (« born » seulement avec une date ou un
+  lieu de naissance). Les mots de sorte du reste (« district », « film », « footballer ») qui nomment l'objet d'un fait instance of /
+  occupation / genre du sujet dans Wikidata sont réalignés (ajoutés à l'entrée). Une date est prise telle que la phrase l'écrit (« 31
+  December 1901 » quand Wikidata n'a que 1901) ; une forme qui contient deux années (« 1895–1972 ») rejette la phrase.
+- **Résultat** : train **535 379 paires gardées sur 11 914 884 phrases (4,5 %)**, dev 5 354, test 5 548, eval-externes 17 531 (3,6 %).
+  Rejets du train : mot hors de la liste 4,94 M, nom propre hors des faits 2,86 M, sujet absent de la phrase 1,90 M, aucun fait gardé
+  0,95 M, chiffre hors des faits 0,71 M. 3,06 faits par phrase (1 fait : 126 000 ; 2 : 108 457 ; 3 : 108 607 ; 4 : 107 051) ; relations
+  les plus fréquentes : occupation 268 032, date of birth 188 841, country 187 445, instance of 180 262, country of citizenship 160 856.
+- **Lu** : 50 paires gardées tirées au sort, **0 ajout sur 50** ; une phrase sans sujet (« Is a stadium in Aizuwakamatsu… », le nom
+  japonais perdu à l'export du corpus) → règle « sujet non retrouvé » ajoutée et jeu reconstruit.
+- **Le jeu de questions** (`interface_questions.py`) : le jeu V2 n'a pas de phrases de réponse. Elles sont écrites par gabarit depuis les
+  preuves du train de 2Wiki (167 419 questions : la chaîne vraie, la réponse) ; une sur cinq est tronquée au hasard (un saut et la suite
+  en « ? ») et sa sortie est le refus : 33 486 refus. 1 % des questions (1 711, par hachage) tenues à l'écart pour la validation. Les
+  gabarits : par relation, la proposition (« {S} was born in {O} »), la relative (« who was born in {O} »), le groupe nominal (« the
+  director of {S} ») et la question indirecte (« where {S} was born ») ; une comparaison commence par la décision (« The Mask of Fu Manchu
+  came out first: … »), une inférence par la relation dérivée (« X's paternal grandfather is A: … »). **Conséquence** : sur les questions,
+  le modèle a appris ces gabarits ; la langue « libre » ne vient que du jeu V2.
+
+### 8.6.3 — Le modèle et l'entraînement (fait)
+
+- Tokeniseur BPE au niveau de l'octet, 16 000 entrées, appris sur 400 000 paires du train (un nom se découpe pareil à l'entrée et à la
+  sortie : le décodeur apprend à le recopier). Transformeur encodeur-décodeur, normalisation avant chaque bloc, d = 512, 8 têtes, 6 + 6
+  couches, plongements partagés : **52,6 M de paramètres**. Données : 701 087 paires (535 379 du jeu V2 + 165 708 questions), jetons en
+  int16 (`jetons/`, 171 Mo pour tout le dossier).
+- RTX 5070 Ti, bf16, AdamW 7·10⁻⁴, montée sur 2 000 pas puis cosinus, lots de 24 000 jetons, 4 chargeurs, lissage 0,1 :
+  **15 époques, 22 980 pas, 3 901 s** (254 s par époque, 185 000 à 193 000 jetons/s). Perte de validation (sans lissage) : 0,293 (époque
+  1), 0,209 (2), 0,183 (3), 0,175 (4), 0,167 (5), **0,162 (8, le meilleur, gardé dans `interface_generative.pt`)**, puis remontée à
+  0,180 (15) : sur-apprentissage après l'époque 8. TensorBoard : `poc/data/journaux/interface/v1`.
+
+### 8.6.4 — La relecture (fait ; `interface_verifier.py`)
+
+- **Les mots** : chaque nom propre, nombre et date de la phrase doit venir de l'entrée (une suite des mots d'une valeur, un gentilé :
+  « Norwegian » pour Norway, une date de même année, et de même mois et jour quand la phrase les écrit) ; un nom abîmé (« érèse
+  Sanchez-Schmid » pour « Thérèse ») est une invention.
+- **Le lecteur V2** (`lecteur_paragraphe_v2.pt`) relit la phrase, proposition par proposition, avec pour titre chaque sujet nommé dans
+  la proposition ; un fait lu dont l'objet n'est pas une valeur de l'entrée, ou qui relie deux valeurs par une relation qu'aucun fait ne
+  porte (« who is a citizen of Sokuluk District » quand Sokuluk District est le lieu de naissance), est une invention. Tolérés, parce que
+  le lecteur s'y trompe sans que la phrase n'ajoute rien : les relations de lieu et de sorte entre deux valeurs de l'entrée, les
+  relations inverses (father / child), le fait prêté au titre quand le vrai sujet est écrit entre les deux (« X's father is Selim II,
+  whose mother is Hürrem Sultan »).
+- **Les défauts d'écriture** (rejet aussi) : répétition (« Norfolk, Norfolk », sauf un nom de l'entrée : « New York, New York »), phrase
+  tronquée (« Agalliu is a. »), mot manquant (« USS Protector was a of the United States Navy. », appris des références où l'export
+  du corpus a perdu un mot : 388 paires du train ont « a of »), sujet non nommé, une relation de parenté dite plus souvent que l'entrée
+  ne la donne (« Frederick of Arborea's mother is Eleanor, whose father is Eleanor »).
+- **Fausses alertes** : la même relecture sur les phrases de référence du test trouve une invention dans 3,1 % (bruit d'alignement du
+  jeu V2 compris : « born … in Uruguay » aligné comme nationalité) ; les défauts « sujet non nommé » y montent à 15,8 % parce que les
+  références emploient « He » (l'entrée de mesure demande le nom).
+
+### 8.6.5 — Les mesures (fait ; `poc/data/mesures/interface.mesures.{json,txt}`, `interface.<partage>.jsonl`)
+
+« Avant » = la première phrase du faisceau (5 phrases) ; « après » = la phrase que l'interface rend (la première vérifiée qui omet le
+moins, sinon le gabarit). Le rappel écrit = part des faits de l'entrée dont l'objet est écrit dans la phrase ; le rappel relu = part que
+le lecteur V2 relit. L'invention = part des phrases où la relecture trouve au moins une invention.
+
+| | test (5 548 phrases, 16 985 faits) | eval-externes (17 531, 68 983) |
+|---|---|---|
+| chrF avant / après / gabarit seul | 92,6 / 91,6 / 64,6 | 88,8 / 88,1 / 62,2 |
+| BLEU avant / après / gabarit seul | 86,6 / 82,4 / 20,1 | 80,5 / 76,1 / 18,0 |
+| rappel écrit avant / après | 98,2 / 99,0 % | 95,8 / 97,7 % |
+| rappel relu avant / après (références : 69,0 / 71,3 %) | 68,3 / 68,8 % | 68,0 / 69,2 % |
+| invention avant / après (références : 3,1 / 4,6 %) | 3,5 / 0,7 % | 5,8 / 0,7 % |
+| défaut d'écriture avant / après | 3,3 / 0,1 % | 4,7 / 0,2 % |
+| première phrase du faisceau / 2e à 5e / gabarit | 92,0 / 4,6 / 3,4 % | 85,4 / 10,0 / 4,7 % |
+| identique à la référence | 57,0 % | 42,9 % |
+
+L'invention « après » (0,7 %) est celle des phrases de gabarit que la relecture rejette à tort (le gabarit ne dit que les faits).
+
+**Les questions** (200 questions du dev de 2Wiki tirées au sort, hors « gabarit inconnu ») :
+- traces de `compose.py` : 141 complètes, 59 incomplètes ; la phrase contient la réponse de la trace **141 / 141**, la réponse attendue
+  **127 / 127** quand la trace est juste ; refus quand la trace n'a pas de réponse **57 / 59** (96,6 % ; les 2 autres ont tous leurs faits mais compose n'a pas rendu de réponse :
+  l'interface dit les faits), refus quand la trace a la réponse 0 ; vérifiée
+  97 % ; modèle 96,5 %, gabarit 3,5 %.
+- marches du marcheur (`dev.json.marcheur.tout2.test.jsonl`, rôles takalaya traduits en relations par `ROLE_RELATION`, les autres gardés
+  tels quels) : 193 complètes ; réponse de la marche dans la phrase 99,5 % ; vérifiée 89 % ; modèle 72,5 %, gabarit 24 % (les rôles sans
+  relation, « →possession », « ~closest~ », sont hors de ce que le modèle a vu).
+
+**Lu** (`poc/data/mesures/interface.jugements.tsv`, sorties de la version finale) : **30 du test + 30 de eval-externes : 53 fidèles, 3
+omettent** (deux acteurs d'une distribution, un lieu), **2 inventent** (« Keşan had a population of 356 » pour Kozköy, Keşan : un
+morceau du nom du sujet pris pour le sujet ; « located in Newcomb, New Mexico » tiré du nom « Newcomb High School », la référence dit la
+même chose), **2 mal écrites** (« was a United States Navy . », « was released in 1953 and starring »). **40 réponses : 39 fidèles à la
+trace** (dont 11 refus qui nomment ce qui manque, et 2 où la trace de compose est fausse : la phrase dit la trace), **1 mal écrite**
+(« the Bag Man »). Exemples : « Thomas of Woodstock, 1st Duke of Gloucester's paternal grandmother is Isabella of France: Thomas of
+Woodstock, 1st Duke of Gloucester's father is Edward III of England, whose mother is Isabella of France. » ; « The director of Bollywood
+Calling is Nagesh Kukunoor, but I don't know which award Nagesh Kukunoor received. ».
+
+### 8.6.6 — Ouvert
+
+- Les deux inventions lues passent la relecture des mots parce qu'un morceau du nom du sujet (« Keşan », « Newcomb ») y est admis : à
+  traiter (un morceau du nom du sujet ne doit pas être le sujet d'une autre proposition ni un lieu).
+- Le jeu : les références à mot manquant (« a of », « At the , ») à retirer du filtre et le modèle à réentraîner ; s'arrêter vers
+  l'époque 8 ; les questions à un saut (« Who is X's mother? ») ne sont pas dans le jeu de questions.
+- Le marcheur : 24 % de gabarit, ses rôles sans relation Wikidata ; le test d'éditabilité (§4.3) de la phrase n'est pas fait.
 
 ## 8.7 — Le rythme
 

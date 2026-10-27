@@ -245,8 +245,9 @@ class InterfaceGenerative:
 
     @classmethod
     def charger(cls, chemin: Path | str = CHEMIN_MODELE, appareil: str | None = None) -> "InterfaceGenerative":
+        import os
         torch = _torch()
-        appareil = appareil or ("cuda" if torch.cuda.is_available() else "cpu")
+        appareil = appareil or os.environ.get("CORTEX_INTERFACE_APPAREIL") or ("cuda" if torch.cuda.is_available() else "cpu")
         sauve = torch.load(Path(chemin), map_location="cpu", weights_only=False)
         reseau = construire_reseau(**sauve["config"])
         reseau.load_state_dict(sauve["etat"])

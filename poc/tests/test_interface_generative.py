@@ -54,3 +54,12 @@ def test_premiere_verifiee_puis_gabarit(monkeypatch):
     assert r["source"] == "gabarit" and "Mars" not in r["phrase"]
     phrase, verifiee = G.mettre_en_phrase("Who is X's father?", [])
     assert phrase == "I don't know who X's father is."
+
+
+def test_marche_en_faits():
+    ligne = {"marche": "el extraño viaje —patient→agent(direct)→ fernando fernán gómez —→naissance→→ 1921-08-28 ▪ ‖ love in pawn "
+                       "—patient→agent(direct)→ charles saunders —→naissance→→ 1904-04-08 ▪ ⇒ entite_1 ⇒ « El extraño viaje »",
+             "reponse": "El extraño viaje"}
+    faits, reponse = G.faits_du_marcheur(ligne, ["El extraño viaje", "Fernando Fernán Gómez"])
+    assert faits[:2] == [("El extraño viaje", "director", "Fernando Fernán Gómez"), ("Fernando Fernán Gómez", "date of birth", "1921-08-28")]
+    assert faits[2][1] == "director" and reponse == "El extraño viaje"

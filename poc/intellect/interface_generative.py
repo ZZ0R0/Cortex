@@ -152,7 +152,9 @@ def mettre_en_phrases(demandes: list[dict], largeur: int = 5) -> list[dict]:
     for k, p in enumerate(preparees):
         rs = par_demande.get(k, [])
         modeles, gabarit = rs[:-1], rs[-1] if rs else None
-        choisie = next(((rang, r) for rang, r in enumerate(modeles) if r.verifiee), None)
+        # la première phrase vérifiée qui n'omet rien ; sinon la vérifiée qui omet le moins (à égalité, la mieux classée du faisceau)
+        verifiees = [(len(r.omissions), rang, r) for rang, r in enumerate(modeles) if r.verifiee]
+        choisie = min(verifiees, key=lambda x: (x[0], x[1]))[1:] if verifiees else None
         if not p["faits"]:
             resultat = {"phrase": p["gabarit"], "verifiee": bool(gabarit and gabarit.verifiee), "source": "refus sans fait", "rang": None,
                         "relecture": gabarit}
@@ -243,6 +245,45 @@ def faits_de_trace(trace: dict, textes: list[str]) -> tuple[list[tuple[str, str,
                 next((s for s, _, _ in faits if cle(s) == cle(str(reponse))), None) or graphie(str(reponse), textes)
     elif reponse is not None:
         reponse = valeur_normalisee(str(reponse))
+    return faits, reponse
+
+
+# ── les marches du marcheur appris (`marcheur.py`) : « a —rôle→rôle(tête)→ b ▪ ‖ … ⇒ « réponse » » → faits ──
+ROLE_RELATION = {"patient→agent(direct)": "director", "→naissance": "date of birth", "→mort": "date of death",
+                 "→publication": "publication date", "→pays": "country", "→nationalite": "country of citizenship",
+                 "enfant→pere(parent)": "father", "enfant→mere(parent)": "mother", "enfant→parent(parent)": "parent",
+                 "epoux→epoux(conjoint)": "spouse", "→lieu_naissance": "place of birth", "→lieu_mort": "place of death",
+                 "parent→enfant(parent)": "child", "pere→enfant(parent)": "child", "mere→enfant(parent)": "child",
+                 "membre→membre(frere_soeur)": "sibling", "patient→agent(perform)": "performer", "patient→agent(write)": "author",
+                 "patient→agent(record)": "performer", "patient→moment(direct)": "publication date", "→moment": "point in time",
+                 "→identite": "instance of", "→sepulture": "place of burial", "→recompense": "award received"}
+SAUT_DU_MARCHEUR = re.compile(r"\s*—(.*?)→→?\s+")
+
+
+def faits_du_marcheur(ligne: dict, textes: list[str]) -> tuple[list[tuple[str, str, str]], str | None]:
+    """Les faits d'une marche du marcheur appris et sa réponse. Un saut dont le rôle n'a pas de relation Wikidata (`ROLE_RELATION`) garde le
+    nom du rôle (« lie », « ~closest~ ») : l'interface le dit tel quel, elle n'invente pas ce qu'il voulait dire. Exemple : « el extraño
+    viaje —patient→agent(direct)→ fernando fernán gómez —→naissance→→ 1921-08-28 ▪ » → [(El extraño viaje, director, Fernando Fernán
+    Gómez), (Fernando Fernán Gómez, date of birth, 1921-08-28)]."""
+    marche = ligne.get("marche") or ""
+    chaines = marche.split(" ⇒ ")[0]
+    faits = []
+    for chaine in chaines.split(" ‖ "):
+        chaine = chaine.replace("▪", "").strip()
+        morceaux = SAUT_DU_MARCHEUR.split(chaine)
+        if len(morceaux) < 3:
+            continue
+        courant = graphie(morceaux[0].strip(), textes)
+        for role, cible in zip(morceaux[1::2], morceaux[2::2]):
+            relation = ROLE_RELATION.get(role.strip(), role.strip().strip("~"))
+            objet = valeur_normalisee(cible.strip()) if re.fullmatch(r"-?\d{3,4}-\d{2}-\d{2}", cible.strip()) else \
+                graphie(cible.strip(), textes)
+            faits.append((courant, relation, objet))
+            courant = objet
+    reponse = ligne.get("reponse")
+    if reponse is not None:
+        reponse = cle(reponse) if cle(reponse) in ("yes", "no") else valeur_normalisee(reponse)
+        reponse = next((x for f in faits for x in (f[2], f[0]) if cle(x) == cle(reponse)), reponse)
     return faits, reponse
 
 

@@ -120,8 +120,61 @@ RELATIONS: dict[str, dict[str, str]] = {
     "employer": {"prop": "{S} worked for {O}", "rel": "who worked for {O}", "gn": "the employer of {S}", "qi": "who {S} worked for"},
     "award received": {"prop": "{S} received the award {O}", "rel": "who received the award {O}", "gn": "the award of {S}",
                        "qi": "which award {S} received"},
-    "occupation": {"prop": "{S} is a {O}", "rel": "who is a {O}", "gn": "the occupation of {S}", "qi": "what {S'} occupation is"},
+    "occupation": {"prop": "{S} is {a} {O}", "rel": "who is {a} {O}", "gn": "the occupation of {S}", "qi": "what {S'} occupation is"},
+    # les relations les plus fréquentes du jeu V2 (le repli d'une liste de faits sans question)
+    "instance of": {"prop": "{S} is {a} {O}", "rel": "which is {a} {O}", "gn": "the type of {S}", "qi": "what {S} is"},
+    "subclass of": {"prop": "{S} is a kind of {O}", "rel": "which is a kind of {O}", "gn": "the class of {S}", "qi": "what {S} is"},
+    "heritage designation": {"prop": "{S} is {a} {O}", "rel": "which is {a} {O}", "gn": "the designation of {S}",
+                             "qi": "what the designation of {S} is"},
+    "located in the administrative territorial entity": {"prop": "{S} is located in {O}", "rel": "which is located in {O}",
+                                                         "gn": "the location of {S}", "qi": "where {S} is located"},
+    "location": {"prop": "{S} is located in {O}", "rel": "which is located in {O}", "gn": "the location of {S}",
+                 "qi": "where {S} is located"},
+    "headquarters location": {"prop": "{S} is based in {O}", "rel": "which is based in {O}", "gn": "the headquarters of {S}",
+                              "qi": "where {S} is based"},
+    "contains the administrative territorial entity": {"prop": "{S} contains {O}", "rel": "which contains {O}",
+                                                       "gn": "a part of {S}", "qi": "what {S} contains"},
+    "shares border with": {"prop": "{S} borders {O}", "rel": "which borders {O}", "gn": "a neighbour of {S}",
+                           "qi": "what {S} borders"},
+    "member of sports team": {"prop": "{S} played for {O}", "rel": "who played for {O}", "gn": "the team of {S}",
+                              "qi": "which team {S} played for"},
+    "member of political party": {"prop": "{S} is a member of {O}", "rel": "who is a member of {O}", "gn": "the party of {S}",
+                                  "qi": "which party {S} is a member of"},
+    "member of": {"prop": "{S} is a member of {O}", "rel": "which is a member of {O}", "gn": "a group of {S}",
+                  "qi": "what {S} is a member of"},
+    "position held": {"prop": "{S} held the position of {O}", "rel": "who held the position of {O}", "gn": "the position of {S}",
+                      "qi": "which position {S} held"},
+    "participant in": {"prop": "{S} took part in {O}", "rel": "who took part in {O}", "gn": "an event of {S}",
+                       "qi": "what {S} took part in"},
+    "cast member": {"prop": "{S} stars {O}", "rel": "which stars {O}", "gn": "a cast member of {S}", "qi": "who stars in {S}"},
+    "author": {"prop": "{S} was written by {O}", "rel": "which was written by {O}", "gn": "the author of {S}", "qi": "who wrote {S}"},
+    "screenwriter": {"prop": "{S} was written by {O}", "rel": "which was written by {O}", "gn": "the screenwriter of {S}",
+                     "qi": "who wrote {S}"},
+    "record label": {"prop": "{S} was released by {O}", "rel": "which was released by {O}", "gn": "the label of {S}",
+                     "qi": "which label released {S}"},
+    "named after": {"prop": "{S} is named after {O}", "rel": "which is named after {O}", "gn": "the namesake of {S}",
+                    "qi": "what {S} is named after"},
+    "part of": {"prop": "{S} is part of {O}", "rel": "which is part of {O}", "gn": "the whole of {S}", "qi": "what {S} is part of"},
+    "has part(s)": {"prop": "{S} includes {O}", "rel": "which includes {O}", "gn": "a part of {S}", "qi": "what {S} includes"},
+    "point in time": {"prop": "{S} took place {D}", "rel": "which took place {D}", "gn": "the date of {S}", "qi": "when {S} took place"},
+    "start time": {"prop": "{S} started {D}", "rel": "which started {D}", "gn": "the start of {S}", "qi": "when {S} started"},
+    "date of official opening": {"prop": "{S} opened {D}", "rel": "which opened {D}", "gn": "the opening date of {S}",
+                                 "qi": "when {S} opened"},
+    "population": {"prop": "{S} has a population of {O}", "rel": "which has a population of {O}", "gn": "the population of {S}",
+                   "qi": "what the population of {S} is"},
+    "capital": {"prop": "The capital of {S} is {O}", "rel": "whose capital is {O}", "gn": "the capital of {S}",
+                "qi": "what the capital of {S} is"},
+    "follows": {"prop": "{S} follows {O}", "rel": "which follows {O}", "gn": "the predecessor of {S}", "qi": "what {S} follows"},
+    "country for sport": {"prop": "{S} competes for {O}", "rel": "who competes for {O}", "gn": "the sporting country of {S}",
+                          "qi": "which country {S} competes for"},
 }
+
+
+def article(mot: str) -> str:
+    """« a » ou « an » devant un mot : « an impact crater », « a university », « an hour »."""
+    bas = (mot or "").lower()
+    voyelle = bas[:1] in "aeiou" and not bas.startswith(("uni", "use", "usu", "eu", "one", "ur")) or bas.startswith(("hour", "honest", "heir"))
+    return "an" if voyelle else "a"
 # la nationalité écrite par un gentilé (« American ») : « {S} is American » au lieu de « is a citizen of American »
 GENTILE = {"country of citizenship": {"prop": "{S} is {O}", "rel": "who is {O}"},
            "country of origin": {"prop": "{S} is {O}", "rel": "which is {O}"},
@@ -161,8 +214,13 @@ def gabarit(relation: str, forme: str, sujet: str, objet: str = "") -> str:
     """Une forme (« prop », « rel », « gn », « qi ») d'une relation, remplie. Le possessif d'un groupe nominal devient « the mother of the
     director of X ». Exemple : (« mother », « prop », « Xawery Żuławski », « Małgorzata Braunek ») → « Xawery Żuławski's mother is
     Małgorzata Braunek »."""
-    table = RELATIONS.get(relation) or {"prop": "The {relation} of {S} is {O}", "rel": "whose {relation} is {O}",
-                                        "gn": "the {relation} of {S}", "qi": "what the {relation} of {S} is"}
+    table = RELATIONS.get(relation)
+    if table is None and re.match(r"^(\w+ed|located|part|known|made|owned|born|built|run)\b", relation):
+        # une relation au participe (« located on astronomical body », « followed by », « replaced by ») : « {S} is {relation} {O} »
+        table = {"prop": "{S} is {relation} {O}", "rel": "which is {relation} {O}", "gn": "what {S} is {relation}",
+                 "qi": "what {S} is {relation}"}
+    table = table or {"prop": "The {relation} of {S} is {O}", "rel": "whose {relation} is {O}", "gn": "the {relation} of {S}",
+                      "qi": "what the {relation} of {S} is"}
     if forme in ("prop", "rel") and relation in GENTILE and est_gentile(objet):
         table = {**table, **GENTILE[relation]}
     texte = table[forme]
@@ -175,6 +233,7 @@ def gabarit(relation: str, forme: str, sujet: str, objet: str = "") -> str:
     d = date_avec_preposition(objet) if est_date_iso(objet) else objet
     if objet in PAYS_AVEC_ARTICLE and ("in {O}" in texte or "of {O}" in texte or "from {O}" in texte):
         objet = "the " + objet
+    texte = texte.replace("{a}", article(objet))
     texte = texte.replace("{S}", sujet).replace("{O}", date_en_anglais(objet) if est_date_iso(objet) else objet) \
         .replace("{D}", d).replace("{relation}", relation)
     return texte[:1].upper() + texte[1:] if forme == "prop" else texte

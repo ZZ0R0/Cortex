@@ -166,10 +166,13 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    (28/40), cible 90 % non tenue** (personnage pris pour acteur, nombres coupés à la virgule, lignes de catégories). Jeu V2 :
    `poc/data/jeux/wikidata-aligne/` ; dump `poc/data/jeux/wikidata/` (43,6 Go, à supprimer seulement avec l'accord de l'utilisateur).
    Disque : ~48 Go libres (98 %).
-5. **En cours (décision de l'utilisateur, 27 octobre 2026) : l'interface générative** — un petit modèle entraîné de zéro (pas de LLM
-   existant), entrée = les faits de la trace (et la question), sortie = une phrase ; entraîné sur les paires faits → phrase du jeu V2
-   filtrées pour la fidélité (la phrase n'ajoute aucun nom, date ou nombre absent des faits) ; chaque phrase relue par le lecteur V2,
-   rejetée si elle contient un fait absent de l'entrée (retour au gabarit) ; « je ne sais pas » nomme ce qui manque. PLAN §8.6.
+5. **Fait le 27 octobre 2026 (décision de l'utilisateur) : l'interface générative v1** (PLAN §8.6) — modèle encodeur-décodeur de 52,6 M
+   entraîné de zéro (`poc/data/modeles/interface_generative.pt`, 15 époques en 65 min, meilleur à l'époque 8) sur 535 379 paires faits →
+   phrase du jeu V2 filtrées pour la fidélité (4,5 % des phrases ; 0 ajout sur 50 lues) et 165 708 questions de 2Wiki train écrites par
+   gabarit ; chaque phrase relue (mots + lecteur V2), sinon la suivante du faisceau, sinon le gabarit. Test V2 : chrF 92,6, invention
+   3,5 % avant relecture → 0,7 % après, gabarit 3,4 % ; 200 questions du dev (compose) : réponse dans la phrase 141 / 141, refus 57 / 59
+   quand la trace n'a pas de réponse ; lu 60 + 40 : 2 inventions (un morceau du nom du sujet pris pour un lieu ou un sujet), 3 omissions,
+   3 mal écrites. Point d'entrée `poc/intellect/interface_generative.py` (`mettre_en_phrase`), `compose.py --phrase`.
    **Ensuite** : la discussion sur l'architecture du marcheur (PLAN §8.5.7), la précision du V2 hors de 2Wiki, et les mesures honnêtes
    proposées le 27 octobre (lire aussi un échantillon des « écrit juste », chiffre brut d'abord, test V2 non filtré, séparer banc et base
    au journal) — en attente de la réponse de l'utilisateur. Wikipédia et le marcheur restent en pause.
@@ -258,8 +261,8 @@ commande** (ça a tué le shell de l'assistant une fois).
 
 **Vocabulaire décidé par l'utilisateur le 25 octobre 2026 : « interface générative »** = la couche qui met en phrase la réponse
 (ce que les documents appelaient « le petit modèle de langue », « le micro-LLM », « le LLM ») ; elle ne sait rien, elle verbalise ce
-que takalaya et la politique ont trouvé. Employer ce nom partout désormais (PLAN §2.4, pièce 5). État : pas encore codée ; la sortie
-actuelle est `render` + gabarits (non générative).
+que takalaya et la politique ont trouvé. Employer ce nom partout désormais (PLAN §2.4, pièce 5). État (27 octobre 2026) : codée et mesurée — un
+modèle de 52,6 M entraîné de zéro, chaque phrase relue par le lecteur V2, repli au gabarit (`poc/intellect/interface_generative.py`, PLAN §8.6).
 
 **La thèse, rappelée par l'utilisateur le 25 octobre au soir : c'est le cortex qui apprend à parcourir takalaya**, pas takalaya
 qui répond par un programme écrit à la main. `compose.py` et `sans_modele.py` sont des programmes à chemin écrit par nous : ils

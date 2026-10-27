@@ -2,6 +2,7 @@
 """Le répondeur composé pour 2Wiki, sans modèle : les questions à plusieurs sauts décomposées en actions takalaya (monde A, §2.4).
 
     .venv/bin/python poc/intellect/compose.py --base poc/data/takalaya/2wiki-contextes.rkyv --jeu poc/data/jeux/2wiki/dev.json --limite 2000
+    (« --phrase » : chaque réponse mise aussi en phrase par l'interface générative, `interface_generative.py`, PLAN §8.6)
 
 À quoi ça sert : les questions de 2WikiMultihopQA sont engendrées par une grammaire de gabarits (« Who is the mother of the director of
 film X? », « Which film was released first, A or B? », « Where was the director of film X born? », « Are both directors of films A and
@@ -881,13 +882,21 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--base", type=Path, required=True)
     p.add_argument("--jeu", type=Path, default=None)
     p.add_argument("--limite", type=int, default=None)
+    p.add_argument("--phrase", action="store_true",
+                   help="met aussi la réponse en phrase par l'interface générative (intellect/interface_generative.py)")
     args = p.parse_args(argv)
     import takalaya
 
     base = takalaya.Takalaya.load(str(args.base))
     rep = RepondeurCompose(base)
     if args.question:
-        print(json.dumps(rep.repondre(args.question), ensure_ascii=False, indent=2))
+        r = rep.repondre(args.question)
+        print(json.dumps(r, ensure_ascii=False, indent=2))
+        if args.phrase:
+            from intellect.interface_generative import faits_de_trace, mettre_en_phrase
+            faits, reponse = faits_de_trace(r, [args.question])
+            phrase, verifiee = mettre_en_phrase(args.question, faits, reponse)
+            print(f"phrase : {phrase}   [vérifiée : {verifiee}]")
         return
     t0 = time.time()
     questions = json.load(open(args.jeu, encoding="utf-8"))
@@ -897,19 +906,31 @@ def main(argv: list[str] | None = None) -> None:
     raisons: Counter = Counter()
     sortie = Path(str(args.jeu) + f".compose.{args.base.stem}.jsonl")
     justes = 0
+    lignes = []
+    for q in questions:
+        rep.titres_contexte, rep.question_en_cours = [t for t, _ in q.get("context", [])], q["question"]
+        r = rep.repondre(q["question"])
+        juste = meme_reponse(r["reponse"], q["answer"], base)
+        justes += juste
+        c = par_type.setdefault(q["type"], Counter())
+        c["total"] += 1
+        c["justes"] += juste
+        c["reconnues"] += r["raison"] != "gabarit inconnu"
+        if not juste:
+            raisons[r["raison"] or "réponse fausse"] += 1
+        lignes.append({**r, "attendu": q["answer"], "type": q["type"], "juste": juste})
+    if args.phrase:     # la phrase de chaque réponse, par l'interface générative, en lots
+        from intellect.interface_generative import faits_de_trace, mettre_en_phrases, textes_de_question
+        demandes = []
+        for q, ligne in zip(questions, lignes):
+            faits, reponse = faits_de_trace(ligne, textes_de_question(q))
+            demandes.append({"question": q["question"], "faits": faits, "reponse": reponse, "type": q["type"]})
+        for k in range(0, len(demandes), 512):
+            for ligne, phrase in zip(lignes[k:k + 512], mettre_en_phrases(demandes[k:k + 512])):
+                ligne["phrase"], ligne["phrase_verifiee"], ligne["phrase_source"] = phrase["phrase"], phrase["verifiee"], phrase["source"]
     with open(sortie, "w", encoding="utf-8") as f:
-        for q in questions:
-            rep.titres_contexte, rep.question_en_cours = [t for t, _ in q.get("context", [])], q["question"]
-            r = rep.repondre(q["question"])
-            juste = meme_reponse(r["reponse"], q["answer"], base)
-            justes += juste
-            c = par_type.setdefault(q["type"], Counter())
-            c["total"] += 1
-            c["justes"] += juste
-            c["reconnues"] += r["raison"] != "gabarit inconnu"
-            if not juste:
-                raisons[r["raison"] or "réponse fausse"] += 1
-            f.write(json.dumps({**r, "attendu": q["answer"], "type": q["type"], "juste": juste}, ensure_ascii=False) + "\n")
+        for ligne in lignes:
+            f.write(json.dumps(ligne, ensure_ascii=False) + "\n")
     n = len(questions)
     print(f"{n:,} questions · exact match {justes / n:.1%} ({justes}) · {time.time() - t0:.0f} s → {sortie}")
     for t, c in par_type.items():

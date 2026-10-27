@@ -138,6 +138,7 @@ def mesurer_faits(partage: str, limite: int | None, largeur: int = 5, graine: in
     refs = verif.relire([p["sortie"] for p in paires], entrees)
     apres = [r["relecture"] for r in resultats]
     finales = [r["phrase"] for r in resultats]
+    gabarits = [interface_generative.phrase_gabarit(None, [tuple(f) for f in p["faits"]]) for p in paires]
     references = [p["sortie"] for p in paires]
     n = len(paires)
 
@@ -145,13 +146,16 @@ def mesurer_faits(partage: str, limite: int | None, largeur: int = 5, graine: in
         faits = sum(x.faits_connus for x in relectures)
         return {"rappel_ecrit": _taux(faits - sum(len(x.omissions) for x in relectures), faits),
                 "rappel_relu": _taux(sum(x.faits_relus for x in relectures), faits),
-                "invention": _taux(sum(not x.verifiee for x in relectures), n),
+                "invention": _taux(sum(not x.sans_invention for x in relectures), n),
+                "defaut_d_ecriture": _taux(sum(bool(x.defauts) for x in relectures), n),
+                "non_verifiee": _taux(sum(not x.verifiee for x in relectures), n),
                 "invention_mots": _taux(sum(bool(x.inventions_mots) for x in relectures), n),
                 "invention_relue": _taux(sum(bool(x.inventions_relues) for x in relectures), n)}
 
     valeurs = {"exemples": n, "faits": sum(len(p["faits"]) for p in paires),
                "chrF_avant": round(chrf(premieres, references), 2), "BLEU_avant": round(bleu(premieres, references), 2),
                "chrF_apres": round(chrf(finales, references), 2), "BLEU_apres": round(bleu(finales, references), 2),
+               "chrF_gabarit_seul": round(chrf(gabarits, references), 2), "BLEU_gabarit_seul": round(bleu(gabarits, references), 2),
                **{f"{k}_avant": v for k, v in fidelite(avant).items()},
                **{f"{k}_apres": v for k, v in fidelite(apres).items()},
                **{f"{k}_reference": v for k, v in fidelite(refs).items()},
@@ -201,18 +205,21 @@ def contient_reponse(phrase: str, reponse: str | None) -> bool:
     return any(f" {e} " in texte for e in equivalents)
 
 
-def mesurer_questions(nombre: int, graine: int = 0, traces: Path | None = None) -> dict:
-    """Les réponses en phrase de `nombre` questions du dev de 2Wiki (traces de compose.py ; voir le docstring du module)."""
-    from intellect.interface_generative import faits_de_trace, mettre_en_phrases, textes_de_question
+def mesurer_questions(nombre: int, graine: int = 0, traces: Path | None = None, source: str = "compose") -> dict:
+    """Les réponses en phrase de `nombre` questions du dev de 2Wiki (traces de compose.py, ou marches du marcheur appris avec
+    `source="marcheur"` ; voir le docstring du module)."""
+    from intellect.interface_generative import faits_de_trace, faits_du_marcheur, mettre_en_phrases, textes_de_question
     from intellect.interface_questions import INCONNU
-    traces = traces or RACINE_POC / "data" / "jeux" / "2wiki" / "dev.json.compose.2wiki-contextes.jsonl"
+    defaut = "dev.json.compose.2wiki-contextes.jsonl" if source == "compose" else "dev.json.marcheur.tout2.test.jsonl"
+    traces = traces or RACINE_POC / "data" / "jeux" / "2wiki" / defaut
     questions = {q["question"]: q for q in json.load(open(RACINE_POC / "data" / "jeux" / "2wiki" / "dev.json", encoding="utf-8"))}
     lignes = [json.loads(l) for l in open(traces, encoding="utf-8")]
-    lignes = [t for t in lignes if t["raison"] != "gabarit inconnu"]
-    tirage = random.Random(graine).sample(lignes, nombre)
+    lignes = [t for t in lignes if t.get("raison") != "gabarit inconnu" and t["question"] in questions]
+    tirage = random.Random(graine).sample(lignes, min(nombre, len(lignes)))
+    lire_faits = faits_de_trace if source == "compose" else faits_du_marcheur
     demandes = []
     for t in tirage:
-        faits, reponse = faits_de_trace(t, textes_de_question(questions[t["question"]]))
+        faits, reponse = lire_faits(t, textes_de_question(questions[t["question"]]))
         demandes.append({"question": t["question"], "faits": faits, "reponse": reponse, "type": t["type"]})
     t0 = time.time()
     resultats = mettre_en_phrases(demandes)
@@ -242,10 +249,11 @@ def mesurer_questions(nombre: int, graine: int = 0, traces: Path | None = None) 
                "par_type": {ty: _taux(sum(s["contient_reponse_trace"] for s in complets if s["type"] == ty),
                                       sum(1 for s in complets if s["type"] == ty)) for ty in sorted({s["type"] for s in complets})},
                "duree_s": round(time.time() - t0, 1)}
-    with open(DOSSIER_MESURES / "interface.questions.jsonl", "w", encoding="utf-8") as f:
+    nom = "questions" if source == "compose" else "questions-marcheur"
+    with open(DOSSIER_MESURES / f"interface.{nom}.jsonl", "w", encoding="utf-8") as f:
         for s in sortie:
             f.write(json.dumps(s, ensure_ascii=False) + "\n")
-    ecrire_resume("questions · 2Wiki dev (compose.py)", valeurs)
+    ecrire_resume(f"questions · 2Wiki dev ({'compose.py' if source == 'compose' else 'marcheur'})", valeurs)
     print(json.dumps(valeurs, indent=1, ensure_ascii=False))
     return valeurs
 
@@ -280,11 +288,12 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--limite", type=int, default=None)
     p.add_argument("--nombre", type=int, default=200)
     p.add_argument("--largeur", type=int, default=5)
+    p.add_argument("--source", choices=("compose", "marcheur"), default="compose")
     args = p.parse_args(argv)
     if args.action == "faits":
         mesurer_faits(args.partage, args.limite, args.largeur)
     elif args.action == "questions":
-        mesurer_questions(args.nombre)
+        mesurer_questions(args.nombre, source=args.source)
     else:
         fiches_a_lire()
 

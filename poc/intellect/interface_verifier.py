@@ -19,7 +19,9 @@ Deux relectures, et ce qu'elles comptent :
    valeurs par la même relation ou une relation de la même famille (`FAMILLES` : country et country of citizenship, occupation et instance
    of…, que le lecteur confond). Un fait lu dont l'objet n'est pas dans l'entrée, ou qui relie deux valeurs de l'entrée par une relation
    qu'aucun fait ne porte (« born in Paris » quand Paris est le lieu de mort), est une **invention relue**.
-Une phrase est **vérifiée** quand elle n'a aucune invention, ni de mots ni relue.
+Une phrase est **vérifiée** quand elle n'a aucune invention, ni de mots ni relue, et aucun défaut d'écriture (`defauts_d_ecriture` : un mot
+répété, « Norfolk, Norfolk » ; une phrase tronquée, « Agalliu is a. »). Un nom abîmé (« érèse Sanchez-Schmid » pour « Thérèse ») compte
+comme une invention de mots.
 
 Les **omissions** : un fait de l'entrée dont l'objet n'est pas écrit dans la phrase (même règle de correspondance) ; le **rappel relu** :
 la part des faits de l'entrée que le lecteur relit dans la phrase.
@@ -36,8 +38,8 @@ RACINE_POC = Path(__file__).resolve().parents[1]
 if str(RACINE_POC) not in sys.path:
     sys.path.insert(0, str(RACINE_POC))
 
-from intellect.interface_jeu import MOTS_OUTILS, PRONOMS_DU_SUJET, charger_gentiles, cle  # noqa: E402
-from intellect.interface_questions import INCONNU, est_date_iso  # noqa: E402
+from intellect.interface_jeu import MOTS_DE_RELATION, MOTS_OUTILS, PRONOMS_DU_SUJET, charger_gentiles, cle  # noqa: E402
+from intellect.interface_questions import INCONNU, RELATION_DERIVEE, est_date_iso  # noqa: E402
 
 MOIS = "January|February|March|April|May|June|July|August|September|October|November|December"
 DATE_ECRITE = re.compile(rf"\b\d{{1,2}}\s+(?:{MOIS})\s+\d{{1,4}}\b|\b(?:{MOIS})\s+\d{{1,2}},?\s+\d{{1,4}}\b|\b(?:{MOIS})\s+\d{{3,4}}\b"
@@ -67,6 +69,92 @@ FAMILLES = [
 # n'ajoute ni nom ni date ; il est toléré. Les autres relations (parenté, dates, lieux de naissance et de mort, réalisateur…) restent
 # strictes : « born in Paris » quand Paris est le lieu de mort est une invention.
 FAMILLES_TOLEREES = (FAMILLES[0], FAMILLES[1], FAMILLES[8])
+
+
+# les écritures courantes d'un même pays, que la table des gentilés de Wikidata ne relie pas (« U.S. » et « American »)
+_GROUPES_DE_PAYS = [("united states", "united states of america", "u s", "usa", "us", "america", "u s a"),
+                    ("united kingdom", "uk", "u k", "britain", "great britain"), ("soviet union", "ussr")]
+ALIAS_DE_PAYS = {a: set(g) - {a} for g in _GROUPES_DE_PAYS for a in g}
+
+
+MOTS_DE_RELATION_COMPTES = ("father", "mother", "spouse", "child", "sibling", "director", "composer", "performer", "producer", "creator")
+
+
+def defauts_d_ecriture(phrase: str, entree: "Entree | None" = None) -> list[str]:
+    """Les défauts d'écriture qui font rejeter une phrase même sans invention : un mot ou un groupe répété (« Norfolk, Norfolk »), une
+    phrase tronquée (« Agalliu is a. »), une phrase sans majuscule initiale. Exemple : « Thomas was born in Swardeston, Norfolk, Norfolk. »
+    → [« répétition »]."""
+    defauts = []
+    # une répétition à l'intérieur d'un segment (les virgules ne coupent pas : « Norfolk, Norfolk » ; « : » et « . » coupent :
+    # « The answer is A: A was born… » n'est pas une répétition)
+    for segment in re.split(r"[.:;!?]\s", phrase.lower()):
+        mots = re.findall(r"\w+", segment)
+        doubles = [" ".join(mots[k:k + 2 * n]) for n in (1, 2, 3) for k in range(len(mots) - 2 * n + 1)
+                   if mots[k:k + n] == mots[k + n:k + 2 * n]]
+        # « New York, New York » est un nom de l'entrée, pas une répétition
+        if any(not (entree and any(d in " ".join(v) for v in entree.suites)) for d in doubles):
+            defauts.append("répétition")
+            break
+    if entree is not None:
+        # une relation dite plus de fois que l'entrée ne la donne (« X's mother is Eleanor, whose mother is Eleanor » pour un seul fait
+        # mother) : le modèle a ajouté un saut
+        # la proposition de décision d'une comparaison (« A has the director born later: … ») reprend les mots de la question : elle
+        # est comptée à part
+        tete, _, corps = phrase.partition(": ") if ": " in phrase else ("", "", phrase)
+        corps = f" {cle(corps)} "
+        for valeur in sorted({cle(x) for f in entree.faits for x in (f[0], f[2]) if x != INCONNU}, key=len, reverse=True):
+            corps = corps.replace(f" {valeur} ", " ")     # « Mother » de « Weekend with my Mother » est un nom, pas une relation
+        mots_phrase = corps.split()
+        for mot in MOTS_DE_RELATION_COMPTES:
+            permis = sum(r == mot for _, r, _ in entree.faits)
+            # pour une réponse (question donnée) : une relation de parenté absente de l'entrée ne doit pas être dite (« Frederick of
+            # Arborea's mother is Eleanor, whose father is Eleanor » pour le seul fait mother)
+            if (permis > 0 or entree.question) and mots_phrase.count(mot) > permis:
+                defauts.append(f"relation répétée : {mot}")
+                break
+    if re.search(r"\b(a|an|the|and|by|with|from)\s*[.;:]?\s*$", phrase.strip(), flags=re.I) or not phrase.strip():
+        defauts.append("phrase tronquée")
+    if phrase[:1].islower():
+        defauts.append("minuscule initiale")
+    # (articles en minuscules seulement : « Samuel A. Lewis », « U.S.A » ne sont pas des articles)
+    if re.search(r"(?<![\w.])(a|an|the)\s+(of|in|for|by|on|at|and|with|from|is|was)\b|(?<![\w.])(a|an|the)\s*[,;:)]"
+                 r"|^(The|A|An)\s+(is|was|of)\b", phrase):
+        defauts.append("mot manquant")              # « USS Protector was a of the United States Navy. », « At the , Kozköy… »
+    if entree is not None and entree.faits:
+        sujets = {cle(s) for s, _, _ in entree.faits if s != INCONNU}
+        texte = f" {cle(phrase)} "
+        for objet in sorted({cle(o) for _, _, o in entree.faits if o != INCONNU and cle(o) not in sujets}, key=len, reverse=True):
+            texte = texte.replace(f" {objet} ", " ")          # « Olin » de « Franklin W. Olin » ne nomme pas John M. Olin
+        if sujets and not any(any(f" {m} " in texte for m in sj.split() if m not in MOTS_OUTILS and len(m) > 2) or f" {sj} " in texte
+                              for sj in sujets):
+            defauts.append("sujet non nommé")       # « He was the son of Franklin W. Olin. » pour une entrée qui demande le nom
+    return defauts
+
+
+# les relations qui disent le même fait dans l'autre sens : (A, father, B) se relit (B, child, A)
+_INVERSES = {("child", "father"), ("child", "mother"), ("child", "parent"), ("spouse", "spouse"), ("sibling", "sibling"),
+             ("contains the administrative territorial entity", "located in the administrative territorial entity"),
+             ("has part(s)", "part of"), ("follows", "followed by"), ("shares border with", "shares border with"),
+             *(("notable work", r) for r in ("director", "author", "screenwriter", "performer", "composer", "creator", "producer"))}
+
+
+MOTS_DES_GABARITS = frozenset({"citizen", "of", "a", "an", "the", "award", "kind", "answer", "position", "type", "director", "member"})
+
+
+def inverses(a: str, b: str) -> bool:
+    """Deux relations inverses l'une de l'autre : (child, father) → vrai ; (child, spouse) → faux."""
+    return (a, b) in _INVERSES or (b, a) in _INVERSES
+
+
+def propositions(phrase: str) -> list[str]:
+    """Les morceaux d'une phrase que le lecteur relit séparément : la phrase entière, et, quand elle en a plusieurs, chacune de ses
+    propositions (coupées aux « ; », « : », « , and the… », « , but »). Relue d'un seul tenant, « The director of A is M, … and the
+    director of B is N » fait lire (A, director, N) au lecteur ; relue par morceaux, chaque réalisateur reste avec son film.
+    Exemple : « No: A is in France and B is in Italy. » → [la phrase] (une seule proposition coupée : rien de plus)."""
+    morceaux = [m.strip(" ,;:.") for m in re.split(r";\s+|:\s+|,\s+and\s+(?=the\s|[A-Z])|,\s+but\s+", phrase) if m.strip(" ,;:.")]
+    if len(morceaux) <= 1:
+        return [phrase]
+    return [m[:1].upper() + m[1:] + "." for m in morceaux]
 
 
 def meme_famille(a: str, b: str) -> bool:
@@ -103,6 +191,7 @@ class Entree:
     suites: set[tuple[str, ...]] = field(default_factory=set)
     dates: list[tuple[int, int, int]] = field(default_factory=list)
     nombres: set[str] = field(default_factory=set)
+    mots: set[str] = field(default_factory=set)
 
     def __post_init__(self) -> None:
         gentiles = _gentiles()
@@ -120,6 +209,10 @@ class Entree:
             if re.fullmatch(r"\d+(\.\d+)?", v):
                 self.nombres.add(v)
             self._ajouter(v)
+            for alias in ALIAS_DE_PAYS.get(cle(v), ()):
+                self._ajouter(alias)
+                for g in gentiles["vers_gentiles"].get(alias, ()):
+                    self._ajouter(g)
             for g in gentiles["vers_gentiles"].get(cle(v), ()):
                 self._ajouter(g)
             for p in gentiles["vers_pays"].get(cle(v), ()):
@@ -127,6 +220,7 @@ class Entree:
 
     def _ajouter(self, valeur: str) -> None:
         mots = tuple(cle(valeur).split())
+        self.mots.update(m for m in mots if not m.isdigit())
         self.suites.add(mots)
         for i in range(len(mots)):
             for j in range(i + 1, min(len(mots), i + 10) + 1):
@@ -194,9 +288,14 @@ def relire_mots(phrase: str, entree: Entree) -> list[str]:
     morceau: list[str] = []
     for rang, (w, a, z) in enumerate(mots):
         bas = w.lower()
-        if all(couvert[a:z]) or not (w[:1].isupper() or any(c.isdigit() for c in w)):
+        abime = not all(couvert[a:z]) and bas not in MOTS_OUTILS and bas not in PRONOMS_DU_SUJET and \
+            (not w.isascii() or (w[:1].isupper() and len(bas) >= 3 and any(bas in m and bas != m for m in entree.mots)))
+        if abime:
+            a_relire = True                   # un nom abîmé : « érèse Sanchez-Schmid » pour « Thérèse », un mot non anglais hors des faits
+        elif all(couvert[a:z]) or not (w[:1].isupper() or any(c.isdigit() for c in w)):
             a_relire = False
-        elif bas in PRONOMS_DU_SUJET or bas in MOTS_ADMIS_A_MAJUSCULE or (rang == 0 and bas in MOTS_OUTILS):
+        elif bas in PRONOMS_DU_SUJET or bas in MOTS_ADMIS_A_MAJUSCULE or \
+                ((rang == 0 or re.search(r"[.:;!?]\s*$", phrase[:a])) and bas in MOTS_OUTILS):
             a_relire = False                  # « He », « I don't know », « Yes », « The … » en tête
         elif any(c.isdigit() for c in w) and w in entree.nombres:
             a_relire = False
@@ -244,10 +343,15 @@ class Relecture:
     omissions: list[tuple[str, str, str]]
     faits_relus: int            # faits de l'entrée que le lecteur relit
     faits_connus: int
+    defauts: list[str] = field(default_factory=list)
+
+    @property
+    def sans_invention(self) -> bool:
+        return not self.inventions_mots and not self.inventions_relues
 
     @property
     def verifiee(self) -> bool:
-        return not self.inventions_mots and not self.inventions_relues
+        return self.sans_invention and not self.defauts
 
 
 class Verificateur:
@@ -271,9 +375,17 @@ class Verificateur:
             for s, _, _ in e.faits:      # prête les faits du sujet (« Austria, occupation, painter »)
                 if s != INCONNU and cle(s) not in [cle(y) for y in sujets]:
                     sujets.append(s)
-            for s in sujets[:6]:
-                demandes.append((s, phrase))
-                qui.append(k)
+            for morceau in propositions(phrase):
+                if RELATION_DERIVEE.search(morceau) and len(propositions(phrase)) > 1:
+                    continue      # « X's paternal grandfather is A » : la relation dérivée de la question, relue par les mots seulement
+                # le lecteur prend toujours le titre pour le sujet de ce qu'il lit : un morceau n'est lu qu'avec les sujets qu'il nomme
+                # (« the director of Ayaash is Shakti Samanta » lu avec le titre The Borrowed Babies donnait « The Borrowed Babies,
+                # director, Shakti Samanta ») ; un morceau qui n'en nomme aucun (« He was born in Kristiania. ») est lu avec tous
+                cle_morceau = f" {cle(morceau)} "
+                nommes = [s for s in sujets if f" {cle(s)} " in cle_morceau]
+                for s in (nommes or sujets)[:6]:
+                    demandes.append((s, morceau))
+                    qui.append(k)
         lectures = self.lecteur.lire(demandes) if (self.lecteur and demandes) else [None] * len(demandes)
         lus: list[list[tuple[str, str, str]]] = [[] for _ in phrases]
         for k, lecture in zip(qui, lectures):
@@ -292,19 +404,48 @@ class Verificateur:
                 if (re.fullmatch(r"\d{1,2}", t.strip()) or re.fullmatch(rf"(?:{MOIS})\s+\d{{1,2}}|\d{{1,2}}\s+(?:{MOIS})", t.strip())) \
                         and t.strip() in phrase:
                     continue                  # un morceau de date lu seul (« 3 » de « died 3 May 1885 ») : la date est relue par les mots
+                if set(cle(t).split()) <= MOTS_DES_GABARITS and any(r in f for f in FAMILLES_TOLEREES):
+                    continue                  # « citizen of » de « is a citizen of … » : un mot du gabarit, pas une valeur
                 if not e.valeur_couverte(t) or not e.valeur_couverte(h):
                     relues.append((h, r, t))
                     continue
-                if any(r in f for f in FAMILLES_TOLEREES):
+                # toléré seulement si aucun fait de l'entrée ne relie ces deux valeurs par une relation stricte d'une autre famille
+                # (« Aktan Abdykalykov is a citizen of Sokuluk District » quand Sokuluk District est son lieu de naissance : invention)
+                # (sauf si la phrase dit aussi la relation stricte par ses mots : « who was born in Chillán, Chile » lu « citizen of
+                # Chile » est une lecture du lecteur, pas une invention)
+                bas = f" {cle(phrase)} "
+                lien_strict = any(not any(r2 in f for f in FAMILLES_TOLEREES) and not meme_famille(r, r2)
+                                  and ((_meme(h, s2) and _meme(t, o2)) or (_meme(h, o2) and _meme(t, s2)))
+                                  and not any(f" {m} " in bas for m in MOTS_DE_RELATION.get(r2, ())) for s2, r2, o2 in e.faits)
+                if any(r in f for f in FAMILLES_TOLEREES) and not lien_strict:
                     continue
-                relie = any(meme_famille(r, r2) and ((_meme(h, s2) and _meme(t, o2)) or (_meme(h, o2) and _meme(t, s2)))
-                            for s2, r2, o2 in e.faits)
+                relie = any((meme_famille(r, r2) and ((_meme(h, s2) and _meme(t, o2)) or (_meme(h, o2) and _meme(t, s2))))
+                            or (inverses(r, r2) and _meme(h, o2) and _meme(t, s2)) for s2, r2, o2 in e.faits)
+                if not relie:
+                    relie = sujet_intermediaire(phrase, h, r, t, e)
                 if not relie:
                     relues.append((h, r, t))
             connus = [(s, r, o) for s, r, o in e.faits if INCONNU not in (s, o)]
             relus = sum(any(meme_famille(r, r2) and _meme(s, h) and _meme(o, t) for h, r2, t in lus[k]) for s, r, o in connus)
-            sortie.append(Relecture(phrase, relire_mots(phrase, e), relues, omissions(phrase, e), relus, len(connus)))
+            sortie.append(Relecture(phrase, relire_mots(phrase, e), relues, omissions(phrase, e), relus, len(connus),
+                                    defauts_d_ecriture(phrase, e)))
         return sortie
+
+
+def sujet_intermediaire(phrase: str, h: str, r: str, t: str, e: "Entree") -> bool:
+    """Le lecteur prête au titre un fait de la relative qui suit (« Şah Sultan's father is Selim II, whose mother is Hürrem Sultan » lu
+    avec le titre Şah Sultan : « Şah Sultan, mother, Hürrem Sultan »). Le fait lu est rattaché au bon sujet quand l'entrée a (S', r, t)
+    et que S' est écrit dans la phrase entre h et t. Exemple ci-dessus : S' = Selim II → vrai."""
+    texte = f" {cle(phrase)} "
+    ph, pt = texte.find(f" {cle(h)} "), texte.rfind(f" {cle(t)} ")
+    if ph < 0 or pt < 0:
+        return False
+    for s2, r2, o2 in e.faits:
+        if meme_famille(r, r2) and _meme(t, o2) and not _meme(h, s2):
+            ps = texte.find(f" {cle(s2)} ", ph + 1)
+            if ph < ps < pt:
+                return True
+    return False
 
 
 def _meme(lu: str, donne: str) -> bool:
