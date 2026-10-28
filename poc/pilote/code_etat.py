@@ -56,6 +56,7 @@ RETOURS_LUS = 4
 RESULTATS_LUS = 3
 ELEMENTS_MAX = 160
 CANDIDATS_MAX = 256
+RANGS_D_ATTRIBUT = 4       # les rangs proposés pour changer une valeur d'un attribut ordonné dans une copie
 PARTIES_MAX = 24           # au plus 24 parties (et 24 changements de copie) dans une action : au-delà, seul FIN reste
 
 # les drapeaux d'un nœud (bits)
@@ -752,9 +753,14 @@ class Constructeur:
                         cands.append(Candidat(("changer", "+", role), symbole=f"rôle:{role}", rang=2))
                     if presents.get(role, 0):
                         cands.append(Candidat(("changer", "-", role), symbole=f"rôle:{role}", rang=3))
-                for r in roles:
-                    if r.startswith("attribut:") and r.removeprefix("attribut:") not in m.get("attributs", []):
-                        cands.append(Candidat(("attr", r.removeprefix("attribut:")), symbole=f"attr:{r.removeprefix('attribut:')}"))
+                for r, regle in roles.items():
+                    if not r.startswith("attribut:"):
+                        continue
+                    cle = r.removeprefix("attribut:")
+                    # un attribut ordonné (`opérateurs` d'une comparaison) se change valeur par valeur, par son rang : `opérateurs#1="<="`
+                    for k in ([f"{cle}#{i}" for i in range(1, RANGS_D_ATTRIBUT + 1)] if regle.get("ordonné") else [cle]):
+                        if k not in m.get("attributs", []):
+                            cands.append(Candidat(("attr", k), symbole=f"attr:{cle}", rang=role_et_rang(k)[1]))
                 return Decision("changement", cands)
             if ph == 2:            # le rang d'une partie ordonnée
                 n = self._rangs_de_copie(source).get(m["role"], 0)
