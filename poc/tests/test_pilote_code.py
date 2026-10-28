@@ -22,12 +22,15 @@ import pytest
 # Le gel doit passer en tête de `sys.path` avant le premier `import reflexion` ; dans une session pytest qui collecte aussi
 # `test_reflexion_*`, cela changerait ce que voient ces tests : la session normale ne lance donc qu'un test, `test_sur_le_gel`, qui
 # relance ce fichier dans un sous-processus avec PILOTE_GEL=1.
-SUR_LE_GEL = os.environ.get("PILOTE_GEL") == "1"
-if SUR_LE_GEL:
+SUR_LE_GEL = os.environ.get("PILOTE_GEL") in ("1", "vivant")
+if os.environ.get("PILOTE_GEL") == "1":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     from pilote import code_gel
     code_gel.installer()
     tk = code_gel.takalaya_gele()
+elif os.environ.get("PILOTE_GEL") == "vivant":          # l'environnement de l'arbre de travail (jeu v2), son propre module takalaya
+    from reflexion.module import charger
+    tk = charger()
 else:
     tk = None
 

@@ -92,6 +92,25 @@ def seau(n: int, bornes=(0, 1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128, 2
     return len(bornes) + 1
 
 
+# ═══════════════════════════════ les nœuds neufs, dans les deux environnements ═══════════════════════════════
+# Le jeu v1 (commit 9f51f22) garde chaque nœud neuf dans une table `Neuf` (`env.neufs` : nom → Neuf, `env.neuf_par_id` : id → Neuf) ;
+# l'environnement refondu du jeu v2 (commit 975c194 et après) lit les nœuds neufs dans la version de takalaya et ne garde que les noms
+# (`env.neufs` : nom → id). Ces deux fonctions rendent la même chose dans les deux.
+
+def neufs_par_nom(env) -> dict[str, int]:
+    """Les nœuds neufs de la tâche : « $5 » → id."""
+    return {nom: (x if isinstance(x, int) else x.identifiant) for nom, x in env.neufs.items()}
+
+
+def nom_du_neuf(env, n: int) -> str | None:
+    """Le nom (« $5 ») d'un nœud neuf, rien si n n'est pas neuf."""
+    table = getattr(env, "neuf_par_id", None)
+    if table is not None:
+        x = table.get(n)
+        return x.nom_local if x is not None else None
+    return next((nom for nom, i in env.neufs.items() if i == n), None)
+
+
 # ═══════════════════════════════ le vocabulaire des symboles ═══════════════════════════════
 
 class Vocabulaire:
@@ -342,8 +361,9 @@ class Etat:
             self.visibles.append(n)
             self.elements.append(Element(self.ligne_de_noeud(n, G_NOEUD, k, e.get("rôle") or ""), noeud=n))
         # 2. les nœuds neufs que la fenêtre ne montre plus (`lire $k` les rouvre)
-        for nom in sorted(env.neufs, key=lambda x: int(x[1:])):
-            n = env.neufs[nom].identifiant
+        neufs = neufs_par_nom(env)
+        for nom in sorted(neufs, key=lambda x: int(x[1:])):
+            n = neufs[nom]
             if n not in self.index_du_noeud:
                 self.index_du_noeud[n] = len(self.elements)
                 self.elements.append(Element(self.ligne_de_noeud(n, G_CACHE, 0, "", D_CACHE), noeud=n))
@@ -532,10 +552,11 @@ class Constructeur:
         if s == "lire":
             if ph == 0:
                 cands = self.noeuds_du_permis(p.get("lire", []))
+                neufs = neufs_par_nom(env)
                 for nom in p.get("lire_neuf", []):
-                    x = env.neufs.get(nom)
-                    if x is not None and x.identifiant not in self.etat.visibles:
-                        cands.append(self.candidat_noeud(x.identifiant))
+                    x = neufs.get(nom)
+                    if x is not None and x not in self.etat.visibles:
+                        cands.append(self.candidat_noeud(x))
                 return Decision("cible", cands)
             if ph == 1:
                 n = self.choix[0].cle[1]
@@ -881,8 +902,8 @@ class Constructeur:
 
     # ── l'action écrite ──
     def reference(self, n: int) -> str:
-        x = self.env.neuf_par_id.get(n)
-        return x.nom_local if x is not None else f"#{n}"
+        nom = nom_du_neuf(self.env, n)
+        return nom if nom is not None else f"#{n}"
 
     def nom_neuf(self) -> str:
         """Le nom du prochain nœud neuf : un de plus que le plus grand des noms en cours (un essai jeté rend ses noms)."""
@@ -896,8 +917,9 @@ class Constructeur:
         if s == "rendre":
             return f"rendre {c[0].cle[1]}"
         if s == "lire":
-            if self.env.neuf_par_id.get(c[0].cle[1]) is not None and c[0].element >= len(self.etat.visibles):
-                texte = f"lire {self.env.neuf_par_id[c[0].cle[1]].nom_local}"
+            nom = nom_du_neuf(self.env, c[0].cle[1])
+            if nom is not None and c[0].element >= len(self.etat.visibles):
+                texte = f"lire {nom}"
             else:
                 texte = f"lire #{c[0].cle[1]}"
             if len(c) > 1 and c[1].cle[0] == "partie":
