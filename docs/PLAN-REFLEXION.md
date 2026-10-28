@@ -333,3 +333,244 @@ touché. C'est une règle de rendu (takalaya rend le possessif d'un nœud), pas 
 4. Le temps par question (11,4 ms contre 3,1 ms pour v3 après son optimisation) : la préparation des états en Python et `resolve`
    (9,3 s sur 39,5 s pour 512 questions au processeur) dominent ; le lanceur `poc/lancer.sh` (un fil) ralentit la boucle (146 → 228 s).
 5. MuSiQue et les questions hors des tournures de 2Wiki : non mesurés.
+
+# 10. Plan 3, l'environnement (28 octobre 2026) `✅` fait · mesures en §10.8
+
+`✅` fait · `🔸` proposé · `⬜` ouvert. Codé par un sous-agent de l'assistant, processeur seul. Code : `poc/reflexion/` ; tests :
+`poc/tests/test_reflexion_environnement.py` ; données : `poc/data/jeux/reflexion/` ; rapport : `docs/rapports-agents/
+2026-10-28-plan3-environnement-recursif.md`. Ce chantier construit l'ENVIRONNEMENT où le pilote du plan 4 réfléchira, et les
+trajectoires de démonstration ; il n'entraîne aucun modèle.
+
+## 10.1 — De quoi on parle, sur un cas `✅`
+
+La tâche : « ajouter à la fonction `double` un paramètre `strict` (mot-clé seul, sans défaut) et passer `strict=False` à chacun de ses
+appelants ». Dans un petit projet de test, `double` a 4 appels : deux dans `somme` (`pkg/a.py`), deux emboîtés dans `quadruple`
+(`return double(double(x))`, `pkg/b.py`). Ce qui se passe dans takalaya :
+1. le calque `tâche:N` (type `tâche` de `schéma:réflexion`) est créé ; son but est un fait de ce calque, que takalaya écrit par le
+   gabarit du type `but:ajouter_paramètre` : « ajouter le paramètre « strict » (mot-clé seul, sans défaut) à #1915 fonction double
+   « def double(x): » [poc › pkg › a.py › double] fichier #1901 et passer strict=False à chacun de ses appelants » ;
+2. le solveur écrit trois opérations (un `nom`, un `paramètre`, le lien `paramètre#2`) dans la version du code ; `essayer` garde cet
+   essai (étape 1) ; `appelants #1915` écrit 4 faits `à_faire` dans le calque de la tâche ;
+3. pour chaque appel, une sous-tâche : le sous-calque `sous-tâche:k`, son but « passer strict=False à l'appel #1974 » ; dedans, un appel
+   neuf (parties recopiées, plus le mot-clé) remplace l'ancien ; `lancer_tests` relit le fichier rendu et écrit le fait « contrôle : ok —
+   1 appels justes » ; `essayer` ; `rendre fait` écrit UN fait `résultat` dans `tâche:N` et ferme la sous-tâche ;
+4. à la racine, `lancer_tests` : contrôle (chaque site passe `strict=False`, `def double(x, *, strict):`), compilation, pytest ; puis
+   `rendre fait`. Le texte rendu de `pkg/b.py` est `return double(double(x, strict=False), strict=False)`.
+
+## 10.2 — La tâche est un calque, l'essai est une étape d'une version `✅` (`environnement.py`)
+
+**Deux versions par tâche.**
+- La **version du code** est posée sur le calque du projet (`cortex-poc`) ; elle reçoit les opérations `<op>`. Un **essai** est son étape
+  ouverte : `essayer` la gèle (`commit_version`), `rembobiner` la jette (`rewind_version`). Toutes les sous-tâches écrivent dans cette même
+  version, l'une après l'autre : deux versions sont deux piles qui ne se voient pas (D69), et la sous-tâche du 3ᵉ appelant doit voir le
+  paramètre ajouté par la racine.
+- La **version de la tâche** est posée sur le calque `réflexion:tâches` ; elle reçoit `tâche:N`, ses sous-calques et tous les faits
+  (but, retours, `à_faire`, `résultat`, `vérification`, `résultat_de_test`). Elle n'est jamais rembobinée. Pourquoi : quand un essai
+  échoue et qu'on le jette, le fait « contrôle : échec — 1 sur 1 : #10121 l. 432 (étape 3 de la version 7) » doit rester ; c'est ce que le
+  solveur relit pour corriger. Avec une seule version, `rembobiner` jetterait ce fait avec l'essai.
+
+**La discipline qui remplace les versions emboîtées** : `ouvrir_sous_tâche` et `rendre` exigent un essai vide (gardé ou jeté) ; ainsi un
+`rembobiner` dans une sous-tâche ne jette que l'essai de cette sous-tâche. (Une version posée sur une version, versée dans la parente à
+`rendre`, ferait la même chose sans discipline : API manquante, §10.10.)
+
+**La base ne change pas d'une tâche à l'autre** : les deux versions sont jetées à la fin ; la base est sauvée une fois (`base.rkyv`) et
+rechargée avant chaque tâche (0,6 s pour `poc/` entier, 490 000 ids), parce que takalaya ne rend pas les ids d'une version jetée : sans
+rechargement, la deuxième tâche d'un processus aurait d'autres ids que la même tâche jouée en premier. Avec : la même tâche rend la même
+trajectoire, fenêtre comprise, caractère pour caractère (test `test_determinisme`).
+
+**Le schéma de la réflexion** (`schéma:réflexion`, données, aucune ligne de Rust) : les types `tâche`, `sous_tâche`, `tâches`, les faits
+`retour`, `résultat`, `à_faire`, `vérification`, `résultat_de_test` (le gabarit de `code_python/executeurs.py`) et dix types de but
+`but:<sorte>`, chacun avec son gabarit de rendu (D87). Les **sous-buts permis** sont des règles-nœuds `contient` de ce schéma :
+`but:ajouter_paramètre contient but:mettre_à_jour_appel`, `but:remplacer_appels contient but:créer_enveloppe, but:remplacer_dans_fichier`,
+`but:remplacer_dans_fichier contient but:remplacer_appel`, `but:renommer_symbole contient but:renommer_dans`, `but:appliquer_commit
+contient but:modifier_portée` : takalaya dit quelle sous-tâche une tâche peut ouvrir.
+
+## 10.3 — Les actions `✅`
+
+Liste fermée de 10 sortes ; un nœud se désigne par un repère de la fenêtre (`#id`, ou `$k` pour un nœud créé par la tâche) :
+
+| action | ce qu'elle fait | exemple |
+|---|---|---|
+| `lire #n` / `lire #n rôle` / `lire $k` | la vue de n (ou de sa partie de ce rôle) devient le nœud en cours | `lire #42374 corps#30` |
+| `appelants #f [in #c] [fichiers]` | les appels de f (liens `appelle`) écrits comme faits `à_faire` (un par appel, ou un par fichier) | `appelants #1915` |
+| `lecteurs #s [in #c] [portées]` | les occurrences du symbole s (liens `référence`), en `à_faire` (une par occurrence ou par portée) | `lecteurs #5193 portées` |
+| `chercher <nom> in #c` | `resolve_name` depuis le calque c (la portée) | `chercher double in #2002` |
+| `<op> … </op>` | une opération de `code_python/convention.py` dans l'essai | `<op> remplacer #1974 $5 </op>` |
+| `ouvrir_sous_tâche <but> #cible clé=valeur…` | un sous-calque, son but ; la fenêtre passe dedans | `ouvrir_sous_tâche mettre_à_jour_appel #1974 nom=strict valeur=False` |
+| `rendre fait\|échec` | un fait `résultat` dans la tâche parente ; ferme la sous-tâche (à la racine : la tâche est rendue) | `rendre fait` |
+| `essayer` / `rembobiner` | garder / jeter l'essai en cours | |
+| `lancer_tests` | contrôle du but, compilation, pytest à la racine ; chaque vérification est un fait | |
+
+Bornes : profondeur 3 ; 80 pas par (sous-)tâche ; 1 500 pas en tout. Au-delà, seuls `rendre` et `rembobiner` restent. `lire #n rôle` et
+`lire $k` ont été ajoutés pour les commits : une opération de commit vise un nœud profond (une partie de la 30ᵉ instruction d'une
+fonction) que la fenêtre ne montre pas ; on y descend partie par partie depuis un nœud visible, jamais par un id que la fenêtre n'a pas
+montré.
+
+## 10.4 — Ce que voit la fenêtre `✅` (`fenetre.py`)
+
+Sept sections, chacune bornée par construction (lignes et largeur fixées) : TÂCHE (le but de chaque cadre de la pile, 160 caractères au
+plus), ÉTAT (profondeur, pas, étape, essai), À FAIRE (le compte des `à_faire` qui restent et les 3 premiers), RENDU (le compte des
+sous-tâches rendues, faites et en échec, et les 3 derniers résumés), NŒUD (la vue du nœud en cours : 12 lignes au plus), RETOURS (les 4
+derniers), VUS (12 nœuds vus récemment, une courte ligne chacun : ce qui reste pointable). Le nombre de sous-tâches finies n'agrandit pas
+la fenêtre : il n'en montre que le compte et les 3 dernières ; le reste est dans le calque de la tâche. Chaque ligne de fait est écrite par
+takalaya (`render_rules`, le gabarit du type de fait). Une fenêtre réelle (jeu final, tâche `paramètre:poc/mesures/erreurs_marcheur.py:cas_de_figure:faute`, pas 23, 971 jetons, 1 542
+caractères : le contrôle vient d'échouer sur la faute de frappe injectée `stirct`, le pas suivant est `rembobiner`) :
+
+    TÂCHE
+      0 ajouter le paramètre « strict » (mot-clé seul, sans défaut) à #383359 fonction cas_de_figure « def cas_de_figure(q: dict, d: dict | None) -> str: » [poc › …
+      1 passer strict=False à l'appel #446043 appel « cas_de_figure(q, d) » [poc › tests › test_erreurs_marcheur.py › test_cas_et_pas] fichier #445966
+    ÉTAT profondeur 1/3 · pas 6 dans la tâche, 22 en tout (bornes 80, 1500) · version du code 1, étape 2 · essai : 4 écritures
+    NŒUD
+    #446043 appel « cas_de_figure(q, d, stirct=False) » [poc › tests › test_erreurs_marcheur.py › test_cas_et_pas]
+      remplacé dans la version par #490222
+      attributs : résolution=interne
+      calque : #445984 fonction test_cas_et_pas
+      dans : #446047 comparaison (gauche)
+      fonction: #446039 nom cas_de_figure « cas_de_figure »
+      argument#1: #446040 nom q « q »
+      argument#2: #446042 nom d « d »
+    RETOURS
+      <op> créer $7 argument_nommé dans=#445984 valeur:$6 nom=stirct </op> → ok : $7 = #490216 (pas 19)
+      <op> créer $8 appel dans=#445984 fonction:#446039 argument#1:#446040 argument#2:#446042 mot_clé#1:$7 résolution=interne </op> → ok : $8 = #490222 (pas 20)
+      <op> remplacer #446043 $8 </op> → ok (pas 21)
+      lancer_tests → échec : contrôle : échec — 1 sur 1 : #446043 l. 11 ; compilation : ok — 2 fichiers (pas 22)
+    VUS #490209 littéral « False » ; #490173 appel « cas_de_figure(q, d, strict=False) » ; #490167 argument_nommé strict « strict=False » ; #490161 littéral « False » ; #383622 appel « cas_de_figure(q, d, strict=False) » ; #490137 paramètre strict « *, strict » ; #490131 nom strict « strict »
+
+**Les éléments** : chaque repère de la fenêtre, dans l'ordre, avec type, nom, rôle (celui par lequel la vue le montre), chemin de calque,
+neuf ou non, calque ou non : la liste parmi laquelle le pilote pointe. La vue d'un nœud donne le **chemin de calque** (`[poc › pkg › a.py ›
+somme]`), le calque où il est rangé (`calque : #1955 fonction somme`, ce qu'un `dans=` désigne), son parent (`dans : #1980 opération_binaire
+(opérande#1)`), ses attributs, ses parties, et pour un calque la ligne `rangs : corps#1–#53, paramètre#1–#2` (la place d'une partie neuve).
+
+## 10.5 — Le masque `✅`
+
+À chaque pas, `Environnement.permis(éléments)` rend, par sorte d'action, les éléments qu'elle peut viser. La grammaire vient des
+règles-nœuds de `schéma:python`, lues une fois (`Grammaire`, écrite dans `grammaire.json`) : `contient` (ce qu'un calque peut recevoir :
+`fonction` contient 40 types), `accepte` / `ordonné` (les rôles d'un type et leur borne : `appel` accepte `fonction` au plus 1, `argument`
+et `mot_clé` ordonnés), `vers` (les types qu'un rôle vise : `mot_clé` vise `argument_nommé`…). L'état dit le reste : `lire_partie` (les
+rôles du nœud en cours), `remplacer` (un nœud de la base par un nœud neuf de la même famille : expression, instruction, motif, structure),
+`renommer` (un `nom`), `délier` (les liens présents d'un calque), `ouvrir_sous_tâche` (les sous-buts que les règles `contient` de
+`schéma:réflexion` permettent, et les éléments du bon type de cible), `rendre` (essai vide), `essayer` / `rembobiner` (essai non vide),
+`lancer_tests` (la version a changé depuis le dernier lancement dans ce cadre). Le nom de `chercher` est du texte.
+
+**Vérifié contre takalaya** : une création hors de la grammaire est refusée par takalaya (« le type argument_nommé n'accepte pas le rôle
+corps », « la cible #97413 du rôle valeur n'a pas le type attendu ») ; mais un `lier` sur un composé ne l'est pas (§10.10) : le masque
+l'interdit (seuls les calques reçoivent `lier`).
+
+## 10.6 — Les vérifications `✅` (`controles.py`)
+
+`lancer_tests` lit le texte que takalaya rend à travers la version, jamais l'état de l'environnement :
+- **le contrôle du but** : `ast` sur le fichier rendu ; l'appel visé est le k-ième appel nommé `double` du fichier (k calculé à la création
+  sur le texte d'origine) ; il doit avoir le mot-clé `strict=False` une fois ; pour un renommage, `tokenize` : autant d'identifiants qu'à
+  l'origine, ceux des occurrences écrits avec le nouveau nom, les autres inchangés ; pour un commit : le fichier rendu = le texte d'après,
+  octet pour octet ; un échec nomme les sites : « 1 sur 5 : #9842 l. 415 » ;
+- **la compilation** de chaque fichier touché ;
+- **pytest** à la racine : les fichiers de test qui touchent ou importent un module touché (3 au plus, chacun ≤ 15 s mesuré seul sur
+  l'instantané ; les 5 fichiers lents — `test_marcheur`, `test_interaction_modele`… — jamais), lancés dans une copie de l'instantané où
+  chaque fichier touché est écrit tel que la version le rend ; « ok » quand aucun test qui réussit sur l'original n'échoue ; gardé par
+  empreinte des textes (le même texte, le même verdict).
+
+## 10.7 — Les tâches et les solveurs `✅` (`taches.py`, `solveurs.py`)
+
+Familles : paramètre (N appelants de 1 à 30, une sous-tâche par appelant), renommage (variable
+locale : une portée ; variable de module : une sous-tâche par portée), remplacement (une sous-tâche pour l'enveloppe, une par fichier
+appelant, et dans chacune une par appel : profondeur 2), commit (les opérations de `differences.rejouer`, une sous-tâche par portée, 15
+opérations au plus). Erreurs injectées : `faute_de_frappe` (le mot-clé `stirct`, l'occurrence `n_rx`, l'appel `f_enveloppe_` : le contrôle
+de la sous-tâche échoue, le solveur rembobine et refait) et `appelant_oublié` (une sous-tâche sautée : le contrôle de la racine nomme
+l'appel, le solveur ouvre la sous-tâche manquante). Partage train / dev / test par fichier (sha256 du chemin : 8/1/1).
+
+
+## 10.8 — Les mesures `✅` (jeu final : `cd poc && ../.venv/bin/python -m reflexion.jeu --sha ae2d2a5… --processus 8`)
+
+L'instantané : `poc/` au commit `ae2d2a5` (`git archive`, 490 042 ids dans la base V3). 1 461 tâches, 73 659 pas ; 272 s avec les
+résultats de pytest déjà gardés (la première passe, où chaque pytest tournait : 1 568 s sur 8 processus) ; 1,35 Go au plus par ouvrier.
+
+**La réussite du solveur écrit à la main** (la référence ; « réussie » = le dernier `lancer_tests` de la racine passe : contrôle,
+compilation, aucun test cassé) :
+
+| famille | tâches | réussies |
+|---|---|---|
+| paramètre (N de 1 à 30) | 735 | 731 (99,5 %) |
+| renommage | 398 | 398 |
+| remplacement (profondeur 2) | 199 | 199 |
+| commit (fichiers de ≤ 150 opérations des commits qui ont des tests) | 129 | 129 |
+
+**Par N** (famille paramètre, sans erreur injectée) : N = 1 : 59/60 ; 2 : 60/60 ; 3 : 60/60 ; 4 : 71/71 ; 5 : 49/49 ; 6 : 34/35 ; 7 à 30 :
+toutes (7 : 20, 8 : 12, 9 : 6, 10 : 13, 11 : 11, 12 : 4, 13 : 7, 15 : 3, 16 : 4, 17 : 3, 18 : 3, 20 : 2, et une tâche à 14, 19, 22, 24, 25,
+29, 30). Les 4 échecs ne dépendent pas de N : (1) N = 6, `declarer_noms_a_chiffres(forme_du_titre(t) for t in …)` — un générateur seul argument ;
+avec le mot-clé, le rendu au plus près écrit `f(x for x in y, strict=False)`, une erreur de syntaxe (le générateur doit alors être entre
+parenthèses ; la règle de rendu ne le sait pas) ; (2) N = 1, `poser_politique_memoire` : `tests/test_execution.py::test_fixer_noeud_dans_un_processus_enfant`
+casse (la fonction est passée à un processus enfant, ce que le filtre par les mentions du nom ne voit pas). Chacun a sa variante à erreur.
+
+**La récursion tient de N = 1 à N = 30**, et **la fenêtre ne grandit pas** : le maximum par tâche, en jetons du tokeniseur du modèle
+d'interaction (BPE 16 000), selon N : N = 1 : 1 149 (60 tâches, 17 pas en moyenne) ; 2–3 : 1 402 (30 pas) ; 4–7 : 1 669 (53 pas) ; 8–15 :
+1 675 (103 pas) ; 16–30 : 1 671 (187 pas). Sur tout le jeu : médiane 984 jetons, p95 1 381, **maximum 1 867 jetons (3 120 caractères)** ;
+la borne par construction (chaque section à son plus long) est d'environ 4 700 caractères. Profondeur : 1 pour paramètre et commit, 0 ou 1
+pour renommage, 2 pour remplacement (la borne est 3). Pas par tâche : médiane 44 (paramètre), 16 (renommage), 43 (remplacement), 119
+(commit) ; maximum 378 (commit), 284 (paramètre N = 30).
+
+**Les erreurs injectées** : lues dans le retour de `lancer_tests` 452 / 452 (le contrôle de la tâche les voit toutes) ; corrigées 450 /
+452 (les 2 restantes sont les deux tâches impossibles ci-dessus) : faute de frappe dans un appel 153/154 (rembobinées : 154), appelant
+oublié 150/151 (le contrôle de la racine nomme l'appel, la sous-tâche manquante est ouverte), faute dans un renommage 98/98, dans un
+remplacement 49/49. **pytest seul les aurait vues 282 fois sur 452 (62 %)** : 91/151, 104/154, 59/98, 28/49 — le reste touche du code
+qu'aucun test rapide n'exécute ; le contrôle propre à la tâche est donc nécessaire.
+
+**Le coût d'un pas** (la fenêtre, le masque, la lecture de l'action, son exécution dans takalaya, l'écriture des faits ; 66 622 pas hors
+`lancer_tests`) : **médiane 1,41 ms, p95 2,62 ms, maximum 36,8 ms ; 66 205 / 66 622 (99,4 %) sous 5 ms** (la cible du plan 1). La part de
+chaque morceau : fenêtre 52,8 % (médiane 0,72 ms), masque 29,7 % (0,43 ms), exécution takalaya 8,2 % (18 µs ; p95 0,37 ms), écriture des
+faits 4,2 % (50 µs), lecture de l'action 3,2 %. Ce qui l'a divisé par 2,4 (médiane 3,4 → 1,4 ms ; p95 38 → 2,6 ms ; maximum 979 → 37 ms) :
+le texte court d'un nœud lu dans la source quand la version n'a rien touché dessous (rendre un fichier entier pour sa première ligne
+coûtait jusqu'à 1 s), une invalidation fine de ces textes, l'index des parents fait une fois. **`lancer_tests`** à part : contrôle médiane
+11 ms (p95 58 ms), compilation 16 ms (p95 49 ms) ; pytest, quand il tourne vraiment, médiane 1,2 s, p95 16 s (première passe).
+
+**Le masque** : 73 062 / 73 659 pas dans le masque (99,19 %) — paramètre 99,94 %, renommage 100 %, remplacement 99,67 %, commit 96,77 %.
+Les pas hors du masque : 511 `lire #n` d'un nœud qu'aucune navigation ne rejoint (un nœud d'un commit sans parent connu dans la base :
+une fonction déplacée, un nœud remplacé), et des `créer` dont une partie n'est plus dans la fenêtre (un appel de plus de 9 arguments dont la
+vue ne montre pas tout). **Déterminisme** : deux passes complètes, avec une autre répartition des tâches entre les 8 processus, rendent les
+mêmes 1 332 trajectoires fabriquées (56 919 pas), action, retour, fenêtre et éléments compris, caractère pour caractère.
+
+## 10.9 — Le jeu pour le pilote `✅` (`poc/data/jeux/reflexion/`, `reflexion/lecture.py`)
+
+`train.jsonl.gz` (1 102 trajectoires, 15,7 Mo), `dev.jsonl.gz` (171), `test.jsonl.gz` (188) ; le partage se fait par fichier (le fichier
+de la fonction visée, ou celui du commit) : un fichier et toutes ses fonctions sont d'un seul côté. Une ligne = une trajectoire : `id`,
+`famille`, `N`, `erreur`, `fichier`, `fonction`, `verdict`, et `pas`, chacun avec `fenêtre` (le texte), `éléments` (repère, type, nom, rôle,
+chemin de calque, neuf, calque : la liste où l'on pointe), `permis` (le masque, en indices d'éléments), `action` (le texte), `pointée`
+(`gabarit` où chaque repère est ⟨k⟩, `pointeurs`, `absents`), `dans_le_masque`, `retour`, `profondeur`, `cadre`, `jetons`, `coût_µs`.
+`grammaire.json` : les sortes d'action, les buts et leurs sous-buts, les bornes, et la grammaire de `schéma:python` (contient, rôles,
+vers, familles). `reflexion/lecture.py` rend chaque pas en exemple de décision pour un encodeur du pilote : la sorte parmi 17 (`lire`,
+…, `op:créer`, `op:remplacer`…), le masque des sortes, le gabarit et les pointeurs — c'est la même forme que l'état du pilote sur 2Wiki
+(`pilote/etat.py` : des éléments pointés, un masque calculé par takalaya), pour le code.
+
+## 10.10 — Les APIs de takalaya qui manquent `⬜` (consignées ; `takalaya/` n'est pas touché par ce chantier)
+
+1. **Lire les liens d'un nœud à travers une version** (`version_links_typed(v, n)`) : sans elle, l'environnement garde ce que la version a
+   ajouté ou retiré (`Etape.liens`) pour que la vue montre le `paramètre#2` neuf d'une fonction.
+2. **Le type et le chemin de calque d'un nœud créé dans une version** (`version_head`, `version_calque_path`) : `calque_path` rend
+   `[nœud]`, `calque_type` rend rien ; l'environnement garde le type et le calque de chaque nœud neuf.
+3. **Le parent de structure d'un nœud** (`parent(n)` → (parent, rôle)) : l'environnement construit un index, fichier par fichier
+   (≈ 20 s pour `poc/`).
+4. **Une version posée sur une version** (la sous-tâche aurait la sienne, versée dans celle de la parente à `rendre`, jetée à l'échec), ou
+   posée sur deux calques (le code et la tâche) : aujourd'hui deux versions et une discipline (essai vide pour ouvrir ou rendre).
+5. **Revenir à une étape gelée** (`rewind_to(v, étape)`) : `rewind_version` ne jette que l'étape ouverte.
+6. **Les ids d'une version jetée ne sont pas rendus** : deux tâches de suite dans un processus n'auraient pas les mêmes ids ; contourné en
+   rechargeant la base avant chaque tâche (0,6 s).
+7. **Les règles des liens** : `version_accumulate` sur un composé n'est ni rendu ni refusé (le rôle non accepté, la cible hors `vers`
+   passent) ; seules les créations sont vérifiées. Le masque l'interdit ; takalaya pourrait le refuser.
+8. **Les faits d'un autre schéma dans un calque** : un `résultat_de_test` de `schéma:exécution` est refusé dans un calque de
+   `schéma:réflexion`, et `adopt_in_schema` refuse un rôle déjà rangé ailleurs ; redéclaré ici sous le même nom.
+9. **La parenthèse d'un générateur** : le rendu au plus près d'un appel `f(x for x in y)` qui reçoit un mot-clé écrit
+   `f(x for x in y, strict=False)` (erreur de syntaxe) ; la règle de rendu de l'appel (D88) devrait parenthéser un générateur qui n'est
+   plus seul argument.
+
+Côté Cortex (consigné pour le chantier du code) : les règles d'attributs de `schéma:python` viennent du code analysé
+(`vers_v3.regles_d_attributs`), pas du langage — dans un projet sans argument nommé, `argument_nommé{nom}` est refusé ; et l'analyseur est
+importé vivant depuis `poc/code_python/` (modifié par un autre chantier pendant ce travail : la même archive a donné 489 867 puis 490 042
+ids quand les commentaires sont devenus des nœuds) : le résumé du jeu note le commit de l'analyseur.
+
+## 10.11 — Ce qui reste `⬜`
+
+1. Le modèle : le pilote du plan 4 entraîné par imitation sur ce jeu, puis renforcement (récompense : le dernier `lancer_tests` de la
+   racine), et la courbe de taille. Ce chantier ne fait que l'environnement et les données.
+2. Des tâches dont le solveur n'est pas un oracle : ici chaque solveur connaît la réponse (le site à changer, les opérations du commit) ;
+   la fenêtre en montre assez pour qu'elle soit lisible (99,2 % des pas dans le masque), mais aucune tâche ne demande de chercher.
+3. Les APIs du §10.10 ; la bascule V3 du `.venv` (le `.so` est chargé par son chemin).
+4. Des familles de plus : ajouter un test, extraire une fonction, déplacer (l'opération `déplacer` de D108).
