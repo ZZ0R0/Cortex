@@ -217,7 +217,7 @@ def main(argv: list[str] | None = None) -> None:
         m.add_argument("--base", type=Path, default=BASE_CANONIQUE)
         m.add_argument("--appareil", default="cuda")
         m.add_argument("--fraction", type=float, default=0.3)
-        m.add_argument("--lot", type=int, default=512)
+        m.add_argument("--lot", type=int, default=128)
         m.add_argument("--limite", type=int, default=None)
         m.add_argument("--nombre", type=int, default=100)
     t = sous.add_parser("temoin")
