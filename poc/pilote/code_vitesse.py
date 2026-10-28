@@ -1,4 +1,4 @@
-"""Le banc de vitesse du réseau du pilote sur le code (PLAN-REFLEXION §4 : un pas < 5 ms ; §14) : le coût du réseau seul, pas par pas, sur
+"""Le banc de vitesse du réseau du pilote sur le code (PLAN-REFLEXION §4 : un pas < 5 ms ; §15) : le coût du réseau seul, pas par pas, sur
 des pas réels des démonstrations (l'état, les nœuds hors de l'état, chaque décision et ses candidats), choix forcés sur ceux du solveur.
 
 À quoi ça sert : en boucle fermée, le coût d'un pas mêle l'environnement (fenêtre, masque, exécution), l'état du pilote et le réseau, et

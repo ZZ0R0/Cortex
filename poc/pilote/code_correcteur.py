@@ -41,6 +41,9 @@ from pilote import code_gel
 
 RACINE_POC = code_gel.RACINE_POC
 FAMILLES_CORRIGEES = ("paramètre", "renommage", "remplacement", "ordre")
+# les arguments de chaque sous-but, dans l'ordre où les solveurs les écrivent (un nœud : « symbole=#id »)
+ARGUMENTS = {"mettre_à_jour_appel": ("nom", "valeur"), "remplacer_dans_fichier": ("ancien", "nouveau"), "remplacer_appel": ("ancien", "nouveau"),
+             "renommer_dans": ("symbole", "ancien", "nouveau"), "vérifier_appel": ("premier", "second"), "créer_enveloppe": ("ancien", "nouveau")}
 _ETAT: dict = {}
 
 
@@ -64,14 +67,41 @@ class Correcteur:
 
     # ── l'entrée ──
     def corriger(self, detail: str) -> str:
-        cadre = self.env.cadre
+        """Dans une sous-tâche : si elle a déjà gardé des écritures (une étape de la version depuis son ouverture, que `rembobiner` ne
+        jette pas), ou si le pilote l'a ouverte sans ses arguments (`ouvrir_sous_tâche vérifier_appel #41088`, sans `premier=…`), elle est
+        rendue « échec » — l'environnement revient alors à son ouverture (D111) — et rouverte avec les arguments du but ; puis la
+        correction de sa sorte."""
+        env = self.env
+        cadre = env.cadre
         if cadre.profondeur == 0:
             regle = getattr(self, f"racine_{cadre.sorte}", None)
             return regle(detail) if regle else f"sans règle : racine {cadre.sorte}"
         regle = getattr(self, f"cadre_{cadre.sorte}", None)
         if regle is None:
             return f"sans règle : {cadre.sorte}"
+        manquants = [k for k in ARGUMENTS.get(cadre.sorte, ()) if k not in cadre.args]
+        repere = getattr(cadre, "repere", None)
+        gardees = repere is not None and env.m.version_step_count(env.v_code) > repere
+        if manquants or gardees:
+            sorte, cible, args = cadre.sorte, cadre.cible, self.arguments(cadre)
+            self.faire("rendre échec")
+            if not self._ouvrir(self.ouverture(sorte, cible, args)):
+                return "réouverture refusée"
+            self.rouverte = True
         return regle(detail)
+
+    def arguments(self, cadre=None) -> dict:
+        """Les arguments du cadre, complétés par ceux du but de la tâche (les mêmes noms : `nom`, `valeur`, `ancien`, `nouveau`,
+        `premier`, `second`, `symbole`)."""
+        cadre = cadre or self.env.cadre
+        return {**self.env.pile[0].args, **cadre.args}
+
+    def ouverture(self, sorte: str, cible: int, args: dict) -> str:
+        morceaux = [f"ouvrir_sous_tâche {sorte} #{cible}"]
+        for k in ARGUMENTS.get(sorte, ()):
+            x = args[k]
+            morceaux.append(f"{k}=#{x}" if k == "symbole" else f"{k}={x}")
+        return " ".join(morceaux)
 
     def rembobiner(self) -> None:
         if self.env.ouvert.ecritures:
@@ -102,7 +132,7 @@ class Correcteur:
         if env.remplacant(a) is not None:
             return "appel déjà remplacé par une copie gardée"
         self.faire(f"lire #{a}")
-        ops, _ = ops_d_un_appel_neuf(env, a, suivant(env), (c.args["nom"], c.args["valeur"]))
+        ops, _ = ops_d_un_appel_neuf(env, a, suivant(env), (self.arguments()["nom"], self.arguments()["valeur"]))
         return self.finir(ops)
 
     def cadre_remplacer_appel(self, detail: str = "") -> str:
@@ -113,7 +143,7 @@ class Correcteur:
         nom = next((x for r, x in env.parties(a) if r == "fonction"), None)
         if nom is None or env.remplacant(nom) is not None:
             return "nom de l'appel introuvable ou déjà remplacé"
-        return self.finir([f"<op> renommer ${suivant(env)} #{nom} {c.args['nouveau']} </op>"])
+        return self.finir([f"<op> renommer ${suivant(env)} #{nom} {self.arguments()['nouveau']} </op>"])
 
     def cadre_créer_enveloppe(self, detail: str = "") -> str:
         from reflexion.solveurs import ops_d_enveloppe
@@ -123,19 +153,19 @@ class Correcteur:
             return "noms neufs déjà pris"
         fichier = env.calque_de(c.cible)
         self.faire(f"lire #{fichier}")
-        return self.finir(ops_d_enveloppe(env, fichier, c.args["ancien"], c.args["nouveau"], c.cible))
+        return self.finir(ops_d_enveloppe(env, fichier, self.arguments()["ancien"], self.arguments()["nouveau"], c.cible))
 
     def cadre_renommer_dans(self, detail: str = "") -> str:
         from reflexion.solveurs import prochain_a_faire
         env, c = self.env, self.env.cadre
-        s, p = c.args.get("symbole"), c.cible
+        s, p = self.arguments().get("symbole"), c.cible
         self.rembobiner()
         if not env.journal.membres(c.calque, "à_faire"):
             self.faire(f"lecteurs #{s} in #{p}")
         k, vus = suivant(env), set()
         while (o := prochain_a_faire(env, vus)) is not None:
             vus.add(o)
-            if not self.ok(f"<op> renommer ${k} #{o} {c.args['nouveau']} </op>"):
+            if not self.ok(f"<op> renommer ${k} #{o} {self.arguments()['nouveau']} </op>"):
                 self.rembobiner()
                 self.faire("rendre échec")
                 return "opération refusée"
@@ -145,7 +175,7 @@ class Correcteur:
     def cadre_vérifier_appel(self, detail: str = "") -> str:
         from reflexion.recherche import va_avec
         env, c = self.env, self.env.cadre
-        a, premier, second = c.cible, c.args["premier"], c.args["second"]
+        a, premier, second = c.cible, self.arguments()["premier"], self.arguments()["second"]
         f = env.pile[0].cible
         self.rembobiner()
         if env.remplacant(a) is not None:
@@ -169,7 +199,7 @@ class Correcteur:
         `remplacer_appel` chacun, comme le solveur), `lancer_tests`, `rendre`."""
         from reflexion.solveurs import ID, faire_toutes, ops_d_import, prochain_a_faire
         env, c = self.env, self.env.cadre
-        fichier, ancien, nouveau = c.cible, c.args["ancien"], c.args["nouveau"]
+        fichier, ancien, nouveau = c.cible, self.arguments()["ancien"], self.arguments()["nouveau"]
         f = env.pile[0].cible
         self.rembobiner()
         if fichier != env.calque_de(f) and ("n'est pas importé" in detail or "import manquant" in detail or not detail):
@@ -259,6 +289,41 @@ class Correcteur:
             r = self.cadre_remplacer_dans_fichier(detail)
             if r != "corrigée":
                 return f"fichier {fichier} : {r}"
+        return self._rendre_la_racine()
+
+    def racine_renommer_symbole(self, detail: str) -> str:
+        """Les occurrences que le contrôle nomme (« 2 fautes : #o « nom » … ») : renommées à la racine si la tâche n'a qu'une portée
+        (le solveur y travaille sans sous-tâche), sinon dans la sous-tâche `renommer_dans` de leur portée (rouverte)."""
+        from reflexion.solveurs import prochain_a_faire
+        env, c = self.env, self.env.cadre
+        nommes = [o for o in self._nommes(detail) if env.remplacant(o) is None]
+        if not nommes:
+            return "aucune occurrence nommée à reprendre"
+        self.rembobiner()
+        if self.tache.get("N", 0) <= 1:
+            k = suivant(env)
+            for o in nommes:
+                if not self.ok(f"<op> renommer ${k} #{o} {c.args['nouveau']} </op>"):
+                    return "opération refusée"
+                k += 1
+            if env.ouvert.ecritures:
+                self.faire("essayer")
+            return self._rendre_la_racine()
+        portees = [env.journal.partie(f, "site") for f in env.journal.membres(c.calque, "à_faire")]
+        reprises = []
+        for o in nommes:
+            chemin = set(env.m.calque_path(o)) | {env.calque_de(o)}
+            p = next((x for x in portees if x in chemin), None)
+            if p is None:
+                return "portée de l'occurrence introuvable"
+            if p not in reprises:
+                reprises.append(p)
+        for p in reprises:
+            if not self._ouvrir(self.ouverture("renommer_dans", p, c.args)):
+                return "ouverture refusée"
+            r = self.cadre_renommer_dans()
+            if r != "corrigée":
+                return f"portée {p} : {r}"
         return self._rendre_la_racine()
 
     def racine_corriger_ordre(self, detail: str) -> str:
@@ -365,13 +430,14 @@ def main() -> None:
     liste = [t for t in travaux(bilans, par_tache=arguments.par_tache, splits=tuple(arguments.splits.split(",")))
              if t["tâche"] in _ETAT["taches"]]
     print(f"{len(liste)} points d'erreur ; préparation {time.perf_counter() - debut:.0f} s", flush=True)
-    pas, issues, par_famille, divergences = [], Counter(), Counter(), 0
+    pas, issues, par_famille, divergences, par_travail = [], Counter(), Counter(), 0, []
     for travail, brut in executer_avec_delai(liste, arguments.processus, arguments.delai, fonction=jouer):
         if brut is None:
             issues["tuée au délai"] += 1
             continue
         r = pickle.loads(zlib.decompress(brut))
         issues[r["issue"] if r["issue"] in ("corrigée",) else str(r["issue"])[:80]] += 1
+        par_travail.append((r["travail"], r.get("sorte du cadre"), r.get("profondeur"), r["issue"], travail["prefixe"][-1][1][:200]))
         divergences += r["divergé"] is not None
         if r["issue"] == "corrigée":
             par_famille[r["famille"]] += 1
@@ -385,6 +451,7 @@ def main() -> None:
               "traits": sorted(_ETAT["traits"]), "bilans": [str(c) for c in arguments.bilans],
               "secondes": round(time.perf_counter() - debut)}
     (arguments.sortie / "resume.json").write_text(json.dumps(resume, ensure_ascii=False, indent=1), encoding="utf-8")
+    (arguments.sortie / "travaux.json").write_text(json.dumps(par_travail, ensure_ascii=False, indent=0), encoding="utf-8")
     print(json.dumps(resume, ensure_ascii=False, indent=1))
 
 

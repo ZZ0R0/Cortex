@@ -318,7 +318,8 @@ def jouer(tache: dict) -> bytes:
         from pilote.code_renforcer import graine, tireur
         choisir = tireur(graine(tache["id"], "tirage", tirage), _ETAT.get("température", 1.0))
     try:
-        bilan = episode(env, pilote, prefixe=_ETAT.get("préfixes", {}).get(tache["id"]), choisir=choisir)
+        bilan = episode(env, pilote, prefixe=_ETAT.get("préfixes", {}).get(tache["id"]), choisir=choisir,
+                        pas_max=_ETAT.get("pas_max"), temps_max=_ETAT.get("temps_max", TEMPS_MAX))
         bilan["tirage"] = tirage
         if choisir is not None:               # les tableaux des choix ne servent qu'au renforcement : pas gardés ici
             for p in bilan["trajectoire"]:
@@ -447,6 +448,8 @@ def main() -> None:
                         help="chaque tâche jouée N fois en TIRANT les choix (softmax des scores / `--temperature`), une graine par tirage : "
                              "des états que le glouton ne visite pas (les erreurs que le correcteur reprend)")
     parser.add_argument("--temperature", type=float, default=1.0)
+    parser.add_argument("--pas-max", type=int, default=None, help="pas au plus par tâche (la borne de l'environnement par défaut : 1 500)")
+    parser.add_argument("--temps-max", type=float, default=TEMPS_MAX, help="secondes au plus par épisode")
     parser.add_argument("--familles", default=None, help="familles jouées, séparées par des virgules (toutes par défaut)")
     parser.add_argument("--reprendre-apres-erreur", action="store_true",
                         help="les variantes à erreur injectée : le solveur joue jusqu'à l'échec qui révèle l'erreur, le pilote reprend")
@@ -482,6 +485,7 @@ def main() -> None:
         taches = [t for t in taches if t["famille"] in set(arguments.familles.split(","))]
     if arguments.limite:
         taches = taches[:: max(1, len(taches) // arguments.limite)][:arguments.limite]
+    _ETAT["pas_max"], _ETAT["temps_max"] = arguments.pas_max, arguments.temps_max
     if arguments.tirer:
         _ETAT["température"] = arguments.temperature
         taches = [{**t, "tirage": k} for t in taches for k in range(arguments.tirer)]

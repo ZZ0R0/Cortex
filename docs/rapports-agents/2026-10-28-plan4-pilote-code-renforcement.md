@@ -95,6 +95,13 @@ leurs scores différaient au dernier chiffre et l'argmax tombait sur le second).
   charge 30 à 35) : **total médiane 6,4 ms (p95 12,0)** ; réseau 2,7 ms, état du pilote 1,5 ms, fenêtre et masque 1,46 ms, exécution
   0,32 ms. (Le 2,2 M d'avant ces changements : 17,6 ms.)
 
+Ensuite (14 h 10) : l'affine de chaque norme suivie d'une couche linéaire y est replié (`x·w + b` puis `@ W + c` = `x @ (w·W) + (b @ W
++ c)` : deux opérations de moins par norme, 5 par décision) ; les parties d'un nœud et le test « valeur sans blanc » gardés le temps du
+pas ; la taille de la fenêtre en jetons (une mesure du rapport, 1,5 à 3 ms par pas de tokeniseur, hors du coût mesuré mais du temps réel)
+n'est plus calculée qu'un pas sur dix. **Vérifié sur v1** (le 2,2 M du jeu v1, gel `9f51f22`, avec ces changements) : **0 trajectoire
+différente sur 224 (13 553 pas), 215 / 215**. Banc du réseau seul, machine calme (charge 4 à 5, 14 h 21) : 2,2 M ancienne voie 6,5 ms →
+**0,41 M numpy 1,43 ms** par pas (p95 2,96 ; sans le cache des lignes, qui sert en boucle fermée).
+
 ### 2.6 — Les arguments échangés : un trait et plus de démonstrations (14 h 00 – 14 h 25)
 
 **De quoi on parle, sur un cas** (train, `ordre:poc/code_python/analyseur.py:AnalyseFichier.texte`) : la définition est
@@ -140,6 +147,36 @@ Le 0,41 M avec trait sur les 973 tâches du train (sans commits ni variantes à 
 jamais sur le train** : 4 tâches où un de ses `lancer_tests` échoue (paramètre 1, remplacement 2, nom mort 1), dont une remplacement qui
 reboucle 352 fois sur le même appel (`#310997`, compilation en échec). Ses erreurs sont sur le dev et le test (généralisation), pas sur le
 train : la boucle gloutonne sur le train ne donne presque aucun état d'erreur à corriger. D'où les tirages (§2.8).
+
+### 2.8 — L'imitation corrective : tirages, correcteur (14 h 20 – 14 h 50)
+
+**Les états d'erreur du train.** La boucle gloutonne n'en donne presque pas (§2.7). Les tirages en donnent : chaque tâche du train des
+familles paramètre, renommage, remplacement, ordre, nom mort jouée 2 fois en TIRANT chaque choix (softmax des scores / 1,5 ; une graine par
+tâche et par tirage, sha256 : rejouable ; `code_boucle --tirer 2 --temperature 1.5 --pas-max 250`) : 1 394 / 1 510 épisodes réussis,
+**124 épisodes avec une erreur du pilote** (remplacement 82, paramètre 22, ordre 11, renommage 8, nom mort 1), 21 réussis quand même. (Un
+premier lancement sans borne de pas a été arrêté : des épisodes tirés erraient jusqu'aux 1 500 pas, 8 min chacun.)
+
+**Le correcteur** (`pilote/code_correcteur.py`) : pour chaque point d'erreur (un `lancer_tests` du pilote en échec ; au plus 3 par
+épisode), la trajectoire du pilote est rejouée jusqu'à ce pas (retours comparés : 0 rejeu divergé sur 328), puis le correcteur joue la
+correction, enregistrée pas à pas par `EnregistreurDuPilote` (l'état et la grammaire de la boucle fermée). Les règles, par sorte de cadre
+(les briques des solveurs gelés) : dans une sous-tâche, `rembobiner` l'essai et refaire ce que le solveur y fait ; si la sous-tâche a déjà
+GARDÉ des écritures (une étape de la version depuis son ouverture) ou a été ouverte sans ses arguments, `rendre échec` — l'environnement
+revient alors à son ouverture (D111) — puis la rouvrir avec les arguments du but et la refaire ; à la racine, ouvrir la sous-tâche que le
+contrôle nomme (appels sans le mot-clé, fichier où l'import manque, appel dans le mauvais ordre, occurrences mal renommées). Une correction
+est gardée si le cadre est rendu « fait » après un `lancer_tests` juste (ou la tâche, à la racine).
+
+Exemple réel (train, `remplacement:poc/code_python/analyseur.py:categorie_de_module`, tirage 1) : dans la sous-tâche
+`remplacer_dans_fichier #5124`, le pilote a créé deux `nom` neufs, copié l'un, puis `<op> remplacer #5150 $13 </op>` (un nœud remplacé par
+le renvoi de l'enveloppe) et gardé l'essai (`essayer`) ; le test de la sous-tâche suivante échoue (« 2 appels nommés categorie_de_module/
+categorie_de_module_enveloppe au lieu de 1 »). `rembobiner` ne jette pas ce qui est gardé : le correcteur rend la sous-tâche « échec »
+(la version revient à son ouverture) et la rouvre.
+
+**Bilan** (`data/jeux/pilote/code-v2o-corrections-1/`, 181 s sur 24 ouvriers) : 328 points d'erreur, **161 corrigés** (remplacement 111,
+ordre 28, paramètre 21, renommage 1), **2 241 pas**, 0 hors de la grammaire du pilote. Les 167 autres : l'erreur est hors du cadre où le
+test échoue (la racine a écrit le paramètre deux fois : « duplicate argument 'objet' » ; une sous-tâche sœur a gardé un appel cassé : « ne
+s'analyse plus ») — 51 « test en échec après la correction » ; le nom d'appel déjà remplacé par un renommage gardé ailleurs (37) ; un
+contrôle de racine qui ne nomme ni fichier ni appel (28). Une première version sans la réouverture et sans les arguments du but : 126
+corrigés (19 levaient `KeyError: 'nouveau'` : une sous-tâche ouverte sans ses arguments).
 
 ## 3. Ce qui reste
 

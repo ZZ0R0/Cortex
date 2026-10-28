@@ -77,7 +77,8 @@ def jouer_tire(travail: dict) -> bytes:
         return zlib.compress(pickle.dumps(sortie))
     env = Environnement(monde, tache, lanceur_de_tests=tests)
     try:
-        b = episode(env, _ETAT["pilote"], choisir=tireur(travail["graine"], _ETAT.get("température", 1.0)), mesurer_jetons=False)
+        b = episode(env, _ETAT["pilote"], choisir=tireur(travail["graine"], _ETAT.get("température", 1.0)), mesurer_jetons=False,
+                    pas_max=_ETAT.get("pas_max"), temps_max=_ETAT.get("temps_max", 600.0))
         reussie = b["réussie"] and critere(tache["famille"], issue(env, tache))
         sortie.update({"réussie": reussie, "nombre de pas": b["pas"], "exception": b["exception"],
                        "récompense": float(reussie) - PENALITE * b["pas"],
@@ -110,7 +111,9 @@ def perte_ponderee(reseau, lot: dict, poids):
     e = torch.exp(scores - haut[g])
     tous = torch.zeros(G, dtype=scores.dtype).index_add(0, g, e)
     bons = torch.zeros(G, dtype=scores.dtype).index_add(0, g, e * lot["cible"])
-    logp = (torch.log(bons.clamp(min=1e-30)) - torch.log(tous)) * lot["masque_d"].reshape(-1)
+    actives = lot["masque_d"].reshape(-1)
+    # une décision de remplissage (au-delà de la dernière d'un pas) n'a aucun candidat : tous = 0, log = −∞ ; écartée par `where`
+    logp = torch.where(actives, torch.log(bons.clamp(min=1e-30)) - torch.log(tous.clamp(min=1e-30)), torch.zeros_like(tous))
     par_pas = logp.reshape(B, D).sum(1)
     return -(poids * par_pas).sum() / B
 
@@ -121,7 +124,7 @@ def main() -> None:
     parser.add_argument("--modele", type=Path, required=True)
     parser.add_argument("--jeu", choices=("v1", "v2"), default="v2")
     parser.add_argument("--bilans", type=Path, nargs="*", default=[],
-                        help="une boucle fermée gloutonne du modèle sur le train : seules ses tâches ratées ou à erreur sont jouées, plus "
+                        help="une boucle fermée gloutonne du modèle sur le train : seules ses tâches ratées ou à erreur (hors faute) sont jouées, plus "
                              "`--reussies` tâches réussies tirées")
     parser.add_argument("--reussies", type=int, default=100)
     parser.add_argument("--familles", default="paramètre,renommage,remplacement,faute,nom_mort,ordre")
@@ -130,6 +133,8 @@ def main() -> None:
     parser.add_argument("--temperature", type=float, default=1.0)
     parser.add_argument("--processus", type=int, default=24)
     parser.add_argument("--delai", type=float, default=600.0)
+    parser.add_argument("--pas-max", type=int, default=400, help="pas au plus par épisode tiré (une errance est un échec)")
+    parser.add_argument("--temps-max", type=float, default=300.0)
     parser.add_argument("--taux", type=float, default=1e-4)
     parser.add_argument("--epoques", type=int, default=2, help="passes sur les pas gardés d'une itération")
     parser.add_argument("--lot", type=int, default=64)
@@ -139,6 +144,7 @@ def main() -> None:
     parser.add_argument("--fils", type=int, default=8)
     parser.add_argument("--graine", type=int, default=0)
     parser.add_argument("--nom", required=True)
+    parser.add_argument("--limite", type=int, default=None, help="au plus N tâches jouées (essai)")
     arguments = parser.parse_args()
     debut = time.perf_counter()
     random.seed(arguments.graine)
@@ -155,6 +161,7 @@ def main() -> None:
     _ETAT.update(code_demonstrations._ETAT)
     _ETAT["taches"] = {t["id"]: t for t in taches}
     _ETAT["température"] = arguments.temperature
+    _ETAT["pas_max"], _ETAT["temps_max"] = arguments.pas_max, arguments.temps_max
     familles = set(arguments.familles.split(","))
     reseau = charger_reseau(arguments.modele)
     d = torch.load(arguments.modele, map_location="cpu", weights_only=False)
@@ -163,12 +170,16 @@ def main() -> None:
     candidates = sorted(t["id"] for t in taches if t["split"] == "train" and t["famille"] in familles and t.get("erreur") is None)
     if arguments.bilans:
         bilans = {b["id"]: b for chemin in arguments.bilans for b in pickle.load(open(chemin, "rb"))}
-        dures = [i for i in candidates if i in bilans and (not bilans[i]["réussie"] or bilans[i]["lancer_tests en échec"] > 0)]
+        # « dures » : ratées par le glouton, ou à erreur hors de la faute (dans la faute, un test en échec est le chemin normal)
+        dures = [i for i in candidates if i in bilans and (not bilans[i]["réussie"] or (bilans[i]["lancer_tests en échec"] > 0
+                                                                                        and bilans[i]["famille"] != "faute"))]
         faciles = [i for i in candidates if i in bilans and i not in set(dures)]
         random.Random(arguments.graine).shuffle(faciles)
         jouees = sorted(dures + faciles[:arguments.reussies])
     else:
         dures, jouees = [], candidates
+    if arguments.limite:
+        jouees = jouees[:arguments.limite]
     ancre_dossier = arguments.demonstrations or (RACINE_POC / d["démonstrations"])
     ancre = charger("train", ancre_dossier, familles)
     for c in arguments.corrections:
@@ -185,31 +196,38 @@ def main() -> None:
         reseau.eval()
         _ETAT["pilote"] = Pilote(reseau, vocabulaire, _ETAT["jetons"])
         liste = [{"tâche": i, "k": k, "graine": graine(i, it, k, arguments.graine)} for i in jouees for k in range(arguments.k)]
-        par_tache: dict[str, list] = {}
-        exceptions = 0
-        for travail, brut in executer_avec_delai(liste, arguments.processus, arguments.delai, fonction=jouer_tire):
-            r = pickle.loads(zlib.decompress(brut)) if brut is not None else {"travail": travail, "récompense": 0.0, "réussie": False,
-                                                                                "pas": [], "nombre de pas": 0, "exception": "délai"}
-            exceptions += bool(r["exception"])
-            par_tache.setdefault(travail["tâche"], []).append(r)
         exemples, bilan = [], Counter()
-        for i in sorted(par_tache):
-            rs = par_tache[i]
+        exceptions, recompense_totale = 0, 0.0
+        en_cours: list = []
+
+        def clore(rs: list) -> None:
+            """Les K épisodes d'une tâche sont là : leurs avantages (RLOO) ; seuls les pas des épisodes d'avantage non nul sont gardés
+            (une tâche traitée dès qu'elle est complète : la mémoire ne garde pas les pas de toutes les tâches)."""
+            nonlocal recompense_totale
             recompenses = [r["récompense"] for r in rs]
+            recompense_totale += sum(recompenses)
             bilan["épisodes"] += len(rs)
             bilan["réussis"] += sum(r["réussie"] for r in rs)
             bilan["tâches avec au moins un réussi"] += any(r["réussie"] for r in rs)
             bilan["tâches toutes réussies"] += all(r["réussie"] for r in rs)
             if len(set(round(x, 9) for x in recompenses)) <= 1:
-                continue
+                return
             bilan["tâches qui apprennent"] += 1
             somme = sum(recompenses)
             for r in rs:
                 avantage = r["récompense"] - (somme - r["récompense"]) / max(1, len(rs) - 1)
-                if abs(avantage) < 1e-9:
-                    continue
-                for p in r["pas"]:
-                    exemples.append(en_exemple(p, avantage))
+                if abs(avantage) >= 1e-9:
+                    exemples.extend(en_exemple(p, avantage) for p in r["pas"])
+        for travail, brut in executer_avec_delai(liste, arguments.processus, arguments.delai, fonction=jouer_tire):
+            r = pickle.loads(zlib.decompress(brut)) if brut is not None else {"travail": travail, "récompense": 0.0, "réussie": False,
+                                                                                "pas": [], "nombre de pas": 0, "exception": "délai"}
+            exceptions += bool(r["exception"])
+            if en_cours and en_cours[0]["travail"]["tâche"] != travail["tâche"]:
+                clore(en_cours)
+                en_cours = []
+            en_cours.append(r)
+        if en_cours:
+            clore(en_cours)
         bilan["pas gardés"] = len(exemples)
         # la mise à jour : lots des pas tirés (pondérés) + lots de l'ancre (imitation)
         reseau.train()
@@ -231,7 +249,7 @@ def main() -> None:
                 torch.nn.utils.clip_grad_norm_(reseau.parameters(), 1.0)
                 optimiseur.step()
         ligne = {"itération": it + 1, **dict(bilan), "exceptions": exceptions,
-                 "récompense moyenne": round(sum(r["récompense"] for rs in par_tache.values() for r in rs) / max(1, bilan["épisodes"]), 4),
+                 "récompense moyenne": round(recompense_totale / max(1, bilan["épisodes"]), 4),
                  "perte renforcement": round(sum(pertes_r) / max(1, len(pertes_r)), 5),
                  "perte imitation": round(sum(pertes_i) / max(1, len(pertes_i)), 5), "secondes": round(time.perf_counter() - t0)}
         journal["itérations"].append(ligne)

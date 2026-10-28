@@ -1,4 +1,4 @@
-"""L'inférence rapide du pilote sur le code (PLAN-REFLEXION §4, budget d'un pas < 5 ms ; §14) : les mêmes poids que `PiloteCode`
+"""L'inférence rapide du pilote sur le code (PLAN-REFLEXION §4, budget d'un pas < 5 ms ; §15) : les mêmes poids que `PiloteCode`
 (`code_modele.py`), lus autrement, pour qu'un pas coûte le moins d'appels possible.
 
 À quoi ça sert : en boucle fermée, une action est une suite de décisions (la sorte, puis le calque, le type, chaque partie… : 1 à 30) ;
