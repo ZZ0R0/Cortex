@@ -74,6 +74,19 @@ class Noeud:
     renvois: list = field(default_factory=list)
 
 
+def debuts_des_lignes(source: bytes) -> list[int]:
+    """Les octets où commence chaque ligne (0, puis après chaque `\n`).
+
+    Exemple : `debuts_des_lignes(b"a\nbc\n")` → `[0, 2, 5]`. Ce qu'elle fait : `bytes.find` de saut en saut (pas une boucle par octet).
+    """
+    debuts = [0]
+    i = source.find(b"\n")
+    while i >= 0:
+        debuts.append(i + 1)
+        i = source.find(b"\n", i + 1)
+    return debuts
+
+
 class Jetons:
     """Les jetons de `tokenize` d'un fichier, avec leurs positions en octets.
 
@@ -86,6 +99,9 @@ class Jetons:
     def __init__(self, source: bytes, debuts_lignes: list[int], bom: int = 0):
         lignes = source.split(b"\n")
         textes = [ligne.decode("utf-8") for ligne in lignes]
+        # une ligne en ASCII : une colonne en caractères est une colonne en octets, bornée à la ligne comme la tranche `[:c]` (le jeton
+        # NEWLINE finit après le `\n`, que `split` retire) ; sinon le préfixe est encodé
+        ascii_ = [ligne.isascii() for ligne in lignes]
         if bom:                                 # `tokenize` compte les colonnes de la première ligne sans la marque d'ordre des octets
             textes[0] = textes[0][1:]
             debuts_lignes = [debuts_lignes[0] + bom] + debuts_lignes[1:]
@@ -94,8 +110,14 @@ class Jetons:
             if jeton.type in (tokenize_stdlib.ENCODING, tokenize_stdlib.ENDMARKER):
                 continue
             (l1, c1), (l2, c2) = jeton.start, jeton.end
-            debut = debuts_lignes[l1 - 1] + len(textes[l1 - 1][:c1].encode("utf-8")) if l1 - 1 < len(textes) else len(source)
-            fin = debuts_lignes[l2 - 1] + len(textes[l2 - 1][:c2].encode("utf-8")) if l2 - 1 < len(textes) else len(source)
+            if l1 - 1 < len(textes):
+                debut = debuts_lignes[l1 - 1] + (min(c1, len(lignes[l1 - 1])) if ascii_[l1 - 1] else len(textes[l1 - 1][:c1].encode("utf-8")))
+            else:
+                debut = len(source)
+            if l2 - 1 < len(textes):
+                fin = debuts_lignes[l2 - 1] + (min(c2, len(lignes[l2 - 1])) if ascii_[l2 - 1] else len(textes[l2 - 1][:c2].encode("utf-8")))
+            else:
+                fin = len(source)
             self.liste.append((jeton.type, jeton.string, debut, fin))
         self.debuts = [j[2] for j in self.liste]
 
@@ -151,10 +173,7 @@ class AnalyseFichier:
         self.schema = projet.schema
         self.chemin = chemin_relatif
         self.source = source
-        self.debuts_lignes = [0]
-        for i, octet in enumerate(source):
-            if octet == 10:
-                self.debuts_lignes.append(i + 1)
+        self.debuts_lignes = debuts_des_lignes(source)
         self.arbre = ast.parse(source, filename=chemin_relatif, type_comments=False)
         self.bom = 3 if source.startswith(b"\xef\xbb\xbf") else 0     # `ast` et `tokenize` comptent la ligne 1 sans la marque (U+FEFF)
         self.jetons = Jetons(source, self.debuts_lignes, self.bom)
@@ -941,7 +960,7 @@ class Projet:
         self.style = style or STYLE_PAR_DEFAUT          # le style d'écriture (schema.STYLES) : les gabarits et les lignes vides d'avant un def
         self.config = config or PROJETS[nom]
         self.racine: Path = self.config["racine"]
-        self.schema = schema or Schema.depuis(operations_du_schema(style=self.style))
+        self.schema = schema or schema_du_style(self.style)
         self.noeuds: dict[int, Noeud] = {}
         self.prochain = 1
         self.rangs: Counter = Counter()
@@ -1560,12 +1579,35 @@ def categorie_de_module(premier: str, projet: Projet) -> str:
     racine = projet.racine / projet.config["modules"]
     if list(racine.glob(premier + ".*.so")) or (racine / (premier + ".so")).exists():
         return "compilé dans le dossier"
-    try:
-        if importlib.util.find_spec(premier) is not None:
-            return "installé"
-    except (ImportError, ValueError):
-        pass
-    return "introuvable"
+    return "installé" if module_installe(premier) else "introuvable"
+
+
+_SCHEMAS: dict[str, Schema] = {}
+
+
+def schema_du_style(style: str) -> Schema:
+    """Le schéma relu d'un style, une fois par processus (0,5 ms par `Projet`, deux par fichier du jeu de modifications) : un `Schema`
+    n'est écrit que par `Schema.depuis`, l'analyseur ne fait que le lire."""
+    if style not in _SCHEMAS:
+        _SCHEMAS[style] = Schema.depuis(operations_du_schema(style=style))
+    return _SCHEMAS[style]
+
+
+_MODULES_INSTALLES: dict[str, bool] = {}
+
+
+def module_installe(premier: str) -> bool:
+    """`importlib.util.find_spec` trouve-t-il ce module ? Gardé pour le processus (le jeu de modifications de CommitPackFT le demande
+    7 810 fois sur 600 fichiers : 1,3 s ; les chemins de recherche ne changent pas pendant une analyse).
+
+    Exemple : `module_installe("numpy")` vrai dans le `.venv` ; `module_installe("model")` faux.
+    """
+    if premier not in _MODULES_INSTALLES:
+        try:
+            _MODULES_INSTALLES[premier] = importlib.util.find_spec(premier) is not None
+        except (ImportError, ValueError):
+            _MODULES_INSTALLES[premier] = False
+    return _MODULES_INSTALLES[premier]
 
 
 def main() -> None:

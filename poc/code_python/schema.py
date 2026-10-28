@@ -485,12 +485,32 @@ def parties_du_schema() -> dict[str, dict[str, bool]]:
     return parties
 
 
+_MORCEAUX_DU_SCHEMA: dict[str, tuple[list[dict], list[dict]]] = {}
+
+
 def operations_du_schema(rangs: dict[str, int] | None = None, style: str = STYLE_PAR_DEFAUT) -> list[dict]:
     """Les opérations qui déclarent `schéma:python` : le schéma, ses types, ses rôles (avec les rôles de rang utilisés), ses règles.
 
     Exemple : `operations_du_schema({"argument": 3})` contient `{"op": "declarer_role", "role": "argument#3", "base": "argument",
     "rang": 3, …}`. `rangs` = le plus grand rang utilisé par rôle (l'analyseur le compte) ; les rôles de rang sont créés à la demande (F5).
+    Ce qu'elle fait : ce qui précède et ce qui suit les rôles de rang ne dépend que du style : calculé une fois par style
+    (`morceaux_du_schema`, 0,4 ms par appel, deux appels par fichier analysé), recopié (un dict neuf par opération) ; les rôles de rang
+    entre les deux.
     """
+    if style not in _MORCEAUX_DU_SCHEMA:
+        _MORCEAUX_DU_SCHEMA[style] = morceaux_du_schema(style)
+    avant, apres = _MORCEAUX_DU_SCHEMA[style]
+    operations = [dict(o) for o in avant]
+    for role, plus_grand in sorted((rangs or {}).items()):
+        for rang in range(1, plus_grand + 1):
+            operations.append({"op": "declarer_role", "schema": NOM_DU_SCHEMA, "role": f"{role}#{rang}", "sorte": "structure",
+                               "base": role, "rang": rang})
+    operations += [dict(o) for o in apres]
+    return operations
+
+
+def morceaux_du_schema(style: str) -> tuple[list[dict], list[dict]]:
+    """Les opérations du schéma d'un style, sans les rôles de rang : celles d'avant (schéma, types, rôles) et celles d'après (règles)."""
     s = NOM_DU_SCHEMA
     operations: list[dict] = [{"op": "declarer_schema", "schema": s, "sous_calques": ["types", "rôles"],
                                "doc": "le vocabulaire de Python : types de nœuds, rôles, règles de contenance et de résolution"}]
@@ -502,10 +522,7 @@ def operations_du_schema(rangs: dict[str, int] | None = None, style: str = STYLE
         operations.append({"op": "declarer_role", "schema": s, "role": role, "sorte": "structure", "doc": ROLES_HORS_AST.get(role, "")})
     for role, doc in ROLES_RENVOI.items():
         operations.append({"op": "declarer_role", "schema": s, "role": role, "sorte": "renvoi", "doc": doc})
-    for role, plus_grand in sorted((rangs or {}).items()):
-        for rang in range(1, plus_grand + 1):
-            operations.append({"op": "declarer_role", "schema": s, "role": f"{role}#{rang}", "sorte": "structure", "base": role,
-                               "rang": rang})
+    avant, operations = operations, []
     for calque, contenus in CONTENANCE.items():
         operations.append({"op": "declarer_regle", "schema": s, "regle": "contient", "type": calque, "contenus": contenus})
     for nom, roles in sorted(parties_du_schema().items()):
@@ -519,7 +536,7 @@ def operations_du_schema(rangs: dict[str, int] | None = None, style: str = STYLE
     operations.append({"op": "declarer_regle", "schema": s, "regle": "lignes_avant_définition", "style": style,
                        **STYLES[style]["lignes_avant_définition"],
                        "doc": "les lignes vides qu'une définition met devant elle, au premier niveau (module) et ailleurs (bloc)"})
-    return operations
+    return avant, operations
 
 
 @dataclass

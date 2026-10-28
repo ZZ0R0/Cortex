@@ -136,6 +136,7 @@ class Traducteur:
         self.bilan_schema: dict[str, list] = defaultdict(list)
         self.regles_ecrites: set[int] = set()                  # les ids des règles-nœuds de schéma:python (D79)
         self.bilan = Counter()
+        self.valeurs: dict[tuple, int] = {}                     # (type, valeur d'attribut) → son nœud (`valeur`)
 
     # --- le schéma ---
 
@@ -183,26 +184,46 @@ class Traducteur:
             par_famille[famille].append(self.types[nom])
             if self.sortes_de_type[nom] == "nœud":
                 noeuds_par_famille[famille].append(self.types[nom])
+        # les règles écrites par lots (takalaya D111, `add_rules`) : un appel au pont pour toutes, dans le même ordre que des `add_rule` un à
+        # un — le lot est vidé avant chaque rôle neuf (un id alloué entre deux règles reste entre elles)
+        lot: list[tuple] = []
+
+        def regle(calque: int, sorte: int, cible: int, au_plus: int | None = None) -> None:
+            lot.append((calque, sorte, cible, None, au_plus, None))
+
+        def vider() -> None:
+            if lot:
+                ids = self.m.add_rules(lot) if hasattr(self.m, "add_rules") else \
+                    [self.m.add_rule(c, s, x, au_moins=a, au_plus=b, pour=p) for c, s, x, a, b, p in lot]
+                self.regles_ecrites.update(ids)
+                lot.clear()
+
+        def role(nom: str) -> int:
+            if nom not in self.roles:
+                vider()
+            return self.role(nom)
+
         for o in regles:
             if o["regle"] == "contient":
                 cibles = [c for contenu in o["contenus"] for c in ([self.types[contenu]] if contenu in self.types else noeuds_par_famille[contenu])]
                 for cible in cibles:                     # D79 : `dossier contient dossier` est une règle-nœud rangée dans `dossier`
-                    self.regle(self.types[o["type"]], r["contient"], cible)
+                    regle(self.types[o["type"]], r["contient"], cible)
             elif o["regle"] == "partie":
                 if o["nombre"] == "ordonné":
-                    self.regle(self.types[o["type"]], r["ordonné"], self.role(o["role"]))
+                    regle(self.types[o["type"]], r["ordonné"], role(o["role"]))
                 else:                                    # « une au plus » : `accepte{au_plus: 1}` (D82 ; l'ancien `unique`)
-                    self.regle(self.types[o["type"]], r["accepte"], self.role(o["role"]), au_plus=1)
+                    regle(self.types[o["type"]], r["accepte"], role(o["role"]), au_plus=1)
                 if o["vers"] != "tout":
                     for famille in (o["vers"] if isinstance(o["vers"], list) else [o["vers"]]):    # un bloc : instructions et mise en forme
                         for cible in par_famille[famille]:
-                            self.regle(self.role(o["role"]), r["vers"], cible)
+                            regle(role(o["role"]), r["vers"], cible)
             elif o["regle"] == "invisible_depuis_l_interieur":
                 for cache in o["types"]:                 # « depuis tout calque contenu » : la cible `calque` (la nature, D75)
-                    self.regle(self.types[cache], r["invisible_depuis"], self.m.vocabulary_id("calque"))
+                    regle(self.types[cache], r["invisible_depuis"], self.m.vocabulary_id("calque"))
             elif o["regle"] == "arret":
                 assert o["puis"] == "python:natifs", o
-                self.regle(self.types[o["type"]], r["puis"], self.natifs)
+                regle(self.types[o["type"]], r["puis"], self.natifs)
+        vider()
         # les gabarits de rendu (takalaya D87) : écrits après tous les rôles qu'ils nomment, attributs compris
         for role in roles_des_gabarits():
             self.role(role)
@@ -237,10 +258,24 @@ class Traducteur:
     # --- le contenu ---
 
     def valeur(self, valeur) -> int:
-        """Le nœud d'une valeur d'attribut : un nombre pour un entier (D45), une notion de la langue des textes sinon (D48)."""
-        if isinstance(valeur, int) and not isinstance(valeur, bool):
-            return self.m.number(str(valeur))
-        return self.m.intern(texte_d_attribut(valeur))
+        """Le nœud d'une valeur d'attribut : un nombre pour un entier (D45), une notion de la langue des textes sinon (D48).
+
+        Gardé dans `valeurs` (clé : le type et la valeur, `True` ≠ `1`) : `number` et `intern` rendent toujours le même nœud pour le
+        même texte, et un appel au pont par attribut coûtait 0,9 s sur 60 fichiers du jeu git.
+        """
+        cle = (type(valeur), valeur)
+        try:
+            noeud = self.valeurs.get(cle)
+        except TypeError:                       # une valeur qu'on ne hache pas : sans mémoire
+            cle, noeud = None, None
+        if noeud is None:
+            if isinstance(valeur, int) and not isinstance(valeur, bool):
+                noeud = self.m.number(str(valeur))
+            else:
+                noeud = self.m.intern(texte_d_attribut(valeur))
+            if cle is not None:
+                self.valeurs[cle] = noeud
+        return noeud
 
     def parties_d_attributs(self, attributs: dict) -> list[tuple[int, int]]:
         """Les attributs d'un nœud en parties : `(attribut:clé, valeur)`, une liste en rangs.

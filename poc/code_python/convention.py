@@ -119,25 +119,34 @@ def ecrire_op(o: dict) -> str:
     return "<op> " + " ".join(morceaux) + " </op>"
 
 
+# Les morceaux d'un jeton, lus par des expressions plutôt que caractère par caractère (`\s` est `str.isspace`) : le début d'un mot
+# jusqu'au premier blanc, guillemet ou crochet ; le reste d'un mot jusqu'au premier blanc ; les blancs
+_DEBUT_DE_MOT = re.compile(r'[^\s"\[]*')
+_RESTE_DE_MOT = re.compile(r"\S*")
+_BLANCS = re.compile(r"\s*")
+_DECODEUR = json.JSONDecoder()
+
+
 def jetons(texte: str) -> list[str]:
     """Les jetons d'une opération : des mots séparés par des blancs ; une chaîne JSON (après `=`, `⁼` ou seule) est un seul jeton,
-    blancs compris."""
-    sortie, i, decodeur = [], 0, json.JSONDecoder()
-    while i < len(texte):
-        if texte[i].isspace():
-            i += 1
-            continue
+    blancs compris.
+
+    Exemple : `créer $1 nom dans=#4 texte⁼"a b"` → `["créer", "$1", "nom", "dans=#4", 'texte⁼"a b"']`.
+    Ce qu'elle fait : saute les blancs ; lit le mot jusqu'au premier blanc, guillemet ou crochet ; si un guillemet ou un crochet suit
+    un `=`, un `⁼` ou ouvre le jeton, la valeur JSON entière (`raw_decode`) ; sinon le mot jusqu'au premier blanc.
+    """
+    sortie, i, n = [], 0, len(texte)
+    while True:
+        i = _BLANCS.match(texte, i).end()
+        if i >= n:
+            return sortie
         debut = i
-        while i < len(texte) and not texte[i].isspace() and texte[i] != '"' and texte[i] != "[":
-            i += 1
-        if i < len(texte) and texte[i] in '"[' and (i == debut or texte[i - 1] in "=⁼"):
-            _, fin = decodeur.raw_decode(texte, i)
-            i = fin
+        i = _DEBUT_DE_MOT.match(texte, i).end()
+        if i < n and texte[i] in '"[' and (i == debut or texte[i - 1] in "=⁼"):
+            _, i = _DECODEUR.raw_decode(texte, i)
         else:
-            while i < len(texte) and not texte[i].isspace():
-                i += 1
+            i = _RESTE_DE_MOT.match(texte, i).end()
         sortie.append(texte[debut:i])
-    return sortie
 
 
 def lire_op(texte: str) -> dict:

@@ -62,14 +62,26 @@ class Arbre:
     noeuds: dict[int, Noeud]
     texte: str
     prefixe: list[int] = field(default_factory=list)
+    etiquettes: dict[int, tuple] = field(default_factory=dict)      # calculées une fois (le hachage, l'appariement, les opérations)
+    _octets: bytes | None = None
+
+    @property
+    def octets(self) -> bytes:
+        """Le texte en UTF-8, encodé une fois (les étendues sont en octets)."""
+        if self._octets is None:
+            self._octets = self.texte.encode("utf-8")
+        return self._octets
 
     def etiquette(self, identifiant: int) -> tuple:
-        noeud = self.noeuds[identifiant]
-        return (noeud.type, tuple(sorted((k, repr(v)) for k, v in noeud.attributs.items())))
+        etiquette = self.etiquettes.get(identifiant)
+        if etiquette is None:
+            noeud = self.noeuds[identifiant]
+            etiquette = self.etiquettes[identifiant] = (noeud.type, tuple(sorted((k, repr(v)) for k, v in noeud.attributs.items())))
+        return etiquette
 
     def segment(self, identifiant: int) -> str:
         noeud = self.noeuds[identifiant]
-        return self.texte.encode("utf-8")[noeud.debut:noeud.fin].decode("utf-8")
+        return self.octets[noeud.debut:noeud.fin].decode("utf-8")
 
     def nom_qualifie(self, identifiant: int) -> tuple:
         """Le chemin de noms d'un calque depuis le fichier (`(classe, C), (fonction, m)`)."""
@@ -351,13 +363,14 @@ def operations(avant: Arbre, apres: Arbre, paires: dict[int, int], v3: dict[int,
     # de calque qui visent l'ancien (D78) — un `for` dont un appel intérieur change et qui passe de corps#14 à corps#15 doit déjà être
     # lié en corps#15, sinon le `for` reconstruit resterait en corps#14 et l'ancien, lié en corps#15, serait écrit une seconde fois
     a_remplacer: list[dict] = []
+    renommes = {o["id"] for o in ops if o["op"] == "renommer"}
     for a in reversed(apres.prefixe):
         noeud = apres.noeuds[a]
         if noeud.est_calque or not change.get(a) or a not in paires:
             continue
         parent = noeud.parent
         if parent is not None and (apres.noeuds[parent].est_calque or not change.get(parent, True)):
-            if not any(o["op"] == "renommer" and o["id"] == ref[a] for o in ops):
+            if ref[a] not in renommes:
                 a_remplacer.append({"op": "remplacer", "ancien": v3[paires[a]], "nouveau": ref[a]})
     # 3. les liens des calques
     for a in apres.prefixe:
@@ -525,7 +538,7 @@ def segment_avec_commentaire(arbre: Arbre, identifiant: int) -> str:
     """Le texte d'un nœud, avec le commentaire qui le suit sur la même ligne (`x = 1;  # un`) quand ce commentaire n'est pas un nœud
     `commentaire_de_fin` du bloc (PLAN-AGENT §11.7 : il l'est presque toujours) : il est alors hors de l'étendue du nœud (dans le texte de
     son parent), et la règle ne l'écrit pas."""
-    octets = arbre.texte.encode("utf-8")
+    octets = arbre.octets
     noeud = arbre.noeuds[identifiant]
     if not hasattr(arbre, "_commentaires_ranges"):
         arbre._commentaires_ranges = {n.debut for n in arbre.noeuds.values() if n.type == "commentaire_de_fin"}
@@ -553,6 +566,9 @@ def premier_ecart(a: str, b: str) -> int:
     ab, bb = a.encode("utf-8"), b.encode("utf-8")
     n = min(len(ab), len(bb))
     i = 0
+    while i < n and ab[i:i + 4096] == bb[i:i + 4096]:       # par blocs (comparés en C), puis octet par octet dans le bloc qui diffère
+        i += 4096
+    i = min(i, n)
     while i < n and ab[i] == bb[i]:
         i += 1
     return i
