@@ -1013,3 +1013,107 @@ deux lignes (écrites entre parenthèses), `étoile` pour `except*`, `asynchrone
 **Le choix d'écriture `🔸`** : les gabarits suivent `ast.unparse` ; deux écarts avec le code du dépôt (PEP 8) se changent dans les
 données sans une ligne de Rust : `strict: bool = False` (unparse écrit `bool=False`) et deux lignes vides avant un `def` de premier
 niveau (unparse en met une). À trancher par l'utilisateur.
+
+## 11.3 — Le jeu de modifications en opérations (étape 2) `✅`
+
+**Ce que c'est.** Chaque fichier modifié d'un commit est analysé avant et après (`analyseur.py`) : deux arbres. `differences.py` apparie
+leurs nœuds à la manière de GumTree (Falleri 2014) — d'abord les calques de même type et de même nom qualifié, puis les sous-arbres
+identiques (même empreinte, au moins deux nœuds), puis un parent avec le nœud d'avant qui contient le plus de ses descendants appariés
+(Dice ≥ 0,5), puis sous chaque paire les enfants identiques, de même rôle, de même rôle général. Ce qui n'est pas apparié est **créé** ;
+ce qui est apparié et a changé (étiquette ou enfants) est créé à neuf et **remplacé** à sa place (takalaya reconstruit les parents, D78) ;
+les parties d'un calque sont **liées** ou **déliées** ; une occurrence `nom` dont seul le nom change est **renommée**. Déterministe : tout
+est parcouru dans l'ordre du texte. Puis les opérations sont rejouées dans une version posée sur le fichier d'avant et `render_source` est
+comparé au texte d'après octet pour octet.
+
+**Un cas réel** (CommitPackFT, dépôt `capybaralet/fuel`, licence MIT, `setup.py`, « Add fuel-download to installed scripts ») :
+`scripts=['bin/fuel-convert']` → `scripts=['bin/fuel-convert', 'bin/fuel-download']` ; trois opérations, rejouées par les seules règles :
+
+    <op> créer $1 littéral dans=#1931 texte='bin/fuel-download' sorte=str </op>
+    <op> créer $2 liste dans=#1931 élément#1:#2134 élément#2:$1 contexte=lecture </op>
+    <op> remplacer #2136 $2 </op>
+
+La liste neuve est écrite au plus près (D89) : `#2134` (le littéral d'avant) garde son texte, le séparateur `, ` vient du gabarit.
+
+**Trois niveaux d'exactitude.** (1) **par les seules règles** : les opérations sans aucun texte ; (2) **avec les textes des nœuds neufs** :
+le haut d'un morceau neuf que la règle n'écrit pas comme le texte d'après porte son texte (lignes vides avant lui et commentaire de fin de
+ligne compris) — c'est la mise en forme que les règles perdent, pas une information que le modèle aurait à écrire ; (3) **avec la mise en
+forme** : en plus, le plus petit nœud existant qui contient le premier écart reçoit son texte d'après (jusqu'au fichier entier).
+
+**Chiffres** (`cd poc && ../.venv/bin/python -m code_python.jeu_operations --source git|commitpackft`, sorties
+`data/jeux/code/operations_<source>.jsonl` et `.resume.json`) :
+- **git** (les 100 commits de `modifications_git.jsonl`, 331 fichiers modifiés) : **331 / 331 rejoués octet pour octet**, 100 / 100
+  commits ; par les seules règles 23 fichiers, avec les textes des nœuds neufs 114, avec mise en forme 194. Opérations par commit :
+  médiane 720, moyenne 1 212, max 9 318 (ces commits ajoutent 993 fonctions : chaque nœud d'un code neuf est un `créer`) ; par sorte :
+  créer 92 115, lier 17 398, délier 7 678, remplacer 1 620, créer_calque 1 523, texte 433, renommer 380, attribut 10. Textes donnés :
+  6,0 Mo sur 10,9 Mo de fichiers d'après, dont 4,3 Mo pour 111 fichiers où l'écart restait dans le texte du fichier (un commentaire en fin
+  de dernière ligne d'une fonction, des lignes vides entre deux fonctions : hors de l'étendue de tout nœud). **Tests exécutables** : 84
+  commits ont des tests ; lancés dans une copie de `poc/` à l'état du commit (`git archive`, sans `data/`), **ceux de 82 / 84 passent**.
+- **CommitPackFT Python** (Muennighoff 2023, `bigcode/commitpackft`, `data/python/data.jsonl`, 56 025 commits d'un fichier, 132 Mo,
+  téléchargé le 28 octobre 2026 dans `data/jeux/code/commitpackft/` avec son `MANIFEST.json`) : gardés les dépôts à licence permissive
+  (mit 26 394, bsd-3-clause 9 827, apache-2.0 9 819, bsd-2-clause 2 975, isc 543, unlicense 389, cc0-1.0 205 : 50 152) ; écartés agpl-3.0
+  4 380, lgpl-2.1 821, mpl-2.0 528, artistic-2.0 85, epl-1.0 31, inconnue 28, et 12 004 commits qui créent, renomment ou vident le fichier.
+  Sur 38 148 fichiers : 3 054 non analysables (du Python 2), 363 erreurs (des cas de l'analyseur et du traducteur : un nom pris deux fois
+  dans un calque, un attribut vide), **34 731 / 35 094 rejoués octet pour octet (99,0 %)** — **14 609 par les seules règles (41,6 %)**,
+  6 052 avec les textes des nœuds neufs, 14 070 avec mise en forme ; opérations par commit : médiane 10, moyenne 23, max 427 ; 157 s sur 20
+  processus. Textes donnés : 17,4 Mo sur 32,1 Mo (7,9 Mo dans 8 502 fichiers où le fichier entier a dû être donné).
+- **Tests exécutables de CommitPackFT** : aucun (un fichier sans son dépôt) : 0 %.
+
+## 11.4 — Ce que le modèle lit et écrit (étape 3) `✅`
+
+`poc/code_python/convention.py`. **La vue d'un nœud** (profondeur bornée, voisins utiles), lue sur la vraie base :
+
+    #3742 fonction est_date « def est_date(base: str) -> bool: » [dates.py:162-165]
+      nom: #3745 nom « est_date »
+      paramètre#1: #3750 paramètre « base: str »
+        nom: #3747 nom « base »
+        annotation: #3749 nom « str »
+      retour: #3752 nom « bool »
+      corps#1: #3756 instruction_expression « """« d:1899-12-06 » est une date ; « d:ream » (le groupe D:… »
+      corps#2: #3768 renvoi « return FORME_DATE.fullmatch(base) is not None »
+      appelé par : #6353 l. 396 dans <listcomp> ; #7769 l. 501 dans <genexpr>@32466 ; #9067 l. 610 dans <listcomp>
+      lit : str #2103 (natif) ; bool #2107 (natif) ; FORME_DATE #2175 (variable)
+
+**Les opérations en texte** : `<op> verbe arguments </op>`, un nœud existant `#id`, un neuf `$k`, une partie `rôle:nœud`, un attribut
+`clé=valeur` (nu si c'est un mot, en JSON sinon) ; l'exécuteur en texte (`ExecuteurTexte`) applique chacune dans la version et rend
+`ok $3 = #50123` ou `erreur : $9 inconnu`, `erreur : opération illisible …`, ou le refus du schéma (comme `requetes.py`).
+**Preuve** : chaque modification rejouée des deux jeux est écrite en texte, relue (le même dict), puis rejouée par l'exécuteur en texte
+dans une version neuve jusqu'au texte d'après : **git 331 / 331, CommitPackFT 34 731 / 34 731** (14,5 et 64,8 millions de caractères
+d'opérations).
+
+## 11.5 — Les exécuteurs qui écrivent des faits (étape 4) `✅`
+
+`poc/code_python/executeurs.py`, `traceur_types.py`. **Les faits** sont des composés d'un schéma en données, `schéma:exécution` : une
+`tâche` (un calque racine) contient des `résultat_de_test{test, nom_du_test, verdict, exécuteur, version, empreinte}`, des
+`type_observé{site, receveur, appelé, exécuteur: trace, version, empreinte}` et des `type_déduit{site, receveur, exécuteur:
+règles:schéma:python, règle}`, écrits dans la version de la tâche (`open_version(None)`) ; l'empreinte est celle des textes rendus par la
+version (16 chiffres hexadécimaux). Chaque sorte de fait a sa règle de rendu : un fait relu s'écrit
+`tests/test_apercu.py::test_echantillon_a_graine_fixe : réussi (pytest, version 0)` ou `re.Pattern à l'appel PARENTHESE_FINALE.sub("",
+texte) (trace, version 0)`.
+
+**Mesures** (un instantané de `poc/`, analysé et rejoué dans une base V3 de 481 125 ids ; la suite de tests tracée par `sys.monitoring` :
+`1 failed, 449 passed, 22 skipped` en 48 s) : 472 résultats de test, 18 845 types observés (19 967 sites d'appel exécutés, 18 913
+appariés à l'étendue exacte d'un nœud `appel`), 1 556 types déduits par les règles. **Part des appels non résolus de la forme
+`objet.méthode(…)` typés** : dans le code (hors tests), 9 948 appels : **trace 5 171 (52,0 %), règles 1 498 (15,1 %), l'une ou l'autre
+5 740 (57,7 %)** ; dans les tests, 1 482 : trace 1 379 (93,0 %), règles 58. **Accord** quand les deux typent : 980 / 985 (deux
+`pathlib.Path` relevés `_io.TextIOWrapper`, trois `dict` relevés `defaultdict`, une sous-classe). Les règles statiques sont des données
+de `schema.py` (`TYPES_STATIQUES` : la forme d'une expression, les natifs qui rendent un type, l'annotation d'un paramètre, une variable
+liée une fois, les méthodes qui rendent un type). **L'invalidation** : la version ajoute `strict=False` à `est_date` ; le type relevé sur
+son site (`FORME_DATE.fullmatch(base)`, `re.Pattern`) est retiré (18 845 → 18 844 types valides) ; les tests de `test_dates.py` relancés
+sur cette version écrivent 9 faits « réussi » d'une autre empreinte (`542d3bf9…` contre `fd78ff9d…`) ; `rewind_version` rétablit le type
+et retire les 9 résultats ; `fold_into` garde 20 873 faits dans la base.
+
+## 11.6 — Ce qui reste avant d'entraîner le modèle `⬜`
+
+1. `🔸` **Le style des gabarits** (à trancher par l'utilisateur) : `ast.unparse` (aujourd'hui) ou PEP 8 (`strict: bool = False`, deux
+   lignes vides avant un `def` de premier niveau) — une donnée de `schema.py`.
+2. `⬜` **Les commentaires et les lignes vides** : aucun gabarit ne les écrit ; c'est l'essentiel des 41,6 → 99,0 % (règles seules → avec
+   textes) de CommitPackFT et des 4,3 + 7,9 Mo de fichiers entiers donnés. Piste : des commentaires rangés parmi les instructions (`corps`)
+   par l'analyseur, que le gabarit du bloc écrirait.
+3. `⬜` **La cible d'entraînement** : les opérations sans texte (niveau 1) ; le jeu les a pour 34 731 + 331 fichiers ; il manque l'entrée
+   du modèle (le message du commit, la vue des nœuds concernés) mise en forme, et la mesure (la part des modifications dont les tests
+   passent, §4 objection 2 de la préparation).
+4. `⬜` Les 363 erreurs de CommitPackFT (analyseur et traducteur sur du code rare) ; les calques déplacés (le `dans→` d'une fonction
+   déplacée n'est pas réécrit) ; la portée des nœuds neufs (les dénotations ne sont écrites qu'à `fold_into` pour les calques, pas pour
+   les variables neuves).
+5. `⬜` Les faits d'exécuteur sur un site d'un nœud né dans la version (aujourd'hui l'invalidation suit le calque du site, pas ses
+   dépendances : une fonction appelée qui change n'invalide pas les types relevés chez ses appelants).

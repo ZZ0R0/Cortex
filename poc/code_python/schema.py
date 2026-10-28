@@ -355,6 +355,37 @@ GABARITS: dict[str, str] = {
 }
 
 
+# Les règles statiques simples de typage (PLAN-AGENT §11.5), en données : le type de la valeur d'une expression quand sa forme le dit,
+# sans exécuter. Les noms de type sont ceux qu'écrit la trace d'exécution (`module.Classe`), pour comparer les deux exécuteurs.
+# Exemple : le receveur de `"-".join(x)` est un littéral de sorte `str` → `builtins.str` ; celui de `[].append(x)` une `liste` →
+# `builtins.list` ; `noms = sorted(…)` puis `noms.index(x)` → `builtins.list` (une seule affectation, un natif qui rend une liste).
+TYPES_STATIQUES: dict[str, dict] = {
+    "par_type": {"liste": "builtins.list", "dictionnaire": "builtins.dict", "ensemble": "builtins.set", "n_uplet": "builtins.tuple",
+                 "chaîne_formatée": "builtins.str"},
+    "littéral_par_sorte": {"str": "builtins.str", "bytes": "builtins.bytes", "int": "builtins.int", "float": "builtins.float"},
+    "compréhension_par_sorte": {"liste": "builtins.list", "ensemble": "builtins.set", "dictionnaire": "builtins.dict",
+                                "générateur": "builtins.generator"},
+    "natifs_qui_rendent": {"str": "builtins.str", "list": "builtins.list", "dict": "builtins.dict", "set": "builtins.set",
+                           "tuple": "builtins.tuple", "sorted": "builtins.list", "frozenset": "builtins.frozenset",
+                           "bytes": "builtins.bytes", "int": "builtins.int", "float": "builtins.float", "repr": "builtins.str",
+                           "open": "_io.TextIOWrapper", "enumerate": "builtins.enumerate", "zip": "builtins.zip"},
+    "annotations": {"str": "builtins.str", "list": "builtins.list", "dict": "builtins.dict", "set": "builtins.set",
+                    "tuple": "builtins.tuple", "int": "builtins.int", "float": "builtins.float", "bytes": "builtins.bytes",
+                    "frozenset": "builtins.frozenset", "Path": "pathlib._local.PosixPath", "Counter": "collections.Counter"},
+    "méthodes_qui_rendent": {
+        "builtins.str": {m: "builtins.str" for m in ("strip", "lstrip", "rstrip", "lower", "upper", "replace", "join", "format",
+                                                     "casefold", "title", "capitalize", "removeprefix", "removesuffix", "zfill")}
+        | {"split": "builtins.list", "rsplit": "builtins.list", "splitlines": "builtins.list", "encode": "builtins.bytes"},
+        "builtins.bytes": {"decode": "builtins.str"},
+        "builtins.dict": {"items": "builtins.dict_items", "keys": "builtins.dict_keys", "values": "builtins.dict_values",
+                          "copy": "builtins.dict"},
+        "builtins.list": {"copy": "builtins.list"},
+        "pathlib._local.PosixPath": {"read_text": "builtins.str", "read_bytes": "builtins.bytes",
+                                     "with_suffix": "pathlib._local.PosixPath"},
+    },
+}
+
+
 def roles_des_gabarits() -> list[str]:
     """Les rôles d'attribut que les gabarits nomment (`attribut:asynchrone`, `attribut:texte_fstring`…) : à déclarer avant d'écrire les
     gabarits, même si aucun nœud ne les porte (takalaya D87 vérifie chaque nom à l'écriture de la règle).
