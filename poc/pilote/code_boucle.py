@@ -113,7 +113,10 @@ class Pilote:
         return texte, trace
 
 
-def episode(env, pilote: "Pilote", pas_max: int | None = None, prefixe: list[str] | None = None) -> dict:
+TEMPS_MAX = 600.0           # secondes par tâche : au-delà, la tâche s'arrête (comptée comme impasse « temps »)
+
+
+def episode(env, pilote: "Pilote", pas_max: int | None = None, prefixe: list[str] | None = None, temps_max: float = TEMPS_MAX) -> dict:
     """Le pilote joue la tâche de `env` jusqu'à la rendre (ou jusqu'aux bornes) ; puis le juge relance les vérifications de la racine.
     Avec `prefixe` : ces actions (celles du solveur, jusqu'à l'échec de `lancer_tests` qui révèle son erreur injectée) sont jouées
     d'abord, le pilote reprend ensuite. Rend le bilan : réussie, verdict rendu, trajectoire, compteurs, coûts."""
@@ -131,6 +134,9 @@ def episode(env, pilote: "Pilote", pas_max: int | None = None, prefixe: list[str
             pas.append({"action": action, "retour": env.agir(action)[:300], "profondeur": env.cadre.profondeur, "dans_le_masque": True,
                         "raison": "", "éléments": 0, "caractères": 0, "jetons": 0, "sorte": "préfixe du solveur", "décisions": 0})
         while not env.fini and env.pas_total < borne:
+            if time.perf_counter() - debut > temps_max:
+                impasse = "temps"
+                break
             couts = {"état": 0.0, "réseau": 0.0}
             t0 = time.perf_counter()
             obs = env.observer()
@@ -151,12 +157,13 @@ def episode(env, pilote: "Pilote", pas_max: int | None = None, prefixe: list[str
                 echecs_tests += 1
             sorte = trace.get("sorte")
             pas.append({"action": texte, "retour": retour[:300], "profondeur": profondeur, "dans_le_masque": dans, "raison": raison,
+                        "secondes": round(t3 - t0, 3),
                         "éléments": len(obs["éléments"]), "caractères": obs["caractères"], "jetons": F.jetons(obs["fenêtre"]),
                         "sorte": sorte, "décisions": len(trace.get("décisions", [])) + 1})
             if sorte != "lancer_tests":
                 couts_pas.append({"fenêtre et masque": (t1 - t0) * 1e6, "état du pilote": couts["état"] * 1e6,
                                   "réseau": (t2 - t1 - couts["état"]) * 1e6, "exécution": (t3 - t2) * 1e6, "total": (t3 - t0) * 1e6})
-        if not env.fini:
+        if not env.fini and not impasse:
             impasse = True
         juge = controles.verifier(env, env.pile[0], racine=True)
     except Exception as e:  # noqa: BLE001 — un défaut est un résultat, compté
@@ -214,7 +221,8 @@ def resumer(bilans: list[dict]) -> dict:
             f["réussies"] += b["réussie"]
             f["rendues fait"] += b["verdict rendu"] == "fait"
             f["rendues fait mais fausses"] += b["verdict rendu"] == "fait" and not b["réussie"]
-            f["impasses"] += b["impasse"]
+            f["impasses"] += bool(b["impasse"])
+            f["arrêtées par le temps"] += b["impasse"] == "temps"
             f["exceptions"] += bool(b["exception"])
             if b.get("erreur"):
                 f[f"erreur {b['erreur']} : tâches"] += 1
