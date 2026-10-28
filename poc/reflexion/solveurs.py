@@ -1,0 +1,535 @@
+"""Les solveurs écrits à la main (PLAN-REFLEXION §6.4, §10.6) : la référence, qui produit les trajectoires de démonstration du pilote.
+
+À quoi ça sert : comme la politique écrite du modèle d'interaction (`intellect/interaction_trajectoires.py`), chaque solveur joue une tâche
+action après action dans l'environnement ; chaque pas est enregistré avec ce que le pilote verra (la fenêtre, ses éléments, le masque) et
+ce qu'il devra choisir (l'action, en texte et en pointeurs). Un solveur ne lit que ce que la fenêtre lui montre ou pourrait lui montrer
+par une action `lire` : les ids qu'il écrit sont ceux des éléments présents (le masque le vérifie à chaque pas : `dans_le_masque`).
+
+Exemple réel (famille paramètre, N = 1) : `lire #f` ; `<op> créer $1 nom dans=#f nom=strict contexte=paramètre </op>` ;
+`<op> créer $2 paramètre dans=#f nom:$1 nom=strict sorte=mot_clé_seul </op>` ; `<op> lier #f paramètre#2 $2 </op>` ; `essayer` ;
+`appelants #f` ; `ouvrir_sous_tâche mettre_à_jour_appel #a nom=strict valeur=False` ; `lire #a` ; trois `<op> créer` (le littéral,
+l'argument nommé, l'appel neuf avec ses parties recopiées et le mot-clé de plus) ; `<op> remplacer #a $5 </op>` ; `lancer_tests` ;
+`essayer` ; `rendre fait` ; `lancer_tests` (à la racine : contrôle, compilation, pytest) ; `rendre fait`.
+
+**Les erreurs injectées** (le champ `erreur` de la tâche) : le solveur fait l'erreur exprès sur `erreur_site`, lit l'échec dans le retour
+de `lancer_tests`, et corrige — `rembobiner` puis refaire (faute de frappe), ou ouvrir la sous-tâche oubliée que le contrôle de la racine
+nomme (appelant oublié).
+"""
+
+from __future__ import annotations
+
+import re
+import time
+
+from code_python.convention import lire_op, valeur_en_texte
+from reflexion import fenetre as F
+from reflexion.environnement import Environnement
+
+ID = re.compile(r"(?<![\w#$])#(\d+)")
+
+
+# ═══════════════════════════════ l'enregistrement d'un pas ═══════════════════════════════
+
+def pointer(env: Environnement, action: str, elements: list[dict]) -> dict:
+    """L'action en pointeurs : chaque repère devient ⟨k⟩ (k = l'élément de la fenêtre qu'il désigne) ; le `$k` qu'une création nomme reste
+    tel quel (c'est un nom neuf, pas un pointeur) ; un repère absent de la fenêtre devient ⟨?⟩ et est compté."""
+    index = {e["repère"]: k for k, e in enumerate(elements)}
+    neuf = None
+    trouve = re.match(r"<op>\s+(créer|créer_calque|renommer)\s+(\$\d+)", action)
+    if trouve:
+        neuf = trouve.group(2)
+    pointeurs, absents = [], []
+    morceaux, fin = [], 0
+    for m in F.POINTEUR.finditer(action):
+        rep = m.group(1)
+        if rep == neuf and m.start() == trouve.start(2):
+            continue
+        n = env.noeud_du_repere(rep)
+        k = index.get(f"#{n}") if n is not None else None
+        morceaux.append(action[fin:m.start()])
+        morceaux.append(f"⟨{k}⟩" if k is not None else "⟨?⟩")
+        fin = m.end()
+        if k is None:
+            absents.append(rep)
+        else:
+            pointeurs.append(k)
+    morceaux.append(action[fin:])
+    return {"gabarit": "".join(morceaux), "pointeurs": pointeurs, "absents": absents}
+
+
+def dans_le_masque(env: Environnement, action: str, permis: dict, elements: list[dict]) -> tuple[bool, str]:
+    """L'action est-elle dans ce que le masque permet ? Rend (oui/non, la raison du non)."""
+    index = {e["repère"]: k for k, e in enumerate(elements)}
+
+    def k_de(rep: str):
+        n = env.noeud_du_repere(rep)
+        return index.get(f"#{n}") if n is not None else None
+    sorte = "op" if action.startswith("<op>") else action.split(None, 1)[0]
+    if sorte not in permis.get("sortes", []):
+        return False, f"sorte {sorte} non permise"
+    mots = action.split()
+    if sorte in ("essayer", "rembobiner", "lancer_tests", "rendre"):
+        return True, ""
+    if sorte == "lire" and len(mots) > 2:
+        return (mots[2] in permis["lire_partie"].get(k_de(mots[1]), [])), "lire : partie hors du masque"
+    if sorte == "lire" and mots[1].startswith("$") and mots[1] in permis.get("lire_neuf", []):
+        return True, ""
+    if sorte in ("lire", "appelants", "lecteurs"):
+        if k_de(mots[1]) not in permis[sorte]:
+            return False, f"{sorte} : {mots[1]} hors du masque"
+        if "in" in mots and k_de(mots[mots.index("in") + 1]) is None:
+            return False, "calque absent de la fenêtre"
+        return True, ""
+    if sorte == "chercher":
+        return (k_de(mots[3]) in permis["chercher"]), "calque hors du masque"
+    if sorte == "ouvrir_sous_tâche":
+        cibles = permis["ouvrir_sous_tâche"].get(mots[1])
+        if cibles is None:
+            return False, f"sous-tâche {mots[1]} non permise"
+        if k_de(mots[2]) not in cibles:
+            return False, "cible hors du masque"
+        for mot in mots[3:]:
+            cle, _, valeur = mot.partition("=")
+            if valeur.startswith(("#", "$")) and k_de(valeur) is None:
+                return False, f"{cle} absent de la fenêtre"
+        return True, ""
+    o = lire_op(action)
+    g = env.grammaire
+    verbe = o["op"]
+    if verbe == "créer":
+        k = k_de(str(o["calque"]) if isinstance(o["calque"], str) else f"#{o['calque']}")
+        if k not in permis["créer"]:
+            return False, "créer : calque hors du masque"
+        if o["type"] not in g.contient.get(elements[k]["type"], []):
+            return False, f"créer : {elements[k]['type']} ne contient pas {o['type']}"
+        roles = g.roles.get(o["type"], {})
+        for role, x in o["parties"]:
+            base = role.partition("#")[0]
+            if base not in roles:
+                return False, f"créer : {o['type']} n'accepte pas {base}"
+            kx = k_de(x if isinstance(x, str) else f"#{x}")
+            if kx is None:
+                return False, f"créer : {x} absent de la fenêtre"
+            if base in g.vers and elements[kx]["type"] not in g.vers[base]:
+                return False, f"créer : {base} ne vise pas {elements[kx]['type']}"
+        for cle in o.get("attributs", {}):
+            if f"attribut:{cle}" not in roles:
+                return False, f"créer : {o['type']} n'accepte pas l'attribut {cle}"
+        return True, ""
+    if verbe == "créer_calque":
+        return (k_de(o["parent"] if isinstance(o["parent"], str) else f"#{o['parent']}") in permis["créer_calque"]), "créer_calque hors du masque"
+    ref = lambda x: x if isinstance(x, str) else f"#{x}"      # noqa: E731
+    if verbe == "lier":
+        k = k_de(ref(o["de"]))
+        if k not in permis["lier"]:
+            return False, "lier : source hors du masque"
+        if o["rôle"].partition("#")[0] not in g.roles.get(elements[k]["type"], {}):
+            return False, f"lier : {elements[k]['type']} n'accepte pas {o['rôle']}"
+        return (k_de(ref(o["vers"])) is not None), "lier : cible absente"
+    if verbe == "délier":
+        k = k_de(ref(o["de"]))
+        return ([o["rôle"], k_de(ref(o["vers"]))] in permis["délier"].get(k, [])), "délier hors du masque"
+    if verbe == "remplacer":
+        k = k_de(ref(o["ancien"]))
+        return (k_de(ref(o["nouveau"])) in permis["remplacer"].get(k, [])), "remplacer hors du masque"
+    if verbe == "renommer":
+        return (k_de(ref(o["nœud"])) in permis["renommer"]), "renommer hors du masque"
+    if verbe == "attribut":
+        return (k_de(ref(o["de"])) in permis["attribut"]), "attribut hors du masque"
+    if verbe == "texte":
+        return (k_de(ref(o["nœud"])) in permis["texte"]), "texte hors du masque"
+    return False, f"verbe inconnu {verbe}"
+
+
+class Enregistreur:
+    """Joue les actions d'un solveur et enregistre chaque pas : la fenêtre (texte, éléments, taille en caractères et en jetons), le masque,
+    l'action (texte et pointeurs), si elle est dans le masque, le retour, la profondeur, et le coût de chaque morceau (µs)."""
+
+    def __init__(self, env: Environnement, avec_fenetres: bool = True):
+        self.env = env
+        self.pas: list[dict] = []
+        self.avec_fenetres = avec_fenetres
+        self.temoin = False
+
+    def faire(self, action: str) -> str:
+        env = self.env
+        obs = env.observer()
+        dans, raison = dans_le_masque(env, action, obs["permis"], obs["éléments"])
+        pointee = pointer(env, action, obs["éléments"])
+        profondeur = env.cadre.profondeur
+        cadre = env.cadre.nom
+        retour = env.agir(action)
+        cout = {**obs["coût"], **{k: v for k, v in env.dernier_cout.items()}}
+        sorte = "op" if action.startswith("<op>") else action.split(None, 1)[0]
+        pas = {"action": action, "sorte": sorte, "pointée": pointee, "dans_le_masque": dans, "raison": raison, "retour": retour,
+               "profondeur": profondeur, "cadre": cadre, "caractères": obs["caractères"], "jetons": F.jetons(obs["fenêtre"]), "coût_µs": cout}
+        if sorte == "lancer_tests":
+            pas["coût_tests_µs"] = env.couts_tests[-1]
+            if (not retour.startswith("ok") and env.tache.get("erreur") and env.cadre.profondeur > 0 and not self.temoin
+                    and env.lanceur_de_tests is not None):
+                # une mesure, pas un pas : pytest aurait-il vu l'erreur que le contrôle de la sous-tâche a vue ?
+                r = env.lanceur_de_tests(env)
+                pas["pytest_témoin"] = {"ok": r["ok"], "détail": r["détail"][:200]}
+                self.temoin = True
+        if self.avec_fenetres:
+            pas["fenêtre"] = obs["fenêtre"]
+            pas["éléments"] = obs["éléments"]
+            pas["permis"] = obs["permis"]
+        self.pas.append(pas)
+        return retour
+
+
+# ═══════════════════════════════ les briques communes ═══════════════════════════════
+
+def ops_d_un_appel_neuf(env: Environnement, appel: int, k: int, mot_cle: tuple[str, str] | None = None,
+                        fonction: int | str | None = None) -> tuple[list[str], int]:
+    """Les opérations qui remplacent un appel par un appel neuf : ses parties recopiées (lues dans la vue : rôle → nœud), ses attributs,
+    et en plus un mot-clé `nom=valeur` (un littéral, un argument nommé) ; `$k`… numérotés à partir de k. Rend (opérations, prochain k)."""
+    calque = env.calque_de(appel)
+    ops = []
+    parties = [(r, x) for r, x in env.parties(appel)]
+    if mot_cle is not None:
+        nom, valeur = mot_cle
+        ops.append(f"<op> créer ${k} littéral dans=#{calque} texte={valeur} sorte=bool </op>")
+        ops.append(f"<op> créer ${k + 1} argument_nommé dans=#{calque} valeur:${k} nom={valeur_en_texte(nom)} </op>")
+        rang = 1 + max([int(r.partition("#")[2]) for r, _ in parties if r.startswith("mot_clé#")] or [0])
+        parties.append((f"mot_clé#{rang}", f"${k + 1}"))
+        k += 2
+    morceaux = " ".join(f"{r}:{x if isinstance(x, str) else '#' + str(x)}" for r, x in parties)
+    attributs = " ".join(f"{c}={valeur_en_texte(v)}" for c, v in env.attributs(appel))
+    ops.append(f"<op> créer ${k} appel dans=#{calque} {morceaux} {attributs} </op>".replace("  ", " "))
+    ops.append(f"<op> remplacer #{appel} ${k} </op>")
+    return ops, k + 1
+
+
+def faire_toutes(rec: Enregistreur, ops: list[str]) -> bool:
+    """Joue une suite d'opérations ; s'arrête au premier refus. Rend vrai si toutes ont réussi."""
+    for op in ops:
+        if not rec.faire(op).startswith("ok"):
+            return False
+    return True
+
+
+def site_du_fait(env: Environnement, fait: int) -> int:
+    return env.journal.partie(fait, "site")
+
+
+def prochain_a_faire(env: Environnement, sauf: set[int] = frozenset()) -> int | None:
+    """Le site du premier fait `à_faire` qui reste (celui que la fenêtre montre en premier), hors `sauf`."""
+    restants, _ = env.a_faire_restants(env.cadre)
+    for fait in restants:
+        s = site_du_fait(env, fait)
+        if s not in sauf:
+            return s
+    return None
+
+
+def tester_et_corriger(rec: Enregistreur, refaire, essais: int = 2) -> bool:
+    """`lancer_tests` ; en cas d'échec : `rembobiner`, `refaire()` (les opérations justes), `lancer_tests` ; au plus `essais` fois."""
+    for _ in range(essais):
+        if rec.faire("lancer_tests").startswith("ok"):
+            return True
+        if rec.env.ouvert.ecritures:
+            rec.faire("rembobiner")
+        if not refaire():
+            return False
+    return rec.faire("lancer_tests").startswith("ok")
+
+
+def garder_et_rendre(rec: Enregistreur, ok: bool) -> None:
+    env = rec.env
+    if env.ouvert.ecritures:
+        rec.faire("essayer" if ok else "rembobiner")
+    rec.faire("rendre fait" if ok else "rendre échec")
+
+
+# ═══════════════════════════════ paramètre ═══════════════════════════════
+
+def solveur_parametre(rec: Enregistreur, tache: dict) -> None:
+    env = rec.env
+    but = tache["but"]
+    f, nom, valeur = but["cible"], but["nom"], but["valeur"]
+    rec.faire(f"lire #{f}")
+    parametres = [(r, x) for r, x in env.parties(f) if r.startswith("paramètre#")]
+    rang = len(parametres) + 1
+    ops = [f"<op> créer $1 nom dans=#{f} nom={nom} contexte=paramètre </op>",
+           f"<op> créer $2 paramètre dans=#{f} nom:$1 nom={nom} sorte=mot_clé_seul </op>"]
+    dernier = parametres[-1] if parametres else None
+    if dernier is not None and env.t.attribut(dernier[1], "sorte") == "double_étoile":     # `**kwargs` reste le dernier
+        r = len(parametres)
+        ops += [f"<op> délier #{f} paramètre#{r} #{dernier[1]} </op>", f"<op> lier #{f} paramètre#{r} $2 </op>",
+                f"<op> lier #{f} paramètre#{r + 1} #{dernier[1]} </op>"]
+    else:
+        ops.append(f"<op> lier #{f} paramètre#{rang} $2 </op>")
+    if not faire_toutes(rec, ops):
+        rec.faire("rembobiner")
+        rec.faire("rendre échec")
+        return
+    rec.faire("essayer")
+    rec.faire(f"appelants #{f}")
+    oublie = tache.get("erreur_site") if tache.get("erreur") == "appelant_oublié" else None
+    faute = tache.get("erreur_site") if tache.get("erreur") == "faute_de_frappe" else None
+    k = 3
+
+    def mettre_a_jour(a: int) -> None:
+        nonlocal k
+        rec.faire(f"ouvrir_sous_tâche mettre_à_jour_appel #{a} nom={nom} valeur={valeur}")
+        rec.faire(f"lire #{a}")
+        debut = k
+
+        def juste() -> bool:
+            nonlocal k
+            ops, k = ops_d_un_appel_neuf(env, a, debut, (nom, valeur))
+            return faire_toutes(rec, ops)
+        if a == faute:                                     # l'erreur exprès : le mot-clé mal écrit
+            ops, k = ops_d_un_appel_neuf(env, a, debut, (nom[:2] + nom[3] + nom[2] + nom[4:], valeur))
+            ok = faire_toutes(rec, ops) and tester_et_corriger(rec, juste)
+        else:
+            ok = juste() and tester_et_corriger(rec, juste)
+        garder_et_rendre(rec, ok)
+
+    vus: set[int] = set()
+    while (a := prochain_a_faire(env, vus | ({oublie} if oublie else set()))) is not None:
+        vus.add(a)
+        mettre_a_jour(a)
+    ok = rec.faire("lancer_tests").startswith("ok")
+    if not ok:                                             # lire l'échec : les appels que le contrôle nomme
+        dernier = env.journal.rendre(env.journal.membres(env.cadre.calque, "retour")[-1])
+        nommes = [int(x) for x in ID.findall(dernier.split("contrôle :", 1)[-1].split(";", 1)[0])]
+        for a in nommes:
+            if a in vus and a != oublie:
+                continue
+            vus.add(a)
+            if str(a) in tache["contrôle"]["sites"]:
+                rec.faire(f"lire #{a}")
+                mettre_a_jour(a)
+        ok = rec.faire("lancer_tests").startswith("ok")
+    rec.faire("rendre fait" if ok else "rendre échec")
+
+
+# ═══════════════════════════════ renommage ═══════════════════════════════
+
+def solveur_renommage(rec: Enregistreur, tache: dict) -> None:
+    env = rec.env
+    but = tache["but"]
+    s, ancien, nouveau = but["symbole"], but["ancien"], but["nouveau"]
+    faute = tache.get("erreur_site") if tache.get("erreur") == "faute_de_frappe" else None
+    etat = {"faute à faire": faute is not None, "k": 1}
+
+    def renommer_les_occurrences() -> bool:
+        """Chaque occurrence que la fenêtre montre en tête de À FAIRE, renommée l'une après l'autre (l'erreur exprès une seule fois)."""
+        vus: set[int] = set()
+        while (o := prochain_a_faire(env, vus)) is not None:
+            vus.add(o)
+            nom = nouveau
+            if etat["faute à faire"] and o == faute:
+                nom, etat["faute à faire"] = nouveau + "x", False
+            if not rec.faire(f"<op> renommer ${etat['k']} #{o} {nom} </op>").startswith("ok"):
+                return False
+            etat["k"] += 1
+        return True
+
+    rec.faire(f"lire #{s}")
+    if tache["N"] <= 1:                                    # une seule portée : tout dans la tâche racine
+        rec.faire(f"lecteurs #{s}")
+        ok = renommer_les_occurrences() and tester_et_corriger(rec, renommer_les_occurrences)
+        if env.ouvert.ecritures:
+            rec.faire("essayer" if ok else "rembobiner")
+        rec.faire("rendre fait" if ok else "rendre échec")
+        return
+    rec.faire(f"lecteurs #{s} portées")
+    vus: set[int] = set()
+    while (p := prochain_a_faire(env, vus)) is not None:
+        vus.add(p)
+        rec.faire(f"ouvrir_sous_tâche renommer_dans #{p} symbole=#{s} ancien={ancien} nouveau={nouveau}")
+        rec.faire(f"lecteurs #{s} in #{p}")
+        ok = renommer_les_occurrences() and tester_et_corriger(rec, renommer_les_occurrences)
+        garder_et_rendre(rec, ok)
+    ok = rec.faire("lancer_tests").startswith("ok")
+    rec.faire("rendre fait" if ok else "rendre échec")
+
+
+# ═══════════════════════════════ remplacement ═══════════════════════════════
+
+def ops_d_enveloppe(env: Environnement, fichier: int, ancien: str, nouveau: str, f: int) -> list[str]:
+    """La fonction `def nouveau(*args, **kwargs): return ancien(*args, **kwargs)` écrite en opérations, rangée en dernier dans le corps du
+    fichier (le rang lu dans la vue du fichier : la ligne « rangs »)."""
+    rang = 1 + max([int(r.partition("#")[2]) for r, _ in env.parties(fichier) if r.startswith("corps#")] or [0])
+    d = f"#{fichier}"
+    # `contexte` d'un `étoilé` : seulement si le schéma l'accepte (les règles d'attributs viennent du code analysé)
+    contexte = " contexte=lecture" if "attribut:contexte" in env.grammaire.roles.get("étoilé", {}) else ""
+    return [f"<op> créer_calque $1 fonction dans={d} nom={nouveau} asynchrone=False </op>",
+            f"<op> créer $2 nom dans={d} nom={nouveau} contexte=définition </op>",
+            "<op> lier $1 nom $2 </op>",
+            "<op> créer $3 nom dans=$1 nom=args contexte=paramètre </op>",
+            "<op> créer $4 paramètre dans=$1 nom:$3 nom=args sorte=étoile </op>",
+            "<op> créer $5 nom dans=$1 nom=kwargs contexte=paramètre </op>",
+            "<op> créer $6 paramètre dans=$1 nom:$5 nom=kwargs sorte=double_étoile </op>",
+            "<op> lier $1 paramètre#1 $4 </op>",
+            "<op> lier $1 paramètre#2 $6 </op>",
+            f"<op> créer $7 nom dans=$1 nom={ancien} contexte=lecture </op>",
+            "<op> créer $8 nom dans=$1 nom=args contexte=lecture </op>",
+            f"<op> créer $9 étoilé dans=$1 valeur:$8{contexte} </op>",
+            "<op> créer $10 nom dans=$1 nom=kwargs contexte=lecture </op>",
+            "<op> créer $11 argument_nommé dans=$1 valeur:$10 </op>",
+            "<op> créer $12 appel dans=$1 fonction:$7 argument#1:$9 mot_clé#1:$11 </op>",
+            "<op> créer $13 renvoi dans=$1 valeur:$12 </op>",
+            "<op> lier $1 corps#1 $13 </op>",
+            f"<op> lier {d} corps#{rang} $1 </op>"]
+
+
+def ops_d_import(env: Environnement, importe: int, ancien_lie: int, nouveau: str, k: int) -> tuple[list[str], int]:
+    """`from m import …, ancien` → `from m import …, ancien, nouveau` : un `nom`, un `nom_importé` (les attributs de celui d'`ancien`, le
+    nom changé), un `import_depuis` neuf (les parties recopiées, la neuve en dernier), qui remplace l'ancien."""
+    fichier = env.calque_de(importe)
+    attributs = dict(env.attributs(ancien_lie))
+    attributs["lie"] = nouveau
+    texte_attributs = " ".join(f"{c}={valeur_en_texte(v)}" for c, v in attributs.items())
+    parties = [(r, x) for r, x in env.parties(importe)]
+    rang = 1 + max([int(r.partition("#")[2]) for r, _ in parties if r.startswith("importé#")] or [0])
+    morceaux = " ".join(f"{r}:#{x}" for r, x in parties) + f" importé#{rang}:${k + 1}"
+    attributs_import = " ".join(f"{c}={valeur_en_texte(v)}" for c, v in env.attributs(importe))
+    return [f"<op> créer ${k} nom dans=#{fichier} nom={nouveau} contexte=importation </op>",
+            f"<op> créer ${k + 1} nom_importé dans=#{fichier} nom:${k} nom={nouveau} {texte_attributs} </op>",
+            f"<op> créer ${k + 2} import_depuis dans=#{fichier} {morceaux} {attributs_import} </op>",
+            f"<op> remplacer #{importe} ${k + 2} </op>"], k + 3
+
+
+def solveur_remplacement(rec: Enregistreur, tache: dict) -> None:
+    env = rec.env
+    but = tache["but"]
+    f, ancien, nouveau = but["cible"], but["ancien"], but["nouveau"]
+    faute = tache.get("erreur_site") if tache.get("erreur") == "faute_de_frappe" else None
+    rec.faire(f"lire #{f}")
+    rec.faire(f"appelants #{f} fichiers")
+    fichier_def = env.calque_de(f)                      # la ligne « calque » de la vue de f
+    rec.faire(f"ouvrir_sous_tâche créer_enveloppe #{f} ancien={ancien} nouveau={nouveau}")
+    rec.faire(f"lire #{fichier_def}")
+    ok = faire_toutes(rec, ops_d_enveloppe(env, fichier_def, ancien, nouveau, f)) and rec.faire("lancer_tests").startswith("ok")
+    garder_et_rendre(rec, ok)
+    k = 20
+    vus_fichiers: set[int] = set()
+    while (fichier := prochain_a_faire(env, vus_fichiers)) is not None:
+        vus_fichiers.add(fichier)
+        rec.faire(f"ouvrir_sous_tâche remplacer_dans_fichier #{fichier} ancien={ancien} nouveau={nouveau}")
+        if fichier != fichier_def:                       # un fichier appelant autre que celui de f : importer l'enveloppe
+            retour = rec.faire(f"chercher {ancien} in #{fichier}")
+            lie = int(ID.findall(retour)[0])
+            rec.faire(f"lire #{lie}")
+            importe = env.parent(lie)[0]
+            rec.faire(f"lire #{importe}")
+            ops, k = ops_d_import(env, importe, lie, nouveau, k)
+            if not faire_toutes(rec, ops):
+                garder_et_rendre(rec, False)
+                continue
+            rec.faire("essayer")
+        rec.faire(f"appelants #{f} in #{fichier}")
+        vus: set[int] = set()
+        while (a := prochain_a_faire(env, vus)) is not None:
+            vus.add(a)
+            rec.faire(f"ouvrir_sous_tâche remplacer_appel #{a} ancien={ancien} nouveau={nouveau}")
+            rec.faire(f"lire #{a}")
+            nom = next(x for r, x in env.parties(a) if r == "fonction")
+
+            def juste(nom=nom) -> bool:
+                nonlocal k
+                k += 1
+                return rec.faire(f"<op> renommer ${k} #{nom} {nouveau} </op>").startswith("ok")
+            if a == faute:
+                k += 1
+                ok = rec.faire(f"<op> renommer ${k} #{nom} {nouveau}_ </op>").startswith("ok") and tester_et_corriger(rec, juste)
+            else:
+                ok = juste() and tester_et_corriger(rec, juste)
+            garder_et_rendre(rec, ok)
+        ok = rec.faire("lancer_tests").startswith("ok")
+        rec.faire("rendre fait" if ok else "rendre échec")
+    ok = rec.faire("lancer_tests").startswith("ok")
+    rec.faire("rendre fait" if ok else "rendre échec")
+
+
+# ═══════════════════════════════ commit ═══════════════════════════════
+
+def aller_a(rec: Enregistreur, cible: int, rep: str | None = None) -> None:
+    """Rendre un nœud visible en naviguant depuis la fenêtre : un nœud neuf par son nom (`lire $k`) ; un nœud de la base en remontant ses
+    parents (l'index de structure) jusqu'au premier présent dans la fenêtre, puis en redescendant partie par partie
+    (`lire #courant corps#3`, …) — jamais par un id que la fenêtre ne montre pas."""
+    env = rec.env
+    if rep is not None and rep.startswith("$"):
+        rec.faire(f"lire {rep}")
+        return
+    presents = {e["repère"] for e in env.observer()["éléments"]}
+    chaine = [(cible, None)]
+    while f"#{chaine[-1][0]}" not in presents:
+        haut = env.monde.parent(chaine[-1][0])
+        if haut is None:
+            rec.faire(f"lire #{cible}")                     # aucun chemin connu : la lecture directe (hors du masque, comptée)
+            return
+        chaine[-1] = (chaine[-1][0], haut[1])
+        chaine.append((haut[0], None))
+    chaine.reverse()                                        # du nœud présent vers la cible : (nœud, rôle de l'enfant suivant)
+    if env.courant != chaine[0][0]:
+        rec.faire(f"lire #{chaine[0][0]}")
+    for k in range(len(chaine) - 1):
+        noeud = chaine[k][0]
+        role = next((r for r, x in env.parties(noeud) if x == chaine[k + 1][0]), None)
+        if role is None:
+            rec.faire(f"lire #{cible}")
+            return
+        rec.faire(f"lire #{noeud} {role}")
+
+
+def morceaux_bornes(morceaux: list, taille: int = 15) -> list:
+    """Les suites d'opérations d'une même portée coupées en morceaux d'au plus `taille` opérations (une sous-tâche chacun : la borne de
+    pas par sous-tâche tient)."""
+    sortie = []
+    for portee, ops in morceaux:
+        for k in range(0, len(ops), taille):
+            sortie.append((portee, ops[k:k + taille]))
+    return sortie
+
+
+def solveur_commit(rec: Enregistreur, tache: dict) -> None:
+    """Les opérations du commit, une sous-tâche par portée (au plus 15 opérations) ; avant chaque opération, chaque nœud qu'elle désigne
+    et que la fenêtre ne montre pas est rendu visible par navigation (`aller_a`)."""
+    from code_python.convention import ecrire_op
+    env = rec.env
+    fichier = tache["but"]["cible"]
+    rec.faire(f"lire #{fichier}")
+    for portee, ops in morceaux_bornes(tache["morceaux"]):
+        cible = portee if isinstance(portee, int) else fichier
+        partie = env.m.name(cible) if isinstance(portee, int) else f"{portee} neuve"
+        if cible != fichier:
+            aller_a(rec, cible)
+        rec.faire(f"ouvrir_sous_tâche modifier_portée #{cible} partie={valeur_en_texte(partie or '?')}")
+        ok = True
+        for o in ops:
+            texte = ecrire_op(o)
+            neuf = re.match(r"<op>\s+(créer|créer_calque|renommer)\s+(\$\d+)", texte)
+            for rep in dict.fromkeys(F.POINTEUR.findall(texte)):
+                if neuf and rep == neuf.group(2):
+                    continue
+                n = env.noeud_du_repere(rep)
+                presents = {e["repère"] for e in env.observer()["éléments"]}
+                if n is not None and f"#{n}" not in presents:
+                    aller_a(rec, n, rep)
+            if not rec.faire(texte).startswith("ok"):
+                ok = False
+                break
+        garder_et_rendre(rec, ok)
+    ok = rec.faire("lancer_tests").startswith("ok")
+    rec.faire("rendre fait" if ok else "rendre échec")
+
+
+SOLVEURS = {"paramètre": solveur_parametre, "renommage": solveur_renommage, "remplacement": solveur_remplacement, "commit": solveur_commit}
+
+
+def resoudre(env: Environnement, tache: dict, avec_fenetres: bool = True) -> dict:
+    """Joue le solveur de la famille de la tâche ; rend la trajectoire (les pas) et son bilan."""
+    rec = Enregistreur(env, avec_fenetres)
+    debut = time.perf_counter()
+    try:
+        SOLVEURS[tache["famille"]](rec, tache)
+        erreur = None
+    except Exception as e:  # noqa: BLE001 — un défaut du solveur ou de l'environnement est un résultat, compté
+        erreur = f"{type(e).__name__}: {str(e)[:300]}"
+    return {"pas": rec.pas, "verdict": env.verdict, "fini": env.fini, "exception": erreur, "secondes": round(time.perf_counter() - debut, 2)}

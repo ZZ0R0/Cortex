@@ -1,0 +1,296 @@
+"""Le jeu de trajectoires de la réflexion récursive et ses mesures (PLAN-REFLEXION §6.5, §10.7–10.8).
+
+Lancement : `cd poc && ../.venv/bin/python -m reflexion.jeu --processus 8` (≈ 1 h sur le serveur, processeur seul).
+
+Ce qu'il fait :
+1. l'instantané de `poc/` au commit demandé (HEAD par défaut) et sa base V3, sauvée une fois (`base.rkyv`) : chaque tâche part de cette
+   base rechargée, donc rend les mêmes ids quel que soit le processus ;
+2. les tâches : famille paramètre (toutes celles de N ≥ 4, au plus 60 par N de 1 à 3), renommage (150 variables locales, 150 de module),
+   remplacement (150), avec leurs variantes à erreur injectée ; commit (chaque fichier modifié de ≤ 150 opérations des commits qui ont
+   des tests) ;
+3. chaque tâche jouée par son solveur dans un processus ouvrier ; chaque trajectoire écrite, dans l'ordre des tâches, dans
+   `data/jeux/reflexion/<train|dev|test>.jsonl.gz` (le partage par fichier : `taches.partage`) ;
+4. les mesures : réussite par famille et par N (1 → 30), erreurs injectées corrigées (et si pytest les aurait vues), pas, profondeur,
+   taille de fenêtre (caractères, jetons), coût d'un pas par morceau, coût de `lancer_tests`, couverture du masque ; écrites dans
+   `data/jeux/reflexion/resume.json`, avec la grammaire (`grammaire.json`) que le pilote lit.
+
+**Le format d'une ligne** (une trajectoire) : `id`, `famille`, `split`, `N`, `erreur`, `fichier`, `fonction`, `verdict` (« fait » /
+« échec »), `pas` : la liste des pas, chacun avec `fenêtre` (le texte), `éléments` (les repères pointables : repère, type, nom, rôle,
+chemin, neuf, calque), `permis` (le masque, indices dans `éléments`), `action` (le texte), `pointée` (`gabarit` où chaque repère est ⟨k⟩,
+`pointeurs`, `absents`), `dans_le_masque`, `retour`, `profondeur`, `cadre`, `caractères`, `jetons`, `coût_µs`.
+"""
+
+from __future__ import annotations
+
+import argparse
+import gzip
+import json
+import multiprocessing
+import resource
+import statistics
+import time
+import zlib
+from collections import Counter, defaultdict
+from pathlib import Path
+
+from code_python.analyseur import RACINE_POC
+from reflexion.monde import DOSSIER, instantane
+
+SORTIE = RACINE_POC / "data" / "jeux" / "reflexion"
+PAR_N_PETIT = 60
+LOCALES, MODULE, REMPLACEMENTS = 150, 150, 150
+
+_ETAT: dict = {}
+
+
+def memoire_mo() -> float:
+    return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
+
+
+# ═══════════════════════════════ la sélection des tâches ═══════════════════════════════
+
+def selection(index) -> list[dict]:
+    """Les tâches fabriquées gardées (voir l'en-tête), chacune avec ses variantes à erreur ; dans l'ordre famille, id."""
+    from reflexion.taches import taches_parametre, taches_remplacement, taches_renommage, tirage
+    sortie = []
+
+    def avec_variantes(toutes: list[dict], gardees: set[str]) -> list[dict]:
+        return [t for t in toutes if t["id"].split(":faute")[0].split(":oubli")[0] in gardees]
+
+    parametres = taches_parametre(index)
+    bases = [t for t in parametres if t["erreur"] is None]
+    gardees = {t["id"] for t in bases if t["N"] >= 4}
+    for n in (1, 2, 3):
+        de_n = sorted((t for t in bases if t["N"] == n), key=lambda t: tirage(t["id"], 10 ** 9))[:PAR_N_PETIT]
+        gardees |= {t["id"] for t in de_n}
+    sortie += avec_variantes(parametres, gardees)
+    renommages = taches_renommage(index, locales_max=LOCALES)
+    bases = [t for t in renommages if t["erreur"] is None]
+    gardees = {t["id"] for t in bases if t["portée"] == "locale"}
+    gardees |= {t["id"] for t in sorted((t for t in bases if t["portée"] == "module"), key=lambda t: tirage(t["id"], 10 ** 9))[:MODULE]}
+    sortie += avec_variantes(renommages, gardees)
+    remplacements = taches_remplacement(index)
+    bases = sorted((t for t in remplacements if t["erreur"] is None), key=lambda t: tirage(t["id"], 10 ** 9))[:REMPLACEMENTS]
+    sortie += avec_variantes(remplacements, {t["id"] for t in bases})
+    return sortie
+
+
+# ═══════════════════════════════ l'ouvrier ═══════════════════════════════
+
+def initialiser(sha: str, dossier: str, base: str) -> None:
+    from code_python.vers_v3 import charger_takalaya_v3
+    from reflexion.monde import monde_du_poc
+    from reflexion.taches import Index
+    tk = charger_takalaya_v3()
+    monde = monde_du_poc(tk, Path(dossier), sha)
+    monde._fige = Path(base)
+    _ETAT.update(tk=tk, monde=monde, index=Index(monde), dossier=Path(dossier))
+
+
+def jouer(tache: dict) -> bytes:
+    """Une tâche jouée par son solveur ; rend la trajectoire en JSON compressé (zlib)."""
+    from reflexion.controles import lanceur
+    from reflexion.environnement import Environnement
+    from reflexion.solveurs import resoudre
+    tk = _ETAT["tk"]
+    debut = time.perf_counter()
+    if tache["famille"] == "commit":
+        from reflexion.taches import tache_de_commit
+        r = tache_de_commit(tk, tache["paquet"])
+        if r is None:
+            return zlib.compress(json.dumps({"id": tache["id"], "famille": "commit", "exclue": "rejeu sans texte d'après"}).encode())
+        monde, tache = r
+        copie = DOSSIER / "commits" / tache["sha"][:12]
+        tests = lanceur(copie, tache["cibles_pytest"], {})
+    else:
+        monde, index = _ETAT["monde"], _ETAT["index"]
+        monde.recharger(tk)
+        tests = lanceur(_ETAT["dossier"], tache["cibles_pytest"], {c: index.textes[c] for c in tache["touchés"]})
+    preparation = time.perf_counter() - debut
+    env = Environnement(monde, tache, lanceur_de_tests=tests)
+    try:
+        r = resoudre(env, tache)
+    finally:
+        env.fermer()
+    ligne = {k: v for k, v in tache.items() if k not in ("contrôle", "morceaux", "paquet", "but")}
+    ligne.update({"but": {k: v for k, v in tache["but"].items()}, "verdict": r["verdict"], "fini": r["fini"], "exception": r["exception"],
+                  "secondes": r["secondes"], "préparation (s)": round(preparation, 2), "mémoire max (Mo)": round(memoire_mo()),
+                  "pas": r["pas"]})
+    return zlib.compress(json.dumps(ligne, ensure_ascii=False).encode("utf-8"))
+
+
+# ═══════════════════════════════ les mesures ═══════════════════════════════
+
+def quantiles(valeurs: list[float]) -> dict:
+    if not valeurs:
+        return {}
+    v = sorted(valeurs)
+    return {"médiane": v[len(v) // 2], "p95": v[min(len(v) - 1, int(len(v) * 0.95))], "max": v[-1], "moyenne": round(sum(v) / len(v), 1),
+            "n": len(v)}
+
+
+class Mesures:
+    """Les compteurs tenus pendant l'écriture du jeu (une trajectoire à la fois, sans tout garder en mémoire)."""
+
+    def __init__(self):
+        self.par_famille = defaultdict(Counter)
+        self.par_n = defaultdict(Counter)
+        self.erreurs = defaultdict(Counter)
+        self.pas = defaultdict(list)
+        self.profondeur = defaultdict(Counter)
+        self.caracteres, self.jetons = [], []
+        self.couts = defaultdict(list)
+        self.couts_tests = defaultdict(list)
+        self.masque = Counter()
+        self.raisons = Counter()
+        self.sortes = Counter()
+        self.split = Counter()
+        self.exceptions = []
+        self.echecs = []
+        self.memoire = 0
+
+    def ajouter(self, t: dict) -> None:
+        if t.get("exclue"):
+            self.par_famille[t["famille"]]["exclues"] += 1
+            return
+        f = t["famille"]
+        reussi = t["verdict"] == "fait"
+        self.par_famille[f]["tâches"] += 1
+        self.par_famille[f]["réussies"] += reussi
+        self.split[(t["split"], f)] += 1
+        if t["exception"]:
+            self.exceptions.append((t["id"], t["exception"]))
+        elif not reussi and len(self.echecs) < 40:
+            dernier = next((p["retour"] for p in reversed(t["pas"]) if p["sorte"] == "lancer_tests"), "")
+            self.echecs.append((t["id"], dernier[:300]))
+        if f in ("paramètre", "remplacement", "renommage") and t["erreur"] is None:
+            self.par_n[(f, t["N"])]["tâches"] += 1
+            self.par_n[(f, t["N"])]["réussies"] += reussi
+        if t["erreur"]:
+            e = self.erreurs[(f, t["erreur"])]
+            e["tâches"] += 1
+            e["corrigées"] += reussi
+            tests = [p for p in t["pas"] if p["sorte"] == "lancer_tests"]
+            premier_echec = next((p for p in tests if not p["retour"].startswith("ok")), None)
+            e["échec lu"] += premier_echec is not None
+            e["rembobiner"] += any(p["sorte"] == "rembobiner" for p in t["pas"])
+            temoin = next((p["pytest_témoin"] for p in tests if "pytest_témoin" in p), None)
+            if temoin is not None:
+                e["pytest lancé sur l'erreur"] += 1
+                e["pytest l'a vue"] += not temoin["ok"]
+            elif premier_echec is not None and "pytest : " in premier_echec["retour"]:
+                e["pytest lancé sur l'erreur"] += 1
+                e["pytest l'a vue"] += "pytest : échec" in premier_echec["retour"]
+        self.pas[f].append(len(t["pas"]))
+        self.profondeur[f][max((p["profondeur"] for p in t["pas"]), default=0)] += 1
+        self.memoire = max(self.memoire, t.get("mémoire max (Mo)", 0))
+        for p in t["pas"]:
+            self.caracteres.append(p["caractères"])
+            self.jetons.append(p["jetons"])
+            self.masque["pas"] += 1
+            self.masque["dans le masque"] += p["dans_le_masque"]
+            self.masque[f"{f} : pas"] += 1
+            self.masque[f"{f} : dans le masque"] += p["dans_le_masque"]
+            self.masque["pointeurs absents"] += len(p["pointée"]["absents"])
+            if not p["dans_le_masque"]:
+                self.raisons[p["raison"].split(" : #")[0].split(" : $")[0]] += 1
+            self.sortes[p["sorte"]] += 1
+            c = p["coût_µs"]
+            if p["sorte"] == "lancer_tests":
+                for k, v in p.get("coût_tests_µs", {}).items():
+                    self.couts_tests[k].append(v)
+                self.couts["pas lancer_tests, hors tests"].append(c["fenêtre"] + c["masque"] + c["lecture"] + c["faits"])
+                continue
+            total = c["fenêtre"] + c["masque"] + c["total action"]
+            self.couts["pas (fenêtre + masque + action + faits)"].append(total)
+            for k in ("fenêtre", "masque", "lecture", "takalaya", "faits"):
+                self.couts[k].append(c[k])
+            self.couts[f"pas {p['sorte']}"].append(total)
+
+    def resume(self) -> dict:
+        couts = {k: quantiles(v) for k, v in self.couts.items()}
+        total = sum(self.couts["pas (fenêtre + masque + action + faits)"]) or 1
+        parts = {k: round(100 * sum(self.couts[k]) / total, 1) for k in ("fenêtre", "masque", "lecture", "takalaya", "faits")}
+        sous_5ms = sum(1 for v in self.couts["pas (fenêtre + masque + action + faits)"] if v < 5000)
+        return {
+            "familles": {f: {**c, "réussite %": round(100 * c["réussies"] / max(1, c["tâches"]), 1)} for f, c in sorted(self.par_famille.items())},
+            "réussite par N": {f"{f} N={n}": f"{c['réussies']}/{c['tâches']}" for (f, n), c in sorted(self.par_n.items())},
+            "erreurs injectées": {f"{f} : {e}": dict(c) for (f, e), c in sorted(self.erreurs.items())},
+            "pas par tâche": {f: quantiles(v) for f, v in self.pas.items()},
+            "profondeur max par tâche": {f: dict(sorted(c.items())) for f, c in self.profondeur.items()},
+            "fenêtre caractères": quantiles(self.caracteres), "fenêtre jetons": quantiles(self.jetons),
+            "coût d'un pas (µs)": couts, "part du coût d'un pas (%)": parts,
+            "pas sous 5 ms": f"{sous_5ms}/{len(self.couts['pas (fenêtre + masque + action + faits)'])}",
+            "coût de lancer_tests (µs)": {k: quantiles(v) for k, v in self.couts_tests.items()},
+            "masque": dict(self.masque), "hors du masque, raisons": dict(self.raisons.most_common(20)),
+            "actions": dict(self.sortes.most_common()), "partage": {f"{s} {f}": n for (s, f), n in sorted(self.split.items())},
+            "exceptions": self.exceptions[:20], "échecs (dernier lancer_tests)": self.echecs, "mémoire max d'un ouvrier (Mo)": self.memoire,
+        }
+
+
+# ═══════════════════════════════ le tout ═══════════════════════════════
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="le jeu de trajectoires de la réflexion récursive (PLAN-REFLEXION §10)")
+    parser.add_argument("--sha", default=None, help="le commit de l'instantané de poc/ (HEAD par défaut)")
+    parser.add_argument("--processus", type=int, default=8)
+    parser.add_argument("--limite", type=int, default=None, help="au plus ce nombre de tâches (essai)")
+    parser.add_argument("--sans-commits", action="store_true")
+    parser.add_argument("--sortie", type=Path, default=SORTIE)
+    arguments = parser.parse_args()
+    debut = time.perf_counter()
+    from code_python.jeu_operations import JEUX
+    from code_python.vers_v3 import charger_takalaya_v3
+    from reflexion.environnement import grammaire_de, schema_de, BUTS, SOUS_BUTS, SORTES, VERBES, PROFONDEUR_MAX, PAS_MAX, PAS_MAX_PAR_TACHE
+    from reflexion.monde import monde_du_poc
+    from reflexion.taches import Index, paquets_de_commits, partage
+    from reflexion import fenetre as F
+    tk = charger_takalaya_v3()
+    sha, dossier = instantane(arguments.sha)
+    monde = monde_du_poc(tk, dossier, sha)
+    base = dossier / "base.rkyv"
+    monde.figer(base)
+    index = Index(monde)
+    taches = selection(index)
+    print(f"instantané {sha[:12]} : {monde.mesure['ids_alloues']} ids, {len(taches)} tâches fabriquées ({time.perf_counter() - debut:.0f} s)",
+          flush=True)
+    if not arguments.sans_commits:
+        for p in paquets_de_commits(JEUX / "modifications_git.jsonl"):
+            instantane(p["sha"], DOSSIER / "commits")
+            taches.append({"id": f"commit:{p['sha'][:7]}:{p['chemin']}", "famille": "commit", "split": partage(p["chemin"]), "paquet": p,
+                           "erreur": None, "N": 0, "fichier": p["chemin"]})
+    if arguments.limite:
+        taches = taches[:: max(1, len(taches) // arguments.limite)][:arguments.limite]
+    arguments.sortie.mkdir(parents=True, exist_ok=True)
+    g = grammaire_de(monde.t)
+    s = schema_de(monde.t)
+    (arguments.sortie / "grammaire.json").write_text(json.dumps({
+        "sortes d'action": list(SORTES), "verbes d'opération": list(VERBES), "buts": BUTS,
+        "sous-buts (règles contient de schéma:réflexion)": {k: s.sous_buts(monde.m, k) for k in SOUS_BUTS},
+        "bornes": {"profondeur": PROFONDEUR_MAX, "pas": PAS_MAX, "pas par tâche": PAS_MAX_PAR_TACHE, "lignes de vue": F.LIGNES_DE_VUE,
+                   "retours montrés": F.RETOURS_MONTRES, "résumés montrés": F.RESUMES_MONTRES, "à faire montrés": F.A_FAIRE_MONTRES,
+                   "vus montrés": F.VUS_MONTRES, "largeur": F.LARGEUR},
+        "schéma:python": g.en_json()}, ensure_ascii=False, indent=1), encoding="utf-8")
+    mesures = Mesures()
+    fichiers = {s: gzip.open(arguments.sortie / f"{s}.jsonl.gz", "wt", encoding="utf-8") for s in ("train", "dev", "test")}
+    comptes = Counter()
+    with multiprocessing.get_context("fork").Pool(arguments.processus, initializer=initialiser,
+                                                  initargs=(sha, str(dossier), str(base))) as pool:
+        for k, brut in enumerate(pool.imap(jouer, taches, chunksize=1)):
+            t = json.loads(zlib.decompress(brut))
+            mesures.ajouter(t)
+            if not t.get("exclue"):
+                fichiers[t["split"]].write(json.dumps(t, ensure_ascii=False) + "\n")
+                comptes[t["split"]] += 1
+            if (k + 1) % 50 == 0:
+                print(f"  {k + 1}/{len(taches)} · {time.perf_counter() - debut:.0f} s", flush=True)
+    for f in fichiers.values():
+        f.close()
+    resume = {"instantané": sha, "ids de la base": monde.mesure["ids_alloues"], "tâches": len(taches), "trajectoires": dict(comptes),
+              "secondes": round(time.perf_counter() - debut), **mesures.resume()}
+    (arguments.sortie / "resume.json").write_text(json.dumps(resume, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(json.dumps({k: v for k, v in resume.items() if k not in ("coût d'un pas (µs)",)}, ensure_ascii=False, indent=1)[:6000])
+
+
+if __name__ == "__main__":
+    main()

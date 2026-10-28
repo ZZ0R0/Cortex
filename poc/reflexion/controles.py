@@ -1,0 +1,365 @@
+"""Les vérifications de `lancer_tests` (PLAN-REFLEXION §10.5) : le contrôle du but de la tâche courante, la compilation des fichiers touchés,
+et pytest à la racine ; chacune lit le texte que takalaya rend à travers la version du code — jamais l'état interne de l'environnement.
+
+À quoi ça sert : une tâche fabriquée a un test qui lui est propre, déterministe, comme un test unitaire écrit pour elle ; un échec dit où :
+« 1 appel sans strict=False : #140609 l. 623 ». Exemples, sur `ajouter strict à est_date` :
+- `mettre_à_jour_appel #140609` : le fichier `identite.py` rendu par la version est relu par `ast` ; l'appel visé est le k-ième appel nommé
+  `est_date` du fichier (k calculé à la création de la tâche sur le texte d'origine : la modification n'ajoute ni ne retire d'appel nommé
+  ainsi, l'ordre reste) ; il doit avoir le mot-clé `strict` de valeur `False`, une seule fois ;
+- `ajouter_paramètre` : la même chose pour chaque site, plus `def est_date(…, *, strict)` (mot-clé seul, sans défaut) ;
+- `renommer_dans #portée` : le fichier rendu est relu par `tokenize` ; il doit avoir autant d'identifiants que l'original ; chaque
+  occurrence du symbole dans la portée (son rang parmi les identifiants, calculé à la création) doit s'écrire avec le nouveau nom ; à la
+  racine, tous les autres identifiants doivent être inchangés ;
+- `appliquer_commit` : le fichier rendu doit être le texte d'après du commit, octet pour octet.
+La compilation : `compile()` de chaque fichier touché. pytest : les fichiers de test visés, lancés dans une copie de l'instantané où chaque
+fichier touché est écrit tel que la version le rend ; un résultat est gardé par empreinte des textes (le même texte, le même verdict).
+"""
+
+from __future__ import annotations
+
+import ast
+import io
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import time
+import tokenize
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+from code_python.analyseur import RACINE_POC
+from code_python.executeurs import VERDICTS, empreinte
+from reflexion.monde import DOSSIER
+
+
+# ═══════════════════════════════ les lectures du texte ═══════════════════════════════
+
+def appels_nommes(arbre: ast.AST, noms: set[str]) -> list[ast.Call]:
+    """Les appels dont la fonction s'appelle d'un de ces noms (`f(…)` ou `x.f(…)`), dans l'ordre du texte."""
+    sortie = []
+    for n in ast.walk(arbre):
+        if isinstance(n, ast.Call):
+            f = n.func
+            nom = f.id if isinstance(f, ast.Name) else f.attr if isinstance(f, ast.Attribute) else None
+            if nom in noms:
+                sortie.append(n)
+    return sorted(sortie, key=lambda c: (c.lineno, c.col_offset))
+
+
+def nom_appele(appel: ast.Call) -> str | None:
+    f = appel.func
+    return f.id if isinstance(f, ast.Name) else f.attr if isinstance(f, ast.Attribute) else None
+
+
+def position(texte: str, octet: int) -> tuple[int, int]:
+    """(ligne à partir de 1, colonne en octets UTF-8) d'un octet du texte : la position que `ast` donne."""
+    octets = texte.encode("utf-8")
+    ligne = octets.count(b"\n", 0, octet) + 1
+    debut = octets.rfind(b"\n", 0, octet) + 1
+    return ligne, octet - debut
+
+
+def ordinal_d_appel(texte: str, octet: int, noms: set[str]) -> int | None:
+    """Le rang (à partir de 0) de l'appel qui commence à cet octet parmi les appels nommés ainsi du texte ; rien si aucun n'y commence."""
+    ligne, colonne = position(texte, octet)
+    for k, appel in enumerate(appels_nommes(ast.parse(texte), noms)):
+        if (appel.lineno, appel.col_offset) == (ligne, colonne):
+            return k
+    return None
+
+
+def identifiants(texte: str) -> list[tuple[int, str]]:
+    """Les identifiants (jetons NAME de `tokenize`) d'un texte : (octet de début, texte), dans l'ordre."""
+    lignes = texte.splitlines(keepends=True)
+    debuts, total = [], 0
+    for ligne in lignes:
+        debuts.append(total)
+        total += len(ligne.encode("utf-8"))
+    sortie = []
+    for jeton in tokenize.generate_tokens(io.StringIO(texte).readline):
+        if jeton.type == tokenize.NAME:
+            ligne, colonne = jeton.start
+            octet = debuts[ligne - 1] + len(lignes[ligne - 1][:colonne].encode("utf-8"))
+            sortie.append((octet, jeton.string))
+    return sortie
+
+
+def rendu(env, chemin: str) -> str:
+    return env.m.render_source(env.monde.fichiers[chemin], env.v_code)
+
+
+def verification(sorte: str, ok: bool, detail: str, debut: float, **plus) -> dict:
+    return {"sorte": sorte, "ok": ok, "détail": detail, "µs": round((time.perf_counter() - debut) * 1e6), **plus}
+
+
+# ═══════════════════════════════ les contrôles par sorte de but ═══════════════════════════════
+
+def controle_sites(env, sites: list[int], cle: str, accepter) -> tuple[bool, str]:
+    """Pour chaque site (un appel de la base), l'appel de même rang dans le fichier rendu doit passer `accepter(appel)` ; rend (ok, détail
+    des sites qui échouent, leurs repères)."""
+    info = env.tache["contrôle"]
+    noms = set(info["noms_d_appel"])
+    par_fichier: dict[str, list] = {}
+    fautifs = []
+    for site in sites:
+        chemin, rang = info[cle][str(site)]
+        if chemin not in par_fichier:
+            try:
+                arbre = ast.parse(rendu(env, chemin))
+            except SyntaxError as erreur:
+                return False, f"{chemin} ne s'analyse plus : {erreur.msg} l. {erreur.lineno}"
+            appels = appels_nommes(arbre, noms)
+            enveloppe = info.get("nouveau") if info.get("ancien") else None
+            if enveloppe:                                   # l'appel que l'enveloppe fait à l'ancienne fonction n'est pas un site
+                dedans = [(d.lineno, d.end_lineno) for d in arbre.body if isinstance(d, ast.FunctionDef) and d.name == enveloppe]
+                appels = [a for a in appels if not any(x <= a.lineno <= y for x, y in dedans)]
+            par_fichier[chemin] = appels
+        appels = par_fichier[chemin]
+        if len(appels) != info["appels_par_fichier"][chemin]:
+            return False, f"{chemin} : {len(appels)} appels nommés {'/'.join(sorted(noms))} au lieu de {info['appels_par_fichier'][chemin]}"
+        if not accepter(appels[rang]):
+            fautifs.append(f"#{site} l. {appels[rang].lineno}")
+    if fautifs:
+        return False, f"{len(fautifs)} sur {len(sites)} : " + ", ".join(fautifs[:6]) + (" …" if len(fautifs) > 6 else "")
+    return True, f"{len(sites)} appels justes"
+
+
+def passe_le_mot_cle(nom: str, valeur: str):
+    def accepter(appel: ast.Call) -> bool:
+        mots = [k for k in appel.keywords if k.arg == nom]
+        return len(mots) == 1 and ast.unparse(mots[0].value) == valeur
+    return accepter
+
+
+def appelle(nom: str):
+    return lambda appel: nom_appele(appel) == nom
+
+
+def controle_definition(env) -> tuple[bool, str]:
+    """`def f(…, *, nom)` : la fonction visée a le paramètre mot-clé seul sans défaut (lue dans le fichier rendu, la k-ième définition de
+    ce nom)."""
+    info = env.tache["contrôle"]
+    try:
+        arbre = ast.parse(rendu(env, info["fichier_def"]))
+    except SyntaxError as erreur:
+        return False, f"{info['fichier_def']} ne s'analyse plus : {erreur.msg} l. {erreur.lineno}"
+    defs = sorted([n for n in ast.walk(arbre) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == info["fonction"]],
+                  key=lambda n: (n.lineno, n.col_offset))
+    d = defs[info["rang_def"]] if len(defs) > info["rang_def"] else None
+    if d is None:
+        return False, f"def {info['fonction']} introuvable"
+    nom = info["nom"]
+    for a, defaut in zip(d.args.kwonlyargs, d.args.kw_defaults):
+        if a.arg == nom:
+            return (defaut is None), ("ok" if defaut is None else f"« {nom} » a un défaut")
+    return False, f"def {info['fonction']} l. {d.lineno} n'a pas le paramètre mot-clé seul « {nom} »"
+
+
+def controle_renommage(env, portee: int | None) -> tuple[bool, str]:
+    """Les identifiants du fichier rendu comparés à ceux de l'original (voir l'en-tête)."""
+    info = env.tache["contrôle"]
+    try:
+        apres = identifiants(rendu(env, info["fichier"]))
+    except (tokenize.TokenError, SyntaxError) as erreur:
+        return False, f"le fichier ne se découpe plus : {erreur}"
+    avant = info["identifiants"]
+    if len(apres) != len(avant):
+        return False, f"{len(apres)} identifiants au lieu de {len(avant)}"
+    cibles = {int(k): v for k, v in info["rangs"].items()}          # occurrence → rang de son identifiant
+    portees = {int(k): v for k, v in info["portées"].items()}
+    fautes = []
+    for occurrence, rang in cibles.items():
+        if portee is not None and portees[occurrence] != portee:
+            continue
+        if apres[rang][1] != info["nouveau"]:
+            fautes.append(f"#{occurrence} « {apres[rang][1]} »")
+    if portee is None:
+        rangs = set(cibles.values())
+        changes = [k for k, (a, b) in enumerate(zip(avant, apres)) if k not in rangs and a != b[1]]
+        if changes:
+            fautes.append(f"{len(changes)} autres identifiants changés (le premier : « {avant[changes[0]]} » → « {apres[changes[0]][1]} »)")
+    if fautes:
+        return False, f"{len(fautes)} fautes : " + ", ".join(fautes[:5])
+    n = sum(1 for o in cibles if portee is None or portees[o] == portee)
+    return True, f"{n} occurrences écrites « {info['nouveau']} »"
+
+
+def controle_enveloppe(env) -> tuple[bool, str]:
+    info = env.tache["contrôle"]
+    try:
+        arbre = ast.parse(rendu(env, info["fichier_def"]))
+    except SyntaxError as erreur:
+        return False, f"{info['fichier_def']} ne s'analyse plus : {erreur.msg} l. {erreur.lineno}"
+    attendu = ast.dump(ast.parse(f"def {info['nouveau']}(*args, **kwargs):\n    return {info['ancien']}(*args, **kwargs)\n").body[0])
+    trouves = [n for n in arbre.body if isinstance(n, ast.FunctionDef) and n.name == info["nouveau"]]
+    if not trouves:
+        return False, f"pas de def {info['nouveau']} au niveau du module"
+    return (ast.dump(trouves[0]) == attendu), ("ok" if ast.dump(trouves[0]) == attendu else ast.unparse(trouves[0])[:120])
+
+
+def controle_import(env, chemin: str) -> tuple[bool, str]:
+    info = env.tache["contrôle"]
+    if not info["imports"].get(chemin):
+        return True, "pas d'import à écrire"
+    arbre = ast.parse(rendu(env, chemin))
+    for n in arbre.body:
+        if isinstance(n, ast.ImportFrom) and any(a.name == info["nouveau"] and a.asname is None for a in n.names):
+            return True, f"« {info['nouveau']} » importé"
+    return False, f"« {info['nouveau']} » n'est pas importé dans {chemin}"
+
+
+def controle(env, cadre) -> tuple[bool, str]:
+    """Le contrôle du but d'un cadre (voir l'en-tête)."""
+    info = env.tache["contrôle"]
+    a = cadre.args
+    sorte = cadre.sorte
+    if sorte == "ajouter_paramètre":
+        ok, detail = controle_definition(env)
+        if not ok:
+            return ok, detail
+        return controle_sites(env, [int(s) for s in info["sites"]], "sites", passe_le_mot_cle(info["nom"], info["valeur"]))
+    if sorte == "mettre_à_jour_appel":
+        if str(cadre.cible) not in info["sites"]:
+            return False, f"#{cadre.cible} n'est pas un appel de la tâche"
+        return controle_sites(env, [cadre.cible], "sites", passe_le_mot_cle(a.get("nom", ""), a.get("valeur", "")))
+    if sorte == "renommer_symbole":
+        return controle_renommage(env, None)
+    if sorte == "renommer_dans":
+        return controle_renommage(env, cadre.cible)
+    if sorte == "créer_enveloppe":
+        return controle_enveloppe(env)
+    if sorte == "remplacer_appel":
+        if str(cadre.cible) not in info["sites"]:
+            return False, f"#{cadre.cible} n'est pas un appel de la tâche"
+        return controle_sites(env, [cadre.cible], "sites", appelle(a.get("nouveau", "")))
+    if sorte == "remplacer_dans_fichier":
+        chemin = env.monde.chemin_du_fichier(cadre.cible)
+        sites = [int(s) for s, (c, _) in info["sites"].items() if c == chemin]
+        ok, detail = controle_sites(env, sites, "sites", appelle(info["nouveau"]))
+        if not ok:
+            return ok, detail
+        ok2, detail2 = controle_import(env, chemin)
+        return ok2, f"{detail} ; {detail2}"
+    if sorte == "remplacer_appels":
+        ok, detail = controle_enveloppe(env)
+        if not ok:
+            return ok, "enveloppe : " + detail
+        ok, detail = controle_sites(env, [int(s) for s in info["sites"]], "sites", appelle(info["nouveau"]))
+        if not ok:
+            return ok, detail
+        manquants = [c for c, besoin in info["imports"].items() if besoin and not controle_import(env, c)[0]]
+        return (not manquants), (detail if not manquants else f"import manquant dans {', '.join(manquants)}")
+    if sorte == "appliquer_commit":
+        texte = rendu(env, info["chemin"])
+        if texte == info["après"]:
+            return True, f"{info['chemin']} rendu = texte d'après du commit, octet pour octet"
+        from code_python.differences import premier_ecart
+        k = premier_ecart(texte, info["après"])
+        return False, f"le rendu diffère du texte d'après à l'octet {k}"
+    if sorte == "modifier_portée":
+        return True, "pas de contrôle propre : le commit est vérifié à la racine"
+    return False, f"sorte de but sans contrôle : {sorte}"
+
+
+def compiler(env) -> tuple[bool, str, int]:
+    """`compile()` de chaque fichier touché par la version, tel qu'elle le rend."""
+    fichiers = env.fichiers_touches()
+    for f in fichiers:
+        chemin = env.monde.chemin_du_fichier(f)
+        try:
+            compile(env.m.render_source(f, env.v_code), chemin, "exec")
+        except SyntaxError as erreur:
+            return False, f"{chemin} l. {erreur.lineno} : {erreur.msg}", len(fichiers)
+    return True, f"{len(fichiers)} fichiers", len(fichiers)
+
+
+def verifier(env, cadre, racine: bool) -> list[dict]:
+    """Les vérifications d'un `lancer_tests` : contrôle, compilation, et pytest à la racine si la tâche a un lanceur de tests."""
+    sortie = []
+    debut = time.perf_counter()
+    ok, detail = controle(env, cadre)
+    sortie.append(verification("contrôle", ok, detail, debut, exécuteur=f"contrôle:{cadre.sorte}"))
+    debut = time.perf_counter()
+    ok, detail, _ = compiler(env)
+    sortie.append(verification("compilation", ok, detail, debut, exécuteur="compile"))
+    if racine and env.lanceur_de_tests is not None:
+        debut = time.perf_counter()
+        r = env.lanceur_de_tests(env)
+        sortie.append(verification("pytest", r["ok"], r["détail"], debut, exécuteur="pytest", empreinte=r["empreinte"], tests=r["tests"],
+                                   pytest_secondes=r.get("secondes", 0.0), en_cache=r.get("en_cache", False)))
+    return sortie
+
+
+# ═══════════════════════════════ pytest ═══════════════════════════════
+
+CACHE_PYTEST = DOSSIER / "cache_pytest"
+
+
+def lancer_pytest(copie: Path, textes: dict[str, str], cibles: list[str], delai: int = 600) -> dict:
+    """pytest dans une copie de `copie/poc` où chaque fichier de `textes` (chemin « poc/… » → texte) est écrit ; rend les verdicts par test
+    (junit), la dernière ligne de pytest, la durée, et l'empreinte (textes + cibles). Gardé sur le disque par empreinte."""
+    marque = empreinte({**textes, "\0cibles": " ".join(cibles)})
+    cache = CACHE_PYTEST / f"{marque}.json"
+    if cache.exists():
+        return {**json.loads(cache.read_text(encoding="utf-8")), "en_cache": True}
+    (DOSSIER / "tmp").mkdir(parents=True, exist_ok=True)
+    dossier = Path(tempfile.mkdtemp(prefix="pytest-", dir=DOSSIER / "tmp"))
+    try:
+        cible = dossier / "poc"
+        shutil.copytree(copie / "poc", cible, ignore=shutil.ignore_patterns("__pycache__", ".pytest_cache"))
+        for chemin, texte in textes.items():
+            (cible / chemin.removeprefix("poc/")).write_text(texte, encoding="utf-8")
+        junit = dossier / "junit.xml"
+        debut = time.perf_counter()
+        try:
+            processus = subprocess.run([str(RACINE_POC.parent / ".venv" / "bin" / "python"), "-m", "pytest", "-q", "-p", "no:cacheprovider",
+                                        f"--junitxml={junit}", *cibles], cwd=cible, capture_output=True, text=True, timeout=delai,
+                                       env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
+            lignes = processus.stdout.strip().splitlines()
+            fin = lignes[-1] if lignes else processus.stderr[-200:]
+        except subprocess.TimeoutExpired:
+            fin = f"plus de {delai} s"
+        verdicts = {}
+        if junit.exists():
+            for cas in ET.parse(junit).getroot().iter("testcase"):
+                nom = f"{cas.get('classname', '')}::{cas.get('name')}"
+                etat = "passed"
+                for enfant in cas:
+                    if enfant.tag in ("failure", "error", "skipped"):
+                        etat = {"failure": "failed"}.get(enfant.tag, enfant.tag)
+                verdicts[nom] = VERDICTS.get(etat, etat)
+        resultat = {"verdicts": verdicts, "ligne": fin, "secondes": round(time.perf_counter() - debut, 2), "empreinte": marque}
+        CACHE_PYTEST.mkdir(parents=True, exist_ok=True)
+        cache.write_text(json.dumps(resultat, ensure_ascii=False), encoding="utf-8")
+        return {**resultat, "en_cache": False}
+    finally:
+        shutil.rmtree(dossier, ignore_errors=True)
+
+
+def lanceur(copie: Path, cibles: list[str], originaux: dict[str, str]):
+    """Le lanceur de tests d'une tâche : pytest sur `cibles` avec les fichiers touchés rendus par la version ; « ok » quand aucun test qui
+    réussit sur l'original (la ligne de base, lancée une fois) n'échoue sur la version.
+
+    `originaux` : chemin → texte d'origine de chaque fichier que la tâche peut toucher (la ligne de base les écrit tels quels)."""
+    base = {}
+
+    def lancer(env) -> dict:
+        if not base:
+            base.update(lancer_pytest(copie, originaux, cibles))
+        textes = {env.monde.chemin_du_fichier(f): env.m.render_source(f, env.v_code) for f in env.fichiers_touches()}
+        textes = {**originaux, **textes}
+        r = lancer_pytest(copie, textes, cibles)
+        reussis_avant = {n for n, v in base["verdicts"].items() if v == "réussi"}
+        casses = sorted(n for n, v in r["verdicts"].items() if v != "réussi" and n in reussis_avant)
+        compte = {v: list(r["verdicts"].values()).count(v) for v in ("réussi", "échoué", "erreur", "sauté")}
+        detail = ", ".join(f"{k} {n}" for k, n in compte.items() if n) or r["ligne"][:80]
+        if casses:
+            detail = f"{len(casses)} tests cassés ({casses[0]}) ; " + detail
+        if not r["verdicts"] and base["verdicts"]:
+            detail = "aucun test n'a tourné : " + r["ligne"][:120]
+        ok = not casses and (bool(r["verdicts"]) or not base["verdicts"])
+        return {"ok": ok, "détail": detail, "tests": r["verdicts"], "empreinte": r["empreinte"], "secondes": r["secondes"],
+                "en_cache": r["en_cache"]}
+    return lancer

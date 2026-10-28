@@ -1,0 +1,400 @@
+"""Les tâches de la réflexion récursive (PLAN-REFLEXION §6.4, §10.6) : fabriquées sur le code réel de `poc/` (l'instantané), et tirées des
+commits rejoués en opérations.
+
+À quoi ça sert : chaque tâche est un but (un fait du calque `tâche:N`) avec ce qu'il faut pour le vérifier (le contrôle, les fichiers de
+test à lancer) ; un solveur écrit à la main la résout et sa trajectoire devient une démonstration. Les quatre familles, avec un cas réel :
+
+- **paramètre** : « ajouter le paramètre `strict` (mot-clé seul, sans défaut) à `ordinal_d_appel` et passer `strict=False` à chacun de
+  ses N appelants » ; N de 1 à 30, pris tel qu'il est sur les fonctions de `poc/` ; une sous-tâche par appelant. Une fonction entre si
+  chaque mention de son nom dans tout `poc/` est sa définition, un de ses N appels, ou un import (aucune référence sans appel qu'un
+  paramètre sans défaut casserait), si elle n'a pas de décorateur, et si le nom du paramètre n'apparaît dans aucun fichier touché ;
+- **renommage** : « renommer `n` en `n_r` partout où il est lu ou écrit » — une variable locale d'une fonction (une seule portée), ou une
+  variable du module lue dans plusieurs fonctions du même fichier (une sous-tâche par portée) ;
+- **remplacement** : « remplacer chaque appel de `f` par un appel de son enveloppe `f_enveloppe` » — une sous-tâche crée l'enveloppe à la
+  fin du fichier de `f`, une par fichier appelant (qui importe `f_enveloppe` à côté de `f` s'il le faut), et dans chacune une par appel
+  (profondeur 2) ;
+- **commit** : « appliquer à `poc/cortex/extraction.py` le commit « Phase 3 : … » » : les opérations que `differences.rejouer` a
+  calculées, découpées en sous-tâches par portée (la fonction ou la classe de premier niveau que l'opération touche, suite contiguë).
+
+Et les **erreurs injectées** (une variante de la même tâche ; le solveur fait l'erreur exprès, lit l'échec, corrige) : `faute_de_frappe`
+(le mot-clé `stirct` au lieu de `strict` dans une sous-tâche, ou un nom d'occurrence mal écrit, ou l'enveloppe mal nommée : le contrôle
+de la sous-tâche échoue, le solveur rembobine et refait) ; `appelant_oublié` (une sous-tâche sautée : le contrôle de la racine nomme
+l'appel oublié, le solveur ouvre la sous-tâche manquante).
+
+Le partage train / dev / test se fait par FICHIER (le fichier de la fonction visée, ou du fichier du commit) : un fichier et toutes ses
+fonctions sont d'un seul côté. Le hachage est stable (sha256 du chemin).
+"""
+
+from __future__ import annotations
+
+import ast
+import hashlib
+import json
+from collections import Counter, defaultdict
+
+from reflexion.controles import appels_nommes, identifiants, ordinal_d_appel
+from reflexion.monde import Monde
+
+NOMS_DE_PARAMETRE = ("strict", "verbeux", "mode_strict", "drapeau_reflexion")
+N_MAX = 30
+
+
+def partage(chemin: str) -> str:
+    """Le côté d'un fichier : test (1/10), dev (1/10), train (8/10), par le sha256 de son chemin."""
+    k = int(hashlib.sha256(chemin.encode("utf-8")).hexdigest()[:8], 16) % 10
+    return "test" if k == 0 else "dev" if k == 1 else "train"
+
+
+def tirage(cle: str, modulo: int) -> int:
+    """Un entier stable tiré d'une clé (sha256) : les variantes à erreur et les échantillons ne dépendent d'aucun hasard."""
+    return int(hashlib.sha256(cle.encode("utf-8")).hexdigest()[:8], 16) % modulo
+
+
+def module_du_chemin(chemin: str) -> str:
+    """« poc/ingestion/dates.py » → « ingestion.dates » (la racine des modules est `poc`)."""
+    return chemin.removeprefix("poc/").removesuffix(".py").replace("/", ".").removesuffix(".__init__")
+
+
+class Index:
+    """Ce que la fabrication lit plusieurs fois sur le monde : les textes d'origine, les identifiants de chaque fichier et leurs comptes,
+    les nœuds par type, les fichiers de test qui importent chaque module."""
+
+    def __init__(self, monde: Monde):
+        self.monde = monde
+        t, m = monde.t, monde.m
+        self.textes = {chemin: m.source(f) for chemin, f in monde.fichiers.items()}
+        self.jetons = {chemin: identifiants(texte) for chemin, texte in self.textes.items()}
+        self.compte_par_fichier = {chemin: Counter(n for _, n in j) for chemin, j in self.jetons.items()}
+        self.compte = Counter()
+        for c in self.compte_par_fichier.values():
+            self.compte.update(c)
+        self.par_type: dict[str, list[int]] = defaultdict(list)
+        for chemin, f in sorted(monde.fichiers.items()):
+            for n in sorted(t.noeuds_du_fichier[f]):
+                self.par_type[t.type_de(n)].append(n)
+        self.imports_par_nom = Counter(t.attribut(n, "nom") for n in self.par_type["nom_importé"])
+        symboles = set()                    # les symboles n'ont pas d'étendue : on les trouve par les renvois de leurs occurrences
+        for n in self.par_type["nom"]:
+            for symbole, compte in m.links_in_family(n, t.stats, t.role("référence")):
+                if compte > 0:
+                    symboles.add(symbole)
+        for symbole in sorted(symboles):
+            type_ = t.type_de(symbole)
+            if type_ in ("variable",):
+                self.par_type[type_].append(symbole)
+        self.tests = sorted(c for c in self.textes if c.startswith("poc/tests/") and c.endswith(".py"))
+
+    def tests_qui_importent(self, chemin: str) -> list[str]:
+        module = module_du_chemin(chemin)
+        paquet, _, feuille = module.rpartition(".")
+        motifs = [f"import {module}", f"from {module} import"] + ([f"from {paquet} import {feuille}"] if paquet else [])
+        return [c for c in self.tests if any(m in self.textes[c] for m in motifs)]
+
+    def cibles_pytest(self, touches: list[str], maximum: int = 4) -> list[str]:
+        """Les fichiers de test à lancer : ceux que la tâche touche, puis ceux qui importent un module touché (les plus petits d'abord),
+        au plus `maximum` ; chemins relatifs à `poc/` (« tests/test_dates.py »)."""
+        cibles = [c for c in touches if c in self.tests]
+        autres = sorted({c for chemin in touches for c in self.tests_qui_importent(chemin)} - set(cibles), key=lambda c: (len(self.textes[c]), c))
+        cibles = (cibles + autres)[:max(maximum, len(cibles))]
+        return [c.removeprefix("poc/") for c in sorted(cibles)]
+
+
+def chemin_de_fichier(monde: Monde, noeud: int) -> str:
+    return monde.chemin_du_fichier(monde.t.calque_fichier(noeud))
+
+
+def sites_d_appel(index: Index, sites: list[int], noms: set[str]) -> tuple[dict, dict] | None:
+    """Pour chaque site : (chemin, rang parmi les appels nommés ainsi dans son fichier d'origine) ; et le nombre de ces appels par fichier.
+    Rien si un site ne se retrouve pas dans le texte (un appel que l'analyseur situe autrement que `ast`)."""
+    monde = index.monde
+    rangs, par_fichier = {}, {}
+    for a in sites:
+        chemin = chemin_de_fichier(monde, a)
+        texte = index.textes[chemin]
+        e = monde.m.span(a)
+        if e is None:
+            return None
+        k = ordinal_d_appel(texte, e[1], noms)
+        if k is None:
+            return None
+        rangs[str(a)] = [chemin, k]
+        if chemin not in par_fichier:
+            par_fichier[chemin] = len(appels_nommes(ast.parse(texte), noms))
+    return rangs, par_fichier
+
+
+def rang_de_definition(index: Index, f: int) -> tuple[str, int] | None:
+    """(chemin, rang de `def nom` parmi les définitions de ce nom dans le fichier), par la ligne de l'occurrence du nom."""
+    monde = index.monde
+    m, t = monde.m, monde.t
+    nom = m.name(f)
+    chemin = chemin_de_fichier(monde, f)
+    nom_noeud = next((c for role, c in index_parties(monde, f) if role == "nom"), None)
+    if nom_noeud is None:
+        return None
+    ligne = m.span_line(nom_noeud)
+    defs = sorted([n for n in ast.walk(ast.parse(index.textes[chemin])) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+                   and n.name == nom], key=lambda n: (n.lineno, n.col_offset))
+    for k, d in enumerate(defs):
+        if d.lineno == ligne:
+            return chemin, k
+    return None
+
+
+def fonctions_eligibles(index: Index, n_min: int = 1, n_max: int = N_MAX, appel_par_nom_seulement: bool = False) -> list[tuple[int, list[int]]]:
+    """Les fonctions de `poc/` dont chaque mention du nom est sa définition, un appel résolu vers elle, ou un import ; sans décorateur ;
+    avec n_min à n_max appelants. Rend [(fonction, ses sites)] dans l'ordre des ids."""
+    monde = index.monde
+    t, m = monde.t, monde.m
+    sortie = []
+    for f in index.par_type["fonction"]:
+        if m.is_compound(f):
+            continue
+        nom = m.name(f)
+        if not nom or nom.startswith(("_", "test", "<")) or "@" in nom:
+            continue
+        if any(role.startswith("décorateur") for role, _ in index_parties(monde, f)):
+            continue
+        sites = sorted(m.sources_in_family(f, t.stats, t.role("appelle")))
+        if not (n_min <= len(sites) <= n_max):
+            continue
+        if any(t.type_de(a) != "appel" for a in sites):
+            continue
+        if index.compte[nom] != 1 + len(sites) + index.imports_par_nom[nom]:
+            continue
+        if appel_par_nom_seulement:
+            if any(t.type_de(m.part(a, t.role("fonction"))) != "nom" for a in sites):
+                continue
+        sortie.append((f, sites))
+    return sortie
+
+
+def index_parties(monde: Monde, n: int):
+    from code_python.convention import parties_de
+    return parties_de(monde.t, n)
+
+
+def taches_parametre(index: Index) -> list[dict]:
+    """La famille « paramètre » (voir l'en-tête), avec ses deux variantes à erreur sur un tiers des tâches chacune."""
+    monde = index.monde
+    m = monde.m
+    taches = []
+    for f, sites in fonctions_eligibles(index):
+        nom = m.name(f)
+        rangs = sites_d_appel(index, sites, {nom})
+        definition = rang_de_definition(index, f)
+        if rangs is None or definition is None:
+            continue
+        rangs, par_fichier = rangs
+        touches = sorted({definition[0], *par_fichier})
+        parametre = next((p for p in NOMS_DE_PARAMETRE if all(index.compte_par_fichier[c][p] == 0 for c in touches)), None)
+        if parametre is None:
+            continue
+        chemin = definition[0]
+        base = {"famille": "paramètre", "N": len(sites), "fichier": chemin, "fonction": nom, "split": partage(chemin),
+                "but": {"sorte": "ajouter_paramètre", "cible": f, "nom": parametre, "valeur": "False"},
+                "contrôle": {"fonction": nom, "fichier_def": chemin, "rang_def": definition[1], "nom": parametre, "valeur": "False",
+                             "sites": rangs, "noms_d_appel": [nom], "appels_par_fichier": par_fichier},
+                "touchés": touches, "cibles_pytest": index.cibles_pytest(touches)}
+        cle = f"paramètre:{chemin}:{nom}"
+        taches.append({**base, "id": cle, "erreur": None})
+        k = tirage(cle, 3)
+        if k == 1:
+            taches.append({**base, "id": cle + ":faute", "erreur": "faute_de_frappe", "erreur_site": sites[tirage(cle + "s", len(sites))]})
+        elif k == 2:
+            taches.append({**base, "id": cle + ":oubli", "erreur": "appelant_oublié", "erreur_site": sites[tirage(cle + "s", len(sites))]})
+    return taches
+
+
+def taches_renommage(index: Index, locales_max: int = 400) -> list[dict]:
+    """La famille « renommage » : variables locales d'une fonction (au plus `locales_max`, tirées par hachage) et variables de module lues
+    dans plusieurs portées du même fichier ; un tiers avec une faute de frappe injectée."""
+    from reflexion.environnement import portee_de
+    monde = index.monde
+    t, m = monde.t, monde.m
+
+    class Faux:                        # `portee_de` ne lit que t et m
+        pass
+    faux = Faux()
+    faux.t, faux.m = t, m
+    candidates = []
+    for s in index.par_type["variable"]:
+        nom = t.attribut(s, "nom")
+        if not nom or len(nom) > 30:
+            continue
+        calque = m.calque_parent(s)
+        type_calque = t.type_de(calque)
+        if type_calque not in ("fonction", "fichier"):
+            continue
+        occurrences = sorted(m.sources_in_family(s, t.stats, t.role("référence")), key=lambda o: (m.span(o) or (0, 0, 0))[1])
+        if not (2 <= len(occurrences) <= 40) or any(m.span(o) is None for o in occurrences):
+            continue
+        chemin = monde.chemin_du_fichier(t.calque_fichier(s) if type_calque != "fichier" else calque)
+        if chemin not in index.textes or any(chemin_de_fichier(monde, o) != chemin for o in occurrences):
+            continue
+        portees = {o: portee_de(faux, o) for o in occurrences}
+        if type_calque == "fichier":
+            if len(set(portees.values())) < 2 or index.compte[nom] != index.compte_par_fichier[chemin][nom] or index.imports_par_nom[nom]:
+                continue
+        nouveau = f"{nom}_r"
+        if index.compte_par_fichier[chemin][nouveau]:
+            continue
+        jetons = index.jetons[chemin]
+        debuts = {octet: k for k, (octet, _) in enumerate(jetons)}
+        rangs = {}
+        for o in occurrences:
+            k = debuts.get(m.span(o)[1])
+            if k is None or jetons[k][1] != nom:
+                break
+            rangs[str(o)] = k
+        if len(rangs) != len(occurrences):
+            continue
+        candidates.append((type_calque, s, nom, nouveau, chemin, occurrences, portees, rangs))
+    locales = [c for c in candidates if c[0] == "fonction"]
+    locales = sorted(locales, key=lambda c: tirage(f"renommage:{c[4]}:{c[1]}", 10 ** 9))[:locales_max]
+    module = [c for c in candidates if c[0] == "fichier"]
+    taches = []
+    for type_calque, s, nom, nouveau, chemin, occurrences, portees, rangs in sorted(locales + module, key=lambda c: c[1]):
+        base = {"famille": "renommage", "N": len(set(portees.values())), "occurrences": len(occurrences), "fichier": chemin,
+                "fonction": monde.m.name(m.calque_parent(s)), "split": partage(chemin), "portée": "module" if type_calque == "fichier" else "locale",
+                "but": {"sorte": "renommer_symbole", "cible": s, "symbole": s, "ancien": nom, "nouveau": nouveau},
+                "contrôle": {"fichier": chemin, "ancien": nom, "nouveau": nouveau, "identifiants": [n for _, n in index.jetons[chemin]],
+                             "rangs": rangs, "portées": {str(o): p for o, p in portees.items()}},
+                "touchés": [chemin], "cibles_pytest": index.cibles_pytest([chemin])}
+        cle = f"renommage:{chemin}:{monde.m.name(m.calque_parent(s))}:{nom}"
+        taches.append({**base, "id": cle, "erreur": None})
+        if tirage(cle, 3) == 1:
+            taches.append({**base, "id": cle + ":faute", "erreur": "faute_de_frappe", "erreur_site": occurrences[tirage(cle + "s", len(occurrences))]})
+    return taches
+
+
+def taches_remplacement(index: Index, n_max: int = 12) -> list[dict]:
+    """La famille « remplacement » : les fonctions appelées par leur nom seul (`f(…)`), de 1 à `n_max` appels, dont chaque fichier appelant
+    autre que le sien importe `f` par un `from … import f` au niveau du module ; un tiers avec une faute de frappe injectée."""
+    monde = index.monde
+    t, m = monde.t, monde.m
+    taches = []
+    for f, sites in fonctions_eligibles(index, 1, n_max, appel_par_nom_seulement=True):
+        nom = m.name(f)
+        nouveau = f"{nom}_enveloppe"
+        if index.compte[nouveau]:
+            continue
+        rangs = sites_d_appel(index, sites, {nom, nouveau})
+        definition = rang_de_definition(index, f)
+        if rangs is None or definition is None:
+            continue
+        rangs, par_fichier = rangs
+        imports, valide = {}, True
+        for chemin in par_fichier:
+            if chemin == definition[0]:
+                imports[chemin] = False
+                continue
+            fichier = monde.fichiers[chemin]
+            lie = m.resolve_name(nom, fichier)
+            if lie is None or t.type_de(lie) != "nom_importé" or t.attribut(lie, "alias") is not None:
+                valide = False
+                break
+            parent = monde.parent(lie)
+            if parent is None or t.type_de(parent[0]) != "import_depuis" or m.calque_parent(parent[0]) != fichier:
+                valide = False
+                break
+            imports[chemin] = True
+        if not valide:
+            continue
+        chemin = definition[0]
+        touches = sorted({chemin, *par_fichier})
+        base = {"famille": "remplacement", "N": len(sites), "fichiers_appelants": len(par_fichier), "fichier": chemin, "fonction": nom,
+                "split": partage(chemin), "but": {"sorte": "remplacer_appels", "cible": f, "ancien": nom, "nouveau": nouveau},
+                "contrôle": {"fichier_def": chemin, "ancien": nom, "nouveau": nouveau, "sites": rangs, "noms_d_appel": [nom, nouveau],
+                             "appels_par_fichier": par_fichier, "imports": imports},
+                "touchés": touches, "cibles_pytest": index.cibles_pytest(touches)}
+        cle = f"remplacement:{chemin}:{nom}"
+        taches.append({**base, "id": cle, "erreur": None})
+        if tirage(cle, 3) == 1:
+            taches.append({**base, "id": cle + ":faute", "erreur": "faute_de_frappe", "erreur_site": sites[tirage(cle + "s", len(sites))]})
+    return taches
+
+
+# ═══════════════════════════════ les commits ═══════════════════════════════
+
+CLES_DE_PORTEE = {"créer": "calque", "créer_calque": "parent", "lier": "de", "délier": "de", "remplacer": "ancien", "renommer": "nœud",
+                  "attribut": "de", "texte": "nœud"}
+
+
+def portees_des_operations(monde: Monde, fichier: int, ops: list[dict]) -> list[object]:
+    """La portée de chaque opération : la fonction ou la classe de premier niveau (sous le fichier) qui contient le nœud qu'elle touche, le
+    fichier pour une opération au niveau du module, le `$k` d'un calque de premier niveau créé par le commit."""
+    m = monde.m
+    neuves: dict[str, object] = {}
+    sortie = []
+    for o in ops:
+        x = o[CLES_DE_PORTEE[o["op"]]]
+        if isinstance(x, str):
+            portee = neuves.get(x, fichier)
+        else:
+            portee = fichier
+            chemin = m.calque_path(x)
+            if fichier in chemin:
+                k = chemin.index(fichier)
+                if k >= 1:
+                    dessous = chemin[k - 1]
+                    portee = dessous if (dessous != x or not m.is_compound(x)) and monde.t.type_de(dessous) in ("fonction", "classe") else fichier
+        if o["op"] == "créer_calque" and portee == fichier:
+            portee = o["id"]
+        if o["op"] in ("créer", "créer_calque", "renommer"):
+            neuves[o["id"]] = portee
+        sortie.append(portee)
+    return sortie
+
+
+def decouper(ops: list[dict], portees: list[object]) -> list[tuple[object, list[dict]]]:
+    """Les suites contiguës d'opérations de même portée : une sous-tâche chacune (l'ordre des opérations n'est jamais changé : un `$k` est
+    toujours créé avant d'être lu)."""
+    morceaux: list[tuple[object, list[dict]]] = []
+    for o, p in zip(ops, portees):
+        if morceaux and morceaux[-1][0] == p:
+            morceaux[-1][1].append(o)
+        else:
+            morceaux.append((p, [o]))
+    return morceaux
+
+
+def paquets_de_commits(chemin_jeu, ops_max: int = 150) -> list[dict]:
+    """Les fichiers modifiés (statut M) des commits du jeu git qui ont des tests, avec leurs deux textes, leur message et la commande de
+    leurs tests ; ceux dont le rejeu tient en `ops_max` opérations (le jeu `operations_git.jsonl` donne leur nombre)."""
+    from code_python.jeu_operations import JEUX, paquets_git
+    tailles = {}
+    for ligne in (JEUX / "operations_git.jsonl").open(encoding="utf-8"):
+        d = json.loads(ligne)
+        tailles[(d["sha"], d["chemin"])] = len(d.get("operations", []))
+    tests = {}
+    for ligne in open(chemin_jeu, encoding="utf-8"):
+        c = json.loads(ligne)
+        if c.get("tests"):
+            tests[c["sha"]] = [x for test in c["tests"] for x in test["commande"].split("pytest -q ", 1)[1].split()]
+    paquets = []
+    for p in paquets_git(chemin_jeu):
+        if p["sha"] not in tests or not (0 < tailles.get((p["sha"], p["chemin"]), 10 ** 9) <= ops_max):
+            continue
+        paquets.append({**p, "cibles_pytest": tests[p["sha"]]})
+    return paquets
+
+
+def tache_de_commit(tk, paquet: dict) -> tuple[Monde, dict] | None:
+    """Un fichier modifié d'un commit qui a des tests → (son monde, sa tâche) : la base du fichier d'avant, les opérations rejouées
+    (`differences.rejouer`), découpées par portée ; le contrôle (le texte d'après) ; les tests du commit. Rien si le rejeu n'atteint pas
+    le texte d'après."""
+    from reflexion.monde import monde_d_un_fichier_de_commit
+    monde, modification = monde_d_un_fichier_de_commit(tk, paquet)
+    if modification.niveau not in ("règles", "textes des nœuds neufs", "mise en forme"):
+        return None
+    fichier = monde.attache
+    ops = [{k: v for k, v in o.items() if not k.startswith("_")} for o in modification.ops]
+    morceaux = decouper(ops, portees_des_operations(monde, fichier, ops))
+    chemin = paquet["chemin"]
+    tache = {"id": f"commit:{paquet['sha'][:7]}:{chemin}", "famille": "commit", "N": len(morceaux), "operations": len(ops),
+             "fichier": chemin, "split": partage(chemin), "sha": paquet["sha"], "niveau": modification.niveau, "erreur": None,
+             "but": {"sorte": "appliquer_commit", "cible": fichier, "message": paquet["message"]},
+             "contrôle": {"chemin": chemin, "après": paquet["apres"]}, "morceaux": morceaux, "textes_permis": True,
+             "touchés": [chemin], "cibles_pytest": paquet["cibles_pytest"]}
+    return monde, tache
