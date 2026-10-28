@@ -251,6 +251,10 @@ def main() -> None:
     base = dossier / "base.rkyv"
     monde.figer(base)
     index = Index(monde)
+    from reflexion.controles import durees_des_tests
+    index.durees = durees_des_tests(dossier, [c.removeprefix("poc/") for c in index.tests], processus=4)
+    lents = sorted(c for c, d in index.durees.items() if d > 15)
+    print(f"durées des {len(index.durees)} fichiers de test mesurées ; lents (> 15 s, jamais lancés) : {lents}", flush=True)
     taches = selection(index)
     print(f"instantané {sha[:12]} : {monde.mesure['ids_alloues']} ids, {len(taches)} tâches fabriquées ({time.perf_counter() - debut:.0f} s)",
           flush=True)
@@ -287,6 +291,7 @@ def main() -> None:
     for f in fichiers.values():
         f.close()
     resume = {"instantané": sha, "ids de la base": monde.mesure["ids_alloues"], "tâches": len(taches), "trajectoires": dict(comptes),
+              "fichiers de test trop lents (jamais lancés)": lents,
               "secondes": round(time.perf_counter() - debut), **mesures.resume()}
     (arguments.sortie / "resume.json").write_text(json.dumps(resume, ensure_ascii=False, indent=1), encoding="utf-8")
     print(json.dumps({k: v for k, v in resume.items() if k not in ("coût d'un pas (µs)",)}, ensure_ascii=False, indent=1)[:6000])

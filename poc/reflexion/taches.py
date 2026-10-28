@@ -37,6 +37,7 @@ from reflexion.monde import Monde
 
 NOMS_DE_PARAMETRE = ("strict", "verbeux", "mode_strict", "drapeau_reflexion")
 N_MAX = 30
+DUREE_MAX_D_UN_TEST = 15.0          # un fichier de test plus lent n'est pas lancé par `lancer_tests` (secondes, seul sur l'instantané)
 
 
 def partage(chemin: str) -> str:
@@ -83,6 +84,7 @@ class Index:
             if type_ in ("variable",):
                 self.par_type[type_].append(symbole)
         self.tests = sorted(c for c in self.textes if c.startswith("poc/tests/") and c.endswith(".py"))
+        self.durees: dict[str, float] | None = None     # fichier de test (« tests/test_x.py ») → secondes, seul (`durees_des_tests`)
 
     def tests_qui_importent(self, chemin: str) -> list[str]:
         module = module_du_chemin(chemin)
@@ -90,11 +92,13 @@ class Index:
         motifs = [f"import {module}", f"from {module} import"] + ([f"from {paquet} import {feuille}"] if paquet else [])
         return [c for c in self.tests if any(m in self.textes[c] for m in motifs)]
 
-    def cibles_pytest(self, touches: list[str], maximum: int = 4) -> list[str]:
+    def cibles_pytest(self, touches: list[str], maximum: int = 3) -> list[str]:
         """Les fichiers de test à lancer : ceux que la tâche touche, puis ceux qui importent un module touché (les plus petits d'abord),
         au plus `maximum` ; chemins relatifs à `poc/` (« tests/test_dates.py »)."""
-        cibles = [c for c in touches if c in self.tests]
-        autres = sorted({c for chemin in touches for c in self.tests_qui_importent(chemin)} - set(cibles), key=lambda c: (len(self.textes[c]), c))
+        rapide = lambda c: self.durees is None or self.durees.get(c.removeprefix("poc/"), 10 ** 9) <= DUREE_MAX_D_UN_TEST  # noqa: E731
+        cibles = [c for c in touches if c in self.tests and rapide(c)]
+        autres = sorted({c for chemin in touches for c in self.tests_qui_importent(chemin) if rapide(c)} - set(cibles),
+                        key=lambda c: (self.durees.get(c.removeprefix("poc/"), 0) if self.durees else len(self.textes[c]), c))
         cibles = (cibles + autres)[:max(maximum, len(cibles))]
         return [c.removeprefix("poc/") for c in sorted(cibles)]
 

@@ -300,6 +300,8 @@ CACHE_PYTEST = DOSSIER / "cache_pytest"
 def lancer_pytest(copie: Path, textes: dict[str, str], cibles: list[str], delai: int = 600) -> dict:
     """pytest dans une copie de `copie/poc` où chaque fichier de `textes` (chemin « poc/… » → texte) est écrit ; rend les verdicts par test
     (junit), la dernière ligne de pytest, la durée, et l'empreinte (textes + cibles). Gardé sur le disque par empreinte."""
+    # un fichier écrit tel qu'il est déjà dans la copie ne change rien : il sort de l'empreinte (le même état, le même verdict)
+    textes = {c: x for c, x in textes.items() if not ((copie / c).exists() and (copie / c).read_text(encoding="utf-8") == x)}
     marque = empreinte({**textes, "\0cibles": " ".join(cibles)})
     cache = CACHE_PYTEST / f"{marque}.json"
     if cache.exists():
@@ -363,3 +365,15 @@ def lanceur(copie: Path, cibles: list[str], originaux: dict[str, str]):
         return {"ok": ok, "détail": detail, "tests": r["verdicts"], "empreinte": r["empreinte"], "secondes": r["secondes"],
                 "en_cache": r["en_cache"]}
     return lancer
+
+
+def durees_des_tests(copie: Path, fichiers: list[str], processus: int = 4, delai: int = 120) -> dict[str, float]:
+    """La durée de chaque fichier de test lancé seul sur l'instantané (secondes ; `delai` + 1 s'il dépasse) : `lancer_tests` ne lance que
+    les fichiers rapides (un fichier qui entraîne un réseau prend des minutes et des dizaines de cœurs). Gardé par empreinte, comme pytest."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    def un(fichier: str) -> tuple[str, float]:
+        r = lancer_pytest(copie, {}, [fichier], delai=delai)
+        return fichier, (r["secondes"] if not r["ligne"].startswith("plus de") else delai + 1)
+    with ThreadPoolExecutor(processus) as pool:
+        return dict(pool.map(un, fichiers))
