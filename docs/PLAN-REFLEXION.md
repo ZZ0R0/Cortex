@@ -296,3 +296,40 @@ la politique écrite à 21 questions près. La taille n'achète rien ici ; la li
 422 conversations aux mêmes requêtes et à une autre phrase, presque toutes le possessif : « Antiochus X Eusebes's » où la référence écrit
 « Antiochus X Eusebes' » — la forme dépend de la dernière lettre du nom pointé, que le vecteur du nœud ne porte pas ; le juge n'est pas
 touché. C'est une règle de rendu (takalaya rend le possessif d'un nœud), pas une affaire de taille.
+
+## 9.6 — Ce que le prototype apprend pour les plans 3 et 4 `🟡` proposé
+
+1. **Tout ce que takalaya permet doit être un élément, pas un résumé** (la leçon de la version 1, §9.5) : une relation que le nœud a est
+   une sortie ; pour le code, une règle-nœud (D79–D86) qui accepte un rôle, un nom visible par la portée, un enfant permis d'un calque
+   seront chacun un élément pointable. Un masque qui n'est qu'appliqué à la sortie ne suffit pas : le réseau doit VOIR ce qui est permis
+   pour savoir quand rien ne convient (refuser, ou ouvrir une sous-tâche).
+2. **La taille dépend des choix, pas du savoir** : 1,9 M suffit pour imiter une politique à chemin fixe sur 2Wiki. La courbe est à
+   refaire sur les tâches de code du plan 3 ; rien n'indique qu'il faille partir de 33 M.
+3. **Pour la récursion (plan 3), ce qui manque au pilote** :
+   - les sortes `ouvrir sous-tâche`, `rendre`, `essayer`, `rembobiner`, `lancer tests` : une ligne de plus chacune dans la tête des sortes,
+     et leurs arguments sont des pointeurs (un nœud de la tâche, une version) — la forme du réseau ne change pas ;
+   - un état qui ne grandit pas sans borne : aujourd'hui l'état est TOUT ce qui a été lu depuis la question (108 éléments en moyenne, 13
+     décisions au plus). L'attention par pas (chaque élément ne voit que ce qui est né avant lui) permet de garder les clés et valeurs d'un
+     pas à l'autre (comme pour la phrase) et de remplacer une sous-tâche finie par UN élément (son fait-résumé, §6.3) ;
+   - des démonstrations d'une autre forme : des solveurs écrits à la main (§6.4) ; la conversion de ce prototype (rejouer, traduire en
+     pointeurs, mesurer la couverture) s'applique telle quelle.
+4. **Pour les calques (plan 2, V3), ce qui manque** :
+   - la liste des relations est encore la table de 2Wiki ; seule la présence d'une relation est lue dans la base. Avec la V3, les sorties
+     d'un nœud viennent des règles de son type (les rôles qu'il accepte) et des requêtes génériques (`members`, `parts`, `path`…) ;
+   - `Disponibles` est écrit en Python sur l'API actuelle (4 ms par nœud, ~2 ms par question au dev) : c'est un appel que takalaya doit
+     rendre lui-même (« les sorties de ce nœud »), en Rust ;
+   - le vecteur d'un nœud n'a pas son calque : un trait de plus (le calque comme élément pointable) suffit à la provenance (§5 point 4) ;
+   - le rendu par règle : le possessif (« Eusebes' ») montre qu'une phrase faite de pointeurs a besoin d'un rendu de takalaya pour la
+     morphologie du nom pointé — la même chose que la règle de rendu par type du monde B du code.
+
+## 9.7 — Ce qui reste `⬜`
+
+1. Les dialogues à deux tours (PLAN-AGENT §9.7) : l'interface `sessions` / `prefixes` n'est pas prise en charge par le pilote (un second
+   tour = un état qui continue celui du premier ; pas codé).
+2. Le monde B des égalités (§1 point 3, la nature des valeurs) : le pilote imite le monde A ; la nature d'une valeur serait un trait de plus
+   du nœud.
+3. Le renforcement (récompense de takalaya) : l'imitation atteint la politique ; pour la dépasser, il faut le renforcement ou une meilleure
+   politique.
+4. Le temps par question (11,4 ms contre 3,1 ms pour v3 après son optimisation) : la préparation des états en Python et `resolve`
+   (9,3 s sur 39,5 s pour 512 questions au processeur) dominent ; le lanceur `poc/lancer.sh` (un fil) ralentit la boucle (146 → 228 s).
+5. MuSiQue et les questions hors des tournures de 2Wiki : non mesurés.
