@@ -329,6 +329,15 @@ class Echantillons:
         return self.n
 
 
+def decouper(lot: dict, k: int) -> list[dict]:
+    """Un lot coupé en k morceaux le long de la dimension des démonstrations (les descriptifs des relations sont partagés)."""
+    if k <= 1:
+        return [lot]
+    B = lot["genre"].shape[0]
+    pas = -(-B // k)
+    return [{c: (v if c == "descriptifs" else v[i:i + pas]) for c, v in lot.items()} for i in range(0, B, pas)]
+
+
 def charger_demonstrations(motif: str) -> list[dict]:
     recs = []
     for chemin in sorted(glob.glob(motif)):
@@ -351,6 +360,8 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--fraction", type=float, default=0.3, help="la part de la carte que ce processus peut prendre")
     p.add_argument("--appareil", default="cuda")
     p.add_argument("--ouvriers", type=int, default=6)
+    p.add_argument("--accumulation", type=int, default=1, help="chaque lot coupé en k morceaux, gradients additionnés (même lot effectif, "
+                   "moins de mémoire : la part de carte de 0,3 ne suffit pas aux 15 M et 33 M en lots de 128)")
     args = p.parse_args(argv)
     tok = charger(TOKENISEUR)
     enc = Encodeur(descriptifs(tok, RELATIONS))
@@ -373,7 +384,7 @@ def main(argv: list[str] | None = None) -> None:
     lots_train = Lots(train, args.par_lot)
     lots_val = Lots(val, args.par_lot).epoque(0)
     pas_total = args.epoques * math.ceil(len(train) / args.par_lot)
-    echauffement = min(1000, pas_total // 20)
+    echauffement = max(1, min(1000, pas_total // 20))
     sched = torch.optim.lr_scheduler.LambdaLR(opt, lambda s: min(1, (s + 1) / echauffement) *
                                               (0.1 + 0.9 * 0.5 * (1 + math.cos(math.pi * min(1, s / pas_total)))))
     def chargeur(ensemble, lots):
@@ -400,11 +411,12 @@ def main(argv: list[str] | None = None) -> None:
         echantillons.epoque = e
         for lot in chargeur_train:
             lot = vers(lot)
-            with torch.autocast(args.appareil, dtype=dtype, enabled=args.appareil == "cuda"):
-                H = reseau(lot)
-                perte, _ = reseau.perte(H, lot)
             opt.zero_grad(set_to_none=True)
-            perte.backward()
+            for morceau in decouper(lot, args.accumulation):
+                with torch.autocast(args.appareil, dtype=dtype, enabled=args.appareil == "cuda"):
+                    H = reseau(morceau)
+                    perte, _ = reseau.perte(H, morceau)
+                (perte / args.accumulation).backward()
             torch.nn.utils.clip_grad_norm_(reseau.parameters(), 1.0)
             opt.step()
             sched.step()
@@ -416,13 +428,13 @@ def main(argv: list[str] | None = None) -> None:
         vs, vn, det = 0.0, 0, {}
         with torch.no_grad():
             for lot in chargeur(val, lots_val):
-                lot = vers(lot)
-                with torch.autocast(args.appareil, dtype=dtype, enabled=args.appareil == "cuda"):
-                    H = reseau(lot)
-                    perte, d = reseau.perte(H, lot)
-                vs, vn = vs + float(perte), vn + 1
-                for k, v in d.items():
-                    det[k] = det.get(k, 0.0) + float(v)
+                for morceau in decouper(vers(lot), args.accumulation):
+                    with torch.autocast(args.appareil, dtype=dtype, enabled=args.appareil == "cuda"):
+                        H = reseau(morceau)
+                        perte, d = reseau.perte(H, morceau)
+                    vs, vn = vs + float(perte) / args.accumulation, vn + 1 / args.accumulation
+                    for k, v in d.items():
+                        det[k] = det.get(k, 0.0) + float(v) / args.accumulation
         val_perte = vs / max(1, vn)
         somme = float(somme)
         ligne = {"epoque": e + 1, "perte": round(somme / max(1, n), 5), "validation": round(val_perte, 5),
