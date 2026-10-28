@@ -84,6 +84,7 @@ def initialiser(sha: str, dossier: str, base: str) -> None:
     tk = charger_takalaya_v3()
     monde = monde_du_poc(tk, Path(dossier), sha)
     monde._fige = Path(base)
+    monde.indexer_les_parents()
     _ETAT.update(tk=tk, monde=monde, index=Index(monde), dossier=Path(dossier))
 
 
@@ -261,6 +262,7 @@ def main() -> None:
     if not arguments.sans_commits:
         for p in paquets_de_commits(JEUX / "modifications_git.jsonl"):
             instantane(p["sha"], DOSSIER / "commits")
+            p["cibles_pytest"] = [c for c in p["cibles_pytest"] if c.split("::")[0] not in lents]     # les fichiers lents : jamais
             taches.append({"id": f"commit:{p['sha'][:7]}:{p['chemin']}", "famille": "commit", "split": partage(p["chemin"]), "paquet": p,
                            "erreur": None, "N": 0, "fichier": p["chemin"]})
     if arguments.limite:

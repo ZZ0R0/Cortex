@@ -138,6 +138,21 @@ class Monde:
         self.repondeur.m = self.t.m
         self.t._schema_reflexion = None
 
+    def octets(self, fichier: int) -> bytes:
+        """Le texte source d'un calque fichier en octets (gardé : `m.source` recopie le texte à chaque appel)."""
+        if not hasattr(self, "_octets"):
+            self._octets = {}
+        if fichier not in self._octets:
+            self._octets[fichier] = (self.m.source(fichier) or "").encode("utf-8")
+        return self._octets[fichier]
+
+    def indexer_les_parents(self) -> None:
+        """L'index des parents de tous les fichiers, d'un coup (≈ 20 s pour `poc/`) : hors du coût des pas."""
+        for f in sorted(self.fichiers.values()):
+            noeuds = self.t.noeuds_du_fichier[f]
+            if noeuds:
+                self.parent(min(noeuds))
+
     def fichier_de(self, noeud: int) -> int | None:
         return self.t.calque_fichier(noeud)
 

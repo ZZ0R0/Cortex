@@ -313,6 +313,7 @@ class Environnement:
         self.lanceur_de_tests = lanceur_de_tests
         self.noms_de_role = {v: k for k, v in self.t.roles.items()}
         self._courts: dict[int, str] = {}
+        self._touchees: list | None = None
         self._appelants: dict[int, int] = {}
         self.couts_tests: list[dict] = []
         self.sous_taches_ouvertes = 0
@@ -369,13 +370,48 @@ class Environnement:
         return self.monde.chemin_de(n)
 
     def court(self, n: int) -> str:
-        """La première ligne du texte d'un nœud tel que la version le voit (60 caractères au plus) ; gardée jusqu'à la prochaine écriture."""
+        """La première ligne du texte d'un nœud tel que la version le voit (60 caractères au plus) ; gardée jusqu'à la prochaine écriture.
+
+        Un nœud de la base dont l'étendue ne contient aucun nœud que la version a touché a le texte de la base : il est lu dans le texte
+        source (une tranche), sans rendre le nœud par la version — rendre un fichier entier pour sa première ligne coûtait jusqu'à 1 s."""
         if n not in self._courts:
+            e = None if n in self.neuf_par_id else self.m.span(n)
+            if e is not None and not any(f == e[0] and e[1] <= d and fin <= e[2] for f, d, fin in self.etendues_touchees()):
+                octets = self.monde.octets(e[0])
+                texte = octets[e[1]:e[2]].decode("utf-8", "replace").strip()
+                ligne = texte.splitlines()[0] if texte else ""
+                self._courts[n] = ligne if len(ligne) <= 60 else ligne[:59] + "…"
+                return self._courts[n]
             try:
                 self._courts[n] = court_convention(self.t, n, self.v_code, 60)
             except Exception:  # noqa: BLE001 — un nœud sans texte (une notion, un nœud mort)
                 self._courts[n] = self.m.name(n) or ""
         return self._courts[n]
+
+    def _oublier_les_courts(self) -> None:
+        """Après une écriture : seuls les textes courts des nœuds dont l'étendue contient un nœud touché (et ceux des nœuds neufs) sont
+        recalculés ; les autres n'ont pas changé."""
+        avant = set(self.etendues_touchees())
+        self._touchees = None
+        neuves = [e for e in self.etendues_touchees() if e not in avant]
+        for n in list(self._courts):
+            if n in self.neuf_par_id:
+                del self._courts[n]
+                continue
+            e = self.m.span(n)
+            if e is None or any(f == e[0] and e[1] <= d and fin <= e[2] for f, d, fin in neuves):
+                del self._courts[n]
+
+    def etendues_touchees(self) -> list[tuple[int, int, int]]:
+        """Les étendues des nœuds de la base que la version a touchés (remplacés, ou source d'un lien ajouté ou retiré), gardées jusqu'à
+        la prochaine écriture."""
+        if self._touchees is None:
+            noeuds = set()
+            for etape in self.etapes():
+                noeuds |= set(etape.remplaces)
+                noeuds |= {de for de, _, _ in etape.liens}
+            self._touchees = [e for x in noeuds if x not in self.neuf_par_id and (e := self.m.span(x)) is not None]
+        return self._touchees
 
     def remplacant(self, n: int) -> int | None:
         for etape in reversed(self.etapes()):
@@ -705,7 +741,7 @@ class Environnement:
         if not resultat.startswith("ok"):
             return "erreur", self.lisible(resultat.removeprefix("erreur : "))
         self._noter(o)
-        self._courts.clear()
+        self._oublier_les_courts()
         self.ouvert.ecritures += 1
         self.modifications += 1
         cout["lecture"] += round((time.perf_counter() - t2) * 1e6)
@@ -833,6 +869,7 @@ class Environnement:
                 self.courant = self.cadre.cible
         self.ouvert = Etape()
         self._courts.clear()
+        self._touchees = None
         self.modifications += 1
         return "ok", f"essai jeté ({n} écritures)"
 
