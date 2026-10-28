@@ -25,6 +25,7 @@ import bisect
 import importlib.util
 import io
 import json
+import re
 import sys
 import time
 import tokenize as tokenize_stdlib
@@ -273,13 +274,47 @@ class AnalyseFichier:
                     attributs[cle] = self.attribut(valeur)
             else:
                 raise ValueError(f"{self.chemin} : champ ast inconnu {classe}.{champ}")
+        if classe == "TryStar":
+            attributs["étoile"] = True          # `except*` : le gabarit de `essai` le lit (takalaya D87)
+        if classe in ("AsyncFor", "AsyncWith"):
+            attributs["asynchrone"] = True      # `async for`, `async with` : même type que `for`, `with`
         debut, fin = self.etendue(n)
         return self.creer(type_, calque, attributs, parties, debut, fin)
+
+    def visiter_JoinedStr(self, n: ast.JoinedStr, calque: int) -> int:
+        """Une f-string : le préfixe et le guillemet de son premier morceau (`f"`, `rf'''`) en attributs, pour que la règle de rendu
+        l'écrive ; une spécification de format (`{x:>{w}}`) n'en a pas. Un morceau de texte dont le texte source ne s'écrit pas tel
+        quel entre ces guillemets (deux chaînes collées, `f"a" "b"` : un seul littéral `ab` dont la source est `a" "b`) reçoit
+        `texte_fstring`, son texte réécrit depuis sa valeur.
+
+        Exemple : `f"v{b!r}"` → chaîne_formatée{préfixe: f, guillemet: ", partie#1: littéral{texte: v}, partie#2: …}.
+        """
+        identifiant = self.visiter_generique(n, calque)
+        debut, fin = self.etendue(n)
+        entete = FORME_ENTETE_FSTRING.match(self.texte(debut, fin))
+        if entete is None:
+            return identifiant                  # une spécification de format (`:>{w}`) : ni préfixe ni guillemet
+        prefixe, guillemet = entete.group(1), entete.group(2)
+        if "f" not in prefixe.lower():
+            prefixe += "f"                      # `"a " f"{b}"` : la première chaîne collée n'est pas une f-string, le tout en est une
+        noeud = self.projet.noeuds[identifiant]
+        noeud.attributs["préfixe"], noeud.attributs["guillemet"] = prefixe, guillemet
+        brut = "r" in prefixe.lower()
+        for (_, partie), valeur in zip(noeud.parties, n.values):
+            morceau = self.projet.noeuds[partie]
+            if morceau.type != "littéral" or not isinstance(valeur, ast.Constant):
+                continue
+            if not morceau_fidele(morceau.attributs["texte"], valeur.value, prefixe, guillemet):
+                morceau.attributs["texte_fstring"] = texte_de_morceau(valeur.value, guillemet, brut)
+        return identifiant
 
     def visiter_Constant(self, n: ast.Constant, calque: int) -> int:
         debut, fin = self.etendue(n)
         sorte = "Ellipsis" if n.value is Ellipsis else type(n.value).__name__
-        return self.creer("littéral", calque, {"texte": self.texte(debut, fin), "sorte": sorte}, [], debut, fin)
+        attributs = {"texte": self.texte(debut, fin), "sorte": sorte}
+        if "\n" in attributs["texte"] and len(self.jetons.entre(debut, fin, tokenize_stdlib.STRING)) > 1:
+            attributs["multiligne"] = True      # `("a"\n "b")` : deux chaînes collées sur deux lignes, à écrire entre parenthèses
+        return self.creer("littéral", calque, attributs, [], debut, fin)
 
     def visiter_Name(self, n: ast.Name, calque: int) -> int:
         contexte = CONTEXTES[type(n.ctx).__name__]
@@ -1127,6 +1162,47 @@ class Projet:
                 "calques": sum(1 for n in self.noeuds.values() if n.est_calque), "types": dict(types.most_common()),
                 "compteurs": dict(sorted(self.compteurs.items())),
                 "commentaires_dans_un_litteral": sum(a.commentaires_dans_un_litteral for a in self.fichiers.values())}
+
+
+# L'en-tête d'une f-string : son préfixe (`f`, `rf`, `Fr`…) et son guillemet (le triple d'abord)
+FORME_ENTETE_FSTRING = re.compile(r"""([A-Za-z]*)('''|\"\"\"|'|")""")
+
+
+def morceau_fidele(texte: str, valeur: str, prefixe: str, guillemet: str) -> bool:
+    """Le texte source d'un morceau de f-string, remis seul entre ses guillemets, redonne-t-il sa valeur ?
+
+    Exemple : (« v », « v », « f », « " ») → vrai ; (« c" "d », « cd », « f », « " ») → faux (deux chaînes collées).
+    """
+    try:
+        arbre = ast.parse(f"{prefixe}{guillemet}{texte}{guillemet}", mode="eval").body
+    except SyntaxError:
+        return False
+    morceaux = arbre.values if isinstance(arbre, ast.JoinedStr) else [arbre]
+    return len(morceaux) == 1 and isinstance(morceaux[0], ast.Constant) and morceaux[0].value == valeur
+
+
+def texte_de_morceau(valeur: str, guillemet: str, brut: bool) -> str:
+    """Le texte d'un morceau de f-string écrit depuis sa valeur : accolades doublées ; hors chaîne brute, barre oblique inverse,
+    guillemet, saut de ligne (entre guillemets simples) et caractères non imprimables échappés.
+
+    Exemple : (« a{b} », « " », faux) → « a{{b}} » ; (« dit "oui" », « " », faux) → « dit \\"oui\\" ».
+    """
+    texte = valeur.replace("{", "{{").replace("}", "}}")
+    if brut:
+        return texte
+    sortie = []
+    for caractere in texte:
+        if caractere == "\\":
+            sortie.append("\\\\")
+        elif len(guillemet) == 1 and caractere == guillemet:
+            sortie.append("\\" + caractere)
+        elif len(guillemet) == 1 and caractere == "\n":
+            sortie.append("\\n")
+        elif not caractere.isprintable() and caractere not in "\n\t":
+            sortie.append(caractere.encode("unicode_escape").decode("ascii"))
+        else:
+            sortie.append(caractere)
+    return "".join(sortie)
 
 
 def categorie_de_module(premier: str, projet: Projet) -> str:

@@ -265,6 +265,106 @@ CONTENANCE = {
 }
 
 
+# Les gabarits de rendu (takalaya D87, D88) : comment s'écrit un nœud de chaque type à partir de ses parties, en données — le moteur
+# de takalaya ne connaît pas Python. Les choix d'écriture sont ceux d'`ast.unparse` (Python 3.13) : mêmes espaces, mêmes priorités
+# (`_Precedence` : NAMED_EXPR 1, TUPLE 2, YIELD 3, TEST 4, OR 5, AND 6, NOT 7, CMP 8, BOR 9, BXOR 10, BAND 11, SHIFT 12, ARITH 13,
+# TERM 14, FACTOR 15, POWER 16, AWAIT 17, ATOM 18), même ligne vide avant un `def` ou une `class`, `elif` pour un `si` seul dans un
+# `sinon`. Un littéral s'écrit par son texte (`attribut:texte`, tel qu'écrit dans la source), pas par sa valeur. Les commentaires (des
+# parties `commentaire#k`) ne sont nommés par aucun gabarit : un nœud écrit par les seules règles les perd.
+# Exemple : `paramètre` écrit `strict: bool=False` ; `opération_binaire` écrit `(a + b) * c` (la priorité de `+` est 13, le contexte
+# de l'opérande gauche de `*` 14 : parenthèses).
+_OPERANDES_BINAIRES = "+=13 -=13 *=14 @=14 /=14 %=14 //=14 <<=12 >>=12 |=9 ^=10 &=11 **=16"
+GABARITS: dict[str, str] = {
+    # les calques
+    "fichier": r"{corps*}",
+    "fonction": r"{@4}\N{décorateur%\n@{.}}\n{?attribut:asynchrone=True}async {;}def {nom}({paramètre*, })[ -> {retour}]:"
+                r"{corps/    }",
+    "classe": r"{@4}\N{décorateur%\n@{.}}\nclass {nom}{?base|mot_clé}({base*, }{?base&mot_clé}, {;}{mot_clé*, }){;}:{corps/    }",
+    "lambda": r"{@4}{#4}lambda[ {paramètre*, }]: {valeur@4}",
+    "compréhension": r"{@4}{?attribut:sorte=liste}\[{élément}{clause*}\]{;}{?attribut:sorte=ensemble}\{{élément}{clause*}\}{;}"
+                     r"{?attribut:sorte=générateur}({élément}{clause*}){;}{?attribut:sorte=dictionnaire}\{{clé}: {valeur}{clause*}\}{;}",
+    "projet": r"{$}", "dossier": r"{$}", "natifs": r"{$}", "externes": r"{$}",
+    # les instructions (chacune commence par `\n` : un saut de ligne et l'indentation du bloc)
+    "renvoi": r"{@4}\nreturn[ {valeur}]",
+    "suppression": r"{@4}\ndel {cible*, }",
+    "affectation": r"{@4}\n{cible%{.@2} = }{valeur}",
+    "affectation_augmentée": r"{@4}\n{cible} {attribut:opérateur}= {valeur}",
+    "affectation_annotée": r"{@4}\n{?attribut:simple=0&cible~nom}({cible}){:}{cible}{;}: {annotation}[ = {valeur}]",
+    "boucle_pour": r"{@4}\n{?attribut:asynchrone=True}async {;}for {cible@2} in {source}:{corps/    }[\nelse:{sinon/    }]",
+    "boucle_tant_que": r"{@4}\nwhile {condition}:{corps/    }[\nelse:{sinon/    }]",
+    "si": r"{@4}\n{?»elif}elif{:}if{;} {condition}:{corps/    }{?sinon~si}{sinon»elif*}{:}[\nelse:{sinon/    }]{;}",
+    "avec": r"{@4}\n{?attribut:asynchrone=True}async {;}with {élément*, }:{corps/    }",
+    "élément_avec": r"{@4}{contexte}[ as {cible}]",
+    "filtrage": r"{@4}\nmatch {sujet}:{cas/    }",
+    "cas": r"{@4}\ncase {motif}[ if {garde}]:{corps/    }",
+    "lever": r"{@4}\nraise[ {exception}[ from {cause}]]",
+    "essai": r"{@4}\ntry:{corps/    }{?attribut:étoile=True}{gestionnaire»étoile*}{:}{gestionnaire*}{;}[\nelse:{sinon/    }]"
+             r"[\nfinally:{finalement/    }]",
+    "gestionnaire": r"{@4}\nexcept{?»étoile}*{;}[ {type_exception}][ as {nom}]:{corps/    }",
+    "assertion": r"{@4}\nassert {condition}[, {message}]",
+    "import": r"{@4}\nimport {importé*, }",
+    "import_depuis": r"{@4}\nfrom {attribut:niveau×.}{attribut:module} import {importé*, }",
+    "nom_importé": r"{attribut:nom}[ as {attribut:alias}]",
+    "déclaration_globale": r"\nglobal {nom*, }",
+    "déclaration_nonlocale": r"\nnonlocal {nom*, }",
+    "instruction_expression": r"{@4}\n{valeur@3}",
+    "passer": r"\npass", "interrompre": r"\nbreak", "continuer": r"\ncontinue",
+    "alias_de_type": r"{@4}\ntype {cible} = {valeur}",
+    # les expressions
+    "opération_booléenne": r"{?attribut:opérateur=and}{#6}{opérande@#+* and }{:}{#5}{opérande@#+* or }{;}",
+    "affectation_expression": r"{#1}{cible@18} := {valeur@18}",
+    "opération_binaire": r"{#attribut:opérateur " + _OPERANDES_BINAIRES + r"}{?attribut:opérateur=**}{gauche@#+1} ** {droite@#}"
+                         r"{:}{gauche@#} {attribut:opérateur} {droite@#+1}{;}",
+    "opération_unaire": r"{#attribut:opérateur not=7 ~=15 +=15 -=15}{attribut:opérateur}{?attribut:opérateur=not} {;}{opérande@#}",
+    "expression_conditionnelle": r"{#4}{alors@5} if {condition@5} else {autrement@4}",
+    "dictionnaire": r"{@4}\{{valeur%{?clé#.}{clé#.}: {.}{:}**{.@9}{;}%, }\}",
+    "ensemble": r"{@4}{?élément}\{{élément*, }\}{:}\{*()\}{;}",
+    "attente": r"{#17}await[ {valeur@18}]",
+    "produire": r"{#3}yield[ {valeur@18}]",
+    "produire_depuis": r"{#3}yield from {valeur@18}",
+    "comparaison": r"{#8}{gauche@9}{comparé% {attribut:opérateurs#.} {.@9}}",
+    "appel": r"{@4}{fonction@18}({argument*, }{?argument&mot_clé}, {;}{mot_clé*, })",
+    "argument_nommé": r"{@4}{?attribut:nom}{attribut:nom}={valeur}{:}**{valeur}{;}",
+    "valeur_formatée": r"\{{valeur@5}{?attribut:conversion=114}!r{;}{?attribut:conversion=115}!s{;}{?attribut:conversion=97}!a{;}"
+                       r"[:{format}]\}",
+    "chaîne_formatée": r"{attribut:préfixe}{attribut:guillemet}{partie*}{attribut:guillemet}",
+    "littéral": r"{?attribut:multiligne=True}({attribut:texte}){:}{attribut:texte_fstring|attribut:texte}{;}",
+    "attribut": r"{objet@18}{?objet~littéral&objet.attribut:sorte=int} {;}.{attribut:nom}",
+    "accès_indicé": r"{@4}{objet@18}\[{indice»indice}\]",
+    "étoilé": r"*{valeur@9}",
+    "nom": r"{attribut:texte|attribut:nom}",
+    "liste": r"{@4}\[{élément*, }\]",
+    "n_uplet": r"{@4}{?élément&»indice}{élément*, }{?#élément=1},{;}{:}{?élément}{#2}{élément*, }{?#élément=1},{;}{:}(){;}{;}",
+    "tranche": r"{@4}{début}:{fin}[:{pas}]",
+    # les structures
+    "paramètre": r"{@4}{?attribut:sorte=étoile}*{;}{?attribut:sorte=double_étoile}**{;}"
+                 r"{?attribut:sorte=mot_clé_seul&←attribut:sorte≠mot_clé_seul&←attribut:sorte≠étoile}*, {;}"
+                 r"{nom}[: {annotation}][={défaut}]{?attribut:sorte=positionnel_seul&→attribut:sorte≠positionnel_seul}, /{;}",
+    "clause_pour": r"{?attribut:asynchrone=True} async for {:} for {;}{cible@2} in {source@5}{filtre% if {.@5}}",
+    "commentaire": r"{attribut:texte}",
+    "variable": r"{attribut:nom}", "natif": r"{attribut:nom}", "module_externe": r"{attribut:nom}", "membre_externe": r"{attribut:nom}",
+    # les motifs de `match`
+    "motif_valeur": r"{valeur}",
+    "motif_singleton": r"{?attribut:valeur}{attribut:valeur}{:}None{;}",
+    "motif_séquence": r"\[{motif*, }\]",
+    "motif_dictionnaire": r"\{{motif%{clé#.}: {.}%, }{?motif&nom}, {;}[**{nom}]\}",
+    "motif_classe": r"{classe_motif@18}({motif*, }{?motif&motif_nommé}, {;}{motif_nommé%{attribut:attributs_nommés#.}={.}%, })",
+    "motif_étoile": r"*{?nom}{nom}{:}_{;}",
+    "motif_capture": r"{?!nom}_{:}{?!motif}{nom}{:}{#4}{motif@9} as {nom}{;}{;}",
+    "motif_ou": r"{#9}{motif@10* | }",
+}
+
+
+def roles_des_gabarits() -> list[str]:
+    """Les rôles d'attribut que les gabarits nomment (`attribut:asynchrone`, `attribut:texte_fstring`…) : à déclarer avant d'écrire les
+    gabarits, même si aucun nœud ne les porte (takalaya D87 vérifie chaque nom à l'écriture de la règle).
+
+    Exemple : → [« attribut:alias », « attribut:asynchrone », …].
+    """
+    import re
+    return sorted({m.group(0) for gabarit in GABARITS.values() for m in re.finditer(r"attribut:[^\s{}|»@*%/×=≠~&#.\[\]]+", gabarit)})
+
+
 def types_du_schema() -> dict[str, tuple[str, str, list[str], str]]:
     """Tous les types : nom → (sorte, famille, classes ast, doc).
 
@@ -337,6 +437,8 @@ def operations_du_schema(rangs: dict[str, int] | None = None) -> list[dict]:
                                "nombre": "ordonné" if ordonne else "une au plus", "vers": FAMILLE_VISEE.get(role, "tout")})
     for regle in REGLES_DE_RESOLUTION:
         operations.append({"op": "declarer_regle", "schema": s, **regle})
+    for nom, gabarit in sorted(GABARITS.items()):
+        operations.append({"op": "declarer_regle", "schema": s, "regle": "rendu", "type": nom, "gabarit": gabarit})
     return operations
 
 

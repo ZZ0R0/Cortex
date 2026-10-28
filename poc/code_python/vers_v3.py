@@ -31,8 +31,9 @@ La table de passage (PLAN-AGENT §10.9, précisée ici) :
   nomme : la famille `structure` ne laisse plus ranger un dossier ni un fichier dans une fonction), `partie` (`ordonné` → `ordonné{cible: R}` dans T, « une au plus » →
   `accepte{cible: R, au_plus: 1}` dans T, la famille visée → `vers{cible: U}` dans R pour chaque type U de la famille),
   `invisible_depuis_l_interieur {classe}` → `invisible_depuis{cible: calque}` dans `classe` (la nature : depuis tout calque qu'elle
-  contient), `arret {fichier, puis: python:natifs}` → `puis{cible: python:natifs}` dans `fichier` (D75). Le calque `python:natifs` est créé DANS le calque du schéma (D75 : les natifs sont ceux du
-  langage). Les autres règles de résolution sont déjà appliquées par l'analyseur (l'endroit où il ancre chaque occurrence).
+  contient), `arret {fichier, puis: python:natifs}` → `puis{cible: python:natifs}` dans `fichier` (D75) ; `rendu {type, gabarit}` →
+  `rendu{pour: «gabarit»}` dans le type (D87 : comment s'écrit un nœud de ce type). Le calque `python:natifs` est créé DANS le calque du
+  schéma (D75 : les natifs sont ceux du langage). Les autres règles de résolution sont déjà appliquées par l'analyseur (l'endroit où il ancre chaque occurrence).
 - `creer_calque` → `create_calque(parent, type, nom)` ; un nom déjà pris dans le parent (deux `<listcomp>` dans une fonction : 562 cas
   sur poc/, jamais un nom que Python lie) devient `<listcomp>@<octet de début>`.
 - `creer_noeud` → `occurrence_in` si le nœud a une étendue (D74), `compound_in` sinon (une variable, un natif, un module externe) ;
@@ -64,6 +65,7 @@ from code_python.analyseur import RACINE_POC, SORTIE
 from code_python.operations import Index, base_du_role, lire_dossier
 from code_python.questions import GABARITS, LIAISONS, PREFIXES
 from code_python.rendu import appliquer, plages_permises, seuls_les_octets_concernes
+from code_python.schema import roles_des_gabarits
 
 DOSSIER_V3 = SORTIE / "v3"
 CHEMIN_DU_MODULE_V3 = DOSSIER_V3 / "takalaya.so"
@@ -192,6 +194,14 @@ class Traducteur:
             elif o["regle"] == "arret":
                 assert o["puis"] == "python:natifs", o
                 self.regle(self.types[o["type"]], r["puis"], self.natifs)
+        # les gabarits de rendu (takalaya D87) : écrits après tous les rôles qu'ils nomment, attributs compris
+        for role in roles_des_gabarits():
+            self.role(role)
+        rendu = self.m.vocabulary_id("rendu")
+        for o in regles:
+            if o["regle"] == "rendu":
+                identifiant = self.m.add_rule(self.types[o["type"]], rendu, pour=self.m.intern(o["gabarit"]))
+                self.regles_ecrites.add(identifiant)
 
     def regle(self, calque: int, sorte: int, cible: int, au_plus: int | None = None) -> int:
         """Une règle-nœud (takalaya D79) rangée dans le calque d'un type ou d'un rôle de `schéma:python` ; comptée une fois (la même

@@ -888,3 +888,70 @@ questions générées, les deux modifications.
    identiques par les feuilles, portée lue sur l'arbre 0 désaccord sur 114 339 occurrences, 300 / 300 questions
    (`rapport.json`, clés « arbre après fold_into (D78) » et « après modification »).
 4. `⬜` L'installation du module V3 dans le `.venv` et la reconstruction des bases, au point convenu (CLAUDE.md, point 7 a).
+
+---
+
+# 11. Le chantier du code, monde B (28 octobre 2026)
+
+`✅` fait · `🔸` proposé · `⬜` ouvert. Codé par l'assistant (sous-agent), sur processeur seulement (la carte graphique sert à un autre
+entraînement), en suivant les réponses de l'utilisateur du §8.4.
+
+## 11.1 — Ce qui a été décidé, et ce que ça demande `✅`
+
+**Monde B, sur un cas.** Pour ajouter un paramètre `strict` à `est_date` (`poc/ingestion/dates.py`), le modèle n'écrit pas la ligne
+`def est_date(base: str, strict: bool=False) -> bool:` ; il écrit des **opérations sur des nœuds** — « crée un `paramètre` dont le
+`nom` est `strict`, l'`annotation` `bool`, le `défaut` `False` ; range-le en `paramètre#2` d'`est_date` » — dans une **version** (une
+pile de changements posée sur le calque du fichier, takalaya D69, qu'on rend, teste, consolide ou jette). **takalaya écrit le texte**.
+Trois pièces en découlent, une par étape de ce chantier :
+1. **une règle de rendu par type**, en données dans le schéma : comment s'écrit un `paramètre`, un `si`, un `appel` (§11.2 ; takalaya
+   D87 à D91) ;
+2. **un jeu de modifications réelles écrites en opérations** : ce que le modèle apprendra à produire (§11.3) ;
+3. **une convention en texte** pour ce que le modèle lit (la vue d'un nœud) et écrit (`<op> … </op>`), et l'exécuteur qui l'applique
+   (§11.4) ;
+4. **les exécuteurs qui écrivent des faits** : le résultat des tests, les types relevés par une trace d'exécution, rangés dans la
+   version de la tâche avec leur provenance (§11.5 ; §8.4 point 4).
+
+## 11.2 — La règle de rendu par type (étape 1) `✅`
+
+**Ce que c'est.** Un **gabarit** est un texte court rangé dans le calque d'un type de `schéma:python` (une règle-nœud de sorte `rendu`,
+takalaya D87) qui dit comment écrire un nœud de ce type depuis ses parties. Celui de `paramètre` :
+`{nom}[: {annotation}][={défaut}]` (plus les `*`, `**`, `/` et `*,` selon l'attribut `sorte`) : `[ … ]` n'est écrit que si la partie
+nommée existe. Celui de `opération_binaire` déclare la priorité de chaque opérateur (`+` 13, `*` 14) : `(1 + 2) * 3` reçoit ses
+parenthèses parce que le contexte de l'opérande gauche de `*` (14) dépasse la priorité de `+` (13) — la règle d'`ast.unparse`. Le
+langage des gabarits est décrit dans takalaya D88 ; les 73 gabarits de Python sont dans `poc/code_python/schema.py` (`GABARITS`),
+écrits dans la base par `vers_v3.py` ; le moteur de takalaya (`render.rs`) ne connaît aucun mot de Python. Un schéma JSON et un schéma
+XML, écrits par leurs seuls gabarits, sont rendus par le même moteur (takalaya T11.30).
+
+**Ce que takalaya rend** (D89) : un nœud existant garde son texte source octet pour octet ; un nœud neuf est écrit par son gabarit ; un
+nœud existant dont la version a changé les parties (un lien `paramètre#2` ajouté à `est_date`) est **réécrit au plus près** : le texte
+source est recopié partout où rien n'a changé, et la partie neuve écrite à côté avec le séparateur du gabarit. Après `fold_into`,
+chaque nœud écrit a l'étendue de son texte (D90), ce qui permet une seconde modification sur un nœud né dans la première.
+
+**Ce qu'il a fallu ajouter à l'analyseur** (attributs, pour que la règle ait ce qu'il faut) : le préfixe et le guillemet d'une f-string
+(`f"`), le texte d'un morceau de f-string quand deux chaînes sont collées (`texte_fstring`), `multiligne` pour deux chaînes collées sur
+deux lignes (écrites entre parenthèses), `étoile` pour `except*`, `asynchrone` pour `async for` et `async with`.
+
+**Mesures** (`cd poc && ../.venv/bin/python -m code_python.rendu_regles`, sortie `data/code_python/v3/rendu_regles.json` ; 186 fichiers :
+185 de `poc/` au 28 octobre 2026, plus `takalaya/code/tests/python/test_takalaya.py`) :
+- **(a) le sens** : chaque fichier écrit par les SEULES règles (`render_rules`, aucun texte source) a **le même arbre `ast` que
+  l'original : 186 / 186**. **Le texte** : 127 / 186 fichiers sont identiques caractère pour caractère à `ast.unparse` du même fichier
+  (littéraux écrits comme dans la source : un littéral s'écrit par son texte, `"x"` reste `"x"`). Les 59 autres ne diffèrent que dans
+  des f-strings : les 74 lignes qui diffèrent contiennent toutes une f-string (la référence recopie la f-string de la source ; la règle
+  écrit deux f-strings collées en une seule, et ses expressions intérieures par les règles : `{sum((p for p in x))}`). Rendu des 186
+  fichiers : 0,63 s.
+- **(b) ce que le rendu perd de la mise en forme** : sur 55 950 lignes de l'original, 14 361 (25,7 %) ne se retrouvent pas telles quelles
+  dans le rendu par les règles : 3 475 lignes vides (le rendu met une ligne vide avant un `def`, l'original deux), 1 866 lignes de
+  commentaire seul (aucun gabarit n'écrit les commentaires), 9 020 lignes de code dont la mise en forme change (une instruction coupée
+  sur plusieurs lignes réécrite sur une, un commentaire en fin de ligne perdu, des parenthèses ou des espaces normalisés).
+  C'est ce que coûterait d'écrire tout un fichier par les règles ; une modification ne réécrit que les nœuds neufs (point c).
+- **(c) `est_date` modifiée par les seules opérations** (aucun texte donné ; chaque nœud neuf est une occurrence neuve, takalaya D91) :
+  le paramètre `strict: bool=False` et l'instruction `if strict:` / `assert isinstance(base, str)` (un `si`, une `assertion`, un `appel`
+  neuf, leurs `nom` avec leur renvoi `référence` vers le paramètre et les natifs). `render_source` ne change que la ligne du `def` et
+  ajoute les deux lignes ; **le fichier compile ; `tests/test_dates.py` : 9 passed** ; la base ne voit rien pendant la version ; une
+  version qui ajoute le paramètre puis `rewind_version` : le fichier identique octet pour octet ; après `fold_into`, l'étendue du
+  paramètre neuf est `strict: bool=False`, celle de l'appel `isinstance(base, str)` ; une version qui retire les deux ajouts rend le
+  fichier d'origine.
+
+**Le choix d'écriture `🔸`** : les gabarits suivent `ast.unparse` ; deux écarts avec le code du dépôt (PEP 8) se changent dans les
+données sans une ligne de Rust : `strict: bool = False` (unparse écrit `bool=False`) et deux lignes vides avant un `def` de premier
+niveau (unparse en met une). À trancher par l'utilisateur.
