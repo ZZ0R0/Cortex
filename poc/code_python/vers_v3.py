@@ -67,7 +67,7 @@ from code_python.operations import Index, base_du_role, lire_dossier
 from code_python.portee import NATIFS
 from code_python.questions import GABARITS, LIAISONS, PREFIXES
 from code_python.rendu import appliquer, plages_permises, seuls_les_octets_concernes
-from code_python.schema import roles_des_gabarits
+from code_python.schema import roles_des_gabarits, sans_coupure
 
 DOSSIER_V3 = SORTIE / "v3"
 # `CORTEX_TAKALAYA_V3` : un autre .so (un module en cours de construction, essayé sans remplacer celui que les autres chantiers chargent)
@@ -232,7 +232,13 @@ class Traducteur:
         rendu = self.m.vocabulary_id("rendu")
         for o in regles:
             if o["regle"] == "rendu":
-                identifiant = self.m.add_rule(self.types[o["type"]], rendu, pour=self.m.intern(o["gabarit"]))
+                gabarit = o["gabarit"]
+                try:
+                    identifiant = self.m.add_rule(self.types[o["type"]], rendu, pour=self.m.intern(gabarit))
+                except Exception as erreur:  # noqa: BLE001 — un module d'avant takalaya D131 ne lit pas `{?≤…}` : le gabarit sans coupure
+                    if "≤" not in str(erreur) and "¶" not in str(erreur) and "⇥" not in str(erreur):
+                        raise
+                    identifiant = self.m.add_rule(self.types[o["type"]], rendu, pour=self.m.intern(sans_coupure(gabarit)))
                 self.regles_ecrites.add(identifiant)
 
     def regle(self, calque: int, sorte: int, cible: int, au_plus: int | None = None) -> int:

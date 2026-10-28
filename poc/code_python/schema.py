@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import ast
 import os
+import re
 import typing
 from dataclasses import dataclass, field
 
@@ -287,11 +288,69 @@ CONTENANCE = {
 # Exemple : `paramètre` écrit `strict: bool=False` ; `opération_binaire` écrit `(a + b) * c` (la priorité de `+` est 13, le contexte
 # de l'opérande gauche de `*` 14 : parenthèses).
 _OPERANDES_BINAIRES = "+=13 -=13 *=14 @=14 /=14 %=14 //=14 <<=12 >>=12 |=9 ^=10 &=11 **=16"
+
+
+def _coupee(ouvrant: str, une_ligne: str, eclatee: str, alignee: str, fermant: str, sur_une_ligne: tuple[str, str] | None = None) -> str:
+    """Les formes d'une liste entre parenthèses (PLAN-AGENT §11.12, takalaya D127), en données : sur une ligne si elle tient dans la
+    largeur du style (`{largeur}`) ; sinon coupée selon la `coupure` du style (`gabarits_du_style` garde l'une des deux) :
+    - `accrochée` : le contenu sur une ligne à lui, un pas plus loin, s'il tient ; sinon un élément par ligne, une virgule après le
+      dernier — `f(\n    a, b\n)`, `f(\n    a,\n    b,\n)` ;
+    - `alignée` : les éléments à la suite, ceux qui ne tiennent plus continuent sous le premier — `f(a, b,\n  c)`.
+    `sur_une_ligne` : l'ouvrant et le fermant de la forme sur une ligne s'ils diffèrent (`from m import a, b` sans parenthèses).
+
+    Exemple : `_coupee("(", "{argument*, }", "{argument¶    ¶,},", "{argument⇥, }", ")")`.
+    """
+    o1, f1 = sur_une_ligne or (ouvrant, fermant)
+    accrochee = (r"{?≤{largeur}}" + ouvrant + r"\n    " + une_ligne + r"\n" + fermant + r"{:}" + ouvrant + eclatee + r"\n" + fermant
+                 + r"{;}")
+    return (r"{?≤{largeur}}" + o1 + une_ligne + f1 + r"{:}⟦accrochée⟧" + accrochee + r"⟦alignée⟧" + ouvrant + r"{⇤}" + alignee + fermant
+            + r"⟦fin⟧{;}")
+
+
+def sans_coupure(gabarit: str) -> str:
+    """Le gabarit sans ses conditions de largeur (takalaya D131) : de `{?≤L}A{:}B{;}`, il ne garde que A — la forme sur une ligne, pour un
+    module de takalaya d'avant D131 (qui refuse `≤`, `¶`, `⇥`, `{⇤}`).
+
+    Exemple : `sans_coupure("f{?≤79+}(a){:}({⇤}{a⇥, }){;}")` → `f(a)`.
+    """
+    sortie, i = [], 0
+    while i < len(gabarit):
+        if gabarit.startswith("{?≤", i):
+            fin_condition = gabarit.index("}", i)
+            j, profondeur, alors = fin_condition + 1, 0, None
+            while j < len(gabarit):
+                if gabarit.startswith("\\", j):
+                    j += 2
+                    continue
+                if gabarit.startswith("{?", j):
+                    profondeur += 1
+                elif gabarit.startswith("{;}", j):
+                    if profondeur == 0:
+                        break
+                    profondeur -= 1
+                elif gabarit.startswith("{:}", j) and profondeur == 0 and alors is None:
+                    alors = gabarit[fin_condition + 1:j]
+                j += 1
+            sortie.append(sans_coupure(alors if alors is not None else gabarit[fin_condition + 1:j]))
+            i = j + 3
+            continue
+        if gabarit.startswith("\\", i):
+            sortie.append(gabarit[i:i + 2])
+            i += 2
+            continue
+        sortie.append(gabarit[i])
+        i += 1
+    return "".join(sortie)
+
+
+_ARGUMENTS = r"{argument*, }{?argument&mot_clé}, {;}{mot_clé*, }"
+_ARGUMENTS_ECLATES = r"{argument¶    ¶,}{?argument&mot_clé},{;}{mot_clé¶    ¶,},"
+_ARGUMENTS_ALIGNES = r"{argument⇥, }{?argument&mot_clé}, {;}{mot_clé⇥, }"
 GABARITS: dict[str, str] = {
     # les calques
     "fichier": r"{corps»module*}{?!attribut:sans_saut_final}\N{;}",
-    "fonction": r"{@4}{lignes_avant}{décorateur%\n@{.}}\n{?attribut:asynchrone=True}async {;}def {nom}({paramètre*, })[ -> {retour}]:"
-                r"{corps/    }",
+    "fonction": r"{@4}{lignes_avant}{décorateur%\n@{.}}\n{?attribut:asynchrone=True}async {;}def {nom}{?paramètre}"
+                + _coupee("(", "{paramètre*, }", "{paramètre¶    ¶,},", "{paramètre⇥, }", ")") + r"{:}(){;}[ -> {retour}]:{corps/    }",
     "classe": r"{@4}{lignes_avant}{décorateur%\n@{.}}\nclass {nom}{?base|mot_clé}({base*, }{?base&mot_clé}, {;}{mot_clé*, })"
               r"{:}{?attribut:parenthèses=True}(){;}{;}:{corps/    }",
     "lambda": r"{@4}{#4}lambda[ {paramètre*, }]: {valeur@4}",
@@ -317,7 +376,10 @@ GABARITS: dict[str, str] = {
     "gestionnaire": r"{@4}\nexcept{?»étoile}*{;}[ {type_exception}][ as {nom}]:{corps/    }",
     "assertion": r"{@4}\nassert {condition}[, {message}]",
     "import": r"{@4}\nimport {importé*, }",
-    "import_depuis": r"{@4}\nfrom {attribut:niveau×.}{attribut:module} import {?attribut:parenthèses=True}({importé*, }){:}{importé*, }{;}",
+    "import_depuis": r"{@4}\nfrom {attribut:niveau×.}{attribut:module} import {?attribut:parenthèses=True}"
+                     + _coupee("(", "{importé*, }", "{importé¶    ¶,},", "{importé⇥, }", ")") + r"{:}"
+                     + r"{?#importé=1}{importé*, }{:}"   # un seul nom (`*` compris) : jamais entre parenthèses ajoutées
+                     + _coupee("(", "{importé*, }", "{importé¶    ¶,},", "{importé⇥, }", ")", sur_une_ligne=("", "")) + r"{;}{;}",
     "nom_importé": r"{attribut:nom}[ as {attribut:alias}]",
     "déclaration_globale": r"\nglobal {nom*, }",
     "déclaration_nonlocale": r"\nnonlocal {nom*, }",
@@ -337,8 +399,8 @@ GABARITS: dict[str, str] = {
     "produire": r"{#3}yield[ {valeur@18}]",
     "produire_depuis": r"{#3}yield from {valeur@18}",
     "comparaison": r"{#8}{gauche@9}{comparé% {attribut:opérateurs#.} {.@9}}",
-    "appel": r"{@4}{fonction@18}{?#argument=1&!mot_clé&argument.attribut:parenthèses_de_l_appel=True}{argument}{:}"
-             r"({argument*, }{?argument&mot_clé}, {;}{mot_clé*, }){;}",
+    "appel": r"{@4}{fonction@18}{?#argument=1&!mot_clé&argument.attribut:parenthèses_de_l_appel=True}{argument}{:}{?argument|mot_clé}"
+             + _coupee("(", _ARGUMENTS, _ARGUMENTS_ECLATES, _ARGUMENTS_ALIGNES, ")") + r"{:}(){;}{;}",
     "argument_nommé": r"{@4}{?attribut:nom}{attribut:nom}={valeur}{:}**{valeur}{;}",
     # une f-string (PLAN-AGENT §11.11) : ses morceaux bruts (`texte_fstring` d'un littéral, `avant` / `après` d'une valeur formatée),
     # les blancs, le `=` et les parenthèses d'une valeur formatée ; une valeur qui commence par `{` (un dictionnaire) prend un blanc
@@ -358,7 +420,7 @@ GABARITS: dict[str, str] = {
     "accès_indicé": r"{@4}{objet@18}\[{indice»indice}\]",
     "étoilé": r"*{valeur@9}",
     "nom": r"{attribut:texte|attribut:nom}",
-    "liste": r"{@4}\[{élément*, }\]",
+    "liste": r"{@4}{?élément}" + _coupee(r"\[", "{élément*, }", "{élément¶    ¶,},", "{élément⇥, }", r"\]") + r"{:}\[\]{;}",
     "n_uplet": r"{@4}{?attribut:parenthèses=True}({élément*, }{?#élément=1},{;}){:}{?élément&»indice}{élément*, }{?#élément=1},{;}"
                r"{:}{?élément}{#2}{élément*, }{?#élément=1},{;}{:}(){;}{;}{;}",
     "tranche": r"{@4}{début}:{fin}[:{pas}]",
@@ -391,10 +453,13 @@ GABARITS: dict[str, str] = {
 # `strict: bool=False` ; `pep8` : deux lignes vides au premier niveau, une dans une classe, `strict: bool = False`.
 # Exemple : `def a(): …` puis, deux lignes vides plus bas, `def b(): …` au premier niveau : en `pep8`, aucun nœud `ligne_vide` entre les
 # deux ; en `unparse`, `ligne_vide{lignes: 2}`.
+# (3) PLAN-AGENT §11.12 (takalaya D127) : la `largeur` au-delà de laquelle un appel, une liste, des paramètres, un import NEUFS sont
+# coupés (`79` : 79 colonnes ; `79+` : la plus longue ligne du fichier, au moins 79 ; None : jamais) et la `coupure` (`alignée` : les
+# éléments continués sous le premier, la forme du code de poc/ ; `accrochée` : le contenu sur une ligne à lui, sinon un par ligne).
 _LIGNES_AVANT = r"{?←~ligne_vide|←~commentaire|←!}{:}{?»module}" + "{module}" + r"{:}" + "{bloc}" + r"{;}{;}"
 STYLES: dict[str, dict] = {
-    "unparse": {"lignes_avant_définition": {"module": 1, "bloc": 1}, "gabarits": {}},
-    "pep8": {"lignes_avant_définition": {"module": 2, "bloc": 1},
+    "unparse": {"lignes_avant_définition": {"module": 1, "bloc": 1}, "largeur": "79+", "coupure": "alignée", "gabarits": {}},
+    "pep8": {"lignes_avant_définition": {"module": 2, "bloc": 1}, "largeur": "79", "coupure": "alignée",
              "gabarits": {"paramètre": GABARITS["paramètre"].replace(r"[={défaut}]", r"{?annotation}[ = {défaut}]{:}[={défaut}]{;}")}},
 }
 STYLE_PAR_DEFAUT = os.environ.get("CORTEX_STYLE_PYTHON", "unparse")
@@ -410,7 +475,10 @@ def gabarits_du_style(style: str = STYLE_PAR_DEFAUT) -> dict[str, str]:
     avant = _LIGNES_AVANT.replace("{module}", r"\N" * lignes["module"]).replace("{bloc}", r"\N" * lignes["bloc"])
     gabarits = {nom: gabarit.replace("{lignes_avant}", avant) for nom, gabarit in GABARITS.items()}
     gabarits.update(regle["gabarits"])
-    return gabarits
+    garde = 1 if regle["coupure"] == "accrochée" else 2
+    largeur = regle["largeur"] or "1000000"         # None : jamais coupée (une ligne, comme avant takalaya D127)
+    return {nom: re.sub(r"⟦accrochée⟧(.*?)⟦alignée⟧(.*?)⟦fin⟧", lambda m: m.group(garde), gabarit, flags=re.S).replace("{largeur}", largeur)
+            for nom, gabarit in gabarits.items()}
 
 # Les règles statiques simples de typage (PLAN-AGENT §11.5), en données : le type de la valeur d'une expression quand sa forme le dit,
 # sans exécuter. Les noms de type sont ceux qu'écrit la trace d'exécution (`module.Classe`), pour comparer les deux exécuteurs.

@@ -38,3 +38,12 @@ def test_une_ecriture_qui_viole_le_schema_est_refusee():
     assert len(violations) == 1 and "non permis sur 'littéral'" in violations[0]
     hors_calque = operations + [{"op": "creer_noeud", "id": 10 ** 6 + 1, "calque": 1, "type": "appel"}]      # 1 = le projet
     assert any("non permis dans un calque 'projet'" in v for v in verifier_schema(hors_calque))
+
+
+def test_sans_coupure_garde_la_forme_sur_une_ligne():
+    """takalaya D131 : un module d'avant D131 refuse `{?≤…}` ; `sans_coupure` rend le gabarit sur une ligne (vers_v3 l'emploie alors)."""
+    from code_python.schema import gabarits_du_style, sans_coupure
+    assert sans_coupure("f{?≤79+}(a){:}({⇤}{a⇥, }){;}") == "f(a)"
+    assert sans_coupure(r"x{?≤}\[{e*, }\]{:}{?≤}\[\n    {e*, }\n\]{:}\[{e¶    ¶,},\n\]{;}{;}y") == r"x\[{e*, }\]y"
+    for style in ("unparse", "pep8"):
+        assert not any(signe in sans_coupure(g) for g in gabarits_du_style(style).values() for signe in "≤¶⇥⇤")

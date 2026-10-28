@@ -148,9 +148,92 @@ ensemble : `{{` serait une accolade échappée), la valeur (entre parenthèses s
 un `:=`, dont le `:` ouvrirait le format ; à la priorité 2 sinon : `{a if b else c}` n'a plus les parenthèses d'`ast.unparse`),
 `après_valeur`, la conversion (sauf implicite), `:format`, `}`, `après` ; `littéral` écrit rien si `texte_fstring_vide`.
 
+### 2.3 — Pas 3 : un nœud neuf trop large, coupé par sa règle (takalaya D131 ; PLAN-AGENT §11.12)
+
+**De quoi on parle.** Un nœud neuf (un appel, une liste, des paramètres, un `from … import` que le modèle crée) était toujours écrit sur
+une ligne par son gabarit. Exemple : dans un fichier dont les lignes tiennent en 79 colonnes, un appel neuf de 120 colonnes restait sur
+une ligne. Le moteur de takalaya ne connaît pas Python : la coupure est écrite dans les gabarits (données de `schema.py`), avec quatre
+morceaux neufs du langage des gabarits :
+- `{?≤N}A{:}B{;}` : A est écrit à sa place ; si une de ses lignes dépasse N colonnes, A est retiré et B est écrit. `{?≤}` : N = la plus
+  longue ligne du texte source du fichier ; `{?≤79+}` : la plus grande des deux (au moins 79) ;
+- `{R¶PAS¶SÉP}` : un élément par ligne, un pas plus loin ;
+- `{⇤}` note la colonne courante ; `{R⇥SÉP}` remplit la ligne, et un élément qui ne tient plus va à la ligne suivante, sous la colonne
+  notée.
+
+**Les deux formes de coupure** (les gabarits de Python les écrivent toutes les deux, le style en garde une) :
+- `alignée` (la forme de 914 des 976 appels coupés de poc/, et de 3 412 des 7 687 appels coupés d'un fichier d'après sur cinq de CommitPackFT) :
+  `resultat = calculer_la_chose(premier_argument_long, second_argument_long, troisieme,` / `                             quatrieme_argument,
+  cle=valeur_par_defaut)` — écrit exactement par les seules règles (test `test_un_appel_trop_large_est_coupe_par_sa_regle`) ;
+- `accrochée` (celle de black : 2 921 « ferme seule » + 1 354 « ferme sur le dernier » dans CommitPackFT) : `f(\n    a, b\n)`, sinon
+  `f(\n    a,\n    b,\n)`.
+
+**Ce que la mesure dit** (fichiers identiques au texte d'après par les seules opérations ; poc/ écrit entier par les seules règles) :
+
+| style, largeur, forme | CommitPackFT identiques / 38 148 | git identiques / 331 | poc/ : lignes perdues (dont coupées) / 73 371 |
+|---|---|---|---|
+| `unparse`, sans coupure | 26 621 | 95 | 8 870 (6 292) |
+| `unparse`, `≤` (la largeur du fichier seule), alignée | 25 777 | 96 | 8 390 (5 812) |
+| **`unparse`, `≤79+`, alignée (le défaut)** | **26 447** | **96** | **8 390 (5 812)** |
+| `unparse`, `≤99+`, alignée | 26 543 | 96 | 8 390 (5 812) |
+| `unparse`, `≤79+`, accrochée | 26 122 | 94 | 8 730 (6 151) |
+| `pep8`, sans coupure | 26 628 | 103 | — |
+| `pep8`, `≤79`, accrochée | 25 790 | 63 | — |
+| **`pep8`, `≤79`, alignée (le défaut)** | **26 281** | **78** | — |
+
+Lecture : couper (forme accrochée, comptée fichier par fichier) rend juste la mise en forme de 52 à 96 fichiers de CommitPackFT, et en
+rend fausse 200 (`≤99+`) à 1 770 (`≤`) : leurs auteurs gardent
+des lignes plus longues que la règle (`print("{}: {}/{}".format(frameset.name, frameset.ladl_string, frameset.lvf_string))`, 90
+colonnes, dans un fichier dont la plus longue ligne avant le commit faisait 85). La largeur du fichier seule (`≤`) coupe les petits
+fichiers (`import sys` / `print(sys.path)` : 15 colonnes) : écartée. Sur le code de Cortex (git), la largeur 79 du style `pep8` fait
+perdre 25 à 40 fichiers : ses lignes vont jusqu'à 140 colonnes. Le sens ne change jamais (même nombre d'« autre sens », 38 ; erreurs de
+syntaxe 58 avec `≤79+`). Défauts trouvés en chemin et corrigés : une fonction sans paramètre coupée `def f(,\n):` ; `from m import *`
+mis entre parenthèses ; `render_rules` ne lisait pas la largeur du fichier.
+
+**Les défauts posés** : `unparse` coupe à `79+` (la largeur des lignes voisines, au moins 79), `pep8` à 79, tous deux dans la forme
+`alignée` (celle qui perd le moins). `largeur: None` garde tout sur une ligne (comme avant). **La question pour l'utilisateur** : couper
+ou non — voir §4.
+
+**Compatibilité** : un module de takalaya d'avant D131 refuse `{?≤…}` ; `vers_v3.declarer` écrit alors le gabarit sans coupure
+(`schema.sans_coupure`, testé) : l'agent de la réflexion, dont le module est figé, garde ses rendus d'avant.
+
+### 2.4 — La question 4 : un nom lié deux fois, les deux mondes (non tranché)
+
+**Le cas.** Un fichier a `import logging`, puis un commit ajoute `import logging.handlers` ; plus bas, `logging.getLogger()`. Les deux
+imports lient le même nom `logging` dans le fichier.
+
+**Ce que l'analyseur écrit** (l'analyse du texte d'après, vérifiée sur ce cas) : une `variable{nom: logging}` du fichier, et TOUTES les
+occurrences `logging` — les deux noms des imports et la lecture de `logging.getLogger` — renvoient (`référence→`) à cette variable ; chaque
+`nom_importé` garde son `importe→` vers son module (`logging`, `logging.handlers`). Avec un seul import, il n'y a pas de variable : le
+symbole est le `nom_importé` lui-même, et la lecture le vise.
+
+**Ce que la version garde** (le rejeu des seules opérations, `portee_neuve.py`) : le fichier d'avant n'avait qu'un import, donc le symbole
+`logging` de la base est le `nom_importé` du premier import. Le nom neuf (`import logging.handlers`) le trouve déjà lié et renvoie à lui ;
+la lecture existante continue de le viser. Aucune variable n'est créée.
+
+**Les deux mondes.**
+- **(a) la version fait comme l'analyseur** : au second import, takalaya (ou `portee_neuve`) crée la `variable logging`, la dénote à la
+  place du `nom_importé`, et réécrit les renvois de toutes les occurrences, existantes comprises. Le rendu ne change pas (un renvoi
+  n'est pas écrit). La portée de la version égale l'analyse du texte d'après (les 335 occurrences neuves en désaccord du rapport
+  précédent disparaissent) ; mais une modification qui ajoute un import change le symbole de lectures que le modèle n'a pas touchées :
+  « qui lit le symbole `logging` ? » rend la variable, plus le premier import, et un type relevé sur une lecture (invalidation par
+  dépendance) est attaché à un autre symbole.
+- **(b) l'analyseur fait comme la version** : un nom lié deux fois garde son premier symbole (le premier `nom_importé`, la première
+  `def`) ; les liaisons suivantes le relient (`référence→` vers lui). Rien ne change dans la base quand un import s'ajoute ; mais le
+  symbole ne dit plus qu'il a deux liaisons (une question « où `logging` est-il lié ? » doit suivre les renvois des noms d'import), et
+  `def listener` puis `listener = …` donnerait une `fonction` comme symbole d'un nom qui est ensuite une valeur.
+
+Aujourd'hui : l'analyseur fait (a) pour lui-même, la version fait (b) ; la question décide lequel des deux change.
+
 ## 3. Ce qui reste
 
-(au fil du travail)
+- Les rendus faux par les seules opérations : 58 erreurs de syntaxe et 38 autre sens sur CommitPackFT (classes au §2.1 : les
+  parenthèses d'une expression sur plusieurs lignes qui change, un import qui perd ses parenthèses, un bloc écrit sur la ligne de son
+  en-tête qui reçoit une seconde instruction, des cas d'appariement), 2 et 5 sur git.
+- Les f-strings : les blancs d'une expression dans les accolades (9 sur poc/, 5 sur CommitPackFT), comme partout dans le code.
+- La coupure : la forme d'une liste existante sur une ligne qui reçoit un élément et devient trop large n'est pas coupée (la suite tracée
+  d'un nœud existant garde la forme sur une ligne) ; un dictionnaire, un ensemble, un n-uplet, les bases d'une classe neufs ne sont pas
+  coupés (seuls l'appel, la liste, les paramètres, l'import) ; un commentaire de fin de ligne n'entre pas dans la largeur mesurée.
+- Les trois questions du §4.
 
 ## 4. Commits
 

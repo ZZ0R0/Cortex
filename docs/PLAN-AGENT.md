@@ -1145,8 +1145,8 @@ et retire les 9 résultats ; `fold_into` garde 20 873 faits dans la base.
 4. `✅` Les 363 erreurs de CommitPackFT, le `dans→` d'une fonction déplacée, la portée des nœuds neufs (§11.9).
 5. `✅` L'invalidation par dépendance (§11.9).
 6. `✅` (§11.10) Un élément ajouté à une liste écrite sur plusieurs lignes prend le séparateur de la source ; un nœud existant sous un
-   parent neuf garde sa priorité et suit son indentation. `⬜` Un nœud NEUF reste écrit sur une ligne (6 031 lignes de poc/ écrit par les
-   seules règles).
+   parent neuf garde sa priorité et suit son indentation. `✅` (§11.12) Un nœud NEUF trop large est coupé par sa règle ; `🔸` couper ou
+   non (la mesure : couper fait perdre des fichiers identiques sur CommitPackFT et git).
 
 ## 11.7 — Les commentaires et les lignes vides, nœuds du bloc `✅` (28 octobre 2026)
 
@@ -1245,3 +1245,34 @@ Rapport : `docs/rapports-agents/2026-10-28-chantier-code-rendu-et-vitesse.md` ; 
 - **La portée des nœuds neufs** : 99,3 % des occurrences neuves de CommitPackFT justes (94,6 %) — `renommer_calque` (D123), appariement dans
   le calque correspondant, paramètres liés d'abord, noms implicites, `global`. `🔸` à trancher : un nom lié deux fois (une `variable`, comme
   l'analyseur, ou le premier symbole).
+
+## 11.11 — Le déterminisme de l'analyse, les rendus faux, les f-strings exactes `✅` (28 octobre 2026)
+
+Rapport : `docs/rapports-agents/2026-10-28-chantier-code-determinisme-et-fstrings.md` ; takalaya D125 à D127.
+- **Le déterminisme** : la catégorie d'un module importé (`bibliothèque standard`, `installé`, `introuvable`, `compilé dans le dossier`)
+  ne vient plus de `importlib.util.find_spec` (qui voyait le dossier courant, `poc/data/`, et les chercheurs de setuptools) mais d'une
+  liste figée versionnée, `poc/code_python/modules_connus.json` (refaite par `python -m code_python.analyseur --figer-modules`), et de la
+  racine déclarée du projet ; les liaisons des noms `global` vont au fichier dans l'ordre du texte (pas celui d'un ensemble, qui suit
+  `PYTHONHASHSEED`). Preuve : l'analyse de poc/ (un même instantané) et des 38 148 fichiers de CommitPackFT lancée depuis `poc/`, depuis
+  une copie du code sans `data/`, depuis un dossier qui contient des paquets `utils/`, `tests/`…, avec trois graines et deux ordres
+  d'import : 0 fichier différent (avant : 38, 1 125 et 11).
+- **Les rendus faux par les seules opérations** (`code_python/sens_du_rendu.py`) : CommitPackFT erreurs de syntaxe 258 → 58, autre sens
+  110 → 38, identiques 25 879 → 26 621. L'analyseur note ce que `ast` ne dit pas : les parenthèses d'une classe vide, d'un `from … import
+  (…)`, d'un n-uplet ; `sinon_bloc` (`else:` + `if` contre `elif`) ; l'étendue d'un paramètre couvre son `*`, `**`, `*, `, `, /`.
+  takalaya D125 (les blancs d'une partie retirée ou remplacée), D126 (un nœud recopié dans un autre contexte — mode, voisins,
+  indentation — est réécrit).
+- **Les f-strings exactes** : leurs morceaux bruts entre les `{…}`, les blancs, le `=`, les parenthèses et la conversion implicite d'une
+  valeur formatée, le guillemet de fin, les chaînes collées sur deux lignes ; écrites exactement par leurs seules règles : poc/ 1 865 →
+  1 992 sur 2 001, CommitPackFT 497 → 545 sur 550 (le reste : les blancs d'une expression dans les accolades).
+
+## 11.12 — Un nœud neuf trop large est coupé par sa règle `✅` codé · `🔸` le choix (28 octobre 2026)
+
+takalaya D127 : `{?≤N}…{:}…{;}` (la branche « alors » gardée si elle tient dans N colonnes ; `≤` : la plus longue ligne du fichier ;
+`≤N+` : au moins N), `{R¶PAS¶SÉP}` (un élément par ligne), `{⇤}` + `{R⇥SÉP}` (remplie, continuée sous le premier élément). Les gabarits
+de Python (`schema._coupee`) coupent un appel, une liste, des paramètres, un `from … import` neufs ; le style donne la largeur (`unparse` :
+`79+` ; `pep8` : `79` ; `None` : jamais) et la forme (`alignée`, la forme de 914 des 976 appels coupés de poc/ ; `accrochée`, celle de
+black). **Mesure** (fichiers identiques au texte d'après par les seules opérations) : style `unparse` CommitPackFT 26 621 sans coupure →
+26 447 coupée, git 95 → 96 ; style `pep8` CommitPackFT 26 628 → 26 281, git 103 → 78 ; poc/ écrit par les seules règles, lignes perdues
+8 870 → 8 390. **La question** (`🔸`) : couper les nœuds neufs ou non — les sources de CommitPackFT et de Cortex gardent souvent des lignes
+plus longues que 79 colonnes.
+

@@ -127,6 +127,20 @@ def test_chaque_f_string_s_ecrit_exactement_par_ses_seules_regles():
     assert sum(1 for n in projet.noeuds.values() if n.type == "chaîne_formatée") >= 20   # les spécifications de format comprises
 
 
+# PLAN-AGENT §11.12 (takalaya D127) : un appel qui dépasse la largeur (style `unparse` : la plus longue ligne du fichier, au moins 79)
+# est coupé par sa règle, ses arguments continués sous le premier — la forme du code de poc/ (914 appels coupés sur 976)
+COUPEE = ("resultat = calculer_la_chose(premier_argument_long, second_argument_long, troisieme,\n"
+          "                             quatrieme_argument, cle=valeur_par_defaut)\n"
+          "def f(premier_parametre_du_monde, second_parametre_du_monde, troisieme_parametre):\n    return 1\n")
+
+
+def test_un_appel_trop_large_est_coupe_par_sa_regle():
+    projet = analyser_sources({"poc/m.py": COUPEE}, modules="poc")
+    t, _ = vers_v3.construire(TK, {"essai": projet.operations()})
+    fichier = t.fichiers["essai"][0] if isinstance(t.fichiers["essai"], list) else next(iter(t.fichiers["essai"]))
+    assert t.m.render_rules(fichier) == COUPEE
+
+
 def test_la_reference_garde_les_litteraux_de_la_source():
     assert UnparseLitteral("x = \"a\"  +1_0").visit(__import__("ast").parse("x = \"a\"  +1_0")) == 'x = "a" + 1_0'
 
