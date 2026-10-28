@@ -107,35 +107,21 @@ class Monde:
     def parent(self, noeud: int) -> tuple[int, str] | None:
         """Le parent de structure d'un nœud de la base et le rôle par lequel il le contient (takalaya D110, `structure_parent`).
 
-        `structure_parent` ne voit pas les parties qu'un calque vise alors qu'elles sont rangées dans le calque au-dessus de lui : le nom
-        d'une fonction (`def f` : le `nom` est rangé dans le fichier), son annotation de retour, ses décorateurs, les bases d'une classe
-        (5 225 nœuds sur les 374 408 de `poc/`, PLAN-REFLEXION §11.6) : pour eux, le calque qui les vise par l'un de ces rôles (un lien
-        entrant). Un fichier ou un dossier n'a pas de parent ici (la vue ne monte pas au-dessus d'un fichier)."""
-        t, m = self.t, self.m
-        if t.type_de(noeud) in ("fichier", "dossier", "projet"):
+        Exemple : dans `def f(x) -> int:`, le parent de `int` est `(f, "retour")`, celui du nom `f` est `(f, "nom")` — ces nœuds sont
+        rangés dans le fichier (la portée où Python les évalue), la fonction les vise par un lien de structure : takalaya les voit depuis
+        D135 (5 019 nœuds de `poc/`). Un fichier ou un dossier n'a pas de parent ici (la vue ne monte pas au-dessus d'un fichier)."""
+        if self.t.type_de(noeud) in ("fichier", "dossier", "projet"):
             return None
-        trouve = m.structure_parent(noeud)
-        if trouve is not None:
-            return trouve[0], self.noms_de_role.get(trouve[1], trouve[1])
-        for role, identifiant in self.roles_de_calque:
-            for source in m.sources_in_family(noeud, t.stats, identifiant):
-                if t.type_de(source) in TYPES_CALQUES and not m.is_compound(source):
-                    return source, role
-        return None
+        trouve = self.m.structure_parent(noeud)
+        if trouve is None:
+            return None
+        return trouve[0], self.noms_de_role.get(trouve[1], trouve[1])
 
     @property
     def noms_de_role(self) -> dict[int, str]:
         if "_noms_de_role" not in self.__dict__:
             self._noms_de_role = {v: k for k, v in self.t.roles.items()}
         return self._noms_de_role
-
-    @property
-    def roles_de_calque(self) -> list[tuple[str, int]]:
-        """Les rôles par lesquels un calque vise une partie rangée au-dessus de lui : `nom`, `retour`, `décorateur#k`, `base#k`."""
-        if "_roles_de_calque" not in self.__dict__:
-            self._roles_de_calque = sorted((nom, i) for nom, i in self.t.roles.items()
-                                           if nom.partition("#")[0] in ("nom", "retour", "décorateur", "base"))
-        return self._roles_de_calque
 
     def octets(self, fichier: int) -> bytes:
         """Le texte source d'un calque fichier en octets (gardé : `m.source` recopie le texte à chaque appel)."""

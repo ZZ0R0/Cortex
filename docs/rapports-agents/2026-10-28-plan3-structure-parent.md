@@ -20,7 +20,12 @@ propres (`git worktree add --detach`, `poc/data` et `.venv` en liens) : `cortex-
   `décorateur`, `base`) ; `reflexion/module.py` pointe sur `poc/data/reflexion/takalaya-b25387d/takalaya.so`.
 - **`renommer_calque` dans la découpe des commits** : test `test_un_commit_qui_renomme_une_fonction` vert ; tests `-k reflexion` 22 verts
   (20 avant, plus les deux de `test_reflexion_commits.py`).
-- (à venir) la preuve sur une passe complète du jeu v2 ; le jeu v2.1.
+- **La preuve du retrait** : le jeu v2 entier rejoué dans un arbre propre (commit `0b78c45`, `poc/code_python` et `poc/reflexion` identiques
+  à ceux du jeu v2 sauf `monde.py` et `module.py`), module `b25387d`, sans le complément : **1 926 trajectoires, 124 838 pas, 0 différence**
+  avec le jeu v2 (chaque champ de chaque trajectoire et de chaque pas — action, retour, fenêtre, éléments, masque, gabarit et pointeurs,
+  profondeur, verdict, issue — hors les durées `coût_µs`, `coût_tests_µs`, `secondes`, `mémoire`) ; mêmes mesures (124 836 pas dans le
+  masque, faute 232 / 300, paramètre 733 / 735, le même commit écarté) ; 1 560 s sur 8 processus (les verdicts de pytest étaient en cache).
+- (à venir) le jeu v2.1.
 
 ## 2. Le journal du travail
 
@@ -96,9 +101,15 @@ La passe de preuve du point 1 était lancée dans `cortex-parent-propre` quand j
 la première tâche ; l'arbre remis au point 1 seul (`git checkout` des trois fichiers), la sortie effacée, la passe relancée à 11 h 32. Le
 point 2 se teste et se génère depuis dans un second arbre propre, `cortex-parent-v21`.
 
+### 2.6 — La preuve du point 1 (11 h 32 → 12 h 05)
+
+La passe : `cd poc && ./lancer.sh ../.venv/bin/python -m reflexion.jeu --sha ae2d2a5 --processus 8 --sortie
+data/jeux/reflexion-v2-preuve-d135` dans `cortex-parent-propre` ; les fichiers lents mesurés sont les 5 attendus (la liste du v2) ; la
+comparaison par un script du dossier temporaire de la session (`comparer.py` : les deux jeux lus par id de trajectoire, chaque champ
+comparé). Résultat en §1. La sortie de la passe est effacée ensuite (elle est identique au v2).
+
 ## 3. Ce qui reste
 
-- La preuve : la passe complète du jeu v2 avec le module `b25387d` sans le complément (en cours) comparée au jeu v2 pas pour pas.
 - Le jeu v2.1 (`poc/data/jeux/reflexion-v2.1/`) : la famille des commits régénérée (en cours), 129 + 1 attendus.
 
 ## 4. Commits

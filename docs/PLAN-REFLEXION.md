@@ -742,9 +742,9 @@ porte les sortes (12), les verbes (9 : `copier` en dernier), les buts et sous-bu
 nœud neuf sont ceux de la version : `$1 = #2147483649`.
 
 **Ce qui n'est pas adopté** :
-- `structure_parent` seul : il ne rend rien pour une partie qu'un calque vise alors qu'elle est rangée dans le calque au-dessus (le nom
+- ~~`structure_parent` seul : il ne rend rien pour une partie qu'un calque vise alors qu'elle est rangée dans le calque au-dessus (le nom
   d'une fonction, son annotation de retour, ses décorateurs, les bases d'une classe : 4 992 nœuds de `poc/`) ; `Monde.parent` les cherche
-  par un lien entrant de ces rôles ;
+  par un lien entrant de ces rôles ;~~ **adopté le 28 octobre** (takalaya D135, §11.9) : le complément est retiré ;
 - `version_links_typed` à la place de `Etape.liens` : après un `remplacer` dans une instruction, il montre l'instruction reconstruite par
   takalaya (D78, un id neuf) là où la vue montre celle de la base et « remplacé dans la version par » ; l'adopter changerait les vues
   (369 lectures sur 2 852 dans les tests).
@@ -800,7 +800,18 @@ jeu pas pour pas : 0 différence (action, retour, fenêtre, éléments, masque, 
 1. Le pilote entraîné sur le v2 (imitation, puis renforcement) ; la courbe de taille sur ces tâches.
 2. Les fautes au-delà des bornes (68 / 300, surtout aux crans 2 et 3) ; les corrections équivalentes (16).
 3. La famille « `**kwargs` » (des appelants fabriqués dans une base modifiée).
-4. `renommer_calque` dans la découpe des commits.
+4. ~~`renommer_calque` dans la découpe des commits.~~ Fait le 28 octobre (§11.9, jeu v2.1).
+
+## 11.9 — Deux points repris : le parent de structure (takalaya D135) et `renommer_calque` `✅` (rapport `docs/rapports-agents/2026-10-28-plan3-structure-parent.md`)
+
+**Le parent de structure.** Dans `def f(x) -> int:`, le nom `f`, l'annotation `int`, les décorateurs et, pour une classe, les bases sont
+rangés dans le FICHIER — la portée où Python les évalue — et la fonction les vise par un lien de structure (`f →retour→ int`). D110 ne les
+voyait pas ; `Monde.parent` les complétait par une liste de noms de rôles. Décidé (D135) : la correction est dans takalaya —
+`structure_parent` retient aussi un calque qui vise le nœud par un rôle de structure (la cible d'une règle `accepte` ou `ordonné`, D114 ; un
+renvoi comme `hérite` n'en est pas un). Ranger ces nœuds dans la fonction (côté analyseur) est écarté : `resolve_name` chercherait
+l'annotation et les décorateurs dans la mauvaise portée, et la base changerait. Mesuré sur `poc/` (490 099 ids) : 5 019 parents neufs, ceux
+que le complément trouvait ; 0 changé. Le module de la réflexion est `takalaya-b25387d` ; le jeu v2 rejoué avec lui, sans complément, dans un
+arbre propre : 1 926 trajectoires, 124 838 pas, 0 différence (action, retour, fenêtre, éléments, masque, issue).
 
 # 12. Plan 4, le pilote sur le code (28 octobre 2026) `✅` fait · mesures en §12.6
 
