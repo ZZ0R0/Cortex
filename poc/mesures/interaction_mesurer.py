@@ -415,11 +415,24 @@ def mesurer_dialogues(interacteur, ex, chemin: Path, limite: int | None = None, 
         dialogues = dialogues[:limite]
     lignes, premiers = [], []
     t0 = time.time()
+    plan2 = getattr(interacteur, "plan2", False)
     for k in range(0, len(dialogues), 4096):
         morceau = dialogues[k:k + 4096]
-        tour1 = interacteur.repondre([d["tours"][0]["question"] for d in morceau], ex, lot=lot)
-        tour2 = interacteur.repondre([d["tours"][1]["question"] for d in morceau], ex, sessions=[c.session for c in tour1],
-                                     prefixes=[c.texte for c in tour1], lot=lot)
+        if plan2:
+            # plan 2 (PLAN-REFLEXION §12) : le second tour ne reçoit PAS le texte du premier ; il le relit dans le calque de la conversation
+            mem, sessions = sessions_de_conversation(len(morceau))
+            for s in sessions:
+                s.nouveau_tour()
+            tour1 = interacteur.repondre([d["tours"][0]["question"] for d in morceau], ex, sessions=sessions, lot=lot)
+            for s in sessions:
+                s.nouveau_tour()
+            tour2 = interacteur.repondre([d["tours"][1]["question"] for d in morceau], ex, sessions=sessions, lot=lot)
+            for s in sessions:
+                s.conversation.fermer()
+        else:
+            tour1 = interacteur.repondre([d["tours"][0]["question"] for d in morceau], ex, lot=lot)
+            tour2 = interacteur.repondre([d["tours"][1]["question"] for d in morceau], ex, sessions=[c.session for c in tour1],
+                                         prefixes=[c.texte for c in tour1], lot=lot)
         for d, c1, c2 in zip(morceau, tour1, tour2):
             j1 = juger(d["tours"][0]["question"], "compositional", d["tours"][0]["attendu"] or "", c1.say or "")
             premiers.append(j1)
@@ -427,6 +440,7 @@ def mesurer_dialogues(interacteur, ex, chemin: Path, limite: int | None = None, 
                            "tour1": {"question": d["tours"][0]["question"], "phrase": c1.say, "appels": c1.requetes, **j1},
                            "question_tour2": d["tours"][1]["question"], "appels": c2.requetes, "requetes": len(c2.requetes),
                            "mal_formees": c2.mal_formees, "reprend_sans_resolve": not any(q.startswith("resolve") for q, _ in c2.requetes),
+                           "relu_dans_le_calque": any(q.startswith("recall") for q, _ in c2.requetes), "texte_tour2": c2.texte,
                            "faits": faits_lus(c1.resultats + c2.resultats), "issue_reference": d["issue"]})
         print(f"  dialogues : {len(lignes):,} / {len(dialogues):,} · {time.time() - t0:.0f} s", flush=True)
     for l in lignes:
@@ -435,7 +449,127 @@ def mesurer_dialogues(interacteur, ex, chemin: Path, limite: int | None = None, 
     oracle = {l["question"]: {"issue": l["issue_reference"]} for l in lignes}
     resume = {"dialogues": len(lignes), "tour 1 exact_%": round(100 * sum(p["exact"] for p in premiers) / max(1, len(premiers)), 1),
               "tour 2": resumer_lignes(lignes, oracle),
-              "tour 2 sans resolve_%": round(100 * sum(l["reprend_sans_resolve"] for l in lignes) / max(1, len(lignes)), 1)}
+              "tour 2 sans resolve_%": round(100 * sum(l["reprend_sans_resolve"] for l in lignes) / max(1, len(lignes)), 1),
+              "tour 2 relu dans le calque (recall)_%": round(100 * sum(l["relu_dans_le_calque"] for l in lignes) / max(1, len(lignes)), 1),
+              "plan2": plan2}
+    return lignes, resume
+
+
+# ═══════════════════ plan 2 (PLAN-REFLEXION §12) : les conversations longues, les questions à deux calques ═══════════════════
+
+def sessions_de_conversation(n: int):
+    """Une base de conversations neuve et n sessions, chacune avec sa conversation (son calque et sa version, `intellect/conversation.py`)."""
+    from intellect.conversation import Memoire
+    from intellect.requetes import Session
+    mem = Memoire()
+    return mem, [Session(conversation=mem.ouvrir()) for _ in range(n)]
+
+
+TOUR_DIT = re.compile(r"you told me at turn (\d+)", re.I)
+
+
+def juger_tour(tour: dict, phrase: str, appels: list[tuple[str, str]]) -> dict:
+    """Le jugement d'un tour d'une conversation longue, selon sa sorte :
+    - une question (simple, dialogue) : `juger`, comme le dev ;
+    - une affirmation ou une correction : exacte si le modèle a écrit le même `note clé = valeur` que la référence (mots comparés) et que la
+      phrase ne refuse pas ;
+    - le tour final : la réponse dans la phrase (`juger`) ; `relu` — une requête `recall` dont le résultat contient le fait du tour attendu
+      (« [conversation › tour 6 · user] ») ; `provenance_juste` — le tour que la phrase cite (« you told me at turn 6 ») est le bon."""
+    from intellect.conversation import mots
+    sorte = tour["sorte"]
+    if sorte in ("affirmation", "correction"):
+        attendue = next((q for q, _ in tour.get("appels", []) if q.startswith("note ")), "")
+        ecrites = [q for q, _ in appels if q.startswith("note ")]
+        exact = any(mots(q) == mots(attendue) for q in ecrites) and not est_refus(phrase)
+        return {"exact": exact, "refus": est_refus(phrase)}
+    type_ = tour.get("type") if sorte == "simple" else "compositional"
+    j = juger(tour["question"], type_ or "compositional", tour.get("attendu") or "", phrase)
+    if sorte == "final":
+        attendu_tour = (tour.get("provenance_attendue") or {}).get("tour")
+        marque = f"[conversation › tour {attendu_tour} · user]"
+        j["relu"] = any(q.startswith("recall") and marque in r for q, r in appels)
+        dit = TOUR_DIT.search(phrase or "")
+        j["provenance_citee"] = int(dit.group(1)) if dit else None
+        j["provenance_juste"] = j["provenance_citee"] == attendu_tour
+    return j
+
+
+def mesurer_conversations(interacteur, ex, chemin: Path, limite: int | None = None, lot: int = 256) -> tuple[list[dict], dict]:
+    """Les conversations longues du dev (`interaction_trajectoires.conversation_longue`, 20 tours) : chaque tour posé au modèle dans sa
+    propre fenêtre (le texte des tours précédents n'y est pas) ; la conversation rangée dans takalaya entre les tours. Rend une ligne par
+    tour et le résumé : exact par sorte de tour, et au tour final la réponse, la relecture dans le calque, la provenance citée."""
+    from intellect.interaction_modele import charger_tokeniseur
+    with gzip.open(chemin, "rt", encoding="utf-8") as f:
+        convs = [c for c in map(json.loads, f) if c.get("tours")]
+    if limite:
+        convs = convs[:limite]
+    mem, sessions = sessions_de_conversation(len(convs))
+    lignes = []
+    t0 = time.time()
+    for t in range(max(len(c["tours"]) for c in convs)):
+        idx = [k for k, c in enumerate(convs) if t < len(c["tours"])]
+        for k in idx:
+            sessions[k].nouveau_tour()
+        reponses = interacteur.repondre([convs[k]["tours"][t]["question"] for k in idx], ex, sessions=[sessions[k] for k in idx], lot=lot)
+        for k, c in zip(idx, reponses):
+            tour = convs[k]["tours"][t]
+            l = {"conversation": convs[k]["numero"], "tour": t + 1, "sorte": tour["sorte"], "question": tour["question"],
+                 "attendu": tour.get("attendu"), "phrase": c.say or "", "appels": c.requetes, "requetes": len(c.requetes),
+                 "mal_formees": c.mal_formees, "texte": c.texte, "issue_reference": tour.get("issue"),
+                 "provenance_attendue": tour.get("provenance_attendue")}
+            l.update(juger_tour(tour, l["phrase"], c.requetes))
+            lignes.append(l)
+        print(f"  conversations : tour {t + 1} · {time.time() - t0:.0f} s", flush=True)
+    for s in sessions:
+        s.conversation.fermer()
+    tok = interacteur.tok
+    longueurs: dict[int, int] = Counter()
+    fenetre_max = 0
+    for l in lignes:
+        n = len(tok.encode(l["texte"]).ids)
+        longueurs[l["conversation"]] += n
+        fenetre_max = max(fenetre_max, n)
+    resume = {"conversations": len(convs), "tours": len(lignes), "par sorte": {}}
+    for sorte in sorted({l["sorte"] for l in lignes}):
+        ls = [l for l in lignes if l["sorte"] == sorte]
+        resume["par sorte"][sorte] = {"tours": len(ls), "exact": sum(l["exact"] for l in ls),
+                                      "exact_%": round(100 * sum(l["exact"] for l in ls) / len(ls), 1),
+                                      "refus": sum(l["refus"] for l in ls),
+                                      "référence juste": sum(l["issue_reference"] == "juste" for l in ls)}
+    finals = [l for l in lignes if l["sorte"] == "final"]
+    resume["tour final"] = {"exact": sum(l["exact"] for l in finals), "relu dans le calque": sum(l["relu"] for l in finals),
+                            "provenance juste": sum(l["provenance_juste"] for l in finals), "sur": len(finals),
+                            "exact et relu et provenance juste": sum(l["exact"] and l["relu"] and l["provenance_juste"] for l in finals)}
+    resume["jetons"] = {"conversation entière : moyenne": round(sum(longueurs.values()) / max(1, len(longueurs))),
+                        "conversation entière : minimum": min(longueurs.values()), "conversation entière : maximum": max(longueurs.values()),
+                        "un tour : maximum (ce que la fenêtre a porté)": fenetre_max}
+    resume["requêtes mal formées"] = sum(l["mal_formees"] for l in lignes)
+    return lignes, resume
+
+
+def mesurer_code(interacteur, chemin: Path, base: Path, lot: int = 256) -> tuple[list[dict], dict]:
+    """Les questions à deux calques (`intellect/deux_calques.py`, partages dev et test) sur la base du code et des résultats : le modèle
+    écrit ses requêtes, le lecteur générique les exécute. Exacte : la phrase nomme chaque test attendu avec son verdict (« test_x
+    (passed) ») et, pour `couvre`, la fonction qui lit la variable."""
+    from intellect.deux_calques import charger
+    _, lec = charger(base)
+    with gzip.open(chemin, "rt", encoding="utf-8") as f:
+        qs = [json.loads(x) for x in f]
+    convs = interacteur.repondre([q["question"] for q in qs], lec, lot=lot)
+    lignes = []
+    for q, c in zip(qs, convs):
+        phrase = c.say or ""
+        exact = all(f"{t} ({v})" in phrase for t, v in q["attendu"]) and (q["famille"] != "couvre" or q["fonction"] in phrase.split()[0:1])
+        lignes.append({"question": q["question"], "famille": q["famille"], "attendu": q["attendu"], "fonction": q["fonction"],
+                       "phrase": phrase, "appels": c.requetes, "requetes": len(c.requetes), "mal_formees": c.mal_formees,
+                       "exact": exact, "refus": est_refus(phrase), "partage": q["partage"], "reference": q.get("say"),
+                       "texte": c.texte})
+    resume = {"questions": len(lignes), "exact": sum(l["exact"] for l in lignes),
+              "exact_%": round(100 * sum(l["exact"] for l in lignes) / max(1, len(lignes)), 1),
+              "par famille": {f: {"questions": sum(l["famille"] == f for l in lignes), "exact": sum(l["exact"] for l in lignes if l["famille"] == f)}
+                              for f in sorted({l["famille"] for l in lignes})},
+              "mêmes requêtes que la politique": sum([tuple(a) for a in l["appels"]] == [tuple(a) for a in q["appels"]] for l, q in zip(lignes, qs)),
+              "requêtes mal formées": sum(l["mal_formees"] for l in lignes)}
     return lignes, resume
 
 
@@ -581,6 +715,20 @@ def main(argv: list[str] | None = None) -> None:
     di.add_argument("--jeu", type=Path, default=RACINE_POC / "data" / "jeux" / "interaction" / "dev.dialogues.jsonl.gz")
     di.add_argument("--nom", default="modele")
     di.add_argument("--limite", type=int, default=None)
+    cv = sous.add_parser("conversations", help="plan 2 : les conversations de 20 tours, conversation rangée dans takalaya")
+    cv.add_argument("--modele", type=Path, default=RACINE_POC / "data" / "modeles" / "interaction.pt")
+    cv.add_argument("--tokeniseur", type=Path, default=RACINE_POC / "data" / "modeles" / "interaction.tokeniseur.json")
+    cv.add_argument("--base", type=Path, default=BASE_CANONIQUE)
+    cv.add_argument("--corpus", type=Path, default=RACINE_POC / "data" / "corpus" / "2wiki-contextes")
+    cv.add_argument("--jeu", type=Path, default=RACINE_POC / "data" / "jeux" / "calques" / "dev.conversations.plan2.jsonl.gz")
+    cv.add_argument("--nom", default="modele")
+    cv.add_argument("--limite", type=int, default=None)
+    co = sous.add_parser("code", help="plan 2 : les questions qui croisent le calque du code et celui des résultats de tests")
+    co.add_argument("--modele", type=Path, default=RACINE_POC / "data" / "modeles" / "interaction.pt")
+    co.add_argument("--tokeniseur", type=Path, default=RACINE_POC / "data" / "modeles" / "interaction.tokeniseur.json")
+    co.add_argument("--base", type=Path, default=RACINE_POC / "data" / "calques" / "code-et-tests.rkyv")
+    co.add_argument("--jeux", type=Path, nargs="+", default=[RACINE_POC / "data" / "jeux" / "calques" / f"code.{p}.jsonl.gz" for p in ("dev", "test")])
+    co.add_argument("--nom", default="modele")
     em = sous.add_parser("editabilite-marcheur")
     em.add_argument("--nom", default="v1")
     em.add_argument("--copie", type=Path, required=True)
@@ -615,12 +763,37 @@ def main(argv: list[str] | None = None) -> None:
         from intellect.requetes import charger_executeur
         interacteur = Interacteur.charger(args.modele, args.tokeniseur)
         _, ex = charger_executeur(args.base, args.corpus, natures=interacteur.natures, archive=True)
+        interacteur.configurer(ex)            # le monde des égalités et le plan 2, lus dans le modèle sauvé
         lignes, resume = mesurer_dialogues(interacteur, ex, args.jeu, args.limite)
         with open(DOSSIER_MESURES / f"interaction.{args.nom}.dialogues.jsonl", "w", encoding="utf-8") as f:
             for l in lignes:
                 f.write(json.dumps(l, ensure_ascii=False) + "\n")
         tout = json.loads(RESUME.read_text(encoding="utf-8")) if RESUME.exists() else {}
         tout[f"dialogues · interaction:{args.nom}"] = resume
+        RESUME.write_text(json.dumps(tout, indent=1, ensure_ascii=False), encoding="utf-8")
+        print(json.dumps(resume, indent=1, ensure_ascii=False))
+        return
+    elif args.commande in ("conversations", "code"):
+        from intellect.interaction_modele import Interacteur
+        interacteur = Interacteur.charger(args.modele, args.tokeniseur)
+        if args.commande == "conversations":
+            from intellect.requetes import charger_executeur
+            _, ex = charger_executeur(args.base, args.corpus, natures=interacteur.natures, archive=True)
+            interacteur.configurer(ex)
+            lignes, resume = mesurer_conversations(interacteur, ex, args.jeu, args.limite)
+            cle_resume = f"conversations · interaction:{args.nom}"
+        else:
+            lignes, resume = [], {}
+            for jeu in args.jeux:
+                l, r = mesurer_code(interacteur, jeu, args.base)
+                lignes += l
+                resume[jeu.name] = r
+            cle_resume = f"deux calques · interaction:{args.nom}"
+        with open(DOSSIER_MESURES / f"interaction.{args.nom}.{args.commande}.jsonl", "w", encoding="utf-8") as f:
+            for l in lignes:
+                f.write(json.dumps(l, ensure_ascii=False) + "\n")
+        tout = json.loads(RESUME.read_text(encoding="utf-8")) if RESUME.exists() else {}
+        tout[cle_resume] = resume
         RESUME.write_text(json.dumps(tout, indent=1, ensure_ascii=False), encoding="utf-8")
         print(json.dumps(resume, indent=1, ensure_ascii=False))
         return
@@ -648,6 +821,7 @@ def main(argv: list[str] | None = None) -> None:
         lignes = [json.loads(x) for x in open(DOSSIER_MESURES / f"interaction.{args.nom}.jsonl", encoding="utf-8")]
         interacteur = Interacteur.charger(args.modele, args.tokeniseur)
         base, ex = charger_executeur(args.base, args.corpus, graphies=args.base.with_suffix(".graphies.json"), natures=interacteur.natures)
+        interacteur.configurer(ex)            # le monde des égalités et le plan 2, lus dans le modèle sauvé
         resultat = editabilite(lignes, interacteur, ex, args.nombre)
         base.save(str(args.copie))
         resultat["copie"] = str(args.copie)
@@ -689,6 +863,7 @@ def main(argv: list[str] | None = None) -> None:
             questions = questions[:args.limite]
         interacteur = Interacteur.charger(args.modele, args.tokeniseur)
         _, ex = charger_executeur(args.base, args.corpus, natures=interacteur.natures, archive=True)
+        interacteur.configurer(ex)            # le monde des égalités et le plan 2, lus dans le modèle sauvé
         lignes = mesurer_modele(questions, interacteur, ex)
         nom = f"interaction:{args.nom}"
         with open(DOSSIER_MESURES / f"interaction.{args.nom}.jsonl", "w", encoding="utf-8") as f:

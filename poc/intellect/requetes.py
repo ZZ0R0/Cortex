@@ -271,10 +271,13 @@ class Valeur:
     annees: float | None = None
     compte: int | None = None
     nature: str | None = None
+    chemin: str | None = None           # le chemin de calque affiché (plan 2) : « 2wiki », « poc › ingestion › dates.py »
 
     def rendu(self, avec_compte: bool = True) -> str:
-        """« #57 Xawery Żuławski (3) », avec la nature quand l'exécuteur la donne : « #57 Xawery Żuławski (3) person »."""
-        return f"{self.repere} {self.texte}" + (f" ({self.compte})" if avec_compte and self.compte is not None else "") + \
+        """« #57 Xawery Żuławski (3) », avec la nature quand l'exécuteur la donne : « #57 Xawery Żuławski (3) person » ; avec le chemin
+        de calque quand l'exécuteur l'affiche (plan 2) : « #57 [2wiki] Xawery Żuławski (3) person »."""
+        chemin = f" [{self.chemin}]" if self.chemin else ""
+        return f"{self.repere}{chemin}" + (f" {self.texte}" if self.texte else "") + (f" ({self.compte})" if avec_compte and self.compte is not None else "") + \
             (f" {self.nature}" if avec_compte and self.nature else "")
 
 
@@ -291,9 +294,19 @@ class Resultat:
 
 @dataclass
 class Session:
-    """Ce que la conversation a lu : les repères vus (le modèle ne peut citer qu'eux) et les durées calculées (`$k`)."""
+    """Ce que la conversation a lu : les repères vus (le modèle ne peut citer qu'eux) et les durées calculées (`$k`) ; et, au plan 2, la
+    conversation rangée dans takalaya (`intellect.conversation.Conversation`) : chaque résultat y est écrit comme fait, `recall` et
+    `note` y lisent et y écrivent."""
     reperes: dict[str, Valeur] = field(default_factory=dict)
     durees: int = 0
+    conversation: object | None = None
+
+    def nouveau_tour(self) -> None:
+        """Le tour suivant d'une conversation (plan 2) : la fenêtre ne garde pas le tour précédent, donc les repères lus (que le modèle ne
+        voit plus) sont oubliés ; ce que le tour a établi reste dans le calque de la conversation, et `recall` le rend citable."""
+        self.reperes = {}
+        if self.conversation is not None:
+            self.conversation.nouveau_tour()
 
 
 class Executeur:
@@ -303,9 +316,14 @@ class Executeur:
     `ex.executer('follow(#767, "director")', s).texte` → « #3120 Li Yang (1) »."""
 
     def __init__(self, base, graphies: Graphies | None = None, banc: Banc | None = None, titres: list[str] | None = None,
-                 natures: bool = False) -> None:
+                 natures: bool = False, chemins: bool = False, generiques: bool = False, nom_de_base: str = "2wiki") -> None:
         self.base = base
         self.natures = natures              # vrai : chaque valeur de `follow` porte sa nature (monde B des égalités, `nature`)
+        # plan 2 (PLAN-REFLEXION §12) : `chemins` — chaque nœud rendu porte son chemin de calque (« #317 [2wiki] Polish-Russian War ») ;
+        # `generiques` — les requêtes génériques (`exits`, `members`, `parts`…, `follow` d'une sortie quelconque) et celles de la
+        # conversation (`recall`, `note`, `facts`) ; faux tous les deux : les sorties d'avant, caractère pour caractère (le pilote les lit)
+        self.chemins, self.generiques, self.nom_de_base = chemins, generiques, nom_de_base
+        self._lecteur = None
         self.cache_nature: dict[int, str | None] = {}
         self.roles_de_personne = [r for r in (base.vocabulary_id(n) for n in ROLES_DE_PERSONNE) if r is not None]
         self.roles_dates_de_personne = [r for r in (base.vocabulary_id(n) for n in ("naissance", "mort")) if r is not None]
@@ -362,7 +380,15 @@ class Executeur:
 
     def valeur(self, noeud: int, compte: int | None = None, avec_nature: bool = False) -> Valeur:
         texte, iso = self.texte_de(noeud)
-        return Valeur(f"#{noeud}", noeud, texte, iso, None, compte, self.nature(noeud) if avec_nature and iso is None else None)
+        return Valeur(f"#{noeud}", noeud, texte, iso, None, compte, self.nature(noeud) if avec_nature and iso is None else None,
+                      self.lecteur.chemin(noeud) if self.chemins else None)
+
+    @property
+    def lecteur(self) -> "Lecteur":
+        """Les lectures génériques sur la même base (plan 2), les noms affichés par les graphies de cet exécuteur."""
+        if self._lecteur is None:
+            self._lecteur = Lecteur(self.base, self.nom_de_base, nommer=lambda n: self.texte_de(n)[0], executeur_prose=self)
+        return self._lecteur
 
     def nature(self, noeud: int) -> str | None:
         """Ce qu'est une valeur, lu dans la base : « person », « country », « place », « organization », « award », « work », ou rien.
@@ -577,6 +603,14 @@ class Executeur:
         return appel, arguments, ""
 
     def _executer(self, requete: str, session: Session) -> Resultat:
+        if self.generiques and self.lecteur.est_generique(requete, prose=True):
+            return self.lecteur._executer(requete, session)
+        r = self._executer_prose(requete, session)
+        if session.conversation is not None and not r.erreur and r.appel in ("follow", "compare", "same", "duration"):
+            ecrire_resultat(session.conversation, r, requete, self.nom_de_base)
+        return r
+
+    def _executer_prose(self, requete: str, session: Session) -> Resultat:
         appel, arguments, erreur = self.lire_requete(requete, session)
         if erreur == "appel inconnu":
             return Resultat(f'error: unknown call "{appel}"', appel=appel, erreur=erreur)
@@ -639,6 +673,477 @@ class Executeur:
         if cle_de_mots(a.texte) == cle_de_mots(b.texte):
             return True
         return bool(meme_pays(a.texte, b.texte))
+
+
+# ═══════════════════════ plan 2 : les requêtes génériques et la conversation (PLAN-REFLEXION §12) ═══════════════════════
+# Les requêtes de 2Wiki (`follow #317 director`) passent par une table figée de relations (`RELATIONS_TAKALAYA`). Celles-ci lisent
+# takalaya tel qu'il est, pour tout schéma : la prose de 2Wiki, le code de `poc/` (`schéma:python`), les résultats de tests
+# (`schéma:exécution`), la conversation (`schéma:conversation`). La table de 2Wiki reste un raccourci, pas une limite.
+#
+#   exits #n                  les sorties réelles du nœud : ses rôles de lien (comptés, rangs regroupés : `corps 53`) et les composés où il
+#                             tient un rôle (`direct/patient/agent 1 (3)` : patient d'un `direct` qui a un agent, compte 3)
+#   follow #n <sortie>        une sortie quelconque : un rôle de lien (`follow #99932 paramètre`) ou `tête/rôle/autre`
+#                             (`follow #317 direct/patient/agent`) ; `[in #c]` garde les valeurs rangées sous le calque c
+#   members #c [type]         les nœuds rangés dans le calque c (d'un type)          parts #n     les parties d'un composé
+#   path #n                   les calques qui contiennent n, du plus haut au plus proche
+#   type_of #n                le type du nœud (de calque, ou la tête d'un composé)    rules_of #t  les règles-nœuds d'un type (D79–D86)
+#   callers #f [in #c]        les fonctions qui appellent f (liens `appelle`, rangés par l'appelant englobant), 4 au plus
+#   readers #s [in #c]        les fonctions qui lisent le nom s (liens `référence` en lecture, imports suivis), 4 au plus
+#                             (`in` prend un repère lu, `in #3255`, ou un chemin de calque, `in poc/tests`, `in résultats pytest`)
+#   resolve <nom> in #c       le nœud que le nom désigne depuis le calque c (la portée, `resolve_name`)
+#   resolve <a/b/c.py>        un calque par son chemin de noms depuis une racine de la base (une base de code)
+#   facts #n in #c            les faits du calque c où n tient une partie, rendus par la règle de rendu de leur type (takalaya D87)
+#   recall <mots>             les faits de la conversation dont la clé contient ces mots, du plus récent au plus ancien (conversation.py)
+#   note <clé> = <valeur>     ce que l'utilisateur affirme, écrit comme fait du tour en cours
+#   facts                     les derniers faits de la conversation
+#
+# Le rendu d'un nœud : `#99932 [poc › ingestion › dates.py › est_date] fonction` (un calque : son chemin le comprend), `#98901
+# [poc › ingestion › dates.py] variable FORME_DATE` (un nœud rangé dans un calque : chemin, type, nom), `#317 [2wiki] Polish-Russian War`
+# (la prose de 2Wiki n'a pas de calque : le chemin est le nom de la base).
+
+APPELS_GENERIQUES = ("exits", "members", "parts", "path", "type_of", "callers", "readers", "rules_of", "facts", "recall", "note")
+SORTIES_MAX = 12
+NOEUDS_MAX = 8
+LISTE_MAX = 4                   # les fonctions montrées par `callers` / `readers` (« (+k) » pour le reste) : un appelant rendu coûte ~40 jetons
+PARTIES_MAX = 12
+TYPES_ANONYMES = frozenset({"lambda", "compréhension"})      # des calques sans nom propre : un appel dedans compte pour la fonction autour
+ROLES_SANS_SORTIE = frozenset({"dans", "octet"})              # l'ancrage d'un membre et sa place dans le texte ne sont pas des sorties
+DANS_LE_CALQUE = re.compile(r"^(.*?)\s+in\s+([#$]\d+)\s*$", re.S)
+DANS_LE_CHEMIN = re.compile(r"^([#$]\d+(?:\s+\S+)?)\s+in\s+([^#$\s][^#$]*?)\s*$", re.S)   # `callers #f in poc/tests` : la portée par son chemin
+
+
+def role_de_base(nom: str) -> str:
+    """Le rôle sans son rang : « corps#3 » → « corps » ; « agent » → « agent »."""
+    return nom.split("#", 1)[0]
+
+
+def rang_du_role(nom: str) -> int:
+    """Le rang d'un rôle rangé : « corps#3 » → 3 ; « agent » → 0."""
+    _, _, rang = nom.partition("#")
+    return int(rang) if rang.isdigit() else 0
+
+
+class Lecteur:
+    """Les lectures génériques d'une base takalaya (archive ou base chargée), pour tout schéma, et les requêtes de la conversation (voir le
+    tableau au-dessus).
+
+    Exemple (base du code de `poc/`) : `lec = Lecteur(base, "poc", racines_muettes={"cortex-poc"})` ; `s = Session()` ;
+    `lec.executer("resolve poc/ingestion/dates.py", s).texte` → « #98871 [poc › ingestion › dates.py] fichier » ;
+    `lec.executer("resolve FORME_DATE in #98871", s).texte` → « #98901 [poc › ingestion › dates.py] variable FORME_DATE » ;
+    `lec.executer("readers #98901", s).texte` → « #99932 [poc › ingestion › dates.py › est_date] fonction ».
+    """
+
+    def __init__(self, base, nom_de_base: str, nommer=None, racines_muettes=(), executeur_prose: "Executeur | None" = None) -> None:
+        self.b = base
+        self.nom_de_base = nom_de_base
+        self.nommer = nommer or (lambda n: base.name(n) or "")
+        self.racines_muettes = set(racines_muettes)
+        self.prose = executeur_prose
+        self._roles: dict[str, int] | None = None
+        self._racines: list[int] | None = None
+        self.cache_chemin: dict[int, str] = {}
+        self.cache_conteneur: dict[int, bool] = {}
+        self.cache_type: dict[int, str | None] = {}
+
+    # ── les noms ──
+    @property
+    def roles(self) -> dict[str, int]:
+        """Nom → id de chaque rôle de la base (`roles()` ; les rôles d'un schéma n'ont pas d'id dans le vocabulaire)."""
+        if self._roles is None:
+            self._roles = {}
+            for r in self.b.roles():
+                nom = self.b.name(r)
+                if nom and nom not in self._roles:
+                    self._roles[nom] = r
+        return self._roles
+
+    def nom_du_role(self, r: int) -> str:
+        return self.b.name(r) or f"#{r}"
+
+    def type_de(self, n: int) -> str | None:
+        """Le nom du type d'un nœud : son type de calque, sinon la tête d'un composé ; rien pour un mot de la prose."""
+        if n not in self.cache_type:
+            t = self.b.calque_type(n)
+            if t is None and self.b.is_compound(n):
+                t = self.b.head(n)
+            self.cache_type[n] = self.b.name(t) if t is not None else None
+        return self.cache_type[n]
+
+    def est_conteneur(self, n: int) -> bool:
+        """Un calque qui a des membres (un fichier, une fonction, une conversation) : son chemin le comprend."""
+        if n not in self.cache_conteneur:
+            self.cache_conteneur[n] = bool(self.b.calque_members(n, None))
+        return self.cache_conteneur[n]
+
+    def chemin(self, n: int) -> str:
+        """Le chemin de calque affiché : les calques qui contiennent n, du plus haut au plus proche, séparés par « › », sans les racines
+        muettes (le projet `cortex-poc`) ; n lui-même s'il est un calque à membres. Rien au-dessus (la prose de 2Wiki) : le nom de la base.
+        Exemple : est_date → « poc › ingestion › dates.py › est_date » ; FORME_DATE → « poc › ingestion › dates.py » ; Polish-Russian War →
+        « 2wiki »."""
+        if n not in self.cache_chemin:
+            noms = []
+            for k, c in enumerate(self.b.calque_path(n)):
+                if k == 0 and not self.est_conteneur(c):
+                    continue
+                nom = self.b.name(c)
+                if nom is None or (nom in self.racines_muettes and self.b.calque_parent(c) is None):
+                    continue
+                noms.append(nom)
+            self.cache_chemin[n] = " › ".join(reversed(noms)) or self.nom_de_base
+        return self.cache_chemin[n]
+
+    def nom_affiche(self, n: int) -> str:
+        """Le nom d'un nœud tel qu'affiché (les graphies de 2Wiki, le nom d'un symbole) ; vide s'il n'en a pas (un appel)."""
+        return self.nommer(n) if self.b.name(n) is not None or self.prose is not None else ""
+
+    def valeur(self, n: int, compte: int | None = None) -> Valeur:
+        """Le nœud rendu : `#99932 [poc › ingestion › dates.py › est_date] fonction`, `#98901 [poc › ingestion › dates.py] variable
+        FORME_DATE`, `#317 [2wiki] Polish-Russian War`."""
+        if self.prose is not None:
+            v = self.prose.valeur(n, compte)
+            v.chemin = self.chemin(n)
+            return v
+        type_ = self.type_de(n)
+        nom = "" if self.est_conteneur(n) else (self.b.name(n) or "")
+        texte = " ".join(x for x in (type_, nom) if x) or (self.b.render(n) if self.b.is_compound(n) else "")
+        return Valeur(f"#{n}", n, texte, None, None, compte, None, self.chemin(n))
+
+    def rendre(self, valeurs: list[Valeur], session: Session, total: int | None = None, avec_compte: bool = False) -> str:
+        """Les valeurs rendues, séparées par « ; », chacune devenue citable ; « (+k) » quand il y en a plus que montré."""
+        for v in valeurs:
+            session.reperes[v.repere] = v
+        texte = " ; ".join(v.rendu(avec_compte) for v in valeurs) or "none"
+        if total is not None and total > len(valeurs):
+            texte += f" ; (+{total - len(valeurs)})"
+        return texte
+
+    # ── les lectures ──
+    def sorties(self, n: int) -> list[tuple[str, int, int]]:
+        """Les sorties réelles d'un nœud : [(nom de la sortie, nombre de cibles, compte)], la plus comptée d'abord. Une sortie est un
+        rôle de lien (les rangs regroupés : `corps#1…#53` → `corps`) ou `tête/rôle/autre` pour les composés où n tient `rôle` à côté
+        d'une partie `autre`. Le même calcul que `exits` de takalaya (D116, ede3324 ; le module du `.venv` est à 6d9d00b, qui ne l'a pas)."""
+        b = self.b
+        liens: dict[str, list[int]] = {}
+        for r, cible, compte in b.links_typed(n):
+            if compte <= 0:
+                continue
+            nom = role_de_base(self.nom_du_role(r))
+            if nom in ROLES_SANS_SORTIE:
+                continue
+            x = liens.setdefault(nom, [0, 0])
+            x[0] += 1
+            x[1] += compte
+        composes: dict[str, list[int]] = {}
+        for c in b.occurrences_all(n):
+            if not b.is_compound(c):
+                continue
+            parties = b.parts(c)
+            mes_roles = [r for r, x in parties if x == n]
+            if not mes_roles:
+                continue
+            tete = b.name(b.head(c)) or "?"
+            compte = max(1, b.compound_count(c) or 1)
+            for r in mes_roles:
+                nom_r = role_de_base(self.nom_du_role(r))
+                if nom_r in ROLES_SANS_SORTIE:
+                    continue
+                for autre, x in parties:
+                    nom_a = role_de_base(self.nom_du_role(autre))
+                    if x == n or nom_a in ROLES_SANS_SORTIE:
+                        continue
+                    y = composes.setdefault(f"{tete}/{nom_r}/{nom_a}", [0, 0])
+                    y[0] += 1
+                    y[1] += compte
+        tout = [(k, v[0], v[1]) for k, v in {**liens, **composes}.items()]
+        return sorted(tout, key=lambda x: (-x[2], -x[1], x[0]))
+
+    def suivre_generique(self, n: int, sortie: str) -> list[tuple[int, int]] | None:
+        """Les valeurs d'une sortie (voir `sorties`) : [(nœud, compte)] ; rien si la sortie n'existe pas sous cette forme. Un rôle rangé
+        rend ses cibles dans l'ordre des rangs (`paramètre` → paramètre#1, paramètre#2) ; sinon la plus comptée d'abord."""
+        b = self.b
+        morceaux = sortie.split("/")
+        if len(morceaux) == 3:
+            tete, role, autre = morceaux
+            r = self.roles.get(role) if self.prose is None else (b.vocabulary_id(role) or self.roles.get(role))
+            if r is None:
+                return None
+            comptes: Counter = Counter()
+            for c in b.occurrences(n, r) if hasattr(b, "occurrences") else []:
+                if not b.is_compound(c) or (b.name(b.head(c)) or "") != tete:
+                    continue
+                for ra, x in b.parts(c):
+                    if x != n and role_de_base(self.nom_du_role(ra)) == autre:
+                        comptes[x] += max(1, b.compound_count(c) or 1)
+            return sorted(comptes.items(), key=lambda x: (-x[1], x[0]))
+        if len(morceaux) != 1:
+            return None
+        trouves = []
+        for r, cible, compte in b.links_typed(n):
+            nom = self.nom_du_role(r)
+            if compte > 0 and role_de_base(nom) == sortie and cible is not None:
+                trouves.append((rang_du_role(nom), -compte, cible, compte))
+        if not trouves and sortie not in self.roles:
+            return None
+        return [(c, k) for _, _, c, k in sorted(trouves)]
+
+    def dans(self, n: int, calque: int | None) -> bool:
+        return calque is None or calque in self.b.calque_path(n)
+
+    def englobant(self, n: int) -> int | None:
+        """Le calque nommé qui contient un nœud (une fonction, une classe, un fichier), en sautant les calques anonymes (lambda,
+        compréhension)."""
+        for c in self.b.calque_path(n)[1:]:
+            if self.type_de(c) not in TYPES_ANONYMES:
+                return c
+        return None
+
+    def sources(self, cible: int, role: str) -> list[int]:
+        """Les nœuds qui pointent vers `cible` par le rôle `role`, dans toutes les familles."""
+        r = self.roles.get(role)
+        if r is None:
+            return []
+        sortie: list[int] = []
+        for famille in self.b.families().values():
+            sortie += self.b.sources_in_family(cible, famille, r)
+        return sorted(set(sortie))
+
+    def appelants(self, f: int) -> list[int]:
+        """Les fonctions (calques nommés) qui contiennent un appel vers f."""
+        return sorted({e for o in self.sources(f, "appelle") if (e := self.englobant(o)) is not None})
+
+    def lecteurs(self, s: int) -> list[int]:
+        """Les fonctions qui lisent le nom s : les occurrences `référence` de contexte « lecture », de s et de ses noms importés."""
+        contexte = self.roles.get("attribut:contexte")
+        symboles, file = {s}, [s]
+        while file:
+            for alias in self.sources(file.pop(), "importe"):
+                if self.type_de(alias) == "nom_importé" and alias not in symboles:
+                    symboles.add(alias)
+                    file.append(alias)
+        sortie = set()
+        for x in symboles:
+            for o in self.sources(x, "référence"):
+                valeur = self.b.part(o, contexte) if contexte is not None and self.b.is_compound(o) else None
+                if valeur is not None and self.b.name(valeur) == "lecture" and (e := self.englobant(o)) is not None:
+                    sortie.add(e)
+        return sorted(sortie)
+
+    @property
+    def racines(self) -> list[int]:
+        """Les calques sans parent qui ont des membres (le projet, le calque des résultats), lus une fois."""
+        if self._racines is None:
+            b = self.b
+            self._racines = [i for i in range(1, b.allocated()) if b.calque_type(i) is not None and b.calque_parent(i) is None
+                             and not b.is_compound(i) and b.name(i) and self.est_conteneur(i)]
+        return self._racines
+
+    def par_chemin(self, chemin: str) -> int | None:
+        """Un calque par son chemin de noms (« poc/ingestion/dates.py », « résultats pytest ») : depuis une racine nommée comme le
+        premier morceau, ou sous une racine (le projet est implicite) ; chaque pas par `resolve_name`, gardé si le parent est le bon."""
+        morceaux = [m for m in chemin.strip().split("/") if m]
+        if not morceaux:
+            return None
+        for r in self.racines:
+            essais = [morceaux[1:]] if self.b.name(r) == morceaux[0] else []
+            essais.append(morceaux)
+            for suite in essais:
+                courant = r
+                for m in suite:
+                    trouve = self.b.resolve_name(m, courant)
+                    if trouve is None or self.b.calque_parent(trouve) != courant:
+                        courant = None
+                        break
+                    courant = trouve
+                if courant is not None:
+                    return courant
+        return None
+
+    def faits_dans(self, n: int, calque: int) -> list[int]:
+        """Les composés rangés sous `calque` où n tient une partie (hors ancrage)."""
+        return sorted({c for c in self.b.occurrences_all(n) if self.b.is_compound(c) and calque in self.b.calque_path(c)[1:]})
+
+    def ligne_de_fait(self, f: int) -> str:
+        """La ligne d'un fait, écrite par takalaya (la règle de rendu de son type, D87) ; sans règle (ou sur une archive, qui n'a pas
+        `render_rules`) : ses parties."""
+        if hasattr(self.b, "render_rules"):
+            try:
+                ligne = self.b.render_rules(f, None)
+                if ligne:
+                    return ligne
+            except Exception:
+                pass
+        return " · ".join(f"{role_de_base(self.nom_du_role(r))}={self.b.name(x) or '#' + str(x)}" for r, x in self.b.parts(f)
+                          if role_de_base(self.nom_du_role(r)) not in ROLES_SANS_SORTIE)
+
+    # ── l'exécution ──
+    def est_generique(self, requete: str, prose: bool = False) -> bool:
+        """Cette requête est-elle pour ce lecteur ? Toujours, sans exécuteur de prose ; avec lui (2Wiki), les appels génériques, `resolve
+        … in #c` et `follow` d'une sortie hors de la table de 2Wiki."""
+        mots_ = requete.strip().split(None, 1)
+        if not mots_:
+            return not prose
+        appel, reste = mots_[0], (mots_[1] if len(mots_) > 1 else "")
+        if not prose:
+            return True
+        if appel in APPELS_GENERIQUES:
+            return True
+        if appel == "resolve":
+            return bool(DANS_LE_CALQUE.match(reste))
+        if appel == "follow":
+            f = re.fullmatch(r"([#$]\d+)\s+(.+?)(?:\s+in\s+[#$]\d+)?\s*", reste)
+            return bool(f) and f.group(2).strip() not in RELATIONS_TAKALAYA
+        return False
+
+    def executer(self, requete: str, session: Session) -> Resultat:
+        try:
+            return self._executer(requete, session)
+        except Exception as erreur:
+            return Resultat(f"error: {type(erreur).__name__}", erreur="exception")
+
+    def noeud(self, repere: str, session: Session) -> int | None:
+        v = session.reperes.get(repere)
+        return None if v is None else v.noeud
+
+    def _executer(self, requete: str, session: Session) -> Resultat:
+        texte = requete.strip()
+        mots_ = texte.split(None, 1)
+        if not mots_:
+            return Resultat("error: malformed query", erreur="malformed")
+        appel, reste = mots_[0], (mots_[1].strip() if len(mots_) > 1 else "")
+        conv = session.conversation
+        if appel in ("recall", "note") or (appel == "facts" and not reste):
+            if conv is None:
+                return Resultat("error: no conversation", appel=appel, erreur="sans conversation")
+            if appel == "note":
+                cle, egal, valeur = reste.partition("=")
+                if not egal or not cle.strip() or not valeur.strip():
+                    return Resultat("error: malformed query", appel=appel, erreur="malformed")
+                f = conv.affirmer(cle.strip(), valeur.strip())
+                return Resultat(f.rendu(), appel, [cle.strip(), valeur.strip()])
+            faits = conv.rappeler(reste) if appel == "recall" else conv.derniers()
+            valeurs = []                # la valeur (`nœud`) de chaque `résultat` relu, dans l'ordre ; le sujet devient citable aussi
+            for f in faits:
+                for cle in ("nœud_sujet", "nœud"):
+                    if f.parties.get(cle) is not None:
+                        v = self.valeur(int(f.parties[cle]))
+                        session.reperes[v.repere] = v
+                        if cle == "nœud":
+                            valeurs.append(v)
+            return Resultat(" ; ".join(f.rendu() for f in faits) or "none", appel, [reste, faits], valeurs)
+        portee = None
+        m = DANS_LE_CALQUE.match(reste)
+        if m and appel in ("follow", "callers", "readers", "resolve", "facts", "members"):
+            reste, repere_portee = m.group(1).strip(), m.group(2)
+            portee = self.noeud(repere_portee, session)
+            if portee is None:
+                return Resultat(f"error: unknown {repere_portee}", appel=appel, erreur="repère inconnu")
+        elif appel in ("follow", "callers", "readers", "facts") and (m := DANS_LE_CHEMIN.match(reste)):
+            # la portée écrite par son chemin de noms (« in poc/tests », « in résultats pytest ») : un calque connu par son nom, pas un id
+            # lu ; un chemin qui ne mène à aucun calque est une erreur
+            portee = self.par_chemin(m.group(2))
+            if portee is None:
+                return Resultat(f'error: unknown calque "{m.group(2)}"', appel=appel, erreur="calque inconnu")
+            reste = m.group(1).strip()
+        if appel == "resolve":
+            if not reste:
+                return Resultat("error: malformed query", appel=appel, erreur="malformed")
+            n = self.b.resolve_name(reste, portee) if portee is not None else self.par_chemin(reste)
+            valeurs = [self.valeur(n)] if n is not None else []
+            return Resultat(self.rendre(valeurs, session), appel, [reste], valeurs)
+        if appel not in APPELS_GENERIQUES and appel != "follow":
+            return Resultat(f'error: unknown call "{appel}"', appel=appel, erreur="appel inconnu")
+        f = re.fullmatch(r"([#$]\d+)(?:\s+(.+))?", reste)
+        if not f:
+            return Resultat("error: malformed query", appel=appel, erreur="malformed")
+        n = self.noeud(f.group(1), session)
+        if n is None:
+            return Resultat(f"error: unknown {f.group(1)}", appel=appel, erreur="repère inconnu")
+        argument = (f.group(2) or "").strip()
+        b = self.b
+        if appel == "exits":
+            sorties = self.sorties(n)
+            texte = " ; ".join(f"{k} {c} ({w})" for k, c, w in sorties[:SORTIES_MAX]) or "none"
+            if len(sorties) > SORTIES_MAX:
+                texte += f" ; (+{len(sorties) - SORTIES_MAX})"
+            return Resultat(texte, appel, [n])
+        if appel == "follow":
+            valeurs_ = self.suivre_generique(n, argument)
+            if valeurs_ is None:
+                return Resultat(f'error: unknown relation "{argument}"', appel=appel, erreur="relation inconnue")
+            valeurs_ = [(x, k) for x, k in valeurs_ if self.dans(x, portee)]
+            valeurs = [self.valeur(x, k) for x, k in valeurs_[:NOEUDS_MAX]]
+            r = Resultat(self.rendre(valeurs, session, len(valeurs_), avec_compte=True), appel, [self.valeur(n), argument], valeurs)
+            if session.conversation is not None and valeurs:
+                ecrire_resultat(session.conversation, r, requete, self.nom_de_base)
+            return r
+        if appel == "members":
+            membres = [x for x in b.calque_members(n, None) if not argument or self.type_de(x) == argument]
+            valeurs = [self.valeur(x) for x in membres[:NOEUDS_MAX]]
+            return Resultat(self.rendre(valeurs, session, len(membres)), appel, [n], valeurs)
+        if appel == "parts":
+            if not b.is_compound(n):
+                return Resultat("none", appel, [n])
+            morceaux, valeurs = [], []
+            for r, x in b.parts(n):
+                nom = self.nom_du_role(r)
+                if role_de_base(nom) in ROLES_SANS_SORTIE:
+                    continue
+                v = self.valeur(x)
+                session.reperes[v.repere] = v
+                valeurs.append(v)
+                morceaux.append(f"{nom}: {v.rendu(False)}")
+            return Resultat(" ; ".join(morceaux[:PARTIES_MAX]) or "none", appel, [n], valeurs)
+        if appel == "path":
+            valeurs = [self.valeur(c) for c in reversed(b.calque_path(n)[1:])
+                       if not (b.name(c) in self.racines_muettes and b.calque_parent(c) is None)]
+            return Resultat(self.rendre(valeurs, session), appel, [n], valeurs)
+        if appel == "type_of":
+            t = b.calque_type(n)
+            if t is None and b.is_compound(n):
+                t = b.head(n)
+            valeurs = [self.valeur(t)] if t is not None else []
+            return Resultat(self.rendre(valeurs, session), appel, [n], valeurs)
+        if appel == "rules_of":
+            morceaux = []
+            for r in b.rules_of(n)[:PARTIES_MAX]:
+                d = b.rule(r)
+                bornes = (f" au_moins {d['au_moins']}" if d.get("au_moins") is not None else "") + \
+                    (f" au_plus {d['au_plus']}" if d.get("au_plus") is not None else "")
+                cible = b.name(d["cible"]) if d.get("cible") is not None else ""
+                morceaux.append(f"#{r} {b.name(d['sorte'])} {cible}{bornes}".strip())
+            total = len(b.rules_of(n))
+            texte = " ; ".join(morceaux) or "none"
+            return Resultat(texte + (f" ; (+{total - len(morceaux)})" if total > len(morceaux) else ""), appel, [n])
+        if appel in ("callers", "readers"):
+            trouves = [x for x in (self.appelants(n) if appel == "callers" else self.lecteurs(n)) if self.dans(x, portee)]
+            valeurs = [self.valeur(x) for x in trouves[:LISTE_MAX]]
+            return Resultat(self.rendre(valeurs, session, len(trouves)), appel, [n], valeurs)
+        if appel == "facts":
+            if portee is None:
+                return Resultat("error: malformed query", appel=appel, erreur="malformed")
+            faits = self.faits_dans(n, portee)
+            morceaux = []
+            for x in faits[:NOEUDS_MAX]:
+                v = self.valeur(x)
+                session.reperes[v.repere] = v
+                morceaux.append(f"#{x} [{self.chemin(x)}] {self.ligne_de_fait(x)}")
+            texte = " ; ".join(morceaux) or "none"
+            return Resultat(texte + (f" ; (+{len(faits) - len(morceaux)})" if len(faits) > len(morceaux) else ""), appel, [n])
+        return Resultat(f'error: unknown call "{appel}"', appel=appel, erreur="appel inconnu")
+
+
+def ecrire_resultat(conversation, r: Resultat, requete: str, base: str) -> None:
+    """Le résultat d'un exécuteur écrit comme fait de la conversation, dans le tour en cours (plan 2) : un `résultat` par valeur d'un
+    `follow` (sujet, relation, valeur, leurs nœuds, la base), un `calcul` pour `compare`, `same`, `duration` (la requête et le texte rendu)."""
+    if r.appel == "follow":
+        sujet, relation = r.arguments[0], r.arguments[1]
+        for k, v in enumerate(r.valeurs):
+            if v.noeud is None:
+                continue
+            conversation.ecrire("résultat", "follow", sujet=sujet.texte, nœud_sujet=sujet.noeud, relation=relation, valeur=v.texte,
+                                nœud=v.noeud, base=base, requête=requete.strip())
+    else:
+        conversation.ecrire("calcul", r.appel, requête=requete.strip(), résultat=r.texte)
 
 
 def charger_executeur(chemin_base: Path, corpus: Path | None = None, graphies: Path | None = None, natures: bool = False,

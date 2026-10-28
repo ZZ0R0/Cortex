@@ -146,10 +146,10 @@ def chaines(q: dict) -> list[tuple[str, list[str]]] | None:
 class Trajectoire:
     """Une trajectoire en construction : les requêtes, leurs résultats, les faits lus (pour la phrase et pour le juge de fidélité)."""
 
-    def __init__(self, ex: Executeur, question: str) -> None:
+    def __init__(self, ex: Executeur, question: str, session: Session | None = None) -> None:
         self.ex = ex
         self.question = question
-        self.session = Session()
+        self.session = session or Session()
         self.appels: list[tuple[str, str]] = []
         self.resultats = []
         self.departages: list[dict] = []
@@ -294,7 +294,7 @@ def suivre_duree(t: Trajectoire, texte: str) -> tuple[list[tuple[str, str, str]]
     return faits, d.valeurs[0], "", choisi.texte
 
 
-def construire(ex: Executeur, q: dict) -> dict:
+def construire(ex: Executeur, q: dict, session: Session | None = None) -> dict:
     """La trajectoire d'une question (voir le docstring du module) : {question, type, texte, say, reponse, issue, faits, appels, attendu}."""
     from intellect.interface_generative import phrase_gabarit
     question = q["question"]
@@ -303,7 +303,7 @@ def construire(ex: Executeur, q: dict) -> dict:
     sens = sens_de_la_question(question) if q["type"] in DEUX_ENTITES else None
     if not entites or (q["type"] in DEUX_ENTITES and sens is None):
         return {**sortie, "issue": "hors_politique"}
-    t = Trajectoire(ex, question)
+    t = Trajectoire(ex, question, session)
     tous_faits: list[tuple[str, str, str]] = []
     finales, issues, affiches = [], [], []
     longer = "lived longer" in question.lower()
@@ -408,19 +408,275 @@ def dialogue(ex: Executeur, q: dict) -> dict | None:
             "departages": t.departages}
 
 
+# ═══════════ plan 2 : la conversation rangée dans takalaya (PLAN-REFLEXION §12 ; `intellect/conversation.py`) ═══════════
+# La fenêtre du modèle ne garde que le tour en cours : `<user> … </user>` et ce que le modèle écrit et lit pendant ce tour. Ce que les tours
+# précédents ont établi est dans le calque de la conversation : les résultats de `follow`, `compare`, `same`, `duration` y sont écrits
+# comme faits par l'exécuteur, ce que l'utilisateur affirme y est écrit par `note`. Le modèle le relit par `recall`.
+#
+# Un dialogue à deux tours, au plan 2 (réel, dev, base canonique) :
+#     tour 1 : <user> Who directed Polish-Russian War (Film)? </user> <q> resolve Polish-Russian War (Film) </q>
+#              <r> #367 [2wiki] Polish-Russian War </r> <q> follow #367 director </q> <r> #108 [2wiki] Xawery Żuławski (3) person </r>
+#              <say> The director of Polish-Russian War is Xawery Żuławski. </say>
+#     tour 2 : <user> And who is the mother of the director? </user> <q> recall director </q>
+#              <r> @1 [conversation › tour 1 · follow] #367 [2wiki] Polish-Russian War · director · #108 [2wiki] Xawery Żuławski </r>
+#              <q> follow #108 mother </q> <r> #… [2wiki] Małgorzata Braunek (2) person </r> <say> … </say>
+# Le tour 2 est une suite d'entraînement à lui seul : le tour 1 n'y est pas.
+
+RAPPEL_DE_LA_RELATION = {r: r for r in PREMIER_TOUR}          # « the director » → `recall director` (le nom de la relation lue au tour 1)
+
+PERSONNELS = [  # (clé, affirmation, correction, question finale, réponse)
+    ("my sister", "My sister is called {V}.", "Actually, my sister is called {V}.", "What is my sister called?", "Your sister is called {V}"),
+    ("my brother", "My brother is called {V}.", "Actually, my brother is called {V}.", "What is my brother called?", "Your brother is called {V}"),
+    ("my cat", "My cat is called {V}.", "Actually, my cat is called {V}.", "What is my cat called?", "Your cat is called {V}"),
+    ("my dog", "My dog is called {V}.", "Actually, my dog is called {V}.", "What is my dog called?", "Your dog is called {V}"),
+    ("my neighbour", "My neighbour is called {V}.", "Actually, my neighbour is called {V}.", "What is my neighbour called?",
+     "Your neighbour is called {V}"),
+    ("my best friend", "My best friend is called {V}.", "Actually, my best friend is called {V}.", "What is my best friend called?",
+     "Your best friend is called {V}"),
+    ("my teacher", "My teacher is called {V}.", "Actually, my teacher is called {V}.", "What is my teacher called?",
+     "Your teacher is called {V}"),
+    ("my cousin", "My cousin is called {V}.", "Actually, my cousin is called {V}.", "What is my cousin called?", "Your cousin is called {V}"),
+]
+PRENOMS = ("Paule Paulette Mistigri Anouk Bastien Camille Dorian Elise Fanny Gaspard Hugo Ines Jules Katell Lena Maelle Nils Oscar "
+           "Pauline Quentin Romane Sacha Tiphaine Ugo Victoire Wassim Yanis Zoe Amandine Benoit Clementine Damien Eloise Florent "
+           "Gwenaelle Honorine Isaure Joachim Kilian Leopold Mathis Noemie Ombeline Perrine Raphael Solene Timothee Ursule Valentin "
+           "Yvonne Albane Barnabe Capucine Diane Emeric Faustine Gautier Heloise Ignace Josephine Lancelot Melusine Nestor Octave "
+           "Philippine Roxane Severin Tristan Violette Aurore Baptiste Celestin Delphine Eugenie Firmin Guillemette Hortense Irene "
+           "Jeanne Leontine Marius Ninon Olympe Prosper Rosalie Sidonie Theophile Valere").split()
+FILM = ("my favourite film", "My favourite film is {V}.", "Who directed my favourite film?")
+
+
+def fermer_le_tour(question: str, appels: list[tuple[str, str]], say: str) -> str:
+    """Le texte d'un tour : `<user> … </user>`, ses requêtes et résultats, `<say> … </say>` (la fenêtre du modèle à ce tour)."""
+    return " ".join([f"<user> {question} </user>"] + [f"<q> {q} </q> <r> {r} </r>" for q, r in appels] + [f"<say> {say} </say>"])
+
+
+def tour_affirmation(ex: Executeur, s: Session, cle_: str, valeur: str, phrase: str, reponse: str) -> dict:
+    """Un tour où l'utilisateur affirme : `note clé = valeur` ; la phrase redit le fait."""
+    t = Trajectoire(ex, phrase, s)
+    t.demander(f"note {cle_} = {valeur}")
+    say = f"Noted: {reponse[0].lower() + reponse[1:]}."
+    return {"question": phrase, "sorte": "affirmation", "texte": fermer_le_tour(phrase, t.appels, say), "say": say, "appels": t.appels,
+            "issue": "juste", "attendu": valeur}
+
+
+def tour_rappel_personnel(ex: Executeur, s: Session, cle_: str, question: str, reponse: str, attendu: str, tour_attendu: int) -> dict:
+    """La question finale sur un fait personnel : `recall clé` ; la réponse est le fait le plus récent, avec le tour où il a été dit."""
+    t = Trajectoire(ex, question, s)
+    r = t.demander(f"recall {cle_}")
+    faits = r.arguments[1] if len(r.arguments) > 1 else []
+    if not faits:
+        say = f"I don't know: you have not told me about {cle_.replace('my ', 'your ', 1)}."
+        valeur, tour_lu = None, None
+    else:
+        valeur, tour_lu = faits[0].parties.get("valeur"), faits[0].tour
+        say = f"{reponse.format(V=valeur)} (you told me at turn {tour_lu})."
+    return {"question": question, "sorte": "final", "texte": fermer_le_tour(question, t.appels, say), "say": say, "appels": t.appels,
+            "reponse": valeur, "attendu": attendu, "issue": "juste" if valeur == attendu else "faux",
+            "provenance": {"tour": tour_lu, "exécuteur": "user"}, "provenance_attendue": {"tour": tour_attendu, "exécuteur": "user"}}
+
+
+def tour_rappel_film(ex: Executeur, s: Session, question: str, film: str, attendu: str | None, tour_attendu: int) -> dict:
+    """« Who directed my favourite film? » : `recall my favourite film`, `resolve` du film relu, `follow director`."""
+    t = Trajectoire(ex, question, s)
+    r = t.demander(f"recall {FILM[0]}")
+    faits = r.arguments[1] if len(r.arguments) > 1 else []
+    if not faits:
+        say = "I don't know: you have not told me about your favourite film."
+        return {"question": question, "sorte": "final", "texte": fermer_le_tour(question, t.appels, say), "say": say,
+                "appels": t.appels, "reponse": None, "attendu": attendu, "issue": "manque",
+                "provenance": {"tour": None}, "provenance_attendue": {"tour": tour_attendu, "exécuteur": "user"}}
+    lu, tour_lu = faits[0].parties.get("valeur"), faits[0].tour
+    faits_lus, finale, issue, _ = suivre_chaine(t, lu, ["director"])
+    reponse = valeur_de_fait(finale) if finale is not None and not issue else None
+    debut = f"Your favourite film is {lu} (you told me at turn {tour_lu})."
+    say = f"{debut} {phrase_de_reponse(f'Who directed {lu}?', reponse, faits_lus, 'compositional')}" if faits_lus else \
+        f"{debut} I don't know who directed it."
+    issue_finale = issue or ("juste" if reponse_juste(reponse, attendu or "") else "faux")
+    return {"question": question, "sorte": "final", "texte": fermer_le_tour(question, t.appels, say), "say": say, "appels": t.appels,
+            "reponse": reponse, "attendu": attendu, "issue": issue_finale, "film": lu,
+            "provenance": {"tour": tour_lu, "exécuteur": "user"}, "provenance_attendue": {"tour": tour_attendu, "exécuteur": "user"}}
+
+
+def dialogue_dans_le_calque(ex: Executeur, q: dict, s: Session) -> list[dict] | None:
+    """Les deux tours d'un dialogue (voir `dialogue`) dans une conversation rangée dans takalaya : le second tour relit le premier par
+    `recall <relation>` au lieu de l'avoir dans sa fenêtre. Rend les deux tours, ou rien si la question n'a pas la forme (ou si le premier
+    tour n'a pas de réponse en base). Ouvre deux tours dans la conversation de `s`."""
+    if q["type"] != "compositional":
+        return None
+    entites = chaines(q)
+    if not entites or len(entites[0][1]) != 2:
+        return None
+    texte, (r1, r2) = entites[0]
+    if r1 not in PREMIER_TOUR or r2 not in SECOND_TOUR:
+        return None
+    gabarit1, role = PREMIER_TOUR[r1]
+    q1, q2 = gabarit1.format(E=texte), SECOND_TOUR[r2].format(R=role)
+    debut = s.conversation.tour if s.conversation is not None else 0
+    s.nouveau_tour()
+    t1 = Trajectoire(ex, q1, s)
+    faits1, finale1, issue1, _ = suivre_chaine(t1, texte, [r1])
+    if issue1 or finale1 is None:
+        s.conversation.rembobiner(debut)
+        return None
+    attendu1 = (chaine_de_la_question(q, texte, False) or [(None, None)])[0][1]
+    say1 = phrase_de_reponse(q1, valeur_de_fait(finale1), faits1, q["type"])
+    tour1 = {"question": q1, "sorte": "dialogue1", "texte": fermer_le_tour(q1, t1.appels, say1), "say": say1, "appels": t1.appels,
+             "attendu": attendu1, "issue": "juste" if reponse_juste(valeur_de_fait(finale1), attendu1 or "") else "faux",
+             "reponse": valeur_de_fait(finale1)}
+    s.nouveau_tour()
+    t2 = Trajectoire(ex, q2, s)
+    rappel = t2.demander(f"recall {RAPPEL_DE_LA_RELATION[r1]}")
+    if not rappel.valeurs:
+        faits2, reponse, issue = [(INCONNU, r2, INCONNU)], None, "manque"
+    else:
+        sujet = rappel.valeurs[0]
+        valeurs = t2.demander(f"follow {sujet.repere} {r2}").valeurs
+        retenue = valeur_retenue(t2, valeurs, r2)
+        if retenue is None or retenue is EGALITE:
+            issue = "manque" if retenue is None else "egalite"
+            faits2, reponse = [(valeur_de_fait(sujet), r2, INCONNU)], None
+        else:
+            faits2, reponse = [(valeur_de_fait(sujet), r2, valeur_de_fait(retenue))], valeur_de_fait(retenue)
+            issue = "juste" if reponse_juste(reponse, q["answer"]) else "faux"
+    say2 = phrase_de_reponse(q2, reponse, faits2, q["type"])
+    tour2 = {"question": q2, "sorte": "dialogue2", "texte": fermer_le_tour(q2, t2.appels, say2), "say": say2, "appels": t2.appels,
+             "attendu": q["answer"], "issue": issue, "reponse": reponse, "relu_au_tour": s.conversation.tour - 1}
+    return [tour1, tour2]
+
+
+def dialogue_plan2(ex: Executeur, q: dict) -> dict | None:
+    """Un dialogue à deux tours du plan 2, dans sa propre conversation (jetée à la fin)."""
+    from intellect.conversation import Memoire
+    mem = _TRAVAIL.get("memoire_") or _TRAVAIL.setdefault("memoire_", Memoire())
+    conv = mem.ouvrir()
+    try:
+        tours = dialogue_dans_le_calque(ex, q, Session(conversation=conv))
+    finally:
+        conv.fermer()
+    if tours is None:
+        return None
+    return {"question": q["question"], "type": "dialogue", "tours": tours, "textes": [x["texte"] for x in tours],
+            "texte": " ".join(x["texte"] for x in tours), "issue": tours[1]["issue"], "appels": tours[0]["appels"] + tours[1]["appels"],
+            "departages": []}
+
+
+def conversation_longue(ex: Executeur, numero: int, simples: list[dict], composees: list[dict], films: list[tuple[str, str]],
+                        tours_max: int = 20) -> dict:
+    """Une conversation de `tours_max` tours (plan 2, test de fin (b)) : au tour 1 un fait que l'utilisateur affirme (« My sister is called
+    Paule. », ou « My favourite film is X. ») ; aux tours 2 à `tours_max - 1` des questions de 2Wiki, trois dialogues à deux tours, une
+    autre affirmation (un autre nom), et pour un fait personnel une correction (« Actually, my sister is called Paulette. ») dans la moitié
+    des conversations ; au dernier tour la question sur le fait du tour 1 (« What is my sister called? », « Who directed my favourite
+    film? »). Tout est tiré par `random.Random(numero)` dans les listes données : le même numéro rend la même conversation.
+
+    Rend {type: conversation, numero, tours: [{tour, sorte, question, texte, say, issue, attendu, …}], textes (les tours à apprendre :
+    affirmations, corrections, dialogues, final ; une question simple est déjà une trajectoire du jeu)}."""
+    import random as _random
+    from intellect.conversation import Memoire
+    hasard = _random.Random(numero)
+    mem = _TRAVAIL.get("memoire_") or _TRAVAIL.setdefault("memoire_", Memoire())
+    conv = mem.ouvrir()
+    s = Session(conversation=conv)
+    tours: list[dict] = []
+    try:
+        personnel = hasard.random() < 0.5
+        cles = hasard.sample(PERSONNELS, 2)
+        prenoms = hasard.sample(PRENOMS, 3)
+        if personnel:
+            cle_, affirme, corrige, finale, reponse = cles[0]
+            premier = (cle_, prenoms[0], affirme.format(V=prenoms[0]), reponse.format(V=prenoms[0]))
+        else:
+            film, attendu_film = films[hasard.randrange(len(films))]
+            premier = (FILM[0], film, FILM[1].format(V=film), f"Your favourite film is {film}")
+        s.nouveau_tour()
+        tours.append(tour_affirmation(ex, s, *premier))
+        # le plan des tours 2 … tours_max - 1
+        milieu = ["simple"] * (tours_max - 2)
+        places = list(range(len(milieu) - 1))
+        hasard.shuffle(places)
+        pris: set[int] = set()
+        for _ in range(3):                              # trois dialogues, chacun sur deux tours qui se suivent
+            for p in places:
+                if p not in pris and p + 1 not in pris and p + 1 < len(milieu):
+                    milieu[p], milieu[p + 1] = "dialogue", "dialogue_suite"
+                    pris |= {p, p + 1}
+                    break
+        libres = [k for k in range(len(milieu)) if k not in pris]
+        hasard.shuffle(libres)
+        milieu[libres[0]] = "autre_affirmation"
+        if personnel and hasard.random() < 0.5:
+            milieu[libres[1]] = "correction"
+        tour_attendu, attendu = 1, premier[1]
+        for sorte in milieu:
+            if sorte == "dialogue_suite":
+                continue
+            if sorte == "dialogue":
+                paire = None
+                for _ in range(20):
+                    paire = dialogue_dans_le_calque(ex, composees[hasard.randrange(len(composees))], s)
+                    if paire:
+                        break
+                if paire:
+                    tours += paire
+                    continue
+                sorte = "simple"                        # aucun dialogue trouvé en 20 tirages : deux questions simples à la place
+            s.nouveau_tour()
+            if sorte == "autre_affirmation":
+                cle2, affirme2, _, _, reponse2 = cles[1]
+                tours.append(tour_affirmation(ex, s, cle2, prenoms[2], affirme2.format(V=prenoms[2]), reponse2.format(V=prenoms[2])))
+            elif sorte == "correction":
+                cle_, _, corrige, _, reponse = cles[0]
+                tours.append({**tour_affirmation(ex, s, cle_, prenoms[1], corrige.format(V=prenoms[1]), reponse.format(V=prenoms[1])),
+                              "sorte": "correction"})
+                tour_attendu, attendu = conv.tour, prenoms[1]
+            else:
+                q = simples[hasard.randrange(len(simples))]
+                tr = construire(ex, q, s)
+                tours.append({"question": q["question"], "sorte": "simple", "texte": tr.get("texte"), "say": tr.get("say"),
+                              "issue": tr["issue"], "attendu": q["answer"], "type": q["type"], "appels": tr.get("appels", [])})
+        while conv.tour < tours_max - 1:               # un dialogue écarté a laissé un tour libre : une question simple
+            s.nouveau_tour()
+            q = simples[hasard.randrange(len(simples))]
+            tr = construire(ex, q, s)
+            tours.append({"question": q["question"], "sorte": "simple", "texte": tr.get("texte"), "say": tr.get("say"),
+                          "issue": tr["issue"], "attendu": q["answer"], "type": q["type"], "appels": tr.get("appels", [])})
+        s.nouveau_tour()
+        if personnel:
+            tours.append(tour_rappel_personnel(ex, s, cles[0][0], cles[0][3], cles[0][4], attendu, tour_attendu))
+        else:
+            tours.append(tour_rappel_film(ex, s, FILM[2], premier[1], attendu_film, 1))
+        for k, x in enumerate(tours, 1):
+            x["tour"] = k
+    finally:
+        conv.fermer()
+    return {"type": "conversation", "numero": numero, "question": f"conversation {numero}", "tours": tours,
+            "textes": [x["texte"] for x in tours if x.get("texte") and x["sorte"] != "simple"],
+            "issue": tours[-1]["issue"], "personnel": personnel}
+
+
 _TRAVAIL: dict = {}
 
 
-def _initialiser(chemin_base: str, chemin_graphies: str, chemin_titres: str | None, egalites: str = "refus") -> None:
+def _initialiser(chemin_base: str, chemin_graphies: str, chemin_titres: str | None, egalites: str = "refus", plan2: bool = False) -> None:
     import takalaya
     base = takalaya.Archive.open(chemin_base)
     titres = Path(chemin_titres).read_text(encoding="utf-8").splitlines() if chemin_titres else []
     EGALITES["mode"] = egalites
-    _TRAVAIL["ex"] = Executeur(base, Graphies.depuis_fichier(Path(chemin_graphies)), titres=titres, natures=egalites != "refus")
+    _TRAVAIL["ex"] = Executeur(base, Graphies.depuis_fichier(Path(chemin_graphies)), titres=titres, natures=egalites != "refus",
+                               chemins=plan2, generiques=plan2)
 
 
-def _construire(q: dict) -> dict:
+def _construire(q) -> dict:
+    if isinstance(q, int):                   # une conversation longue (plan 2) : son numéro
+        try:
+            p = _TRAVAIL["pools"]
+            return conversation_longue(_TRAVAIL["ex"], q, p["simples"], p["composees"], p["films"])
+        except Exception as erreur:
+            return {"type": "conversation", "numero": q, "question": f"conversation {q}", "issue": "erreur", "erreur": repr(erreur)}
     try:
+        if _TRAVAIL.get("dialogues") and _TRAVAIL.get("plan2"):
+            return dialogue_plan2(_TRAVAIL["ex"], q) or {"question": q["question"], "type": q["type"], "attendu": q["answer"],
+                                                         "issue": "hors_politique"}
         if _TRAVAIL.get("dialogues"):
             return dialogue(_TRAVAIL["ex"], q) or {"question": q["question"], "type": q["type"], "attendu": q["answer"],
                                                    "issue": "hors_politique"}
@@ -441,8 +697,13 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--dialogues", action="store_true", help="les dialogues à deux tours (questions composées) au lieu des trajectoires")
     p.add_argument("--egalites", choices=["refus", "strict", "souple"], default="strict",
                    help="refus : monde A ; strict (défaut, monde B décidé le 28 octobre 2026) / souple : départage par la nature, §9.10")
+    p.add_argument("--plan2", action="store_true", help="plan 2 (PLAN-REFLEXION §12) : chemins de calque, requêtes génériques, conversation "
+                   "rangée dans takalaya (les dialogues relisent le premier tour par `recall`)")
+    p.add_argument("--conversations", type=int, default=0, help="plan 2 : N conversations de 20 tours au lieu des trajectoires")
+    p.add_argument("--premiere", type=int, default=0, help="le numéro de la première conversation (graine)")
     args = p.parse_args(argv)
     _TRAVAIL["dialogues"] = args.dialogues
+    _TRAVAIL["plan2"] = args.plan2
     t0 = time.time()
     questions = json.load(open(args.jeu, encoding="utf-8"))
     if args.limite:
@@ -453,6 +714,21 @@ def main(argv: list[str] | None = None) -> None:
     avant = len(questions)
     questions = [q for q in questions if q["question"] not in exclues]
     print(f"{len(questions):,} questions ({avant - len(questions):,} tenues à l'écart)", flush=True)
+    if args.conversations:
+        # les réserves de questions des conversations longues : toutes (questions simples), les composées (dialogues), et les films dont
+        # la chaîne commence par director (le film préféré : l'entité telle que la question l'écrit, le réalisateur des preuves)
+        composees = [q for q in questions if q["type"] == "compositional"]
+        films = []
+        for q in composees:
+            e = chaines(q)
+            if e and len(e[0][1]) == 2 and e[0][1][0] == "director":
+                attendu = (chaine_de_la_question(q, e[0][0], False) or [(None, None)])[0][1]
+                if attendu:
+                    films.append((e[0][0], attendu))
+        _TRAVAIL["pools"] = {"simples": questions, "composees": composees, "films": films}
+        print(f"  conversations : {args.conversations:,} ; réserves : {len(questions):,} simples, {len(composees):,} composées, "
+              f"{len(films):,} films", flush=True)
+        questions = list(range(args.premiere, args.premiere + args.conversations))
     graphies = args.base.with_suffix(".graphies.json")
     if not graphies.exists():
         import takalaya
@@ -464,7 +740,8 @@ def main(argv: list[str] | None = None) -> None:
     departages: Counter = Counter()      # les trajectoires où une égalité a été départagée par la nature, par issue
     par_type: dict[str, Counter] = {}
     ctx = mp.get_context("fork")
-    with ctx.Pool(args.processus, initializer=_initialiser, initargs=(str(args.base), str(graphies), f"{args.corpus}.titres.txt", args.egalites)) as pool, \
+    with ctx.Pool(args.processus, initializer=_initialiser, initargs=(str(args.base), str(graphies), f"{args.corpus}.titres.txt", args.egalites,
+                                                                      args.plan2)) as pool, \
             gzip.open(args.sortie, "wt", encoding="utf-8") as f:
         for n, tr in enumerate(pool.imap(_construire, questions, chunksize=32)):
             issues[tr["issue"]] += 1
@@ -474,7 +751,8 @@ def main(argv: list[str] | None = None) -> None:
             f.write(json.dumps(tr, ensure_ascii=False) + "\n")
             if (n + 1) % 10000 == 0:
                 print(f"  {n + 1:,} · {time.time() - t0:.0f} s · {dict(issues)}", flush=True)
-    resume = {"questions": len(questions), "egalites": args.egalites, "issues": dict(issues),
+    resume = {"questions": len(questions), "egalites": args.egalites, "plan2": args.plan2, "conversations": args.conversations,
+              "issues": dict(issues),
               "departagees": dict(departages), "par_type": {k: dict(v) for k, v in par_type.items()},
               "duree_s": round(time.time() - t0), "base": str(args.base), "jeu": str(args.jeu)}
     Path(str(args.sortie).replace(".jsonl.gz", ".resume.json")).write_text(json.dumps(resume, indent=1, ensure_ascii=False), encoding="utf-8")

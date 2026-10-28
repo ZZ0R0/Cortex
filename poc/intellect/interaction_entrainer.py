@@ -35,6 +35,7 @@ import gzip
 import json
 import math
 import random
+import re
 import sys
 import time
 import zlib
@@ -60,14 +61,75 @@ def en_validation(question: str) -> bool:
 
 
 def lire_textes(chemins: list[Path]) -> list[tuple[str, str]]:
-    """(question, texte de la trajectoire) des trajectoires gardées."""
+    """(question, texte de la trajectoire) des trajectoires gardées. Une ligne du plan 2 qui porte `textes` (les tours d'un dialogue ou
+    d'une conversation, chacun une suite à lui seul : la fenêtre ne garde que le tour en cours) en donne un par tour ; ses tours partagent
+    la question de la ligne (le partage train / validation reste celui de la conversation). Un chemin suivi de `×k` (`code.train.jsonl.gz×10`)
+    est lu k fois (un petit jeu répété dans le mélange)."""
     sortie = []
     for chemin in chemins:
-        with gzip.open(chemin, "rt", encoding="utf-8") as f:
-            for ligne in f:
-                t = json.loads(ligne)
-                if t.get("issue") in ISSUES_GARDEES and t.get("texte"):
-                    sortie.append((t["question"], t["texte"]))
+        nom, _, fois = str(chemin).partition("×")
+        for _ in range(int(fois or 1)):
+            with gzip.open(nom, "rt", encoding="utf-8") as f:
+                for ligne in f:
+                    t = json.loads(ligne)
+                    if t.get("issue") not in ISSUES_GARDEES and not t.get("textes"):
+                        continue
+                    if t.get("textes"):
+                        sortie += [(t["question"], x) for x in t["textes"] if x]
+                    elif t.get("texte"):
+                        sortie.append((t["question"], t["texte"]))
+    return sortie
+
+
+def exemples_d_un_texte(tok, texte: str, ids: list[int], fenetre_max: int = LONGUEUR_MAX - 200) -> list[tuple[list[int], list[int]]]:
+    """Les exemples d'entraînement d'un tour : [(jetons, masque de perte)]. Un tour dont le texte tient dans la fenêtre en donne un, le
+    texte entier (comme avant le plan 2). Un plus long : pour chaque cible (la requête d'un échange, ou la phrase), le contexte est celui
+    que `interaction_modele.fenetre_du_texte` donnerait au modèle à ce pas (les échanges les plus anciens sortis) ; les cibles qui ont la
+    même fenêtre partagent un exemple, la perte ne compte que celles-là."""
+    if len(ids) <= fenetre_max:
+        return [(ids, masque_de_perte(ids, tok))]
+    from intellect.interaction_modele import ECHANGE
+    m = re.match(r"(.*?</user>\s*)", texte, re.S)
+    if not m:
+        return []
+    tete, reste = m.group(1), texte[m.end():]
+    echanges = list(ECHANGE.finditer(reste))
+    debuts = [e.start() for e in echanges] + [echanges[-1].end() if echanges else 0]     # où commence la cible j (la phrase : la dernière)
+    fins = [e.end() for e in echanges] + [len(reste)]
+    departs = []                                    # pour chaque cible j : le premier échange gardé dans sa fenêtre
+    for j in range(len(debuts)):
+        s_j = None
+        for s in range(0, j + 1):
+            if len(tok.encode(tete + reste[debuts[s] if s < j else debuts[j]:debuts[j]]).ids) <= fenetre_max:
+                s_j = s
+                break
+        departs.append(s_j)
+    sortie = []
+    j = 0
+    q_id, say_id = tok.token_to_id("<q>"), tok.token_to_id("<say>")
+    while j < len(debuts):
+        s = departs[j]
+        if s is None:
+            j += 1
+            continue
+        j2 = j
+        while j2 + 1 < len(debuts) and departs[j2 + 1] == s:
+            j2 += 1
+        ids_ex = tok.encode(tete + reste[debuts[s]:fins[j2]]).ids
+        masque = masque_de_perte(ids_ex, tok)
+        # les cibles s … j-1 de cet exemple ont été apprises avec une autre fenêtre : seules j … j2 comptent
+        a_sauter, dedans = j - s, False
+        for k, x in enumerate(ids_ex):
+            if x in (q_id, say_id):
+                dedans = a_sauter > 0
+                if dedans:
+                    a_sauter -= 1
+            if dedans:
+                masque[k] = 0
+            if x == tok.token_to_id("</q>"):
+                dedans = False
+        sortie.append((ids_ex, masque))
+        j = j2 + 1
     return sortie
 
 
@@ -87,21 +149,25 @@ def preparer(chemins: list[Path], dossier: Path, chemin_tok: Path = CHEMIN_TOKEN
     for part in ("train", "validation"):
         choisis = [(q, t) for q, t in textes if en_validation(q) == (part == "validation")]
         ids_tous, masques, longueurs = [], [], []
-        trop_longues = 0
+        trop_longues = fenetrees = 0
         for k in range(0, len(choisis), 20000):
-            for enc in tok.encode_batch([t for _, t in choisis[k:k + 20000]]):
-                ids = enc.ids
-                if len(ids) > LONGUEUR_MAX:
-                    trop_longues += 1
-                    continue
-                ids_tous.append(np.array(ids, dtype=np.uint16))
-                masques.append(np.array(masque_de_perte(ids, tok), dtype=np.uint8))
-                longueurs.append(len(ids))
+            morceau = choisis[k:k + 20000]
+            for (_, texte), enc in zip(morceau, tok.encode_batch([t for _, t in morceau])):
+                exemples = exemples_d_un_texte(tok, texte, enc.ids)
+                fenetrees += len(exemples) > 1 or (len(exemples) == 1 and len(exemples[0][0]) != len(enc.ids))
+                for ids, masque in exemples:
+                    if len(ids) > LONGUEUR_MAX:
+                        trop_longues += 1
+                        continue
+                    ids_tous.append(np.array(ids, dtype=np.uint16))
+                    masques.append(np.array(masque, dtype=np.uint8))
+                    longueurs.append(len(ids))
         np.save(dossier / f"{part}.ids.npy", np.concatenate(ids_tous))
         np.save(dossier / f"{part}.masque.npy", np.concatenate(masques))
         np.save(dossier / f"{part}.longueurs.npy", np.array(longueurs, dtype=np.int32))
         resume[part] = {"suites": len(longueurs), "jetons": int(sum(longueurs)), "jetons_comptes": int(sum(int(m.sum()) for m in masques)),
-                        "trop_longues": trop_longues, "longueur_moyenne": round(float(np.mean(longueurs)), 1),
+                        "trop_longues": trop_longues, "textes_fenetres": int(fenetrees),
+                        "longueur_moyenne": round(float(np.mean(longueurs)), 1),
                         "longueur_max": int(max(longueurs))}
     (dossier / "resume.json").write_text(json.dumps(resume, indent=1), encoding="utf-8")
     return resume
@@ -277,7 +343,7 @@ def entrainer(args) -> dict:
             meilleure_epoque = epoque
             args.sortie.parent.mkdir(parents=True, exist_ok=True)
             torch.save({"etat": reseau.state_dict(), "config": reseau.config, "epoque": epoque, "validation": ev,
-                        "natures": args.natures}, args.sortie)
+                        "natures": args.natures, "plan2": args.plan2}, args.sortie)
         elif args.patience and epoque - meilleure_epoque >= args.patience:
             # l'arrêt anticipé (D9 de l'audit) : la perte de validation n'a pas baissé depuis `patience` époques
             print(f"arrêt : pas de progrès depuis l'époque {meilleure_epoque}", flush=True)
@@ -311,6 +377,8 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--garder-tokeniseur", action="store_true", help="--preparer : reprend le tokeniseur existant")
     p.add_argument("--depuis", type=Path, default=None, help="un modèle sauvé dont l'entraînement repart (mêmes dimensions)")
     p.add_argument("--compiler", action="store_true", help="torch.compile du corps du réseau")
+    p.add_argument("--plan2", action="store_true", help="les trajectoires du plan 2 (PLAN-REFLEXION §12) : chemins de calque, requêtes "
+                   "génériques, conversation rangée dans takalaya ; l'exécuteur du modèle sauvé doit les rendre")
     p.add_argument("--natures", action="store_true", help="les trajectoires affichent la nature des valeurs (monde B, PLAN-AGENT §9.10) : "
                    "noté dans le modèle sauvé, l'exécuteur des mesures fait de même")
     p.add_argument("--patience", type=int, default=0, help="arrêt quand la perte de validation n'a pas baissé depuis N époques (0 : jamais)")

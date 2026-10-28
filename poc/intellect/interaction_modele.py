@@ -102,6 +102,34 @@ def masque_de_perte(ids: list[int], tok) -> list[int]:
     return sortie
 
 
+# ── la fenêtre (plan 2, PLAN-REFLEXION §12) ──
+# Le modèle lit au plus `LONGUEUR_MAX - 200` jetons de contexte (200 : la place de ce qu'il écrit). Avant le plan 2, un texte plus long
+# était coupé par la gauche : la question sortait la première. Désormais, quand le tour en cours dépasse la fenêtre, ce sont les échanges
+# les plus anciens du tour (`<q> … </q> <r> … </r>`, chacun en entier) qui sortent ; la question (`<user> … </user>`) reste toujours. Un
+# tour qui tient dans la fenêtre est lu tel quel, comme avant (les sorties de 2Wiki ne changent pas). Les tours précédents d'une
+# conversation ne sont jamais dans la fenêtre : ils sont dans le calque de la conversation (`intellect/conversation.py`).
+ECHANGE = re.compile(r"<q>.*?</q>\s*<r>.*?</r>\s*", re.S)
+
+
+def fenetre_du_texte(tok, texte: str, fenetre_max: int) -> list[int]:
+    """Les jetons que le modèle lit pour ce texte (voir le commentaire au-dessus). Exemple : une question de code de 7 échanges, 520
+    jetons, fenêtre 440 → la question, puis les échanges 2 à 7 (le premier, `resolve poc/…`, est sorti)."""
+    ids = tok.encode(texte).ids
+    if len(ids) <= fenetre_max:
+        return ids
+    m = re.match(r"(.*?</user>\s*)", texte, re.S)
+    if not m:
+        return ids[-fenetre_max:]
+    tete, reste = m.group(1), texte[m.end():]
+    echanges = list(ECHANGE.finditer(reste))
+    for k in range(1, len(echanges) + 1):
+        debut = echanges[k - 1].end()
+        ids = tok.encode(tete + reste[debut:]).ids
+        if len(ids) <= fenetre_max:
+            return ids
+    return ids[-fenetre_max:]
+
+
 def construire_reseau(vocabulaire: int = TAILLE_VOCABULAIRE, d: int = 512, couches: int = 8, tetes: int = 8, cachee: int = 2048,
                       abandon: float = 0.1):
     """Le transformeur décodeur (voir le docstring du module). `forward(ids, positions, masque_cles, caches=None)` → logits ; avec `caches`
@@ -401,6 +429,7 @@ class Interacteur:
         self.id = {t: tok.token_to_id(t) for t in SPECIAUX}
         self.interdits = [self.id[t] for t in ("<pad>", "<r>", "</r>", "<user>", "</user>")]
         self.natures = False             # les `follow` affichent-ils la nature des valeurs (monde B) : lu dans le modèle sauvé
+        self.plan2 = False               # les résultats portent-ils le chemin de calque, etc. (plan 2) : lu dans le modèle sauvé
         self.avec_graphe = True          # le décodage par graphe CUDA (`_capturer`) ; faux : les mêmes pas lancés un à un
 
     @classmethod
@@ -414,7 +443,17 @@ class Interacteur:
         # le monde des égalités appris (PLAN-AGENT §9.10) : vrai, le modèle a appris sur des `follow` qui affichent la nature des valeurs
         # (« #42499 Julian Richards (1) person ») ; l'exécuteur doit lui rendre la même forme
         inter.natures = bool(sauve.get("natures", False))
+        # le plan 2 (PLAN-REFLEXION §12) : le modèle a appris sur des résultats qui portent le chemin de calque des nœuds, avec les requêtes
+        # génériques et la conversation rangée dans takalaya ; l'exécuteur doit lui rendre la même forme (`configurer`)
+        inter.plan2 = bool(sauve.get("plan2", False))
         return inter
+
+    def configurer(self, executeur) -> None:
+        """Règle l'exécuteur comme le modèle l'a vu à l'entraînement : nature des valeurs (monde B), chemins de calque et requêtes
+        génériques (plan 2)."""
+        executeur.natures = self.natures
+        if hasattr(executeur, "chemins"):
+            executeur.chemins = executeur.generiques = self.plan2
 
     # ── la boucle d'inférence (28 octobre 2026, PLAN-AGENT §9.9) ──
     # Les mêmes conversations que `repondre_par_segments`, caractère pour caractère, en 5 à 6 fois moins de temps :
@@ -514,7 +553,10 @@ class Interacteur:
             """Le préremplissage des places qui commencent un segment (nouvelle conversation, ou après un `<r>`)."""
             while g.a_remplir:
                 encodes = self.tok.encode_batch([convs[k].texte for _, k in g.a_remplir])
-                fenetres = [e.ids[-fenetre_max:] for e in encodes]
+                # un texte qui tient dans la fenêtre est lu tel quel (comme avant le plan 2) ; un plus long perd ses échanges les plus
+                # anciens, pas sa question (`fenetre_du_texte`)
+                fenetres = [e.ids if len(e.ids) <= fenetre_max else fenetre_du_texte(self.tok, convs[k].texte, fenetre_max)
+                            for e, (_, k) in zip(encodes, g.a_remplir)]
                 premiers = g.m._preremplir([p for p, _ in g.a_remplir], fenetres)
                 suivants: list = []
                 for (p, k), w, j in zip(g.a_remplir, fenetres, premiers):
