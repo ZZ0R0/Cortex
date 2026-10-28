@@ -136,6 +136,44 @@ Une conversation réelle du dev (n° 1 du premier essai, tours 1, 7 et 20) :
     tour 20 <user> What is my brother called? </user> <q> recall my brother </q>
             <r> @1 [conversation › tour 1 · user] my brother = Maelle </r> <say> Your brother is called Maelle (you told me at turn 1). </say>
 
+## 4. Le premier modèle (8 époques) et ce qu'il a montré
+
+**L'entraînement** (`data/modeles/interaction.plan2.pt`) : la recette de la V3 (d 512, 8 couches, 33,4 M de paramètres, lr 6e-4, 24 000
+jetons par lot, graine 0, `--compiler --natures --plan2`), de zéro, sur 375 155 suites (62,1 M de jetons, contre 44,0 M pour la V3 : les
+tours des dialogues et des conversations sont des suites à part, plus 10 880 suites de code), **un tokeniseur neuf** appris sur ce mélange
+(`interaction.plan2.tokeniseur.json` ; le tokeniseur de 2Wiki coupait « › » en 4 jetons et un nom de code en morceaux d'une lettre : une
+question de code passe de 465 à 304 jetons en moyenne, une question du dev de 231,7 à 222,4). 8 époques, 1 783 s, perte de validation
+0,0078 (encore en baisse : 0,0107 à l'époque 7).
+
+**Le témoin** (l'ancien modèle `interaction.pt`, l'ancien tokeniseur, avec tout le code du plan 2 mais sans les options) : **12 576 / 12 576
+conversations du dev identiques** (requêtes et phrases) à `interaction.v3base.jsonl`, exact 8 427. Les options `chemins` / `generiques`
+éteintes et la règle de fenêtre (un texte qui tient est lu tel quel) ne changent rien.
+
+| mesure | V3 (référence) | plan 2, 8 époques |
+|---|---|---|
+| dev entier : exact | 8 427 (67,0 %) | 8 384 (66,7 %) |
+| exact sur chemin | 8 368 (96,9 %) | 8 327 (96,4 %) |
+| refus justifiés / injustifiés | 2 941 / 164 | 2 948 / 179 |
+| précision quand il répond | 89,0 % | 88,7 % |
+| mot hors des faits | 0,49 % | 0,77 % |
+| requêtes mal formées | 35 | 43 |
+| éditabilité | 99 / 100 | 97 / 100 (3 « autre ») |
+| dialogues, second tour : exact / sur chemin | 2 470 (52,1 %) / 96,6 % — le premier tour dans la fenêtre | **2 455 (51,8 %) / 96,4 % — le premier tour relu dans le calque, `recall` 100 %** |
+| conversations de 20 tours (500), tour final : exact / relu dans le calque / provenance citée juste | — | **490 / 500 / 500** (la politique : 492) |
+| questions à deux calques : dev / test | — | 16 / 68 · 21 / 32 |
+
+**Les 99 questions perdues contre 56 gagnées** (dev) : 70 ont des requêtes que la politique n'écrit pas et que la V3 écrivait, presque toutes
+des recopies abîmées en fin de comparaison (« resolve My F recall Fabric » pour « My Favourite Fabric », « resolve (you told » : des
+morceaux des tours de conversation recopiés à la place du nom), 26 les mêmes requêtes et une autre phrase (« Nassau- Wewiki » pour «
+Nassau-Weilburg » : le « [2wiki] » des chemins recopié dans un nom). **Les questions à deux calques** échouent à la recopie d'un nom de code
+jamais vu : « resolve poc/ingestion/tableau.py » pour `entites.py` (un chemin du train), « resolve comptmits in #33621 » pour `commits` ;
+53 des 68 échecs du dev se trompent dès la première ou la deuxième requête. Cause : 544 questions à deux calques sur ~150 fichiers ne
+suffisent pas pour apprendre à recopier un identifiant de code.
+
+**Ce qui a été changé** : (1) trois familles à un calque ajoutées au jeu de code (`appelants`, `lecteurs`, `paramètres`, sur chaque
+fonction et variable de `poc/` : 3 875 questions au train, 547 au dev, 272 au test ; elles ne comptent pas dans le test (a)), le jeu de
+code répété 6 fois ; (2) 12 époques au lieu de 8 (64,1 M de jetons). Modèle `interaction.plan2-e12.pt`, de zéro.
+
 ## Commits
 
 - `78bb8be` — les correctifs (graphies, plongements, musique-dev et wikidata-test en V3) et ce rapport.

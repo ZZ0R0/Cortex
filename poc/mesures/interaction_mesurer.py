@@ -146,8 +146,8 @@ def ecrire_resume(cle: str, valeurs: dict) -> None:
     for c, v in tout.items():
         lignes.append(f"== {c}")
         for sous, chiffres in v.items():
-            if not isinstance(chiffres, dict) or "exact" not in chiffres:
-                continue
+            if not isinstance(chiffres, dict) or "exact" not in chiffres or "base_a_le_chemin" not in chiffres:
+                continue                     # (les résumés du plan 2 — conversations, deux calques — n'ont pas cette forme)
             lignes.append(f"  {sous} : exact {chiffres['exact']} / {chiffres['questions']} ({chiffres['exact_%']} %) · base a le chemin "
                           f"{chiffres['base_a_le_chemin']}, exact {chiffres['exact_sur_chemin']} ({chiffres['exact_sur_chemin_%']} %) · refus "
                           f"{chiffres['refus']} (justifiés {chiffres['refus_justifies']}, injustifiés {chiffres['refus_injustifies']}, possibles "
