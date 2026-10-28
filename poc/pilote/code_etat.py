@@ -249,7 +249,7 @@ def caches_du_pilote(env) -> dict:
     if caches is None:
         import sys
         premier = getattr(sys.modules.get(type(env).__module__), "PREMIER_ID_DE_VERSION", None)
-        caches = {"base": {}, "version": {}, "modifications": None, "seuil": premier if premier is not None else float("inf")}
+        caches = {"base": {}, "neufs": {}, "seuil": premier if premier is not None else float("inf")}
         env._caches_du_pilote = caches
     return caches
 
@@ -271,7 +271,11 @@ class Etat:
         self.traits = traits
         self._lus: dict[int, tuple] = {}
         # les nœuds de la base dont une étape de la version a lié ou délié une partie (`env.parties` diffère alors de la base)
-        self._sources_des_liens = {de for etape in env.etapes() for de, _, _ in etape.liens}
+        etapes = env.etapes()
+        self._sources_des_liens = {de for etape in etapes for de, _, _ in etape.liens}
+        # la génération de la version : `modifications` compte chaque écriture et chaque retour arrière, les étapes vivantes leurs
+        # écritures ; la différence ne change qu'à un retour arrière (`rembobiner`, `rendre échec`), quand des ids neufs sont rendus
+        self._generation = env.modifications - sum(e.ecritures for e in etapes)
         self.elements: list[Element] = []
         self.index_du_noeud: dict[int, int] = {}
         self.valeurs: list[tuple[str, str, int]] = []
@@ -348,7 +352,10 @@ class Etat:
         if neuf:
             caches["seuil"] = min(caches["seuil"], n)
         base = not neuf and n < caches["seuil"]
-        fixe = caches["base"].get(n) if base else None
+        # un nœud neuf garde son type, son calque, son fichier, son nom tant qu'il vit ; son id n'est rendu (et repris par un autre
+        # nœud) qu'après un retour arrière : la clé est (id, génération), la génération ne change qu'aux retours arrière
+        cle_neuf = (n, self._generation) if neuf else None
+        fixe = caches["base"].get(n) if base else caches["neufs"].get(cle_neuf) if neuf else None
         if fixe is None:
             calque = env.est_calque(n)
             type_ = env.type_de(n)
@@ -356,8 +363,12 @@ class Etat:
             fixe = (calque, type_, appelants, self._fichier_lu(n), env.nom_de(n), self._nombre_de_parties(n, type_))
             if base:
                 caches["base"][n] = fixe
+            elif neuf:
+                if len(caches["neufs"]) > 50000:
+                    caches["neufs"].clear()
+                caches["neufs"][cle_neuf] = fixe
         calque, type_, appelants, fichier, nom, parties = fixe
-        if base and n in self._sources_des_liens:
+        if (base or neuf) and n in self._sources_des_liens:
             parties = self._nombre_de_parties(n, type_)
         return (neuf, calque, env.remplacant(n) is not None, type_, appelants, parties, nom, env.court(n), fichier)
 
@@ -655,14 +666,22 @@ class Constructeur:
         return [c for c in self.valeurs(cle) if c.texte is not None and not _BLANC.search(c.texte)]
 
     def attributs(self, n: int) -> list[tuple[str, str]]:
+        """Les attributs d'un nœud (`env.attributs`) ; ceux d'un nœud de la base ne changent jamais (une écriture crée un nœud neuf) :
+        gardés pour toute la tâche (`caches_du_pilote`), ceux d'un nœud neuf le temps du pas."""
         if not hasattr(self, "_attributs"):
             self._attributs = {}
-        if n not in self._attributs:
+        if n in self._attributs:
+            return self._attributs[n]
+        caches = caches_du_pilote(self.env)
+        base = not self.etat.lu(n)[0] and n < caches["seuil"]
+        garde = caches.setdefault("attributs", {}) if base else self._attributs
+        if n not in garde:
             try:
-                self._attributs[n] = self.env.attributs(n)
+                garde[n] = self.env.attributs(n)
             except Exception:  # noqa: BLE001
-                self._attributs[n] = []
-        return self._attributs[n]
+                garde[n] = []
+        self._attributs[n] = garde[n]
+        return garde[n]
 
     def parties_de(self, n: int) -> list[tuple[str, int]]:
         """Les parties d'un nœud vues par la version (gardées le temps du pas : la version ne change pas entre deux décisions)."""

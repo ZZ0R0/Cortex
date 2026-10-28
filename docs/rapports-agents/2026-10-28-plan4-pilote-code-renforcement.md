@@ -178,6 +178,45 @@ s'analyse plus ») — 51 « test en échec après la correction » ; le nom d'a
 contrôle de racine qui ne nomme ni fichier ni appel (28). Une première version sans la réouverture et sans les arguments du but : 126
 corrigés (19 levaient `KeyError: 'nouveau'` : une sous-tâche ouverte sans ses arguments).
 
+### 2.9 — Le coût d'un pas, avant et après, dans les mêmes conditions (14 h 55 – 15 h 05)
+
+Le code d'avant ce travail (commit `19ef38b`, dans un arbre de travail git à part, `data` et `.venv` en liens) et le code d'aujourd'hui,
+lancés l'un après l'autre sur les mêmes 60 tâches du dev v2 (`--limite 60`), 4 ouvriers, charge de la machine 8 à 27 (d'autres
+chantiers). Coût d'un pas hors `lancer_tests`, en ms (médiane / p95 / moyenne) :
+
+| | réussies | total | réseau | état du pilote | fenêtre et masque | exécution |
+|---|---|---|---|---|---|---|
+| avant, 2,2 M | 58 / 60 | 18,1 / 36,1 / 30,0 | 11,7 / 30,1 / 24,1 | 3,78 / 6,72 | 1,44 / 2,36 | 0,31 |
+| après, 2,2 M (mêmes poids) | 58 / 60 | 8,05 / 13,1 / 8,55 | 4,71 / 8,49 | 1,41 / 3,62 | 1,26 / 1,89 | 0,27 |
+| **après, 0,41 M** (trait, variantes) | 58 / 60 | **5,56 / 10,2 / 6,04** | **2,11** / 4,88 | 1,44 / 3,92 | 1,26 / 2,06 | 0,27 |
+
+Le pas passe de 18,1 à 5,6 ms (÷ 3,3) ; la cible de 5 ms n'est pas encore tenue (0,6 ms de trop en médiane). Ce qui reste n'est plus
+seulement le réseau : la fenêtre et le masque (1,26 ms) et l'exécution (0,27 ms) sont calculés par l'environnement gelé, que je ne
+modifie pas ; le réseau (2,1 ms) et l'état du pilote (1,4 ms) se partagent le reste. Note : la part « réseau » de la boucle compte aussi les
+listes de candidats que le constructeur calcule entre deux décisions (`Constructeur.decision`, appelée hors du chronomètre de l'état).
+
+Essayé et retiré : garder les vecteurs des candidats d'une décision à l'autre du pas (dictionnaire par ligne) — plus lent sur le banc
+(1,63 contre 1,43 ms par pas) : les lignes reviennent peu, le dictionnaire coûte plus que le produit.
+
+### 2.10 — Le pilote réentraîné avec les corrections (15 h 00 – 15 h 20)
+
+0,41 M, même recette, démonstrations `code-v2-ordre` + les 2 241 pas de correction comptés deux fois (77 955 pas d'entraînement ;
+`data/modeles/pilote-code-v2oc-02m.pt`, dev forcé 99,65 %). Boucle fermée sur les 367 tâches de dev et de test :
+
+| 0,41 M, dev + test v2 | avec trait et variantes (§2.6) | **+ corrections** |
+|---|---|---|
+| réussies / 367 | 316 | **322** |
+| ordre / 15 | 9 | **12** |
+| faute / 82 | 39 | 42 |
+| remplacement, paramètre, renommage, nom mort | 31, 110, 87, 40 | 31, 110, 87, 40 |
+| ses erreurs (tâches où un de SES `lancer_tests` échoue) / réussies quand même | 90 / 40 | 95 / **50** |
+| — hors de la faute | 8 / **1** | 13 / **8** |
+| actions hors du masque | 0 | 0 |
+
+**Corriger ses propres erreurs, hors de la faute : 1 sur 8 → 8 sur 13** (la faute compte à part : un test en échec y est le chemin
+normal de la recherche). Le pilote fait un peu plus d'erreurs hors faute (13 tâches au lieu de 8 : il tente plus souvent l'échange
+d'arguments, l'ordre passe de 9 à 12 réussies) et en rattrape bien plus.
+
 ## 3. Ce qui reste
 
 (en cours)

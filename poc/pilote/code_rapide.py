@@ -195,11 +195,9 @@ def _ln(x: np.ndarray, w: np.ndarray, b: np.ndarray, eps: float) -> np.ndarray:
 
 
 def _norme(x: np.ndarray, eps: float) -> np.ndarray:
-    """La norme de couche sans son affine (repliée dans la couche linéaire qui suit : `_replier`)."""
-    n = np.float32(1.0 / x.shape[-1])
-    c = x - _SOMME(x, -1, keepdims=True) * n
-    v = _SOMME(c * c, -1, keepdims=True) * n
-    return c * (1.0 / np.sqrt(v + np.float32(eps)))
+    """La norme de couche sans son affine (repliée dans la couche linéaire qui suit : `_replier`) — celle de torch, appelée sur la
+    mémoire du tableau (un noyau : 12 µs pour [36, 48], contre 21 µs en sept opérations numpy)."""
+    return F.layer_norm(torch.from_numpy(x), (x.shape[-1],), None, None, eps).numpy()
 
 
 def _replier(norme: tuple, lineaire: tuple) -> tuple:
@@ -211,22 +209,14 @@ def _replier(norme: tuple, lineaire: tuple) -> tuple:
     return (w[:, None] * W).astype(np.float32), (b @ W + c).astype(np.float32), eps
 
 
-_A = (np.float32(0.254829592), np.float32(-0.284496736), np.float32(1.421413741), np.float32(-1.453152027), np.float32(1.061405429))
-
-
 def _gelu(x: np.ndarray) -> np.ndarray:
-    """GELU exacte, x·Φ(x) = x/2·(1 + erf(x/√2)), avec erf d'Abramowitz et Stegun (7.1.26, erreur absolue ≤ 1,5e-7 — l'ordre de
-    l'arrondi de float32) ; numpy n'a pas d'erf, et l'appel de celle de torch coûte plus que son calcul."""
-    z = np.abs(x) * np.float32(0.70710678)
-    t = 1.0 / (1.0 + np.float32(0.3275911) * z)
-    a1, a2, a3, a4, a5 = _A
-    y = 1.0 - ((((a5 * t + a4) * t + a3) * t + a2) * t + a1) * t * np.exp(-z * z)
-    return np.float32(0.5) * x * (1.0 + np.copysign(y, x))
+    """GELU exacte (la fonction d'erreur), celle de torch sur la mémoire du tableau : 27 µs pour [36, 192], contre 76 µs pour l'erf
+    d'Abramowitz et Stegun en numpy (numpy n'a pas d'erf)."""
+    return F.gelu(torch.from_numpy(x)).numpy()
 
 
 def _softmax(s: np.ndarray) -> np.ndarray:
-    e = np.exp(s - s.max(-1, keepdims=True))
-    return e / e.sum(-1, keepdims=True)
+    return torch.softmax(torch.from_numpy(s), -1).numpy()
 
 
 class RapideNumpy:
@@ -351,7 +341,7 @@ class PasNumpy:
         q = self.q
         d, h = q.d, q.tetes
         hd = d // h
-        x = np.stack(self.attente)
+        x = self.attente[0][None] if len(self.attente) == 1 else np.stack(self.attente)
         P = x.shape[0]
         for k, c in enumerate(q.dec):
             W, b, eps = c["n1_qkv"]
@@ -402,6 +392,9 @@ class PasNumpy:
         return (_norme(v, eps) @ W + b).astype(np.float32)
 
     def scorer(self, cands: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Les scores et les vecteurs des candidats ; deux candidats identiques sont calculés une fois (`_uniques`) : ils ont alors
+        exactement le même score, et l'argmax prend le premier. (Garder les vecteurs d'une décision à l'autre du pas a été essayé : plus
+        lent, 1,63 ms par pas contre 1,43 — les lignes reviennent peu, le dictionnaire coûte plus que le produit.)"""
         Q = self.requete()
         c = np.asarray(cands, dtype=np.int64)
         uniques, inverse = _uniques(c)
