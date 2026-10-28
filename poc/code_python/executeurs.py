@@ -18,7 +18,8 @@ Chaque type de fait a sa règle de rendu (takalaya D87) : `m.render_rules(fait)`
 
 **L'invalidation** : quand une version modifie une fonction, les types relevés sur ses sites d'appel ne valent plus (ils ont été
 observés sur l'ancien code) : `invalider(fonction)` les retire dans la version (`version_retire`, takalaya D91) ; `rewind_version` les
-rétablit.
+rétablit. **Par dépendance** (§11.9) : `invalider_par_dependance({f})` retire aussi ceux des fonctions qui appellent `f`, de proche en
+proche (le type de `x = f()` vient de `f`).
 
 Lancement : `cd poc && ../.venv/bin/python -m code_python.executeurs` (écrit `data/code_python/v3/executeurs.json`).
 """
@@ -108,6 +109,51 @@ class Faits:
                 self.m.version_retire(version, fait)
                 n += 1
         return n
+
+
+    def appelants(self, fonctions: set[int], profondeur_max: int = 50) -> dict[int, int]:
+        """Les fonctions dont un appel vise, directement ou de proche en proche, une des fonctions données (le renvoi `appelle→` de
+        l'analyseur) ; rend {fonction: distance} (0 pour les fonctions données, 1 pour leurs appelants directs…).
+
+        Exemple : `lire` appelle `nettoyer`, `main` appelle `lire` : `appelants({nettoyer})` → {nettoyer: 0, lire: 1, main: 2}.
+        """
+        m, t = self.m, self.t
+        appelle = t.role("appelle")
+        distance = {f: 0 for f in fonctions}
+        front = list(fonctions)
+        while front:
+            suivant = []
+            for f in front:
+                if distance[f] >= profondeur_max:
+                    continue
+                for appel in m.sources_in_family(f, t.stats, appelle):
+                    englobante = next((c for c in m.calque_path(appel) if t.type_de(c) in ("fonction", "lambda")), None)
+                    if englobante is not None and englobante not in distance:
+                        distance[englobante] = distance[f] + 1
+                        suivant.append(englobante)
+            front = suivant
+        return distance
+
+    def invalider_par_dependance(self, version: int, fonctions: set[int], sorte: str = "type_observé") -> dict:
+        """L'invalidation par dépendance (PLAN-AGENT §11.9) : un type relevé à un appel dans `g` peut dépendre d'une fonction que `g`
+        appelle (`x = f()` puis `x.split()` : le type de `x` vient de `f`) ; quand la version change `f`, les faits des fonctions modifiées
+        ET de leurs appelants, de proche en proche, sont retirés. Rend {retirés, par distance, fonctions touchées}.
+
+        Exemple : la version change `nettoyer` ; le type relevé à `texte.split()` dans `lire` (qui appelle `nettoyer`) est retiré.
+        """
+        distance = self.appelants(fonctions)
+        par_distance = Counter()
+        for fait in self.lire(version, sorte):
+            site = self.partie(fait, "site", version)
+            if site is None:
+                continue
+            chemin = self.m.calque_path(site)
+            touchees = [distance[c] for c in chemin if c in distance]
+            if touchees:
+                self.m.version_retire(version, fait)
+                par_distance[min(touchees)] += 1
+        return {"retirés": sum(par_distance.values()), "par distance": dict(sorted(par_distance.items())),
+                "fonctions touchées": len(distance)}
 
 
 def empreinte(textes: dict[str, str]) -> str:
@@ -388,6 +434,9 @@ def mesurer(tk, temporaire: Path) -> dict:
         invalides = faits.invalider(v, est_date)
         bilan["invalidation"] = {"types relevés dans est_date": len(sites_est_date), "retirés par la modification": invalides,
                                  "types valides avant / après": [avant, len(faits.lire(v, "type_observé"))]}
+        # par dépendance (§11.9) : les types relevés chez les appelants d'est_date, de proche en proche
+        bilan["invalidation par dépendance"] = faits.invalider_par_dependance(v, {est_date})
+        bilan["invalidation par dépendance"]["types valides après"] = len(faits.lire(v, "type_observé"))
         bilan["exécuteur tests sur la version modifiée"] = executeur_tests(inst, faits, v, ["tests/test_dates.py"])
         verdicts = [m.name(faits.partie(f, "version", v)) for f in faits.lire(v, "résultat_de_test")]
         bilan["provenance : faits par version"] = dict(Counter(verdicts))

@@ -13,6 +13,8 @@ Les opérations (une liste de dicts ; les nœuds existants par leur id V3, les n
 - `{"op": "renommer", "id": "$3", "nœud": 4131, "nom": "nombre"}` : une occurrence neuve, même forme, autre nom, qui remplace ;
 - `{"op": "remplacer", "ancien": 4140, "nouveau": "$2"}` : à la place de 4140 (takalaya reconstruit les composés qui le contenaient,
   D78) ;
+- `{"op": "déplacer", "calque": 4123, "parent": 3001}` : un calque existant rangé sous un autre parent (une méthode sortie de sa classe :
+  son `dans→` et son nom suivent, takalaya D108) ;
 - `{"op": "lier", "de": 4123, "rôle": "corps#3", "vers": "$4"}`, `{"op": "délier", …}` : une partie d'un calque (D62) ;
 - `{"op": "texte", "nœud": 4123 | "$4", "texte": "…"}` : la mise en forme exacte d'un nœud, quand la règle de rendu ne la redonne pas
   (pour la preuve octet pour octet ; le modèle n'en écrira pas : c'est la part de la mise en forme que les règles perdent).
@@ -81,12 +83,12 @@ class Arbre:
         return tuple(reversed(chemin))
 
 
-def arbre_du_fichier(chemin: str, texte: str, modules: str = "poc") -> tuple[Arbre, list[dict]]:
+def arbre_du_fichier(chemin: str, texte: str, modules: str = "poc", style: str | None = None) -> tuple[Arbre, list[dict]]:
     """Le fichier analysé seul (un dépôt d'un fichier) : son arbre et les opérations de l'analyseur (pour la base V3).
 
     Exemple : `arbre_du_fichier("poc/m.py", "x = 1\\n")` → l'arbre (fichier → affectation → nom, littéral) et ses opérations.
     """
-    projet = analyser_sources({chemin: texte}, modules=modules)
+    projet = analyser_sources({chemin: texte}, modules=modules, style=style)
     if chemin not in projet.fichiers:
         raise SyntaxError(projet.echecs.get(chemin, "fichier non analysé"))
     analyse = projet.fichiers[chemin]
@@ -219,26 +221,49 @@ def apparier(avant: Arbre, apres: Arbre, taille_min: int = 2, dice_min: float = 
             continue
         enfants_b = avant.noeuds[b].parties
         libres_b = [(r, e) for r, e in enfants_b if e not in pris]
-        # d'abord les enfants identiques (même hachage : un commentaire, un nom inchangés ont gardé leur texte, même si leur rang a bougé),
-        # puis même rôle exact et même type, puis même rôle général dans l'ordre
-        for role, ea in apres.noeuds[a].parties:
-            if ea in paires:
-                continue
-            hachage = apres.noeuds[ea].hachage
-            general = base_du_role(role)[0]
-            identique = next((e for r, e in libres_b if e not in pris and avant.noeuds[e].hachage == hachage
-                              and base_du_role(r)[0] == general), None)
-            if identique is not None:
-                lier_le_sous_arbre(ea, identique)
-        for role, ea in apres.noeuds[a].parties:
+        enfants_a = apres.noeuds[a].parties
+        place_b = {e: j for j, (_, e) in enumerate(enfants_b)}
+
+        def voisins(i: int, e: int) -> int:
+            """Combien des deux voisins de l'enfant d'après (rang i) sont appariés aux voisins du candidat d'avant `e` : entre plusieurs
+            enfants identiques (deux `ligne_vide{lignes: 2}`, deux `# ---`), celui qui est à la même place (PLAN-AGENT §11.7)."""
+            j = place_b[e]
+            score = 0
+            if i > 0 and j > 0 and paires.get(enfants_a[i - 1][1]) == enfants_b[j - 1][1]:
+                score += 1
+            if i + 1 < len(enfants_a) and j + 1 < len(enfants_b) and paires.get(enfants_a[i + 1][1]) == enfants_b[j + 1][1]:
+                score += 1
+            return score
+
+        def le_mieux_place(i: int, candidats: list[int], seuil: int = 0) -> int | None:
+            if not candidats:
+                return None
+            meilleur = max(candidats, key=lambda e: (voisins(i, e), -place_b[e]))
+            return meilleur if voisins(i, meilleur) >= seuil else None
+
+        # d'abord les enfants identiques (même hachage : un commentaire, un nom inchangés ont gardé leur texte, même si leur rang a bougé) :
+        # ceux dont les deux voisins sont appariés aux voisins du candidat, puis un voisin, puis aucun (`a, [vide], c, [vide], b` après
+        # `a, [vide], b` : la ligne vide d'avant reste entre a et c, celle d'entre c et b est neuve) ; puis même rôle exact et même
+        # type, puis même rôle général dans l'ordre
+        for seuil in (2, 1, 0):
+            for i, (role, ea) in enumerate(enfants_a):
+                if ea in paires:
+                    continue
+                hachage = apres.noeuds[ea].hachage
+                general = base_du_role(role)[0]
+                identique = le_mieux_place(i, [e for r, e in libres_b if e not in pris and avant.noeuds[e].hachage == hachage
+                                               and base_du_role(r)[0] == general], seuil)
+                if identique is not None:
+                    lier_le_sous_arbre(ea, identique)
+        for i, (role, ea) in enumerate(enfants_a):
             if ea in paires:
                 continue
             type_a = apres.noeuds[ea].type
             exact = next((e for r, e in libres_b if r == role and e not in pris and avant.noeuds[e].type == type_a), None)
             if exact is None:
                 general = base_du_role(role)[0]
-                exact = next((e for r, e in libres_b if base_du_role(r)[0] == general and e not in pris
-                              and avant.noeuds[e].type == type_a), None)
+                exact = le_mieux_place(i, [e for r, e in libres_b if base_du_role(r)[0] == general and e not in pris
+                                           and avant.noeuds[e].type == type_a])
             if exact is not None:
                 lier(ea, exact)
     # 5. les parents d'enfants appariés
@@ -279,13 +304,17 @@ def operations(avant: Arbre, apres: Arbre, paires: dict[int, int], v3: dict[int,
     def ref_calque(identifiant: int | None):
         return None if identifiant is None else ref[identifiant]
 
-    # 1. les calques neufs, parent d'abord
+    # 1. les calques neufs, parent d'abord ; un calque apparié dont le parent n'est plus le même est déplacé (son `dans→`, takalaya
+    #    D108 : une méthode sortie de sa classe)
     for a in apres.prefixe:
         noeud = apres.noeuds[a]
         if not noeud.est_calque:
             continue
         if a in paires:
             ref[a] = v3[paires[a]]
+            parent_apres = noeud.calque
+            if parent_apres is not None and a != apres.racine and paires.get(parent_apres) != avant.noeuds[paires[a]].calque:
+                ops.append({"op": "déplacer", "calque": ref[a], "parent": ref[parent_apres]})
             continue
         ref[a] = neuf()
         attributs = {k: v for k, v in noeud.attributs.items() if k != "nom"}
@@ -317,7 +346,11 @@ def operations(avant: Arbre, apres: Arbre, paires: dict[int, int], v3: dict[int,
                         "parties": [[r, x] for r, x in parties_voulues], "attributs": dict(noeud.attributs), "_après": a})
         if b is not None:
             remplacements[v3[b]] = ref[a]
-    # le remplacement en place : le nœud d'avant reste à sa place sous un parent gardé (décidé une fois tous les parents vus)
+    # le remplacement en place : le nœud d'avant reste à sa place sous un parent gardé (décidé une fois tous les parents vus) ; écrit APRÈS
+    # les liens des calques (3) : takalaya reconstruit les composés qui contenaient l'ancien nœud et déplace sur le reconstruit les liens
+    # de calque qui visent l'ancien (D78) — un `for` dont un appel intérieur change et qui passe de corps#14 à corps#15 doit déjà être
+    # lié en corps#15, sinon le `for` reconstruit resterait en corps#14 et l'ancien, lié en corps#15, serait écrit une seconde fois
+    a_remplacer: list[dict] = []
     for a in reversed(apres.prefixe):
         noeud = apres.noeuds[a]
         if noeud.est_calque or not change.get(a) or a not in paires:
@@ -325,7 +358,7 @@ def operations(avant: Arbre, apres: Arbre, paires: dict[int, int], v3: dict[int,
         parent = noeud.parent
         if parent is not None and (apres.noeuds[parent].est_calque or not change.get(parent, True)):
             if not any(o["op"] == "renommer" and o["id"] == ref[a] for o in ops):
-                ops.append({"op": "remplacer", "ancien": v3[paires[a]], "nouveau": ref[a]})
+                a_remplacer.append({"op": "remplacer", "ancien": v3[paires[a]], "nouveau": ref[a]})
     # 3. les liens des calques
     for a in apres.prefixe:
         noeud = apres.noeuds[a]
@@ -334,13 +367,18 @@ def operations(avant: Arbre, apres: Arbre, paires: dict[int, int], v3: dict[int,
         voulues = [(role, ref[e]) for role, e in noeud.parties]
         if a in paires:
             b = paires[a]
-            actuelles = [(role, remplacements.get(v3[e], v3[e])) for role, e in avant.noeuds[b].parties]
+            # (rôle, ce que la version y voit — le remplaçant d'un nœud remplacé —, le nœud lié dans la base)
+            liees = [(role, remplacements.get(v3[e], v3[e]), v3[e]) for role, e in avant.noeuds[b].parties]
             attributs_avant = {k: v for k, v in avant.noeuds[b].attributs.items() if k != "nom"}
         else:
-            actuelles, attributs_avant = [], {}
-        for role, x in actuelles:
+            liees, attributs_avant = [], {}
+        actuelles = [(role, x) for role, x, _ in liees]
+        for role, x, lie in liees:
             if (role, x) not in voulues:
-                ops.append({"op": "délier", "de": ref[a], "rôle": role, "vers": x})
+                # le lien de la base vise le nœud d'avant, pas son remplaçant : un `for` remplacé dont le rang passe de corps#9 à
+                # corps#10 délie corps#9 → l'ancien `for` (sinon le lien resterait, rendu par le remplaçant, et le `for` serait écrit
+                # deux fois)
+                ops.append({"op": "délier", "de": ref[a], "rôle": role, "vers": lie})
         for role, x in voulues:
             if (role, x) not in actuelles:
                 ops.append({"op": "lier", "de": ref[a], "rôle": role, "vers": x})
@@ -350,7 +388,7 @@ def operations(avant: Arbre, apres: Arbre, paires: dict[int, int], v3: dict[int,
                 if attributs_avant.get(cle) != attributs_apres.get(cle):
                     ops.append({"op": "attribut", "de": ref[a], "clé": cle, "avant": attributs_avant.get(cle),
                                 "après": attributs_apres.get(cle)})
-    return ops
+    return ops + a_remplacer
 
 
 # ═══════════════════════════════ le rejeu ═══════════════════════════════
@@ -364,9 +402,20 @@ class Executeur:
     def __init__(self, t, version: int):
         self.t, self.m, self.v = t, t.m, version
         self.neufs: dict[str, int] = {}
+        self.types_neufs: dict[int, str] = {}           # nœud neuf → son type (la base ne le connaît pas avant `fold_into`)
 
     def noeud(self, x):
         return self.neufs[x] if isinstance(x, str) else x
+
+    def nom_pris(self, nom: str, parent: int) -> bool:
+        """Le nom désigne-t-il déjà, dans la portée du parent même (vue par la version), un symbole ?"""
+        symbole = self.m.version_resolve_name(self.v, nom, parent)
+        if symbole is None:
+            return False
+        dans = self.m.vocabulary_id("dans")
+        if self.m.is_compound(symbole):
+            return next((c for r, c in self.m.version_parts(self.v, symbole) if r == dans), None) == parent
+        return self.m.calque_parent(symbole) == parent
 
     def appliquer(self, ops: list[dict]) -> None:
         for o in ops:
@@ -376,12 +425,19 @@ class Executeur:
         t, m, v = self.t, self.m, self.v
         sorte = o["op"]
         if sorte == "créer_calque":
-            calque = m.version_create_calque(v, self.noeud(o["parent"]), t.types[o["type"]], o["nom"])
+            parent, nom = self.noeud(o["parent"]), o["nom"]
+            if nom.startswith("<") or self.nom_pris(nom, parent):
+                # une compréhension, une lambda (`<listcomp>` : plusieurs par fonction), ou un nom qui désigne déjà un autre symbole du
+                # parent (`lg_max = …` puis `def lg_max`) : le calque est nommé par son nom suivi de son identifiant dans les opérations,
+                # comme `vers_v3.py` le fait avec l'octet (le texte ne change pas : le nom écrit est la partie `nom`)
+                nom = f"{nom}@{o['id']}"
+            calque = m.version_create_calque(v, parent, t.types[o["type"]], nom)
             for cle, valeur in (o.get("attributs") or {}).items():
                 m.version_accumulate(v, calque, t.role("attribut:" + cle), t.valeur(valeur), 1)
             if o.get("texte") is not None:
                 m.version_set_text(v, calque, o["texte"])
             self.neufs[o["id"]] = calque
+            self.types_neufs[calque] = o["type"]
             return calque
         if sorte == "créer":
             parties = [(t.role(r), self.noeud(x)) for r, x in o["parties"]] + t.parties_d_attributs(o.get("attributs") or {})
@@ -389,6 +445,7 @@ class Executeur:
             if o.get("texte") is not None:
                 m.version_set_text(v, noeud, o["texte"])
             self.neufs[o["id"]] = noeud
+            self.types_neufs[noeud] = o["type"]
             return noeud
         if sorte == "renommer":
             ancien = self.noeud(o["nœud"])
@@ -401,9 +458,18 @@ class Executeur:
                 m.version_set_text(v, noeud, o["texte"])
             m.version_replace(v, ancien, noeud)
             self.neufs[o["id"]] = noeud
+            self.types_neufs[noeud] = self.t.type_de(ancien) or "nom"
             return noeud
         if sorte == "remplacer":
             m.version_replace(v, self.noeud(o["ancien"]), self.noeud(o["nouveau"]))
+        elif sorte == "déplacer":                            # le `dans→` et le nom d'un calque déplacé (takalaya D108)
+            calque, parent = self.noeud(o["calque"]), self.noeud(o["parent"])
+            nom = m.name(calque) or ""
+            if nom.startswith("<") or self.nom_pris(nom, parent):
+                nom = f"{nom.split('@', 1)[0]}@{calque}"     # une compréhension déplacée près d'une autre : un nom libre
+                m.version_move_calque(v, calque, parent, nom)
+            else:
+                m.version_move_calque(v, calque, parent)
         elif sorte == "lier":
             m.version_accumulate(v, self.noeud(o["de"]), t.role(o["rôle"]), self.noeud(o["vers"]), 1)
         elif sorte == "délier":
@@ -433,15 +499,16 @@ class Modification:
     textes: int = 0                     # le nombre d'opérations qui portent un texte
     octets_de_texte: int = 0
     base: tuple | None = None           # (traducteur, calque du fichier) : la base d'avant, pour rejouer encore (en texte, §11.4)
+    style: str | None = None            # le style d'écriture (schema.STYLES) ; None : le défaut
 
 
-def base_d_avant(tk, chemin: str, texte_avant: str, texte_apres: str):
+def base_d_avant(tk, chemin: str, texte_avant: str, texte_apres: str, style: str | None = None):
     """La base V3 du fichier d'avant seul (schéma, projet, fichier), avec les règles d'attributs des deux côtés (un nœud neuf peut porter
     un attribut que le fichier d'avant n'a nulle part). Rend (traducteur, calque du fichier, arbre d'avant, arbre d'après, table des ids).
     """
     from code_python.vers_v3 import Traducteur
-    avant, ops_avant = arbre_du_fichier(chemin, texte_avant)
-    apres, ops_apres = arbre_du_fichier(chemin, texte_apres)
+    avant, ops_avant = arbre_du_fichier(chemin, texte_avant, style=style)
+    apres, ops_apres = arbre_du_fichier(chemin, texte_apres, style=style)
     t = Traducteur(tk)
     t.traduire_operations("avant", ops_avant)
     t.regles_d_attributs(ops_apres)
@@ -450,15 +517,18 @@ def base_d_avant(tk, chemin: str, texte_avant: str, texte_apres: str):
 
 
 def segment_avec_commentaire(arbre: Arbre, identifiant: int) -> str:
-    """Le texte d'un nœud, avec le commentaire qui le suit sur la même ligne (`x = 1  # un`) : il est hors de l'étendue du nœud (dans le
-    texte de son parent), et la règle ne l'écrit pas."""
+    """Le texte d'un nœud, avec le commentaire qui le suit sur la même ligne (`x = 1;  # un`) quand ce commentaire n'est pas un nœud
+    `commentaire_de_fin` du bloc (PLAN-AGENT §11.7 : il l'est presque toujours) : il est alors hors de l'étendue du nœud (dans le texte de
+    son parent), et la règle ne l'écrit pas."""
     octets = arbre.texte.encode("utf-8")
     noeud = arbre.noeuds[identifiant]
+    if not hasattr(arbre, "_commentaires_ranges"):
+        arbre._commentaires_ranges = {n.debut for n in arbre.noeuds.values() if n.type == "commentaire_de_fin"}
     fin = noeud.fin
     i = fin
     while i < len(octets) and octets[i] in b" \t":
         i += 1
-    if i < len(octets) and octets[i:i + 1] == b"#":
+    if i < len(octets) and octets[i:i + 1] == b"#" and i not in arbre._commentaires_ranges:
         while i < len(octets) and octets[i:i + 1] != b"\n":
             i += 1
         fin = i
@@ -489,7 +559,7 @@ def rejouer(tk, modification: Modification, essais_mise_en_forme: int = 40, jour
     chaque morceau neuf porte son texte d'après), « mise en forme » (des nœuds existants reçoivent leur texte d'après, du plus petit qui
     contient le premier écart vers le fichier entier).
     """
-    t, fichier, avant, apres, v3 = base_d_avant(tk, modification.chemin, modification.avant, modification.apres)
+    t, fichier, avant, apres, v3 = base_d_avant(tk, modification.chemin, modification.avant, modification.apres, modification.style)
     modification.base = (t, fichier)
     paires = apparier(avant, apres)
     ops = operations(avant, apres, paires, v3)
@@ -518,6 +588,8 @@ def rejouer(tk, modification: Modification, essais_mise_en_forme: int = 40, jour
     # précèdent (lignes vides, indentation) ne sont pas ceux que la règle met — le texte porte alors ces blancs
     ids_apres = {o["id"]: o["_après"] for o in ops if "_après" in o}
     octets = modification.apres.encode("utf-8")
+    # les lignes vides rangées en nœuds `ligne_vide` (PLAN-AGENT §11.7) : leur texte est le leur, pas celui de l'instruction qui suit
+    fins_de_vides = {n.fin for n in apres.noeuds.values() if n.type == "ligne_vide" and n.fin is not None}
     avec_textes = []
     for o in ops:
         o = dict(o)
@@ -530,8 +602,8 @@ def rejouer(tk, modification: Modification, essais_mise_en_forme: int = 40, jour
                 blancs -= 1
             gap = octets[blancs:debut].decode("utf-8")
             indentation = gap.rsplit("\n", 1)[-1] if "\n" in gap else None
-            if "\n" in gap and gap != "\n" + indentation:
-                segment = gap + segment                 # les lignes vides avant une instruction neuve
+            if "\n" in gap and gap != "\n" + indentation and blancs + gap.index("\n") not in fins_de_vides:
+                segment = gap + segment                 # les lignes vides avant une instruction neuve (sans nœud `ligne_vide`)
             if segment != regles.get(o["id"]):
                 o["texte"] = segment
         avec_textes.append(o)

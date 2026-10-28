@@ -68,5 +68,7 @@ def test_operations_en_post_ordre_et_completes():
                 assert partie in crees
             crees.add(o["id"])
     assert crees == set(projet.noeuds)
-    commentaire = next(o for o in operations if o["op"] == "creer_noeud" and o["type"] == "commentaire")
+    commentaire = next(o for o in operations if o["op"] == "creer_noeud" and o["type"] == "commentaire_de_fin")
     assert commentaire["attributs"]["texte"] == "# commentaire"
+    fichier = projet.noeuds[projet.fichiers["p/m.py"].id]
+    assert [projet.noeuds[c].type for _, c in fichier.parties] == ["affectation", "commentaire_de_fin"]   # un élément du bloc

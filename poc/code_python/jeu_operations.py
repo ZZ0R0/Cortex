@@ -61,10 +61,10 @@ def traiter(paquet: dict) -> dict:
     Ce qu'elle fait : `rejouer` ; le résultat sans les clés internes (`_après`) ; une erreur (fichier non analysable, refus de takalaya)
     est rendue comme niveau « non analysable » ou « erreur : … ».
     """
-    meta = {k: v for k, v in paquet.items() if k not in ("avant", "apres")}
+    meta = {k: v for k, v in paquet.items() if k not in ("avant", "apres", "style")}
     debut = time.perf_counter()
     try:
-        m = rejouer(_module(), Modification(paquet["chemin"], paquet["avant"], paquet["apres"]))
+        m = rejouer(_module(), Modification(paquet["chemin"], paquet["avant"], paquet["apres"], style=paquet.get("style")))
     except SyntaxError as erreur:
         return {**meta, "niveau": "non analysable", "erreur": str(erreur)[:200]}
     except Exception as erreur:  # noqa: BLE001 — un refus de takalaya ou un défaut du rejeu est un résultat, compté
@@ -222,6 +222,8 @@ def main() -> None:
     parser.add_argument("--limite", type=int, default=0, help="les N premiers fichiers seulement (0 : tous)")
     parser.add_argument("--sans-tests", action="store_true")
     parser.add_argument("--temporaire", type=Path, default=None)
+    parser.add_argument("--style", default=None, help="le style d'écriture (schema.STYLES) ; les sorties d'un autre style que le défaut "
+                                                     "prennent son nom en suffixe")
     arguments = parser.parse_args()
     debut = time.time()
     ecartes = Counter()
@@ -231,21 +233,25 @@ def main() -> None:
         paquets, ecartes = paquets_commitpackft()
     if arguments.limite:
         paquets = paquets[:arguments.limite]
+    suffixe = f".{arguments.style}" if arguments.style and arguments.style != "unparse" else ""
+    for paquet in paquets:
+        paquet["style"] = arguments.style
     with multiprocessing.get_context("fork").Pool(arguments.processus, maxtasksperchild=200) as pool:
         resultats = list(pool.imap(traiter, paquets, chunksize=4))
-    sortie = JEUX / f"operations_{arguments.source}.jsonl"
+    sortie = JEUX / f"operations_{arguments.source}{suffixe}.jsonl"
     with sortie.open("w", encoding="utf-8") as f:
         for r in resultats:
             f.write(json.dumps(r, ensure_ascii=False) + "\n")
     resume = {"source": arguments.source, **resumer(resultats), "écartés (licence ou fichier)": dict(ecartes.most_common()),
               "erreurs (exemples)": [{"chemin": r["chemin"], "erreur": r["erreur"]} for r in resultats if r["niveau"] == "erreur"][:15]}
     precedent = JEUX / f"operations_{arguments.source}.resume.json"
+    resume["style"] = arguments.style or "unparse"
     if arguments.source == "git" and not arguments.sans_tests:
         resume["tests exécutables"] = tests_executables(temporaire=arguments.temporaire)
     elif arguments.source == "git" and precedent.exists() and "tests exécutables" in json.loads(precedent.read_text()):
         resume["tests exécutables"] = json.loads(precedent.read_text())["tests exécutables"]   # les tests ne dépendent pas du rejeu
     resume["secondes"] = round(time.time() - debut, 1)
-    (JEUX / f"operations_{arguments.source}.resume.json").write_text(json.dumps(resume, ensure_ascii=False, indent=1), encoding="utf-8")
+    (JEUX / f"operations_{arguments.source}{suffixe}.resume.json").write_text(json.dumps(resume, ensure_ascii=False, indent=1), encoding="utf-8")
     print(json.dumps({k: v for k, v in resume.items() if k != "tests exécutables"}, ensure_ascii=False, indent=1))
     if "tests exécutables" in resume:
         print(json.dumps({k: v for k, v in resume["tests exécutables"].items() if k != "commits"}, ensure_ascii=False))

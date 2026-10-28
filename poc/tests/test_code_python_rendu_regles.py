@@ -10,7 +10,9 @@ import pytest
 
 from code_python import vers_v3
 from code_python.analyseur import RACINE_POC, analyser_sources
-from code_python.rendu_regles import UnparseLitteral, meme_sens, mesurer_la_version_avant_fold, modifier_est_date, reference
+from collections import Counter
+
+from code_python.rendu_regles import UnparseLitteral, lignes_differentes, meme_sens, mesurer_la_version_avant_fold, modifier_est_date
 
 TK = vers_v3.charger_takalaya_v3()
 pytestmark = pytest.mark.skipif(TK is None, reason=f"{vers_v3.CHEMIN_DU_MODULE_V3} manque")
@@ -46,14 +48,63 @@ def petit_depot():
     return t
 
 
-def test_chaque_fichier_ecrit_par_les_seules_regles_a_le_sens_et_le_texte_d_unparse(petit_depot):
+def test_chaque_fichier_ecrit_par_les_seules_regles_a_le_sens_de_l_original_et_ses_commentaires(petit_depot):
+    """Le sens (même arbre `ast`) ; et, depuis PLAN-AGENT §11.7, les commentaires et les lignes vides de `dates.py` sont tous écrits par
+    les règles : les seules lignes perdues sont des lignes de code mises en forme autrement (coupures, parenthèses)."""
     t = petit_depot
     for fichier in t.fichiers["essai"]:
         original = t.m.source(fichier)
         rendu = t.m.render_rules(fichier)
         assert meme_sens(rendu, original), (t.m.name(fichier), rendu)
         if t.m.name(fichier) == "dates.py":
-            assert rendu == reference(original)
+            perdues, total, sortes = lignes_differentes(rendu, original)
+            assert sortes["vide"] == 0 and sortes["commentaire seul"] == 0, sortes
+            assert set(sortes) <= {"coupée", "autre"} and perdues < total // 5, (perdues, total, sortes)
+
+
+# un fichier dont chaque commentaire et chaque ligne vide est un nœud de bloc : écrit par les seules règles, il redonne l'original
+MISE_EN_FORME = (
+    "\n"
+    "  \n"
+    "#!/usr/bin/env python\n"
+    "\"\"\"Le module.\"\"\"\n"
+    "# en-tête\n"
+    "\n"
+    "import os  # le système\n"
+    "\n"
+    "\n"
+    "def f(a):  # la fonction\n"
+    "    x = 1   # trois espaces\n"
+    "  # décalé\n"
+    "    \n"
+    "    if x:\n"
+    "        pass\n"
+    "    # avant else\n"
+    "    else:\n"
+    "        y = 2\n"
+    "# colonne zéro\n"
+    "    return y\n"
+    "    # après la dernière instruction\n"
+    "x = 4\n"
+    "class C:\n"
+    "    def m(self):\n"
+    "        return 1\n"
+    "    def n(self):\n"
+    "        return 2\n"
+    "# fin"
+)
+
+
+def test_un_fichier_de_commentaires_et_de_lignes_vides_s_ecrit_par_les_seules_regles():
+    projet = analyser_sources({"poc/m.py": MISE_EN_FORME}, modules="poc")
+    t, _ = vers_v3.construire(TK, {"essai": projet.operations()})
+    fichier = t.fichiers["essai"][0] if isinstance(t.fichiers["essai"], list) else next(iter(t.fichiers["essai"]))
+    assert t.m.render_rules(fichier) == MISE_EN_FORME
+    types = Counter(n.type for n in projet.noeuds.values())
+    assert types["commentaire"] == 7 and types["commentaire_de_fin"] == 3, types
+    # 2 au début du fichier (dont une qui porte des blancs), 1 après l'en-tête, 2 avant f (le style unparse en met 1), 1 qui porte des
+    # blancs ; « aucune » (lignes: 0) avant `class` et `n`
+    assert sorted(n.attributs["lignes"] for n in projet.noeuds.values() if n.type == "ligne_vide") == [0, 0, 1, 1, 2, 2]   # 2 au début
 
 
 def test_la_reference_garde_les_litteraux_de_la_source():

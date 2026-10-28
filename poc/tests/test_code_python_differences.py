@@ -25,7 +25,16 @@ CAS = {
     "littéral": ("X = 'a'\n", "X = 'b'\n", "règles"),
     "si": ("def f(x):\n    return x\n", "def f(x):\n    if x:\n        return -x\n    return x\n", "règles"),
     "fonction": ("import os\n\n\ndef f():\n    return 1\n", "import os\n\n\ndef f():\n    return 1\n\n\ndef g(x):\n    return f() + x\n",
-                 "textes des nœuds neufs"),
+                 "règles"),
+    # les commentaires et les lignes vides sont des nœuds du bloc (PLAN-AGENT §11.7) : une fonction neuve qui a un commentaire seul, un
+    # commentaire de fin de ligne et une ligne vide, puis un commentaire après sa dernière instruction, s'écrit par les seules règles
+    "commentaires": ("x = 1\n", "x = 1\n\n\ndef g(a):  # neuve\n    # le calcul\n    b = a + 1  # un de plus\n\n    return b\n    # fin\n",
+                     "règles"),
+    # un `for` dont un appel intérieur change et dont le rang change (une instruction neuve avant lui) : écrit une seule fois
+    "for remplacé et décalé": ("def f():\n    a = 1\n    for m in x:\n        g(m)\n    return a\n",
+                               "def f():\n    a = 1\n    b = 2\n    for m in x:\n        g(m, 1)\n    return a\n", "règles"),
+    "retirer entre commentaires": ("def f():\n    # a\n    a = 1\n\n    # b\n    b = 2\n    return a\n",
+                                   "def f():\n    # a\n    a = 1\n\n    return a\n", "règles"),
 }
 
 
@@ -60,3 +69,47 @@ def test_une_operation_illisible_ou_un_neuf_inconnu_rend_une_erreur():
     assert lire_op(texte)["attributs"] == {"texte": "3", "sorte": "int"}
     assert e.executer(texte).startswith("ok $1 = #")
     assert vue(t, fichier).startswith(f"#{fichier} fichier")
+
+
+def test_une_ligne_vide_deplacee_garde_ses_blancs():
+    """Une `ligne_vide` existante rangée ailleurs (ce qu'un modèle peut écrire) : son texte va avec elle, rien n'est doublé (takalaya
+    D107 : un nœud fait de blancs porte son texte, la suite du gabarit ne le répète pas) ; et l'appariement choisit, entre deux lignes
+    vides identiques, celle qui est à la même place (aucun déplacement dans le jeu)."""
+    from code_python.differences import Executeur, apparier, base_d_avant, operations
+    a, b, c, e = ("def a():\n    return 1\n\n\n", "def b():\n    return 2\n\n\n", "def c():\n    return 3\n\n\n", "def e():\n    return 5\n")
+    avant, apres = a + b + e, a + c + b + e
+    t, fichier, arbre_avant, arbre_apres, v3 = base_d_avant(TK, "poc/m.py", avant, apres)
+    paires = apparier(arbre_avant, arbre_apres)
+    vides_avant = [x for _, x in arbre_avant.noeuds[arbre_avant.racine].parties if arbre_avant.noeuds[x].type == "ligne_vide"]
+    vides_apres = [x for _, x in arbre_apres.noeuds[arbre_apres.racine].parties if arbre_apres.noeuds[x].type == "ligne_vide"]
+    assert [paires.get(x) for x in vides_apres] == [vides_avant[0], None, vides_avant[1]]
+    for x in vides_apres:                               # le mauvais appariement : la seconde ligne vide d'avant va entre c et b
+        paires.pop(x, None)
+    paires[vides_apres[0]], paires[vides_apres[1]] = vides_avant
+    version = t.m.open_version(fichier)
+    Executeur(t, version).appliquer(operations(arbre_avant, arbre_apres, paires, v3))
+    assert t.m.render_source(fichier, version) == apres
+    t.m.fold_into(version)
+    assert t.m.source(fichier) == apres
+
+
+def test_une_methode_sortie_de_sa_classe_change_de_parent():
+    """Une méthode sortie de sa classe : l'opération `déplacer` (takalaya D108) réécrit son `dans→` et son nom ; après `fold_into`, son
+    parent est le fichier et son nom s'y résout. Le texte d'après est retrouvé (ici avec la mise en forme : le corps change
+    d'indentation, ce que les règles ne réécrivent pas dans un texte existant)."""
+    avant = "class C:\n    def m(self):\n        return 1\n\n\ndef f():\n    return 2\n"
+    apres = "class C:\n    pass\n\n\ndef m(self):\n    return 1\n\n\ndef f():\n    return 2\n"
+    m = rejouer(TK, Modification("poc/m.py", avant, apres))
+    assert m.niveau in ("règles", "textes des nœuds neufs", "mise en forme"), m.niveau
+    deplacements = [o for o in m.ops if o["op"] == "déplacer"]
+    assert len(deplacements) == 1
+    assert lire_op(ecrire_op(deplacements[0])) == deplacements[0]
+    t, fichier = m.base
+    version = t.m.open_version(fichier)
+    from code_python.differences import Executeur
+    Executeur(t, version).appliquer(m.ops)
+    assert t.m.render_source(fichier, version) == apres
+    methode = deplacements[0]["calque"]
+    assert t.m.version_resolve_name(version, "m", fichier) == methode
+    t.m.fold_into(version)
+    assert t.m.calque_parent(methode) == fichier and t.m.resolve_name("m", fichier) == methode

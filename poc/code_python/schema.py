@@ -16,6 +16,7 @@ Exemple de ce qui est déclaré :
 from __future__ import annotations
 
 import ast
+import os
 import typing
 from dataclasses import dataclass, field
 
@@ -149,7 +150,14 @@ TYPES_HORS_AST = {
                           "d'un `global`, d'un paramètre ; sa partie `référence` va vers le symbole qu'il désigne"),
     "variable": ("structure", "le symbole d'un nom lié plusieurs fois, ou par une affectation, dans une portée (sans étendue : il ne vient "
                               "pas d'un endroit du texte, ses occurrences en viennent)"),
-    "commentaire": ("structure", "un commentaire `# …` (lu par tokenize)"),
+    "commentaire": ("mise_en_forme", "un commentaire `# …` seul sur sa ligne (lu par tokenize) : un élément du bloc où il est écrit (corps, "
+                                     "sinon, finalement), à son rang ; dans une expression écrite sur plusieurs lignes, une partie "
+                                     "`commentaire#k` du plus petit nœud qui le contient (qu'aucun gabarit n'écrit)"),
+    "commentaire_de_fin": ("mise_en_forme", "un commentaire en fin de ligne (`x = 1  # un`) : l'élément du bloc qui suit l'instruction de "
+                                            "cette ligne ; sur la ligne d'un en-tête (`if x:  # un`), le premier élément du bloc qu'il ouvre"),
+    "ligne_vide": ("mise_en_forme", "une suite de lignes vides entre deux éléments d'un bloc (attribut `lignes`, et `texte` si elles portent "
+                                    "des blancs) ; son étendue est son texte (les sauts de ligne et les blancs, takalaya D107) ; `lignes: 0` avant une "
+                                    "définition dit « pas de ligne vide ici » quand le style en mettrait une"),
     "natif": ("structure", "un nom natif de Python (len, print, Exception…), dans le calque `python:natifs`"),
     "module_externe": ("structure", "un module hors du dépôt (bibliothèque standard, paquet installé, module compilé)"),
     "membre_externe": ("structure", "un nom d'un module externe (`re.compile`, `torch.nn.Module`)"),
@@ -169,7 +177,7 @@ ROLES_RENVOI = {
 ROLES_HORS_AST = {
     "nom": "l'occurrence d'identifiant d'une définition (`def f`, `class C`), d'un paramètre, d'un import, d'un `except … as e`",
     "défaut": "la valeur par défaut d'un paramètre",
-    "commentaire": "un commentaire contenu dans le nœud",
+    "commentaire": "un commentaire contenu dans une expression écrite sur plusieurs lignes (les autres sont des éléments du bloc)",
     "membre": "un calque contenu dans un dossier ou un projet",
 }
 
@@ -197,8 +205,10 @@ def champ_ordonne(classe: str, champ: str) -> bool:
     return typing.get_origin(annotation) is list
 
 
-# Les familles visées par chaque partie (règle `partie`) ; « tout » quand la partie peut viser n'importe quel nœud
-FAMILLE_VISEE = {"corps": "instruction", "sinon": "instruction", "finalement": "instruction", "valeur": "expression",
+# Les familles visées par chaque partie (règle `partie`) ; « tout » quand la partie peut viser n'importe quel nœud ; un bloc (corps, sinon,
+# finalement) contient des instructions et des nœuds de mise en forme (commentaires, lignes vides : PLAN-AGENT §11.7)
+BLOC = ["instruction", "mise_en_forme"]
+FAMILLE_VISEE = {"corps": BLOC, "sinon": BLOC, "finalement": BLOC, "valeur": "expression",
                  "cible": "expression", "condition": "expression", "argument": "expression", "fonction": "expression",
                  "base": "expression", "décorateur": "expression", "retour": "expression", "annotation": "expression",
                  "défaut": "expression", "élément": "tout", "clé": "expression", "source": "expression", "filtre": "expression",
@@ -207,7 +217,7 @@ FAMILLE_VISEE = {"corps": "instruction", "sinon": "instruction", "finalement": "
                  "exception": "expression", "cause": "expression", "message": "expression", "type_exception": "expression",
                  "sujet": "expression", "garde": "expression", "début": "expression", "fin": "expression", "pas": "expression",
                  "partie": "expression", "format": "expression", "contexte": "expression", "classe_motif": "expression",
-                 "motif": "motif", "motif_nommé": "motif", "nom": "expression", "commentaire": "structure", "membre": "tout",
+                 "motif": "motif", "motif_nommé": "motif", "nom": "expression", "commentaire": "mise_en_forme", "membre": "tout",
                  "paramètre": "structure", "mot_clé": "structure", "clause": "structure", "importé": "structure",
                  "gestionnaire": "structure", "cas": "structure"}
 
@@ -257,29 +267,33 @@ CONTENANCE = {
     "natifs": ["natif"],
     "externes": ["module_externe", "membre_externe"],
     "dossier": ["dossier", "fichier"],
-    "fichier": ["instruction", "expression", "structure", "motif", "classe", "fonction", "lambda", "compréhension"],
-    "classe": ["instruction", "expression", "structure", "motif", "classe", "fonction", "lambda", "compréhension"],
-    "fonction": ["instruction", "expression", "structure", "motif", "classe", "fonction", "lambda", "compréhension"],
-    "lambda": ["expression", "structure", "lambda", "compréhension"],
-    "compréhension": ["expression", "structure", "lambda", "compréhension"],
+    "fichier": ["instruction", "expression", "structure", "motif", "mise_en_forme", "classe", "fonction", "lambda", "compréhension"],
+    "classe": ["instruction", "expression", "structure", "motif", "mise_en_forme", "classe", "fonction", "lambda", "compréhension"],
+    "fonction": ["instruction", "expression", "structure", "motif", "mise_en_forme", "classe", "fonction", "lambda", "compréhension"],
+    "lambda": ["expression", "structure", "mise_en_forme", "lambda", "compréhension"],
+    "compréhension": ["expression", "structure", "mise_en_forme", "lambda", "compréhension"],
 }
 
 
 # Les gabarits de rendu (takalaya D87, D88) : comment s'écrit un nœud de chaque type à partir de ses parties, en données — le moteur
 # de takalaya ne connaît pas Python. Les choix d'écriture sont ceux d'`ast.unparse` (Python 3.13) : mêmes espaces, mêmes priorités
 # (`_Precedence` : NAMED_EXPR 1, TUPLE 2, YIELD 3, TEST 4, OR 5, AND 6, NOT 7, CMP 8, BOR 9, BXOR 10, BAND 11, SHIFT 12, ARITH 13,
-# TERM 14, FACTOR 15, POWER 16, AWAIT 17, ATOM 18), même ligne vide avant un `def` ou une `class`, `elif` pour un `si` seul dans un
-# `sinon`. Un littéral s'écrit par son texte (`attribut:texte`, tel qu'écrit dans la source), pas par sa valeur. Les commentaires (des
-# parties `commentaire#k`) ne sont nommés par aucun gabarit : un nœud écrit par les seules règles les perd.
+# TERM 14, FACTOR 15, POWER 16, AWAIT 17, ATOM 18), `elif` pour un `si` seul dans un `sinon`. Un littéral s'écrit par son texte
+# (`attribut:texte`, tel qu'écrit dans la source), pas par sa valeur. Les commentaires et les lignes vides sont des éléments du bloc
+# (PLAN-AGENT §11.7) : `commentaire` écrit `\n# …` à l'indentation du bloc (ou à sa `colonne`), `commentaire_de_fin` écrit `  # …` après
+# l'élément qui le précède, `ligne_vide` écrit ses sauts de ligne. Une définition (`def`, `class`) met devant elle les lignes vides du
+# style (`STYLES`) quand l'élément qui la précède n'est ni une ligne vide ni un commentaire (takalaya D106 : `{?←~ligne_vide}`) ; les
+# commentaires d'une expression sur plusieurs lignes (des parties `commentaire#k`) ne sont nommés par aucun gabarit.
 # Exemple : `paramètre` écrit `strict: bool=False` ; `opération_binaire` écrit `(a + b) * c` (la priorité de `+` est 13, le contexte
 # de l'opérande gauche de `*` 14 : parenthèses).
 _OPERANDES_BINAIRES = "+=13 -=13 *=14 @=14 /=14 %=14 //=14 <<=12 >>=12 |=9 ^=10 &=11 **=16"
 GABARITS: dict[str, str] = {
     # les calques
-    "fichier": r"{corps*}",
-    "fonction": r"{@4}\N{décorateur%\n@{.}}\n{?attribut:asynchrone=True}async {;}def {nom}({paramètre*, })[ -> {retour}]:"
+    "fichier": r"{corps»module*}{?!attribut:sans_saut_final}\N{;}",
+    "fonction": r"{@4}{lignes_avant}{décorateur%\n@{.}}\n{?attribut:asynchrone=True}async {;}def {nom}({paramètre*, })[ -> {retour}]:"
                 r"{corps/    }",
-    "classe": r"{@4}\N{décorateur%\n@{.}}\nclass {nom}{?base|mot_clé}({base*, }{?base&mot_clé}, {;}{mot_clé*, }){;}:{corps/    }",
+    "classe": r"{@4}{lignes_avant}{décorateur%\n@{.}}\nclass {nom}{?base|mot_clé}({base*, }{?base&mot_clé}, {;}{mot_clé*, }){;}:"
+              r"{corps/    }",
     "lambda": r"{@4}{#4}lambda[ {paramètre*, }]: {valeur@4}",
     "compréhension": r"{@4}{?attribut:sorte=liste}\[{élément}{clause*}\]{;}{?attribut:sorte=ensemble}\{{élément}{clause*}\}{;}"
                      r"{?attribut:sorte=générateur}({élément}{clause*}){;}{?attribut:sorte=dictionnaire}\{{clé}: {valeur}{clause*}\}{;}",
@@ -328,7 +342,7 @@ GABARITS: dict[str, str] = {
     "valeur_formatée": r"\{{valeur@5}{?attribut:conversion=114}!r{;}{?attribut:conversion=115}!s{;}{?attribut:conversion=97}!a{;}"
                        r"[:{format}]\}",
     "chaîne_formatée": r"{attribut:préfixe}{attribut:guillemet}{partie*}{attribut:guillemet}",
-    "littéral": r"{?attribut:multiligne=True}({attribut:texte}){:}{attribut:texte_fstring|attribut:texte}{;}",
+    "littéral": r"{?attribut:texte_fstring}{attribut:texte_fstring}{:}{?attribut:multiligne=True}({attribut:texte}){:}{attribut:texte}{;}{;}",
     "attribut": r"{objet@18}{?objet~littéral&objet.attribut:sorte=int} {;}.{attribut:nom}",
     "accès_indicé": r"{@4}{objet@18}\[{indice»indice}\]",
     "étoilé": r"*{valeur@9}",
@@ -341,7 +355,9 @@ GABARITS: dict[str, str] = {
                  r"{?attribut:sorte=mot_clé_seul&←attribut:sorte≠mot_clé_seul&←attribut:sorte≠étoile}*, {;}"
                  r"{nom}[: {annotation}][={défaut}]{?attribut:sorte=positionnel_seul&→attribut:sorte≠positionnel_seul}, /{;}",
     "clause_pour": r"{?attribut:asynchrone=True} async for {:} for {;}{cible@2} in {source@5}{filtre% if {.@5}}",
-    "commentaire": r"{attribut:texte}",
+    "commentaire": r"{?attribut:retrait}\N{attribut:retrait}{:}{?attribut:colonne}\N{attribut:colonne× }{:}\n{;}{;}{attribut:texte}",
+    "commentaire_de_fin": r"{?attribut:retrait}{attribut:retrait}{:}{?attribut:espaces}{attribut:espaces× }{:}  {;}{;}{attribut:texte}",
+    "ligne_vide": r"{?attribut:texte}{attribut:texte}{:}{attribut:lignes×" + "\n" + r"}{;}",
     "variable": r"{attribut:nom}", "natif": r"{attribut:nom}", "module_externe": r"{attribut:nom}", "membre_externe": r"{attribut:nom}",
     # les motifs de `match`
     "motif_valeur": r"{valeur}",
@@ -354,6 +370,35 @@ GABARITS: dict[str, str] = {
     "motif_ou": r"{#9}{motif@10* | }",
 }
 
+
+# Les styles d'écriture (PLAN-AGENT §11.8 — un choix de l'utilisateur, `🔸`) : deux jeux de données, le moteur ne change pas. Un style
+# dit (1) les lignes vides qu'une définition (`def`, `class`) met devant elle quand l'élément qui la précède dans son bloc n'est ni une
+# ligne vide ni un commentaire (et qu'elle n'est pas le premier élément du bloc) : `module` au premier niveau d'un fichier, `bloc`
+# ailleurs ; l'analyseur ne range une `ligne_vide` devant une définition que si elle diffère de ce nombre (`ligne_vide{lignes: 0}` si
+# le style en mettrait et qu'il n'y en a pas) ; (2) les gabarits qui changent. `unparse` (le défaut) suit `ast.unparse` : une ligne vide,
+# `strict: bool=False` ; `pep8` : deux lignes vides au premier niveau, une dans une classe, `strict: bool = False`.
+# Exemple : `def a(): …` puis, deux lignes vides plus bas, `def b(): …` au premier niveau : en `pep8`, aucun nœud `ligne_vide` entre les
+# deux ; en `unparse`, `ligne_vide{lignes: 2}`.
+_LIGNES_AVANT = r"{?←~ligne_vide|←~commentaire|←!}{:}{?»module}" + "{module}" + r"{:}" + "{bloc}" + r"{;}{;}"
+STYLES: dict[str, dict] = {
+    "unparse": {"lignes_avant_définition": {"module": 1, "bloc": 1}, "gabarits": {}},
+    "pep8": {"lignes_avant_définition": {"module": 2, "bloc": 1},
+             "gabarits": {"paramètre": GABARITS["paramètre"].replace(r"[={défaut}]", r"{?annotation}[ = {défaut}]{:}[={défaut}]{;}")}},
+}
+STYLE_PAR_DEFAUT = os.environ.get("CORTEX_STYLE_PYTHON", "unparse")
+
+
+def gabarits_du_style(style: str = STYLE_PAR_DEFAUT) -> dict[str, str]:
+    """Les gabarits d'un style : ceux de `GABARITS`, les lignes vides d'avant une définition écrites selon le style, et ses gabarits propres.
+
+    Exemple : `gabarits_du_style("pep8")["paramètre"]` écrit `strict: bool = False` ; en `unparse`, `strict: bool=False`.
+    """
+    regle = STYLES[style]
+    lignes = regle["lignes_avant_définition"]
+    avant = _LIGNES_AVANT.replace("{module}", r"\N" * lignes["module"]).replace("{bloc}", r"\N" * lignes["bloc"])
+    gabarits = {nom: gabarit.replace("{lignes_avant}", avant) for nom, gabarit in GABARITS.items()}
+    gabarits.update(regle["gabarits"])
+    return gabarits
 
 # Les règles statiques simples de typage (PLAN-AGENT §11.5), en données : le type de la valeur d'une expression quand sa forme le dit,
 # sans exécuter. Les noms de type sont ceux qu'écrit la trace d'exécution (`module.Classe`), pour comparer les deux exécuteurs.
@@ -393,7 +438,8 @@ def roles_des_gabarits() -> list[str]:
     Exemple : → [« attribut:alias », « attribut:asynchrone », …].
     """
     import re
-    return sorted({m.group(0) for gabarit in GABARITS.values() for m in re.finditer(r"attribut:[^\s{}|»@*%/×=≠~&#.\[\]]+", gabarit)})
+    return sorted({m.group(0) for gabarit in gabarits_du_style().values()
+                   for m in re.finditer(r"attribut:[^\s{}|»@*%/×=≠~&#.\[\]←→!]+", gabarit)})
 
 
 def types_du_schema() -> dict[str, tuple[str, str, list[str], str]]:
@@ -439,7 +485,7 @@ def parties_du_schema() -> dict[str, dict[str, bool]]:
     return parties
 
 
-def operations_du_schema(rangs: dict[str, int] | None = None) -> list[dict]:
+def operations_du_schema(rangs: dict[str, int] | None = None, style: str = STYLE_PAR_DEFAUT) -> list[dict]:
     """Les opérations qui déclarent `schéma:python` : le schéma, ses types, ses rôles (avec les rôles de rang utilisés), ses règles.
 
     Exemple : `operations_du_schema({"argument": 3})` contient `{"op": "declarer_role", "role": "argument#3", "base": "argument",
@@ -468,8 +514,11 @@ def operations_du_schema(rangs: dict[str, int] | None = None) -> list[dict]:
                                "nombre": "ordonné" if ordonne else "une au plus", "vers": FAMILLE_VISEE.get(role, "tout")})
     for regle in REGLES_DE_RESOLUTION:
         operations.append({"op": "declarer_regle", "schema": s, **regle})
-    for nom, gabarit in sorted(GABARITS.items()):
+    for nom, gabarit in sorted(gabarits_du_style(style).items()):
         operations.append({"op": "declarer_regle", "schema": s, "regle": "rendu", "type": nom, "gabarit": gabarit})
+    operations.append({"op": "declarer_regle", "schema": s, "regle": "lignes_avant_définition", "style": style,
+                       **STYLES[style]["lignes_avant_définition"],
+                       "doc": "les lignes vides qu'une définition met devant elle, au premier niveau (module) et ailleurs (bloc)"})
     return operations
 
 
@@ -494,6 +543,8 @@ class Schema:
     lie_dans_l_englobant: dict[str, str] = field(default_factory=dict)
     implicites: dict[str, set[str]] = field(default_factory=dict)
     arret: str = "fichier"
+    lignes_avant_definition: dict[str, int] = field(default_factory=lambda: dict(STYLES["unparse"]["lignes_avant_définition"]))
+    style: str = "unparse"
 
     @classmethod
     def depuis(cls, operations: list[dict]) -> "Schema":
@@ -524,6 +575,9 @@ class Schema:
                     schema.implicites.setdefault(o["type"], set()).update(o["noms"])
                 elif regle == "arret":
                     schema.arret = o["type"]
+                elif regle == "lignes_avant_définition":
+                    schema.lignes_avant_definition = {"module": o["module"], "bloc": o["bloc"]}
+                    schema.style = o["style"]
         return schema
 
     def famille(self, type_: str) -> str:
@@ -557,8 +611,9 @@ class Schema:
         if voulu == "tout":
             return True
         famille = self.famille(type_cible)
-        # une fonction, une classe sont des instructions ; une lambda, une compréhension sont des expressions ; un nom est une expression
-        return famille == voulu
+        # une fonction, une classe sont des instructions ; une lambda, une compréhension sont des expressions ; un nom est une expression ;
+        # un bloc vise plusieurs familles (instructions et mise en forme)
+        return famille in voulu if isinstance(voulu, list) else famille == voulu
 
     def contient_type(self, type_calque: str, type_membre: str) -> bool:
         """Un calque de `type_calque` peut-il contenir un nœud de `type_membre` ? (règle `contient`, par type ou par famille ; une

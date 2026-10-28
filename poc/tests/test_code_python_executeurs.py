@@ -79,3 +79,43 @@ def test_le_greffon_releve_le_receveur(tmp_path):
                    cwd=tmp_path, env=env, capture_output=True, timeout=120, check=True)
     releves = [r for _, r in json.loads(sortie.read_text())]
     assert {"position": [2, 2, 11, 24], "appelé": "builtins.str.split", "receveur": "builtins.str"} in releves
+
+
+DEPENDANCE = (
+    "def nettoyer(t):\n"
+    "    return t.strip()\n"
+    "\n"
+    "\n"
+    "def lire(t):\n"
+    "    x = nettoyer(t)\n"
+    "    return x.split()\n"
+    "\n"
+    "\n"
+    "def main():\n"
+    "    return lire(' a b ').count('a')\n"
+    "\n"
+    "\n"
+    "def autre(t):\n"
+    "    return t.upper()\n"
+)
+
+
+def test_l_invalidation_suit_les_appelants():
+    """Le type relevé à `x.split()` dans `lire` dépend de `nettoyer` (que `lire` appelle) : une version qui change `nettoyer` le retire, et
+    celui de `main` (qui appelle `lire`) ; celui d'`autre`, qui n'appelle rien, reste."""
+    projet = analyser_sources({"poc/d.py": DEPENDANCE}, modules="poc")
+    t, _ = vers_v3.construire(TK, {"essai": projet.operations()})
+    m = t.m
+    sites = appels(t)
+    faits = Faits(t, "tâche de dépendance")
+    v = m.open_version(None)
+    for texte in ("t.strip()", "x.split()", "lire(' a b ').count('a')", "t.upper()"):
+        faits.ecrire(v, "type_observé", site=sites[texte], receveur="builtins.str", exécuteur="trace", version=v, empreinte="0")
+    m.commit_version(v)                                            # les faits sont une étape ; l'invalidation, la suivante
+    nettoyer = next(c for c in m.calque_path(sites["t.strip()"]) if t.type_de(c) == "fonction")
+    assert faits.invalider(v, nettoyer) == 1                        # le site seul
+    m.rewind_version(v)
+    bilan = faits.invalider_par_dependance(v, {nettoyer})
+    assert bilan["retirés"] == 3 and bilan["par distance"] == {0: 1, 1: 1, 2: 1}, bilan
+    restants = [m.render_rules(faits.partie(f, "site", v)) for f in faits.lire(v, "type_observé")]
+    assert restants == ["t.upper()"]

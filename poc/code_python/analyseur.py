@@ -36,7 +36,8 @@ from pathlib import Path
 from code_python.operations import ecrire_jsonl
 from code_python.portee import Portee, Resolu, deplacer_les_globales, portee_englobante_non_comprehension, resoudre, \
     resoudre_dans_le_fichier, resoudre_nonlocal
-from code_python.schema import ATTRIBUTS_AST, CONTEXTES, NOM_DU_SCHEMA, OPERATEURS, TABLE_AST, Schema, operations_du_schema
+from code_python.schema import ATTRIBUTS_AST, CONTEXTES, NOM_DU_SCHEMA, OPERATEURS, STYLE_PAR_DEFAUT, TABLE_AST, Schema, \
+    operations_du_schema
 
 RACINE_POC = Path(__file__).resolve().parent.parent
 SORTIE = RACINE_POC / "data" / "code_python"
@@ -82,9 +83,12 @@ class Jetons:
     Exemple : sur `def est_date(base):`, `suivant(0, chaine="def")` → le jeton « def » ; le jeton suivant de type NAME → « est_date ».
     """
 
-    def __init__(self, source: bytes, debuts_lignes: list[int]):
+    def __init__(self, source: bytes, debuts_lignes: list[int], bom: int = 0):
         lignes = source.split(b"\n")
         textes = [ligne.decode("utf-8") for ligne in lignes]
+        if bom:                                 # `tokenize` compte les colonnes de la première ligne sans la marque d'ordre des octets
+            textes[0] = textes[0][1:]
+            debuts_lignes = [debuts_lignes[0] + bom] + debuts_lignes[1:]
         self.liste: list[tuple[int, str, int, int]] = []
         for jeton in tokenize_stdlib.tokenize(io.BytesIO(source).readline):
             if jeton.type in (tokenize_stdlib.ENCODING, tokenize_stdlib.ENDMARKER):
@@ -152,7 +156,8 @@ class AnalyseFichier:
             if octet == 10:
                 self.debuts_lignes.append(i + 1)
         self.arbre = ast.parse(source, filename=chemin_relatif, type_comments=False)
-        self.jetons = Jetons(source, self.debuts_lignes)
+        self.bom = 3 if source.startswith(b"\xef\xbb\xbf") else 0     # `ast` et `tokenize` comptent la ligne 1 sans la marque (U+FEFF)
+        self.jetons = Jetons(source, self.debuts_lignes, self.bom)
         self.portees: list[Portee] = []
         self.portee_de: dict[int, Portee] = {}
         self.occurrences: list[tuple[int, str, Portee]] = []
@@ -168,12 +173,15 @@ class AnalyseFichier:
         self.portee = self.nouvelle_portee(self.id, "fichier", nom, None)
         for k, instruction in enumerate(self.arbre.body, 1):
             projet.ajouter_partie(self.id, f"corps#{k}", self.visiter(instruction, self.id))
-        self.attacher_les_commentaires()
+        if source and not source.endswith(b"\n"):
+            projet.noeuds[self.id].attributs["sans_saut_final"] = True      # le gabarit du fichier n'écrit pas le dernier saut de ligne
+        ranges = RangementDesBlocs(self).ranger()
+        self.attacher_les_commentaires(ranges)
 
     # --- les outils ---
 
     def octet(self, ligne: int, colonne: int) -> int:
-        return self.debuts_lignes[ligne - 1] + colonne
+        return self.debuts_lignes[ligne - 1] + colonne + (self.bom if ligne == 1 else 0)
 
     def etendue(self, n: ast.AST) -> tuple[int, int]:
         """Les octets `[début, fin)` d'un nœud ast ; calculés pour ceux qu'`ast` ne situe pas (clause `for`, `with … as`, `case`)."""
@@ -560,9 +568,11 @@ class AnalyseFichier:
 
     # --- les commentaires ---
 
-    def attacher_les_commentaires(self) -> None:
-        """Chaque commentaire devient un nœud `commentaire`, partie du plus petit nœud qui le contient (un littéral excepté : un
-        commentaire entre deux morceaux d'une chaîne concaténée fait partie du texte du littéral)."""
+    def attacher_les_commentaires(self, ranges: set[int]) -> None:
+        """Les commentaires qui ne sont pas des éléments d'un bloc (`ranges` : l'octet de début de ceux qui le sont, PLAN-AGENT §11.7) —
+        ceux d'une expression écrite sur plusieurs lignes, ceux d'entre deux décorateurs — deviennent chacun un nœud `commentaire`,
+        partie `commentaire#k` du plus petit nœud qui le contient (un littéral excepté : un commentaire entre deux morceaux d'une chaîne
+        concaténée fait partie du texte du littéral)."""
         noeuds = self.projet.noeuds
         enfants_tries: dict[int, list[int]] = {}
 
@@ -573,6 +583,8 @@ class AnalyseFichier:
             return enfants_tries[noeud]
 
         for _, texte, debut, fin in self.jetons.commentaires():
+            if debut in ranges:
+                continue
             courant = self.id
             while True:
                 suivant = None
@@ -593,17 +605,343 @@ class AnalyseFichier:
             enfants_tries.pop(courant, None)
 
 
+# Les rôles ordonnés qui forment un bloc d'instructions (un élément par ligne logique, indenté sous un en-tête)
+ROLES_DE_BLOC = ("corps", "sinon", "finalement")
+# Les jetons qui ne disent rien de la structure : un en-tête est le dernier jeton significatif avant la première instruction d'un bloc
+JETONS_DE_MISE_EN_FORME = {tokenize_stdlib.NEWLINE, tokenize_stdlib.NL, tokenize_stdlib.COMMENT, tokenize_stdlib.INDENT,
+                           tokenize_stdlib.DEDENT, tokenize_stdlib.ENDMARKER}
+
+
+@dataclass
+class Bloc:
+    """Un bloc d'instructions : le nœud qui le porte, son rôle (`corps`, `sinon`, `finalement`), ses éléments.
+
+    Exemple : le corps d'`est_date` → Bloc(proprietaire=<est_date>, role="corps", elements=[<docstring>, <return>], entete=162 (la ligne
+    du `:`), retrait="    ", instruction=<est_date>, parent=<bloc du fichier>).
+    """
+
+    proprietaire: int
+    role: str
+    elements: list[int]
+    entete: int = 0                     # la ligne de l'en-tête (le `:`) ; 0 pour le fichier
+    jeton_entete: int | None = None     # l'octet du `:`
+    debut_region: int = 1               # les lignes où un commentaire ou une ligne vide peut appartenir à ce bloc
+    fin_region: int = 0
+    retrait: str = ""                   # les blancs de tête de la ligne de la première instruction
+    instruction: int | None = None      # l'instruction qui porte ce bloc (lui-même pour une fonction ; l'essai pour un gestionnaire)
+    parent: "Bloc | None" = None
+    neufs: list = field(default_factory=list)   # (position, id) des nœuds de mise en forme rangés dans ce bloc
+
+
+class RangementDesBlocs:
+    """Les commentaires et les lignes vides d'un fichier, rangés comme éléments de leur bloc (PLAN-AGENT §11.7).
+
+    À quoi ça sert : un nœud écrit par les seules règles (un nœud neuf en monde B) doit pouvoir redonner ses commentaires et ses lignes
+    vides ; ils deviennent donc des nœuds du bloc, à leur rang parmi les instructions, avec un gabarit chacun (`schema.py`). Trois sortes :
+    - `commentaire` : une ligne qui ne porte qu'un commentaire ; `colonne` (ou `retrait`) s'il n'est pas à l'indentation du bloc ;
+    - `commentaire_de_fin` : un commentaire en fin de ligne logique ; l'élément qui suit l'instruction simple de cette ligne, ou le premier
+      élément du bloc dont c'est l'en-tête (`if x:  # un`) ; `espaces` (ou `retrait`) si l'écart avant `#` n'est pas de deux espaces ;
+    - `ligne_vide` : une suite de lignes vides (`lignes`, et `texte` si elles portent des blancs) ; son étendue est son texte.
+
+    À quel bloc appartient une ligne : au plus profond bloc dont la région la contient, sans être dans une de ses instructions ; si elle
+    suit la dernière instruction de ce bloc (un commentaire après la dernière ligne d'une fonction), elle peut aussi appartenir aux blocs
+    qui l'englobent, jusqu'au premier où une instruction la suit (ou qui est dans l'instruction qui porte le bloc : avant un `else`) ;
+    parmi ceux-là, un commentaire va au plus profond dont l'indentation ne dépasse pas sa colonne, une ligne vide va avec le commentaire
+    qui la suit (sinon au bloc le plus extérieur) ; dans une même suite de lignes, on ne revient jamais vers l'intérieur.
+    Le style (`schema.lignes_avant_definition`) dit les lignes vides qu'une définition met devant elle : la `ligne_vide` qui en a autant
+    n'est pas rangée, et `ligne_vide{lignes: 0}` dit qu'il n'y en a aucune là où le style en mettrait.
+
+    Exemple : `def f():\n    x = 1\n    # fin\n\n\ndef g(): …` → le corps de f : [x = 1, commentaire « # fin »] (f s'étend jusqu'au
+    commentaire) ; le fichier : [f, ligne_vide{lignes: 2}, g] en style `unparse`, [f, g] en style `pep8`.
+    """
+
+    def __init__(self, analyse: AnalyseFichier):
+        self.analyse = analyse
+        self.projet = analyse.projet
+        self.noeuds = analyse.projet.noeuds
+        self.source = analyse.source
+        self.debuts = analyse.debuts_lignes
+        self.nombre_de_lignes = len(self.debuts) - (1 if self.source.endswith(b"\n") else 0)
+        self.jetons = analyse.jetons.liste
+
+    def ligne(self, octet: int) -> int:
+        return bisect.bisect_right(self.debuts, octet)
+
+    def texte_ligne(self, numero: int) -> bytes:
+        fin = self.debuts[numero] if numero < len(self.debuts) else len(self.source)
+        return self.source[self.debuts[numero - 1]:fin].rstrip(b"\n")
+
+    # --- les blocs ---
+
+    def lire_les_blocs(self) -> None:
+        noeuds = self.noeuds
+        identifiants = range(self.analyse.id, self.projet.prochain)
+        self.parent_de: dict[int, int] = {}
+        for i in identifiants:
+            for _, c in noeuds[i].parties:
+                self.parent_de[c] = i
+        self.blocs: list[Bloc] = []
+        self.bloc_de: dict[int, Bloc] = {}          # instruction → le bloc où elle est un élément
+        for i in identifiants:
+            par_role: dict[str, list[tuple[int, int]]] = {}
+            for role, c in noeuds[i].parties:
+                base, _, rang = role.partition("#")
+                if base in ROLES_DE_BLOC and rang:
+                    par_role.setdefault(base, []).append((int(rang), c))
+            if i == self.analyse.id and "corps" not in par_role:
+                par_role["corps"] = []              # un fichier sans instruction (que des commentaires) : son bloc est vide
+            for base, liste in par_role.items():
+                elements = [c for _, c in sorted(liste)]
+                if base == "sinon" and noeuds[i].type == "si" and len(elements) == 1 and noeuds[elements[0]].type == "si" \
+                        and self.source[noeuds[elements[0]].debut:noeuds[elements[0]].debut + 4] == b"elif":
+                    continue                        # un `elif` : ses lignes d'avant appartiennent au bloc qui le précède
+                bloc = Bloc(i, base, elements)
+                self.blocs.append(bloc)
+                for e in elements:
+                    self.bloc_de[e] = bloc
+        debuts_jetons = [j[2] for j in self.jetons]
+        for bloc in self.blocs:
+            if not bloc.elements:
+                continue
+            premier = noeuds[bloc.elements[0]]
+            debut_ligne = self.debuts[self.ligne(premier.debut) - 1]
+            bloc.retrait = self.source[debut_ligne:premier.debut].decode("utf-8")
+            if bloc.proprietaire == self.analyse.id:
+                continue
+            k = bisect.bisect_left(debuts_jetons, premier.debut) - 1
+            while k >= 0 and self.jetons[k][0] in JETONS_DE_MISE_EN_FORME:
+                k -= 1
+            bloc.jeton_entete = self.jetons[k][2]
+            bloc.entete = self.ligne(bloc.jeton_entete)
+            bloc.debut_region = bloc.entete + 1
+        self.sous_blocs: dict[int | None, list[Bloc]] = {}
+        for bloc in self.blocs:
+            instruction = bloc.proprietaire if bloc.proprietaire != self.analyse.id else None
+            while instruction is not None and instruction not in self.bloc_de:
+                instruction = self.parent_de.get(instruction)
+            bloc.instruction = instruction
+            bloc.parent = self.bloc_de.get(instruction) if instruction is not None else None
+            self.sous_blocs.setdefault(instruction, []).append(bloc)
+        significatifs = [j[2] for j in self.jetons if j[0] not in JETONS_DE_MISE_EN_FORME]
+        for instruction, blocs in self.sous_blocs.items():
+            blocs.sort(key=lambda b: noeuds[b.elements[0]].debut if b.elements else 0)
+            for k, bloc in enumerate(blocs):
+                if instruction is None:
+                    bloc.fin_region = self.nombre_de_lignes
+                elif k + 1 < len(blocs):
+                    bloc.fin_region = blocs[k + 1].entete - 1
+                else:
+                    j = bisect.bisect_left(significatifs, noeuds[instruction].fin)
+                    bloc.fin_region = (self.ligne(significatifs[j]) - 1) if j < len(significatifs) else self.nombre_de_lignes
+        self.bloc_du_fichier = next((b for b in self.sous_blocs.get(None, [])), None)
+
+    def derniere_ligne(self, instruction: int) -> int:
+        n = self.noeuds[instruction]
+        return self.ligne(max(n.debut, n.fin - 1))
+
+    def fin_etendue(self, instruction: int) -> int:
+        """La dernière ligne d'une instruction, les régions de ses blocs comprises (un commentaire après sa dernière ligne)."""
+        fin = self.derniere_ligne(instruction)
+        for bloc in self.sous_blocs.get(instruction, []):
+            fin = max(fin, bloc.fin_region)
+        return fin
+
+    def chaine(self, ligne: int) -> list[Bloc] | None:
+        """Les blocs candidats d'une ligne de commentaire ou vide, du plus profond au plus extérieur ; None : la ligne est dans une
+        instruction (une expression sur plusieurs lignes, entre deux décorateurs) et n'appartient à aucun bloc."""
+        bloc = self.bloc_du_fichier
+        if bloc is None:
+            return None
+        while True:
+            dedans = None
+            for e in bloc.elements:
+                if self.ligne(self.noeuds[e].debut) <= ligne <= self.fin_etendue(e):
+                    dedans = e
+                    break
+            if dedans is None:
+                break
+            suivant = next((b for b in self.sous_blocs.get(dedans, []) if b.debut_region <= ligne <= b.fin_region), None)
+            if suivant is None:
+                return None
+            bloc = suivant
+        chaine = [bloc]
+        while bloc.elements:
+            dernier = bloc.elements[-1]
+            if ligne <= self.derniere_ligne(dernier) or ligne < self.ligne(self.noeuds[bloc.elements[0]].debut):
+                break                               # une instruction du bloc suit la ligne
+            if bloc.instruction is None or ligne <= self.derniere_ligne(bloc.instruction) or bloc.parent is None:
+                break                               # la ligne est dans l'instruction qui porte le bloc (avant un `else`)
+            bloc = bloc.parent
+            chaine.append(bloc)
+        return chaine
+
+    # --- le rangement ---
+
+    def ranger(self) -> set[int]:
+        """Range les commentaires et les lignes vides dans leurs blocs ; rend l'octet de début de chaque commentaire rangé."""
+        self.lire_les_blocs()
+        ranges: set[int] = set()
+        commentaires = {j[2]: j for j in self.jetons if j[0] == tokenize_stdlib.COMMENT}
+        debut_de_ligne_commentee = {}
+        for debut, j in commentaires.items():
+            ligne = self.ligne(debut)
+            if not self.source[self.debuts[ligne - 1]:debut].strip():
+                debut_de_ligne_commentee[ligne] = j
+        # les lignes seules : vides ou commentaires, par suites de lignes consécutives
+        lignes = [n for n in range(1, self.nombre_de_lignes + 1)
+                  if n in debut_de_ligne_commentee or not self.texte_ligne(n).strip()]
+        suites: list[list[int]] = []
+        for n in lignes:
+            if suites and suites[-1][-1] == n - 1:
+                suites[-1].append(n)
+            else:
+                suites.append([n])
+        for suite in suites:
+            chaine = self.chaine(suite[0])
+            if chaine is None:
+                continue
+            limite, en_attente, choix = 0, [], []
+            for n in suite:
+                if n not in debut_de_ligne_commentee:
+                    en_attente.append(n)
+                    continue
+                jeton = debut_de_ligne_commentee[n]
+                colonne = len(self.source[self.debuts[n - 1]:jeton[2]].decode("utf-8"))
+                k = next((i for i in range(limite, len(chaine)) if len(chaine[i].retrait) <= colonne), len(chaine) - 1)
+                choix += [(m, k) for m in en_attente] + [(n, k)]
+                en_attente, limite = [], k
+            choix += [(m, len(chaine) - 1) for m in en_attente]
+            vides: list[int] = []
+            for position, (n, k) in enumerate(choix):
+                if n in debut_de_ligne_commentee:
+                    jeton = debut_de_ligne_commentee[n]
+                    self.ajouter_commentaire(chaine[k], jeton)
+                    ranges.add(jeton[2])
+                    continue
+                vides.append(n)
+                fin_de_suite = position + 1 == len(choix) or choix[position + 1][0] in debut_de_ligne_commentee \
+                    or choix[position + 1][1] != k
+                if fin_de_suite:
+                    self.ajouter_lignes_vides(chaine[k], vides)
+                    vides = []
+        # les commentaires de fin de ligne logique
+        fins_simples: dict[int, int] = {}
+        for bloc in self.blocs:
+            for e in bloc.elements:
+                if e not in self.sous_blocs:
+                    fins_simples[self.noeuds[e].fin] = e
+        entetes = {bloc.jeton_entete: bloc for bloc in self.blocs if bloc.jeton_entete is not None}
+        for k, jeton in enumerate(self.jetons):
+            if jeton[0] != tokenize_stdlib.COMMENT or self.ligne(jeton[2]) in debut_de_ligne_commentee:
+                continue
+            if k + 1 >= len(self.jetons) or self.jetons[k + 1][0] != tokenize_stdlib.NEWLINE or k == 0:
+                continue
+            avant = self.jetons[k - 1]
+            if avant[3] in fins_simples:
+                instruction = fins_simples[avant[3]]
+                bloc, position = self.bloc_de[instruction], avant[3]
+            elif avant[1] == ":" and avant[2] in entetes:
+                bloc, position = entetes[avant[2]], avant[3]
+            else:
+                continue
+            ecart = self.source[avant[3]:jeton[2]].decode("utf-8")
+            attributs = {"texte": jeton[1]}
+            if ecart.strip(" "):
+                attributs["retrait"] = ecart
+            elif len(ecart) != 2:
+                attributs["espaces"] = len(ecart)
+            identifiant = self.creer(bloc, "commentaire_de_fin", attributs, jeton[2], jeton[3])
+            bloc.neufs.append((position, 0, identifiant))
+            ranges.add(jeton[2])
+        self.ecrire_les_blocs()
+        return ranges
+
+    def creer(self, bloc: Bloc, type_: str, attributs: dict, debut: int, fin: int) -> int:
+        proprietaire = self.noeuds[bloc.proprietaire]
+        calque = bloc.proprietaire if proprietaire.est_calque else proprietaire.calque
+        return self.analyse.creer(type_, calque, attributs, [], debut, fin)
+
+    def ajouter_commentaire(self, bloc: Bloc, jeton: tuple) -> None:
+        n = self.ligne(jeton[2])
+        retrait = self.source[self.debuts[n - 1]:jeton[2]].decode("utf-8")
+        attributs = {"texte": jeton[1]}
+        if retrait != bloc.retrait:
+            if retrait.strip(" "):
+                attributs["retrait"] = retrait      # une tabulation
+            else:
+                attributs["colonne"] = len(retrait)
+        identifiant = self.creer(bloc, "commentaire", attributs, jeton[2], jeton[3])
+        bloc.neufs.append((jeton[2], 1, identifiant))
+
+    def ajouter_lignes_vides(self, bloc: Bloc, lignes: list[int]) -> None:
+        """Une suite de lignes vides consécutives : `ligne_vide{lignes: n}` ; son étendue est son texte : du saut de ligne qui termine la
+        ligne d'avant à celui qui termine la dernière ligne vide (exclu : il est le saut que la règle de l'élément suivant écrit), un
+        `\\n` et les blancs de chaque ligne (takalaya D107 : un nœud fait de blancs garde son texte et son étendue)."""
+        premiere, derniere = lignes[0], lignes[-1]
+        debut = self.debuts[premiere - 1] - 1
+        point = self.debuts[derniere] - 1 if derniere < len(self.debuts) else len(self.source)
+        if premiere == 1:           # au début du fichier : aucune ligne avant ; le premier saut est celui que le rendu seul retire (D107)
+            texte = "\n" + self.source[:point].decode("utf-8")
+        else:
+            texte = self.source[debut:point].decode("utf-8")
+        attributs = {"lignes": len(lignes)}
+        if texte != "\n" * len(lignes):
+            attributs["texte"] = texte
+        identifiant = self.creer(bloc, "ligne_vide", attributs, max(debut, 0), point)
+        bloc.neufs.append((max(debut, 0), 0, identifiant))
+
+    def ecrire_les_blocs(self) -> None:
+        """Chaque bloc : ses éléments (instructions et nœuds de mise en forme) dans l'ordre du texte, la règle du style appliquée devant
+        chaque définition, puis les parties du nœud qui le porte renumérotées ; le nœud (et ses ancêtres) s'étend jusqu'à son dernier
+        élément."""
+        noeuds = self.noeuds
+        defaut = self.analyse.schema.lignes_avant_definition
+        for bloc in self.blocs:
+            liste = sorted([(noeuds[e].debut, 1, e) for e in bloc.elements] + bloc.neufs)
+            elements = [e for _, _, e in liste]
+            voulu = defaut["module"] if bloc.proprietaire == self.analyse.id else defaut["bloc"]
+            sortie: list[int] = []
+            for e in elements:
+                if noeuds[e].type in ("fonction", "classe") and noeuds[e].est_calque and voulu:
+                    precedent = sortie[-1] if sortie else None
+                    if precedent is not None and noeuds[precedent].type == "ligne_vide":
+                        avant = sortie[-2] if len(sortie) >= 2 else None
+                        vide = noeuds[precedent].attributs
+                        if avant is not None and noeuds[avant].type != "commentaire" and vide["lignes"] == voulu and "texte" not in vide:
+                            del noeuds[sortie.pop()]    # les lignes vides du style : la règle les écrit ; le nœud n'existe pas
+                    elif precedent is not None and noeuds[precedent].type != "commentaire":
+                        point = self.debuts[self.ligne(noeuds[e].debut) - 1] - 1
+                        sortie.append(self.creer(bloc, "ligne_vide", {"lignes": 0}, point, point))
+                sortie.append(e)
+            if sortie == bloc.elements:
+                continue
+            proprietaire = noeuds[bloc.proprietaire]
+            autres = [(r, c) for r, c in proprietaire.parties if r.partition("#")[0] != bloc.role]
+            place = next((i for i, (r, _) in enumerate(proprietaire.parties) if r.partition("#")[0] == bloc.role),
+                         len(proprietaire.parties))
+            avant = [(r, c) for r, c in proprietaire.parties[:place] if r.partition("#")[0] != bloc.role]
+            proprietaire.parties = avant + [(f"{bloc.role}#{k}", e) for k, e in enumerate(sortie, 1)] + autres[len(avant):]
+            for k in range(1, len(sortie) + 1):
+                self.projet.compter_rang(f"{bloc.role}#{k}")
+            fin = max(noeuds[e].fin for e in sortie)
+            courant: int | None = bloc.proprietaire
+            while courant is not None and noeuds[courant].fin is not None and noeuds[courant].fin < fin:
+                noeuds[courant].fin = fin
+                courant = self.parent_de.get(courant)
+
+
 class Projet:
     """Un dépôt analysé : tous ses nœuds, ses calques, ses fichiers, et la résolution entre fichiers.
 
     Exemple : `Projet("cortex-poc").analyser()` puis `.ecrire(SORTIE / "cortex-poc")`.
     """
 
-    def __init__(self, nom: str, config: dict | None = None, schema: Schema | None = None):
+    def __init__(self, nom: str, config: dict | None = None, schema: Schema | None = None, style: str | None = None):
         self.nom = nom
+        self.style = style or STYLE_PAR_DEFAUT          # le style d'écriture (schema.STYLES) : les gabarits et les lignes vides d'avant un def
         self.config = config or PROJETS[nom]
         self.racine: Path = self.config["racine"]
-        self.schema = schema or Schema.depuis(operations_du_schema())
+        self.schema = schema or Schema.depuis(operations_du_schema(style=self.style))
         self.noeuds: dict[int, Noeud] = {}
         self.prochain = 1
         self.rangs: Counter = Counter()
@@ -681,7 +1019,7 @@ class Projet:
             parent = self.dossier(chemin.rsplit("/", 1)[0]) if "/" in chemin else self.projet
             try:
                 analyse = AnalyseFichier(self, chemin, sources[chemin], parent)
-            except (SyntaxError, NotImplementedError, ValueError, UnicodeDecodeError) as erreur:
+            except (SyntaxError, NotImplementedError, ValueError, UnicodeDecodeError, tokenize_stdlib.TokenError) as erreur:
                 self.echecs[chemin] = f"{type(erreur).__name__}: {erreur}"
                 continue
             self.fichiers[chemin] = analyse
@@ -796,9 +1134,14 @@ class Projet:
         paquet = self.module_de.get(analyse.id, "")
         if not analyse.chemin.endswith("__init__.py"):
             paquet = paquet.rsplit(".", 1)[0] if "." in paquet else ""
+        hors_de_la_racine = False
         for _ in range(info.niveau - 1):
+            hors_de_la_racine |= "." not in paquet
             paquet = paquet.rsplit(".", 1)[0] if "." in paquet else ""
-        return ".".join(x for x in (paquet, info.module) if x)
+        absolu = ".".join(x for x in (paquet, info.module) if x)
+        if hors_de_la_racine or not absolu:
+            return "." * info.niveau + (info.module or "")    # au-delà de la racine des modules : le nom relatif, introuvable
+        return absolu
 
     def membre(self, cible: tuple, nom: str, analyse: AnalyseFichier | None = None) -> tuple:
         """Le nom `nom` pris dans un module (`from M import nom`, `M.nom`).
@@ -808,7 +1151,8 @@ class Projet:
         """
         sorte, identifiant = cible
         if sorte == "externe":
-            return ("externe", self.externe(self.noeuds[identifiant].attributs["nom"] + "." + nom, module=False))
+            module = self.noeuds[identifiant].attributs["nom"]
+            return ("externe", self.externe(module + ("" if module.endswith(".") else ".") + nom, module=False))
         if sorte != "interne":
             return ("non_resolu", "module inconnu")
         noeud = self.noeuds[identifiant]
@@ -962,25 +1306,25 @@ class Projet:
             return ("inconnu", "nom non résolu")
         if noeud.type == "attribut":
             objet = dict(noeud.parties)["objet"]
-            return self.membre_de_valeur(self.valeur(objet, portee, profondeur), noeud.attributs["nom"])
+            return self.membre_de_valeur(self.valeur(objet, portee, profondeur), noeud.attributs["nom"], profondeur + 1)
         if noeud.type in ("fonction", "classe"):
             return (noeud.type, expression)
         return ("inconnu", f"expression {noeud.type}")
 
-    def membre_de_valeur(self, valeur: tuple, nom: str) -> tuple:
+    def membre_de_valeur(self, valeur: tuple, nom: str, profondeur: int = 0) -> tuple:
         """L'attribut `nom` d'une valeur connue : le membre d'un module ou d'un paquet, la méthode d'une classe (bases du dépôt comprises),
-        le nom d'un module externe."""
+        le nom d'un module externe. `profondeur` suit la chaîne (`json = json.JSONEncoder` dans un fichier `json.py` boucle sinon)."""
         sorte = valeur[0]
         if sorte == "module" or sorte == "paquet":
             cible = self.membre(("interne", valeur[1]), nom)
             if cible[0] in ("symbole", "interne"):
-                return self.valeur_du_symbole(cible[1])
+                return self.valeur_du_symbole(cible[1], profondeur)
             return ("inconnu", "membre absent du module")
         if sorte in ("classe", "instance"):
             symbole = self.chercher_dans_la_classe(valeur[1], nom, set())
             if symbole is None:
                 return ("inconnu", "attribut d'instance" if sorte == "instance" else "membre absent de la classe")
-            return self.valeur_du_symbole(symbole)
+            return self.valeur_du_symbole(symbole, profondeur)
         if sorte == "externe":
             return ("externe", self.externe(self.noeuds[valeur[1]].attributs["nom"] + "." + nom, module=False))
         return ("inconnu", "attribut d'une valeur inconnue")
@@ -1134,7 +1478,7 @@ class Projet:
         denotations_par_calque: dict[int, list] = {}
         for etiquette, symbole, calque in self.denotations:
             denotations_par_calque.setdefault(calque, []).append((etiquette, symbole))
-        ecrire_jsonl(dossier / "schema_python.jsonl", operations_du_schema(dict(self.rangs)))
+        ecrire_jsonl(dossier / "schema_python.jsonl", operations_du_schema(dict(self.rangs), self.style))
         ecrire_jsonl(dossier / "_projet.jsonl", self.operations_du_projet(denotations_par_calque))
         total = 0
         for chemin, analyse in self.fichiers.items():
@@ -1151,7 +1495,7 @@ class Projet:
         denotations_par_calque: dict[int, list] = {}
         for etiquette, symbole, calque in self.denotations:
             denotations_par_calque.setdefault(calque, []).append((etiquette, symbole))
-        operations = operations_du_schema(dict(self.rangs)) + self.operations_du_projet(denotations_par_calque)
+        operations = operations_du_schema(dict(self.rangs), self.style) + self.operations_du_projet(denotations_par_calque)
         for analyse in self.fichiers.values():
             operations += self.operations_du_fichier(analyse, denotations_par_calque)
         return operations
@@ -1228,24 +1572,25 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--projet", default="tous", choices=[*PROJETS, "tous"])
     parser.add_argument("--sortie", type=Path, default=SORTIE)
+    parser.add_argument("--style", default=STYLE_PAR_DEFAUT, help="le style d'écriture (schema.STYLES : unparse, pep8)")
     arguments = parser.parse_args()
     for nom in (PROJETS if arguments.projet == "tous" else [arguments.projet]):
         debut = time.time()
-        projet = Projet(nom).analyser()
+        projet = Projet(nom, style=arguments.style).analyser()
         rapport = projet.ecrire(arguments.sortie / nom)
         print(json.dumps({k: rapport[k] for k in ("projet", "fichiers", "echecs", "noeuds", "calques", "operations_fichiers")},
                          ensure_ascii=False), f"{time.time() - debut:.1f} s")
         print(json.dumps(rapport["compteurs"], ensure_ascii=False))
 
 
-def analyser_sources(sources: dict[str, str | bytes], modules: str = "p") -> Projet:
+def analyser_sources(sources: dict[str, str | bytes], modules: str = "p", style: str | None = None) -> Projet:
     """Analyse des sources données en mémoire (chemin relatif → texte), comme un petit dépôt dont la racine des modules est `modules`.
 
     Exemple : `analyser_sources({"p/m.py": "def f(a, b):\\n    return f(b, a)\\n"})` → le projet analysé (pour les tests).
     """
     config = {"racine": Path("/nonexistent"), "dossier": modules, "modules": modules, "exclus": []}
     octets = {chemin: (texte.encode("utf-8") if isinstance(texte, str) else texte) for chemin, texte in sources.items()}
-    return Projet("essai", config).analyser(sources=octets)
+    return Projet("essai", config, style=style).analyser(sources=octets)
 
 
 if __name__ == "__main__":

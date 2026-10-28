@@ -63,6 +63,7 @@ from pathlib import Path
 
 from code_python.analyseur import RACINE_POC, SORTIE
 from code_python.operations import Index, base_du_role, lire_dossier
+from code_python.portee import NATIFS
 from code_python.questions import GABARITS, LIAISONS, PREFIXES
 from code_python.rendu import appliquer, plages_permises, seuls_les_octets_concernes
 from code_python.schema import roles_des_gabarits
@@ -169,6 +170,13 @@ class Traducteur:
                 regles.append(o)
         if self.natifs is None:
             self.natifs = self.m.create_calque(self.schema, self.types["natifs"], "python:natifs")
+            # tous les noms natifs du langage (le module builtins), pas seulement ceux que le dépôt emploie : un nœud neuf d'une version
+            # (`isinstance` écrit pour la première fois) trouve le sien (PLAN-AGENT §11.9) ; un natif que l'analyseur crée est le même nœud
+            # (même composé), sa dénotation la même
+            attribut_nom = self.role("attribut:nom")
+            for nom in sorted(NATIFS):
+                natif, _ = self.m.compound_in(self.natifs, self.types["natif"], [(attribut_nom, self.valeur(nom))], 1)
+                self.m.denote_in_calque(self.natifs, nom, natif)
         par_famille = defaultdict(list)                  # pour `vers` : tous les types de la famille
         noeuds_par_famille = defaultdict(list)           # pour `contient` : ses types de sorte `nœud` (un calque contenu se nomme)
         for nom, famille in self.familles_de_type.items():
@@ -186,8 +194,9 @@ class Traducteur:
                 else:                                    # « une au plus » : `accepte{au_plus: 1}` (D82 ; l'ancien `unique`)
                     self.regle(self.types[o["type"]], r["accepte"], self.role(o["role"]), au_plus=1)
                 if o["vers"] != "tout":
-                    for cible in par_famille[o["vers"]]:
-                        self.regle(self.role(o["role"]), r["vers"], cible)
+                    for famille in (o["vers"] if isinstance(o["vers"], list) else [o["vers"]]):    # un bloc : instructions et mise en forme
+                        for cible in par_famille[famille]:
+                            self.regle(self.role(o["role"]), r["vers"], cible)
             elif o["regle"] == "invisible_depuis_l_interieur":
                 for cache in o["types"]:                 # « depuis tout calque contenu » : la cible `calque` (la nature, D75)
                     self.regle(self.types[cache], r["invisible_depuis"], self.m.vocabulary_id("calque"))
@@ -254,6 +263,12 @@ class Traducteur:
             return self.natifs
         parent = ids[o["parent"]] if o.get("parent") is not None else None
         nom = o["nom"]
+        if (o.get("parent"), nom) in self.denotes_autrement and self.denotes_autrement[(o.get("parent"), nom)] != o["id"]:
+            # le nom du calque dénote un autre symbole dans le parent : une fonction définie deux fois (`@property` puis `@x.setter`),
+            # ou liée aussi par un import (`try: from m import f` / `except: def f(…)`) — le symbole est une `variable` qui porte ce
+            # nom (create_calque le dénoterait aussi) ; le calque prend son nom suivi de son octet
+            nom = f"{nom}@{etendues[o['id']]['debut']}" if o["id"] in etendues else f"{nom}@#{o['id']}"
+            self.bilan["calques renommés (nom dénotant un autre symbole)"] += 1
         if (parent, nom) in self.noms_pris:
             nom = f"{nom}@{etendues[o['id']]['debut']}" if o["id"] in etendues else f"{nom}@#{o['id']}"
             self.bilan["calques renommés (nom déjà pris dans le parent)"] += 1
@@ -308,6 +323,7 @@ class Traducteur:
         self.declarer([o for o in operations if o["op"].startswith("declarer_")])
         self.regles_d_attributs(operations)
         etendues = {o["noeud"]: o for o in operations if o["op"] == "etendue"}
+        self.denotes_autrement = {(o["calque"], o["etiquette"]): o["noeud"] for o in operations if o["op"] == "denoter"}
         textes = {o["calque"]: o["texte"] for o in operations if o["op"] == "texte_source"}
         differes = []
         for o in operations:
@@ -344,6 +360,9 @@ class Traducteur:
                     and index_de_type[o["de"]]["attributs"].get("nom") == "*" and self.m.calque_type(ids[o["vers"]]) is not None \
                     and not self.m.is_compound(ids[o["vers"]]):      # un module externe (un composé) n'est pas un calque à importer
                 fichier = self.calque_fichier(ids[index_de_type[o["de"]]["calque"]])
+                if fichier == ids[o["vers"]]:            # `from subprocess import *` dans …/subprocess.py lancé en script : lui-même (D13)
+                    self.bilan["import * de soi-même sauté"] += 1
+                    continue
                 self.m.import_calque(fichier, ids[o["vers"]])
                 self.bilan["import *"] += 1
         return projet
@@ -370,7 +389,7 @@ class Traducteur:
 
 # ═══════════════════════════════ l'aller-retour ═══════════════════════════════
 
-FEUILLES = {"nom": "nom", "littéral": "texte", "commentaire": "texte"}
+FEUILLES = {"nom": "nom", "littéral": "texte", "commentaire": "texte", "commentaire_de_fin": "texte"}
 
 
 def rendre_par_les_feuilles(t: Traducteur, fichier: int) -> tuple[str, set[int], int]:

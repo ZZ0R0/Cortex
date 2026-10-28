@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 
 from code_python.operations import Index
 
-FEUILLES = {"nom", "littéral", "commentaire"}
+FEUILLES = {"nom", "littéral", "commentaire", "commentaire_de_fin"}
 
 
 @dataclass

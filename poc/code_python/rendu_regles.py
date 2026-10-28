@@ -3,11 +3,12 @@
 À quoi ça sert : en monde B (PLAN-AGENT §8.4 point 2), le modèle de Cortex écrit des opérations sur les nœuds et takalaya rend le texte.
 Un nœud neuf n'a pas de texte source : il est écrit par la règle de rendu de son type (`schema.py`, `GABARITS`). Ce module mesure ce
 que ces règles écrivent, sur les fichiers de `poc/` et `test_takalaya.py` rejoués dans une base V3 (`vers_v3.py`) :
-(a) chaque fichier écrit par les SEULES règles (`render_rules`, sans aucun texte source) contre `ast.unparse` du même fichier — le sens
-    (les deux textes donnent le même arbre `ast`) et le texte (identique caractère pour caractère à `ast.unparse`, les littéraux
-    écrits comme dans la source : un littéral s'écrit par son texte, pas par sa valeur) ; les écarts rangés par type de nœud ;
-(b) les lignes du texte d'origine que le rendu par les règles ne redonne pas (blancs, commentaires, coupures de ligne : ce qu'un nœud
-    neuf écrit par les règles perd ; une mesure, pas un objectif) ;
+(a) chaque fichier écrit par les SEULES règles (`render_rules`, sans aucun texte source) contre l'original — le sens (les deux textes
+    donnent le même arbre `ast`) et le texte (identique caractère pour caractère à l'original ; depuis PLAN-AGENT §11.7, les
+    commentaires et les lignes vides sont des nœuds du bloc et s'écrivent) ; les écarts rangés par type de nœud ;
+(b) les lignes du texte d'origine que le rendu par les règles ne redonne pas, rangées : vide, commentaire seul, ligne d'une
+    instruction coupée sur plusieurs lignes (réécrite sur une), autre (espaces, parenthèses) — ce qu'un nœud neuf écrit par les règles
+    perd ; une mesure, pas un objectif ;
 (c) la modification d'`est_date` (poc/ingestion/dates.py) dans une version : le paramètre `strict: bool = False` et une instruction
     neuve qui contient un appel neuf (`if strict:` / `assert isinstance(base, str)`), écrits par les seules opérations de takalaya
     (aucun texte donné) ; `render_source` ne change que ces lignes ; le fichier compile ; `tests/test_dates.py` passe ; `rewind_version`
@@ -88,18 +89,48 @@ def reference(source: str, noeud: ast.AST | None = None) -> str:
 def meme_sens(texte: str, original: str) -> bool:
     """Les deux textes donnent-ils le même arbre `ast` (sans les positions) ?"""
     try:
-        return ast.dump(ast.parse(texte)) == ast.dump(ast.parse(original))
+        return ast.dump(ast.parse(texte.lstrip("\ufeff"))) == ast.dump(ast.parse(original.lstrip("\ufeff")))
     except SyntaxError:
         return False
 
 
+def lignes_coupees(original: str) -> set[int]:
+    """Les numéros (depuis 0) des lignes qui appartiennent à une instruction simple, ou à l'en-tête d'une instruction composée, écrite
+    sur plusieurs lignes (`x = f(a,` / `      b)`) : la règle les réécrit sur une seule.
+
+    Exemple : `MOIS = {"january": 1,` / `        "october": 10}` → les deux lignes.
+    """
+    coupees: set[int] = set()
+    try:
+        arbre = ast.parse(original.lstrip("\ufeff"))
+    except SyntaxError:
+        return coupees
+    for noeud in ast.walk(arbre):
+        if not isinstance(noeud, ast.stmt):
+            continue
+        corps = [x for champ in ("body", "orelse", "handlers", "finalbody", "cases") for x in (getattr(noeud, champ, None) or [])]
+        debut = noeud.lineno if not getattr(noeud, "decorator_list", None) else noeud.lineno
+        fin = (min(x.lineno for x in corps) - 1) if corps else noeud.end_lineno
+        if fin > debut:
+            coupees.update(range(debut - 1, fin))
+    return coupees
+
+
 def lignes_differentes(rendu: str, original: str) -> tuple[int, int, Counter]:
     """Les lignes de l'original absentes du rendu (supprimées ou modifiées, par `difflib`), leur nombre, le nombre de lignes de
-    l'original, et ces lignes rangées : vide, commentaire seul, autre (une ligne de code dont la mise en forme change : coupure,
-    espaces, commentaire en fin de ligne, parenthèses)."""
+    l'original, et ces lignes rangées : vide, commentaire seul, coupée (une instruction écrite sur plusieurs lignes, réécrite sur une),
+    autre (espaces, parenthèses, une instruction sur la ligne d'un en-tête)."""
     lignes = original.splitlines()
-    perdues = [ligne[2:] for ligne in difflib.ndiff(lignes, rendu.splitlines()) if ligne.startswith("- ")]
-    sortes = Counter("vide" if not ligne.strip() else "commentaire seul" if ligne.strip().startswith("#") else "autre" for ligne in perdues)
+    coupees = lignes_coupees(original)
+    perdues = []
+    numero = 0
+    for ligne in difflib.ndiff(lignes, rendu.splitlines()):
+        if ligne.startswith("- "):
+            perdues.append((numero, ligne[2:]))
+        if ligne.startswith(("- ", "  ")):
+            numero += 1
+    sortes = Counter("vide" if not ligne.strip() else "commentaire seul" if ligne.strip().startswith("#")
+                     else "coupée" if n in coupees else "autre" for n, ligne in perdues)
     return len(perdues), len(lignes), sortes
 
 
@@ -150,7 +181,6 @@ def ecarts_par_type(t: Traducteur, fichier: int, source: str) -> Counter:
 def mesurer_le_rendu(t: Traducteur, exemples: int = 12) -> dict:
     """(a) et (b) sur tous les fichiers de la base : rendu par les seules règles contre la référence et contre l'original."""
     bilan = Counter()
-    ecarts = Counter()
     differents: list[dict] = []
     debut = time.perf_counter()
     for projet, fichiers in t.fichiers.items():
@@ -159,9 +189,7 @@ def mesurer_le_rendu(t: Traducteur, exemples: int = 12) -> dict:
             rendu = t.m.render_rules(fichier)
             bilan["fichiers"] += 1
             bilan["même sens que l'original (ast.dump)"] += meme_sens(rendu, original)
-            attendu = reference(original)
-            identique = rendu == attendu
-            bilan["texte identique à ast.unparse (littéraux de la source)"] += identique
+            bilan["texte identique à l'original"] += rendu == original
             perdues, total, sortes = lignes_differentes(rendu, original)
             bilan["lignes de l'original"] += total
             bilan["lignes de l'original que le rendu ne redonne pas"] += perdues
@@ -169,13 +197,12 @@ def mesurer_le_rendu(t: Traducteur, exemples: int = 12) -> dict:
                 bilan[f"… dont {sorte}"] += nombre
             bilan["lignes de l'original : commentaires seuls"] += sum(1 for ligne in original.splitlines() if ligne.strip().startswith("#"))
             bilan["lignes de l'original : vides"] += sum(1 for ligne in original.splitlines() if not ligne.strip())
-            if not identique:
-                ecarts.update(ecarts_par_type(t, fichier, original))
+            if rendu != original:
                 if len(differents) < exemples:
-                    diff = [l for l in difflib.unified_diff(attendu.splitlines(), rendu.splitlines(), lineterm="", n=0)][2:8]
-                    differents.append({"fichier": f"{projet}:{t.m.name(fichier)}", "diff (référence → règles)": diff})
+                    diff = [l for l in difflib.unified_diff(original.splitlines(), rendu.splitlines(), lineterm="", n=0)][2:8]
+                    differents.append({"fichier": f"{projet}:{t.m.name(fichier)}", "diff (original → règles)": diff})
     bilan["secondes"] = round(time.perf_counter() - debut, 1)
-    return {**bilan, "écarts par type (le plus petit nœud fautif)": dict(ecarts.most_common()), "exemples": differents}
+    return {**bilan, "exemples": differents}
 
 
 # ═══════════════════════════════ (c) la modification d'est_date par les seules opérations ═══════════════════════════════
@@ -298,12 +325,88 @@ def mesurer_la_version_avant_fold(t: Traducteur, projet: str = "cortex-poc") -> 
     return {"la version change le texte": change, "rewind_version : fichier identique": retour}
 
 
+# ═══════════════════════════════ les deux styles, sur un même état du dépôt (PLAN-AGENT §11.8) ═══════════════════════════════
+
+def _un_fichier_par_les_regles(paquet: tuple[str, str, str]) -> dict:
+    """Un fichier seul (un fichier d'après de CommitPackFT) analysé dans un style, rejoué dans une base V3, écrit par les seules règles."""
+    chemin, texte, style = paquet
+    from code_python.analyseur import analyser_sources
+    projet = analyser_sources({chemin: texte}, modules="poc", style=style)
+    if chemin not in projet.fichiers:
+        return {"non analysable": 1}
+    tk = _module_v3()
+    try:
+        t, _ = construire(tk, {"essai": projet.operations()})
+        fichier = next(iter(t.fichiers["essai"]))
+        rendu = t.m.render_rules(fichier)
+    except Exception:  # noqa: BLE001 — un refus est compté
+        return {"erreur": 1}
+    perdues, total, sortes = lignes_differentes(rendu, texte)
+    bilan = {"fichiers": 1, "texte identique à l'original": int(rendu == texte), "même sens": int(meme_sens(rendu, texte)),
+             "lignes": total, "lignes perdues": perdues, "nœuds ligne_vide": sum(1 for n in projet.noeuds.values() if n.type == "ligne_vide")}
+    bilan.update({f"… dont {k}": v for k, v in sortes.items()})
+    return bilan
+
+
+_TK = None
+
+
+def _module_v3():
+    global _TK
+    if _TK is None:
+        _TK = charger_takalaya_v3()
+    return _TK
+
+
+def mesurer_les_styles(styles: list[str], projets: list[str], commitpackft: int, processus: int) -> dict:
+    """Pour chaque style : les fichiers de `poc/` (un même instantané, lu une fois) et `commitpackft` fichiers d'après de CommitPackFT
+    écrits par les seules règles — fichiers identiques à l'original, lignes perdues (par sorte), nœuds `ligne_vide` rangés (ce que le
+    modèle aurait à écrire en plus des instructions)."""
+    import multiprocessing
+    from code_python.analyseur import PROJETS, Projet
+    instantane = {}
+    for nom in projets:
+        projet = Projet(nom)
+        instantane[nom] = {str(p.relative_to(projet.racine)): p.read_bytes() for p in projet.lister()}
+    paquets_cpft = []
+    if commitpackft:
+        from code_python.jeu_operations import paquets_commitpackft
+        paquets_cpft = paquets_commitpackft()[0][:commitpackft]
+    rapport: dict = {}
+    for style in styles:
+        tk = _module_v3()
+        operations = {nom: Projet(nom, PROJETS[nom], style=style).analyser(sources=sources).operations()
+                      for nom, sources in instantane.items()}
+        t, _ = construire(tk, operations)
+        poc = {k: v for k, v in mesurer_le_rendu(t).items() if k != "exemples"}
+        poc["nœuds ligne_vide"] = sum(1 for ops in operations.values() for o in ops
+                                      if o["op"] == "creer_noeud" and o["type"] == "ligne_vide")
+        rapport[style] = {"poc": poc}
+        if paquets_cpft:
+            total = Counter()
+            with multiprocessing.get_context("fork").Pool(processus, maxtasksperchild=200) as pool:
+                for bilan in pool.imap_unordered(_un_fichier_par_les_regles, [(p["chemin"], p["apres"], style) for p in paquets_cpft],
+                                                 chunksize=8):
+                    total.update(bilan)
+            rapport[style]["commitpackft (fichiers d'après)"] = dict(total)
+    return rapport
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="les mesures de la règle de rendu (takalaya D87 à D91)")
     parser.add_argument("--projets", type=Path, nargs="*", default=[SORTIE / "cortex-poc", SORTIE / "takalaya-tests"])
     parser.add_argument("--temporaire", type=Path, default=Path(tempfile.gettempdir()))
     parser.add_argument("--sans-tests", action="store_true")
+    parser.add_argument("--styles", nargs="*", default=None, help="comparer ces styles (schema.STYLES) sur un même instantané de poc/ "
+                                                                 "et sur CommitPackFT, au lieu des mesures (a) à (c)")
+    parser.add_argument("--commitpackft", type=int, default=0, help="avec --styles : le nombre de fichiers d'après de CommitPackFT")
+    parser.add_argument("--processus", type=int, default=16)
     arguments = parser.parse_args()
+    if arguments.styles:
+        rapport = mesurer_les_styles(arguments.styles, ["cortex-poc", "takalaya-tests"], arguments.commitpackft, arguments.processus)
+        DOSSIER_V3.mkdir(parents=True, exist_ok=True)
+        (DOSSIER_V3 / "styles.json").write_text(json.dumps(rapport, ensure_ascii=False, indent=1), encoding="utf-8")
+        print(json.dumps(rapport, ensure_ascii=False, indent=1))
+        return
     tk = charger_takalaya_v3()
     operations = {d.name: lire_dossier(d) for d in arguments.projets}
     t, ingestion = construire(tk, operations)

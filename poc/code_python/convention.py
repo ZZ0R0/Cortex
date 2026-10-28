@@ -106,6 +106,8 @@ def ecrire_op(o: dict) -> str:
             morceaux.append(f"texte⁼{json.dumps(o['texte'], ensure_ascii=False)}")
     elif sorte == "remplacer":
         morceaux += [reference(o["ancien"]), reference(o["nouveau"])]
+    elif sorte == "déplacer":
+        morceaux += [reference(o["calque"]), f"dans={reference(o['parent'])}"]
     elif sorte in ("lier", "délier"):
         morceaux += [reference(o["de"]), o["rôle"], reference(o["vers"])]
     elif sorte == "attribut":
@@ -192,6 +194,9 @@ def lire_op(texte: str) -> dict:
         return o
     if sorte == "remplacer":
         return {"op": "remplacer", "ancien": lire_reference(reste[0]), "nouveau": lire_reference(reste[1])}
+    if sorte == "déplacer":
+        _, attributs, _ = options(reste[1:])
+        return {"op": "déplacer", "calque": lire_reference(reste[0]), "parent": lire_reference(str(attributs["dans"]))}
     if sorte in ("lier", "délier"):
         return {"op": sorte, "de": lire_reference(reste[0]), "rôle": reste[1], "vers": lire_reference(reste[2])}
     if sorte == "attribut":
