@@ -18,7 +18,7 @@ toutes, 224 / 224) — pilote 2,2 M avec provenance (`data/modeles/pilote-code-2
 | renommage | 37 / 37 | 44 / 44 | 81 / 81 |
 | remplacement (profondeur 2) | 8 / 12 | 17 / 21 | 25 / 33 |
 | actions hors du masque de l'environnement | 0 | 0 | **0** |
-| actions refusées par takalaya | 0 | 7 | 7 (toutes : un attribut ordonné, `opérateurs`, écrit sans rang) |
+| actions refusées par takalaya | 0 | 0 | 0 (avant la correction des attributs ordonnés : 7, toutes `opérateurs` écrit sans rang) |
 | rendues « fait » mais fausses au juge | 2 | 0 | 2 |
 | ses propres erreurs (une tâche où un de ses `lancer_tests` échoue) / réussies quand même | 7 / 3 | 8 / 3 | **15 / 6** |
 | profondeur atteinte | 0 : 14, 1 : 81, 2 : 12 | 0 : 21, 1 : 75, 2 : 21 | |
@@ -430,6 +430,24 @@ commit raté du pilote a rendu (vu par py-spy) ; un appel C qui ne rend pas la m
 signal. La boucle fermée tourne maintenant chaque tâche dans son propre processus, tué au délai (`--delai`, 900 s), comptée « temps ».
 Incident de mon côté en arrêtant ce worker : mon `kill` a visé mon propre shell (sa ligne contenait le motif) ; rien d'autre n'a été
 touché ; les arrêts se font désormais par pids listés à part.
+
+### 2.15 — pytest isolé du `.venv`, toutes les boucles fermées refaites (09 h 30 – 10 h 10)
+
+L'agent des tâches de recherche a trouvé (son rapport §2.8) que le `takalaya.so` du `.venv`, remplacé le 28 octobre à 05 h 10, fait
+échouer 4 tests de l'instantané sur le code d'origine, alors que les lignes de base du cache de pytest (clé : les seuls textes) datent
+d'avant. Vérifié chez moi : `tests/test_ingestion.py::test_evenements_negation_et_liens` sur l'instantané échoue avec le module actuel,
+passe avec `takalaya.so.avant-v3`. Les verdicts de mes boucles fermées pour les textes neufs du pilote venaient d'un pytest lancé avec le
+module actuel : un test cassé par l'environnement pouvait compter comme cassé par le pilote (sur le train, `ingerer_parallele` échouait
+par ce seul test).
+
+**Corrigé (adaptateur, `code_gel.isoler_pytest`)** : pytest lancé avec l'ancien module (copié dans
+`data/jeux/pilote/code/module-des-tests/`, en tête du `PYTHONPATH` des sous-processus) et un cache à soi (`data/jeux/pilote/code/
+cache_pytest/`), amorcé avec les 1 688 entrées écrites avant 05 h 10 (celles du jeu v1). **Toutes les boucles fermées refaites** : les
+nombres sont **identiques** — courbe 213 / 215 / 215 / 214 / 212, 2,2 M 215 / 224 (paramètre 109/110, renommage 81/81, remplacement
+25/33), reprise 103 / 104, train 631 / 656 ; seuls changent les refus de takalaya (2,2 M : 7 → 0, par la correction des attributs
+ordonnés). Les échecs qui ne tenaient qu'à pytest sont de vraies erreurs du pilote (ex. `tableaux_du_lot` : un argument perdu à la
+recopie d'un appel de 11 arguments, que le contrôle du mot-clé ne voit pas). Les mesures d'avant : `data/mesures/
+pilote.code-*.boucle-pytest-du-venv.*`.
 
 ## 3. Ce qui reste
 
