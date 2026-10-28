@@ -194,7 +194,9 @@ def segments_de_say(say: str, etat: Etat, tok) -> tuple[list[tuple[int, object]]
     textes: dict[str, list[int]] = {}
     for x in etat.noeuds:
         t = x.texte_recopie
-        if len(t) >= 2 or (x.nature in (N_TOUR, N_NOMBRE) and t):
+        # un nom de code d'une lettre (le paramètre `r`, la variable `k`) se recopie aussi : sans cela, « graphe, k and r » apprenait à
+        # écrire « k » et « r » en jetons, et le pilote écrivait « g » pour le paramètre « graphe » ; la prose de 2Wiki garde ses 2 lettres
+        if len(t) >= 2 or (x.nature in (N_TOUR, N_NOMBRE) and t) or (etat.generique and x.copie is not None and t):
             textes.setdefault(t, []).append(x.slot)
     ordre = sorted(textes, key=len, reverse=True)
     morceaux: list[tuple[int, object]] = []
@@ -213,8 +215,7 @@ def segments_de_say(say: str, etat: Etat, tok) -> tuple[list[tuple[int, object]]
                 continue
             if x.nature == N_FAIT and not (say[:debut].endswith("(") and say[fin:].startswith(")")):
                 continue
-            if x.nature != N_TOUR and x.nature != N_NOMBRE and x.nature != N_FAIT and any(
-                    etat.noeuds[j].nature in (N_TOUR, N_NOMBRE) for j in slots) and len(say[debut:fin]) < 2:
+            if x.nature not in (N_TOUR, N_NOMBRE, N_FAIT) and len(say[debut:fin]) < 2 and not (etat.generique and x.copie is not None):
                 continue
             sortie.append(k)
         faits = [k for k in sortie if etat.noeuds[k].nature == N_FAIT]
