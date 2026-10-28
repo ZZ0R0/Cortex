@@ -792,7 +792,8 @@ familles du §10 (9 796 pas) et 176 des familles de recherche (4 752 pas) ont le
 fenêtres d'un commit diffèrent par l'affichage d'un attribut en liste d'un nœud neuf (`opérateurs=['==']` → `opérateurs#1===`) ; le
 masque diffère par construction (`rendre`, `ouvrir_sous_tâche` permis à tout pas).
 
-**Le déterminisme** : voir le rapport, §2.10.
+**Le déterminisme** : une seconde passe des familles de recherche (200 trajectoires, 9 084 pas, 6 processus au lieu de 8) redonne le
+jeu pas pour pas : 0 différence (action, retour, fenêtre, éléments, masque, verdict).
 
 ## 11.8 — Ce qui reste `⬜`
 

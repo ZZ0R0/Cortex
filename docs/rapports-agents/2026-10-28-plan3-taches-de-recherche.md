@@ -39,7 +39,8 @@ Arbre propre au commit `43544ba` (analyseur `code_python/` à `28cf6cd`), base V
 - **Les APIs de takalaya adoptées** (§2.7) : versions à ids propres sans rechargement, nœuds neufs lus dans la version, `structure_parent`
   (0 différence sur 374 408 nœuds, 30,5 s → 0,7 s), `rewind_to`, `import_schema` ; **preuve : 234 + 176 trajectoires identiques**
   pas pour pas, avant et après les retraits.
-- **Déterminisme** : voir §2.10.
+- **Déterminisme** : une seconde passe des familles de recherche (200 trajectoires, 9 084 pas, autre répartition entre processus) :
+  **0 différence** (§2.10).
 - Tests : `cd poc && ../.venv/bin/python -m pytest tests -q -k reflexion` → **20 verts** (dont `test_reflexion_recherche.py` 6,
   `test_reflexion_masque.py` 4).
 
@@ -236,6 +237,13 @@ Les deux passes du jeu lancées avec `b27fd17` puis `02e3c8d` ont été arrêté
 (analyseur `28cf6cd`), module `8792818`, module des tests `4fafc2f49b3a`, lancé à 09 h 20. La preuve des retraits (§2.7) a été faite
 avec `4a0d05f` et l'analyseur de `d8d6ced` : elle compare deux versions de MON code sur le même module et la même base ; elle ne dépend
 pas du module ni de l'analyseur choisis ensuite.
+
+### 2.10 — Le déterminisme (10 h 55)
+
+Une seconde passe, dans le même arbre propre (commit `43544ba`, même module), des familles de recherche (`--familles faute,nom_mort,ordre
+--fautes 40`, 6 processus au lieu de 8 : une autre répartition des tâches) : 200 trajectoires (les 40 premières fautes du tri, les 118
+noms, les 42 ordres), 9 084 pas, comparées au jeu v2 pas pour pas : **0 trajectoire différente** (action, retour, fenêtre, éléments,
+masque, verdict). Les familles du §10 ont été prouvées déterministes au plan 3 (§10.8) et rejouées identiques par la preuve des retraits.
 
 ## 3. Deux trajectoires de recherche réelles, en entier (jeu v2 final)
 
