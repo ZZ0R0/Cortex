@@ -69,3 +69,31 @@ def test_deux_imports_neufs_du_meme_nom():
     t, fichier, v, e = appliquer(avant, apres)
     bilan = PorteeNeuve(t, v).lier(e.types_neufs, e.parents_neufs)
     assert bilan["liaisons neuves"] == 1 and bilan.get("noms neufs non résolus", 0) == 0, bilan
+
+
+# Les classes de désaccords corrigées le 28 octobre 2026 (rapport « chantier du code, rendu et vitesse », §2) : chaque modification est
+# rejouée par les seules règles, consolidée, et chaque occurrence neuve comparée à l'analyse du texte d'après (`comparer_une`)
+CAS_DE_PORTEE = {
+    # l'appariement à la GumTree prenait le `self` d'une autre méthode (sous-arbre identique, un autre calque) : la méthode neuve ne
+    # trouvait pas son paramètre
+    "méthode neuve à côté d'une méthode de même forme": (
+        "class C:\n    def a(self):\n        self.x.f()\n\n    def b(self):\n        pass\n",
+        "class C:\n    def a(self):\n        self.x.f()\n\n    def n(self, m):\n        self.x.k(t=1)\n\n    def b(self):\n        pass\n"),
+    # une fonction renommée (takalaya D123) : son nom neuf la désigne
+    "fonction renommée": ("def decode(b):\n    return b\n\n\nx = decode(1)\n", "def imprimer(b):\n    return b\n\n\nx = imprimer(1)\n"),
+    # le paramètre neuf lie son nom avant l'affectation du corps
+    "paramètre neuf réaffecté": ("def f():\n    c = g()\n    return c\n", "def f(s=None):\n    if s is None:\n        s = g()\n    return s.h()\n"),
+    # `__file__` neuf : la variable implicite du fichier (pas le natif)
+    "nom implicite": ("x = 1\n", "x = 1\nici = __file__\nnom = __name__\n"),
+    # `global` dans une fonction neuve : la liaison va au fichier
+    "global": ("y = 0\n", "y = 0\n\n\ndef init():\n    global y\n    y = 1\n"),
+}
+
+
+@pytest.mark.parametrize("nom", sorted(CAS_DE_PORTEE))
+def test_les_occurrences_neuves_ont_le_symbole_de_l_analyse(nom):
+    from code_python.portee_neuve import comparer_une
+    avant, apres = CAS_DE_PORTEE[nom]
+    bilan = comparer_une({"chemin": "poc/m.py", "avant": avant, "apres": apres})
+    assert bilan.get("occurrences neuves", 0) > 0, bilan
+    assert bilan.get("accords neuves") == bilan["occurrences neuves"], bilan

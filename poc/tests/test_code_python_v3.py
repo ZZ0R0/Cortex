@@ -47,12 +47,13 @@ def petit_depot():
 
 
 def test_le_module_v3_ne_remplace_pas_l_ancien():
-    """Le `.venv` garde l'ancien module (un autre chantier tourne sur les bases de l'ancien format) ; le V3 se charge par son fichier."""
+    """Le V3 de ce chantier se charge par son fichier (`poc/data/code_python/v3/takalaya.so`), sans remplacer le module du `.venv` (l'ancien
+    jusqu'au 28 octobre 2026 à 6 h 36, puis le V3 de la bascule, PLAN-REFLEXION §4.3) : deux modules distincts."""
     sortie = subprocess.run([sys.executable, "-c", "import takalaya; print(takalaya.__file__, hasattr(takalaya.Takalaya, 'occurrence_in'))"],
                             capture_output=True, text=True, timeout=60)
-    if sortie.returncode == 0:                                   # l'ancien module est installé : il est resté l'ancien
-        chemin, a_les_occurrences = sortie.stdout.split()
-        assert "code_python/v3" not in chemin and a_les_occurrences == "False"
+    if sortie.returncode == 0:                                   # le module du `.venv` n'est pas celui de ce chantier
+        chemin, _ = sortie.stdout.split()
+        assert "code_python/v3" not in chemin
     assert hasattr(TK.Takalaya, "occurrence_in") and "code_python/v3" in TK.__file__
     assert sys.modules.get("takalaya") is not TK
     m = TK.Takalaya("en", **vers_v3.FAMILLES)

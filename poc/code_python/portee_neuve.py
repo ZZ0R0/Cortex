@@ -67,6 +67,55 @@ class PorteeNeuve:
             return self.calque_de(symbole) == calque
         return self.m.calque_parent(symbole) == calque
 
+    @property
+    def implicites(self) -> set[str]:
+        """Les noms implicites d'un fichier (`__name__`, `__file__`… : la règle `implicite` de `schéma:python`)."""
+        from code_python.analyseur import schema_du_style
+        return schema_du_style(getattr(self.t, "style", None) or "unparse").implicites.get("fichier", set())
+
+    def fichier_de(self, calque: int) -> int | None:
+        """Le calque fichier qui contient ce calque (lu à travers la version : un calque neuf a son parent dans la version)."""
+        courant = calque
+        for _ in range(64):
+            if courant is None:
+                return None
+            if self.type_de(courant) == "fichier":
+                return courant
+            courant = self.parents_neufs.get(courant) or self.m.calque_parent(courant)
+        return None
+
+    def implicite(self, nom: str, calque: int) -> int | None:
+        """La variable implicite `nom` du fichier de ce calque : créée et dénotée dans le fichier si elle n'y est pas (comme l'analyseur
+        crée `variable{nom: __file__, implicite: True}` au premier usage)."""
+        fichier = self.fichier_de(calque)
+        if fichier is None:
+            return None
+        attributs = {"nom": nom, "implicite": True}
+        try:
+            symbole, _ = self.m.version_compound_in(self.v, fichier, self.t.types["variable"], self.t.parties_d_attributs(attributs), 1)
+        except Exception:  # noqa: BLE001 — l'attribut `implicite` sans règle dans cette base : la variable sans lui
+            symbole, _ = self.m.version_compound_in(self.v, fichier, self.t.types["variable"], self.t.parties_d_attributs({"nom": nom}), 1)
+        self.types_neufs.setdefault(symbole, "variable")
+        if self.m.version_resolve_name(self.v, nom, fichier) != symbole:
+            self.m.version_denote_in_calque(self.v, fichier, nom, symbole)
+            self.bilan["variables implicites neuves"] += 1
+        return symbole
+
+    def globales_des_calques(self, neufs: list[int]) -> dict[int, set[str]]:
+        """Les noms déclarés `global` dans chaque calque où un nœud neuf est rangé (déclarations neuves et existantes)."""
+        if "déclaration_globale" not in self.t.types:
+            return {}
+        type_globale = self.t.types["déclaration_globale"]
+        calques = {self.calque_de(n) for n in neufs if self.type_de(n) == "nom"} - {None}
+        globales: dict[int, set[str]] = {}
+        for calque in calques:
+            for declaration in self.m.version_calque_members(self.v, calque, type_globale):
+                for _, partie in self.parties(declaration):
+                    nom = self.texte(partie, self.attribut_nom)
+                    if nom is not None and self.type_de(partie) == "nom":
+                        globales.setdefault(calque, set()).add(nom)
+        return globales
+
     def lier(self, types_neufs: dict[int, str], parents_neufs: dict[int, int] | None = None) -> dict:
         """Les trois étapes de l'en-tête sur les nœuds neufs (nœud → type, `Executeur.types_neufs` : la base ne connaît pas encore leur
         type ; calque neuf → parent, `Executeur.parents_neufs`) ; rend le bilan."""
@@ -82,11 +131,26 @@ class PorteeNeuve:
                 for r, c in self.parties(n):
                     if r == role_nom:
                         porteur[c] = n
-        liaisons: list[tuple[int, str]] = []
+        # un paramètre existant dont le nom change (`renommer` : le paramètre est reconstruit par takalaya D78, un nœud que l'exécuteur n'a
+        # pas créé) : son porteur est le composé qui a le nom neuf pour partie, lu à travers la version (579 occurrences de CommitPackFT
+        # visaient une `variable` au lieu du paramètre)
         for n in noms:
+            if n not in porteur and self.texte(n, self.attribut_contexte) in ("paramètre", "importation"):
+                type_ = "paramètre" if self.texte(n, self.attribut_contexte) == "paramètre" else "nom_importé"
+                trouves = m.version_matching(v, self.t.types[type_], [(role_nom, n)]) if type_ in self.t.types else []
+                if trouves:
+                    porteur[n] = trouves[0]
+                    self.types_neufs.setdefault(trouves[0], type_)
+        globales = self.globales_des_calques(neufs)
+        liaisons: list[tuple[int, str]] = []
+        # les paramètres d'abord : ils lient leur nom avant toute affectation du corps (`def f(x=None): … x = …` : `x` est le paramètre,
+        # pas une variable, comme pour l'analyseur)
+        for n in sorted(noms, key=lambda n: self.texte(n, self.attribut_contexte) != "paramètre"):
             contexte, nom, calque = self.texte(n, self.attribut_contexte), self.texte(n, self.attribut_nom), self.calque_de(n)
             if contexte not in CONTEXTES_LIANTS or nom is None or calque is None:
                 continue
+            if nom in globales.get(calque, set()):
+                calque = self.fichier_de(calque) or calque      # `global x` dans la fonction : la liaison va au fichier (portee.py)
             existant = m.version_resolve_name(v, nom, calque)
             if existant is not None and self.local(existant, calque):
                 continue                                 # déjà lié dans ce calque : la liaison neuve s'y ajoute
@@ -103,6 +167,8 @@ class PorteeNeuve:
             if nom is None or calque is None:
                 continue
             symbole = m.version_resolve_name(v, nom, calque)
+            if (symbole is None or self.type_de(symbole) == "natif") and nom in self.implicites:
+                symbole = self.implicite(nom, calque)   # `__file__`, `__name__` : la variable implicite du fichier (portee.py, règle implicite)
             if symbole is None or self.type_de(symbole) is None:
                 self.bilan["noms neufs non résolus"] += 1
                 continue

@@ -44,6 +44,23 @@ CAS = {
     # délié lui aussi (sinon deux éléments, « au plus 1 », takalaya D114)
     "élément d'une compréhension reconstruit": ("w = [url(u, c(fn)) for u, fn in m()]\n", "w = [url(u, e(c(fn))) for u, fn in m()]\n",
                                                 "règles"),
+    # takalaya D121 : un élément ajouté à une liste écrite sur plusieurs lignes prend le séparateur de la source (`,\n    `), pas `, `
+    "élément ajouté à une liste sur plusieurs lignes": ("x = f(\n    a,\n    b\n)\n", "x = f(\n    a,\n    b,\n    c\n)\n", "règles"),
+    "clé ajoutée à un dictionnaire sur plusieurs lignes": ("X = {\n    'a': 1,\n    'b': 2,\n}\n", "X = {\n    'a': 1,\n    'b': 2,\n    'c': 3,\n}\n",
+                                                          "règles"),
+    "mot-clé inséré entre deux lignes": ("x = g(u,\n      v=1,\n      w=2)\n", "x = g(u,\n      v=1,\n      z=3,\n      w=2)\n", "règles"),
+    # D121 : la parenthèse d'un n-uplet dont la première partie change (`[r(c), n) for …]` avant)
+    "n-uplet dont la première partie change": ("def f():\n    return [(f'{r(c)} {k}', float(n)) for c, n in l]\n",
+                                               "def f():\n    return [(r(c), float(n)) for c, n in l]\n", "règles"),
+    # D121 : une instruction existante rangée dans le `sinon` neuf d'un `si` neuf prend l'indentation de son nouveau bloc
+    "instruction rangée dans un si neuf": ("def f(a):\n    d = P(a)\n    g = G.l(d)\n", "def f(a):\n    d = P(a)\n    if d.s:\n        g = T.l(d)\n"
+                                           "    else:\n        g = G.l(d)\n", "règles"),
+    # D122 : un bloc existant rangé sous un `si` neuf : toutes ses lignes suivent (la chaîne sur plusieurs lignes garde sa valeur)
+    "bloc rangé sous un si neuf": ("def f():\n    for k in m:\n        p(k)\n        q = \'\'\'a\nb\'\'\'\n",
+                                   "def f():\n    if x:\n        for k in m:\n            p(k)\n            q = \'\'\'a\nb\'\'\'\n", "règles"),
+    # D122 : une comparaison existante sous un `&` neuf garde ses parenthèses (sinon `c == t & r`, un autre programme)
+    "priorité d'une partie existante": ("j = int((c == t).sum())\n", "j = int(((c == t) & r).sum())\n", "règles"),
+    "n-uplet d'un élément qui en reçoit un second": ("t = (a,)\n", "t = (a, b)\n", "règles"),
 }
 
 

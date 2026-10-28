@@ -15,6 +15,7 @@ Les opérations (une liste de dicts ; les nœuds existants par leur id V3, les n
   D78) ;
 - `{"op": "déplacer", "calque": 4123, "parent": 3001}` : un calque existant rangé sous un autre parent (une méthode sortie de sa classe :
   son `dans→` et son nom suivent, takalaya D108) ;
+- `{"op": "renommer_calque", "calque": 4123, "nom": "print_bag"}` : un calque existant qui change de nom (takalaya D123 : la portée suit) ;
 - `{"op": "lier", "de": 4123, "rôle": "corps#3", "vers": "$4"}`, `{"op": "délier", …}` : une partie d'un calque (D62) ;
 - `{"op": "texte", "nœud": 4123 | "$4", "texte": "…"}` : la mise en forme exacte d'un nœud, quand la règle de rendu ne la redonne pas
   (pour la preuve octet pour octet ; le modèle n'en écrira pas : c'est la part de la mise en forme que les règles perdent).
@@ -173,8 +174,17 @@ def apparier(avant: Arbre, apres: Arbre, taille_min: int = 2, dice_min: float = 
     for b in avant.prefixe:
         par_hachage[avant.noeuds[b].hachage].append(b)
 
+    def meme_calque(a: int, b: int) -> bool:
+        """Un nœud qui n'est pas un calque ne s'apparie qu'à un nœud du calque apparié au sien : une occurrence est ancrée dans son
+        calque (son `dans→`) ; gardée, elle resterait dans l'ancien (le `self` d'une méthode neuve apparié au `self` d'une autre
+        méthode : il resterait dénoté dans l'autre, et la méthode neuve ne trouverait pas son paramètre)."""
+        na, nb = apres.noeuds[a], avant.noeuds[b]
+        if na.est_calque or nb.est_calque or na.calque is None or nb.calque is None:
+            return True
+        return paires.get(na.calque) == nb.calque
+
     def lier_le_sous_arbre(a: int, b: int) -> None:
-        if a not in paires and b not in pris:
+        if a not in paires and b not in pris and meme_calque(a, b):
             lier(a, b)
         for (_, ea), (_, eb) in zip(apres.noeuds[a].parties, avant.noeuds[b].parties):
             if ea not in paires and eb not in pris:
@@ -186,6 +196,9 @@ def apparier(avant: Arbre, apres: Arbre, taille_min: int = 2, dice_min: float = 
         if a in paires or noeud.taille < taille_min:
             continue
         candidats = [b for b in par_hachage.get(noeud.hachage, []) if b not in pris]
+        if not candidats:
+            continue
+        candidats = [b for b in candidats if meme_calque(a, b)]
         if not candidats:
             continue
         parent_partenaire = paires.get(noeud.parent) if noeud.parent is not None else None
@@ -224,7 +237,7 @@ def apparier(avant: Arbre, apres: Arbre, taille_min: int = 2, dice_min: float = 
             if dice >= dice_min:
                 meilleur = b
             break
-        if meilleur is not None:
+        if meilleur is not None and meme_calque(a, meilleur):
             lier(a, meilleur)
     # 4. les enfants restants, sous chaque paire
     for a in apres.prefixe:
@@ -265,7 +278,7 @@ def apparier(avant: Arbre, apres: Arbre, taille_min: int = 2, dice_min: float = 
                 general = base_du_role(role)[0]
                 identique = le_mieux_place(i, [e for r, e in libres_b if e not in pris and avant.noeuds[e].hachage == hachage
                                                and base_du_role(r)[0] == general], seuil)
-                if identique is not None:
+                if identique is not None and meme_calque(ea, identique):
                     lier_le_sous_arbre(ea, identique)
         for i, (role, ea) in enumerate(enfants_a):
             if ea in paires:
@@ -276,7 +289,7 @@ def apparier(avant: Arbre, apres: Arbre, taille_min: int = 2, dice_min: float = 
                 general = base_du_role(role)[0]
                 exact = le_mieux_place(i, [e for r, e in libres_b if base_du_role(r)[0] == general and e not in pris
                                            and avant.noeuds[e].type == type_a])
-            if exact is not None:
+            if exact is not None and meme_calque(ea, exact):
                 lier(ea, exact)
     # 5. les parents d'enfants appariés
     for a in reversed(apres.prefixe):
@@ -285,7 +298,7 @@ def apparier(avant: Arbre, apres: Arbre, taille_min: int = 2, dice_min: float = 
         for _, ea in apres.noeuds[a].parties:
             b = paires.get(ea)
             parent = avant.noeuds[b].parent if b is not None else None
-            if parent is not None and parent not in pris and avant.noeuds[parent].type == apres.noeuds[a].type:
+            if parent is not None and parent not in pris and avant.noeuds[parent].type == apres.noeuds[a].type and meme_calque(a, parent):
                 lier(a, parent)
                 break
     return paires
@@ -327,6 +340,9 @@ def operations(avant: Arbre, apres: Arbre, paires: dict[int, int], v3: dict[int,
             parent_apres = noeud.calque
             if parent_apres is not None and a != apres.racine and paires.get(parent_apres) != avant.noeuds[paires[a]].calque:
                 ops.append({"op": "déplacer", "calque": ref[a], "parent": ref[parent_apres]})
+            nom_avant, nom_apres = avant.noeuds[paires[a]].attributs.get("nom"), noeud.attributs.get("nom")
+            if a != apres.racine and nom_apres and nom_avant != nom_apres and not nom_apres.startswith("<") and noeud.type != "fichier":
+                ops.append({"op": "renommer_calque", "calque": ref[a], "nom": nom_apres})     # takalaya D123
             continue
         ref[a] = neuf()
         attributs = {k: v for k, v in noeud.attributs.items() if k != "nom"}
@@ -488,6 +504,12 @@ class Executeur:
                     m.version_move_calque(v, calque, parent)
                 except Exception:  # noqa: BLE001 — le nom pris par un calque déplacé plus tôt dans la même version
                     m.version_move_calque(v, calque, parent, libre)
+        elif sorte == "renommer_calque":                     # le nom d'un calque apparié qui change (takalaya D123)
+            calque = self.noeud(o["calque"])
+            try:
+                m.version_rename_calque(v, calque, o["nom"])
+            except Exception:  # noqa: BLE001 — le nom pris dans le parent (deux définitions du même nom) : un nom libre, comme vers_v3
+                m.version_rename_calque(v, calque, f"{o['nom']}@{calque}")
         elif sorte == "lier":
             m.version_accumulate(v, self.noeud(o["de"]), t.role(o["rôle"]), self.noeud(o["vers"]), 1)
         elif sorte == "délier":
