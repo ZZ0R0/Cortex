@@ -331,8 +331,10 @@ def regle(mots: list[Mot], titre: str | None) -> tuple[list[Evenement], list[tup
                     emettre("study", _sujet_du_verbe(mots, k), "lieu", o)
         # « After graduating from the University of North Carolina, he established… » : le verbe d'études n'a pas de sujet à lui
         # (l'extracteur écrit `graduate{origine: X}` sans personne) ; avec un sujet, l'extracteur l'écrit déjà
-        sans_sujet = not any(x.gouverneur == k and x.relation in ("nsubj", "nsubjpass") for x in mots)
-        if m.categorie == "VERB" and m.base in VERBES_D_ETUDES and sans_sujet:
+        # le verbe d'abord, le sujet ensuite : chercher un sujet parcourt tout le document, et le faire pour chaque mot coûtait n² (2,0 s sur
+        # 3,1 s pour trois articles de Wikipédia de 1 700 à 2 400 mots, audit d'optimisation n° 2) ; mêmes opérations
+        if m.categorie == "VERB" and m.base in VERBES_D_ETUDES \
+                and not any(x.gouverneur == k and x.relation in ("nsubj", "nsubjpass") for x in mots):
             etablissements = _organisations(mots, k, frozenset({"from", "at"}))
             if m.base == "attend":
                 etablissements += [d for d in _dependants(mots, k, frozenset({"dobj"})) if _est_organisation(mots[d], True)]
