@@ -334,7 +334,8 @@ def travaux(bilans: list[dict], familles=FAMILLES_CORRIGEES, par_tache: int = 3,
             continue
         traj = b["trajectoire"]
         for k in points_d_erreur(b)[:par_tache]:
-            sortie.append({"nom": f"{b['id']}@{k}", "tâche": b["id"],
+            tirage = "" if b.get("tirage") is None else f"#t{b['tirage']}"
+            sortie.append({"nom": f"{b['id']}{tirage}@{k}", "tâche": b["id"],
                            "prefixe": [(p["action"], p["retour"]) for p in traj[:k + 1]]})
     return sortie
 

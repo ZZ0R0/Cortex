@@ -95,6 +95,52 @@ leurs scores différaient au dernier chiffre et l'argmax tombait sur le second).
   charge 30 à 35) : **total médiane 6,4 ms (p95 12,0)** ; réseau 2,7 ms, état du pilote 1,5 ms, fenêtre et masque 1,46 ms, exécution
   0,32 ms. (Le 2,2 M d'avant ces changements : 17,6 ms.)
 
+### 2.6 — Les arguments échangés : un trait et plus de démonstrations (14 h 00 – 14 h 25)
+
+**De quoi on parle, sur un cas** (train, `ordre:poc/code_python/analyseur.py:AnalyseFichier.texte`) : la définition est
+`def texte(self, debut, fin)` ; deux des appels ont été écrits `self.texte(fin, debut)`. Le but de la sous-tâche : « remettre « debut » et
+« fin » dans l'ordre de la définition s'ils sont inversés dans #7424 appel « self.texte(fin, debut) » » (`premier=debut second=fin`). La
+vue montre `argument#1: #7421 nom fin`, `argument#2: #7423 nom debut`. Le solveur échange si l'argument au rang du premier porte le nom
+du second (`recherche.va_avec` : le même nom, ou ce nom en tête ou en fin séparé par « _ »), et écrit
+`<op> copier $1 #7424 argument#1:#7423 argument#2:#7421 </op>`. Pour le pilote, « le nœud #7421 s'appelle comme la valeur `second` du
+but » ne se lisait qu'en comparant les jetons de deux éléments (le nom du nœud, la valeur du but) : aucun trait ne le disait, et la famille
+n'a que 27 tâches au train.
+
+Ce qui est fait :
+1. **Le trait « nom du but »** (`code_etat.nom_du_but`, catégorie 10 de la ligne d'un nœud, actif seulement si le modèle a été entraîné
+   avec : `traits.json` des démonstrations, gardé dans le fichier du modèle ; un modèle d'avant voit les mêmes lignes qu'avant) : 0 si le
+   nom du nœud n'est aucune valeur du but du cadre courant ; 1 + 2k s'il EST la k-ième (« debut » et `premier=debut` → 1) ; 2 + 2k s'il la
+   porte comme mot de tête ou de fin (« texte_source » et `premier=texte` → 2). Sur le cas : `argument#1 #7421 fin` a le trait 3 (second),
+   `argument#2 #7423 debut` le trait 1 (premier).
+2. **Plus de démonstrations** (`code_demonstrations.variantes_d_ordre`) : la fabrique `recherche.candidats_ordre` tire les deux appels
+   échangés par `tirage(clé)` (sha256) ; la k-ième variante est la même fabrique avec `tirage` lu sur « clé:variante<k> » (remplacé le
+   temps de l'appel dans ce processus, le fichier n'est pas touché) ; seules les fonctions du train, une variante qui échange les mêmes
+   appels qu'une tâche déjà là est écartée. Avec 4 variantes par tâche : **56 tâches de plus** (27 → 83 au train), 1 242 pas.
+
+Démonstrations refaites (`data/jeux/pilote/code-v2-ordre/`, 1 853 tâches, 108 825 pas, mêmes 4 trajectoires différentes du jeu qu'avant :
+des comptes de pytest qui varient) ; 0,41 M réentraîné, même recette (`data/modeles/pilote-code-v2o-02m.pt`, dev forcé 99,66 %) :
+
+| 0,41 M, dev + test v2 | sans (§2.4) | avec le trait et les variantes |
+|---|---|---|
+| réussies / 367 | 311 | **316** |
+| ordre / 15 | 7 | **9** |
+| faute / 82 | 36 | 39 |
+| remplacement / 33, paramètre / 110, renommage / 87, nom mort / 40 | 31, 110, 87, 40 | 31, 110, 87, 40 |
+| ses erreurs hors faute / réussies quand même | 15 / 5 | 8 / 1 |
+
+L'ordre passe de 7 à 9 sur 15 (le solveur : 15). Ce qui reste, lu sur les 6 échecs : le pilote recopie l'appel avec de mauvais nœuds
+(`argument#1:#41075 argument#2:#41066` : un nœud qui n'est pas l'argument du rang) ; et, quand la racine nomme les appels encore dans le
+mauvais ordre, il rouvre la sous-tâche SANS ses valeurs (`ouvrir_sous_tâche vérifier_appel #41088`, sans `premier=… second=…`) puis écrit
+une copie absurde (`argument#1:#41087 argument#2:#41087`) — exactement l'état que le correcteur (§2.8) sait reprendre.
+
+### 2.7 — La boucle fermée sur le train (14 h 05 – 14 h 20)
+
+Le 0,41 M avec trait sur les 973 tâches du train (sans commits ni variantes à erreur) : **909 / 973** — paramètre 319 / 320, renommage
+213 / 213, remplacement 116 / 117, ordre 27 / 27, nom mort 78 / 78, faute 156 / 218. **Hors de la faute, le pilote ne se trompe presque
+jamais sur le train** : 4 tâches où un de ses `lancer_tests` échoue (paramètre 1, remplacement 2, nom mort 1), dont une remplacement qui
+reboucle 352 fois sur le même appel (`#310997`, compilation en échec). Ses erreurs sont sur le dev et le test (généralisation), pas sur le
+train : la boucle gloutonne sur le train ne donne presque aucun état d'erreur à corriger. D'où les tirages (§2.8).
+
 ## 3. Ce qui reste
 
 (en cours)

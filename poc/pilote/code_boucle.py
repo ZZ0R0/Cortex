@@ -250,7 +250,9 @@ def episode(env, pilote: "Pilote", pas_max: int | None = None, prefixe: list[str
             pas.append({"action": texte, "retour": retour[:300], "profondeur": profondeur, "dans_le_masque": dans, "raison": raison,
                         "secondes": round(t3 - t0, 3),
                         "éléments": len(obs["éléments"]), "caractères": obs["caractères"],
-                        "jetons": F.jetons(obs["fenêtre"]) if mesurer_jetons else 0,
+                        # la taille de la fenêtre en jetons : une mesure (le tokeniseur de l'environnement sur toute la fenêtre,
+                        # 1,5 à 3 ms par pas, hors du coût mesuré) — un pas sur 10
+                        "jetons": F.jetons(obs["fenêtre"]) if mesurer_jetons and len(pas) % 10 == 0 else None,
                         "sorte": sorte, "décisions": len(trace.get("décisions", [])) + 1})
             if choisir is not None:
                 pas[-1]["choix"] = (trace.get("lignes"), trace.get("choix"), trace.get("hors"))
@@ -310,8 +312,17 @@ def jouer(tache: dict) -> bytes:
         return zlib.compress(pickle.dumps({"id": tache["id"], "famille": tache["famille"], "split": tache["split"], "N": tache.get("N"),
                                            "erreur": tache.get("erreur"), "exclue": f"{type(e).__name__}: {str(e)[:200]}"}))
     env = Environnement(monde, tache, lanceur_de_tests=tests)
+    tirage = tache.get("tirage")
+    choisir = None
+    if tirage is not None:                    # les choix tirés (`--tirer`) : la graine de la tâche et du tirage, rejouable
+        from pilote.code_renforcer import graine, tireur
+        choisir = tireur(graine(tache["id"], "tirage", tirage), _ETAT.get("température", 1.0))
     try:
-        bilan = episode(env, pilote, prefixe=_ETAT.get("préfixes", {}).get(tache["id"]))
+        bilan = episode(env, pilote, prefixe=_ETAT.get("préfixes", {}).get(tache["id"]), choisir=choisir)
+        bilan["tirage"] = tirage
+        if choisir is not None:               # les tableaux des choix ne servent qu'au renforcement : pas gardés ici
+            for p in bilan["trajectoire"]:
+                p.pop("choix", None)
         bilan["issue"] = issue(env, tache)
         bilan["réussie"] = bilan["réussie"] and critere(tache["famille"], bilan["issue"])
     finally:
@@ -409,7 +420,8 @@ def resumer(bilans: list[dict]) -> dict:
             "actions hors du masque": sum(b["hors du masque"] for b in bs),
             "pas par tâche": {f: quantiles([b["pas"] for b in bs if b["famille"] == f]) for f in sorted(par_famille)},
             "profondeur max": dict(Counter(b["profondeur max"] for b in bs)),
-            "éléments de la fenêtre": quantiles([p["éléments"] for p in pas]), "jetons de la fenêtre": quantiles([p["jetons"] for p in pas]),
+            "éléments de la fenêtre": quantiles([p["éléments"] for p in pas]),
+            "jetons de la fenêtre (un pas sur 10)": quantiles([p["jetons"] for p in pas if p.get("jetons") is not None]),
             "décisions par action": quantiles([p["décisions"] for p in pas]),
             "sortes": dict(Counter(p["sorte"] for p in pas).most_common()),
             "coût d'un pas (µs, hors lancer_tests)": {k: quantiles([c[k] for c in couts]) for k in couts[0]} if couts else {},
@@ -431,6 +443,11 @@ def main() -> None:
     parser.add_argument("--commits", action="store_true", help="seulement les tâches tirées des commits (jamais vues à l'imitation)")
     parser.add_argument("--lent", action="store_true", help="l'inférence d'avant (`PiloteCode.scorer`), pour comparer")
     parser.add_argument("--inference", choices=("numpy", "torch"), default="numpy", help="la voie de `code_rapide`")
+    parser.add_argument("--tirer", type=int, default=0,
+                        help="chaque tâche jouée N fois en TIRANT les choix (softmax des scores / `--temperature`), une graine par tirage : "
+                             "des états que le glouton ne visite pas (les erreurs que le correcteur reprend)")
+    parser.add_argument("--temperature", type=float, default=1.0)
+    parser.add_argument("--familles", default=None, help="familles jouées, séparées par des virgules (toutes par défaut)")
     parser.add_argument("--reprendre-apres-erreur", action="store_true",
                         help="les variantes à erreur injectée : le solveur joue jusqu'à l'échec qui révèle l'erreur, le pilote reprend")
     arguments = parser.parse_args()
@@ -461,8 +478,13 @@ def main() -> None:
         taches = [t for t in taches if t["split"] in splits and t["id"] in prefixes]
     else:
         taches = [t for t in taches if t["split"] in splits and (arguments.avec_variantes or t.get("erreur") is None)]
+    if arguments.familles:
+        taches = [t for t in taches if t["famille"] in set(arguments.familles.split(","))]
     if arguments.limite:
         taches = taches[:: max(1, len(taches) // arguments.limite)][:arguments.limite]
+    if arguments.tirer:
+        _ETAT["température"] = arguments.temperature
+        taches = [{**t, "tirage": k} for t in taches for k in range(arguments.tirer)]
     if arguments.jeu == "v2":
         taches = [t for t in taches if t["famille"] != "commit"]
     reseau = charger_reseau(arguments.modele)
@@ -489,6 +511,8 @@ def main() -> None:
     resume = {"modèle": str(arguments.modele), "paramètres": sum(p.numel() for p in reseau.parameters()),
               "secondes": round(time.perf_counter() - debut), "exclues": exclues, **resumer(bilans)}
     suffixe = ".reprise" if arguments.reprendre_apres_erreur else ".commits" if arguments.commits else ""
+    if arguments.tirer:
+        suffixe += f".tirer{arguments.tirer}-t{arguments.temperature:g}"
     nom = arguments.sortie or MESURES / f"pilote.{arguments.modele.stem.removeprefix('pilote-')}.boucle{suffixe}.{arguments.splits.replace(',', '-')}"
     MESURES.mkdir(parents=True, exist_ok=True)
     Path(f"{nom}.json").write_text(json.dumps(resume, ensure_ascii=False, indent=1, default=str), encoding="utf-8")

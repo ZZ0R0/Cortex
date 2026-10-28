@@ -194,6 +194,23 @@ def _ln(x: np.ndarray, w: np.ndarray, b: np.ndarray, eps: float) -> np.ndarray:
     return c * (1.0 / np.sqrt(v + np.float32(eps))) * w + b
 
 
+def _norme(x: np.ndarray, eps: float) -> np.ndarray:
+    """La norme de couche sans son affine (repliée dans la couche linéaire qui suit : `_replier`)."""
+    n = np.float32(1.0 / x.shape[-1])
+    c = x - _SOMME(x, -1, keepdims=True) * n
+    v = _SOMME(c * c, -1, keepdims=True) * n
+    return c * (1.0 / np.sqrt(v + np.float32(eps)))
+
+
+def _replier(norme: tuple, lineaire: tuple) -> tuple:
+    """`(x·w + b) @ W + c` = `x @ (w[:, None]·W) + (b @ W + c)` : l'affine d'une norme replié dans la couche linéaire qui la suit
+    (deux opérations de moins par norme ; float32, l'ordre des produits change au dernier chiffre)."""
+    w, b, eps = norme
+    W, c = lineaire
+    c = np.zeros(W.shape[1], dtype=np.float32) if c is None else c
+    return (w[:, None] * W).astype(np.float32), (b @ W + c).astype(np.float32), eps
+
+
 _A = (np.float32(0.254829592), np.float32(-0.284496736), np.float32(1.421413741), np.float32(-1.453152027), np.float32(1.061405429))
 
 
@@ -237,8 +254,8 @@ class RapideNumpy:
         self.tetes = r.encodeur.layers[0].self_attn.num_heads
         self.enc = []
         for c in r.encodeur.layers:
-            self.enc.append({"n1": ln(c.norm1), "n2": ln(c.norm2), "qkv": (n(c.self_attn.in_proj_weight).T.copy(), n(c.self_attn.in_proj_bias)),
-                             "o": lin(c.self_attn.out_proj), "l1": lin(c.linear1), "l2": lin(c.linear2)})
+            self.enc.append({"n1_qkv": _replier(ln(c.norm1), (n(c.self_attn.in_proj_weight).T.copy(), n(c.self_attn.in_proj_bias))),
+                             "o": lin(c.self_attn.out_proj), "n2_l1": _replier(ln(c.norm2), lin(c.linear1)), "l2": lin(c.linear2)})
         self.fin_encodeur = ln(r.fin_encodeur)
         self.hors_l1, self.hors_l2 = lin(r.hors[0]), lin(r.hors[2])
         self.sorte_decision, self.position, self.rang, self.debut = n(r.sorte_decision.weight), n(r.position.weight), n(r.rang.weight), n(r.debut)
@@ -246,13 +263,11 @@ class RapideNumpy:
         for c in r.decodeur.layers:
             sa, ca = c.self_attn, c.multihead_attn
             w, b = n(ca.in_proj_weight), n(ca.in_proj_bias)
-            self.dec.append({"n1": ln(c.norm1), "n2": ln(c.norm2), "n3": ln(c.norm3),
-                             "qkv": (n(sa.in_proj_weight).T.copy(), n(sa.in_proj_bias)), "o": lin(sa.out_proj),
-                             "q": (w[:d].T.copy(), b[:d]), "kv": (w[d:].T.copy(), b[d:]), "co": lin(ca.out_proj),
-                             "l1": lin(c.linear1), "l2": lin(c.linear2)})
-        self.fin_decodeur = ln(r.fin_decodeur)
-        self.requete = lin(r.requete)
-        self.candidat_n, self.candidat_l = ln(r.candidat[0]), lin(r.candidat[1])
+            self.dec.append({"n1_qkv": _replier(ln(c.norm1), (n(sa.in_proj_weight).T.copy(), n(sa.in_proj_bias))), "o": lin(sa.out_proj),
+                             "n2_q": _replier(ln(c.norm2), (w[:d].T.copy(), b[:d])), "kv": (w[d:].T.copy(), b[d:]), "co": lin(ca.out_proj),
+                             "n3_l1": _replier(ln(c.norm3), lin(c.linear1)), "l2": lin(c.linear2)})
+        self.fin_requete = _replier(ln(r.fin_decodeur), lin(r.requete))
+        self.candidat = _replier(ln(r.candidat[0]), lin(r.candidat[1]))
         self.cle = lin(r.cle)
         self.cache_lignes: dict[bytes, np.ndarray] = {}
         self.racine_d = np.float32(math.sqrt(d))
@@ -300,12 +315,12 @@ class RapideNumpy:
         x = np.concatenate([self.cls[None], self.plonger(lignes)], 0)
         E = x.shape[0]
         for c in self.enc:
-            y = _ln(x, *c["n1"])
-            qkv = y @ c["qkv"][0] + c["qkv"][1]
+            W, b, eps = c["n1_qkv"]
+            qkv = _norme(x, eps) @ W + b
             q, k, v = qkv.reshape(E, 3, h, hd).transpose(1, 2, 0, 3)
             x = x + self._attention(q, k, v) @ c["o"][0] + c["o"][1]
-            y = _ln(x, *c["n2"])
-            x = x + _gelu(y @ c["l1"][0] + c["l1"][1]) @ c["l2"][0] + c["l2"][1]
+            W, b, eps = c["n2_l1"]
+            x = x + _gelu(_norme(x, eps) @ W + b) @ c["l2"][0] + c["l2"][1]
         H = _ln(x, *self.fin_encodeur).astype(np.float32)
         memoire = []
         for c in self.dec:
@@ -339,8 +354,8 @@ class PasNumpy:
         x = np.stack(self.attente)
         P = x.shape[0]
         for k, c in enumerate(q.dec):
-            y = _ln(x, *c["n1"])
-            qkv = y @ c["qkv"][0] + c["qkv"][1]
+            W, b, eps = c["n1_qkv"]
+            qkv = _norme(x, eps) @ W + b
             qq, kk, vv = qkv.reshape(P, 3, h, hd).transpose(1, 2, 0, 3)
             if self.cles[k] is not None:
                 kk = np.concatenate([self.cles[k], kk], 1)
@@ -349,15 +364,15 @@ class PasNumpy:
             T = kk.shape[1]
             masque = np.tril(np.ones((P, T), dtype=bool), T - P) if P > 1 else None
             x = x + q._attention(qq, kk, vv, masque) @ c["o"][0] + c["o"][1]
-            y = _ln(x, *c["n2"])
-            qq = (y @ c["q"][0] + c["q"][1]).reshape(P, h, hd).transpose(1, 0, 2)
+            W, b, eps = c["n2_q"]
+            qq = (_norme(x, eps) @ W + b).reshape(P, h, hd).transpose(1, 0, 2)
             mk, mv = self.memoire[k]
             x = x + q._attention(qq, mk, mv) @ c["co"][0] + c["co"][1]
-            y = _ln(x, *c["n3"])
-            x = x + _gelu(y @ c["l1"][0] + c["l1"][1]) @ c["l2"][0] + c["l2"][1]
+            W, b, eps = c["n3_l1"]
+            x = x + _gelu(_norme(x, eps) @ W + b) @ c["l2"][0] + c["l2"][1]
         self.attente = []
-        y = _ln(x[-1], *q.fin_decodeur)
-        return y @ q.requete[0] + q.requete[1]
+        W, b, eps = q.fin_requete
+        return _norme(x[-1], eps) @ W + b
 
     def hors(self, lignes_hors: np.ndarray | None) -> None:
         q = self.q
@@ -383,7 +398,8 @@ class PasNumpy:
         v = v + (elem >= 0)[:, None] * self.H[np.maximum(elem + 1, 0)]
         if self.Hhors.shape[0]:
             v = v + (hors >= 0)[:, None] * self.Hhors[np.maximum(hors, 0)]
-        return (_ln(v, *q.candidat_n) @ q.candidat_l[0] + q.candidat_l[1]).astype(np.float32)
+        W, b, eps = q.candidat
+        return (_norme(v, eps) @ W + b).astype(np.float32)
 
     def scorer(self, cands: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         Q = self.requete()

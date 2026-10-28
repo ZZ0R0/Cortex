@@ -126,6 +126,10 @@ def main() -> None:
     parser.add_argument("--appareil", default=None, help="cuda (par défaut s'il y en a une) ou cpu")
     parser.add_argument("--fils", type=int, default=None, help="fils de calcul sur le processeur")
     parser.add_argument("--familles", default=None, help="familles gardées, séparées par des virgules (toutes sauf commit par défaut)")
+    parser.add_argument("--corrections", type=Path, nargs="*", default=[],
+                        help="des dossiers de corrections (`code_correcteur.py`) : leurs pas s'ajoutent à ceux du train")
+    parser.add_argument("--repeter-corrections", type=int, default=1, help="chaque pas de correction compté autant de fois")
+    parser.add_argument("--depart", type=Path, default=None, help="un modèle dont partir (même configuration) au lieu de poids tirés")
     arguments = parser.parse_args()
     random.seed(arguments.graine)
     np.random.seed(arguments.graine)
@@ -139,11 +143,19 @@ def main() -> None:
     debut = time.perf_counter()
     train = charger("train", arguments.demonstrations, familles)
     dev = charger("dev", arguments.demonstrations, familles)
+    corrections = [p for c in arguments.corrections for p in charger("train", c, None)]
+    if corrections:
+        if traits_des(arguments.demonstrations) != json.loads((arguments.corrections[0] / "resume.json").read_text(encoding="utf-8")).get("traits", []):
+            raise SystemExit("les corrections n'ont pas les traits des démonstrations")
+        train += corrections * arguments.repeter_corrections
     vocabulaire = json.loads((arguments.demonstrations / "vocabulaire.json").read_text(encoding="utf-8"))
     from pilote.code_demonstrations import TOKENISEUR
     from pilote.jetons import charger as charger_tok
     jetons = charger_tok(TOKENISEUR).get_vocab_size()
-    reseau = construire(len(vocabulaire["symboles"]), jetons, arguments.taille).to(appareil)
+    reseau = construire(len(vocabulaire["symboles"]), jetons, arguments.taille)
+    if arguments.depart:
+        reseau.load_state_dict(torch.load(arguments.depart, map_location="cpu", weights_only=False)["état"])
+    reseau = reseau.to(appareil)
     nom = arguments.nom or f"pilote-code-{arguments.taille}"
     print(f"{len(train)} pas d'entraînement, {len(dev)} de dev ; {parametres(reseau):,} paramètres ; {time.perf_counter() - debut:.0f} s",
           flush=True)
@@ -152,7 +164,8 @@ def main() -> None:
     echauffement = min(500, pas_total // 10)
     planif = torch.optim.lr_scheduler.LambdaLR(optimiseur, lambda s: min(1, (s + 1) / echauffement) * 0.5 * (1 + math.cos(math.pi * min(1, s / pas_total))))
     journal = {"taille": arguments.taille, "paramètres": parametres(reseau), "pas d'entraînement": len(train), "pas de dev": len(dev),
-               "familles": sorted(familles), "époques": []}
+               "familles": sorted(familles), "corrections": [str(c) for c in arguments.corrections], "pas de correction": len(corrections),
+               "répétées": arguments.repeter_corrections, "départ": str(arguments.depart) if arguments.depart else None, "époques": []}
     meilleur = -1.0
     ordre = list(range(len(train)))
     for epoque in range(arguments.epoques):

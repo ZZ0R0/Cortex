@@ -548,6 +548,9 @@ class Decision:
     contexte: str | None = None        # un symbole qui précise la décision (la clé dont on choisit la valeur, le rôle dont on choisit le nœud)
 
 
+_BLANC = re.compile(r"\s")          # `str.isspace` et `\s` (motif en str) suivent la même table Unicode
+
+
 def champs_du_gabarit(gabarit: str) -> list[str]:
     return [f for _, f, _, _ in string.Formatter().parse(gabarit) if f and f != "repère"]
 
@@ -649,7 +652,7 @@ class Constructeur:
         """Les valeurs qu'une action séparée par des blancs peut porter (`chercher NOM in #c`, `ouvrir_sous_tâche … clé=valeur`, `membres
         #c type clé=valeur`) : sans blanc. Une valeur à blanc y est illisible (6 actions mal formées sur les commits, le 28 octobre à 08 h :
         `chercher "Entités : fusion des noms…" in #2` → « action illisible ») ; dans un `<op>`, une valeur entre guillemets est lue entière."""
-        return [c for c in self.valeurs(cle) if c.texte is not None and not any(x.isspace() for x in c.texte)]
+        return [c for c in self.valeurs(cle) if c.texte is not None and not _BLANC.search(c.texte)]
 
     def attributs(self, n: int) -> list[tuple[str, str]]:
         if not hasattr(self, "_attributs"):
@@ -662,10 +665,15 @@ class Constructeur:
         return self._attributs[n]
 
     def parties_de(self, n: int) -> list[tuple[str, int]]:
-        try:
-            return self.env.parties(n)
-        except Exception:  # noqa: BLE001
-            return []
+        """Les parties d'un nœud vues par la version (gardées le temps du pas : la version ne change pas entre deux décisions)."""
+        if not hasattr(self, "_parties"):
+            self._parties = {}
+        if n not in self._parties:
+            try:
+                self._parties[n] = self.env.parties(n)
+            except Exception:  # noqa: BLE001
+                self._parties[n] = []
+        return self._parties[n]
 
     # ── la décision suivante ──
     def decision(self) -> Decision | None:
