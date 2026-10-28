@@ -184,7 +184,46 @@ Tous dans des fichiers neufs à `.v3base.` ; « au renommage près » = mesuré 
 
 ## 5. Les temps avant / après
 
-(en cours)
+Machine partagée pendant toutes les mesures : le pilote (trois entraînements sur la carte, ses boucles sur le processeur), l'agent des
+APIs de takalaya ; la charge (`/proc/loadavg`, sur 80 fils) est notée. Les paires sont alternées (ancien, V3, ancien, V3) pour que la
+charge pèse des deux côtés. Fichiers : `poc/data/v3/mesures/chargement.jsonl`, `poc/data/v3/mesures/temps/`.
+
+| mesure | ancien module | V3 | charge |
+|---|---|---|---|
+| `Takalaya.load(2wiki-contextes)` | 2,59 / 2,11 s, 923 Mo résidents | **1,29 / 1,20 s, 620 Mo** (−33 % de mémoire) | 39–47 |
+| `Takalaya.load(2wiki-tout)` | 12,41 / 9,65 s, 4 721 Mo | **7,05 / 8,51 s, 3 121 Mo** (−34 %) | 43–52 |
+| `Archive.open` (les deux bases) | 0,2 à 0,4 ms | 0,13 à 0,16 ms | — |
+| `links_typed` sur 1 nœud sur 97 (archive) | 0,040 / 0,058 s (contextes), 0,202 / 0,214 s (tout) | 0,037 / 0,043 s, 0,250 / 0,156 s | 39–52 |
+| taille du fichier | 269,6 Mo / 1 417,1 Mo | 264,2 Mo / 1 385,8 Mo (−2,0 / −2,2 %) | — |
+| ingestion entière de `2wiki-contextes` (mur) | 51,5 s | 39,8 / 47,8 / 37,5 s | 22–60 |
+| ingestion entière de `2wiki-tout` (mur) | 274 s | 224 / 192 s (lots), 286 s (un à un) | 22–52 |
+| l'écrivain seul (`appliquer`, 2 193 452 opérations de 2wiki-contextes) | 17,6 / 17,2 s | un à un 19,9 / 19,2 s ; par lots 21,1 / 21,8 s | 49–66 |
+| banc du dev (31 120 faits) | 17,2 / 13,0 s | 12,4 / 14,3 s | 47–54 |
+| `compose.py --jeu dev.json` | 5,9 / 5,1 s | 5,0 / 5,2 s | 47–55 |
+| `couverture.py` (dev) | 18,2 / 18,7 s | **14,4 / 13,6 s** (−24 %) | 47–54 |
+| banc du train (409 882 faits, `2wiki-tout`) | 106 s | 122 s | 64–74 |
+| trajectoires du dev, monde B (oracle ; dialogues) | 7,2 s ; 6,3 s | 7,0 s ; 7,1 s | 19–26 |
+| trajectoires du train, monde B | 205 s | 233 s | 19 / 42 |
+| plongements (`2wiki-contextes`) | 8,1 s | 19,2 s (carte partagée) | — |
+| entraînement du modèle (8 époques, recette accélérée) | 1 487 s (monde B, 28 octobre) | 1 461 s | carte partagée les deux fois |
+
+**Ce que disent ces chiffres.** Le gain net de la V3 est la mémoire et le chargement : `load` deux fois plus rapide sur la petite base,
+−25 à −40 % sur la grande, un tiers de mémoire résidente en moins (les tables gelées de D92) ; `couverture.py` −24 % (`sources_all(n,
+200)` sans trier toutes les sources, D95). Banc, `compose` et trajectoires : dans le bruit de la machine (les écarts entre deux passages
+d'un même côté sont aussi grands que l'écart entre les côtés). L'écrivain un à un est un peu plus lent en V3 (+11 %, 19,2–19,9 contre
+17,2–17,6 s ; cause non isolée : la V3 fait en plus `check_value` à chaque `accumulate` et la prose est un schéma lu par `event`, ni
+l'un ni l'autre n'est mesuré à part), et **l'écrivain par lots (D101) ne gagne rien sur les documents
+de 2Wiki** : il perd encore 1 à 2 s.
+
+**Pourquoi les lots perdent** (mesuré). Les lots sont petits : sur 100 parts de 2wiki-contextes, 63 479 appels `accumulate_batch` pour
+265 094 liens (4,2 par appel, 20 182 lots d'un seul lien) et 42 532 appels `event_batch` pour 101 077 événements (2,4 par appel, 22 841
+lots d'un seul). Un lot doit être écrit avant chaque mot, rôle ou date pas encore vus (un id peut être alloué) et à chaque passage d'un lien
+à un événement (l'ordre des écritures fait les octets). Banc d'un cœur (processeur 30 fixé, 200 000 écritures) : un événement coûte
+6,5 µs un à un (ses quatre appels), 6,2–6,6 µs par `event_batch` d'un seul, 5,6–5,8 µs par lot de 4 ; un lien 1,2–1,3 µs par
+`accumulate`, 1,4 µs par `accumulate_batch` de 4 (la liste de tuples construite en Python coûte plus que l'appel évité). Le pont n'est
+pas le coût : c'est le travail de takalaya dans `event` (~6 µs). **Décision prise ici** (réversible) : l'écriture par lots reste dans le
+code, prouvée identique, mais n'est employée que sur demande (`CORTEX_ECRITURE_PAR_LOTS=1`) ; le défaut est l'écriture un à un, plus
+rapide (commit 9fa3a47).
 
 ## 6. Ce qui reste
 
