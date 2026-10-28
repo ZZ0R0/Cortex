@@ -1,0 +1,179 @@
+"""L'imitation du pilote sur le code (PLAN-REFLEXION §11) : les démonstrations de `code_demonstrations.py`, une perte par décision.
+
+Lancement : `cd poc && ../.venv/bin/python -m pilote.code_entrainer --taille 2m --epoques 12` (carte graphique ; `nvidia-smi` avant :
+≥ 6 Go libres ; la part de la carte est bornée par `--part-carte`).
+
+À quoi ça sert : chaque pas de démonstration (hors pas exclus : l'erreur injectée elle-même, les pas hors de la grammaire du pilote)
+devient un exemple : l'état en lignes, puis la suite des décisions de l'action du solveur, chacune avec sa liste de candidats et ses
+cibles. La perte est la somme, sur les décisions, de −log de la probabilité des candidats cibles (plusieurs candidats peuvent porter la
+même clé : « False » du but et « False » connu). La décision d'avant entre dans la suivante par le vecteur du candidat du solveur (forçage
+par l'enseignant). Mesures à chaque époque sur le dev : décisions justes, actions entièrement justes.
+
+Le modèle est écrit dans `data/modeles/pilote-code-<taille>.pt` (le meilleur sur le dev, en actions justes) avec sa configuration, et le
+journal dans `data/mesures/pilote.code-<taille>.entrainement.json`.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import pickle
+import random
+import time
+from pathlib import Path
+
+import numpy as np
+import torch
+
+from pilote.code_etat import K, LARGEUR_LIGNE
+
+RACINE_POC = Path(__file__).resolve().parent.parent
+DEMONSTRATIONS = RACINE_POC / "data" / "jeux" / "pilote" / "code"
+MODELES = RACINE_POC / "data" / "modeles"
+MESURES = RACINE_POC / "data" / "mesures"
+
+
+def charger(split: str, dossier: Path = DEMONSTRATIONS, familles: set[str] | None = None) -> list[dict]:
+    """Les pas gardés d'un côté (sans les exclus), au format compact de `assembler`."""
+    with open(dossier / f"{split}.pkl", "rb") as f:
+        pas = pickle.load(f)
+    return [compacter(p) for p in pas if not p["exclu"] and p["lignes"] is not None and (familles is None or p["famille"] in familles)]
+
+
+def compacter(p: dict) -> dict:
+    """Un pas en tableaux prêts à assembler : la décision de la sorte en tête (ses candidats sont les sortes permises)."""
+    sortes = [(K["sorte"], 0, np.array([[-1, s, 0, -1] for s in p["sortes"]], dtype=np.int32), [p["sorte"]])]
+    decisions = sortes + p["decisions"]
+    return {"lignes": p["lignes"], "hors": p["hors"], "decisions": decisions, "famille": p["famille"], "tâche": p["tâche"]}
+
+
+def assembler(pas: list[dict], appareil) -> dict:
+    """Un lot (voir `PiloteCode.perte`) : les lignes complétées, les nœuds hors de l'état mis bout à bout, tous les candidats de toutes
+    les décisions mis bout à bout (avec leur groupe = pas × décision), la cible, et le candidat choisi de chaque décision."""
+    B = len(pas)
+    E = max(p["lignes"].shape[0] for p in pas)
+    D = max(len(p["decisions"]) for p in pas)
+    lignes = np.zeros((B, E, LARGEUR_LIGNE), dtype=np.int64)
+    masque = np.zeros((B, E), dtype=bool)
+    sortes = np.zeros((B, D), dtype=np.int64)
+    contextes = np.zeros((B, D), dtype=np.int64)
+    masque_d = np.zeros((B, D), dtype=bool)
+    choisi = np.full((B, D), -1, dtype=np.int64)
+    hors, cands, lot_du_candidat, groupe, cible = [], [], [], [], []
+    n_hors, n = 0, 0
+    for b, p in enumerate(pas):
+        e = p["lignes"].shape[0]
+        lignes[b, :e] = p["lignes"]
+        masque[b, :e] = True
+        if p["hors"].shape[0]:
+            hors.append(p["hors"])
+        for j, (sorte, contexte, c, cibles) in enumerate(p["decisions"]):
+            sortes[b, j], contextes[b, j], masque_d[b, j] = sorte, contexte, True
+            c = c.copy()
+            c[:, 3] = np.where(c[:, 3] >= 0, c[:, 3] + n_hors, -1)
+            cands.append(c)
+            k = c.shape[0]
+            lot_du_candidat.append(np.full(k, b))
+            groupe.append(np.full(k, b * D + j))
+            t = np.zeros(k, dtype=np.float32)
+            t[cibles] = 1
+            cible.append(t)
+            choisi[b, j] = n + cibles[0]
+            n += k
+        n_hors += p["hors"].shape[0]
+    t = lambda x, dtype=torch.long: torch.as_tensor(x, dtype=dtype).to(appareil, non_blocking=True)  # noqa: E731
+    return {"lignes": t(lignes), "masque": t(masque, torch.bool),
+            "hors": t(np.concatenate(hors) if hors else np.zeros((0, LARGEUR_LIGNE))),
+            "candidats": t(np.concatenate(cands)), "lot_du_candidat": t(np.concatenate(lot_du_candidat)),
+            "groupe": t(np.concatenate(groupe)), "cible": t(np.concatenate(cible), torch.float32),
+            "choisi": t(choisi), "sortes": t(sortes), "contextes": t(contextes), "masque_d": t(masque_d, torch.bool)}
+
+
+def evaluer(reseau, pas: list[dict], appareil, lot: int = 256) -> dict:
+    reseau.eval()
+    total = {"décisions": 0, "décisions justes": 0, "actions": 0, "actions justes": 0}
+    pertes = []
+    with torch.no_grad():
+        for k in range(0, len(pas), lot):
+            perte, bilan = reseau.perte(assembler(pas[k:k + lot], appareil))
+            pertes.append(float(perte) * bilan["décisions"])
+            for c in total:
+                total[c] += bilan[c]
+    reseau.train()
+    return {**total, "perte": round(sum(pertes) / max(1, total["décisions"]), 5),
+            "décisions justes %": round(100 * total["décisions justes"] / max(1, total["décisions"]), 3),
+            "actions justes %": round(100 * total["actions justes"] / max(1, total["actions"]), 3)}
+
+
+def main() -> None:
+    from pilote.code_modele import construire, parametres
+    parser = argparse.ArgumentParser(description="l'imitation du pilote sur le code")
+    parser.add_argument("--taille", default="2m")
+    parser.add_argument("--epoques", type=int, default=12)
+    parser.add_argument("--lot", type=int, default=128)
+    parser.add_argument("--taux", type=float, default=1e-3)
+    parser.add_argument("--graine", type=int, default=0)
+    parser.add_argument("--part-carte", type=float, default=0.3)
+    parser.add_argument("--demonstrations", type=Path, default=DEMONSTRATIONS)
+    parser.add_argument("--nom", default=None, help="le nom du modèle (pilote-code-<taille> par défaut)")
+    parser.add_argument("--familles", default=None, help="familles gardées, séparées par des virgules (toutes sauf commit par défaut)")
+    arguments = parser.parse_args()
+    random.seed(arguments.graine)
+    np.random.seed(arguments.graine)
+    torch.manual_seed(arguments.graine)
+    appareil = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    if appareil.type == "cuda":
+        torch.cuda.set_per_process_memory_fraction(arguments.part_carte)
+    familles = set(arguments.familles.split(",")) if arguments.familles else {"paramètre", "renommage", "remplacement"}
+    debut = time.perf_counter()
+    train = charger("train", arguments.demonstrations, familles)
+    dev = charger("dev", arguments.demonstrations, familles)
+    vocabulaire = json.loads((arguments.demonstrations / "vocabulaire.json").read_text(encoding="utf-8"))
+    from pilote.code_demonstrations import TOKENISEUR
+    from pilote.jetons import charger as charger_tok
+    jetons = charger_tok(TOKENISEUR).get_vocab_size()
+    reseau = construire(len(vocabulaire["symboles"]), jetons, arguments.taille).to(appareil)
+    nom = arguments.nom or f"pilote-code-{arguments.taille}"
+    print(f"{len(train)} pas d'entraînement, {len(dev)} de dev ; {parametres(reseau):,} paramètres ; {time.perf_counter() - debut:.0f} s",
+          flush=True)
+    optimiseur = torch.optim.AdamW(reseau.parameters(), lr=arguments.taux, weight_decay=0.01)
+    pas_total = arguments.epoques * math.ceil(len(train) / arguments.lot)
+    echauffement = min(500, pas_total // 10)
+    planif = torch.optim.lr_scheduler.LambdaLR(optimiseur, lambda s: min(1, (s + 1) / echauffement) * 0.5 * (1 + math.cos(math.pi * min(1, s / pas_total))))
+    journal = {"taille": arguments.taille, "paramètres": parametres(reseau), "pas d'entraînement": len(train), "pas de dev": len(dev),
+               "familles": sorted(familles), "époques": []}
+    meilleur = -1.0
+    ordre = list(range(len(train)))
+    for epoque in range(arguments.epoques):
+        random.shuffle(ordre)
+        t0 = time.perf_counter()
+        pertes = []
+        for k in range(0, len(ordre), arguments.lot):
+            lot = assembler([train[i] for i in ordre[k:k + arguments.lot]], appareil)
+            perte, _ = reseau.perte(lot)
+            optimiseur.zero_grad(set_to_none=True)
+            perte.backward()
+            torch.nn.utils.clip_grad_norm_(reseau.parameters(), 1.0)
+            optimiseur.step()
+            planif.step()
+            pertes.append(float(perte))
+        mesure = evaluer(reseau, dev, appareil)
+        ligne = {"époque": epoque + 1, "perte": round(sum(pertes) / len(pertes), 5), "secondes": round(time.perf_counter() - t0), **{
+            f"dev {k}": v for k, v in mesure.items()}}
+        journal["époques"].append(ligne)
+        print(json.dumps(ligne, ensure_ascii=False), flush=True)
+        if mesure["actions justes %"] > meilleur:
+            meilleur = mesure["actions justes %"]
+            MODELES.mkdir(parents=True, exist_ok=True)
+            torch.save({"config": reseau.config, "état": reseau.state_dict(), "époque": epoque + 1, "taille": arguments.taille,
+                        "démonstrations": str(arguments.demonstrations)}, MODELES / f"{nom}.pt")
+    journal["secondes"] = round(time.perf_counter() - debut)
+    journal["meilleur dev actions justes %"] = meilleur
+    MESURES.mkdir(parents=True, exist_ok=True)
+    (MESURES / f"pilote.{nom.removeprefix('pilote-')}.entrainement.json").write_text(json.dumps(journal, ensure_ascii=False, indent=1),
+                                                                                    encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()

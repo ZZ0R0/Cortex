@@ -1,0 +1,1042 @@
+"""L'état du pilote sur le code et la grammaire de ses actions (PLAN-REFLEXION §11) : ce que l'environnement de la réflexion
+(`reflexion/environnement.py`, takalaya V3) présente au réseau, et ce qu'il lui permet de choisir, décision par décision.
+
+À quoi ça sert : sur 2Wiki, le pilote choisit une sorte d'action puis pointe des nœuds et des relations (`pilote/etat.py`). Sur le code,
+une action est plus longue — `<op> créer $5 appel dans=#6347 fonction:#6690 argument#1:#6693 mot_clé#1:$4 résolution=interne </op>` —
+mais elle se décompose de la même façon en une suite de CHOIX, chacun parmi une liste que l'environnement calcule :
+
+    sorte        op:créer                      (parmi les sortes que le masque permet)
+    calque       #6347 fonction __init__       (un élément de la fenêtre qui est un calque où l'on peut créer)
+    type         appel                         (parmi les types que la règle `contient` du type `fonction` accepte : 70 types)
+    partie       rôle fonction                 (parmi les rôles que la règle `accepte` du type `appel` donne, ou un attribut, ou FIN)
+    nœud         #6690 attribut nouvelle_portee (parmi les éléments dont le type est dans la règle `vers` du rôle)
+    partie       rôle argument                 (le rang `argument#1` est le suivant : il n'est pas choisi)
+    …
+    partie       attribut résolution
+    valeur       interne                       (parmi les valeurs du but, les noms des éléments, les valeurs connues de cet attribut)
+    partie       FIN
+
+Chaque liste ne contient que ce qui est permis : une action mal formée (un id jamais montré, un rôle que le type n'accepte pas, une partie
+qui vise un type que le rôle refuse) n'est pas exprimable. Une liste est faite de CANDIDATS ; un candidat est un élément de l'état (un
+nœud de la fenêtre, une valeur du but), un symbole (un type, un rôle, un mot-clé de l'action, une valeur connue), ou un nœud hors de
+l'état (une partie du nœud que `lire` va ouvrir), toujours accompagné de sa CLÉ (« ("noeud", 6690) », « ("type", "appel") ») : la
+démonstration du solveur se lit en clés, et la cible d'une décision est l'ensemble des candidats qui portent la clé du solveur.
+
+**L'état** : une suite d'éléments (pas un texte) — les nœuds de la fenêtre (`observer()["éléments"]`, dans leur ordre) et les nœuds neufs
+qu'elle ne montre plus ; le but de chaque cadre de la pile et chacune de ses valeurs (« nom = strict ») ; l'état de la tâche
+(profondeur, pas, étape, écritures de l'essai, testé ou non) ; le compte des sites à faire et des sous-tâches rendues ; les 4 derniers
+retours (la sorte de l'action, son verdict, pour `lancer_tests` le verdict de chaque vérification, les mots de l'erreur) ; les 3 derniers
+résultats rendus. Chaque nœud porte ce que la fenêtre en dit (son type, son nom et son texte court en jetons, son rôle et son rang dans la
+vue du nœud en cours, s'il est la cible d'un cadre, un site à faire, nommé par un retour en échec, vu récemment…). Une sous-tâche finie
+n'est plus qu'UN élément (son résultat), comme dans la fenêtre.
+
+Exemple : `etat = Etat(env, obs, vocabulaire, tokeniseur)` ; `c = Constructeur(env, etat)` ; `c.sortes_permises()` ;
+`c.commencer("op:créer")` ; `d = c.decision()` → (« calque », [Candidat…]) ; `c.choisir(3)` ; … ; `c.texte()` → l'action.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import string
+from dataclasses import dataclass, field
+from pathlib import Path
+
+# ═══════════════════════════════ les constantes de l'état ═══════════════════════════════
+
+G_PAD, G_NOEUD, G_CACHE, G_BUT, G_VALEUR, G_ETAT, G_AFAIRE, G_RENDU, G_RETOUR, G_RESULTAT, G_PARTIE = range(11)
+GENRES = 11
+SYMBOLES_PAR_ELEMENT = 4
+CATEGORIES = 12            # des traits entiers, chacun avec sa table (0 = sans), voir `ligne_de_noeud` et `Etat`
+TAILLE_CATEGORIE = 64
+NOM_MAX = 6                # jetons du nom d'un nœud, ou de la valeur d'un but
+TEXTE_MAX = 16             # jetons du texte court d'un nœud, ou des mots d'un retour
+LARGEUR_LIGNE = 1 + SYMBOLES_PAR_ELEMENT + CATEGORIES + 1 + NOM_MAX + TEXTE_MAX
+RETOURS_LUS = 4
+RESULTATS_LUS = 3
+ELEMENTS_MAX = 160
+CANDIDATS_MAX = 256
+PARTIES_MAX = 24           # au plus 24 parties (et 24 changements de copie) dans une action : au-delà, seul FIN reste
+
+# les drapeaux d'un nœud (bits)
+D_NEUF, D_CALQUE, D_REMPLACE, D_COURANT, D_CIBLE_ICI, D_CIBLE_PLUS_HAUT, D_CALQUE_DU_COURANT, D_PARENT_DU_COURANT, D_REMPLACANT_DU_COURANT, \
+    D_SYMBOLE_DU_BUT, D_DANS_UN_ECHEC, D_CACHE, D_SITE_DU_CADRE, D_DANS_LA_TACHE = (1 << k for k in range(14))
+DRAPEAUX = 14
+
+# les sortes d'action du pilote (`reflexion/lecture.SORTES_DU_PILOTE`, sans `op:attribut` et `op:texte` : aucune tâche apprenable ne les
+# emploie — seuls les commits, dont la fenêtre ne dit pas le texte d'après, en écrivent)
+SORTES_EXCLUES = ("op:attribut", "op:texte")
+# les sortes que le constructeur sait écrire (une sorte nouvelle de l'environnement n'est pas proposée tant qu'elle n'est pas écrite ici)
+SORTES_CONNUES = ("lire", "appelants", "lecteurs", "chercher", "ouvrir_sous_tâche", "rendre", "essayer", "rembobiner", "lancer_tests",
+                  "op:créer", "op:créer_calque", "op:lier", "op:délier", "op:remplacer", "op:renommer",
+                  "appelés", "membres", "op:copier")
+MOTS = ("FIN", "SEUL", "in", "fichiers", "portées", "fait", "échec", "lu", "non_lu", "après", "nom")
+VERDICTS = ("ok", "erreur", "échec", "rien")
+VERIFICATIONS = ("contrôle", "compilation", "pytest")
+NOEUDS_DU_BUT = {"cible", "site", "symbole"}
+
+# les sortes de décision (ce que le réseau choisit à chaque position du décodage d'une action)
+DECISIONS = ("sorte", "cible", "partie_lue", "mode", "calque", "valeur", "but", "type", "partie", "noeud", "rang", "lien", "nouveau",
+             "clé", "verdict", "source", "changement")
+K = {nom: k for k, nom in enumerate(DECISIONS)}
+
+
+def seau(n: int, bornes=(0, 1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128, 256, 512, 1024)) -> int:
+    """Un entier rangé dans une tranche (1 + l'indice de la première borne qui le dépasse) : 0 → 1, 5 → 6, 1 000 → 18."""
+    for k, b in enumerate(bornes):
+        if n <= b:
+            return k + 1
+    return len(bornes) + 1
+
+
+# ═══════════════════════════════ le vocabulaire des symboles ═══════════════════════════════
+
+class Vocabulaire:
+    """Les symboles du pilote, chacun un entier : les types et les rôles de `schéma:python` (la grammaire), les sortes de but de
+    `schéma:réflexion`, les sortes d'action, les mots de l'action (FIN, in, fichiers…), les verdicts, les clés d'attribut, et les valeurs
+    connues de chaque clé (`val:<clé>=<valeur>`, apprises sur le train : `sorte=bool`, `contexte=lecture`, `résolution=interne`…).
+
+    0 = rien, 1 = inconnu. Gelé après la fabrication des démonstrations du train (`geler`) ; écrit en JSON à côté du jeu.
+    """
+
+    def __init__(self, symboles: list[str] | None = None, constantes: dict[str, list[str]] | None = None,
+                 attributs_de_calque: dict[str, list[str]] | None = None):
+        self.symboles = list(symboles or ["<rien>", "<inconnu>"])
+        self.index = {s: k for k, s in enumerate(self.symboles)}
+        self.constantes = {k: list(v) for k, v in (constantes or {}).items()}       # clé → valeurs connues (en texte d'action)
+        self.attributs_de_calque = {k: list(v) for k, v in (attributs_de_calque or {}).items()}
+        self.gele = symboles is not None
+        self.comptes: dict[tuple[str, str], int] = {}
+
+    def id(self, s: str | None) -> int:
+        if s is None:
+            return 0
+        if s not in self.index:
+            if self.gele:
+                return 1
+            self.index[s] = len(self.symboles)
+            self.symboles.append(s)
+        return self.index[s]
+
+    def compter_constante(self, cle: str, valeur: str) -> None:
+        self.comptes[(cle, valeur)] = self.comptes.get((cle, valeur), 0) + 1
+
+    def geler(self, seuil: int = 2) -> None:
+        """Les valeurs vues au moins `seuil` fois deviennent les constantes de leur clé ; le vocabulaire ne grandit plus."""
+        for (cle, valeur), n in sorted(self.comptes.items()):
+            if n >= seuil and valeur not in self.constantes.setdefault(cle, []):
+                self.constantes[cle].append(valeur)
+                self.id(f"val:{cle}={valeur}")
+        self.gele = True
+
+    def ecrire(self, chemin: Path) -> None:
+        chemin.write_text(json.dumps({"symboles": self.symboles, "constantes": self.constantes,
+                                      "attributs de calque": self.attributs_de_calque}, ensure_ascii=False, indent=0), encoding="utf-8")
+
+    @classmethod
+    def lire(cls, chemin: Path) -> "Vocabulaire":
+        d = json.loads(Path(chemin).read_text(encoding="utf-8"))
+        return cls(d["symboles"], d["constantes"], d.get("attributs de calque", {}))
+
+
+def amorcer(vocabulaire: Vocabulaire, env) -> None:
+    """Les symboles que l'environnement connaît d'avance : types, rôles, sortes de but, sortes d'action, mots, verdicts."""
+    from reflexion.environnement import BUTS
+    from reflexion.lecture import SORTES_DU_PILOTE
+    g = env.grammaire
+    for s in SORTES_DU_PILOTE:
+        vocabulaire.id(f"sorte:{s}")
+    for b in BUTS:
+        vocabulaire.id(f"but:{b}")
+    for t in sorted(set(g.contient) | set(g.roles) | {x for v in g.contient.values() for x in v}):
+        vocabulaire.id(f"type:{t}")
+    for roles in g.roles.values():
+        for r in roles:
+            vocabulaire.id(f"attr:{r.removeprefix('attribut:')}" if r.startswith("attribut:") else f"rôle:{r}")
+    for m in MOTS:
+        vocabulaire.id(f"mot:{m}")
+    for v in VERDICTS:
+        vocabulaire.id(f"verdict:{v}")
+    for v in VERIFICATIONS:
+        for x in ("ok", "échec"):
+            vocabulaire.id(f"vérif:{v}:{x}")
+    for d in DECISIONS:
+        vocabulaire.id(f"décision:{d}")
+
+
+# ═══════════════════════════════ les jetons ═══════════════════════════════
+
+class Jetons:
+    """Le BPE du pilote sur le code (`pilote/jetons.py`, appris sur les sources de l'instantané) ; garde les découpages faits."""
+
+    def __init__(self, tokeniseur):
+        self.tok = tokeniseur
+        self.cache: dict[str, list[int]] = {}
+
+    def __call__(self, texte: str | None, n: int) -> list[int]:
+        if not texte:
+            return [0] * n
+        if texte not in self.cache:
+            self.cache[texte] = self.tok.encode(texte).ids
+        ids = self.cache[texte][:n]
+        return ids + [0] * (n - len(ids))
+
+
+# ═══════════════════════════════ l'état ═══════════════════════════════
+
+def role_et_rang(role: str) -> tuple[str, int]:
+    """« argument#3 » → (« argument », 3) ; « fonction/objet » → (« fonction », 0) ; « » → (« », 0)."""
+    tete = role.split("/")[0]
+    base, _, rang = tete.partition("#")
+    return base, (int(rang) if rang.isdigit() else 0)
+
+
+def mots_d_un_retour(texte: str) -> str:
+    """Les mots d'un retour sans ses repères (« #446043 l. 11 » → « l. 11 ») : ce que dit l'erreur, pas les ids."""
+    return re.sub(r"[#$]\d+", " ", texte)
+
+
+@dataclass
+class Element:
+    ligne: list[int]
+    noeud: int | None = None          # le nœud que l'élément désigne (un nœud de la fenêtre, un nœud neuf caché)
+    texte: str | None = None          # la valeur d'un but (« strict »), en texte d'action
+    cle: str | None = None            # la clé de cette valeur (« nom »)
+
+
+class Etat:
+    """L'état présenté au réseau à un pas (voir l'en-tête du module) : `elements` (lignes d'entiers de largeur `LARGEUR_LIGNE`),
+    `index_du_noeud` (nœud → élément), `valeurs` (les éléments qui sont des valeurs du but : (clé, texte, élément))."""
+
+    def __init__(self, env, obs: dict, vocabulaire: Vocabulaire, jetons: Jetons):
+        self.env, self.obs, self.v, self.j = env, obs, vocabulaire, jetons
+        self.elements: list[Element] = []
+        self.index_du_noeud: dict[int, int] = {}
+        self.valeurs: list[tuple[str, str, int]] = []
+        self.visibles: list[int] = []
+        self._construire()
+
+    # ── une ligne ──
+    def ligne(self, genre: int, symboles=(), categories=(), drapeaux: int = 0, nom: str | None = None, texte: str | None = None) -> list[int]:
+        s = [self.v.id(x) for x in symboles][:SYMBOLES_PAR_ELEMENT]
+        c = [min(TAILLE_CATEGORIE - 1, max(0, int(x))) for x in categories][:CATEGORIES]
+        return ([genre] + s + [0] * (SYMBOLES_PAR_ELEMENT - len(s)) + c + [0] * (CATEGORIES - len(c)) + [drapeaux]
+                + self.j(nom, NOM_MAX) + self.j(texte, TEXTE_MAX))
+
+    def ligne_de_noeud(self, n: int, genre: int = G_NOEUD, position: int = 0, role: str = "", drapeaux: int = 0) -> list[int]:
+        """La ligne d'un nœud. Symboles : type, rôle (dans la vue du nœud en cours), sorte du but dont il est la cible, verdict du dernier
+        retour qui le nomme. Catégories : 0 position dans la fenêtre, 1 rang dans le rôle, 2 profondeur dans la vue (1 partie, 2 petite
+        partie, 3 le nœud en cours), 3 âge du dernier retour qui le nomme, 4 rang parmi les sites à faire montrés, 5 rang parmi les
+        résultats montrés, 6 rang parmi les vus, 7 profondeur du cadre dont il est la cible, 8 nombre de parties, 9 nombre d'appelants."""
+        env, c = self.env, self._contexte
+        base, rang = role_et_rang(role)
+        d = drapeaux
+        if env.est_neuf(n):
+            d |= D_NEUF
+        if env.est_calque(n):
+            d |= D_CALQUE
+        if env.remplacant(n) is not None:
+            d |= D_REMPLACE
+        if n == env.courant:
+            d |= D_COURANT
+        if n in c["cibles"]:
+            d |= D_CIBLE_ICI if c["cibles"][n] == env.cadre.profondeur else D_CIBLE_PLUS_HAUT
+        if n == c["calque_du_courant"]:
+            d |= D_CALQUE_DU_COURANT
+        if n == c["parent_du_courant"]:
+            d |= D_PARENT_DU_COURANT
+        if n == c["remplacant_du_courant"]:
+            d |= D_REMPLACANT_DU_COURANT
+        if n in c["symboles"]:
+            d |= D_SYMBOLE_DU_BUT
+        if n in c["echecs"]:
+            d |= D_DANS_UN_ECHEC
+        if n == env.cadre.site:
+            d |= D_SITE_DU_CADRE
+        age, verdict = c["retours"].get(n, (0, None))
+        type_ = env.type_de(n)
+        appelants = env.nombre_d_appelants(n) if type_ in ("fonction", "classe") and not env.est_neuf(n) else 0
+        try:
+            nombre_de_parties = len(env.parties(n)) if type_ not in (None,) else 0
+        except Exception:  # noqa: BLE001 — un nœud sans parties lisibles
+            nombre_de_parties = 0
+        profondeur_vue = 3 if n == env.courant else (2 if "/" in role else 1 if role else 0)
+        return self.ligne(genre, [f"type:{type_}" if type_ else None, f"rôle:{base}" if base else None,
+                                  c["sorte_de_cible"].get(n), f"verdict:{verdict}" if verdict else None],
+                          [position + 1, rang, profondeur_vue, age, c["a_faire"].get(n, 0), c["rendus"].get(n, 0), c["vus"].get(n, 0),
+                           c["cibles"].get(n, -1) + 1, seau(nombre_de_parties), seau(appelants)],
+                          d, env.nom_de(n), env.court(n))
+
+    # ── le contexte du pas, lu une fois ──
+    def _lire_le_contexte(self) -> dict:
+        env = self.env
+        cadre = env.cadre
+        cibles, sorte_de_cible, symboles = {}, {}, set()
+        for c in env.pile:
+            if c.cible is not None:
+                cibles[c.cible] = c.profondeur
+                sorte_de_cible[c.cible] = f"but:{c.sorte}"
+            for cle, x in c.args.items():
+                if cle == "symbole" and isinstance(x, int):
+                    symboles.add(x)
+        courant = env.courant
+        parent = env.parent(courant) if courant is not None else None
+        restants, total = env.a_faire_restants(cadre)
+        a_faire = {}
+        for k, fait in enumerate(restants):
+            s = env.journal.partie(fait, "site")
+            if s is not None and s not in a_faire:
+                a_faire[s] = k + 1 if k < 3 else 4
+        resultats = env.journal.membres(cadre.calque, "résultat")
+        rendus = {}
+        for k, fait in enumerate(reversed(resultats[-RESULTATS_LUS:])):
+            s = env.journal.partie(fait, "site")
+            if s is not None:
+                rendus.setdefault(s, k + 1)
+        retours, echecs, lus = {}, set(), []
+        faits = env.journal.membres(cadre.calque, "retour")[-RETOURS_LUS:]
+        for age, fait in enumerate(reversed(faits)):
+            action = env.journal.valeur(fait, "action") or ""
+            verdict = env.journal.valeur(fait, "verdict") or ""
+            detail = env.journal.valeur(fait, "détail") or ""
+            lus.append((action, verdict, detail))
+            for rep in re.findall(r"(?<![\w#$])([#$]\d+)", action + " " + detail):
+                n = env.noeud_du_repere(rep)
+                if n is None:
+                    continue
+                retours.setdefault(n, (age + 1, verdict))
+                if verdict == "échec" and rep in detail:
+                    echecs.add(n)
+        vus = {n: k + 1 for k, n in enumerate(reversed(env.vus[-12:]))}
+        return {"cibles": cibles, "sorte_de_cible": sorte_de_cible, "symboles": symboles,
+                "calque_du_courant": env.calque_de(courant) if courant is not None else None,
+                "parent_du_courant": parent[0] if parent else None,
+                "remplacant_du_courant": env.remplacant(courant) if courant is not None else None,
+                "a_faire": a_faire, "a_faire_compte": (len(restants), total), "rendus": rendus, "resultats": resultats,
+                "retours": retours, "echecs": echecs, "lus": lus, "vus": vus}
+
+    def _construire(self) -> None:
+        env = self.env
+        self._contexte = c = self._lire_le_contexte()
+        # 1. les nœuds de la fenêtre, dans leur ordre
+        for k, e in enumerate(self.obs["éléments"]):
+            n = env.noeud_du_repere(e["repère"])
+            self.index_du_noeud[n] = len(self.elements)
+            self.visibles.append(n)
+            self.elements.append(Element(self.ligne_de_noeud(n, G_NOEUD, k, e.get("rôle") or ""), noeud=n))
+        # 2. les nœuds neufs que la fenêtre ne montre plus (`lire $k` les rouvre)
+        for nom in sorted(env.neufs, key=lambda x: int(x[1:])):
+            n = env.neufs[nom].identifiant
+            if n not in self.index_du_noeud:
+                self.index_du_noeud[n] = len(self.elements)
+                self.elements.append(Element(self.ligne_de_noeud(n, G_CACHE, 0, "", D_CACHE), noeud=n))
+        # 3. le but de chaque cadre, et ses valeurs
+        for c_ in env.pile:
+            courant = c_ is env.cadre
+            self.elements.append(Element(self.ligne(G_BUT, [f"but:{c_.sorte}"], [c_.profondeur + 1, int(courant) + 1],
+                                                    D_DANS_LA_TACHE if courant else 0)))
+            for cle, x in c_.args.items():
+                if cle in ("sorte",) or cle in NOEUDS_DU_BUT or x is None:
+                    continue
+                from code_python.convention import valeur_en_texte
+                texte = valeur_en_texte(x) if not isinstance(x, str) or not x.startswith('"') else x
+                self.valeurs.append((cle, texte, len(self.elements)))
+                self.elements.append(Element(self.ligne(G_VALEUR, [f"clé:{cle}", f"but:{c_.sorte}"], [c_.profondeur + 1, int(courant) + 1],
+                                                        0, texte, None), texte=texte, cle=cle))
+        # 4. l'état de la tâche
+        cadre = env.cadre
+        self.elements.append(Element(self.ligne(G_ETAT, [], [cadre.profondeur + 1, seau(cadre.pas), seau(env.pas_total), seau(env.etape),
+                                                            seau(env.ouvert.ecritures), int(env.non_teste) + 1,
+                                                            int(cadre.pas >= env.pas_max_par_tache - 1) + 1, len(env.pile)])))
+        restants, total = c["a_faire_compte"]
+        if total:
+            self.elements.append(Element(self.ligne(G_AFAIRE, [], [seau(len(restants) if isinstance(restants, list) else restants),
+                                                                  seau(total)])))
+        resultats = c["resultats"]
+        if resultats:
+            verdicts = [env.journal.valeur(f, "verdict") for f in resultats]
+            self.elements.append(Element(self.ligne(G_RENDU, [], [seau(len(resultats)), seau(verdicts.count("fait")),
+                                                                 seau(len(resultats) - verdicts.count("fait"))])))
+            for k, fait in enumerate(reversed(resultats[-RESULTATS_LUS:])):
+                site = env.journal.partie(fait, "site")
+                verdict = env.journal.valeur(fait, "verdict")
+                self.elements.append(Element(self.ligne(G_RESULTAT, [f"verdict:{verdict}" if verdict else None,
+                                                                     f"type:{env.type_de(site)}" if site is not None else None],
+                                                        [k + 1, (self.index_du_noeud.get(site, -1) + 2) if site is not None else 0])))
+        # 5. les derniers retours
+        for age, (action, verdict, detail) in enumerate(c["lus"]):
+            sorte = sorte_d_une_action(action)
+            verifs = dict(re.findall(r"(contrôle|compilation|pytest) : (ok|échec)", detail)) if sorte == "lancer_tests" else {}
+            symboles = [f"sorte:{sorte}", f"verdict:{verdict}"] + [f"vérif:{x}:{verifs[x]}" for x in VERIFICATIONS if x in verifs][:2]
+            categories = [age + 1] + [{"ok": 1, "échec": 2}.get(verifs.get(x), 0) + 1 for x in VERIFICATIONS]
+            self.elements.append(Element(self.ligne(G_RETOUR, symboles, categories, 0, None,
+                                                    mots_d_un_retour(detail if verdict != "ok" else ""))))
+        if len(self.elements) > ELEMENTS_MAX:
+            raise ValueError(f"état trop grand : {len(self.elements)} éléments")
+
+    def lignes(self) -> list[list[int]]:
+        return [e.ligne for e in self.elements]
+
+
+def sorte_d_une_action(action: str) -> str:
+    """« <op> créer … » → « op:créer » ; « lire #3 » → « lire »."""
+    if action.startswith("<op>"):
+        mots = action.split()
+        return "op:" + (mots[1] if len(mots) > 1 else "?")
+    return action.split(None, 1)[0] if action else ""
+
+
+# ═══════════════════════════════ la grammaire des actions ═══════════════════════════════
+
+@dataclass
+class Candidat:
+    """Un choix possible à une décision : sa clé (ce qu'il veut dire), ce que le réseau en voit (un élément de l'état, un symbole, un
+    rang, un nœud hors de l'état), et ce qu'il écrit dans l'action."""
+    cle: tuple
+    element: int = -1
+    symbole: str | None = None
+    rang: int = 0
+    noeud_hors: int | None = None      # un nœud qui n'est pas un élément (une partie à ouvrir) : sa ligne est calculée à part
+    role_hors: str = ""
+    texte: str | None = None
+
+
+@dataclass
+class Decision:
+    sorte: str
+    candidats: list[Candidat]
+    contexte: str | None = None        # un symbole qui précise la décision (la clé dont on choisit la valeur, le rôle dont on choisit le nœud)
+
+
+def champs_du_gabarit(gabarit: str) -> list[str]:
+    return [f for _, f, _, _ in string.Formatter().parse(gabarit) if f and f != "repère"]
+
+
+class Constructeur:
+    """La machine qui fait une action choix par choix (voir l'en-tête). Elle lit l'environnement (le masque `permis`, la grammaire de
+    `schéma:python`, les sous-buts de `schéma:réflexion`, les parties des nœuds) et l'état ; elle ne propose que des choix permis, et
+    chaque suite de choix finit sur une action complète.
+
+    Utilisation : `sortes_permises()` ; `commencer(sorte)` ; tant que `decision()` n'est pas rien : `choisir(i)` ; `texte()`.
+    """
+
+    def __init__(self, env, etat: Etat):
+        self.env, self.etat = env, etat
+        self.permis = etat.obs["permis"]
+        self.g = env.grammaire
+        self.v = etat.v
+        self._index = {e["repère"]: k for k, e in enumerate(etat.obs["éléments"])}
+
+    # ── les sortes ──
+    def sortes_permises(self) -> list[str]:
+        from reflexion.lecture import SORTES_DU_PILOTE, masque_des_sortes
+        masque = masque_des_sortes(self.permis)
+        sortie = []
+        for s, ok in zip(SORTES_DU_PILOTE, masque):
+            if not ok or s in SORTES_EXCLUES or s not in SORTES_CONNUES:
+                continue
+            self.commencer(s)
+            if self._premiere_decision_possible():
+                sortie.append(s)
+        return sortie
+
+    def _premiere_decision_possible(self) -> bool:
+        d = self.decision()
+        return d is None or bool(d.candidats)
+
+    def commencer(self, sorte: str) -> None:
+        self.sorte = sorte
+        self.choix: list[Candidat] = []
+        self.etat_machine: dict = {"phase": 0}
+        self._decision = None
+
+    # ── les listes ──
+    def element_du_permis(self, k: int) -> int:
+        """L'indice dans l'état d'un indice d'élément du masque (les deux suivent l'ordre de la fenêtre)."""
+        return k
+
+    def candidat_noeud(self, n: int) -> Candidat:
+        e = self.etat.index_du_noeud.get(n, -1)
+        return Candidat(("noeud", n), element=e, noeud_hors=None if e >= 0 else n)
+
+    def noeuds_du_permis(self, indices) -> list[Candidat]:
+        return [self.candidat_noeud(self.etat.visibles[k]) for k in indices if k < len(self.etat.visibles)]
+
+    def calques_visibles(self) -> list[Candidat]:
+        return self.noeuds_du_permis(self.permis.get("chercher", []))
+
+    def valeurs(self, cle: str) -> list[Candidat]:
+        """Les valeurs qu'un attribut ou un argument peut prendre : les valeurs des buts de la pile, les noms des nœuds de la fenêtre,
+        les valeurs connues de cette clé (le vocabulaire du train). Plusieurs candidats peuvent porter le même texte (« False » du but et
+        « False » connu) : la démonstration les vise tous."""
+        from code_python.convention import valeur_en_texte
+        sortie = [Candidat(("valeur", texte), element=k, texte=texte) for _, texte, k in self.etat.valeurs]
+        for texte in self.v.constantes.get(cle, []):
+            sortie.append(Candidat(("valeur", texte), symbole=f"val:{cle}={texte}", texte=texte))
+        for k, n in enumerate(self.etat.visibles):
+            nom = self.env.nom_de(n)
+            if nom:
+                texte = valeur_en_texte(nom)
+                sortie.append(Candidat(("valeur", texte), element=k, symbole="mot:nom", texte=texte))
+        for k, n in enumerate(self.etat.visibles):            # les attributs des nœuds visibles (recopier `module_résolu=…`)
+            for a, x in self.attributs(n):
+                texte = valeur_en_texte(x)
+                sortie.append(Candidat(("valeur", texte), element=k, symbole=f"attr:{a}", texte=texte))
+        return sortie[:CANDIDATS_MAX]
+
+    def attributs(self, n: int) -> list[tuple[str, str]]:
+        if not hasattr(self, "_attributs"):
+            self._attributs = {}
+        if n not in self._attributs:
+            try:
+                self._attributs[n] = self.env.attributs(n)
+            except Exception:  # noqa: BLE001
+                self._attributs[n] = []
+        return self._attributs[n]
+
+    def parties_de(self, n: int) -> list[tuple[str, int]]:
+        try:
+            return self.env.parties(n)
+        except Exception:  # noqa: BLE001
+            return []
+
+    # ── la décision suivante ──
+    def decision(self) -> Decision | None:
+        """La décision à prendre maintenant, ou rien si l'action est complète."""
+        m, s, env, p = self.etat_machine, self.sorte, self.env, self.permis
+        ph = m["phase"]
+        if s in ("essayer", "rembobiner", "lancer_tests"):
+            return None
+        if s == "rendre":
+            if ph == 0:
+                verdicts = ["fait", "échec"] + (["lu", "non_lu"] if self._rendre_lu() else [])
+                return Decision("verdict", [Candidat(("verdict", v), symbole=f"mot:{v}", texte=v) for v in verdicts])
+            return None
+        if s == "lire":
+            if ph == 0:
+                cands = self.noeuds_du_permis(p.get("lire", []))
+                for nom in p.get("lire_neuf", []):
+                    x = env.neufs.get(nom)
+                    if x is not None and x.identifiant not in self.etat.visibles:
+                        cands.append(self.candidat_noeud(x.identifiant))
+                return Decision("cible", cands)
+            if ph == 1:
+                n = self.choix[0].cle[1]
+                k = self._index.get(f"#{n}")
+                if k is None or (k not in p.get("lire_partie_de", []) and str(k) not in p.get("lire_partie", {})
+                                 and k not in p.get("lire_partie", {})):
+                    return None
+                cands = [Candidat(("fin",), symbole="mot:FIN")]
+                for role, x in self.parties_de(n):
+                    base, rang = role_et_rang(role)
+                    c = self.candidat_noeud(x)
+                    cands.append(Candidat(("partie", role), element=c.element, noeud_hors=c.noeud_hors, symbole=f"rôle:{base}", rang=rang,
+                                          role_hors=role))
+                return Decision("partie_lue", cands[:CANDIDATS_MAX])
+            return None
+        if s in ("appelants", "lecteurs"):
+            if ph == 0:
+                return Decision("cible", self.noeuds_du_permis(p.get(s, [])))
+            if ph == 1:
+                mots = ["SEUL", "in", "fichiers" if s == "appelants" else "portées"]
+                return Decision("mode", [Candidat(("mode", x), symbole=f"mot:{x}") for x in mots])
+            if ph == 2 and self.choix[1].cle[1] == "in":
+                return Decision("calque", self.calques_visibles())
+            return None
+        if s == "appelés":
+            return Decision("cible", self.noeuds_du_permis(p.get("appelés", []))) if ph == 0 else None
+        if s == "membres":
+            membres = p.get("membres", {})
+            if ph == 0:
+                return Decision("calque", self.noeuds_du_permis([int(k) for k in membres]))
+            if ph == 1:
+                k = self._index[f"#{self.choix[0].cle[1]}"]
+                return Decision("type", [Candidat(("type", t), symbole=f"type:{t}") for t in membres.get(k, membres.get(str(k), []))])
+            if ph == 2:
+                type_ = self.choix[1].cle[1]
+                cles = [r.removeprefix("attribut:") for r in self.g.roles.get(type_, {}) if r.startswith("attribut:")]
+                return Decision("clé", [Candidat(("fin",), symbole="mot:FIN")]
+                                + [Candidat(("attr", c), symbole=f"attr:{c}") for c in cles if c not in m.get("cles", [])])
+            if ph == 3:
+                return Decision("valeur", self.valeurs(m["cle"]), f"attr:{m['cle']}")
+            return None
+        if s == "chercher":
+            if ph == 0:
+                return Decision("valeur", self.valeurs("nom_cherché"), "clé:nom_cherché")
+            if ph == 1:
+                return Decision("calque", self.calques_visibles())
+            return None
+        if s == "ouvrir_sous_tâche":
+            buts = p.get("ouvrir_sous_tâche", {})
+            if ph == 0:
+                return Decision("but", [Candidat(("but", b), symbole=f"but:{b}") for b in buts])
+            if ph == 1:
+                return Decision("cible", self.noeuds_du_permis(buts[self.choix[0].cle[1]]))
+            # puis les arguments : une clé (ou FIN), sa valeur
+            if ph == 2:
+                restantes = [c for c in self._cles_du_sous_but(self.choix[0].cle[1]) if c not in m.get("cles", [])]
+                return Decision("clé", [Candidat(("fin",), symbole="mot:FIN")]
+                                + [Candidat(("clé", c), symbole=f"clé:{c}") for c in restantes])
+            if ph == 3:
+                cle = m["cle"]
+                if cle in NOEUDS_DU_BUT:
+                    return Decision("noeud", [self.candidat_noeud(n) for n in self.etat.visibles
+                                              if env.type_de(n) is not None and not env.est_neuf(n)], f"clé:{cle}")
+                return Decision("valeur", self.valeurs(cle), f"clé:{cle}")
+            return None
+        if s.startswith("op:"):
+            return self._decision_op(s[3:])
+        return None
+
+    def _rendre_lu(self) -> bool:
+        from reflexion import environnement as E
+        return "lu" in getattr(E, "VERDICTS_DE_RENDU", ())
+
+    def _cles_du_sous_but(self, sorte: str) -> list[str]:
+        """Les arguments qu'un sous-but peut recevoir : les champs de son gabarit (BUTS) et les arguments du cadre courant."""
+        from reflexion.environnement import BUTS, ROLES
+        cles = champs_du_gabarit(BUTS.get(sorte, ""))
+        for c in self.env.cadre.args:
+            if c in ROLES and c not in cles and c not in ("cible", "sorte"):
+                cles.append(c)
+        return cles
+
+    def _decision_op(self, verbe: str) -> Decision | None:
+        m, env, p, g = self.etat_machine, self.env, self.permis, self.g
+        ph = m["phase"]
+        if verbe in ("créer", "créer_calque"):
+            if ph == 0:
+                return Decision("calque", self.noeuds_du_permis(p.get(verbe, [])))
+            calque = self.choix[0].cle[1]
+            type_calque = env.type_de(calque)
+            if ph == 1:
+                types = g.contient.get(type_calque, [])
+                if verbe == "créer_calque":
+                    calques = {t for t, s in env.t.sortes_de_type.items() if s == "calque"}
+                    types = [t for t in types if t in calques]
+                return Decision("type", [Candidat(("type", t), symbole=f"type:{t}") for t in types])
+            type_ = self.choix[1].cle[1]
+            if verbe == "créer_calque" and ph == 2:
+                return Decision("valeur", self.valeurs("nom"), "clé:nom")
+            if ph == 3:            # une partie : un rôle, un attribut, ou FIN
+                faits = m.setdefault("faits", {})
+                cands = [Candidat(("fin",), symbole="mot:FIN")]
+                if len(m.get("parties", [])) + len(m.get("attributs", [])) >= PARTIES_MAX:
+                    return Decision("partie", cands)
+                if verbe == "créer":
+                    for role, regle in g.roles.get(type_, {}).items():
+                        if role.startswith("attribut:"):
+                            continue
+                        if regle["au_plus"] is not None and faits.get(role, 0) >= regle["au_plus"]:
+                            continue
+                        if not self._cibles_du_role(role):
+                            continue
+                        cands.append(Candidat(("rôle", role), symbole=f"rôle:{role}", rang=faits.get(role, 0) + 1 if regle["ordonné"] else 0))
+                cles = [r.removeprefix("attribut:") for r in g.roles.get(type_, {}) if r.startswith("attribut:")]
+                if verbe == "créer_calque":
+                    cles += [c for c in self.v.attributs_de_calque.get(type_, []) if c not in cles]
+                for cle in cles:
+                    if cle in m.setdefault("attributs", []) or (verbe == "créer_calque" and cle == "nom"):
+                        continue
+                    cands.append(Candidat(("attr", cle), symbole=f"attr:{cle}"))
+                return Decision("partie", cands)
+            if ph == 4:            # le nœud du rôle choisi
+                return Decision("noeud", self._cibles_du_role(m["role"]), f"rôle:{m['role']}")
+            if ph == 5:            # la valeur de l'attribut choisi
+                return Decision("valeur", self.valeurs(m["attr"]), f"attr:{m['attr']}")
+            return None
+        if verbe == "lier":
+            if ph == 0:                # seules les sources qui ont au moins un rôle dont la cible est visible
+                return Decision("source", [c for c in self.noeuds_du_permis(p.get("lier", [])) if self._roles_a_lier(c.cle[1])])
+            de = self.choix[0].cle[1]
+            roles = g.roles.get(env.type_de(de), {})
+            if ph == 1:
+                return Decision("partie", [Candidat(("rôle", r), symbole=f"rôle:{r}") for r in self._roles_a_lier(de)])
+            role = self.choix[1].cle[1]
+            if ph == 2:            # le rang d'un rôle ordonné : avant une partie présente, ou après la dernière
+                rangs = [role_et_rang(r)[1] for r, _ in self.parties_de(de) if role_et_rang(r)[0] == role]
+                haut = max(rangs or [0])
+                tous = list(range(1, haut + 2))
+                if len(tous) > CANDIDATS_MAX - 10:
+                    tous = tous[:40] + tous[-(CANDIDATS_MAX - 50):]
+                return Decision("rang", [Candidat(("rang", r), symbole="mot:après" if r == haut + 1 else "mot:FIN" if r == haut else None,
+                                                  rang=r if r < 32 else 32 + min(31, haut + 1 - r)) for r in tous], f"rôle:{role}")
+            if ph == 3:
+                return Decision("noeud", self._cibles_du_role(role), f"rôle:{role}")
+            return None
+        if verbe == "délier":
+            if ph == 0:
+                return Decision("source", self.noeuds_du_permis([int(k) for k in p.get("délier", {})]))
+            de = self.choix[0].cle[1]
+            k = self._index[f"#{de}"]
+            liens = p["délier"].get(k, p["délier"].get(str(k), []))
+            if ph == 1:
+                cands = []
+                for role, j in liens:
+                    base, rang = role_et_rang(role)
+                    cands.append(Candidat(("lien", role, self.etat.visibles[j]), element=j, symbole=f"rôle:{base}", rang=rang))
+                return Decision("lien", cands)
+            return None
+        if verbe == "remplacer":
+            if ph == 0:
+                return Decision("source", self.noeuds_du_permis([int(k) for k in p.get("remplacer", {})]))
+            ancien = self.choix[0].cle[1]
+            k = self._index[f"#{ancien}"]
+            if ph == 1:
+                return Decision("nouveau", self.noeuds_du_permis(p["remplacer"].get(k, p["remplacer"].get(str(k), []))))
+            return None
+        if verbe == "copier":
+            if ph == 0:
+                return Decision("source", self.noeuds_du_permis(p.get("copier", [])))
+            source = self.choix[0].cle[1]
+            type_ = env.type_de(source)
+            roles = g.roles.get(type_, {})
+            if ph == 1:            # un changement (remplacer, insérer, retirer une partie ; changer un attribut) ou FIN
+                presents = self._rangs_de_copie(source)
+                cands = [Candidat(("fin",), symbole="mot:FIN")]
+                if len(m.get("changements", [])) + len(m.get("attributs", [])) >= PARTIES_MAX:
+                    return Decision("changement", cands)
+                for role, regle in roles.items():
+                    if role.startswith("attribut:") or not self._cibles_du_role(role):
+                        continue
+                    cands.append(Candidat(("changer", "=", role), symbole=f"rôle:{role}", rang=1))
+                    if regle["ordonné"]:
+                        cands.append(Candidat(("changer", "+", role), symbole=f"rôle:{role}", rang=2))
+                    if presents.get(role, 0):
+                        cands.append(Candidat(("changer", "-", role), symbole=f"rôle:{role}", rang=3))
+                for r in roles:
+                    if r.startswith("attribut:") and r.removeprefix("attribut:") not in m.get("attributs", []):
+                        cands.append(Candidat(("attr", r.removeprefix("attribut:")), symbole=f"attr:{r.removeprefix('attribut:')}"))
+                return Decision("changement", cands)
+            if ph == 2:            # le rang d'une partie ordonnée
+                n = self._rangs_de_copie(source).get(m["role"], 0)
+                haut = n if m["mode"] == "-" else n + 1
+                return Decision("rang", [Candidat(("rang", r), symbole="mot:après" if r == n + 1 else None, rang=min(r, 63))
+                                         for r in range(1, haut + 1)][-CANDIDATS_MAX:], f"rôle:{m['role']}")
+            if ph == 3:
+                return Decision("noeud", self._cibles_du_role(m["role"]), f"rôle:{m['role']}")
+            if ph == 4:
+                return Decision("valeur", self.valeurs(m["attr"]), f"attr:{m['attr']}")
+            return None
+        if verbe == "renommer":
+            if ph == 0:
+                return Decision("source", self.noeuds_du_permis(p.get("renommer", [])))
+            if ph == 1:
+                return Decision("valeur", self.valeurs("nom_neuf"), "clé:nom_neuf")
+            return None
+        return None
+
+    def _rangs_de_copie(self, source: int) -> dict[str, int]:
+        """Le nombre de parties de chaque rôle de la copie en cours : celles de la source, plus les insertions, moins les retraits déjà
+        choisis."""
+        n: dict[str, int] = {}
+        for role, _ in self.parties_de(source):
+            base = role_et_rang(role)[0]
+            n[base] = n.get(base, 0) + 1
+        for mode, role, rang, _ in self.etat_machine.get("changements", []):
+            if mode == "+" or (mode == "=" and rang is not None and rang > n.get(role, 0)) or (mode == "=" and rang is None and not n.get(role)):
+                n[role] = n.get(role, 0) + 1
+            elif mode == "-":
+                n[role] = n.get(role, 0) - 1
+        return n
+
+    def _roles_a_lier(self, de: int) -> list[str]:
+        return [r for r in self.g.roles.get(self.env.type_de(de), {}) if not r.startswith("attribut:") and self._cibles_du_role(r)]
+
+    def _cibles_du_role(self, role: str) -> list[Candidat]:
+        """Les éléments visibles qu'un rôle peut viser : ceux dont le type est dans sa règle `vers` (tout nœud typé s'il n'en a pas)."""
+        vers = self.g.vers.get(role)
+        sortie = []
+        for n in self.etat.visibles:
+            t = self.env.type_de(n)
+            if t is None or (vers is not None and t not in vers):
+                continue
+            sortie.append(self.candidat_noeud(n))
+        return sortie[:CANDIDATS_MAX]
+
+    # ── avancer ──
+    def choisir(self, i: int) -> None:
+        d = self._derniere = self.decision()
+        c = d.candidats[i]
+        self.choix.append(c)
+        m = self.etat_machine
+        s = self.sorte
+        if s == "ouvrir_sous_tâche":
+            if m["phase"] == 2:
+                if c.cle[0] == "fin":
+                    m["phase"] = 4
+                else:
+                    m["cle"] = c.cle[1]
+                    m.setdefault("cles", []).append(c.cle[1])
+                    m["phase"] = 3
+                return
+            if m["phase"] == 3:
+                m.setdefault("valeurs", []).append((m["cle"], c))
+                m["phase"] = 2
+                return
+            m["phase"] += 1
+            return
+        if s == "membres":
+            if m["phase"] == 2:
+                if c.cle[0] == "fin":
+                    m["phase"] = 4
+                else:
+                    m["cle"] = c.cle[1]
+                    m.setdefault("cles", []).append(c.cle[1])
+                    m["phase"] = 3
+                return
+            if m["phase"] == 3:
+                m.setdefault("valeurs", []).append((m["cle"], c))
+                m["phase"] = 2
+                return
+            m["phase"] += 1
+            return
+        if s == "op:copier":
+            if m["phase"] == 0:
+                m["phase"] = 1
+                return
+            if m["phase"] == 1:
+                if c.cle[0] == "fin":
+                    m["phase"] = 5
+                elif c.cle[0] == "attr":
+                    m["attr"] = c.cle[1]
+                    m.setdefault("attributs", []).append(c.cle[1])
+                    m["phase"] = 4
+                else:
+                    _, m["mode"], m["role"] = c.cle
+                    ordonne = self.g.roles.get(self.env.type_de(self.choix[0].cle[1]), {}).get(m["role"], {}).get("ordonné")
+                    m["rang"] = None
+                    m["phase"] = 2 if ordonne else 3
+                    if not ordonne and m["mode"] == "-":
+                        m.setdefault("changements", []).append(("-", m["role"], None, None))
+                        m["phase"] = 1
+                return
+            if m["phase"] == 2:
+                m["rang"] = c.cle[1]
+                if m["mode"] == "-":
+                    m.setdefault("changements", []).append(("-", m["role"], m["rang"], None))
+                    m["phase"] = 1
+                else:
+                    m["phase"] = 3
+                return
+            if m["phase"] == 3:
+                m.setdefault("changements", []).append((m["mode"], m["role"], m["rang"], c))
+                m["phase"] = 1
+                return
+            if m["phase"] == 4:
+                m.setdefault("valeurs", []).append((m["attr"], c))
+                m["phase"] = 1
+                return
+        if s == "op:lier" and m["phase"] == 1 and not self.g.roles.get(self.env.type_de(self.choix[0].cle[1]), {}).get(
+                c.cle[1], {}).get("ordonné"):
+            m["phase"] = 3                           # un rôle sans rang (`nom`) : le nœud tout de suite
+            return
+        if s in ("op:créer", "op:créer_calque"):
+            if m["phase"] in (0, 1):
+                m["phase"] += 1 if not (s == "op:créer" and m["phase"] == 1) else 2
+                return
+            if m["phase"] == 2:                      # le nom d'un calque neuf
+                m["nom"] = c
+                m["phase"] = 3
+                return
+            if m["phase"] == 3:
+                if c.cle[0] == "fin":
+                    m["phase"] = 6
+                elif c.cle[0] == "rôle":
+                    m["role"], m["rang"] = c.cle[1], c.rang
+                    m["phase"] = 4
+                else:
+                    m["attr"] = c.cle[1]
+                    m.setdefault("attributs", []).append(c.cle[1])
+                    m["phase"] = 5
+                return
+            if m["phase"] == 4:
+                role = m["role"] + (f"#{m['rang']}" if m["rang"] else "")
+                m.setdefault("parties", []).append((role, c))
+                m.setdefault("faits", {})[m["role"]] = m["faits"].get(m["role"], 0) + 1
+                m["phase"] = 3
+                return
+            if m["phase"] == 5:
+                m.setdefault("valeurs", []).append((m["attr"], c))
+                m["phase"] = 3
+                return
+        m["phase"] += 1
+
+    # ── l'action écrite ──
+    def reference(self, n: int) -> str:
+        x = self.env.neuf_par_id.get(n)
+        return x.nom_local if x is not None else f"#{n}"
+
+    def nom_neuf(self) -> str:
+        """Le nom du prochain nœud neuf : un de plus que le plus grand des noms en cours (un essai jeté rend ses noms)."""
+        return "$" + str(1 + max([int(k[1:]) for k in self.env.neufs] + [0]))
+
+    def texte(self) -> str:
+        s, c, m = self.sorte, self.choix, self.etat_machine
+        ref = lambda x: self.reference(x.cle[1])  # noqa: E731
+        if s in ("essayer", "rembobiner", "lancer_tests"):
+            return s
+        if s == "rendre":
+            return f"rendre {c[0].cle[1]}"
+        if s == "lire":
+            if self.env.neuf_par_id.get(c[0].cle[1]) is not None and c[0].element >= len(self.etat.visibles):
+                texte = f"lire {self.env.neuf_par_id[c[0].cle[1]].nom_local}"
+            else:
+                texte = f"lire #{c[0].cle[1]}"
+            if len(c) > 1 and c[1].cle[0] == "partie":
+                texte += f" {c[1].cle[1]}"
+            return texte
+        if s in ("appelants", "lecteurs"):
+            texte = f"{s} #{c[0].cle[1]}"
+            if c[1].cle[1] == "in":
+                texte += f" in {ref(c[2])}"
+            elif c[1].cle[1] != "SEUL":
+                texte += f" {c[1].cle[1]}"
+            return texte
+        if s == "chercher":
+            return f"chercher {c[0].texte} in {ref(c[1])}"
+        if s == "appelés":
+            return f"appelés #{c[0].cle[1]}"
+        if s == "membres":
+            return " ".join([f"membres {ref(c[0])} {c[1].cle[1]}"] + [f"{k}={x.texte}" for k, x in m.get("valeurs", [])])
+        if s == "ouvrir_sous_tâche":
+            morceaux = [f"ouvrir_sous_tâche {c[0].cle[1]} #{c[1].cle[1]}"]
+            for cle, x in m.get("valeurs", []):
+                morceaux.append(f"{cle}={ref(x) if x.cle[0] == 'noeud' else x.texte}")
+            return " ".join(morceaux)
+        from code_python.convention import ecrire_op, texte_en_valeur
+        verbe = s[3:]
+        if verbe == "créer":
+            o = {"op": "créer", "id": self.nom_neuf(), "type": c[1].cle[1], "calque": ref(c[0]),
+                 "parties": [(r, ref(x)) for r, x in m.get("parties", [])],
+                 "attributs": {k: texte_en_valeur(x.texte) for k, x in m.get("valeurs", [])}}
+            return ecrire_op(o)
+        if verbe == "créer_calque":
+            o = {"op": "créer_calque", "id": self.nom_neuf(), "type": c[1].cle[1], "parent": ref(c[0]), "nom": texte_en_valeur(m["nom"].texte),
+                 "attributs": {k: texte_en_valeur(x.texte) for k, x in m.get("valeurs", [])}}
+            return ecrire_op(o)
+        if verbe == "lier":
+            role = c[1].cle[1] + (f"#{c[2].cle[1]}" if len(c) == 4 else "")
+            return ecrire_op({"op": "lier", "de": ref(c[0]), "rôle": role, "vers": ref(c[-1])})
+        if verbe == "délier":
+            return ecrire_op({"op": "délier", "de": ref(c[0]), "rôle": c[1].cle[1], "vers": self.reference(c[1].cle[2])})
+        if verbe == "remplacer":
+            return ecrire_op({"op": "remplacer", "ancien": ref(c[0]), "nouveau": ref(c[1])})
+        if verbe == "copier":
+            morceaux = ["copier", self.nom_neuf(), ref(c[0])]
+            for mode, role, rang, x in m.get("changements", []):
+                r = role + (f"#{rang}" if rang is not None else "")
+                morceaux.append(f"-{r}" if mode == "-" else f"{'+' if mode == '+' else ''}{r}:{ref(x)}")
+            from code_python.convention import valeur_en_texte
+            morceaux += [f"{k}={x.texte}" for k, x in m.get("valeurs", [])]
+            return "<op> " + " ".join(morceaux) + " </op>"
+        if verbe == "renommer":
+            return ecrire_op({"op": "renommer", "id": self.nom_neuf(), "nœud": ref(c[0]), "nom": texte_en_valeur(c[1].texte)})
+        raise ValueError(f"sorte inconnue : {s}")
+
+
+# ═══════════════════════════════ une action du solveur, lue en clés ═══════════════════════════════
+
+def cles_de_l_action(env, action: str) -> tuple[str, list[tuple]]:
+    """L'action d'un solveur en (sorte, clés dans l'ordre des décisions du `Constructeur`) — la démonstration en choix.
+
+    Exemple : `<op> créer $4 argument_nommé dans=#6347 valeur:$3 nom=strict </op>` → (« op:créer », [("noeud", 6347),
+    ("type", "argument_nommé"), ("rôle", "valeur"), ("noeud", 490167), ("attr", "nom"), ("valeur", "strict"), ("fin",)]).
+    """
+    from code_python.convention import lire_op, valeur_en_texte
+    sorte = sorte_d_une_action(action)
+    mots = action.split()
+    noeud = lambda rep: ("noeud", env.noeud_du_repere(rep) if isinstance(rep, str) else rep)  # noqa: E731
+    if sorte in ("essayer", "rembobiner", "lancer_tests"):
+        return sorte, []
+    if sorte == "rendre":
+        return sorte, [("verdict", mots[1] if len(mots) > 1 else "fait")]
+    if sorte == "lire":
+        cles = [noeud(mots[1])]
+        cles.append(("partie", mots[2]) if len(mots) > 2 else ("fin",))
+        return sorte, cles
+    if sorte in ("appelants", "lecteurs"):
+        cles = [noeud(mots[1])]
+        if "in" in mots:
+            cles += [("mode", "in"), noeud(mots[mots.index("in") + 1])]
+        elif len(mots) > 2:
+            cles.append(("mode", mots[2]))
+        else:
+            cles.append(("mode", "SEUL"))
+        return sorte, cles
+    if sorte == "chercher":
+        return sorte, [("valeur", mots[1]), noeud(mots[3])]
+    if sorte == "appelés":
+        return sorte, [noeud(mots[1])]
+    if sorte == "membres":
+        cles = [noeud(mots[1]), ("type", mots[2])]
+        for mot in mots[3:]:
+            k, _, v = mot.partition("=")
+            cles += [("attr", k), ("valeur", v)]
+        return sorte, cles + [("fin",)]
+    if sorte == "op:copier":
+        from reflexion.environnement import lire_copie
+        o = lire_copie(action)
+        cles = [noeud(o["source"])]
+        for mode, role, x in o["changements"]:
+            base, _, rang = role.partition("#")
+            cles.append(("changer", mode, base))
+            if rang.isdigit():
+                cles.append(("rang", int(rang)))
+            if mode != "-":
+                cles.append(noeud(x))
+        for k, v in o["attributs"].items():
+            cles += [("attr", k), ("valeur", valeur_en_texte(v))]
+        return sorte, cles + [("fin",)]
+    if sorte == "ouvrir_sous_tâche":
+        cles = [("but", mots[1]), noeud(mots[2])]
+        for mot in mots[3:]:
+            cle, _, valeur = mot.partition("=")
+            cles.append(("clé", cle))
+            cles.append(noeud(valeur) if cle in NOEUDS_DU_BUT else ("valeur", valeur))
+        cles.append(("fin",))
+        return sorte, cles
+    o = lire_op(action)
+    verbe = o["op"]
+    if verbe == "créer":
+        cles = [noeud(o["calque"]), ("type", o["type"])]
+        for role, x in o["parties"]:
+            cles += [("rôle", role.partition("#")[0]), noeud(x)]
+        for cle, v in o.get("attributs", {}).items():
+            cles += [("attr", cle), ("valeur", valeur_en_texte(v))]
+        return sorte, cles + [("fin",)]
+    if verbe == "créer_calque":
+        cles = [noeud(o["parent"]), ("type", o["type"]), ("valeur", valeur_en_texte(o["nom"]))]
+        for cle, v in o.get("attributs", {}).items():
+            cles += [("attr", cle), ("valeur", valeur_en_texte(v))]
+        return sorte, cles + [("fin",)]
+    if verbe == "lier":
+        base, _, rang = o["rôle"].partition("#")
+        return sorte, [noeud(o["de"]), ("rôle", base)] + ([("rang", int(rang))] if rang.isdigit() else []) + [noeud(o["vers"])]
+    if verbe == "délier":
+        return sorte, [noeud(o["de"]), ("lien", o["rôle"], noeud(o["vers"])[1])]
+    if verbe == "remplacer":
+        return sorte, [noeud(o["ancien"]), noeud(o["nouveau"])]
+    if verbe == "renommer":
+        return sorte, [noeud(o["nœud"]), ("valeur", valeur_en_texte(o["nom"]))]
+    return sorte, [("inconnu", verbe)]
+
+
+def suivre(constructeur: Constructeur, sorte: str, cles: list[tuple]) -> tuple[list[tuple[Decision, list[int]]], str | None]:
+    """Rejoue les clés d'une démonstration dans le constructeur : pour chaque décision, les candidats qui portent la clé (la cible) ;
+    rend (décisions et cibles, raison de l'échec ou rien). Une décision optionnelle (la partie d'un `lire`) prend FIN quand les clés
+    sont épuisées ; une clé qu'aucun candidat ne porte arrête la lecture (le pas est hors de ce que la grammaire du pilote exprime)."""
+    constructeur.commencer(sorte)
+    sortie = []
+    k = 0
+    while (d := constructeur.decision()) is not None:
+        cle = cles[k] if k < len(cles) else ("fin",)
+        cibles = [i for i, c in enumerate(d.candidats) if c.cle == cle]
+        if not cibles:
+            return sortie, f"{d.sorte} : {cle[0]} {str(cle[1:])[:60]} absent des {len(d.candidats)} candidats"
+        sortie.append((d, cibles))
+        constructeur.choisir(cibles[0])
+        k += 1
+    if k < len(cles) and cles[k:] != [("fin",)]:
+        return sortie, f"clés en trop : {cles[k:][:3]}"
+    return sortie, None

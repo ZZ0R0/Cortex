@@ -1,0 +1,267 @@
+"""Le pilote sur le code en boucle fermée (PLAN-REFLEXION §11) : il agit dans l'environnement réel de la réflexion, `lancer_tests` juge.
+
+Lancement : `cd poc && ../.venv/bin/python -m pilote.code_boucle --modele data/modeles/pilote-code-2m.pt --splits dev,test`
+(processeur, `--processus` ouvriers ; chaque ouvrier charge le réseau sur le processeur, un fil de calcul).
+
+À quoi ça sert : l'imitation dit si le réseau refait le choix du solveur quand il est placé dans l'état du solveur. La boucle fermée dit
+s'il RÉSOUT la tâche quand il est seul : chaque action vient de lui, l'état suivant vient de ce qu'il a fait (ses erreurs comprises).
+
+**Un pas** : l'environnement rend la fenêtre et le masque (`observer`) ; `Etat` en fait des éléments ; le `Constructeur` dit les sortes
+permises ; le réseau choisit la sorte, puis chaque décision de l'action parmi les candidats (glouton : le plus haut score) ; l'action
+écrite est exécutée (`agir`) ; son retour est un fait de la tâche, que la fenêtre suivante montre. La tâche finit quand le pilote rend la
+racine, ou quand les bornes de l'environnement sont atteintes (80 pas par cadre, 1 500 en tout : au-delà, seuls `rendre` et `rembobiner`
+restent permis).
+
+**Le juge** : après la fin, les vérifications de la racine sont relancées sur le code tel que la version le rend (le contrôle du but,
+la compilation, pytest sur les fichiers de test de la tâche) — indépendamment de ce que le pilote a dit en rendant. Une tâche est
+RÉUSSIE quand elles passent toutes, comme pour le solveur (dont la réussite est 1 457 / 1 461 sur le jeu).
+
+**Ce qui est compté** par tâche : réussie, verdict rendu par le pilote, pas, profondeur, éléments et jetons de la fenêtre (au plus),
+actions hors du masque de l'environnement (`solveurs.dans_le_masque` : 0 attendu, par construction), actions refusées (« erreur »),
+`lancer_tests` en échec (les erreurs du pilote lui-même) et s'il a réussi après, impasses (bornes atteintes sans rendre), coût d'un pas
+par morceau (fenêtre et masque de l'environnement, état du pilote, réseau, exécution).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import multiprocessing
+import pickle
+import statistics
+import time
+import zlib
+from collections import Counter, defaultdict
+from pathlib import Path
+
+import numpy as np
+
+from pilote import code_gel
+
+RACINE_POC = code_gel.RACINE_POC
+MESURES = RACINE_POC / "data" / "mesures"
+_ETAT: dict = {}
+
+
+def charger_reseau(chemin: Path, appareil: str = "cpu"):
+    import torch
+    from pilote.code_modele import PiloteCode
+    d = torch.load(chemin, map_location=appareil, weights_only=False)
+    r = PiloteCode(**d["config"])
+    r.load_state_dict(d["état"])
+    r.eval()
+    return r.to(appareil)
+
+
+class Pilote:
+    """Le réseau et ce qu'il lui faut pour décider dans un environnement : le vocabulaire, les jetons."""
+
+    def __init__(self, reseau, vocabulaire, jetons):
+        self.r, self.v, self.j = reseau, vocabulaire, jetons
+
+    def agir(self, env, obs: dict, couts: dict) -> tuple[str | None, dict]:
+        """Une action choisie par le réseau dans l'état de `obs` ; rend (texte de l'action ou rien s'il n'y a aucune sorte permise,
+        trace : sorte, décisions, nombre de candidats)."""
+        import torch
+        from pilote.code_etat import K, Constructeur, Etat
+        t0 = time.perf_counter()
+        etat = Etat(env, obs, self.v, self.j)
+        c = Constructeur(env, etat)
+        sortes = c.sortes_permises()
+        t1 = time.perf_counter()
+        couts["état"] += t1 - t0
+        if not sortes:
+            return None, {"sortes": []}
+        lignes = torch.as_tensor(np.array(etat.lignes(), dtype=np.int64))
+        H, _ = self.r.preparer(lignes, torch.zeros((0, lignes.shape[1]), dtype=torch.long))
+        vide = H.new_zeros((0, self.r.d))
+        cands = torch.tensor([[-1, self.v.id(f"sorte:{s}"), 0, -1] for s in sortes])
+        scores, V = self.r.scorer(H, vide, [K["sorte"]], [0], [], cands)
+        i = int(torch.argmax(scores))
+        sorte = sortes[i]
+        decisions, contextes, precedents = [K["sorte"]], [0], [V[i]]
+        c.commencer(sorte)
+        trace = {"sorte": sorte, "sortes": len(sortes), "décisions": []}
+        reseau = 0.0
+        while (d := c.decision()) is not None:
+            t2 = time.perf_counter()
+            hors, lignes_hors = [], []
+            rangees = []
+            for x in d.candidats:
+                h = -1
+                if x.noeud_hors is not None:
+                    h = len(lignes_hors)
+                    lignes_hors.append(etat.ligne_de_noeud(x.noeud_hors, role=x.role_hors))
+                rangees.append([x.element, self.v.id(x.symbole), x.rang, h])
+            couts["état"] += time.perf_counter() - t2
+            t3 = time.perf_counter()
+            Hh = self.r.hors(self.r.lignes(torch.as_tensor(np.array(lignes_hors, dtype=np.int64)))) if lignes_hors else vide
+            decisions.append(K[d.sorte])
+            contextes.append(self.v.id(d.contexte))
+            scores, V = self.r.scorer(H, Hh, decisions, contextes, precedents, torch.tensor(rangees))
+            i = int(torch.argmax(scores))
+            reseau += time.perf_counter() - t3
+            precedents.append(V[i])
+            trace["décisions"].append((d.sorte, len(d.candidats)))
+            c.choisir(i)
+        texte = c.texte()
+        return texte, trace
+
+
+def episode(env, pilote: "Pilote", pas_max: int | None = None) -> dict:
+    """Le pilote joue la tâche de `env` jusqu'à la rendre (ou jusqu'aux bornes) ; puis le juge relance les vérifications de la racine.
+    Rend le bilan : réussie, verdict rendu, trajectoire, compteurs, coûts."""
+    import torch
+    from reflexion import controles
+    from reflexion import fenetre as F
+    from reflexion.solveurs import dans_le_masque
+    pas, couts_pas = [], []
+    hors_masque, refusees, echecs_tests, impasse = 0, 0, 0, False
+    exception = None
+    borne = pas_max if pas_max is not None else env.pas_max + 5
+    debut = time.perf_counter()
+    try:
+        while not env.fini and env.pas_total < borne:
+            couts = {"état": 0.0, "réseau": 0.0}
+            t0 = time.perf_counter()
+            obs = env.observer()
+            t1 = time.perf_counter()
+            with torch.no_grad():
+                texte, trace = pilote.agir(env, obs, couts)
+            t2 = time.perf_counter()
+            if texte is None:
+                impasse = True
+                break
+            dans, raison = dans_le_masque(env, texte, obs["permis"], obs["éléments"])
+            hors_masque += not dans
+            profondeur = env.cadre.profondeur
+            retour = env.agir(texte)
+            t3 = time.perf_counter()
+            refusees += retour.startswith("erreur")
+            if texte == "lancer_tests" and not retour.startswith("ok"):
+                echecs_tests += 1
+            sorte = trace.get("sorte")
+            pas.append({"action": texte, "retour": retour[:300], "profondeur": profondeur, "dans_le_masque": dans, "raison": raison,
+                        "éléments": len(obs["éléments"]), "caractères": obs["caractères"], "jetons": F.jetons(obs["fenêtre"]),
+                        "sorte": sorte, "décisions": len(trace.get("décisions", [])) + 1})
+            if sorte != "lancer_tests":
+                couts_pas.append({"fenêtre et masque": (t1 - t0) * 1e6, "état du pilote": couts["état"] * 1e6,
+                                  "réseau": (t2 - t1 - couts["état"]) * 1e6, "exécution": (t3 - t2) * 1e6, "total": (t3 - t0) * 1e6})
+        if not env.fini:
+            impasse = True
+        juge = controles.verifier(env, env.pile[0], racine=True)
+    except Exception as e:  # noqa: BLE001 — un défaut est un résultat, compté
+        exception = f"{type(e).__name__}: {str(e)[:300]}"
+        juge = []
+    return {"réussie": bool(juge) and all(v["ok"] for v in juge), "juge": [(v["sorte"], v["ok"], v["détail"][:200]) for v in juge],
+            "verdict rendu": env.verdict, "pas": len(pas), "profondeur max": max([p["profondeur"] for p in pas] + [0]),
+            "hors du masque": hors_masque, "refusées": refusees, "lancer_tests en échec": echecs_tests, "impasse": impasse,
+            "exception": exception, "secondes": round(time.perf_counter() - debut, 2), "trajectoire": pas, "coûts": couts_pas}
+
+
+def jouer(tache: dict) -> bytes:
+    """Une tâche jouée par le pilote dans un ouvrier ; rend son bilan (pickle compressé)."""
+    import torch
+    from reflexion import controles
+    from reflexion.environnement import Environnement
+    torch.set_num_threads(1)
+    tk, monde, index, pilote = _ETAT["tk"], _ETAT["monde"], _ETAT["index"], _ETAT["pilote"]
+    monde.recharger(tk)
+    tests = controles.lanceur(_ETAT["dossier"], tache["cibles_pytest"], {c: index.textes[c] for c in tache["touchés"]})
+    env = Environnement(monde, tache, lanceur_de_tests=tests)
+    try:
+        bilan = episode(env, pilote)
+    finally:
+        env.fermer()
+    bilan.update({"id": tache["id"], "famille": tache["famille"], "split": tache["split"], "N": tache.get("N"), "erreur": tache.get("erreur")})
+    return zlib.compress(pickle.dumps(bilan))
+
+
+def quantiles(v: list[float]) -> dict:
+    if not v:
+        return {}
+    v = sorted(v)
+    return {"médiane": round(v[len(v) // 2], 1), "p95": round(v[min(len(v) - 1, int(0.95 * len(v)))], 1), "max": round(v[-1], 1),
+            "moyenne": round(sum(v) / len(v), 1), "n": len(v)}
+
+
+def resumer(bilans: list[dict]) -> dict:
+    """Les mesures de la boucle fermée (voir l'en-tête), par côté et par famille."""
+    sortie = {}
+    for split in sorted({b["split"] for b in bilans}):
+        bs = [b for b in bilans if b["split"] == split]
+        par_famille = defaultdict(Counter)
+        par_n = defaultdict(Counter)
+        for b in bs:
+            f = par_famille[b["famille"]]
+            f["tâches"] += 1
+            f["réussies"] += b["réussie"]
+            f["rendues fait"] += b["verdict rendu"] == "fait"
+            f["rendues fait mais fausses"] += b["verdict rendu"] == "fait" and not b["réussie"]
+            f["impasses"] += b["impasse"]
+            f["exceptions"] += bool(b["exception"])
+            if b["famille"] == "paramètre":
+                par_n[b["N"]]["tâches"] += 1
+                par_n[b["N"]]["réussies"] += b["réussie"]
+        propres = [b for b in bs if b["lancer_tests en échec"] > 0]
+        pas = [p for b in bs for p in b["trajectoire"]]
+        couts = [c for b in bs for c in b["coûts"]]
+        total = sum(c["total"] for c in couts) or 1
+        sortie[split] = {
+            "tâches": len(bs), "réussies": sum(b["réussie"] for b in bs),
+            "familles": {f: {**dict(c), "réussite %": round(100 * c["réussies"] / max(1, c["tâches"]), 1)} for f, c in sorted(par_famille.items())},
+            "paramètre par N": {n: f"{c['réussies']}/{c['tâches']}" for n, c in sorted(par_n.items())},
+            "erreurs du pilote (un lancer_tests en échec)": {"tâches": len(propres), "réussies après": sum(b["réussie"] for b in propres)},
+            "actions refusées par l'environnement": sum(b["refusées"] for b in bs),
+            "actions hors du masque": sum(b["hors du masque"] for b in bs),
+            "pas par tâche": {f: quantiles([b["pas"] for b in bs if b["famille"] == f]) for f in sorted(par_famille)},
+            "profondeur max": dict(Counter(b["profondeur max"] for b in bs)),
+            "éléments de la fenêtre": quantiles([p["éléments"] for p in pas]), "jetons de la fenêtre": quantiles([p["jetons"] for p in pas]),
+            "décisions par action": quantiles([p["décisions"] for p in pas]),
+            "sortes": dict(Counter(p["sorte"] for p in pas).most_common()),
+            "coût d'un pas (µs, hors lancer_tests)": {k: quantiles([c[k] for c in couts]) for k in couts[0]} if couts else {},
+            "part du coût (%)": {k: round(100 * sum(c[k] for c in couts) / total, 1) for k in couts[0] if k != "total"} if couts else {},
+        }
+    return sortie
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="le pilote sur le code en boucle fermée")
+    parser.add_argument("--modele", type=Path, required=True)
+    parser.add_argument("--splits", default="dev,test")
+    parser.add_argument("--processus", type=int, default=12)
+    parser.add_argument("--avec-variantes", action="store_true", help="jouer aussi les variantes à erreur injectée (le même but)")
+    parser.add_argument("--limite", type=int, default=None)
+    parser.add_argument("--sortie", type=Path, default=None)
+    arguments = parser.parse_args()
+    debut = time.perf_counter()
+    from pilote.code_demonstrations import DOSSIER, preparer
+    from pilote.code_etat import Vocabulaire
+    taches = preparer()
+    splits = set(arguments.splits.split(","))
+    taches = [t for t in taches if t["split"] in splits and (arguments.avec_variantes or t["erreur"] is None)]
+    if arguments.limite:
+        taches = taches[:: max(1, len(taches) // arguments.limite)][:arguments.limite]
+    vocabulaire = Vocabulaire.lire(DOSSIER / "vocabulaire.json")
+    reseau = charger_reseau(arguments.modele)
+    _ETAT["pilote"] = Pilote(reseau, vocabulaire, _ETAT["jetons"])
+    print(f"{len(taches)} tâches ; préparation {time.perf_counter() - debut:.0f} s", flush=True)
+    bilans = []
+    with multiprocessing.get_context("fork").Pool(arguments.processus) as pool:
+        for k, brut in enumerate(pool.imap(jouer, taches, chunksize=1)):
+            bilans.append(pickle.loads(zlib.decompress(brut)))
+            if (k + 1) % 50 == 0:
+                print(f"  {k + 1}/{len(taches)} · {time.perf_counter() - debut:.0f} s · réussies "
+                      f"{sum(b['réussie'] for b in bilans)}", flush=True)
+    resume = {"modèle": str(arguments.modele), "paramètres": sum(p.numel() for p in reseau.parameters()),
+              "secondes": round(time.perf_counter() - debut), **resumer(bilans)}
+    nom = arguments.sortie or MESURES / f"pilote.{arguments.modele.stem.removeprefix('pilote-')}.boucle.{arguments.splits.replace(',', '-')}"
+    MESURES.mkdir(parents=True, exist_ok=True)
+    Path(f"{nom}.json").write_text(json.dumps(resume, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
+    with open(f"{nom}.trajectoires.pkl", "wb") as f:
+        pickle.dump(bilans, f)
+    print(json.dumps(resume, ensure_ascii=False, indent=1, default=str)[:6000])
+
+
+if __name__ == "__main__":
+    main()
