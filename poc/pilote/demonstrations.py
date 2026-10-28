@@ -212,18 +212,19 @@ def convertir(ex, dispo: Disponibles, tok, t: dict) -> tuple[dict | None, Counte
 _TRAVAIL: dict = {}
 
 
-def executeur_sur_archive(chemin_base: Path, corpus: Path):
-    """L'exécuteur des requêtes sur la base ouverte par `takalaya.Archive.open` (mmap, sans copie en mémoire) et ses graphies."""
+def executeur_sur_archive(chemin_base: Path, corpus: Path, natures: bool = False):
+    """L'exécuteur des requêtes sur la base ouverte par `takalaya.Archive.open` (mmap, sans copie en mémoire) et ses graphies ; avec
+    `natures`, chaque valeur de `follow` porte sa nature (le monde B des égalités, PLAN-AGENT §9.10)."""
     import takalaya
     from intellect.requetes import Executeur, Graphies
     base = takalaya.Archive.open(str(chemin_base))
     titres = Path(f"{corpus}.titres.txt").read_text(encoding="utf-8").splitlines()
-    return Executeur(base, Graphies.depuis_fichier(Path(chemin_base).with_suffix(".graphies.json")), titres=titres)
+    return Executeur(base, Graphies.depuis_fichier(Path(chemin_base).with_suffix(".graphies.json")), titres=titres, natures=natures)
 
 
-def _initialiser(chemin_base: str, corpus: str, chemin_tok: str) -> None:
+def _initialiser(chemin_base: str, corpus: str, chemin_tok: str, natures: bool = False) -> None:
     from pilote.jetons import charger
-    ex = executeur_sur_archive(Path(chemin_base), Path(corpus))
+    ex = executeur_sur_archive(Path(chemin_base), Path(corpus), natures)
     _TRAVAIL.update(ex=ex, dispo=Disponibles(ex), tok=charger(Path(chemin_tok)))
 
 
@@ -244,6 +245,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--processus", type=int, default=8)
     p.add_argument("--limite", type=int, default=None)
     p.add_argument("--par-fichier", type=int, default=20000)
+    p.add_argument("--natures", action="store_true", help="monde B des égalités : la nature de chaque valeur de follow (trajectoires *.mondeB)")
     args = p.parse_args(argv)
     t0 = time.time()
     args.sortie.parent.mkdir(parents=True, exist_ok=True)
@@ -253,7 +255,7 @@ def main(argv: list[str] | None = None) -> None:
     import multiprocessing as mp
     ctx = mp.get_context("fork")
     # les ouvriers sont créés AVANT de lire les trajectoires : ils n'en héritent pas (la mémoire reste celle d'un exécuteur par ouvrier)
-    with ctx.Pool(args.processus, initializer=_initialiser, initargs=(str(args.base), str(args.corpus), str(args.tokeniseur))) as pool, \
+    with ctx.Pool(args.processus, initializer=_initialiser, initargs=(str(args.base), str(args.corpus), str(args.tokeniseur), args.natures)) as pool, \
             gzip.open(args.trajectoires, "rt", encoding="utf-8") as f:
         trajectoires = (json.loads(x) for x in itertools.islice(f, args.limite))
         for n, (rec, c) in enumerate(pool.imap(_convertir, trajectoires, chunksize=64)):
@@ -273,7 +275,7 @@ def main(argv: list[str] | None = None) -> None:
               "couverture des pas (dans le masque / pas de la référence) %": round(100 * total["dans le masque"] / max(1, pas), 3),
               "couverture hors pas sautés %": round(100 * total["dans le masque"] / max(1, pas - total["sautés (résultat vide ou erreur)"]), 3),
               "part recopiée de la phrase %": round(100 * total["caractères recopiés d'un nœud"] / max(1, total["caractères de phrase"]), 1),
-              "duree_s": round(time.time() - t0), "base": str(args.base)}
+              "duree_s": round(time.time() - t0), "base": str(args.base), "natures (monde B)": args.natures}
     Path(f"{args.sortie}.resume.json").write_text(json.dumps(resume, indent=1, ensure_ascii=False), encoding="utf-8")
     print(json.dumps(resume, indent=1, ensure_ascii=False))
 

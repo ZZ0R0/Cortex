@@ -48,6 +48,9 @@ NOM_MAX = 16                 # jetons d'un nom présentés au réseau
 N_ENTITE, N_DATE, N_DUREE = 1, 2, 3
 # la décision rendue par une action, présentée dans l'élément d'historique
 DECISIONS = ("", "<", ">", "=", "yes", "no", "vide", "erreur")
+# le genre d'une valeur en monde B des égalités (`requetes.Executeur.nature`, affichée par `follow` après le compte : « #42499 Julian
+# Richards (1) person ») : 0 = rien de lisible (et toujours 0 en monde A, où l'exécuteur ne la donne pas)
+GENRES_DE_VALEUR = ("", "person", "country", "place", "organization", "award", "work")
 
 
 def tranche_de_compte(compte: int | None) -> int:
@@ -195,6 +198,7 @@ class Noeud:
     ne: int                      # le pas où il est apparu (1 + l'indice de l'action)
     disponibles: tuple[int, ...]
     nom: list[int]               # les jetons de son texte affiché
+    genre: int = 0               # la nature de la valeur en monde B (`GENRES_DE_VALEUR`), 0 sinon
 
     @property
     def repere(self) -> str:
@@ -366,21 +370,22 @@ class Etat:
                 self.noeuds.append(Noeud(
                     slot=len(self.noeuds), valeur=v, nature=nature, origine=s, relation=action.relation if s == S_FOLLOW else -1,
                     rang=k, compte=v.compte, egalite=egal, parent=action.a if s in (S_FOLLOW, S_DURATION) else -1, ne=ne,
-                    disponibles=self.dispo(v.noeud) if nature == N_ENTITE else (), nom=self.tok.encode(v.texte).ids[:NOM_MAX]))
+                    disponibles=self.dispo(v.noeud) if nature == N_ENTITE else (), nom=self.tok.encode(v.texte).ids[:NOM_MAX],
+                    genre=GENRES_DE_VALEUR.index(v.nature) if getattr(v, "nature", None) in GENRES_DE_VALEUR else 0))
         return r
 
     # ── ce que le réseau lit ──
     def blocs(self) -> list[tuple[tuple, list[tuple]]]:
         """L'historique en blocs, un par action exécutée : (élément d'historique, [nœuds rendus]), chacun en tuple d'entiers (le format
         des démonstrations, `modele.Encodeur`). Un nœud : (nature, origine, relation, rang, tranche de compte, égalité, slot parent,
-        relations disponibles, jetons du nom)."""
+        relations disponibles, jetons du nom, genre de la valeur en monde B)."""
         sortie = []
         par_pas: dict[int, list[Noeud]] = {}
         for x in self.noeuds:
             par_pas.setdefault(x.ne, []).append(x)
         for h in self.historique:
             noeuds = [(x.nature, x.origine, x.relation, x.rang, tranche_de_compte(x.compte), int(x.egalite), x.parent,
-                       tuple(x.disponibles), list(x.nom)) for x in par_pas.get(h.ne, [])]
+                       tuple(x.disponibles), list(x.nom), x.genre) for x in par_pas.get(h.ne, [])]
             sortie.append(((h.sorte, h.relation, h.a, h.b, h.decision, h.valeurs), noeuds))
         return sortie
 

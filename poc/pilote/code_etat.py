@@ -60,8 +60,11 @@ PARTIES_MAX = 24           # au plus 24 parties (et 24 changements de copie) dan
 
 # les drapeaux d'un nœud (bits)
 D_NEUF, D_CALQUE, D_REMPLACE, D_COURANT, D_CIBLE_ICI, D_CIBLE_PLUS_HAUT, D_CALQUE_DU_COURANT, D_PARENT_DU_COURANT, D_REMPLACANT_DU_COURANT, \
-    D_SYMBOLE_DU_BUT, D_DANS_UN_ECHEC, D_CACHE, D_SITE_DU_CADRE, D_DANS_LA_TACHE = (1 << k for k in range(14))
-DRAPEAUX = 14
+    D_SYMBOLE_DU_BUT, D_DANS_UN_ECHEC, D_CACHE, D_SITE_DU_CADRE, D_DANS_LA_TACHE, D_FICHIER_DU_CADRE, D_FICHIER_DE_LA_RACINE = \
+    (1 << k for k in range(16))
+DRAPEAUX = 16
+# la provenance d'un nœud (le chemin de calque, réduit à ce qui décide) : est-il dans le fichier de la cible du cadre courant, dans celui
+# de la cible de la tâche racine ? (« dans ce fichier appelant, faut-il importer l'enveloppe ? » : oui si ce n'est pas le fichier de f)
 
 # les sortes d'action du pilote (`reflexion/lecture.SORTES_DU_PILOTE`, sans `op:attribut` et `op:texte` : aucune tâche apprenable ne les
 # emploie — seuls les commits, dont la fenêtre ne dit pas le texte d'après, en écrivent)
@@ -253,6 +256,11 @@ class Etat:
             d |= D_DANS_UN_ECHEC
         if n == env.cadre.site:
             d |= D_SITE_DU_CADRE
+        fichier = self._fichier(n)
+        if fichier is not None and fichier == c["fichier_du_cadre"]:
+            d |= D_FICHIER_DU_CADRE
+        if fichier is not None and fichier == c["fichier_de_la_racine"]:
+            d |= D_FICHIER_DE_LA_RACINE
         age, verdict = c["retours"].get(n, (0, None))
         type_ = env.type_de(n)
         appelants = env.nombre_d_appelants(n) if type_ in ("fonction", "classe") and not env.est_neuf(n) else 0
@@ -266,6 +274,14 @@ class Etat:
                           [position + 1, rang, profondeur_vue, age, c["a_faire"].get(n, 0), c["rendus"].get(n, 0), c["vus"].get(n, 0),
                            c["cibles"].get(n, -1) + 1, seau(nombre_de_parties), seau(appelants)],
                           d, env.nom_de(n), env.court(n))
+
+    def _fichier(self, n: int | None) -> int | None:
+        if n is None:
+            return None
+        try:
+            return self.env.fichier_de(n)
+        except Exception:  # noqa: BLE001 — une notion, un nœud sans fichier
+            return None
 
     # ── le contexte du pas, lu une fois ──
     def _lire_le_contexte(self) -> dict:
@@ -309,6 +325,7 @@ class Etat:
                     echecs.add(n)
         vus = {n: k + 1 for k, n in enumerate(reversed(env.vus[-12:]))}
         return {"cibles": cibles, "sorte_de_cible": sorte_de_cible, "symboles": symboles,
+                "fichier_du_cadre": self._fichier(cadre.cible), "fichier_de_la_racine": self._fichier(env.pile[0].cible),
                 "calque_du_courant": env.calque_de(courant) if courant is not None else None,
                 "parent_du_courant": parent[0] if parent else None,
                 "remplacant_du_courant": env.remplacant(courant) if courant is not None else None,

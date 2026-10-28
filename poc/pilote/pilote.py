@@ -19,6 +19,7 @@ Une action mal formée ne peut pas être produite : chaque choix est un argmax s
 
 from __future__ import annotations
 
+import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -60,9 +61,34 @@ def rendre_phrase(etat: Etat, morceaux: list, tok) -> str:
                 sortie.append(tok.decode(suite))
                 suite = []
             slot = valeur[0] if isinstance(valeur, list) else valeur
-            sortie.append(etat.noeuds[slot].texte)
+            sortie.append(COPIE + etat.noeuds[slot].texte)
     if suite:
         sortie.append(tok.decode(suite))
+    return possessifs(sortie)
+
+
+COPIE = "\x00"          # marque, le temps du rendu, un morceau recopié d'un nœud
+POSSESSIF = re.compile(r"^(?:'s|’s|'|’)(?=$|[\s,.;:!?)])")
+
+
+def possessifs(morceaux: list[str]) -> str:
+    """La règle de rendu du possessif d'un nom recopié (PLAN-REFLEXION §11.9) : le réseau recopie un nœud par un pointeur et ne voit pas
+    sa dernière lettre (son nom lui arrive en moyenne de jetons) ; la marque du possessif qui suit est donc réécrite d'après le nom, comme
+    le fait le gabarit de la référence (`interface_questions.possessif`) : « Antiochus X Eusebes » + « 's » → « Antiochus X Eusebes' » ;
+    « Xawery Żuławski » + « ' » → « Xawery Żuławski's ». Seule la marque collée au nom recopié change ; le reste du texte est intact.
+
+    Exemple : ["\\x00Antiochus X Eusebes", "'s maternal grandfather"] → « Antiochus X Eusebes' maternal grandfather »."""
+    sortie = []
+    for k, m in enumerate(morceaux):
+        if m.startswith(COPIE):
+            sortie.append(m[1:])
+            continue
+        if k > 0 and morceaux[k - 1].startswith(COPIE):
+            trouve = POSSESSIF.match(m)
+            if trouve:
+                nom = morceaux[k - 1][1:]
+                m = ("'" if nom.endswith("s") else "'s") + m[trouve.end():]
+        sortie.append(m)
     return "".join(sortie)
 
 
@@ -92,7 +118,11 @@ class Pilote:
         appareil = appareil or ("cuda" if torch.cuda.is_available() else "cpu")
         sauve = torch.load(str(chemin), map_location="cpu", weights_only=False)
         reseau = construire_reseau(**sauve["config"])
-        reseau.load_state_dict(sauve["etat"])
+        manquants, inattendus = reseau.load_state_dict(sauve["etat"], strict=False)
+        if inattendus or any(not m.startswith(f"traits.{len(reseau.traits) - 1}.") for m in manquants):
+            raise RuntimeError(f"{chemin} : paramètres manquants {manquants}, inattendus {inattendus}")
+        if manquants:                        # un modèle d'avant le trait « genre » (monde A) : sa table à zéro, ses sorties inchangées
+            torch.nn.init.zeros_(reseau.traits[len(reseau.traits) - 1].weight)
         return cls(reseau.to(appareil), charger(Path(sauve["tokeniseur"])), tuple(sauve["relations"]), appareil)
 
     # ── les tenseurs d'entrée ──

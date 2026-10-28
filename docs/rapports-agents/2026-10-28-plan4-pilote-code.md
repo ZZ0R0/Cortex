@@ -36,4 +36,71 @@ jeu (mêmes ids, mêmes vues, même masque). L'arbre de travail ne l'est plus, e
 Les tests (`tests/test_pilote_code.py`) n'emploient pas le gel : dans une session pytest, `test_reflexion_*` doit voir l'arbre de travail.
 Ils tournent donc sur l'environnement vivant (avec `copier`, `appelés`, `membres`) : le constructeur sait écrire ces sortes aussi.
 
+### 2.3 — L'état, la grammaire des actions, le réseau (06 h 00, `code_etat.py`, `code_modele.py`)
+
+**Une action = une suite de choix, chacun parmi des candidats que l'environnement calcule.** Exemple réel (dev, paramètre) :
+`<op> créer $5 appel dans=#6347 fonction:#6690 argument#1:#6693 … mot_clé#1:$4 résolution=interne </op>` est lu en : sorte `op:créer`
+(parmi les sortes du masque) → calque `#6347` (parmi les éléments où `créer` est permis) → type `appel` (parmi les 70 types que la règle
+`contient` du type `fonction` accepte) → partie « rôle fonction » (parmi les rôles que la règle `accepte` du type `appel` donne, les
+attributs, FIN) → nœud `#6690` (parmi les éléments visibles dont le type est dans la règle `vers` du rôle) → … → partie « attribut
+résolution » → valeur `interne` (parmi les valeurs du but, les noms et les attributs des nœuds visibles, les valeurs connues de cette
+clé) → FIN. Le rang `argument#1` n'est pas choisi (le suivant). Le `$5` non plus (un de plus que le plus grand nom en cours). Aucun
+texte libre : les noms neufs des tâches (`strict`, `n_r`, `f_enveloppe`) sont des valeurs du but, pointées.
+
+**Vérifié** : (1) les 56 919 pas des solveurs se lisent en choix ; les 1 111 exclus sont 754 erreurs injectées reconnues, ≈ 330 autres
+erreurs injectées vues comme « hors grammaire » (la valeur `stirct`, `vebreux`, `…_rx`, `…_enveloppe_` n'est pas une valeur permise : le
+pilote ne peut pas écrire une faute de frappe), et ≈ 30 vrais trous (un nœud d'appel de plus de 9 arguments que la vue ne montre pas,
+3 `lancer_tests` du solveur hors du masque) ; (2) test : à chaque pas, pour chaque sorte permise, « toujours le premier candidat » et
+« toujours le dernier » finissent sur une action que `solveurs.dans_le_masque` accepte (0 hors masque sur plus de 200 essais) — une
+borne de 24 parties par action a été ajoutée après que « toujours le dernier » a bouclé sur un rôle ordonné sans borne ; (3) test : les
+scores du réseau décision par décision (boucle) sont ceux du lot (entraînement), à 10⁻⁴.
+
+**Le réseau** (`PiloteCode`) : un encodeur (transformeur) sur les éléments de l'état ; un décodeur causal sur les décisions de l'action,
+qui lit l'encodeur ; une seule tête : score d'un candidat = produit scalaire entre la requête de la décision et le vecteur du candidat
+(l'élément encodé, le symbole, le rang, ou la ligne d'un nœud hors de l'état). Aucune sortie n'a la taille d'un vocabulaire.
+
+### 2.4 — L'imitation, première version (06 h 10)
+
+41 827 pas d'entraînement (paramètre, renommage, remplacement ; les commits sont tenus à part : leur fenêtre ne dit pas le texte
+d'après, aucun pilote ne peut les déduire), 7 768 de dev. 2,2 M de paramètres, 10 époques de 15 à 50 s (carte partagée). Dev forcé par
+l'enseignant : **décisions justes 99,99 %, actions entièrement justes 7 766 / 7 768 (99,97 %)**. 0,41 M : 99,95 % ; 0,71 M : 100 %.
+
+### 2.5 — La boucle fermée, première version (06 h 40) et deux défauts trouvés
+
+224 tâches (dev 107, test 117 ; les tâches de base, sans les variantes à erreur injectée : le but et la base sont les mêmes, le pilote
+ferait exactement la même chose). Le solveur les réussit toutes (224 / 224).
+
+- **Défaut de l'adaptateur, le mien** : 14 exceptions `FileNotFoundError … gel-9f51f22/.venv/bin/python` — `controles.lancer_pytest`
+  lance le Python de `RACINE_POC.parent/.venv` ; le cache de pytest répondait pour tous les textes identiques à ceux du solveur, donc
+  seules les tâches où le pilote écrit un autre texte lançaient vraiment pytest. Corrigé (un lien `.venv` dans le gel).
+- Après correction : **214 / 224 réussies** (dev 103 / 107, test 111 / 117) ; paramètre 109 / 110, renommage 81 / 81, remplacement 24 / 33 ;
+  **0 action hors du masque, 0 action refusée** par l'environnement ; 0 impasse.
+- **Défaut de l'état, trouvé en lisant les 10 échecs pas à pas contre le solveur** : 4 remplacements où le pilote, dans la sous-tâche
+  d'un fichier appelant, fait `appelants #f in #fichier` au lieu de `chercher f in #fichier` (puis l'import de l'enveloppe) — le solveur
+  importe seulement si le fichier appelant n'est pas celui de f ; le vecteur d'un nœud ne disait pas dans quel fichier il est. Ajouté :
+  deux drapeaux de provenance (le nœud est-il dans le fichier de la cible du cadre, dans celui de la cible racine). C'est la leçon du
+  prototype (§9.6 point 4 : « le vecteur d'un nœud n'a pas son calque »).
+- Les 5 autres remplacements : la recopie d'un `import_depuis` de 7 noms ou plus (une partie sautée ou doublée, un `commentaire#1` entre
+  deux `importé` oublié) → le fichier ne s'analyse plus. Le pilote se trompe sur une longue recopie ordonnée ; `copier` (environnement
+  vivant, jeu v2) en ferait un seul choix.
+- La 1 paramètre : N = 11, l'appel de 11 arguments ; une partie oubliée à la recopie.
+- **Les erreurs du pilote lui-même** : 10 tâches où l'un de ses `lancer_tests` échoue ; **0 corrigée**. Les corrections du jeu sont
+  celles d'erreurs injectées (une faute de frappe : rembobiner et refaire ; un appelant oublié : ouvrir sa sous-tâche) ; les erreurs du
+  pilote sont d'une autre sorte (un import manquant, une syntaxe cassée), qu'aucune démonstration ne corrige : après l'échec, il rend
+  « échec », ou rembobine puis rend « fait ».
+
+### 2.6 — Défaut de l'environnement vivant (consigné, pas corrigé : pas mon dossier)
+
+Sur l'arbre de travail du 28 octobre vers 06 h (modifications non commitées de `poc/code_python/` et `poc/reflexion/`), une tâche jouée
+une seconde fois dans le même monde après `monde.recharger` ne rend plus `def double(x, *, strict):` mais `def double(x, strict):` (le
+`*` du mot-clé seul disparaît) : le solveur échoue à la 2ᵉ fois sur la même tâche. Le gel n'a pas ce défaut (1 332 rejeux identiques au
+jeu). Les tests du pilote prennent un monde neuf par partie.
+
+### 2.7 — 2Wiki : le possessif (07 h 00, `pilote/pilote.py`)
+
+La règle de rendu `possessifs` : la marque qui suit un nom recopié par pointeur (« 's » ou « ' ») est réécrite d'après la dernière lettre
+du nom, comme le gabarit de la référence (`interface_questions.possessif`). Dev entier, pilote 5 M (le même modèle) : exact 8 365
+(inchangé : le juge n'est pas touché) ; **à requêtes égales, phrases différentes de la référence : 422 → 103** (12 238 identiques sur
+12 341).
+
 (suite au fil du travail)

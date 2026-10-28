@@ -98,7 +98,7 @@ def mesurer(args) -> None:
     questions = json.load(open(DOSSIER_2WIKI / "dev.json", encoding="utf-8"))
     if args.limite:
         questions = questions[:args.limite]
-    ex = executeur_sur_archive(args.base, CORPUS)
+    ex = executeur_sur_archive(args.base, CORPUS, natures=args.natures)
     if args.appareil == "cuda":
         torch.cuda.set_per_process_memory_fraction(args.fraction)
     pilote = Pilote.charger(args.modele, args.appareil)
@@ -120,7 +120,7 @@ def mesurer(args) -> None:
     with open(DOSSIER_MESURES / f"pilote.{args.nom}.jsonl", "w", encoding="utf-8") as f:
         for l in lignes:
             f.write(json.dumps(l, ensure_ascii=False) + "\n")
-    oracle = charger_oracle(ORACLE)
+    oracle = charger_oracle(args.oracle)
     valeurs = resumer(f"pilote:{args.nom}", lignes, oracle)
     sauve = torch.load(str(args.modele), map_location="cpu", weights_only=False)
     valeurs["modèle"] = {"taille": sauve["taille"], "paramètres": sauve["parametres"], "époque gardée": sauve["epoque"],
@@ -220,6 +220,8 @@ def main(argv: list[str] | None = None) -> None:
         m.add_argument("--lot", type=int, default=128)
         m.add_argument("--limite", type=int, default=None)
         m.add_argument("--nombre", type=int, default=100)
+        m.add_argument("--natures", action="store_true", help="monde B des égalités : la nature des valeurs de follow")
+        m.add_argument("--oracle", type=Path, default=ORACLE, help="monde B : data/jeux/interaction/dev.oracle.mondeB.jsonl.gz")
     t = sous.add_parser("temoin")
     t.add_argument("--nom-temoin", default="v3")
     po = sous.add_parser("politique")

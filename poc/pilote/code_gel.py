@@ -9,8 +9,8 @@ ces dossiers : il en dépaquette une copie au commit voulu (`git archive`) dans 
 l'agent de la bascule V3 peut remplacer celui de `data/code_python/v3/` pendant les mesures.
 
 Exemple : `installer()` avant tout `import reflexion` ; `tk = takalaya_gele()` ; `import reflexion.environnement` vient alors du gel.
-Ce qu'elle fait : dépaquette une fois, met le dossier du gel en tête de `sys.path` (le paquet `pilote` du gel est retiré : `pilote`
-reste le vrai, celui de ce dépôt).
+Ce qu'elle fait : dépaquette une fois (seulement `reflexion` et `code_python` : `pilote` reste celui de ce dépôt), lie `.venv`, met
+le dossier du gel en tête de `sys.path`.
 """
 
 from __future__ import annotations
@@ -52,11 +52,20 @@ def geler(sha: str = SHA_DU_JEU_V1) -> Path:
     return cible
 
 
+def lier_le_venv(cible: Path) -> None:
+    """`controles.lancer_pytest` lance `RACINE_POC.parent/.venv/bin/python` : dans le gel, `gel-<sha>/.venv` doit mener au vrai `.venv`
+    (sans ce lien, tout pytest qui ne vient pas du cache lève FileNotFoundError — trouvé à la première boucle fermée)."""
+    lien = cible / ".venv"
+    if not lien.exists():
+        lien.symlink_to(DEPOT / ".venv")
+
+
 def installer(sha: str = SHA_DU_JEU_V1) -> Path:
     """Met le gel en tête de `sys.path` ; à appeler avant le premier `import reflexion` ou `import code_python`. Si l'un d'eux est déjà
     importé depuis l'arbre de travail (un pytest qui a collecté `test_reflexion_*`), il est gardé tel quel : rend le dossier du gel, et
     `vivant()` dit lequel est chargé."""
     cible = geler(sha)
+    lier_le_venv(cible)
     chemin = str(cible / "poc")
     if chemin not in sys.path:
         sys.path.insert(0, chemin)

@@ -16,7 +16,7 @@ trajectoire rejouée est comparée à celle du jeu, action et retour, pas par pa
 - les pas hors de la grammaire du pilote (une clé qu'aucun candidat ne porte : un nœud que la fenêtre ne montre pas, un rang qui n'est
   pas le suivant…).
 
-**La sortie** : `data/jeux/pilote/code/<split>.pkl` — une liste de pas ; chacun : `lignes` (les éléments, int16, `LARGEUR_LIGNE`
+**La sortie** : `data/jeux/pilote/code/<split>.pkl` — une liste de pas ; chacun : `lignes` (les éléments, int32, `LARGEUR_LIGNE`
 colonnes), `hors` (les lignes des nœuds candidats qui ne sont pas des éléments), `sortes` (les symboles des sortes permises), `sorte`
 (l'indice de celle du solveur), `decisions` (pour chacune : sa sorte, son symbole de contexte, ses candidats (élément, symbole, rang, hors)
 et les indices des cibles), et `tâche`, `famille`, `split`, `N`, `erreur`, `pas`, `exclu`.
@@ -131,8 +131,8 @@ def en_tableaux(etat, sortes: list[str], sorte: str | None, decisions, vocabulai
                 lignes_hors.append(etat.ligne_de_noeud(c.noeud_hors, role=c.role_hors))
             cands.append((c.element, vocabulaire.id(c.symbole), c.rang, h))
         sortie.append((K[d.sorte], vocabulaire.id(d.contexte), np.array(cands, dtype=np.int32).reshape(-1, 4), list(cibles)))
-    return {"lignes": np.array(etat.lignes(), dtype=np.int16),
-            "hors": np.array(lignes_hors, dtype=np.int16).reshape(-1, len(etat.elements[0].ligne)),
+    return {"lignes": np.array(etat.lignes(), dtype=np.int32),
+            "hors": np.array(lignes_hors, dtype=np.int32).reshape(-1, len(etat.elements[0].ligne)),
             "sortes": [vocabulaire.id(f"sorte:{s}") for s in sortes],
             "sorte": sortes.index(sorte) if sorte in sortes else -1, "decisions": sortie}
 

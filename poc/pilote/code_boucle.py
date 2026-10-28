@@ -235,9 +235,11 @@ def main() -> None:
     parser.add_argument("--sortie", type=Path, default=None)
     arguments = parser.parse_args()
     debut = time.perf_counter()
+    from pilote import code_demonstrations
     from pilote.code_demonstrations import DOSSIER, preparer
     from pilote.code_etat import Vocabulaire
     taches = preparer()
+    _ETAT.update(code_demonstrations._ETAT)          # le monde gelé, l'index, les jetons (les ouvriers en héritent par fork)
     splits = set(arguments.splits.split(","))
     taches = [t for t in taches if t["split"] in splits and (arguments.avec_variantes or t["erreur"] is None)]
     if arguments.limite:

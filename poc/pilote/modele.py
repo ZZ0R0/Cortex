@@ -43,8 +43,10 @@ POSITIONS = 160
 # les traits catégoriels d'un élément (0 = sans) et la taille de leur table
 TRAITS = (("nature", 4), ("origine", len(SORTES) + 1), ("rang", 8), ("compte", 8), ("egalite", 3), ("slot", SLOTS_MAX + 2),
           ("parent", SLOTS_MAX + 2), ("second", SLOTS_MAX + 2), ("decision", len(DECISIONS) + 1), ("pas", PAS_MAX + 3),
-          ("valeurs", 8))
+          ("valeurs", 8), ("genre", 8))
 T = {nom: k for k, (nom, _) in enumerate(TRAITS)}
+# « genre » (la nature d'une valeur en monde B, `etat.GENRES_DE_VALEUR`) est le dernier trait : un modèle entraîné avant lui se charge
+# avec sa table à zéro (`Pilote.charger`), ce qui rend exactement ses sorties d'avant (le trait vaut 0 partout en monde A)
 
 
 @dataclass
@@ -112,9 +114,11 @@ class Encodeur:
                 t[T["second"]] = b + 1 if b >= 0 else 0
                 t[T["pas"]] = k + 2
                 ajouter(G_HIST, k + 1, traits=t, rel=relation)
-                for (nature, origine, rel, rang, compte, egal, parent, dispo, nom) in noeuds:
+                for (nature, origine, rel, rang, compte, egal, parent, dispo, nom, *reste) in noeuds:
+                    genre = reste[0] if reste else 0
                     t = list(vide)
                     t[T["nature"]] = nature
+                    t[T["genre"]] = genre
                     t[T["origine"]] = origine + 1
                     t[T["rang"]] = min(rang, 6) + 1
                     t[T["compte"]] = compte
@@ -124,7 +128,7 @@ class Encodeur:
                     t[T["pas"]] = k + 2
                     slot = len(s.idx_slot)
                     s.idx_slot.append(ajouter(G_NOEUD, k + 1, traits=t, nom=nom, sac=dispo, rel=rel))
-                    noms.append((nature, nom))
+                    noms.append((nature, nom, genre))
                     # chaque relation que ce nœud a dans la base est un élément à part (une « sortie ») : le réseau voit ce qui est
                     # permis, et la relation de `follow` se choisit en pointant l'une d'elles
                     for r in dispo:
@@ -141,9 +145,10 @@ class Encodeur:
                 if genre == 0:
                     s.idx_say.append(ajouter(G_SAY_JETON, ne, jeton=valeur, pos=p + 2, say=True))
                 else:
-                    nature, nom = noms[valeur]
+                    nature, nom, genre = noms[valeur]
                     t = list(vide)
                     t[T["nature"]] = nature
+                    t[T["genre"]] = genre
                     t[T["slot"]] = valeur + 1
                     s.idx_say.append(ajouter(G_SAY_COPIE, ne, pos=p + 2, say=True, traits=t, nom=nom))
         return s
