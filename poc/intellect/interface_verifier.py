@@ -440,9 +440,9 @@ def lieux_non_atteints(phrase: str, entree: "Entree") -> list[str]:
     if not lieux or not sujets:
         return []
     mentions = []
-    for s in sujets:
+    for s in sorted(sujets):
         formes = {cle(s)} | {m for m in cle(s).split() if m not in MOTS_OUTILS and len(m) > 2}
-        for forme in formes:
+        for forme in sorted(formes):
             motif = _motif_de_valeur(forme)
             for m in re.finditer(motif, phrase, flags=re.I) if motif else ():
                 mentions.append((m.start(), m.end(), s))
@@ -462,7 +462,8 @@ def lieux_non_atteints(phrase: str, entree: "Entree") -> list[str]:
             if not avant:
                 continue
             fin = max(x[1] for x in avant)
-            s = next(x[2] for x in avant if x[1] == fin)
+            # (à égalité de fin, la mention la plus longue, puis le nom : indépendant de PYTHONHASHSEED)
+            s = min((x for x in avant if x[1] == fin), key=lambda x: (x[0], x[2]))[2]
             objets = [o for s2, _, o in connus if cle(s2) == cle(s)]
             atteints = {cle(x) for x in lieux_du_sujet(s, connus)} | {cle(o) for o in objets}
             for o in objets:
