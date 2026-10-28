@@ -22,6 +22,11 @@ données. Les deux bases sont comparées par `cmp` à la base canonique `poc/dat
 | §1.2 `Mot` | relire les 512 parts de `2wiki-contextes` (3 971 897 mots) | 21,4 s (avec empreinte) | 13,5 s (avec empreinte) | empreinte `cbb93f0743398916` avant et après |
 | §1.2 `Mot` | ingestion de `2wiki-contextes` (16 ouvriers) | 51,0 s réelles, 552 s de processeur, charge 42 | 62,7 s réelles, 601 s de processeur, charge 14 | les deux bases = canonique (`cmp`) ; sur cette petite base la relecture pèse peu, l'écart est le bruit des autres agents |
 | §1.2 `Mot` | pytest (arbre propre + changement) | — | 474 passés, 30,0 s | — |
+| §1.4 jemalloc | `Takalaya.load(2wiki-contextes)`, cœur 37, 4 paires alternées, charge 20–28 | 0,92 / 0,92 / 0,97 / 0,94 s | 0,78 / 0,77 / 0,80 / 0,80 s (−16 %) | — |
+| §1.4 jemalloc | `event` neuf (300 000 événements) | 3,82 / 3,83 / 4,12 / 3,82 µs | 3,13 / 3,26 / 3,31 / 3,11 µs (−18 %) | — |
+| §1.4 jemalloc | `save` d'une base de 300 000 événements | 0,37 / 0,32 / 0,34 / 0,33 s | 0,25 / 0,26 / 0,26 / 0,25 s (−25 %) | — |
+| §1.4 jemalloc | ingestion de `2wiki-contextes` sous `poc/lancer.sh` (jemalloc + un fil), 2 paires | 34,3 / 64,9 s réelles | 34,6 / 48,0 s réelles ; pic du principal 1 099 → 1 345 Mo (+22 %) | les quatre bases = canonique (`cmp`) |
+| §1.8 fils | `import numpy, spacy, torch`, 3 paires | 2,3–2,4 s réelles, 10,4–10,5 s de processeur | 2,0–2,3 s réelles, 1,7–2,0 s de processeur | — |
 
 ## 1. §1.2 — le `Mot` gelé (`poc/cortex/extraction.py`) — FAIT
 
@@ -51,6 +56,56 @@ lent en Python.
 
 **Gain sur Wikipédia** [estimé] : la relecture d'une part passe de ~14 s à ~7 s sur un cœur ; le premier audit comptait 4 relectures par
 part et par campagne : 512 × 4 × 7 s ≈ 4 h de processeur de moins par campagne.
+
+## 2. §1.3, §1.4, §1.8 — le réglage d'exécution commun (`poc/cortex/execution.py`, `poc/lancer.sh`) — FAIT
+
+**Ce que c'est.** Trois réglages qui ne changent aucun résultat, seulement le temps, rassemblés pour que tous les agents les emploient de
+la même façon :
+- **le nœud NUMA** (un des deux processeurs et sa mémoire de 32 Go ; fils 0–19 et 40–59 = nœud 0, fils 20–39 et 60–79 = nœud 1, la carte
+  sur le nœud 1) : une page lue depuis l'autre nœud coûte +27 à +34 % sur les lectures de takalaya (audit §1.3) ;
+- **les fils de calcul** : numpy lance 64 fils par processus qui tournent à vide ;
+- **l'allocateur** jemalloc à la place du `malloc` de la glibc.
+
+**`poc/cortex/execution.py`** (bibliothèque standard seule) :
+- `fixer_noeud(n, memoire="preferer")` : `os.sched_setaffinity` sur les fils du nœud (intersection avec les fils déjà permis), puis
+  l'appel système `set_mempolicy` par `ctypes` (sans droits). `"preferer"` (MPOL_PREFERRED) prend les pages sur le nœud tant qu'il en a,
+  sinon sur l'autre ; `"lier"` (MPOL_BIND) interdit l'autre nœud — un processus qui dépasse 32 Go est alors tué : réservé aux mesures.
+  Les enfants (fork, spawn) héritent des deux.
+- `un_fil_de_calcul()` : pose `OMP_NUM_THREADS`, `OPENBLAS_NUM_THREADS`, `MKL_NUM_THREADS` à 1 (une variable déjà posée est gardée) ;
+  à appeler avant `import numpy`.
+- `initialiser_ouvrier(noeud)` : l'`initializer` d'un `Pool` (ouvriers sur l'autre nœud que l'écrivain).
+- `noeud_de_la_carte()` (lit `/sys/bus/pci/devices/*/numa_node` de la carte NVIDIA : 1), `allocateur()` (« jemalloc » ou « glibc », lu
+  dans `/proc/self/maps`), `etat()` (pour les rapports de mesure).
+- Lancé comme programme : `execution.py --noeud N|carte [--memoire …] [--un-fil] -- commande` règle puis `execvp` (remplace `numactl`, non
+  installé).
+
+**`poc/lancer.sh`** : `LD_PRELOAD=/usr/lib/x86_64-linux-gnu/libjemalloc.so.2`, les trois variables de fils à 1, et sur demande le nœud.
+
+    poc/lancer.sh .venv/bin/python poc/mesures/banc_extracteur.py                       # jemalloc + un fil
+    poc/lancer.sh --noeud carte --fils-libres .venv/bin/python poc/pilote/entrainer.py …   # entraînement sur le nœud de la carte
+    poc/lancer.sh --noeud 1 .venv/bin/python poc/ingestion/vers_takalaya.py …             # écrivain et ouvriers sur le nœud 1
+    poc/lancer.sh --sans-jemalloc …                                                       # témoin, allocateur de la glibc
+
+`--fils-libres` : pour un programme qui fait du calcul matriciel lourd sur le processeur (torch sur processeur, `plongements.py`). Un
+entraînement sur la carte peut garder un fil : le calcul est sur la carte.
+
+**Comment les autres agents l'emploient.** Lancer leurs longues courses par `poc/lancer.sh` (rien à changer dans leur code). Dans un
+programme qui crée des ouvriers : `Pool(n, initializer=execution.initialiser_ouvrier, initargs=(noeud,))`. Pour un processus qui nourrit la
+carte : `--noeud carte`.
+
+**Preuves.** jemalloc ne change pas les octets : `2wiki-contextes` reconstruit deux fois sous la glibc et deux fois sous `lancer.sh`
+(jemalloc + un fil) par paires alternées, les quatre bases identiques à la canonique (`cmp`). Les clés de takalaya sont des entiers, pas
+des adresses : attendu. Tests : `poc/tests/test_execution.py` (8 tests : lecture des listes de fils, nœuds, jemalloc et variables posés
+par le lanceur, choix de l'appelant gardés, nœud fixé avec sa politique mémoire relue par `get_mempolicy`, retour à la politique par
+défaut ; tout ce qui fixe un processus se fait dans un enfant, pas dans pytest).
+
+**Découverte.** Sous jemalloc, le pic de mémoire du principal de l'ingestion monte de 1 099 à 1 345 Mo (+22 %) sur 2wiki-contextes
+(l'audit mesurait −4 % sur un `load` seul). jemalloc garde des zones par fil et rend la mémoire plus tard. Sur Wikipédia (principal à
+~1 Go par part), à surveiller : si la marge manque, `MALLOC_CONF=background_thread:true,dirty_decay_ms:1000` la fait rendre plus tôt (non
+mesuré).
+
+**Non mesuré ici** : le gain du nœud fixé sur une vraie course (l'audit a mesuré +27 à +34 % en distant sur des lectures isolées) ; les
+courses longues des autres agents sont à eux.
 
 ## Ce qui reste
 
