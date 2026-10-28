@@ -343,6 +343,18 @@ def preparer(version: str = "v1"):
             garde.parent.mkdir(parents=True, exist_ok=True)
             garde.write_bytes(pickle.dumps(recherche))
         taches += recherche
+    # les cibles pytest d'une tâche dépendent des durées des fichiers de test mesurées à la préparation (seuil de 15 s), qui varient avec
+    # la charge de la machine : on reprend celles du jeu, tâche par tâche (sinon autres tests, autres retours, cache de pytest manqué)
+    du_jeu = {}
+    for split in ("train", "dev", "test"):
+        with gzip.open(jeu_dir / f"{split}.jsonl.gz", "rt", encoding="utf-8") as f:
+            for ligne in f:
+                t = json.loads(ligne)
+                du_jeu[t["id"]] = t.get("cibles_pytest")
+    for t in taches:
+        if du_jeu.get(t["id"]) is not None:
+            t["cibles_pytest"] = du_jeu[t["id"]]
+    _ETAT["cibles du jeu"] = sum(t["id"] in du_jeu for t in taches)
     env = Environnement(monde, taches[0])
     vocabulaire = vocabulaire_du_jeu(env, jeu_dir)
     env.fermer()
