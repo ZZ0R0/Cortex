@@ -1,9 +1,9 @@
 # Chantier du code, monde B — le rendu et la vitesse (28 octobre 2026)
 
 Agent : sous-agent de l'assistant (Opus), processeur seulement. Suite de `2026-10-28-chantier-code-monde-b-suite.md` (« Ce qui reste »).
-Rapport tenu au fil du travail. takalaya : branche `rendu` (arbre `/home/zyx/Documents/takalaya-rendu`), décisions **D117 à D120** dans
-`takalaya/SPECS-A-CADRER.md` partie 18 (D109 à D116 ont été pris pendant ce travail par l'agent des APIs de la réflexion : mes
-numéros ont glissé deux fois).
+Rapport tenu au fil du travail. takalaya : branche `rendu` (arbre `/home/zyx/Documents/takalaya-rendu`, retiré à la fin), décisions
+**D117 à D123** dans `takalaya/SPECS-A-CADRER.md` partie 18 (D109 à D116 ont été pris pendant ce travail par l'agent des APIs de la
+réflexion : mes numéros ont glissé deux fois).
 
 **De quoi on parle.** En monde B, le modèle écrit des opérations sur des nœuds ; takalaya écrit le texte par une règle de rendu (un
 gabarit par type, `poc/code_python/schema.py`). Trois mesures servent ici :
@@ -15,6 +15,30 @@ gabarit par type, `poc/code_python/schema.py`). Trois mesures servent ici :
 - **`vers_v3.py`** : poc/ entier rejoué dans une base V3, aller-retour, portée, 300 questions.
 
 ## 1. Les chiffres bruts
+
+### 1.0 — Le résumé (avant ce travail → après ; style `unparse` sauf mention)
+
+| mesure | avant | après |
+|---|---|---|
+| CommitPackFT : fichiers rejoués par les seules opérations (sur 35 094) | 22 213 (63,3 %) | **25 879 (73,7 %)** ; `pep8` 22 295 → **25 971** |
+| CommitPackFT : textes des nœuds neufs / mise en forme | 5 053 / 7 828 | 3 400 / 5 815 |
+| CommitPackFT : octets de texte donnés (sur 32,5 Mo) / fichiers à texte entier | 9,53 Mo / 1 853 | **6,74 Mo / 1 000** ; `pep8` 6,31 Mo / 835 |
+| git : seules opérations / textes / mise en forme (sur 331) | 67 / 57 / 207 | **92 / 56 / 183** ; `pep8` 70 / 137 / 124 → **99 / 136 / 96** |
+| git : octets de texte donnés (sur 10,9 Mo) / fichiers entiers | 2,38 Mo / 9 | **1,89 Mo / 1** ; `pep8` 1,88 Mo → **1,36 Mo / 0** |
+| rendu par les seules opérations, **erreur de syntaxe** (CommitPackFT / git) | 2 122 / 72 | **384 / 3** |
+| rendu par les seules opérations, **autre sens** que le texte d'après (`ast`) | 208 / 7 | **125 / 9** |
+| portée des occurrences neuves, CommitPackFT | 53 698 / 56 774 (94,6 %) | **75 111 / 75 642 (99,3 %)** |
+| portée des occurrences existantes, CommitPackFT | 548 836 / 556 102 (98,7 %) | **638 969 / 639 986 (99,8 %)** |
+| portée, git (neuves / existantes) | 825 / 836 ; 60 350 / 60 437 | **1 372 / 1 372 ; 88 354 / 88 354** |
+| `render_rules` des 224 fichiers de poc/ | 1,51 s (charge ~45, non alterné) | 0,67 s, 1,6 µs par nœud, 3 ms par fichier (alterné, §2.1) : pas de régression |
+| jeu, somme des secondes de rejeu (git / CommitPackFT), même environnement, en alternance | 194 s / 980 s | **146 s / 644 s** (−25 % / −34 %), sorties identiques |
+| erreurs du jeu avec le module de takalaya qui vérifie les liens (D114) | git 224, CommitPackFT 1 030 | **0** |
+| `vers_v3.py` : aller-retour, portée, questions | 224 / 224, 0 désaccord, 300 / 300 | **224 / 224, 145 410 accords sur 145 410, 300 / 300** |
+| takalaya `cargo test` / Cortex `pytest -k code_python` | 176 / 70 | **188 / 87** (clippy 0 avec et sans `--features python`, Python 14 / 14) |
+
+Le nombre d'opérations par commit monte un peu (git : moyenne 1 212 → 1 293 ; CommitPackFT 23 → 25,9) : un nœud n'est plus apparié à un
+nœud d'un autre calque (§2.7), il est créé. Les secondes du jeu régénéré à la fin (git 206 s, CommitPackFT 878 s) ont été mesurées sous
+une charge de 40 à 50 (d'autres agents) : seules les mesures en alternance (ligne ci-dessus) comparent.
 
 ### 1.1 — Pas 1 : la vitesse (sorties identiques octet pour octet)
 
@@ -133,16 +157,113 @@ identiques**, CommitPackFT **38 147 / 38 148** (le champ « secondes » retiré)
   à corriger en remplaçant `find_spec` par une recherche sans effet de bord (`importlib.machinery.PathFinder`) — ce qui changerait les
   sorties des fichiers qui importent `distutils` ; laissé tel quel, signalé.
 
+### 2.5 — Pas 2 : le rendu au plus près sur plusieurs lignes (takalaya D121, D122)
+
+**De quoi on parle.** Un nœud existant dont la version change les parties est « réécrit au plus près » (D89) : le texte source est recopié
+entre les parties communes, et seuls les morceaux qui changent sont écrits par le gabarit. Les instructions écrites sur plusieurs lignes
+perdaient leur forme à cet endroit. Les cas mesurés et corrigés (chacun a son test dans `poc/tests/test_code_python_differences.py`, et
+T11.59 dans takalaya) :
+
+| avant (texte d'après → rendu par les seules opérations) | après |
+|---|---|
+| `f(\n    a,\n    b\n)` + `c` → `f(\n    a,\n    b, c\n)` | `f(\n    a,\n    b,\n    c\n)` (le séparateur de la source, D121) |
+| `{\n    'a': 1,\n    'b': 2,\n}` + `'c': 3` → `'b': 2, 'c': 3,` | `'b': 2,\n    'c': 3,` (la virgule finale gardée) |
+| `g(u,\n      v=1,\n      w=2)` + `z=3` au milieu → `v=1, z=3,` | `v=1,\n      z=3,` |
+| `[(f"{r(c)} …", n) for …]` → `[(r(c), n) for …]` rendait `[r(c), n) for …]` (erreur de syntaxe) | juste (le bord garde la parenthèse) |
+| `g = G.l(d)` rangé dans le `sinon` neuf d'un `si` neuf : écrit à 4 espaces au lieu de 8 (**un autre programme**) | 8 espaces (D121) |
+| un `for` existant rangé sous un `si` neuf : sa première ligne réindentée, son corps non (« bloc indenté attendu », 1 514 fichiers) | toutes ses lignes suivent, une chaîne sur plusieurs lignes garde sa valeur (D122) |
+| `int((c == t).sum())` → `int(((c == t) & r).sum())` rendait `int((c == t & r).sum())` (**un autre programme**) | juste : une partie existante sous un parent neuf garde sa priorité (D122) |
+| `(a,)` + `b` → `(a, b` (erreur de syntaxe) | `(a, b)` |
+
+Mesure du **sens** du rendu par les seules opérations (le texte rendu relu par `ast`, comparé au texte d'après ; les fichiers rejoués par
+les seules règles sont « identiques ») :
+
+| | CommitPackFT avant | après | git avant | après |
+|---|---|---|---|---|
+| identique au texte d'après | 22 987 | **25 839** | 77 | **92** |
+| même sens (mise en forme seulement) | 9 777 | 8 746 | 175 | 227 |
+| erreur de syntaxe | 2 122 | **384** | 72 | **3** |
+| autre sens | 208 | **125** | 7 | 9 |
+
+(« avant » = le module `3a7abea`, avec D120 et les corrections du §1.2.) Ce qui reste dans les 384 + 125 : des f-strings collées (le
+gabarit écrit deux f-strings en une), un nom lié deux fois (une fonction puis une affectation du même nom), des nœuds de mise en forme
+autour d'un nœud déplacé ; aucune classe ne dépasse une soixantaine de fichiers. Les 6 031 « lignes coupées » de poc/ écrit par les
+seules règles restent : un nœud NEUF est écrit par son gabarit sur une ligne (le modèle ne dit pas où couper) ; c'est la part qui reste au
+niveau « textes des nœuds neufs ».
+
+**Les deux styles, remesurés** (même instantané de poc/, mêmes commits) :
+
+| mesure | `unparse` | `pep8` |
+|---|---|---|
+| poc/ (224 fichiers, 66 284 lignes) écrit par les seules règles : lignes perdues / fichiers identiques | 9 067 / 22 | 8 617 / 24 |
+| poc/ : nœuds `ligne_vide` rangés | 4 134 | 1 957 |
+| CommitPackFT (35 564 fichiers d'après) écrits par les seules règles : identiques / lignes perdues sur 1 129 615 | 11 446 / 265 461 | 11 462 / 265 427 |
+| jeu git : seules opérations / textes / mise en forme | 92 / 56 / 183 | 99 / 136 / 96 |
+| jeu git : octets de texte donnés | 1,89 Mo | 1,36 Mo |
+| jeu CommitPackFT : seules opérations / textes / mise en forme | 25 879 / 3 400 / 5 815 | 25 971 / 3 634 / 5 489 |
+| jeu CommitPackFT : octets de texte donnés / fichiers entiers | 6,74 Mo / 1 000 | 6,31 Mo / 835 |
+
+Le style n'est pas tranché (question à l'utilisateur, ci-dessous) ; le défaut reste `unparse`.
+
+### 2.6 — Pas 3 : la portée des occurrences neuves (Cortex, takalaya D123)
+
+**De quoi on parle.** Après le rejeu par les seules opérations et `fold_into`, chaque occurrence `nom` neuve du fichier doit viser le même
+symbole (type, nom, chemin des calques) que l'analyse du texte d'après (`portee_neuve.py`). Les 3 076 désaccords du rapport précédent
+(4 241 avec le jeu de ce matin, plus de fichiers étant rejoués par les seules règles) ont été rangés par classe :
+
+| classe (CommitPackFT) | nombre | cause | correction |
+|---|---|---|---|
+| le nom neuf d'une fonction ou d'une classe ne désigne rien ; ses paramètres et variables rangés sous l'ancien nom | ~2 000 | une fonction renommée (`decode_bag` → `print_bag`) est appariée à l'ancienne, son nom ne changeait pas | takalaya **D123** `version_rename_calque` ; opération `renommer_calque` du jeu (convention : `<op> renommer_calque #4123 nom=print_bag </op>`) |
+| le `self` d'une méthode neuve vise le `self` d'une autre méthode | 667 | l'appariement à la GumTree prenait un sous-arbre identique dans un autre calque ; le nœud gardé restait ancré dans l'autre | un nœud ne s'apparie qu'à un nœud du calque apparié au sien (`meme_calque`) |
+| un paramètre neuf vu comme une `variable` | 579 (517 corrigées) | l'affectation du corps (`x = …`) liait le nom avant le paramètre | les paramètres sont liés d'abord |
+| `__file__`, `__name__` neufs : rien ou le natif | 254 | la variable implicite du fichier n'existait pas encore dans la base | `PorteeNeuve.implicite` la crée, comme l'analyseur |
+| un nom déclaré `global` lié dans la fonction | 95 (77 corrigées) | | la liaison va au fichier |
+
+**Reste : 531 / 75 642** (99,3 %), surtout un nom lié deux fois : l'analyseur fait alors du symbole une `variable` (`import logging` puis
+`import logging.handlers` ; `def listener` puis `listener = …`), la version garde le premier symbole (213 + 68 + 36 + 18) ; 13 fichiers
+refusés par `version_denote_in_calque` (un nom déjà pris dans le calque). Les existantes : 638 969 / 639 986.
+
+### 2.7 — Ce que les changements du pas 3 coûtent
+
+Le refus d'apparier hors du calque crée plus de nœuds (opérations par commit : git 1 212 → 1 293 en moyenne), et les fichiers rejoués
+par les seules opérations passent de 25 424 (D121) à 25 879 : le texte est le même, la base est juste.
+
 ## 3. Les décisions
 
-- **D117**, **D118**, **D119** (takalaya, la vitesse), **D120** (takalaya, les liens de structure d'une version).
-- Cortex : `parenthèses_de_l_appel` (un générateur seul argument), `regles_d_attributs_des_calques`, `délier` du reconstruit.
+- takalaya : **D117** (le résolveur d'une version servi par le cache de la base), **D118** (le cache de lecture ne tombe que pour une
+  règle `office` ou `parmi`), **D119** (`add_rules`), **D120** (une projection n'est pas une partie ; un composé ne reçoit pas de lien de
+  structure), **D121** (la forme de la source dans la réécriture au plus près), **D122** (priorité et indentation d'un nœud existant sous
+  un parent neuf), **D123** (`version_rename_calque`).
+- Cortex : `parenthèses_de_l_appel` (un générateur seul argument), `regles_d_attributs_des_calques`, `délier` du reconstruit, `meme_calque`
+  (l'appariement), l'opération `renommer_calque` (ajoutée à la convention : les autres formats ne changent pas), dans `PorteeNeuve` les
+  paramètres d'abord, les noms implicites, `global`.
+- Le module `poc/data/code_python/v3/takalaya.so` = takalaya `b27fd17` ; l'ancien gardé en `takalaya.8176ef2.so`. Les tests du plan 3
+  (`-k "reflexion or pilote"`) passent avec lui (31 verts). Le test qui vérifiait que le `.venv` gardait l'ancien module suit la bascule V3
+  (le `.venv` a reçu le V3 à 6 h 36).
+
+## 3 bis. Les questions pour l'utilisateur
+
+1. **Le style** (`🔸`, inchangé) : `unparse` (`strict: bool=False`, une ligne vide avant une définition) ou `pep8` (`strict: bool = False`,
+   deux au premier niveau) ? Sur git, `pep8` met 99 fichiers au niveau « seules opérations » contre 92 et donne 1,36 Mo de texte contre
+   1,89 ; sur CommitPackFT, 25 971 contre 25 879.
+2. **La profondeur de l'invalidation par dépendance** (inchangée, voir le rapport précédent §4).
+3. **Un nom lié deux fois** : faut-il que la version fasse comme l'analyseur (le symbole devient une `variable`, et toutes ses lectures
+   la visent), ou que l'analyseur garde le premier symbole ? Deux mondes : (a) `import logging` puis `import logging.handlers` : une
+   `variable logging` que les deux imports lient ; (b) le `nom_importé` du premier import, le second ne fait que le relier. Aujourd'hui
+   l'analyseur fait (a), la version (b) : 335 occurrences neuves de CommitPackFT en désaccord.
 
 ## 4. Ce qui reste
 
-(en cours : les instructions écrites sur plusieurs lignes, la portée, les deux défauts du plan 3)
+- Le rendu par les seules opérations : 384 fichiers de CommitPackFT ne se relisent pas, 125 changent de sens (f-strings collées, noms liés
+  deux fois, mise en forme autour d'un nœud déplacé) ; à classer et corriger comme au §2.5.
+- La portée : un nom lié deux fois (question 3), les 13 refus de dénotation.
+- Le déterminisme de l'analyse : `find_spec` dépend du dossier du code et de ce que le processus a importé (§2.4).
+- La cible d'entraînement (PLAN-AGENT §11.6 point 3), inchangée.
+- La vitesse du rendu lui-même : 1,6 µs par nœud ; le profil le place dans `type_of` et les recherches d'arêtes, un cache par nœud n'a
+  rien donné ; l'analyse des deux textes reste le premier poste du jeu (32 % sur CommitPackFT).
 
 ## 5. Commits
 
-- takalaya (branche `rendu`, poussée sur `main`) : `9f82e2b` (D117 à D119 ; son message dit D116 à D118), `3a7abea` (D120).
-- Cortex : `498c67e` (le pas 1, vitesse) ; le commit des défauts du plan 3 et de D114.
+- takalaya (branche `rendu`, poussée sur `main`) : `9f82e2b` (D117 à D119 ; son message dit D116 à D118), `3a7abea` (D120), `8a73de0`
+  (D121), `e810fa3` (D122), `b27fd17` (D123).
+- Cortex : `498c67e` (pas 1, vitesse), `0b93b0a` (défauts du plan 3, D114), `deeab83` (pas 2 et 3), puis ce rapport et PLAN-AGENT §11.10.

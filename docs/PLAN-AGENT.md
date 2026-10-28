@@ -1144,9 +1144,9 @@ et retire les 9 résultats ; `fold_into` garde 20 873 faits dans la base.
    (la part des modifications dont les tests passent).
 4. `✅` Les 363 erreurs de CommitPackFT, le `dans→` d'une fonction déplacée, la portée des nœuds neufs (§11.9).
 5. `✅` L'invalidation par dépendance (§11.9).
-6. `⬜` Ce que les règles ne redonnent pas encore d'un texte : une instruction écrite sur plusieurs lignes (6 031 lignes de poc/ sur
-   66 284) ; un élément ajouté à une liste écrite sur plusieurs lignes reçoit le séparateur du gabarit (`, `), pas celui de la source
-   (`,\n            `).
+6. `✅` (§11.10) Un élément ajouté à une liste écrite sur plusieurs lignes prend le séparateur de la source ; un nœud existant sous un
+   parent neuf garde sa priorité et suit son indentation. `⬜` Un nœud NEUF reste écrit sur une ligne (6 031 lignes de poc/ écrit par les
+   seules règles).
 
 ## 11.7 — Les commentaires et les lignes vides, nœuds du bloc `✅` (28 octobre 2026)
 
@@ -1229,3 +1229,19 @@ code de 2012 à 2020).
   son site, puis **1 975 par dépendance** dans 179 fonctions (distance 1 : 516, 2 : 995, 3 : 325, 4 : 121, 5 : 10, 6 : 8). Test : la
   chaîne `nettoyer` ← `lire` ← `main`. Ouvert : la profondeur à garder (tout le graphe d'appel retire 10 % des 19 492 types relevés pour
   un paramètre ajouté) ; une distance 1 en retirerait 516.
+
+## 11.10 — Le rendu au plus près, la portée, la vitesse `✅` (28 octobre 2026)
+
+Rapport : `docs/rapports-agents/2026-10-28-chantier-code-rendu-et-vitesse.md` ; takalaya D117 à D123.
+- **La vitesse** (sorties identiques octet pour octet, mesuré en alternance) : jeu de modifications −25 % (git) et −34 % (CommitPackFT) ;
+  `version_occurrence_in` 62 → 9 µs (D117) ; `render_rules` sans régression (1,6 µs par nœud, 3 ms par fichier ; le 1,51 s venait de la
+  charge).
+- **La réécriture au plus près garde la forme de la source** (D121, D122) : séparateurs d'une liste sur plusieurs lignes, bords (une
+  parenthèse de n-uplet), indentation d'un bloc déplacé, priorité d'une partie existante sous un parent neuf. Rendu par les seules
+  opérations : CommitPackFT 25 879 / 35 094 fichiers identiques au texte d'après (73,7 %, contre 63,3 %), erreurs de syntaxe 2 122 → 384 ;
+  git 92 / 331 (contre 67).
+- **Les liens de structure d'une version** (D120, avec D114) : un composé ne reçoit pas de lien de structure (créer le neuf puis
+  remplacer) ; une projection n'est pas une partie. Un générateur seul argument prend les parenthèses de l'appel.
+- **La portée des nœuds neufs** : 99,3 % des occurrences neuves de CommitPackFT justes (94,6 %) — `renommer_calque` (D123), appariement dans
+  le calque correspondant, paramètres liés d'abord, noms implicites, `global`. `🔸` à trancher : un nom lié deux fois (une `variable`, comme
+  l'analyseur, ou le premier symbole).
