@@ -35,7 +35,7 @@ from pilote.jetons import PAD
 
 G_PAD, G_QTOK, G_REL, G_ACT, G_HIST, G_NOEUD, G_SAY_DEBUT, G_SAY_JETON, G_SAY_COPIE = range(9)
 GENRES = 9
-QUESTION_MAX = 64
+QUESTION_MAX = 96
 SAY_MAX = 120
 POSITIONS = 160
 # les traits catégoriels d'un élément (0 = sans) et la taille de leur table

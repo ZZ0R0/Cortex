@@ -41,7 +41,7 @@ S_RESOLVE, S_FOLLOW, S_COMPARE, S_SAME, S_DURATION, S_ANSWER, S_REFUSE = range(l
 A_DEUX_NOEUDS = (S_COMPARE, S_SAME, S_DURATION)
 PAS_MAX = 12                 # le budget d'actions exécutées (PLAN-REFLEXION §4.4) ; au-delà, seuls answer et refuse
 SLOTS_MAX = 64               # les nœuds présentés au plus (12 actions × 5 valeurs au plus)
-ETENDUE_MAX = 24             # un `resolve` désigne au plus 24 jetons consécutifs de la question
+ETENDUE_MAX = 48             # un `resolve` désigne au plus 48 jetons consécutifs de la question (les plus longs titres du dev en font 30)
 NOM_MAX = 16                 # jetons d'un nom présentés au réseau
 
 # la nature d'un nœud (lue dans la base : une quantité `date{valeur}` est une date ; une durée est calculée par `duration`)
