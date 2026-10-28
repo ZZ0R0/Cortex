@@ -121,7 +121,8 @@ retrouvé en le relisant dans le calque ; (c) provenance juste à 100 % sur 100 
 
 **État (28 octobre 2026)** : réalisé, conception et mesures au §13. Points 2, 4, 5 faits (conversation rangée dans takalaya, chemin de
 calque sur chaque nœud rendu, requêtes génériques à côté de la table de 2Wiki) ; point 3 (un calque par tâche, une version par hypothèse)
-fait pour le code par l'environnement du plan 3 (§10.2), pas refait pour la prose (§13.8). Le test de fin : §13.6.
+fait pour le code par l'environnement du plan 3 (§10.2), pas refait pour la prose (§13.8). Le test de fin : §13.6 (modèle texte : 79 / 100,
+491 / 500 / 500, 94 / 100) ; porté dans le pilote au §14 (100 / 100, 490 / 500 / 499, 100 / 100).
 
 # 6. Plan 3 — la réflexion récursive avec takalaya `✅`
 
@@ -1187,7 +1188,7 @@ en fin de comparaison, « resolve The Rewal » pour « The Rewrite » ; une autr
 4. Les tâches (§5 point 3) : un calque par tâche, une version par hypothèse, est le fait de l'environnement du plan 3 (`poc/reflexion/`,
    §10.2) pour le code ; ce chantier ne le refait pas pour la prose (une question de 2Wiki n'a pas d'hypothèse à rembobiner).
 
-# 14. Plan 2 porté dans le pilote (28 octobre 2026) `🟡` en cours · mesures en §14.6
+# 14. Plan 2 porté dans le pilote (28 octobre 2026) `✅` fait · mesures en §14.6
 
 `✅` fait · `🔸` proposé · `⬜` ouvert. Codé par un sous-agent de l'assistant. Code : `poc/pilote/etat.py`, `demonstrations.py`,
 `modele.py`, `entrainer.py`, `pilote.py`, `mesurer.py` ; tests `poc/tests/test_pilote_calques.py` (7). Démonstrations
@@ -1285,6 +1286,99 @@ référence rendue depuis les pointeurs.
 | code train / dev / test | 3 885 / 547 / 272 | 100,0 % (0 résultat différent de la référence) | 3 885 / 547 / 272 |
 
 Les pas vides sautés sont, comme au §9.4, des `follow` vers une relation que le nœud n'a pas (le masque l'interdit d'avance).
+
+**Trois règles de masque ajoutées après la première mesure** (lues sur les échecs du point de l'époque 4, 88 / 100 questions à deux
+calques ; chacune : takalaya dit ce qui est permis) :
+1. dans une base à calques, **`resolve` n'est permis que sur un intervalle que takalaya résout** sous une portée permise (`Etat.resolubles` :
+   SANS → `Lecteur.par_chemin`, un calque → `resolve_name`), qui ne coupe aucun mot de la question et contient une lettre — « resolve
+   poc/tests/test_code_py » (un chemin coupé, 6 questions), « resolve p in #490071 » (« p » de « p|ar|ame|ters ») ne sont plus exprimables ;
+2. **le verdict d'un fait ne se recopie qu'après le nœud pour lequel il a été lu** (`pilote.copiables`) — le pilote ne peut plus écrire
+   « _preparer (passed) » avec le verdict lu pour un autre test ;
+3. **un `facts` qui ne rend rien produit un slot « no result »** rattaché au nœud lu (12 exemples de « (no result) » seulement au train :
+   l'absence lue est recopiée comme une valeur).
+
+**Un défaut de mes démonstrations, corrigé** : un nom d'une lettre (le paramètre `r`) n'était pas découpé en pointeur (la règle des
+2 caractères de la prose) ; 105 des 1 156 questions « paramètres » du train écrivaient leur premier paramètre en jeton, et le pilote v1
+écrivait « g » pour « graphe » (18 échecs). Dans une base à calques, un nom se recopie dès 1 caractère ; v2 entraîné sur ces démonstrations.
+
+## 14.6 — Les mesures `✅`
+
+**Le modèle** : `poc/data/modeles/pilote-calques-1m.pt` (v2), 1 990 799 paramètres (d 128, 4 couches, la taille de la référence), de zéro,
+8 époques (≈ 20 min, carte partagée), 375 930 démonstrations : 2Wiki monde B 167 073, tours de conversations 119 849, tours de dialogues
+69 162, code 3 885 répété 6 fois. Même tokeniseur que le pilote de 2Wiki (6 000 entrées). `pilote-calques-1m.v1.pt` : le premier,
+entraîné avant la correction des noms d'une lettre et du « no result ».
+
+| test de fin du §5 | modèle texte du plan 2 (33,4 M, §13.6) | **pilote v2 (2,0 M)** |
+|---|---|---|
+| (a) questions à deux calques, dev + test (fichiers jamais vus) | 79 / 100 (dev 48 / 68, test 31 / 32) | **100 / 100** (68 / 68, 32 / 32) ; la politique : 100 |
+| (a) familles à un calque (appelants, lecteurs, paramètres) | 596 / 719 | **716 / 719** (2 échecs de la politique elle-même : liste coupée à 8 ; 1 nom de 44 jetons) |
+| (a) mêmes requêtes que la politique / requêtes mal formées | — | 547 / 547 au dev, 271 / 272 au test / **0** |
+| (b) 500 conversations de 20 tours : tour final exact | 491 / 500 | 490 / 500 (v1 : 492) ; la politique : 492 |
+| (b) relu dans le calque / provenance citée juste | 500 / 500 · 500 / 500 | **500 / 500 · 499 / 500** (v1 : 500 / 500) |
+| (b) affirmations / corrections écrites justes | 999 / 1 000 · 112 / 112 | 999 / 1 000 · 112 / 112 (v1 : 1 000 / 1 000) |
+| (c) provenance, 100 réponses lues (`poc/mesures/pilote-calques-1m.provenance.jugements.tsv`) | 94 justes, 1 fausse, 5 sans valeur | **100 justes** |
+
+**Les échecs du (b)** : les 8 tours finals que la politique rate aussi (3 manques, 3 faux de la base, 2 égalités), plus deux : la
+conversation 1000351, où le pilote a noté au tour 1 une valeur coupée (« You'Ve Got To Walk It Like You Talk It Or You » pour un titre de 14
+mots qui continue par « 'Ll Lose That Beat ») — au tour 20 il relit bien ce fait, mais la phrase bâtie sur la valeur abîmée se casse (« (y:ou
+told me at turn 1) ») : c'est le seul défaut de provenance des 500 ; et une conversation où le pilote refuse le réalisateur d'un film relu.
+Le relu dans le calque est 500 / 500 : `recall` est un fait pointé, jamais des mots.
+
+**Les fiches du (c)** (même tirage que pour le modèle texte : graine 5, 30 tours finals, 20 autres tours, 25 seconds tours de dialogue,
+25 questions à deux calques) : chaque valeur de chaque phrase est dans une ligne lue dont le chemin est le bon — le tour cité est celui du
+fait relu, et le bon (les 4 corrections des 30 finals comprises : tours 10, 3, 2, 17) ; le sujet d'un second tour est relu dans
+`[conversation › tour k · follow]` du tour précédent ; chaque verdict vient de `facts` dans `[résultats pytest]` pour ce test, et les 4
+« (no result) » d'un `facts → none` lu pour ce test. 10 réponses que le juge compte fausses ont une provenance juste (« MMani C. Kappan »,
+« MBS », « Disease » : la valeur est fausse ou inattendue, mais elle vient de la base). Réserve : le tirage ne contient pas la conversation
+1000351.
+
+**La non-régression sur le dev de 2Wiki** (12 576 questions, base canonique, oracle du monde B, même juge) :
+
+| | référence `pilote-1m-mondeB.pt` (corrigée du genre, §14.4) | pilote v1 | **pilote v2** |
+|---|---|---|---|
+| exact | 8 502 (67,6 %) | 8 496 (67,6 %) | 8 493 (67,5 %) |
+| exact sur chemin / précision | 97,7 % / 89,0 % | 97,7 % / 89,0 % | 97,6 % / 89,1 % |
+| refus justifiés / injustifiés | 2 944 / 80 | 2 933 / 95 | 2 941 / 108 |
+| mots hors des faits / défauts d'écriture | 0,13 % / 15,47 % | 0,10 % / 15,48 % | 0,11 % / 15,71 % |
+| mêmes requêtes que la politique (12 508) | 12 341 | 12 307 | 12 326 |
+| actions mal formées | 0 | 0 | 0 |
+| éditabilité (100 faits changés, natures données) | 99 / 100 | 100 / 100 | 99 / 100 |
+
+Le pilote qui sait aussi converser et lire le code perd 9 questions du dev (−0,07 point) et refuse à tort 28 fois de plus. Le dev reste au
+niveau de la politique imitée (66,7 % en monde A, §9.4 ; la référence du monde B est elle-même à 19 questions de sa politique).
+
+**Un second point de taille**, `pilote-calques-05m.pt` (654 863 paramètres, d 64, 3 couches, même recette) : deux calques 100 / 100,
+familles à un calque 716 / 719 (mêmes échecs) ; conversations : tour final 489 / 500, relu 499 / 500, provenance 498 / 500 ; dev de 2Wiki
+8 474 (67,4 %), refus injustifiés 142. Le code ne bouge pas avec la taille ; la conversation et le dev perdent un peu à 0,65 M.
+
+**Les dialogues à deux tours** (4 740 du dev, le second tour relu dans le calque) : second tour exact 2 481 (52,3 %), sur chemin 97,6 %,
+refus injustifiés 8, relu par `recall` 100 % (modèle texte du plan 2 : 2 451, 51,7 %, sur chemin 96,4 %). Le pilote d'avant ne prenait pas
+les dialogues en charge (§9.7 point 1).
+
+**Le coût** : 107,95 éléments lus et 29,6 pas du réseau par question du dev (comme la référence) ; 30 ms par question (carte et processeur
+partagés avec d'autres entraînements ; la référence, remesurée plus tôt dans la journée sous une autre charge : 14 ms — les deux ne se
+comparent pas) ; une
+conversation de 20 tours ≈ 4 400 jetons de texte, dont aucun n'est relu : chaque tour lit sa question et au plus 96 faits.
+
+## 14.7 — Ce que ça apprend `🔸` proposé
+
+1. **La recopie était le défaut du modèle texte, le pointeur le retire** : 79 → 100 sur les questions à deux calques, 596 → 716 / 719 sur
+   les familles à un calque, avec 17 fois moins de paramètres.
+2. **Les échecs restants sont des intervalles** (la valeur notée coupée, le nom de 44 jetons) : l'intervalle de la question est le seul
+   choix du pilote qui ressemble encore à une recopie. Pour un nom de la base, takalaya le contraint (intervalle résoluble) ; pour une
+   valeur dite par l'utilisateur, rien ne le contraint — une règle possible : une valeur notée finit à une limite de phrase (proposé, non
+   fait).
+3. **Les règles de masque de la phrase** (verdict à sa place, tour après « turn ») font de la provenance une propriété de construction,
+   pas un apprentissage ; la même idée s'applique à toute valeur dont takalaya sait de quel nœud elle a été lue.
+
+## 14.8 — Ce qui reste `⬜`
+
+1. `members`, `parts`, `path` sont permis et exécutés mais jamais démontrés (la politique écrite ne les emploie pas) : à essayer avec des
+   tâches qui en ont besoin.
+2. Les sorties génériques ne sont présentées que pour une base à calques ; sur la prose de 2Wiki, la table des 28 relations reste le
+   raccourci (les `exits` de la prose ajouteraient des éléments que la politique n'emploie pas).
+3. `QUESTION_MAX` (96 jetons) et `ETENDUE_MAX` (48) bornent les noms de code les plus longs (le nom de 44 jetons).
+4. La taille : deux points ; la courbe complète n'est pas refaite.
 
 # 15. Plan 4, le pilote sur le code : vitesse, correction de ses erreurs, renforcement (28 octobre 2026) `🟡` en cours
 
