@@ -634,6 +634,64 @@ jamais vu une question à une seule relation). Le second tour exact (51,9 %) est
 5. **takalaya V3** : l'exécuteur lit l'API actuelle (`Archive` / `Takalaya`) ; le passage aux calques changera `resolve` et `follow`, pas la
    convention.
 
+## 9.9 — Le décodage et l'entraînement accélérés (28 octobre 2026) `✅`
+
+**De quoi on parle.** *Le décodage* est la boucle qui fait écrire le modèle jeton par jeton (§9.1 : générer jusqu'à `</q>`, exécuter
+la requête, ajouter `<r> … </r>`, reprendre). *Le cache des clés et valeurs* garde, pour chaque jeton déjà lu, ce que l'attention en a
+calculé, pour ne pas le recalculer au jeton suivant. L'audit (`docs/recherche/audit-optimisation.md`, n° 6) avait mesuré que l'ancienne
+boucle faisait surtout autre chose que calculer : une copie de la carte vers le processeur par conversation et par pas (`int(suivant[b])`,
+jusqu'à 256 par pas), un cache recopié en entier à chaque pas (`torch.cat`), des lots fixes de 256 conversations qui attendent la plus
+longue (37 % des jetons calculés utiles), et tout le texte repassé dans le réseau après chaque `<r>`.
+
+**Ce qui a changé** (`interaction_modele.Interacteur.repondre` ; l'ancienne boucle gardée en témoin, `repondre_par_segments`) :
+1. *des places* : 256 conversations sur la carte à la fois ; dès qu'une conversation finit, la suivante prend sa place ;
+2. *un cache alloué une fois* : 256 places × 649 colonnes × 8 couches, au lieu d'un `torch.cat` par pas ;
+3. *le préremplissage incrémental* : après un `<r>`, le texte entier est re-tokenisé comme avant (c'est la garantie que le flux se découpe
+   comme à l'entraînement), mais seuls les jetons après le plus long préfixe commun avec le contenu du cache repassent dans le réseau —
+   d'ordinaire ` <r> … </r> ` ; le même mécanisme sert quand une place reçoit une nouvelle conversation (« <user> Who is the … » est
+   commun à beaucoup de questions) ;
+4. *les arrêts lus par paquets* : 8 pas sans regarder les jetons, puis une seule copie vers le processeur ; les pas faits après un
+   `</q>` ou un `</say>` sont jetés ;
+5. *des graphes CUDA* : les 8 pas d'un paquet sont enregistrés une fois et rejoués d'un seul appel (≈ 1 600 lancements de noyaux
+   devenus 1), un graphe par palier de longueur de cache lue (96, 160 … 544, 649 colonnes : l'attention ne lit que le palier qui couvre
+   la conversation la plus longue). Mêmes noyaux, même ordre, mêmes nombres.
+
+**Ce qui n'a pas été fait, et pourquoi.** Le noyau d'attention reste celui de l'ancienne boucle (`scaled_dot_product_attention` à
+mémoire efficace, masque explicite) : il calcule des tuiles de 64 requêtes pour 1 seule (84 % du temps d'un pas, 543 µs par couche à 256
+places et 649 colonnes, mesuré au profileur), mais un autre noyau (attention écrite à la main, « flash » à longueurs variables) donnerait
+d'autres arrondis en bf16, donc d'autres sorties aux quasi-égalités, et la consigne était de ne changer aucune sortie.
+
+**Les chiffres** (dev entier, 12 576 questions, modèle v3, même processus, carte libre) :
+- ancienne boucle : 228,8 s, pic de la carte 6,0 Go (`nvidia-smi`) ; nouvelle : **39,2 s (× 5,8), 4,9 Go** ; l'exécuteur des requêtes
+  (takalaya + spaCy, sur le processeur) en prend 17 s sur 53 922 requêtes. (L'audit parlait de 272 s et 12,9 Go : mesuré pendant une
+  évaluation qui faisait tourner aussi la relecture.)
+- **identité des sorties : 12 574 / 12 576 conversations identiques caractère pour caractère** (requêtes, résultats, phrase) à celles de
+  l'ancienne boucle et au fichier `interaction.v3.jsonl`. Les 2 autres (« Who is Ibrahim Shah Of Selangor's paternal grandfather? »,
+  « What nationality is Dalfi D'Alvernha's father? ») sont des générations dégénérées (« 7th�حه 7th�حه … » jusqu'à la borne de 200
+  jetons) où deux jetons sont à égalité de logit à l'arrondi bf16 près : **l'ancienne boucle elle-même change ces deux sorties** quand on
+  change seulement la composition de ses lots (lot de 2 questions : les deux changent ; fenêtre de 256 décalée de 100 questions : la
+  première change). Ce ne sont pas des sorties stables du modèle.
+- test `test_la_nouvelle_boucle_rend_les_memes_conversations` : sur le processeur (float32), un réseau au hasard, plus de questions que
+  de places, deux réglages de places et de paquets : conversations identiques à l'ancienne boucle.
+
+**L'entraînement** (`interaction_entrainer.py`), les trois points de l'audit pour l'entraînement (D7–D9) plus le chargeur :
+- *D7* : la couche de sortie (16 000 logits par jeton) n'est calculée que pour les jetons que la perte compte (45 %) ; la perte est la
+  même entropie croisée moyenne ; les positions comptées sont calculées sur le processeur avec le lot (pas de `nonzero` qui attend la
+  carte) ;
+- *D8* : `is_causal=True` sans masque explicite (le noyau « flash »), les cosinus et sinus des positions rotatives calculés une fois par
+  passage au lieu de 16 ; `--compiler` : `torch.compile` du corps du réseau ;
+- *le chargeur* : un fil prépare les 3 lots suivants en mémoire épinglée pendant que la carte calcule ;
+- *D9* : `--patience N` arrête quand la perte de validation n'a pas baissé depuis N époques (le modèle d'interaction progressait encore
+  à la 8e époque : non employé ici).
+
+Débit mesuré sur la recette v3 (200 pas, carte libre, 24 000 jetons par lot) : ancien code 172 700 jetons/s et 10,3 Go ; `is_causal`
+180 900 ; + D7 198 900 et 7,4 Go ; + chargeur 225 300 ; + compilation **263 400 jetons/s (× 1,52), 7,4 Go** ; + positions rotatives en
+table : +7 et +14 % sur deux paires A/B (carte partagée avec un autre agent). Entraînement de contrôle (recette v3 entière, code nouveau) :
+8 époques en 1 435 s au lieu de 1 984, **perte de validation 0,00151 (v3 : 0,00152)**. Le remplissage des lots ne fait que 1,9 % des jetons
+calculés : l'emballage des séquences n'a pas été fait. × 2 non atteint : le pas compilé est limité par les produits de matrices bf16 (la
+carte n'attend jamais le processeur au profileur) ; le reste demanderait de changer la recette. Détail et chiffres :
+`docs/rapports-agents/2026-10-28-plan1-modele-vitesse-et-egalites.md`.
+
 ---
 
 # 10. L'analyseur Python : réalisation et mesures (27 octobre 2026, au soir)
