@@ -88,3 +88,18 @@ def test_boucle_sans_action_mal_formee_et_cache():
             etats[i].jouer(a)
         actifs = [i for i in actifs if etats[i].fin is None]
     assert p._phrases(etats) == p._phrases_sans_cache(etats)
+
+
+def test_trois_collations_identiques():
+    """La collation numpy, la collation depuis les démonstrations compactées et la première version (témoin) rendent les mêmes tenseurs."""
+    from pilote.entrainer import collationner_compacts, collationner_temoin, compacter
+    tok = tokeniseur()
+    recs = _demonstrations()
+    enc = Encodeur(descriptifs(tok, RELATIONS))
+    a = collationner(recs, enc)
+    b = collationner_temoin(recs, enc)
+    c = collationner_compacts([compacter(r, enc) for r in recs], len(RELATIONS), a["descriptifs"])
+    for x in (b, c):
+        assert set(x) == set(a)
+        for k in a:
+            assert torch.equal(a[k], x[k]), k
