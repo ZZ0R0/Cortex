@@ -78,9 +78,13 @@ Source : `docs/recherche/audit-optimisation.md`. Le pont Python ↔ Rust n'est p
 6. Relâcher le GIL pendant `load`, `save`, `night`, `sleep` ; `[profile.release]` (LTO, codegen-units = 1 : 3 à 8 %).
 7. Des tests de performance sur des bases réelles, avec moyeux (les actuels ne voient aucun des défauts trouvés).
 
-## 4.3 — La bascule V3, une seule fois `🟡`
+## 4.3 — La bascule V3, une seule fois `✅` fait le 28 octobre 2026 (échange à 06 h 36 ; `docs/rapports-agents/2026-10-28-plan1-bascule-v3.md`)
 Installer le module V3 dans le `.venv`, reconstruire `2wiki-contextes` et `2wiki-tout`, passer les cinq programmes à `Archive.open`
 (`requetes.py`, `compose.py`, `marcheur.py`, `banc_extracteur.py`, `interaction_trajectoires.py`), refaire banc, trajectoires, modèle.
+Fait : module V3 (`--profile dist`, origin/main 6d9d00b) dans le `.venv` ; `2wiki-contextes` et `2wiki-tout` reconstruites (deux
+constructions identiques, banc 28 559, 31 120 verdicts identiques ; `compose` et trajectoires identiques au renommage d'ids près) ;
+anciens fichiers gardés en `….avant-v3.…` ; modèle réentraîné : dev 67,0 % (avant 66,9 %), éditabilité 99/100. `load` −35 à −50 %,
+mémoire −33 %. L'écriture par lots (D101) mesurée plus lente sur 2Wiki : employée seulement sur demande (`CORTEX_ECRITURE_PAR_LOTS=1`).
 
 ## 4.4 — Nouveau, imposé par les plans 3 et 4 `🟡`
 Un **budget par pas de réflexion** (une action du modèle + son exécution dans takalaya + les vérifications), parce que la réflexion
@@ -716,9 +720,35 @@ une faute, le fichier de la fonction fautive ; pour un nom mort, celui du nom ; 
 ses fonctions sont d'un seul côté ; le résumé le vérifie (`partage, recouvrements` : 0 fichier et 0 fonction en commun). `grammaire.json`
 porte les sortes (12), les verbes (9 : `copier` en dernier), les buts et sous-buts.
 
-## 11.6 — Les APIs de takalaya arrivées pendant ce plan
+## 11.6 — Les APIs de takalaya adoptées `✅` (takalaya `main` `4a0d05f`)
 
-(voir §11.7 et le rapport)
+**Le module** : construit depuis `main` dans `poc/data/reflexion/takalaya-4a0d05f/takalaya.so`, chargé par `reflexion/module.py`
+(`charger()`) ; celui de `poc/data/code_python/v3/` n'a pas ces APIs. Ce qui a changé dans l'environnement, et ce que ça retire :
+
+| API (décision takalaya) | ce qu'elle remplace | preuve |
+|---|---|---|
+| `open_version(calque, own_ids=True)` (D112) | la base sauvée et rechargée avant chaque tâche (0,4 à 0,6 s) | trajectoires identiques sans rechargement |
+| `version_head`, `version_calque_type`, `version_is_calque`, `version_calque_parent`, `version_parts`, `version_name`, `version_exists` (D109) | la table `Neuf` (type, calque, parties, attributs, nom de chaque nœud créé) | identiques ; les parties d'un nœud neuf montrées dans l'ordre rôle puis rang |
+| `structure_parent` (D110) | l'index des parents (30,5 s pour `poc/`) | 0 différence sur 374 408 nœuds, 0,7 s |
+| `version_step_count`, `rewind_to` (D111, D113) | la discipline « essai vide pour ouvrir ou rendre » | identiques ; le masque permet `rendre` et `ouvrir_sous_tâche` à tout pas |
+| `import_schema` (D115) | les rôles de `résultat_de_test` redéclarés dans `schéma:réflexion` | identiques |
+
+**Les nouvelles règles** : `ouvrir_sous_tâche` garde l'essai en cours s'il n'est pas vide et note le nombre d'étapes gardées ; `rendre
+échec` revient à cette étape (même si la sous-tâche a gardé des essais entre-temps) ; `rendre fait` garde l'essai en cours. Les ids d'un
+nœud neuf sont ceux de la version : `$1 = #2147483649`.
+
+**Ce qui n'est pas adopté** :
+- `structure_parent` seul : il ne rend rien pour une partie qu'un calque vise alors qu'elle est rangée dans le calque au-dessus (le nom
+  d'une fonction, son annotation de retour, ses décorateurs, les bases d'une classe : 4 992 nœuds de `poc/`) ; `Monde.parent` les cherche
+  par un lien entrant de ces rôles ;
+- `version_links_typed` à la place de `Etape.liens` : après un `remplacer` dans une instruction, il montre l'instruction reconstruite par
+  takalaya (D78, un id neuf) là où la vue montre celle de la base et « remplacé dans la version par » ; l'adopter changerait les vues
+  (369 lectures sur 2 852 dans les tests).
+
+**Ce que le module a montré** (il vérifie les règles sur un lien écrit dans une version, D114) : un attribut sans règle est refusé —
+l'enveloppe des remplacements n'écrit plus `asynchrone=False` (aucune fonction de `poc/` n'est asynchrone), le masque vérifie les
+attributs de `créer_calque` ; et `code_python/differences.py` (`créer_calque`, ligne 437) est refusé pour 6 des 18 commits d'un
+échantillon : ces commits sont écartés (`ouvert` pour l'agent de `code_python/`).
 
 ## 11.7 — Les mesures
 

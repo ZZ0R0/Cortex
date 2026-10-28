@@ -5,7 +5,7 @@ ni aux bases canoniques (module V3 dans un dossier à part, code de `poc/` qui m
 nouveaux, fichiers d'ids recalculés, modèle réentraîné). **Temps 2** : l'échange des fichiers, seulement quand plus aucun processus ne
 charge l'ancien module ni ne lit les bases `2wiki-*.rkyv`. Ce fichier est tenu au fil du travail.
 
-État : **temps 1 fait, temps 2 (l'échange) fait le 28 octobre à 06 h 36** ; mesures du modèle en cours (§7).
+État : **fini** (28 octobre 2026, 06 h 55). Temps 1 fait ; temps 2 (l'échange) fait à 06 h 36 ; modèle réentraîné et mesuré (§7).
 
 ## Chiffres bruts
 
@@ -16,6 +16,13 @@ charge l'ancien module ni ne lit les bases `2wiki-*.rkyv`. Ce fichier est tenu a
 | pytest, ancien module | 525 passés, 1 sauté (le test des lots, propre au V3), 3 échecs hors de ce chantier (voir §2) |
 | pytest, `PYTHONPATH=poc/data/v3/module` | 525 passés, 4 échecs hors de ce chantier (les mêmes 3 + 1 attendu, voir §2) |
 | écriture par lots = écriture un à un (V3, test) | même fichier sauvé, même rapport (refus par motif compris) |
+| bases V3 : deux constructions | identiques (`cmp`) pour `2wiki-contextes` et `2wiki-tout` ; lots = un à un sur les deux |
+| banc sur la V3 | **31 120 verdicts identiques**, écrit juste **28 559** ; train 409 882 verdicts identiques |
+| `compose`, trajectoires (dev, train, mondes A et B) | identiques **au renommage d'ids près** (0 ligne différente ; ids +49 à +51, ordre conservé) |
+| `dev.sachable.json`, `train.sachable.json` refaits | identiques octet pour octet |
+| modèle réentraîné (`interaction.pt` désormais) | dev exact **8 427 (67,0 %)** contre 8 414 (66,9 %) ; éditabilité **99 / 100** contre 98 ; 1 461 s d'entraînement |
+| temps | `load` −35 à −50 %, mémoire −33 %, `couverture` −24 % ; banc, `compose`, trajectoires dans le bruit ; l'écrivain par lots perd (laissé sur demande) |
+| l'échange (temps 2) | fait le 28 octobre à 06 h 36 ; pytest 542 passés (1 échec attendu, chantier du code) ; banc 28 559 |
 
 ## 1. Le module V3
 
@@ -276,7 +283,43 @@ base `2wiki-contextes` / `2wiki-tout` ; elles sont fausses contre les bases cano
 
 ## 7. Le modèle réentraîné sur les bases V3
 
-(mesures en cours : elles attendent 6 Go libres sur la carte)
+**L'entraînement** (recette accélérée du monde B, mêmes réglages que `interaction.mondeB.json` : d 512, 8 couches, 8 têtes, abandon 0,1,
+lr 6e-4, montée 1 000, 24 000 jetons par lot, graine 0, `--compiler --natures`, 8 époques) sur `jetons-mondeB.v3base` :
+**1 461 s** (24,4 min ; monde B d'origine : 1 487 s), 7,4 Go de carte, perte de validation **0,00185** (d'origine : 0,00194). Par époque :
+0,0291 / 0,0171 / 0,0139 / 0,0112 / 0,0068 / 0,0049 / 0,0022 / 0,0019 (d'origine : 0,0348 / 0,0173 / 0,0129 / 0,0103 / 0,0073 / 0,0045 /
+0,0025 / 0,0019). La carte était partagée avec les entraînements du pilote (102 000 jetons/s pendant les 500 premiers pas, puis 251 000
+à 272 000). Le modèle : `poc/data/modeles/interaction.pt` (après l'échange ; l'ancien : `interaction.avant-v3.pt`).
+
+**Les mesures** (`interaction_mesurer.py`, comme au PLAN-AGENT §9.10 ; journal : `poc/data/mesures/interaction.mesures.json`, clés
+`interaction:v3base`, `interaction:mondeB-temoin`, `interaction:mondeB-sur-v3base`, `égalités du monde A · interaction:v3base`,
+`dialogues · interaction:v3base`, `éditabilité · interaction:v3base`) :
+
+| dev entier (12 576) | modèle monde B d'avant, base d'avant | **modèle V3, base V3** | modèle d'avant, base V3 |
+|---|---|---|---|
+| exact | 8 414 (66,9 %) | **8 427 (67,0 %)** | 8 412 (66,9 %) |
+| exact sur chemin | 8 352 / 8 635 (96,7 %) | 8 368 (96,9 %) | 96,7 % |
+| refus justifiés / injustifiés | 2 938 / 176 | 2 941 / 164 | 2 940 / 179 |
+| précision quand il répond | 88,9 % | 89,0 % | 88,9 % |
+| mot hors des faits | 0,60 % | 0,49 % | — |
+| requêtes par question / mal formées | 4,30 / 44 | 4,30 / 35 | — |
+| dev.sachable (8 947) exact | 7 972 (89,1 %) | 7 982 (89,2 %) | — |
+| test du marcheur (2 474) exact | 1 652 (66,8 %) | 1 655 (66,9 %) | — |
+| éditabilité (100 faits changés) | 98 suivent, 2 autres | **99 suivent, 1 autre** | — |
+| dialogues, second tour exact | 2 472 / 4 740 (52,2 %), sur chemin 96,5 % | 2 470 (52,1 %), sur chemin 96,6 % | — |
+| égalités du monde A (1 008) : répondues / justes / fausses | 182 / 117 / 65 | 188 / 122 / 66 | — |
+| durée de l'évaluation (carte partagée) | 82 s (témoin refait) | 102 s | 44 s |
+
+**Écart au modèle d'avant : +13 exactes sur 12 576 (+0,1 point), dans le bruit** d'un réentraînement (l'attendu était ≈ 66,9 %). Deux
+témoins pour séparer les causes :
+- **le témoin** (ancien modèle, ancien module chargé depuis `poc/data/v3/module-ancien/`, base `2wiki-contextes.avant-v3.rkyv`) redonne
+  les 12 576 conversations du fichier canonique `interaction.mondeB.jsonl` **à l'identique** (phrases, requêtes, jugements exacts) ; seuls
+  19 jugements de relecture (`regles_v2`, `invention`) diffèrent : le relecteur a changé depuis (exemple : « lieu non donné : South Korea
+  (North Marion High School (Oregon)) » ajouté) ;
+- **l'ancien modèle sur la base V3** : 12 499 conversations identiques au renommage près, 77 différentes, exact 8 412 (−2). Les ids sont
+  des chiffres que le modèle lit et recopie : quand `#317` devient `#367`, l'entrée du réseau change, et dans 77 cas sur 12 576 la
+  génération aussi. Le réentraînement sur les ids V3 rend ces 77 cas à un modèle qui a vu les ids qu'il lit.
+
+Les durées d'évaluation ne se comparent pas : la carte portait 9,4 Go des entraînements du pilote au début et 0,2 Go à la fin.
 
 ## 8. Ce qui reste
 
@@ -287,4 +330,9 @@ base `2wiki-contextes` / `2wiki-tout` ; elles sont fausses contre les bases cano
 
 ## 9. Commits
 
-(au fil du travail)
+Cortex (poussés sur `main`) : `1c9a80f` (le code pour les deux modules, pas 1), `29a4f0e` (2wiki-contextes V3), `af2a930` (2wiki-tout V3,
+sachables), `04ec4b7` (trajectoires et jetons), `9fa3a47` (l'écriture par lots sur demande), `22e6f69` (les temps), `061dca9` (l'échange),
+et le commit de cette mise à jour (le modèle, PLAN-REFLEXION §4.3). takalaya : rien (lu et compilé dans `poc/data/v3/`).
+
+Outils de la bascule, non versionnés (`poc/data/` est ignoré) : `poc/data/v3/comparer_ids.py`, `condition_echange.sh`, `echanger.py`,
+`mesurer_ecrivain.py`, `mesurer_chargement.py`, `mesurer_modele.sh`, `bases/construire_tout.sh`, `jeux/trajectoires.sh`.
