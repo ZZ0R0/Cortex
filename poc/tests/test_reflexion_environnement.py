@@ -237,3 +237,20 @@ def test_decoupage_des_commits():
     from reflexion.solveurs import morceaux_bornes
     assert [len(o) for _, o in morceaux_bornes([(1, list(range(32)))], 15)] == [15, 15, 2]
     assert textwrap.dedent("  x") == "x"
+
+
+def test_lecture_pour_le_pilote(monde, index, tmp_path):
+    import gzip
+    import json
+    from reflexion.lecture import SORTES_DU_PILOTE, exemples
+    from reflexion.taches import taches_parametre
+    tache = une(taches_parametre(index), fonction="double", erreur=None)
+    env, r = jouer(monde, tache)
+    env.fermer()
+    with gzip.open(tmp_path / "dev.jsonl.gz", "wt", encoding="utf-8") as f:
+        f.write(json.dumps({"id": tache["id"], "famille": "paramètre", "pas": r["pas"]}, ensure_ascii=False) + "\n")
+    liste = list(exemples("dev", tmp_path))
+    assert len(liste) == len(r["pas"])
+    for e in liste:
+        assert e["masque_sortes"][SORTES_DU_PILOTE.index(e["sorte"])], e["sorte"]      # la sorte choisie est permise
+        assert all(0 <= k < len(e["éléments"]) for k in e["pointeurs"])
