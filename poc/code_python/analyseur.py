@@ -24,6 +24,7 @@ import ast
 import bisect
 import io
 import json
+import keyword
 import re
 import sys
 import time
@@ -308,31 +309,157 @@ class AnalyseFichier:
         return self.creer(type_, calque, attributs, parties, debut, fin)
 
     def visiter_JoinedStr(self, n: ast.JoinedStr, calque: int) -> int:
-        """Une f-string : le préfixe et le guillemet de son premier morceau (`f"`, `rf'''`) en attributs, pour que la règle de rendu
-        l'écrive ; une spécification de format (`{x:>{w}}`) n'en a pas. Un morceau de texte dont le texte source ne s'écrit pas tel
-        quel entre ces guillemets (deux chaînes collées, `f"a" "b"` : un seul littéral `ab` dont la source est `a" "b`) reçoit
-        `texte_fstring`, son texte réécrit depuis sa valeur.
+        """Une f-string, écrite pour que ses seules règles redonnent son texte exactement (PLAN-AGENT §11.11).
 
-        Exemple : `f"v{b!r}"` → chaîne_formatée{préfixe: f, guillemet: ", partie#1: littéral{texte: v}, partie#2: …}.
+        Le texte d'une f-string se coupe aux `{…}` de ses valeurs formatées (leurs étendues `ast` sont exactes) : entre deux, un morceau
+        de texte brut — le texte d'un littéral, les guillemets et le préfixe d'une chaîne collée (`"a " f"{b}"` : le morceau `a " f"`),
+        les sauts de ligne entre deux chaînes collées sur deux lignes. Attributs :
+        - la `chaîne_formatée` : `préfixe` et `guillemet` de sa première chaîne (`f"`, `rf` et trois guillemets, `"` si elle n'est pas
+          une f-string), `guillemet_fin` si la dernière se ferme autrement ; une spécification de format (`:>{w}`) n'en a pas ;
+        - un littéral : `texte_fstring`, le morceau brut qui lui revient (`texte_fstring_vide` s'il est vide : le `y=` d'un `{y=}` est
+          dans les accolades) ;
+        - un morceau sans littéral (`f"{x}" f"{y}"` : `" f"`) : `avant` sur la valeur formatée qui le suit, `après` sur la dernière ;
+        - une valeur formatée (`valeur_formatee_exacte`) : ses blancs, son `=`, ses parenthèses, une conversion `!r` que `=` sous-entend.
+
+        Exemple : `f"v{b!r}"` → chaîne_formatée{préfixe: f, guillemet: ", partie#1: littéral{texte: v}, partie#2: …} ;
+        `"a {" f"{b}"` → préfixe vide, le littéral `a {" f"` (son accolade n'est pas doublée : la première chaîne n'est pas une f-string).
         """
         identifiant = self.visiter_generique(n, calque)
         debut, fin = self.etendue(n)
-        entete = FORME_ENTETE_FSTRING.match(self.texte(debut, fin))
-        if entete is None:
-            return identifiant                  # une spécification de format (`:>{w}`) : ni préfixe ni guillemet
-        prefixe, guillemet = entete.group(1), entete.group(2)
-        if "f" not in prefixe.lower():
-            prefixe += "f"                      # `"a " f"{b}"` : la première chaîne collée n'est pas une f-string, le tout en est une
+        texte = self.texte(debut, fin)
         noeud = self.projet.noeuds[identifiant]
-        noeud.attributs["préfixe"], noeud.attributs["guillemet"] = prefixe, guillemet
-        brut = "r" in prefixe.lower()
-        for (_, partie), valeur in zip(noeud.parties, n.values):
-            morceau = self.projet.noeuds[partie]
-            if morceau.type != "littéral" or not isinstance(valeur, ast.Constant):
-                continue
-            if not morceau_fidele(morceau.attributs["texte"], valeur.value, prefixe, guillemet):
-                morceau.attributs["texte_fstring"] = texte_de_morceau(valeur.value, guillemet, brut)
+        entete = FORME_ENTETE_FSTRING.match(texte)
+        if texte.startswith(":") or entete is None:
+            debut_morceaux, fin_morceaux = debut + 1, fin       # une spécification de format : le `:` est écrit par la valeur formatée
+        else:
+            prefixe, guillemet = entete.group(1), entete.group(2)
+            noeud.attributs["guillemet"] = guillemet
+            if prefixe:
+                noeud.attributs["préfixe"] = prefixe       # vide : la première chaîne collée n'est pas une f-string (`"a " f"{b}"`)
+            fermeture = self.guillemet_de_fin(fin)
+            if fermeture != guillemet:
+                noeud.attributs["guillemet_fin"] = fermeture
+            debut_morceaux, fin_morceaux = debut + len(entete.group(0).encode("utf-8")), fin - len(fermeture)
+            if "\n" in texte and self.entre_parentheses_propres(debut, fin) \
+                    and len(self.jetons.entre(debut, fin, tokenize_stdlib.FSTRING_START) + self.jetons.entre(debut, fin, tokenize_stdlib.STRING)) > 1:
+                noeud.attributs["multiligne"] = True    # `(f"a"\n f"b")` : deux chaînes collées sur deux lignes, entre parenthèses
+        parties = [self.projet.noeuds[partie] for _, partie in noeud.parties]
+        curseur, litteral = debut_morceaux, None
+        for valeur, morceau in zip(n.values, parties):
+            if isinstance(valeur, ast.FormattedValue):
+                debut_fv, fin_fv = self.etendue(valeur)
+                self.morceau_de_fstring(litteral, morceau, "avant", curseur, debut_fv)
+                self.valeur_formatee_exacte(valeur, morceau, debut_fv, fin_fv)
+                curseur, litteral = fin_fv, None
+            elif morceau.type == "littéral":
+                litteral = morceau
+        dernier = parties[-1] if parties and isinstance(n.values[-1], ast.FormattedValue) else None
+        self.morceau_de_fstring(litteral, dernier, "après", curseur, fin_morceaux)
         return identifiant
+
+    def morceau_de_fstring(self, litteral: Noeud | None, porteur: Noeud | None, cle: str, debut: int, fin: int) -> None:
+        """Le morceau brut `[debut, fin)` d'une f-string : au littéral qui le couvre (`texte_fstring`), sinon, s'il n'est pas vide, à la
+        valeur formatée voisine (`avant` ou `après`).
+
+        Exemple : `f"a{x}b" "c"` : le morceau `b" "c` au littéral `bc` ; `f"{x}" f"{y}"` : `" f"` en `avant` de `{y}`.
+        """
+        morceau = self.texte(debut, fin) if fin > debut else ""
+        if litteral is not None:
+            if not morceau:
+                litteral.attributs["texte_fstring_vide"] = True
+            elif morceau != litteral.attributs["texte"]:
+                litteral.attributs["texte_fstring"] = morceau
+        elif morceau and porteur is not None:
+            porteur.attributs[cle] = morceau
+
+    def valeur_formatee_exacte(self, n: ast.FormattedValue, noeud: Noeud, debut: int, fin: int) -> None:
+        """Ce que le texte d'une valeur formatée dit en plus de ses parties : `ouverture` (les blancs après `{`), `entre_parenthèses`
+        (des parenthèses autour de la valeur), `après_valeur` (les blancs et le `=` après elle), `conversion_implicite` (`{y=}` : `ast`
+        y met `!r`, que le texte n'écrit pas).
+
+        Exemple : `{y=}` → {après_valeur: « = », conversion_implicite: True} ; `{(a if b else c)}` → {entre_parenthèses: True} ;
+        `{x!r:>{w}}` → rien.
+        """
+        debut_valeur, fin_valeur = self.etendue(n.value)
+        borne = self.etendue(n.format_spec)[0] if n.format_spec is not None else fin - 1
+        apres = self.texte(fin_valeur, borne)
+        if n.conversion != -1:
+            if "!" in apres:
+                apres = apres[:apres.rindex("!")]
+            else:
+                noeud.attributs["conversion_implicite"] = True
+        ouverture = self.texte(debut + 1, debut_valeur)
+        if ouverture.endswith("(") and apres.startswith(")"):
+            noeud.attributs["entre_parenthèses"] = True
+            ouverture, apres = ouverture[:-1], apres[1:]
+        if ouverture:
+            noeud.attributs["ouverture"] = ouverture
+        if apres:
+            noeud.attributs["après_valeur"] = apres
+
+    def entre_parentheses_propres(self, debut: int, fin: int) -> bool:
+        """Le texte `[debut, fin)` est-il entouré de parenthèses qui ne sont que les siennes (`x = (f"a"\n f"b")`), pas celles d'un appel
+        (`print(f"a"\n f"b")`) ni d'un n-uplet ?"""
+        avant = self.source[:debut].rstrip()
+        apres = self.source[fin:].lstrip()
+        if not avant.endswith(b"(") or not apres.startswith(b")"):
+            return False
+        avant = avant[:-1].rstrip()
+        mot = re.search(rb"[A-Za-z_][A-Za-z_0-9]*$", avant)
+        if mot is not None:
+            return keyword.iskeyword(mot.group(0).decode("ascii"))    # `return (…)` : les siennes ; `print(…)` : celles de l'appel
+        return avant[-1:] not in (b")", b"]", b"\"", b"'") and not avant[-1:].isalnum()
+
+    def guillemet_de_fin(self, fin: int) -> str:
+        """Le guillemet qui ferme la dernière chaîne d'une f-string (`f"a" 'b'` → `'`), lu sur son jeton."""
+        for jeton in reversed(self.jetons.liste[:bisect.bisect_left(self.jetons.debuts, fin)]):
+            if jeton[3] == fin and jeton[0] in (tokenize_stdlib.FSTRING_END, tokenize_stdlib.STRING):
+                if jeton[0] == tokenize_stdlib.FSTRING_END:
+                    return jeton[1]
+                corps = jeton[1].lstrip("rRbBuUfF")
+                return corps[:3] if corps[:3] in ('"""', "'''") else corps[:1]
+            if jeton[3] < fin:
+                break
+        return self.texte(fin - 1, fin)
+
+    def visiter_Tuple(self, n: ast.Tuple, calque: int) -> int:
+        """Un n-uplet : `parenthèses` s'il est écrit entre parenthèses qui sont les siennes (`(a, b)`, `('email',)`) — pas celles d'un
+        élément (`(a), (b)`) ; le gabarit les écrit alors, et la réécriture au plus près d'un n-uplet dont un élément change les garde.
+
+        Exemple : `fields = ('email',)` → n_uplet{parenthèses: True, élément#1: littéral} ; `x = a, b` → n_uplet sans l'attribut.
+        """
+        debut, fin = self.etendue(n)
+        attributs = {"parenthèses": True} if self.entre_ses_parentheses(debut, fin) else {}
+        return self.visiter_generique(n, calque, attributs)
+
+    def entre_ses_parentheses(self, debut: int, fin: int) -> bool:
+        """Le texte `[debut, fin)` commence par `(` et finit par la `)` qui lui répond (`(a, b)` vrai ; `(a), (b)` faux)."""
+        jetons = self.jetons.entre(debut, fin, tokenize_stdlib.OP)
+        if not jetons or jetons[0][1] != "(" or jetons[0][2] != debut or self.source[fin - 1:fin] != b")":
+            return False
+        profondeur = 0
+        for jeton in jetons:
+            if jeton[1] in "([{":
+                profondeur += 1
+            elif jeton[1] in ")]}":
+                profondeur -= 1
+                if profondeur == 0:
+                    return jeton[3] == fin
+        return False
+
+    def visiter_If(self, n: ast.If, calque: int) -> int:
+        """Un `si` : `else:` suivi d'un seul `if` imbriqué et `elif` donnent le même arbre `ast` ; la source dit lequel. Le `si` dont
+        le `sinon` est un `if` écrit dans un bloc `else:` reçoit `sinon_bloc` (le gabarit écrit alors `else:` et le `if` en dessous,
+        sinon `elif`).
+
+        Exemple : `if a:\n    x\nelse:\n    if b:\n        y` → si{sinon_bloc: True, sinon#1: si{…}} ; `if a: x\nelif b: y` → rien.
+        """
+        attributs = {}
+        if len(n.orelse) == 1 and isinstance(n.orelse[0], ast.If):
+            debut = self.etendue(n.orelse[0])[0]
+            if self.texte(debut, debut + 4) != "elif":
+                attributs["sinon_bloc"] = True
+        return self.visiter_generique(n, calque, attributs)
 
     def visiter_Constant(self, n: ast.Constant, calque: int) -> int:
         debut, fin = self.etendue(n)
@@ -420,14 +547,25 @@ class AnalyseFichier:
         liste += [(a, d, "mot_clé_seul") for a, d in zip(args.kwonlyargs, args.kw_defaults)]
         if args.kwarg:
             liste.append((args.kwarg, None, "double_étoile"))
+        premier_mot_cle_seul = len(positionnels) + 1 if args.kwonlyargs and not args.vararg else None
         for k, (a, defaut, sorte) in enumerate(liste, 1):
-            debut, fin = self.etendue(a)
-            parties = [("nom", self.creer_nom(a.arg, fonction, debut, "paramètre", portee))]
+            debut_du_nom, fin = self.etendue(a)
+            parties = [("nom", self.creer_nom(a.arg, fonction, debut_du_nom, "paramètre", portee))]
+            # l'étendue du paramètre couvre ce que son gabarit écrit : `*args`, `**kw`, le `*, ` du premier mot-clé seul, le `, /` du
+            # dernier positionnel seul (sinon ces signes restent dans le texte de la fonction quand le paramètre est remplacé :
+            # `*args` → `self` rendait `*self`)
+            debut = debut_du_nom
+            if sorte == "étoile" or k == premier_mot_cle_seul:
+                debut = self.jetons.precedent(debut_du_nom, "*")[2]
+            elif sorte == "double_étoile":
+                debut = self.jetons.precedent(debut_du_nom, "**")[2]
             if a.annotation is not None:
                 parties.append(("annotation", self.visiter(a.annotation, dans("annotation_de_paramètre"))))
             if defaut is not None:
                 parties.append(("défaut", self.visiter(defaut, dans("défaut"))))
                 fin = max(fin, self.etendue(defaut)[1])
+            if sorte == "positionnel_seul" and k == len(args.posonlyargs):
+                fin = self.jetons.suivant(fin, "/")[3]
             parametre = self.creer("paramètre", fonction, {"nom": a.arg, "sorte": sorte}, parties, debut, fin)
             portee.lier(a.arg, "paramètre", parametre)
             if k == 1:
@@ -457,6 +595,8 @@ class AnalyseFichier:
             self.projet.ajouter_partie(classe, f"décorateur#{k}", self.visiter(decorateur, dans("décorateur")))
         jeton = self.nom_apres(self.etendue(n)[0], "class")
         self.projet.ajouter_partie(classe, "nom", self.creer_nom(n.name, calque, jeton[2], "définition", englobante, jeton[3]))
+        if not n.bases and not n.keywords and self.jetons.suivant(jeton[3])[1] == "(":
+            self.projet.noeuds[classe].attributs["parenthèses"] = True     # `class C():` (le gabarit écrit `()`, `ast` ne le dit pas)
         englobante.lier(n.name, "définition", classe)
         bases = []
         for k, base in enumerate(n.bases, 1):
@@ -527,6 +667,8 @@ class AnalyseFichier:
         attributs = {"niveau": n.level}
         if n.module:
             attributs["module"] = n.module
+        if self.jetons.suivant(self.jetons.suivant(debut, chaine="import")[3])[1] == "(":
+            attributs["parenthèses"] = True     # `from m import (a, b)` : le gabarit écrit les parenthèses (`ast` ne les dit pas)
         return self.creer("import_depuis", calque, attributs, parties, debut, fin)
 
     visiter_Import = visiter_ImportFrom = visiter_imports

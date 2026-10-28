@@ -292,8 +292,8 @@ GABARITS: dict[str, str] = {
     "fichier": r"{corps»module*}{?!attribut:sans_saut_final}\N{;}",
     "fonction": r"{@4}{lignes_avant}{décorateur%\n@{.}}\n{?attribut:asynchrone=True}async {;}def {nom}({paramètre*, })[ -> {retour}]:"
                 r"{corps/    }",
-    "classe": r"{@4}{lignes_avant}{décorateur%\n@{.}}\nclass {nom}{?base|mot_clé}({base*, }{?base&mot_clé}, {;}{mot_clé*, }){;}:"
-              r"{corps/    }",
+    "classe": r"{@4}{lignes_avant}{décorateur%\n@{.}}\nclass {nom}{?base|mot_clé}({base*, }{?base&mot_clé}, {;}{mot_clé*, })"
+              r"{:}{?attribut:parenthèses=True}(){;}{;}:{corps/    }",
     "lambda": r"{@4}{#4}lambda[ {paramètre*, }]: {valeur@4}",
     "compréhension": r"{@4}{?attribut:sorte=liste}\[{élément}{clause*}\]{;}{?attribut:sorte=ensemble}\{{élément}{clause*}\}{;}"
                      r"{?attribut:sorte=générateur}({élément}{clause*}){;}{?attribut:sorte=dictionnaire}\{{clé}: {valeur}{clause*}\}{;}",
@@ -306,7 +306,7 @@ GABARITS: dict[str, str] = {
     "affectation_annotée": r"{@4}\n{?attribut:simple=0&cible~nom}({cible}){:}{cible}{;}: {annotation}[ = {valeur}]",
     "boucle_pour": r"{@4}\n{?attribut:asynchrone=True}async {;}for {cible@2} in {source}:{corps/    }[\nelse:{sinon/    }]",
     "boucle_tant_que": r"{@4}\nwhile {condition}:{corps/    }[\nelse:{sinon/    }]",
-    "si": r"{@4}\n{?»elif}elif{:}if{;} {condition}:{corps/    }{?sinon~si}{sinon»elif*}{:}[\nelse:{sinon/    }]{;}",
+    "si": r"{@4}\n{?»elif}elif{:}if{;} {condition}:{corps/    }{?sinon~si&!attribut:sinon_bloc}{sinon»elif*}{:}[\nelse:{sinon/    }]{;}",
     "avec": r"{@4}\n{?attribut:asynchrone=True}async {;}with {élément*, }:{corps/    }",
     "élément_avec": r"{@4}{contexte}[ as {cible}]",
     "filtrage": r"{@4}\nmatch {sujet}:{cas/    }",
@@ -317,7 +317,7 @@ GABARITS: dict[str, str] = {
     "gestionnaire": r"{@4}\nexcept{?»étoile}*{;}[ {type_exception}][ as {nom}]:{corps/    }",
     "assertion": r"{@4}\nassert {condition}[, {message}]",
     "import": r"{@4}\nimport {importé*, }",
-    "import_depuis": r"{@4}\nfrom {attribut:niveau×.}{attribut:module} import {importé*, }",
+    "import_depuis": r"{@4}\nfrom {attribut:niveau×.}{attribut:module} import {?attribut:parenthèses=True}({importé*, }){:}{importé*, }{;}",
     "nom_importé": r"{attribut:nom}[ as {attribut:alias}]",
     "déclaration_globale": r"\nglobal {nom*, }",
     "déclaration_nonlocale": r"\nnonlocal {nom*, }",
@@ -340,16 +340,27 @@ GABARITS: dict[str, str] = {
     "appel": r"{@4}{fonction@18}{?#argument=1&!mot_clé&argument.attribut:parenthèses_de_l_appel=True}{argument}{:}"
              r"({argument*, }{?argument&mot_clé}, {;}{mot_clé*, }){;}",
     "argument_nommé": r"{@4}{?attribut:nom}{attribut:nom}={valeur}{:}**{valeur}{;}",
-    "valeur_formatée": r"\{{valeur@5}{?attribut:conversion=114}!r{;}{?attribut:conversion=115}!s{;}{?attribut:conversion=97}!a{;}"
-                       r"[:{format}]\}",
-    "chaîne_formatée": r"{attribut:préfixe}{attribut:guillemet}{partie*}{attribut:guillemet}",
-    "littéral": r"{?attribut:texte_fstring}{attribut:texte_fstring}{:}{?attribut:multiligne=True}({attribut:texte}){:}{attribut:texte}{;}{;}",
+    # une f-string (PLAN-AGENT §11.11) : ses morceaux bruts (`texte_fstring` d'un littéral, `avant` / `après` d'une valeur formatée),
+    # les blancs, le `=` et les parenthèses d'une valeur formatée ; une valeur qui commence par `{` (un dictionnaire) prend un blanc
+    # devant elle (sinon `{{` est une accolade échappée) ; un `lambda` et un `:=` entre parenthèses (leur `:` ouvrirait le format)
+    "valeur_formatée": r"{?attribut:avant}{attribut:avant}{;}\{{?attribut:ouverture}{attribut:ouverture}{:}"
+                       r"{?valeur~dictionnaire|valeur~ensemble|valeur.attribut:sorte=dictionnaire|valeur.attribut:sorte=ensemble} {;}{;}"
+                       r"{?attribut:entre_parenthèses=True}({valeur@0}){:}{?valeur~lambda|valeur~affectation_expression}{valeur@5}{:}"
+                       r"{valeur@2}{;}{;}{?attribut:après_valeur}{attribut:après_valeur}{;}{?!attribut:conversion_implicite}"
+                       r"{?attribut:conversion=114}!r{;}{?attribut:conversion=115}!s{;}{?attribut:conversion=97}!a{;}{;}"
+                       r"[:{format}]\}{?attribut:après}{attribut:après}{;}",
+    "chaîne_formatée": r"{?attribut:multiligne=True}({attribut:préfixe}{attribut:guillemet}{partie*}{?attribut:guillemet_fin}"
+                       r"{attribut:guillemet_fin}{:}{attribut:guillemet}{;}){:}{attribut:préfixe}{attribut:guillemet}{partie*}"
+                       r"{?attribut:guillemet_fin}{attribut:guillemet_fin}{:}{attribut:guillemet}{;}{;}",
+    "littéral": r"{?attribut:texte_fstring_vide=True}{:}{?attribut:texte_fstring}{attribut:texte_fstring}{:}{?attribut:multiligne=True}"
+                r"({attribut:texte}){:}{attribut:texte}{;}{;}{;}",
     "attribut": r"{objet@18}{?objet~littéral&objet.attribut:sorte=int} {;}.{attribut:nom}",
     "accès_indicé": r"{@4}{objet@18}\[{indice»indice}\]",
     "étoilé": r"*{valeur@9}",
     "nom": r"{attribut:texte|attribut:nom}",
     "liste": r"{@4}\[{élément*, }\]",
-    "n_uplet": r"{@4}{?élément&»indice}{élément*, }{?#élément=1},{;}{:}{?élément}{#2}{élément*, }{?#élément=1},{;}{:}(){;}{;}",
+    "n_uplet": r"{@4}{?attribut:parenthèses=True}({élément*, }{?#élément=1},{;}){:}{?élément&»indice}{élément*, }{?#élément=1},{;}"
+               r"{:}{?élément}{#2}{élément*, }{?#élément=1},{;}{:}(){;}{;}{;}",
     "tranche": r"{@4}{début}:{fin}[:{pas}]",
     # les structures
     "paramètre": r"{@4}{?attribut:sorte=étoile}*{;}{?attribut:sorte=double_étoile}**{;}"

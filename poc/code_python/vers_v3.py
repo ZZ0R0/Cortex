@@ -52,6 +52,7 @@ import argparse
 import importlib.machinery
 import importlib.util
 import json
+import os
 import resource
 import shutil
 import subprocess
@@ -69,7 +70,8 @@ from code_python.rendu import appliquer, plages_permises, seuls_les_octets_conce
 from code_python.schema import roles_des_gabarits
 
 DOSSIER_V3 = SORTIE / "v3"
-CHEMIN_DU_MODULE_V3 = DOSSIER_V3 / "takalaya.so"
+# `CORTEX_TAKALAYA_V3` : un autre .so (un module en cours de construction, essayé sans remplacer celui que les autres chantiers chargent)
+CHEMIN_DU_MODULE_V3 = Path(os.environ.get("CORTEX_TAKALAYA_V3") or DOSSIER_V3 / "takalaya.so")
 FAMILLES = dict(structure=0, stats=1, nature=2, derived=3)
 NOM_DU_SCHEMA = "schéma:python"
 

@@ -61,6 +61,53 @@ CAS = {
     # D122 : une comparaison existante sous un `&` neuf garde ses parenthèses (sinon `c == t & r`, un autre programme)
     "priorité d'une partie existante": ("j = int((c == t).sum())\n", "j = int(((c == t) & r).sum())\n", "règles"),
     "n-uplet d'un élément qui en reçoit un second": ("t = (a,)\n", "t = (a, b)\n", "règles"),
+    # takalaya D125 : les lignes vides retirées devant une définition (le rendu écrivait `return 1def b():`) ; deux lignes vides
+    # remplacées par une (le rendu en écrivait trois) ; une méthode existante rangée dans une classe neuve (`= []def addCostume`)
+    "lignes vides retirées devant une définition": ("def a():\n    return 1\n\n\ndef b():\n    pass\n",
+                                                    "def a():\n    return 1\n\ndef b():\n    pass\n", "règles"),
+    "deux lignes vides remplacées par une": ("x = 1\n\n\ny = 2\n", "x = 1\n\ny = 2\n", "règles"),
+    "méthode rangée dans une classe neuve": ("def m(self):\n    return 1\n",
+                                             "class C:\n    def __init__(self):\n        self.c = []\n\n    def m(self):\n        return 1\n",
+                                             "règles"),
+    # takalaya D126 : un `elif` sorti du `sinon` de son parent s'écrit `if` ; un `if` rangé dans un bloc `else:` (l'analyseur note
+    # `sinon_bloc` : `ast` ne distingue pas `else:` + `if` d'un `elif`) ; des paramètres dont le texte dépend des voisins
+    "elif devenu if": ("def f(t, s):\n    if t:\n        a = 1\n    elif s:\n        a = 2\n    return a\n",
+                       "def f(t, s):\n    if s:\n        a = 2\n    return a\n", "règles"),
+    "elif rangé dans un bloc else": ("if a:\n    x = 1\nelif b:\n    y = 2\n", "if a:\n    x = 1\nelse:\n    if b:\n        y = 2\n", "règles"),
+    "else et if gardés quand un elif est ajouté": ("if a:\n    x = 1\nelse:\n    if b:\n        y = 2\n",
+                                                  "if a:\n    x = 1\nelif c:\n    z = 3\nelse:\n    if b:\n        y = 2\n", "règles"),
+    "étoile d'un paramètre remplacé": ("def f(*args, **kw):\n    pass\n", "def f(self, **kw):\n    pass\n", "règles"),
+    "mot-clé seul qui n'est plus le premier": ("def f(a, *, b=1, **kw):\n    pass\n", "def f(a, *, c, b=1):\n    pass\n", "règles"),
+    "positionnel seul retiré": ("def f(a, b, /, c):\n    pass\n", "def f(a, /, c):\n    pass\n", "règles"),
+    "positionnel seul ajouté": ("def f(a, /, c):\n    pass\n", "def f(a, b, /, c, *d):\n    pass\n", "règles"),
+    # l'analyseur note les parenthèses que `ast` ne dit pas : `class C():`, `from m import (a, b)`, `('email',)`
+    "classe aux parenthèses vides qui reçoit une base": ("class A():\n    pass\n", "class A(B):\n    pass\n", "règles"),
+    "import entre parenthèses sur plusieurs lignes": ("from m import (a,\n               b)\n", "from m import (a,\n               b,\n               c)\n",
+                                                     "règles"),
+    "import entre parenthèses qui perd un nom": ("from m import (\n    a,\n    b,\n)\n", "from m import (\n    a,\n)\n", "règles"),
+    "n-uplet entre parenthèses qui perd un élément": ("fields = ('email', 'x')\n", "fields = ('email',)\n", "règles"),
+    "n-uplet vide qui reçoit un élément": ("LINKS = ()\n", "LINKS = (('a', 1),)\n", "règles"),
+    # un `try` existant sorti d'un `if` : toutes ses lignes suivent (D126) ; une chaîne sur plusieurs lignes neuve garde son texte
+    "try sorti d'un if": ("if n:\n    try:\n        import x\n    except E:\n        pass\n", "try:\n    import x\nexcept E:\n    pass\n", "règles"),
+    "chaîne sur plusieurs lignes dans une instruction sortie d'un with": ('with o as f:\n    p = d("""\n        S\n    """, (e, ))\n',
+                                                                        'p = d("""\n    S\n""", (e, ))\n', "règles"),
+    # PLAN-AGENT §11.11 : des f-strings neuves écrites exactement par leurs seules règles — chaînes collées (sur une ligne, sur deux,
+    # une première qui n'est pas une f-string), `!r`, `:format` imbriqué, `=`, blancs dans les accolades, parenthèses, f-string
+    # imbriquée, dictionnaire, lambda, guillemets différents, triples guillemets, chaîne brute
+    "f-strings collées": ("x = 1\n", 'x = 1\ny = f"a{x}b" "c" + f"{x}" f"{y}" + "a {" f"{b}" + f"{a}" \'b\'\n', "règles"),
+    "f-strings collées sur deux lignes": ("x = 1\n", 'y = (f"Not deleting {m} because "\n     f"measure {p}")\nprint(f"a {x}"\n      f"b")\n',
+                                          "règles"),
+    "f-string : conversion, format, =": ("x = 1\n", 'y = f"{x!r:>{w}.{p}f} {y=}" + f"{x = }" + f"{x=:>10}" + f"{ (a if b else c) !r}"\n',
+                                         "règles"),
+    "f-string : imbrications": ("x = 1\n", "y = f\"{f'{a}'}\" + f'{ {1: 2} }' + f'{(lambda: 1)()}' + f'{x:{w}{p}}' + rf'\\d{x}'\n",
+                                "règles"),
+    # takalaya D126 : l'indentation d'un bloc ne se lit que sur une partie qui y était (le `if` neuf remplace un `if` intérieur, plus
+    # indenté : tout le corps passait à 12 espaces)
+    "si neuf qui remplace un si intérieur": ("class C:\n    def get(self, a):\n        b = 1\n        if not b:\n            if a:\n"
+                                            "                return 2\n            return 3\n        return b\n",
+                                            "class C:\n    def get(self, a):\n        if a and c():\n            return 2\n\n        b = 1\n"
+                                            "        if not b:\n            return 3\n        return b\n", "règles"),
+    "f-string : conditionnelle sans parenthèses, triples guillemets": ("x = 1\n", 'y = f\'{a if b else c}\' + f"""a\n{x}\n"""\n', "règles"),
 }
 
 

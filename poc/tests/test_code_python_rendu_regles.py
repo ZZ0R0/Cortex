@@ -107,6 +107,26 @@ def test_un_fichier_de_commentaires_et_de_lignes_vides_s_ecrit_par_les_seules_re
     assert sorted(n.attributs["lignes"] for n in projet.noeuds.values() if n.type == "ligne_vide") == [0, 0, 1, 1, 2, 2]   # 2 au début
 
 
+# PLAN-AGENT §11.11 : chaque f-string s'écrit exactement par ses seules règles (morceaux bruts, accolades, guillemets, `!r`, `:format`,
+# `=`, blancs et parenthèses dans les accolades, imbrications, chaînes collées, une première chaîne qui n'est pas une f-string)
+FSTRINGS = (
+    "a = f\"v{b!r}\" + f'{x!r:>{w}.{p}f} {y=}' + f\"{x = }\" + f\"{x=:>10}\"\n"
+    "b = f\"a{x}b\" \"c\" + f\"{x}\" f\"{y}\" + \"a {\" f\"{b}\" + f\"{a}\" 'b'\n"
+    "c = (f\"Not deleting {m} because \"\n"
+    "     f\"measure {p}\")\n"
+    "d = f\"{ (a if b else c) !r}\" + f'{a if b else c}' + f\"{f'{a}'}\" + f'{ {1: 2} }' + f'{(lambda: 1)()}'\n"
+    "e = rf'\\d{x}' + f\"\"\"a\n{x}\n\"\"\" + f'{x:{w}{p}}' + f\"{{échappée}} {x}\"\n"
+)
+
+
+def test_chaque_f_string_s_ecrit_exactement_par_ses_seules_regles():
+    projet = analyser_sources({"poc/m.py": FSTRINGS}, modules="poc")
+    t, _ = vers_v3.construire(TK, {"essai": projet.operations()})
+    fichier = t.fichiers["essai"][0] if isinstance(t.fichiers["essai"], list) else next(iter(t.fichiers["essai"]))
+    assert t.m.render_rules(fichier) == FSTRINGS
+    assert sum(1 for n in projet.noeuds.values() if n.type == "chaîne_formatée") >= 20   # les spécifications de format comprises
+
+
 def test_la_reference_garde_les_litteraux_de_la_source():
     assert UnparseLitteral("x = \"a\"  +1_0").visit(__import__("ast").parse("x = \"a\"  +1_0")) == 'x = "a" + 1_0'
 
