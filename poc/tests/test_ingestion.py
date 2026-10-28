@@ -310,7 +310,6 @@ def test_ingestion_par_lots_donne_la_meme_base(tmp_path):
     for par_lots in (False, True):
         base = takalaya.Takalaya("en", **FAMILLES)
         ing = Ingestion(base)
-        assert ing.par_lots
         ing.par_lots = par_lots
         for operations, titre in zip(documents + [faites], titres + ["Essai"]):
             ing.appliquer(operations, titre)

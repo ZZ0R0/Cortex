@@ -8,7 +8,8 @@ changent entre les deux passent par ici :
 - `premieres_sources(base, n, limite)` : de même pour `sources_all(n, limite)`.
 - `preparer_la_prose(base)` : V3 (D84) : le vocabulaire de la prose (`polarité`, `non`, `verbe`…) est un schéma de données, créé à la
   première phrase écrite ; avant, `vocabulary_id("polarité")` rend rien. L'ancien module l'a en noms réservés (ids 11, 36…).
-- `ecrit_par_lots()` : V3 (D101) a `event_batch` et `accumulate_batch` (un appel par lot au lieu de quatre par événement).
+- `ecrit_par_lots()` : V3 (D101) a `event_batch` et `accumulate_batch` (un appel par lot au lieu de quatre par événement) ; employés
+  seulement sur demande (`CORTEX_ECRITURE_PAR_LOTS=1`) : mesurés plus lents que l'écriture un à un sur les documents de 2Wiki.
 
 Exemple : `premiers_proches(base, base.id("paris"), 5)` → `[(1234, 0.81), …]` (5 couples au plus) avec l'un ou l'autre module.
 Le module en service se reconnaît à `Takalaya.event_batch` (D101 ; l'ancien module n'en a pas). Un seul module `takalaya` par processus.
@@ -49,8 +50,13 @@ def preparer_la_prose(base) -> None:
 
 
 def ecrit_par_lots(base) -> bool:
-    """Vrai si l'écrivain de l'ingestion écrit par lots (`event_batch`, `accumulate_batch`, D101).
+    """Vrai si l'écrivain de l'ingestion écrit par lots (`event_batch`, `accumulate_batch`, D101) : seulement en V3 et sur demande,
+    `CORTEX_ECRITURE_PAR_LOTS=1`.
 
-    `CORTEX_ECRITURE_UN_A_UN=1` force l'écriture un à un même en V3 : c'est le témoin de la preuve d'identité (les deux écritures donnent
-    la même base octet pour octet). Exemple : base V3, variable absente → vrai ; base de l'ancien module → faux."""
-    return hasattr(base, "event_batch") and os.environ.get("CORTEX_ECRITURE_UN_A_UN") != "1"
+    Pourquoi pas par défaut (mesuré le 28 octobre 2026, `docs/rapports-agents/2026-10-28-plan1-bascule-v3.md` §5) : sur 2wiki-contextes
+    (2 193 452 opérations), `appliquer` passe 19,2 à 19,9 s un à un et 21,1 à 21,8 s par lots. Les lots sont petits (4,2 liens et 2,4
+    événements par appel en moyenne : un mot neuf ou un changement de sorte force l'écriture du lot), un événement coûte ~6,5 µs dans
+    takalaya lui-même dont ~0,9 µs d'appels évités par un lot de 4, et `accumulate_batch` de 4 coûte 1,4 µs par lien contre 1,2 pour
+    `accumulate` (la liste de tuples construite en Python coûte plus que l'appel évité). Les deux écritures donnent la même base, octet pour
+    octet. Exemple : base V3, variable absente → faux ; `CORTEX_ECRITURE_PAR_LOTS=1` → vrai ; base de l'ancien module → faux."""
+    return hasattr(base, "event_batch") and os.environ.get("CORTEX_ECRITURE_PAR_LOTS") == "1"

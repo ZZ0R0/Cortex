@@ -639,7 +639,7 @@ class Ingestion:
         self.notions: dict[str, int] = {}
         self.roles: dict[str, int] = {}
         preparer_la_prose(base)          # V3 (D84) : `polarité` et `non` sont des données de `schéma:prose`, créé ici avant le premier mot
-        self.par_lots = ecrit_par_lots(base)   # V3 (D101) : `event_batch` / `accumulate_batch` (`appliquer_par_lots`)
+        self.par_lots = ecrit_par_lots(base)   # V3 (D101), sur demande : `event_batch` / `accumulate_batch` (`appliquer_par_lots`)
         self.non = base.vocabulary_id("non")
         self.polarite = base.vocabulary_id("polarité")
         self.evenements_distincts = 0   # les événements créés (un id neuf) : un compteur, pas l'ensemble des ids (862 Mo pour 10,4 M ids)
@@ -802,8 +802,9 @@ class Ingestion:
         """`appliquer` pour takalaya V3 : les liens et les événements écrits par lots (`accumulate_batch`, `event_batch`, D101).
 
         À quoi ça sert : un appel au pont par lot au lieu de quatre par événement (`allocated`, `event`, `allocated`, `add_provenance`) et
-        d'un par lien. La base écrite est la même, octet pour octet, que par `appliquer` un à un (`CORTEX_ECRITURE_UN_A_UN=1` : le témoin ;
-        test `test_ingestion_par_lots_donne_la_meme_base`).
+        d'un par lien. La base écrite est la même, octet pour octet, que par `appliquer` un à un (test
+        `test_ingestion_par_lots_donne_la_meme_base` ; 2wiki-contextes et 2wiki-tout entiers, `cmp`). Employée seulement avec
+        `CORTEX_ECRITURE_PAR_LOTS=1` : mesurée plus lente que l'écriture un à un sur 2Wiki (`transition_v3.ecrit_par_lots`).
         Exemple : `[("document",), ("lien", "a", "alias", "b"), ("lien", "b", "dans", "c"), ("evenement", "direct", [...], False)]`
         → un `intern_in` (le titre), un `accumulate_batch` de deux liens, un `event_batch` d'un événement.
         Ce qu'elle fait : les opérations sont gardées dans un lot tant qu'elles sont de la même sorte (lien ou événement) et que tous leurs
