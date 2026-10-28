@@ -279,8 +279,8 @@ def issue(env, tache: dict) -> dict:
 
 def jouer(tache: dict) -> bytes:
     """Une tâche jouée par son solveur dans le monde gelé, chaque pas lu par le pilote ; rend les pas (pickle compressé)."""
+    from reflexion import solveurs
     from reflexion.environnement import Environnement
-    from reflexion.solveurs import SOLVEURS
     try:
         monde, tache, tests = monde_de_la_tache(tache)
     except Exception as e:  # noqa: BLE001 — la préparation d'une tâche de recherche : la tâche est écartée, comptée
@@ -290,7 +290,8 @@ def jouer(tache: dict) -> bytes:
     rec = EnregistreurDuPilote(env, tache, _ETAT["vocabulaire"], _ETAT["jetons"])
     erreur = None
     try:
-        SOLVEURS[tache["famille"]](rec, tache)
+        # le jeu v2 répartit les familles de recherche par `solveurs.solveur` (`recherche.SOLVEURS_DE_RECHERCHE`)
+        (solveurs.solveur(tache["famille"]) if hasattr(solveurs, "solveur") else solveurs.SOLVEURS[tache["famille"]])(rec, tache)
     except Exception as e:  # noqa: BLE001 — compté
         erreur = f"{type(e).__name__}: {str(e)[:200]}"
     finally:
