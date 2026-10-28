@@ -9,14 +9,42 @@ boucle fermée, et le juge (contrôle, compilation) la déclare réussie.
 
 from __future__ import annotations
 
+import os
 import re
+import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 
-from code_python.vers_v3 import charger_takalaya_v3
+# Les tests tournent sur l'environnement GELÉ (`pilote/code_gel.py`, le commit du jeu v1) : l'environnement vivant (`poc/reflexion/`) est
+# refondu par un autre chantier pendant ce travail (le 28 octobre à 06 h 30 : plus de `Monde.figer`, plus de `Environnement.neuf_par_id`).
+# Le gel doit passer en tête de `sys.path` avant le premier `import reflexion` ; dans une session pytest qui collecte aussi
+# `test_reflexion_*`, cela changerait ce que voient ces tests : la session normale ne lance donc qu'un test, `test_sur_le_gel`, qui
+# relance ce fichier dans un sous-processus avec PILOTE_GEL=1.
+SUR_LE_GEL = os.environ.get("PILOTE_GEL") == "1"
+if SUR_LE_GEL:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from pilote import code_gel
+    code_gel.installer()
+    tk = code_gel.takalaya_gele()
+else:
+    tk = None
 
-tk = charger_takalaya_v3()
-pytestmark = pytest.mark.skipif(tk is None, reason="takalaya V3 absent (poc/data/code_python/v3/takalaya.so)")
+
+def test_sur_le_gel():
+    if SUR_LE_GEL:
+        pytest.skip("déjà dans le sous-processus")
+    from pilote import code_gel
+    if not code_gel.MODULE_V3.exists() and not (code_gel.dossier_du_gel() / "takalaya.so").exists():
+        pytest.skip("takalaya V3 absent")
+    r = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", __file__, "-k", "not test_sur_le_gel"],
+                       cwd=Path(__file__).resolve().parents[1], env={**os.environ, "PILOTE_GEL": "1"}, capture_output=True, text=True)
+    assert r.returncode == 0, r.stdout[-4000:] + r.stderr[-2000:]
+    assert " passed" in r.stdout and "failed" not in r.stdout, r.stdout[-2000:]
+
+
+sur_le_gel = pytest.mark.skipif(not SUR_LE_GEL, reason="lancé par test_sur_le_gel, dans un sous-processus")
 
 A = '''\
 FACTEUR = 3
@@ -53,7 +81,8 @@ def monde_neuf(racine):
         (racine / chemin).parent.mkdir(parents=True, exist_ok=True)
         (racine / chemin).write_text(texte, encoding="utf-8")
     m = monde_du_poc(tk, racine, "essai")
-    m.figer(racine / "base.rkyv")
+    if hasattr(m, "figer"):                 # l'environnement d'avant D112 rechargeait la base avant chaque tâche
+        m.figer(racine / "base.rkyv")
     return m
 
 
@@ -65,7 +94,8 @@ def monde(tmp_path_factory):
         (racine / chemin).parent.mkdir(parents=True, exist_ok=True)
         (racine / chemin).write_text(texte, encoding="utf-8")
     m = monde_du_poc(tk, racine, "essai")
-    m.figer(racine / "base.rkyv")
+    if hasattr(m, "figer"):                 # l'environnement d'avant D112 rechargeait la base avant chaque tâche
+        m.figer(racine / "base.rkyv")
     return m
 
 
@@ -102,17 +132,25 @@ def rejouer(monde, tache, outils):
     from reflexion.environnement import Environnement
     from reflexion.solveurs import SOLVEURS
     from pilote.code_demonstrations import EnregistreurDuPilote
-    monde.recharger(tk)
+    recharger(monde)
     env = Environnement(monde, tache)
     rec = EnregistreurDuPilote(env, tache, outils["vocabulaire"], outils["jetons"])
     SOLVEURS[tache["famille"]](rec, tache)
     return env, rec
 
 
+def recharger(monde) -> None:
+    """La base d'avant toute tâche : rechargée par l'environnement d'avant D112 (`Monde.recharger`) ; depuis, les ids d'une version
+    jetée sont rendus et le monde n'a plus rien à recharger."""
+    if hasattr(monde, "recharger"):
+        monde.recharger(tk)
+
+
 def sans_nom_neuf(action: str) -> str:
     return re.sub(r"^(<op> (?:créer|créer_calque|renommer) )\$\d+", r"\1$N", action)
 
 
+@sur_le_gel
 @pytest.mark.parametrize("famille", ["paramètre", "renommage", "remplacement"])
 def test_les_actions_des_solveurs_se_lisent_en_choix(monde, outils, famille):
     env, rec = rejouer(monde, outils["taches"][famille], outils)
@@ -129,6 +167,7 @@ def test_les_actions_des_solveurs_se_lisent_en_choix(monde, outils, famille):
         env.fermer()
 
 
+@sur_le_gel
 def test_toute_suite_de_choix_est_dans_le_masque(monde, outils):
     """À chaque pas du solveur, pour chaque sorte permise, deux suites de choix (toujours le premier candidat, toujours le dernier)
     finissent sur une action que `solveurs.dans_le_masque` accepte."""
@@ -136,7 +175,7 @@ def test_toute_suite_de_choix_est_dans_le_masque(monde, outils):
     from reflexion.solveurs import SOLVEURS, dans_le_masque
     from pilote.code_etat import Constructeur, Etat
     tache = outils["taches"]["paramètre"]
-    monde.recharger(tk)
+    recharger(monde)
     env = Environnement(monde, tache)
     essais = []
 
@@ -172,6 +211,7 @@ def demonstrations_d_une_tache(monde, outils, famille="paramètre"):
     return [compacter(p) for p in rec.pas if not p["exclu"]]
 
 
+@sur_le_gel
 def test_le_reseau_rend_en_boucle_les_scores_du_lot(monde, outils):
     import torch
     from pilote.code_entrainer import assembler
@@ -197,6 +237,7 @@ def test_le_reseau_rend_en_boucle_les_scores_du_lot(monde, outils):
             debut += len(cands)
 
 
+@sur_le_gel
 def test_un_reseau_entraine_sur_une_tache_la_resout_seul(outils, tmp_path):
     import torch
     from reflexion.environnement import Environnement
@@ -221,7 +262,7 @@ def test_un_reseau_entraine_sur_une_tache_la_resout_seul(outils, tmp_path):
     assert bilan["actions justes"] == bilan["actions"], bilan
     r.eval()
     tache = outils["taches"]["paramètre"]
-    monde.recharger(tk)
+    recharger(monde)
     env = Environnement(monde, tache)
     try:
         b = episode(env, Pilote(r, outils["vocabulaire"], outils["jetons"]), pas_max=200)

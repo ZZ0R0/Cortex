@@ -98,8 +98,13 @@ class Pilote:
             Hh = self.r.hors(self.r.lignes(torch.as_tensor(np.array(lignes_hors, dtype=np.int64)))) if lignes_hors else vide
             decisions.append(K[d.sorte])
             contextes.append(self.v.id(d.contexte))
-            scores, V = self.r.scorer(H, Hh, decisions, contextes, precedents, torch.tensor(rangees))
-            i = int(torch.argmax(scores))
+            if len(rangees) == 1:                 # un seul candidat : le choix est forcé, seul son vecteur sert à la suite
+                V = self.r.vecteurs_des_candidats(H, Hh, torch.zeros(1, dtype=torch.long), torch.tensor(rangees))
+                i = 0
+                trace["forcées"] = trace.get("forcées", 0) + 1
+            else:
+                scores, V = self.r.scorer(H, Hh, decisions, contextes, precedents, torch.tensor(rangees))
+                i = int(torch.argmax(scores))
             reseau += time.perf_counter() - t3
             precedents.append(V[i])
             trace["décisions"].append((d.sorte, len(d.candidats)))
@@ -108,9 +113,10 @@ class Pilote:
         return texte, trace
 
 
-def episode(env, pilote: "Pilote", pas_max: int | None = None) -> dict:
+def episode(env, pilote: "Pilote", pas_max: int | None = None, prefixe: list[str] | None = None) -> dict:
     """Le pilote joue la tâche de `env` jusqu'à la rendre (ou jusqu'aux bornes) ; puis le juge relance les vérifications de la racine.
-    Rend le bilan : réussie, verdict rendu, trajectoire, compteurs, coûts."""
+    Avec `prefixe` : ces actions (celles du solveur, jusqu'à l'échec de `lancer_tests` qui révèle son erreur injectée) sont jouées
+    d'abord, le pilote reprend ensuite. Rend le bilan : réussie, verdict rendu, trajectoire, compteurs, coûts."""
     import torch
     from reflexion import controles
     from reflexion import fenetre as F
@@ -121,6 +127,9 @@ def episode(env, pilote: "Pilote", pas_max: int | None = None) -> dict:
     borne = pas_max if pas_max is not None else env.pas_max + 5
     debut = time.perf_counter()
     try:
+        for action in prefixe or []:
+            pas.append({"action": action, "retour": env.agir(action)[:300], "profondeur": env.cadre.profondeur, "dans_le_masque": True,
+                        "raison": "", "éléments": 0, "caractères": 0, "jetons": 0, "sorte": "préfixe du solveur", "décisions": 0})
         while not env.fini and env.pas_total < borne:
             couts = {"état": 0.0, "réseau": 0.0}
             t0 = time.perf_counter()
@@ -170,7 +179,7 @@ def jouer(tache: dict) -> bytes:
     tests = controles.lanceur(_ETAT["dossier"], tache["cibles_pytest"], {c: index.textes[c] for c in tache["touchés"]})
     env = Environnement(monde, tache, lanceur_de_tests=tests)
     try:
-        bilan = episode(env, pilote)
+        bilan = episode(env, pilote, prefixe=_ETAT.get("préfixes", {}).get(tache["id"]))
     finally:
         env.fermer()
     bilan.update({"id": tache["id"], "famille": tache["famille"], "split": tache["split"], "N": tache.get("N"), "erreur": tache.get("erreur")})
@@ -200,11 +209,14 @@ def resumer(bilans: list[dict]) -> dict:
             f["rendues fait mais fausses"] += b["verdict rendu"] == "fait" and not b["réussie"]
             f["impasses"] += b["impasse"]
             f["exceptions"] += bool(b["exception"])
+            if b.get("erreur"):
+                f[f"erreur {b['erreur']} : tâches"] += 1
+                f[f"erreur {b['erreur']} : corrigées"] += b["réussie"]
             if b["famille"] == "paramètre":
                 par_n[b["N"]]["tâches"] += 1
                 par_n[b["N"]]["réussies"] += b["réussie"]
         propres = [b for b in bs if b["lancer_tests en échec"] > 0]
-        pas = [p for b in bs for p in b["trajectoire"]]
+        pas = [p for b in bs for p in b["trajectoire"] if p["sorte"] != "préfixe du solveur"]
         couts = [c for b in bs for c in b["coûts"]]
         total = sum(c["total"] for c in couts) or 1
         sortie[split] = {
@@ -233,6 +245,8 @@ def main() -> None:
     parser.add_argument("--avec-variantes", action="store_true", help="jouer aussi les variantes à erreur injectée (le même but)")
     parser.add_argument("--limite", type=int, default=None)
     parser.add_argument("--sortie", type=Path, default=None)
+    parser.add_argument("--reprendre-apres-erreur", action="store_true",
+                        help="les variantes à erreur injectée : le solveur joue jusqu'à l'échec qui révèle l'erreur, le pilote reprend")
     arguments = parser.parse_args()
     debut = time.perf_counter()
     from pilote import code_demonstrations
@@ -241,7 +255,23 @@ def main() -> None:
     taches = preparer()
     _ETAT.update(code_demonstrations._ETAT)          # le monde gelé, l'index, les jetons (les ouvriers en héritent par fork)
     splits = set(arguments.splits.split(","))
-    taches = [t for t in taches if t["split"] in splits and (arguments.avec_variantes or t["erreur"] is None)]
+    if arguments.reprendre_apres_erreur:
+        import gzip
+        from pilote.code_demonstrations import JEU_V1
+        prefixes = {}
+        for split in splits:
+            with gzip.open(JEU_V1 / f"{split}.jsonl.gz", "rt", encoding="utf-8") as f:
+                for ligne in f:
+                    t = json.loads(ligne)
+                    if not t["erreur"]:
+                        continue
+                    k = next((i for i, p in enumerate(t["pas"]) if p["sorte"] == "lancer_tests" and not p["retour"].startswith("ok")), None)
+                    if k is not None:
+                        prefixes[t["id"]] = [p["action"] for p in t["pas"][:k + 1]]
+        _ETAT["préfixes"] = prefixes
+        taches = [t for t in taches if t["split"] in splits and t["id"] in prefixes]
+    else:
+        taches = [t for t in taches if t["split"] in splits and (arguments.avec_variantes or t["erreur"] is None)]
     if arguments.limite:
         taches = taches[:: max(1, len(taches) // arguments.limite)][:arguments.limite]
     vocabulaire = Vocabulaire.lire(DOSSIER / "vocabulaire.json")
@@ -257,7 +287,8 @@ def main() -> None:
                       f"{sum(b['réussie'] for b in bilans)}", flush=True)
     resume = {"modèle": str(arguments.modele), "paramètres": sum(p.numel() for p in reseau.parameters()),
               "secondes": round(time.perf_counter() - debut), **resumer(bilans)}
-    nom = arguments.sortie or MESURES / f"pilote.{arguments.modele.stem.removeprefix('pilote-')}.boucle.{arguments.splits.replace(',', '-')}"
+    suffixe = ".reprise" if arguments.reprendre_apres_erreur else ""
+    nom = arguments.sortie or MESURES / f"pilote.{arguments.modele.stem.removeprefix('pilote-')}.boucle{suffixe}.{arguments.splits.replace(',', '-')}"
     MESURES.mkdir(parents=True, exist_ok=True)
     Path(f"{nom}.json").write_text(json.dumps(resume, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
     with open(f"{nom}.trajectoires.pkl", "wb") as f:

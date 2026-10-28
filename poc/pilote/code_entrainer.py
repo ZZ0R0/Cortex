@@ -117,12 +117,16 @@ def main() -> None:
     parser.add_argument("--part-carte", type=float, default=0.3)
     parser.add_argument("--demonstrations", type=Path, default=DEMONSTRATIONS)
     parser.add_argument("--nom", default=None, help="le nom du modèle (pilote-code-<taille> par défaut)")
+    parser.add_argument("--appareil", default=None, help="cuda (par défaut s'il y en a une) ou cpu")
+    parser.add_argument("--fils", type=int, default=None, help="fils de calcul sur le processeur")
     parser.add_argument("--familles", default=None, help="familles gardées, séparées par des virgules (toutes sauf commit par défaut)")
     arguments = parser.parse_args()
     random.seed(arguments.graine)
     np.random.seed(arguments.graine)
     torch.manual_seed(arguments.graine)
-    appareil = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    appareil = torch.device(arguments.appareil or ("cuda" if torch.cuda.is_available() else "cpu"))
+    if arguments.fils:
+        torch.set_num_threads(arguments.fils)
     if appareil.type == "cuda":
         torch.cuda.set_per_process_memory_fraction(arguments.part_carte)
     familles = set(arguments.familles.split(",")) if arguments.familles else {"paramètre", "renommage", "remplacement"}
@@ -157,7 +161,7 @@ def main() -> None:
             torch.nn.utils.clip_grad_norm_(reseau.parameters(), 1.0)
             optimiseur.step()
             planif.step()
-            pertes.append(float(perte))
+            pertes.append(float(perte.detach()))
         mesure = evaluer(reseau, dev, appareil)
         ligne = {"époque": epoque + 1, "perte": round(sum(pertes) / len(pertes), 5), "secondes": round(time.perf_counter() - t0), **{
             f"dev {k}": v for k, v in mesure.items()}}

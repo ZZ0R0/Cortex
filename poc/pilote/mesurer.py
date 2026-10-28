@@ -207,6 +207,28 @@ def mesurer_politique(args) -> None:
     print(json.dumps(valeurs["dev entier"], indent=1, ensure_ascii=False))
 
 
+def mesurer_egalites_du_pilote(args) -> None:
+    """Les 1 008 questions du dev dont la trajectoire de référence du monde A finit sur une égalité (deux valeurs au même compte en tête) :
+    ce que le pilote en fait (répondues, justes, refusées), et sur celles que la politique du monde B départage par la nature des valeurs
+    (même compte que `interaction_mesurer.mesurer_egalites`, sur les réponses `pilote.<nom>.jsonl`)."""
+    from collections import Counter
+    from mesures.interaction_mesurer import juger as juger_
+    oracle_a, oracle_b = charger_oracle(ORACLE), charger_oracle(args.oracle_b)
+    lignes = {json.loads(x)["question"]: json.loads(x) for x in open(DOSSIER_MESURES / f"pilote.{args.nom}.jsonl", encoding="utf-8")}
+    egalites = [q for q, t in oracle_a.items() if t.get("issue") == "egalite" and q in lignes]
+    for q in egalites:
+        lignes[q].update(juger_(q, lignes[q]["type"], lignes[q]["attendu"], lignes[q]["phrase"]))
+    issue = lambda q: "refus" if lignes[q]["refus"] else "juste" if lignes[q]["exact"] else "faux"  # noqa: E731
+    pilote = Counter(issue(q) for q in egalites)
+    departagees = [q for q in egalites if oracle_b.get(q, {}).get("departages")]
+    resume = {"égalités du monde A": len(egalites),
+              "pilote": {"répondues": pilote["juste"] + pilote["faux"], "justes": pilote["juste"], "fausses": pilote["faux"], "refus": pilote["refus"]},
+              "politique du monde B": {"départagées": len(departagees), **dict(Counter(oracle_b.get(q, {}).get("issue", "?") for q in egalites))},
+              "pilote sur les départagées": dict(Counter(issue(q) for q in departagees))}
+    ecrire(f"égalités · pilote:{args.nom}", resume)
+    print(json.dumps(resume, indent=1, ensure_ascii=False))
+
+
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sous = p.add_subparsers(dest="commande", required=True)
@@ -226,8 +248,11 @@ def main(argv: list[str] | None = None) -> None:
     t.add_argument("--nom-temoin", default="v3")
     po = sous.add_parser("politique")
     po.add_argument("--base", type=Path, default=BASE_CANONIQUE)
+    eg = sous.add_parser("egalites")
+    eg.add_argument("--nom", required=True)
+    eg.add_argument("--oracle-b", type=Path, default=RACINE_POC / "data" / "jeux" / "interaction" / "dev.oracle.mondeB.jsonl.gz")
     args = p.parse_args(argv)
-    {"modele": mesurer, "editabilite": mesurer_editabilite, "temoin": mesurer_temoin, "politique": mesurer_politique}[args.commande](args)
+    {"egalites": mesurer_egalites_du_pilote, "modele": mesurer, "editabilite": mesurer_editabilite, "temoin": mesurer_temoin, "politique": mesurer_politique}[args.commande](args)
 
 
 if __name__ == "__main__":
