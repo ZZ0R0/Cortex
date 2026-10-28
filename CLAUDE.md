@@ -276,6 +276,10 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    ~6,5 µs dans takalaya), donc derrière `CORTEX_ECRITURE_PAR_LOTS=1`. Illisibles par V3 : les autres `.rkyv` (variantes, wikipedia-p*,
    simple ; `musique-dev` et `wikidata-test` à reconstruire). Ensuite lancés : plan 2 (calques de conversation et de tâche, requêtes
    génériques), coût d'écriture d'un événement dans takalaya.
+   **Module du `.venv` mis à jour** : 8792818 (09 h 57), 51bc74f (10 h 21), puis **5c0eeda (12 h 38, par l'assistant)** — D132 tables
+   sauvées triées (load → save = mêmes octets), D133–D136 ; anciens gardés en `site-packages/takalaya.so.<commit>` ; après échange :
+   pytest 591 verts, banc 28 559, `2wiki-contextes` rechargée puis resauvée identique. Écrivain de l'ingestion en lots nommés
+   (`write_batch`) par défaut (`CORTEX_ECRITURE=un_a_un` pour le témoin) ; ingestion à un processus = parallèle = canonique.
 
 ## Reprise — état au 25 octobre 2026
 
