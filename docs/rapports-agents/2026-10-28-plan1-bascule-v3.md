@@ -164,7 +164,23 @@ Cherché dans `poc/data/` et dans le code (`with_suffix`, `.stem`, `#\d+`, champ
 | `jeux/2wiki/dev.json.compose.2wiki-contextes.jsonl`, `.ancres.*` | oui (sorties : ids des sauts) | sorties de mesure ; le compose V3 est dans `poc/data/v3/mesures/` |
 | `jeux/pilote/` (le prototype du pilote) | oui | **à l'agent du pilote** (`poc/pilote/` n'est pas touché ici) ; listé pour le temps 2 |
 | `jeux/reflexion*/`, `data/code_python/` | ids des bases du code Python (V3, construites à part) | rien |
-| `2wiki-tout.plongements.npz` canonique | oui, et **déjà périmé** : calculé le 26 octobre à 01 h 39, la base `2wiki-tout.rkyv` est du 27 octobre à 03 h 38 | recalculé sur la V3 |
+| `2wiki-tout.plongements.npz` canonique | oui, et **déjà périmé** : calculé le 26 octobre à 01 h 39, la base `2wiki-tout.rkyv` est du 27 octobre à 03 h 38 (527 061 notions ; la V3 en a 691 087) | recalculé sur la V3 |
+
+### 4.1 Les fichiers recalculés, et leurs vérifications
+
+Tous dans des fichiers neufs à `.v3base.` ; « au renommage près » = mesuré par `poc/data/v3/comparer_ids.py` (ligne à ligne, un id = un
+`#123` dans le texte ou un champ `id` ; la correspondance ancien → nouveau doit être une fonction injective et croissante).
+
+| fichier V3 | contre | résultat |
+|---|---|---|
+| `jeux/interaction/train.mondeB.v3base.jsonl.gz` (sur `2wiki-tout.v3base`) | `train.mondeB.jsonl.gz` | 167 454 lignes, **0 différente** au renommage près (246 611 ids, sans conflit, croissante) ; mêmes issues (juste 127 173, faux 12 963, manque 18 766, égalité 8 176, hors politique 376) |
+| `train.dialogues.mondeB.v3base.jsonl.gz` | `train.dialogues.mondeB.jsonl.gz` | 167 454 lignes, 0 différente |
+| `dev.oracle.mondeB.v3base.jsonl.gz`, `dev.dialogues.mondeB.v3base.jsonl.gz` | les canoniques | 12 576 + 12 576 lignes, 0 différente |
+| `dev.oracle.v3base`, `dev.dialogues.v3base` (monde A, `--egalites refus`) | les canoniques du monde A | 0 différente en ignorant le champ `departages` (ajouté par le code du monde B, absent des fichiers du monde A écrits le 27 au soir) ; **sauf une ligne des dialogues** (Rajaratha : « Vidya Vikas Institute of Engineering & Technology ») dont le jugement passe de faux à juste — c'est le juge actuel : le même fichier refait sous l'ancien module avec le code actuel donne aussi « juste », et 0 différente avec la V3 |
+| `train.v3base`, `train.dialogues.v3base` (monde A) | — | refaits pour les jetons du monde A (§4.2) |
+| témoin : `train.mondeB` refait sous l'ancien module (`poc/data/v3/jeux/`) | `train.mondeB.jsonl.gz` | **identique** (`zcmp`) : les trajectoires sont déterministes |
+| `jeux/interaction/jetons-mondeB.v3base/` (`--preparer --garder-tokeniseur`) | `jetons-mondeB/` | 237 317 suites (train) et 2 387 (validation), comme avant ; 43 986 308 jetons au lieu de 43 978 708 (+7 600, +0,02 % : des ids qui gagnent un chiffre, 9 960 → 10 009) ; témoin : la préparation refaite sur les trajectoires canoniques redonne `jetons-mondeB/` à l'identique (7 fichiers `cmp`) ; le tokeniseur n'est pas réécrit (sha256 vérifié avant et après) |
+| `takalaya/2wiki-contextes.v3base.plongements.npz`, `2wiki-tout.v3base.plongements.npz` | les canoniques | non déterministes (§3) ; recoupement des voisins égal au bruit d'un recalcul |
 
 ## 5. Les temps avant / après
 
