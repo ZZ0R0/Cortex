@@ -48,7 +48,7 @@ from cortex import analyse, parallele  # noqa: E402
 from cortex.comptage import NOMS_A_CHIFFRES, correction_active, declarer_noms_a_chiffres, forme_utile  # noqa: E402
 from cortex.corpus import nettoyer_balisage  # noqa: E402
 from cortex.extraction import Mot, fusionner_groupes, groupes, index_groupes, triplets  # noqa: E402
-from cortex.transition_v3 import ecrit_par_lots, ecrit_par_lots_nommes, preparer_la_prose  # noqa: E402
+from cortex.transition_v3 import ecrit_par_lots_nommes, preparer_la_prose  # noqa: E402
 from ingestion.dates import ROLE_TEMPS, detecter_dates, est_date, liens_de_la_parenthese, regles_dates, valeur_de_date  # noqa: E402
 from ingestion.entites import (CLES_PARTAGEES, cle_du_sujet, declarer_cles_partagees, prenoms_du_titre,  # noqa: E402
                                fusionner_groupes_contigus, fusionner_noms_au_de, fusionner_noms_propres, fusionner_titre, forme_du_titre,
@@ -718,8 +718,7 @@ class Ingestion:
         self.notions: dict[str, int] = {}
         self.roles: dict[str, int] = {}
         preparer_la_prose(base)          # V3 (D84) : `polarité` et `non` sont des données de `schéma:prose`, créé ici avant le premier mot
-        self.par_lots = ecrit_par_lots(base)   # V3 (D101), sur demande : `event_batch` / `accumulate_batch` (`appliquer_par_lots`)
-        self.nommee = ecrit_par_lots_nommes(base)   # takalaya D129, `CORTEX_ECRITURE=write_batch` : `write_batch` (`ecrire_nommees`)
+        self.nommee = ecrit_par_lots_nommes(base)   # takalaya D129, le défaut : `write_batch` (`ecrire_nommees`) ; `CORTEX_ECRITURE=un_a_un`
         self.non = base.vocabulary_id("non")
         self.polarite = base.vocabulary_id("polarité")
         self.evenements_distincts = 0   # les événements créés (un id neuf) : un compteur, pas l'ensemble des ids (862 Mo pour 10,4 M ids)
@@ -812,9 +811,6 @@ class Ingestion:
             lots = lots_nommes_vides()
             operations_nommees(operations, titre, self.ids_fixes(), lots)
             self.ecrire_nommees(lots)
-            return
-        if self.par_lots:
-            self.appliquer_par_lots(operations, titre)
             return
         base, notions, roles, compteurs = self.base, self.notions, self.roles, self.compteurs
         notion, role, accumulate, event, allocated = self.notion, self.role, base.accumulate, base.event, base.allocated
@@ -965,152 +961,6 @@ class Ingestion:
             self.noter_refus(f"événement : {message}", (verbe, [(self.base.name(r), self.base.name(q)) for r, q in parts_ids]))
         else:   # un titre refusé : `appliquer` un à un lèverait (`intern_in` n'y est pas gardé) — on lève aussi
             raise RuntimeError(f"write_batch : {op!r} refusé : {message}")
-
-    def appliquer_par_lots(self, operations: list[tuple], titre: str | None = None) -> None:
-        """`appliquer` pour takalaya V3 : les liens et les événements écrits par lots (`accumulate_batch`, `event_batch`, D101).
-
-        À quoi ça sert : un appel au pont par lot au lieu de quatre par événement (`allocated`, `event`, `allocated`, `add_provenance`) et
-        d'un par lien. La base écrite est la même, octet pour octet, que par `appliquer` un à un (test
-        `test_ingestion_par_lots_donne_la_meme_base` ; 2wiki-contextes et 2wiki-tout entiers, `cmp`). Employée seulement avec
-        `CORTEX_ECRITURE_PAR_LOTS=1` : mesurée plus lente que l'écriture un à un sur 2Wiki (`transition_v3.ecrit_par_lots`).
-        Exemple : `[("document",), ("lien", "a", "alias", "b"), ("lien", "b", "dans", "c"), ("evenement", "direct", [...], False)]`
-        → un `intern_in` (le titre), un `accumulate_batch` de deux liens, un `event_batch` d'un événement.
-        Ce qu'elle fait : les opérations sont gardées dans un lot tant qu'elles sont de la même sorte (lien ou événement) et que tous leurs
-        mots, rôles et dates ont déjà un id ; le lot est écrit avant tout appel qui peut allouer un id (un mot, un rôle ou une date pas
-        encore vus, le titre, les chemins de référence `evenement` et `lien_date`) et avant une opération d'une autre sorte. Ainsi les
-        écritures arrivent à la base dans l'ordre exact d'`appliquer`, et les ids alloués sont les mêmes. Les refus sont comptés par motif
-        avec les mêmes messages ; `evenements_distincts` lit le drapeau « composé neuf » qu'`event_batch` rend pour chaque événement.
-        """
-        base, notions, roles, compteurs = self.base, self.notions, self.roles, self.compteurs
-        notion, role = self.notion, self.role
-        doc_node = None
-        liens: list[tuple[int, int, int, int]] = []          # (source, rôle, cible, 1) en attente
-        exemples_liens: list[tuple[str, str, str]] = []
-        evenements: list[tuple[int, list[tuple[int, int]], int | None]] = []   # (tête, parties, document) en attente
-        nies: list[bool] = []
-        verbes: list[str] = []
-
-        def ecrire_les_liens() -> None:
-            for refus, exemple in zip(base.accumulate_batch(liens), exemples_liens):
-                if refus is None:
-                    compteurs["liens"] += 1
-                else:
-                    compteurs["erreurs_lien"] += 1
-                    self.noter_refus(f"lien : {refus}", exemple)
-            liens.clear()
-            exemples_liens.clear()
-
-        def ecrire_les_evenements() -> None:
-            for (e, neuf, refus), (_, parts_ids, _), nie, verbe in zip(base.event_batch(evenements), evenements, nies, verbes):
-                if refus is not None:
-                    compteurs["erreurs_evenement"] += 1
-                    self.noter_refus(f"événement : {refus}", (verbe, [(base.name(r), base.name(q)) for r, q in parts_ids]))
-                    continue
-                compteurs["evenements"] += 1
-                if nie:
-                    compteurs["evenements_nies"] += 1
-                if neuf:
-                    self.evenements_distincts += 1
-            evenements.clear()
-            nies.clear()
-            verbes.clear()
-
-        def vider() -> None:
-            if liens:
-                ecrire_les_liens()
-            if evenements:
-                ecrire_les_evenements()
-
-        for operation in operations:
-            genre = operation[0]
-            if genre == "lien":
-                _, source, nom_role, cible = operation
-                if source == cible:
-                    compteurs["liens_reflexifs_ignores"] += 1
-                    continue
-                if evenements:
-                    ecrire_les_evenements()
-                s_id, r_id, c_id = notions.get(source), roles.get(nom_role), notions.get(cible)
-                if s_id is None or r_id is None or c_id is None:
-                    if liens:
-                        ecrire_les_liens()        # un id peut être alloué : tout ce qui précède est écrit d'abord
-                    try:
-                        if s_id is None:
-                            s_id = notion(source)
-                        if r_id is None:
-                            r_id = role(nom_role)
-                        if c_id is None:
-                            c_id = notion(cible)
-                    except Exception as erreur:   # refus de takalaya : compté par motif, comme dans `appliquer`
-                        compteurs["erreurs_lien"] += 1
-                        self.noter_refus(f"lien : {erreur}", (source, nom_role, cible))
-                        continue
-                liens.append((s_id, r_id, c_id, 1))
-                exemples_liens.append((source, nom_role, cible))
-            elif genre == "evenement":
-                _, verbe, parties, nie = operation
-                if liens:
-                    ecrire_les_liens()
-                if len(parties) > PARTIES_MAX:
-                    if evenements:
-                        ecrire_les_evenements()
-                    self.evenement(verbe, parties, nie, doc_node)   # découpe ou troncature : le chemin de référence
-                    continue
-                vues: set[tuple[int, int]] = set()
-                parts_ids: list[tuple[int, int]] = []
-                for nom_role, source in parties:
-                    r_id = roles.get(nom_role)
-                    if r_id is None:
-                        if evenements:
-                            ecrire_les_evenements()
-                        r_id = role(nom_role)
-                    if source[:2] == "d:" and est_date(source):
-                        p_id = self.dates_cache.get(source)
-                        if p_id is None:
-                            if evenements:
-                                ecrire_les_evenements()
-                            p_id = self.quantite_date(source)
-                    else:
-                        p_id = notions.get(source)
-                        if p_id is None:
-                            if evenements:
-                                ecrire_les_evenements()
-                            p_id = notion(source)
-                    paire = (r_id, p_id)
-                    if paire not in vues:
-                        vues.add(paire)
-                        parts_ids.append(paire)
-                if nie:
-                    parts_ids.append((self.polarite, self.non))
-                tete = notions.get(verbe)
-                if tete is None:
-                    if evenements:
-                        ecrire_les_evenements()
-                    try:
-                        tete = notion(verbe)
-                    except Exception as erreur:
-                        compteurs["erreurs_evenement"] += 1
-                        self.noter_refus(f"événement : {erreur}", (verbe, [(base.name(r), base.name(q)) for r, q in parts_ids]))
-                        continue
-                evenements.append((tete, parts_ids, doc_node))
-                nies.append(nie)
-                verbes.append(verbe)
-            else:
-                vider()                          # les autres opérations passent par le chemin de référence, après le lot
-                if genre == "lien_date":
-                    self.lien_date(operation[1], operation[2], operation[3])
-                elif genre == "document":
-                    doc_node = self.base.intern_in(LANGUE_DOCUMENTS, titre) if titre else None
-                elif genre == "ecartes":
-                    self.compteurs["triplets_ecartes"] += operation[1]
-                elif genre == "erreur_document":
-                    self.compteurs["documents_en_erreur"] += 1
-                    exemples = self.__dict__.setdefault("exemples_erreurs", [])
-                    if len(exemples) < DOCUMENTS_EN_ERREUR_MAX:
-                        exemples.append({"titre": operation[1], "erreur": operation[2]})
-                else:
-                    raise ValueError(f"opération inconnue : {genre!r}")
-        vider()
 
     def lien(self, source: str, role: str, cible: str) -> None:
         """Un lien de profil `source →rôle→ cible`, +1."""
@@ -1556,7 +1406,7 @@ def ingerer_parallele(base, dossier_parts: Path, titres: list[str] | None, group
     rapport["documents"] = ecrits
     rapport["memoire_ouvrier_mo"] = round(pic)
     rapport["duree_decodage_s"], rapport["duree_ecriture_s"] = (round(t, 2) for t in ing.temps_ecrivain)
-    rapport["ecriture"] = "write_batch" if ing.nommee else "par_lots" if ing.par_lots else "un_a_un"
+    rapport["ecriture"] = "write_batch" if ing.nommee else "un_a_un"
     return rapport
 
 

@@ -161,7 +161,7 @@ def test_ingestion_parallele_donne_la_meme_base(tmp_path):
     parallele = takalaya.Takalaya("en", **FAMILLES)
     rapport_par = ingerer_parallele(parallele, dossier, titres, groupes, documents_par_part, 2)
     assert rapport_par.pop("memoire_ouvrier_mo") > 0
-    assert rapport_par.pop("ecriture") in ("un_a_un", "par_lots", "write_batch")
+    assert rapport_par.pop("ecriture") in ("un_a_un", "write_batch")
     rapport_par.pop("duree_decodage_s"), rapport_par.pop("duree_ecriture_s")
     assert rapport_seq == rapport_par and rapport_seq["evenements"] >= 6
     assert (sequentielle.notion_count(), sequentielle.global_links_count(), sequentielle.allocated()) == \
@@ -326,8 +326,8 @@ def test_wikipedia_par_etapes_tranches():
 
 
 def test_ingestion_par_lots_donne_la_meme_base(tmp_path):
-    """V3 (D101) : l'écrivain par lots (`event_batch`, `accumulate_batch`) et, avec un module D129, l'écrivain par lots nommés
-    (`write_batch`, les lots construits par `operations_nommees`) écrivent la même base, octet pour octet, et le même rapport (refus
+    """takalaya D129 : l'écrivain par lots nommés (`write_batch`, les lots construits par `operations_nommees`, le défaut) écrit la même
+    base, octet pour octet, et le même rapport (refus
     par motif compris) que l'écriture un à un, sur des documents réels et des opérations faites pour couvrir chaque chemin : mot neuf au
     milieu d'un lot, événement nié, date, événement déjà vu, plus de PARTIES_MAX parties, lien réflexif, refus de lien et d'événement."""
     from cortex.transition_v3 import est_v3
@@ -349,11 +349,11 @@ def test_ingestion_par_lots_donne_la_meme_base(tmp_path):
               ("evenement", "star", [("agent", "film")] + [("patient", f"acteur {k}") for k in range(PARTIES_MAX + 1)], False),
               ("lien_date", "x", "naissance", "d:1971-12-22"), ("ecartes", 3), ("lien", "x", "dans", "warsaw")]
     bases, rapports = [], []
-    modes = ["un_a_un", "par_lots"] + (["write_batch"] if hasattr(takalaya.Takalaya, "write_batch") else [])
+    modes = ["un_a_un"] + (["write_batch"] if hasattr(takalaya.Takalaya, "write_batch") else [])
     for mode in modes:
         base = takalaya.Takalaya("en", **FAMILLES)
         ing = Ingestion(base)
-        ing.par_lots, ing.nommee = mode == "par_lots", mode == "write_batch"
+        ing.nommee = mode == "write_batch"
         for operations, titre in zip(documents + [faites], titres + ["Essai"]):
             ing.appliquer(operations, titre)
         base.save(str(tmp_path / f"{mode}.rkyv"))

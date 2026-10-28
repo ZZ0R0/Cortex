@@ -9,8 +9,8 @@ jour au `main` final. Fichier tenu au fil du travail.
 | tâche | état | résultat |
 |---|---|---|
 | 1. MOY.2 | **fait** (takalaya `8792818`, D132) | MOY.2 vert ; T12.4 (neuf, échoue avant : 3 674 octets différents) ; T12.5 sur fichiers réels ; 195 tests verts, clippy 0 ×2, Python 15/15 |
-| 2. écrivain `write_batch` | en cours : derrière `CORTEX_ECRITURE=write_batch` | 2wiki-contextes à 40 ouvriers : **`cmp` = canonique** ; rapport identique (hors durées, mémoire, `notions_internees`, `roles`) ; écriture 10,84 → 8,31 s (un passage, sans recouvrement) |
-| 3. module du `.venv` | à faire | — |
+| 2. écrivain `write_batch` | **fait, le défaut** (`CORTEX_ECRITURE=un_a_un` pour le témoin) ; l'écriture par lots d'ids D101 (`CORTEX_ECRITURE_PAR_LOTS=1`) retirée | 2wiki-contextes et 2wiki-tout à 40 ouvriers : **`cmp` = canoniques** ; séquentiel nommé = séquentiel un à un (`cmp`) ; rapports identiques hors durées, mémoire, `notions_internees`, `roles` ; 2wiki-tout : écriture 69,4 → 49,7 s (−28 %), passe 2 101 → 77 s ; 2wiki-contextes : écriture 10,2–13,0 → 8,1–11,5 s (−11 à −22 %, 3 tours alternés) |
+| 3. module du `.venv` | **fait, 28 octobre 09 h 57** | takalaya `8792818` (`--profile dist --features python`, allocateur système), l'ancien en `takalaya.so.6d9d00b` ; format inchangé : lectures identiques (snapshot, `to_text`, 130 144 et 667 405 nœuds lus par l'archive) ; les deux canoniques resauvées par D132 (anciennes en `*.avant-d132.rkyv`) = reconstruction neuve (`cmp`) ; pytest 587 passés ; banc 28 559, verdicts identiques fait par fait ; modèle d'interaction 400 / 400 réponses identiques |
 
 ## 1. MOY.2 — une base chargée puis resauvée ne donnait pas le même fichier (takalaya D132)
 
@@ -123,7 +123,74 @@ chacun, l'un après l'autre (charge 15 et 21) :
 **Le séquentiel ne se compare pas au canonique.** En séquentiel (`--processus-ingestion 1`), la règle du lecteur appris au niveau du
 paragraphe ne lit rien (« pas de part d'analyse en cours : la règle n'écrit rien » : `part_en_cours` n'est posé que par l'ouvrier) : une
 base séquentielle n'est pas la canonique, avec n'importe quel écrivain (un défaut d'avant ce travail). La preuve séquentielle est donc :
-séquentiel nommé = séquentiel un à un.
+séquentiel nommé = séquentiel un à un. **Fait** : 2wiki-contextes, `ecrivain-ctx-wb1.rkyv` = `ecrivain-ctx-un1.rkyv` (`cmp`), 161 s et
+200 s ; 2wiki-tout séquentiel : voir « Ce qui reste » si la ligne manque ci-dessous.
+
+**2wiki-contextes, trois tours alternés** (module installé après l'échange, fil écrivain, 40 ouvriers, charge 26 à 37 ; chaque base
+`cmp` = la canonique, puis supprimée) :
+
+| tour | un à un : décodage / écriture / passe 2 / pic | lots nommés : décodage / écriture / passe 2 / pic |
+|---|---|---|
+| 1 | 4,19 / 12,96 / 20 s / 1 101 Mo | 6,35 / 11,51 / 21 s / 858 Mo |
+| 2 | 2,18 / 10,37 / 14 s / 1 100 Mo | 2,64 / 9,00 / 14 s / 1 084 Mo |
+| 3 | 2,61 / 10,18 / 15 s / 1 086 Mo | 2,36 / 8,05 / 13 s / 1 095 Mo |
+
+Sur 2wiki-contextes, l'écriture gagne 11 à 22 % (moins que les −36 % du banc isolé du rapport d'écriture : la machine est chargée, et
+`write_batch` lit ses arguments GIL tenu, ~1 s sur 4, ce qui limite le recouvrement) ; la passe 2 ne bouge presque pas : à 40 ouvriers, ce
+sont les ouvriers qui la limitent (le principal attend). Sur 2wiki-tout (5 fois plus de documents) : écriture −28 %, passe 2 −24 %.
+La conversion ajoutée aux ouvriers ne se voit pas dans la passe (même durée ou moins).
+
+**Décidé ici (réversible)** : `write_batch` est le défaut depuis le commit de ce pas (`ecrit_par_lots_nommes` : `CORTEX_ECRITURE` absent →
+lots nommés si le module a `write_batch` ; `CORTEX_ECRITURE=un_a_un` → l'écriture d'avant, gardée comme témoin). **L'écriture par lots
+d'ids de D101 (`appliquer_par_lots`, `CORTEX_ECRITURE_PAR_LOTS=1`, `transition_v3.ecrit_par_lots`) est retirée** : elle était plus lente
+que l'écriture un à un (bascule §5) et les lots nommés la remplacent (même base, plus rapide). Le pont garde `event_batch` /
+`accumulate_batch` (takalaya, pas touché). pytest : 587 passés, 6 sautés, sous le module installé, avec le défaut et avec
+`CORTEX_ECRITURE=un_a_un` (`test_ingestion.py` 16 / 16 dans les deux cas).
+
+## 3. Le module du `.venv` mis à jour (takalaya `8792818`)
+
+**Le format sur disque change-t-il ?** Entre 6d9d00b (le module installé à la bascule) et `8792818` : D112 à D132. D128 change la forme des
+grandes tables EN MÉMOIRE (tableaux en morceaux) ; sur le disque, une table reste le tableau trié de D92 (`Frozen`, inchangé). D132 change
+l'ORDRE d'écriture des tables de hachage, pas leur type archivé. Aucun champ archivé n'est ajouté ni retiré (diff des structures : seuls
+les attributs `#[rkyv(with = Sorted)]` et le cache `name_cache`, non sauvé). **Mesuré** (`empreintes.py`, dossier de la session :
+sha256 de `export_snapshot`, de `to_text`, et des lectures de l'archive — `name`, `links_typed`, `links_all`, `sources_all(n, 50)`,
+`closests(n, 5)`, `head`, `parts` — sur un nœud sur 7) avec l'ancien et le neuf module :
+
+| base | snapshot | `to_text` | lectures de l'archive | `load` ancien / neuf |
+|---|---|---|---|---|
+| 2wiki-contextes | `ce287cad…` = | `bfe6674b…` = | 130 144 nœuds, `da26f18e…` = | 0,55 / 0,54 s |
+| 2wiki-tout | `15444bb9…` = | `e52625d0…` = | 667 405 nœuds, `3ac127f7…` = | 5,81 / 3,92 s |
+
+Les bases V3 se relisent à l'identique : **pas de reconstruction**.
+
+**Les canoniques resauvées (D132).** Avec le module neuf, une base reconstruite n'aurait plus les octets des canoniques (écrites avant
+D132 : même contenu, autre ordre des tables de hachage), et chaque preuve « `cmp` = canonique » des agents suivants échouerait. Donc :
+chaque canonique est chargée et resauvée par le module neuf (`resauver.py`), et **la reconstruction neuve par le module neuf (lots nommés,
+40 ouvriers) donne exactement ce fichier** : `ecrivain-ctx-main-wb40.rkyv` = `2wiki-contextes` resauvée, `ecrivain-tout-main-wb40.rkyv` =
+`2wiki-tout` resauvée (`cmp`). Les resauvées ont pris le nom canonique ; les anciennes restent en `2wiki-contextes.avant-d132.rkyv` et
+`2wiki-tout.avant-d132.rkyv` (même taille, 264 165 208 et 1 385 774 624 octets ; liens durs, rien n'est supprimé). Les fichiers qui
+gardent des ids (plongements, trajectoires, modèle) ne changent pas : les ids et le contenu sont les mêmes.
+
+**Le module** : construit `--profile dist --features python` (allocateur du système ; D103 jemalloc reste une décision de l'utilisateur)
+depuis l'arbre `takalaya-moy2` à `8792818` (`origin/main` à l'heure de l'échange ; le commit de l'agent des lectures du plan 2 —
+`render_rules` sur l'`Archive`, calques racines — n'y était pas encore : **une seconde mise à jour sera à faire** quand il sera poussé).
+sha256 `7f063664ad16…` ; il a `exits` (D116), `open_version(…, own_ids=…)` (D112), `write_batch` (D129).
+
+**L'échange** (`echanger.sh`, dossier de la session ; journal `module/echange.journal`) : la condition (aucun `/proc/*/maps` avec le module
+du `.venv`, aucune base `poc/data/takalaya/2wiki-*.rkyv` projetée, ouverte ou en argument d'un python) était vraie dès 09 h 45 ; échange
+**le 28 octobre à 09 h 57 min 14 s** : lien dur `takalaya.so.6d9d00b` sur l'ancien (sha256 `fcd49367…`), copie du neuf à côté, `mv -T`
+(atomique) ; puis les deux bases (lien dur `*.avant-d132.rkyv`, `mv -T` de la resauvée).
+
+**Après l'échange :**
+- `import takalaya` du `.venv` → le neuf (`write_batch` présent) ;
+- pytest : **587 passés, 6 sautés, 0 échec** (avant l'échange, ancien module : 576 passés + 10 de `test_reflexion_environnement.py`) ;
+- banc du dev sur la canonique : **écrit juste 28 559** (91,8 %), symétrique 97,3 % / 95,8 % ; le fichier des 31 120 verdicts **identique**
+  (`cmp`) à celui d'après la bascule (`poc/data/v3/mesures/banc.apres-echange.faits.jsonl`) ; 9 s ;
+- le modèle d'interaction (`interaction_mesurer.py modele --limite 400`, `interaction.pt`, base canonique) : **400 / 400 conversations
+  identiques** au témoin passé juste avant l'échange avec l'ancien module (tous les champs), et identiques au fichier de référence V3
+  (`interaction.v3base.jsonl`) sur la phrase, les requêtes, les faits et le jugement ; exact 263 / 400 des deux côtés. Les seuls écarts avec
+  le fichier de référence (3 champs de relecture sur 2 lignes : « lieu non donné : South Korea… », un `fait_relu`) existent aussi dans le
+  témoin de l'ancien module : le relecteur a changé depuis (la bascule l'avait déjà noté).
 
 ## Commits
 

@@ -8,10 +8,9 @@ changent entre les deux passent par ici :
 - `premieres_sources(base, n, limite)` : de même pour `sources_all(n, limite)`.
 - `preparer_la_prose(base)` : V3 (D84) : le vocabulaire de la prose (`polarité`, `non`, `verbe`…) est un schéma de données, créé à la
   première phrase écrite ; avant, `vocabulary_id("polarité")` rend rien. L'ancien module l'a en noms réservés (ids 11, 36…).
-- `ecrit_par_lots()` : V3 (D101) a `event_batch` et `accumulate_batch` (un appel par lot au lieu de quatre par événement) ; employés
-  seulement sur demande (`CORTEX_ECRITURE_PAR_LOTS=1`) : mesurés plus lents que l'écriture un à un sur les documents de 2Wiki.
 - `ecrit_par_lots_nommes()` : takalaya D129 a `write_batch` (les mots donnés par leur nom, résolus par takalaya à leur place : les ouvriers
-  construisent les lots sans la base) ; `CORTEX_ECRITURE=write_batch` le demande.
+  construisent les lots sans la base) ; le défaut depuis le 28 octobre 2026, `CORTEX_ECRITURE=un_a_un` pour le témoin. L'écriture par lots
+  d'ids de D101 (`event_batch`, `accumulate_batch`, `CORTEX_ECRITURE_PAR_LOTS=1`), plus lente que les deux autres, est retirée (28 octobre 2026).
 
 Exemple : `premiers_proches(base, base.id("paris"), 5)` → `[(1234, 0.81), …]` (5 couples au plus) avec l'un ou l'autre module.
 Le module en service se reconnaît à `Takalaya.event_batch` (D101 ; l'ancien module n'en a pas). Un seul module `takalaya` par processus.
@@ -51,24 +50,13 @@ def preparer_la_prose(base) -> None:
         prose()
 
 
-def ecrit_par_lots(base) -> bool:
-    """Vrai si l'écrivain de l'ingestion écrit par lots (`event_batch`, `accumulate_batch`, D101) : seulement en V3 et sur demande,
-    `CORTEX_ECRITURE_PAR_LOTS=1`.
-
-    Pourquoi pas par défaut (mesuré le 28 octobre 2026, `docs/rapports-agents/2026-10-28-plan1-bascule-v3.md` §5) : sur 2wiki-contextes
-    (2 193 452 opérations), `appliquer` passe 19,2 à 19,9 s un à un et 21,1 à 21,8 s par lots. Les lots sont petits (4,2 liens et 2,4
-    événements par appel en moyenne : un mot neuf ou un changement de sorte force l'écriture du lot), un événement coûte ~6,5 µs dans
-    takalaya lui-même dont ~0,9 µs d'appels évités par un lot de 4, et `accumulate_batch` de 4 coûte 1,4 µs par lien contre 1,2 pour
-    `accumulate` (la liste de tuples construite en Python coûte plus que l'appel évité). Les deux écritures donnent la même base, octet pour
-    octet. Exemple : base V3, variable absente → faux ; `CORTEX_ECRITURE_PAR_LOTS=1` → vrai ; base de l'ancien module → faux."""
-    return hasattr(base, "event_batch") and os.environ.get("CORTEX_ECRITURE_PAR_LOTS") == "1"
-
-
 def ecrit_par_lots_nommes(base) -> bool:
     """Vrai si l'écrivain de l'ingestion écrit par lots NOMMÉS (`write_batch`, takalaya D129) : les ouvriers de la passe 2 traduisent les
     opérations de chaque document en opérations de lot où les mots, les rôles, les titres et les dates sont donnés par leur nom
     (`vers_takalaya.operations_nommees`), et l'écrivain principal fait un `write_batch` par tâche (~1 000 documents).
 
-    Exemple : module sans `write_batch` → faux ; `CORTEX_ECRITURE=write_batch` et un module D129 → vrai ; variable absente → faux.
-    Ce qu'elle fait : lit `CORTEX_ECRITURE` (« write_batch » ou « un_a_un ») et vérifie que la base a `write_batch`."""
-    return hasattr(base, "write_batch") and os.environ.get("CORTEX_ECRITURE") == "write_batch"
+    Le défaut (28 octobre 2026) : prouvé identique octet pour octet (2wiki-contextes et 2wiki-tout reconstruites, séquentiel et 40 ouvriers,
+    `docs/rapports-agents/2026-10-28-plan1-ecrivain-et-module.md`) et plus rapide (2wiki-tout : écriture 69,4 → 49,7 s).
+    Exemple : module sans `write_batch` → faux ; variable absente et un module D129 → vrai ; `CORTEX_ECRITURE=un_a_un` → faux.
+    Ce qu'elle fait : lit `CORTEX_ECRITURE` (« write_batch », le défaut, ou « un_a_un ») et vérifie que la base a `write_batch`."""
+    return hasattr(base, "write_batch") and os.environ.get("CORTEX_ECRITURE", "write_batch") == "write_batch"
