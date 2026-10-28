@@ -272,14 +272,17 @@ def mesurer_modele(questions: list[dict], interacteur, ex, lot: int = 256, prefi
     relecture. Rend une ligne par question."""
     t0 = time.time()
     lignes = []
-    for k in range(0, len(questions), lot):
-        morceau = questions[k:k + lot]
-        convs = interacteur.repondre([q["question"] for q in morceau], ex, prefixes=prefixes[k:k + lot] if prefixes else None, lot=lot)
-        for q, c in zip(morceau, convs):
-            lignes.append({"question": q["question"], "type": q["type"], "attendu": q["answer"], "phrase": c.say or "",
-                           "requetes": len(c.requetes), "mal_formees": c.mal_formees, "appels": c.requetes,
-                           "faits": faits_lus(c.resultats), "texte": c.texte})
-        print(f"  modèle : {len(lignes):,} / {len(questions):,} · {time.time() - t0:.0f} s", flush=True)
+
+    def progres(n: int, total: int) -> None:
+        if n % 2000 == 0 or n == total:
+            print(f"  modèle : {n:,} / {total:,} · {time.time() - t0:.0f} s", flush=True)
+    # toutes les questions d'un coup : les places de la carte se remplissent au fil de l'eau (`Interacteur.repondre`)
+    convs = interacteur.repondre([q["question"] for q in questions], ex, prefixes=prefixes, lot=lot, progres=progres)
+    for q, c in zip(questions, convs):
+        lignes.append({"question": q["question"], "type": q["type"], "attendu": q["answer"], "phrase": c.say or "",
+                       "requetes": len(c.requetes), "mal_formees": c.mal_formees, "appels": c.requetes,
+                       "faits": faits_lus(c.resultats), "texte": c.texte})
+    print(f"  modèle : {len(questions):,} questions en {time.time() - t0:.0f} s", flush=True)
     for l in lignes:
         l.update(juger(l["question"], l["type"], l["attendu"], l["phrase"]))
     relire(lignes)
@@ -405,8 +408,8 @@ def mesurer_dialogues(interacteur, ex, chemin: Path, limite: int | None = None, 
         dialogues = dialogues[:limite]
     lignes, premiers = [], []
     t0 = time.time()
-    for k in range(0, len(dialogues), lot):
-        morceau = dialogues[k:k + lot]
+    for k in range(0, len(dialogues), 4096):
+        morceau = dialogues[k:k + 4096]
         tour1 = interacteur.repondre([d["tours"][0]["question"] for d in morceau], ex, lot=lot)
         tour2 = interacteur.repondre([d["tours"][1]["question"] for d in morceau], ex, sessions=[c.session for c in tour1],
                                      prefixes=[c.texte for c in tour1], lot=lot)

@@ -40,6 +40,7 @@ SPECIAUX = ["<pad>", "<user>", "</user>", "<q>", "</q>", "<r>", "</r>", "<say>",
 PAD = 0
 TAILLE_VOCABULAIRE = 16000
 LONGUEUR_MAX = 640
+PALIERS = (96, 160, 224, 288, 352, 416, 480, 544)   # les longueurs de cache lues par les graphes de décodage (`Interacteur._capturer`)
 
 
 def apprendre_tokeniseur(textes, chemin: Path = CHEMIN_TOKENISEUR, taille: int = TAILLE_VOCABULAIRE):
@@ -183,6 +184,7 @@ class Interacteur:
         self.appareil = appareil
         self.id = {t: tok.token_to_id(t) for t in SPECIAUX}
         self.interdits = [self.id[t] for t in ("<pad>", "<r>", "</r>", "<user>", "</user>")]
+        self.avec_graphe = True          # le décodage par graphe CUDA (`_capturer`) ; faux : les mêmes pas lancés un à un
 
     @classmethod
     def charger(cls, chemin: Path = CHEMIN_MODELE, chemin_tok: Path = CHEMIN_TOKENISEUR, appareil: str | None = None) -> "Interacteur":
@@ -192,6 +194,292 @@ class Interacteur:
         reseau = construire_reseau(**sauve["config"]).to(appareil)
         reseau.load_state_dict(sauve["etat"])
         return cls(reseau, charger_tokeniseur(chemin_tok), appareil)
+
+    # ── la boucle d'inférence (28 octobre 2026, PLAN-AGENT §9.9) ──
+    # Les mêmes conversations que `repondre_par_segments`, caractère pour caractère, en 5 à 6 fois moins de temps :
+    # - un cache des clés et valeurs alloué une fois (`places` × `LONGUEUR_MAX` + marge), au lieu d'un `torch.cat` à chaque pas ;
+    # - des « places » : chaque place porte une conversation ; dès qu'une conversation finit, la suivante prend sa place (pas de lot qui
+    #   attend sa conversation la plus longue) ;
+    # - le préremplissage incrémental : après un `<r>`, le texte entier est re-tokenisé (comme avant : c'est la garantie que le flux se
+    #   découpe comme à l'entraînement), mais seuls les jetons qui suivent le plus long préfixe commun avec ce que la place a déjà en cache
+    #   repassent dans le réseau — d'ordinaire ` <r> … </r> ` ;
+    # - les arrêts (`</q>`, `</say>`, 200 jetons) lus tous les `pas_par_lecture` pas, en une seule copie de la carte vers le processeur,
+    #   au lieu d'une copie par conversation et par pas (les pas faits après un arrêt sont jetés).
+
+    def _preparer_moteur(self, places: int, pas_par_lecture: int) -> None:
+        import torch
+        cfg = self.reseau.config
+        self.places = places
+        self.pas_par_lecture = pas_par_lecture
+        self.h, self.dt = cfg["tetes"], cfg["d"] // cfg["tetes"]
+        self.longueur_cache = LONGUEUR_MAX + pas_par_lecture + 1
+        self.colonne_libre = self.longueur_cache - 1           # où une place vide écrit (jamais lue par une conversation)
+        dtype = torch.bfloat16 if self.appareil == "cuda" else torch.float32
+        forme = (len(self.reseau.blocs), places, self.h, self.longueur_cache, self.dt)
+        self.cache_k = torch.zeros(forme, dtype=dtype, device=self.appareil)
+        self.cache_v = torch.zeros(forme, dtype=dtype, device=self.appareil)
+        self.en_cache: list[list[int]] = [[] for _ in range(places)]   # les jetons dont la place a les clés et valeurs, positions 0…n−1
+        # les positions rotatives calculées une fois, par les mêmes opérations que `rope` (mêmes valeurs, au bit près)
+        moitie = self.dt // 2
+        freq = 1.0 / (10000 ** (torch.arange(0, moitie, device=self.appareil, dtype=torch.float32) / moitie))
+        angles = torch.arange(self.longueur_cache, device=self.appareil).float()[:, None] * freq[None, :]
+        self.cos_table, self.sin_table = angles.cos(), angles.sin()
+        self.colonnes = torch.arange(self.longueur_cache, device=self.appareil)
+        self.toutes_places = torch.arange(places, device=self.appareil)
+        self.interdits_carte = torch.tensor(self.interdits, device=self.appareil)
+        # les tampons fixes du graphe : le dernier jeton et la position de chaque place, les places actives, les jetons lus
+        self.g_derniers = torch.zeros(places, dtype=torch.long, device=self.appareil)
+        self.g_pos = torch.full((places,), self.colonne_libre, dtype=torch.long, device=self.appareil)
+        self.g_actif = torch.zeros(places, dtype=torch.bool, device=self.appareil)
+        self.g_tampon = torch.zeros((places, pas_par_lecture), dtype=torch.long, device=self.appareil)
+        self.graphe = None
+        if self.appareil == "cuda" and self.avec_graphe:
+            self._capturer()
+
+    def _lecture(self, longueur: int) -> None:
+        """`pas_par_lecture` pas de décodage depuis les tampons fixes (`g_derniers`, `g_pos`, `g_actif`) ; les jetons dans `g_tampon`."""
+        import torch
+        for i in range(self.pas_par_lecture):
+            suivant = self._pas(self.g_derniers, self.g_pos, longueur)
+            self.g_tampon[:, i] = suivant
+            self.g_derniers.copy_(suivant)
+            self.g_pos.copy_(torch.where(self.g_actif, self.g_pos + 1, self.g_pos))
+
+    def _capturer(self) -> None:
+        """Enregistre une lecture (`_lecture`) dans un graphe CUDA, un graphe par palier de longueur du cache lue (`PALIERS`) : les ~1 600
+        lancements de noyaux de `pas_par_lecture` pas deviennent un seul rejeu, et l'attention ne lit que les colonnes du palier. Les mêmes
+        noyaux, dans le même ordre : les mêmes nombres (une colonne masquée ajoute un zéro exact à la somme de l'attention). L'autocast
+        tourne sans son cache de poids convertis (sinon le graphe garderait l'adresse de copies libérées à la sortie du contexte) : chaque
+        rejeu reconvertit les poids en bf16, la même conversion."""
+        import torch
+        self.graphes = {}
+        reserve = None
+        with torch.no_grad(), torch.autocast(device_type="cuda", dtype=torch.bfloat16, cache_enabled=False):
+            for palier in sorted({min(p, self.longueur_cache) for p in PALIERS} | {self.longueur_cache}, reverse=True):
+                flux = torch.cuda.Stream()
+                flux.wait_stream(torch.cuda.current_stream())
+                with torch.cuda.stream(flux):
+                    for _ in range(2):
+                        self._lecture(palier)
+                torch.cuda.current_stream().wait_stream(flux)
+                g = torch.cuda.CUDAGraph()
+                with torch.cuda.graph(g, pool=reserve):
+                    self._lecture(palier)
+                reserve = g.pool()
+                self.graphes[palier] = g
+        self.graphe = True
+        self.g_pos.fill_(self.colonne_libre)        # la capture n'a écrit que dans la colonne libre (aucune place active)
+        self.en_cache = [[] for _ in range(self.places)]
+
+    def _rejouer(self, longueur: int) -> None:
+        """Le graphe du plus petit palier qui couvre `longueur` colonnes."""
+        palier = min(p for p in self.graphes if p >= longueur)
+        self.graphes[palier].replay()
+
+    def _rope(self, x, positions):
+        """x [B, H, T, dt], positions [B, T] : la rotation de `construire_reseau.rope`, lue dans la table."""
+        import torch
+        moitie = self.dt // 2
+        cos = self.cos_table[positions][:, None].to(x.dtype)
+        sin = self.sin_table[positions][:, None].to(x.dtype)
+        x1, x2 = x[..., :moitie], x[..., moitie:]
+        return torch.cat([x1 * cos - x2 * sin, x1 * sin + x2 * cos], dim=-1)
+
+    def _logits(self, x):
+        r = self.reseau
+        return r.n_fin(x) @ r.plongement.weight.T
+
+    def _choisir(self, logits):
+        logits = logits.float()
+        logits.index_fill_(1, self.interdits_carte, -1e9)
+        return logits.argmax(-1)
+
+    def _pas(self, derniers, positions, longueur):
+        """Un pas de décodage sur TOUTES les places : chaque place lit son dernier jeton à sa position, écrit ses clés et valeurs dans le
+        cache, et rend le jeton suivant (glouton). `longueur` : les colonnes du cache lues (au moins la plus grande position + 1)."""
+        import torch.nn.functional as F
+        r = self.reseau
+        P = self.places
+        x = r.plongement(derniers[:, None])
+        pos = positions[:, None]
+        masque = (self.colonnes[None, :longueur] <= positions[:, None])[:, None, None, :]
+        for l, bloc in enumerate(r.blocs):
+            q, k, v = bloc.qkv(bloc.n1(x)).view(P, 1, 3, self.h, self.dt).permute(2, 0, 3, 1, 4)
+            q, k = self._rope(q, pos), self._rope(k, pos)
+            self.cache_k[l][self.toutes_places, :, positions] = k[:, :, 0]
+            self.cache_v[l][self.toutes_places, :, positions] = v[:, :, 0]
+            y = F.scaled_dot_product_attention(q, self.cache_k[l][:, :, :longueur], self.cache_v[l][:, :, :longueur], attn_mask=masque)
+            x = x + bloc.proj(y.transpose(1, 2).reshape(P, 1, -1))
+            x = x + bloc.ffn(bloc.n2(x))
+        return self._choisir(self._logits(x)[:, -1])
+
+    def _preremplir(self, places: list[int], fenetres: list[list[int]]) -> list[int]:
+        """Met dans le cache des `places` les jetons de leur fenêtre qui n'y sont pas déjà (après le plus long préfixe commun avec
+        `en_cache` : les clés et valeurs d'un jeton ne dépendent que des jetons qui le précèdent et de sa position) ; rend le premier
+        jeton généré pour chacune."""
+        import torch
+        import torch.nn.functional as F
+        r = self.reseau
+        debuts, suffixes = [], []
+        for p, w in zip(places, fenetres):
+            c = self.en_cache[p]
+            n = 0
+            borne = min(len(c), len(w) - 1)             # le dernier jeton de la fenêtre repasse toujours : il donne le jeton suivant
+            while n < borne and c[n] == w[n]:
+                n += 1
+            debuts.append(n)
+            suffixes.append(w[n:])
+            self.en_cache[p] = list(w)
+        B, T = len(places), max(len(s) for s in suffixes)
+        ids = torch.full((B, T), PAD, dtype=torch.long)
+        valides = torch.zeros((B, T), dtype=torch.bool)
+        for b, s in enumerate(suffixes):
+            ids[b, :len(s)] = torch.tensor(s)
+            valides[b, :len(s)] = True
+        ids, valides = ids.to(self.appareil), valides.to(self.appareil)
+        d = torch.tensor(debuts, device=self.appareil)
+        n_val = torch.tensor([len(s) for s in suffixes], device=self.appareil)
+        positions = (d[:, None] + torch.arange(T, device=self.appareil)[None]).clamp(max=self.colonne_libre)
+        longueur = max(a + len(s) for a, s in zip(debuts, suffixes))
+        masque = (self.colonnes[None, None, :longueur] <= positions[:, :, None])[:, None]
+        pl = torch.tensor(places, device=self.appareil)
+        bi, ti = valides.nonzero(as_tuple=True)
+        x = r.plongement(ids)
+        for l, bloc in enumerate(r.blocs):
+            q, k, v = bloc.qkv(bloc.n1(x)).view(B, T, 3, self.h, self.dt).permute(2, 0, 3, 1, 4)
+            q, k = self._rope(q, positions), self._rope(k, positions)
+            self.cache_k[l][pl[bi], :, positions[bi, ti]] = k[bi, :, ti]
+            self.cache_v[l][pl[bi], :, positions[bi, ti]] = v[bi, :, ti]
+            y = F.scaled_dot_product_attention(q, self.cache_k[l][pl, :, :longueur], self.cache_v[l][pl, :, :longueur], attn_mask=masque)
+            x = x + bloc.proj(y.transpose(1, 2).reshape(B, T, -1))
+            x = x + bloc.ffn(bloc.n2(x))
+        derniers = x[torch.arange(B, device=self.appareil), n_val - 1]
+        return self._choisir(self._logits(derniers)).tolist()
+
+    def repondre(self, questions: list[str], executeur, sessions: list | None = None, prefixes: list[str] | None = None,
+                 requetes_max: int = 12, lot: int = 256, pas_par_lecture: int = 8, longueur_max: int = 200,
+                 progres=None) -> list[Conversation]:
+        """La boucle d'inférence (voir le docstring du module) sur des questions ; `prefixes` : un contexte déjà écrit avant la question
+        (le tour précédent d'un dialogue) ; `lot` : le nombre de places (de conversations sur la carte en même temps) ; `progres(n, total)`
+        appelé à chaque conversation finie. Les mêmes sorties que `repondre_par_segments` (voir le commentaire au-dessus)."""
+        import torch
+        from intellect.requetes import Session
+        convs = [Conversation((prefixes[k].rstrip() + " " if prefixes else "") + f"<user> {q} </user> ", (sessions[k] if sessions else None) or Session())
+                 for k, q in enumerate(questions)]
+        if not convs:
+            return convs
+        places = min(lot, len(convs))
+        if getattr(self, "places", None) != places or getattr(self, "pas_par_lecture", None) != pas_par_lecture:
+            self._preparer_moteur(places, pas_par_lecture)
+        fenetre_max = LONGUEUR_MAX - longueur_max
+        fins = {self.id["</q>"]: "</q>", self.id["</say>"]: "</say>"}
+        attente = list(range(len(convs)))[::-1]          # les conversations pas encore placées (la prochaine à la fin)
+        conv_de: list[int | None] = [None] * places
+        generes: list[list[int]] = [[] for _ in range(places)]
+        position = [self.colonne_libre] * places          # la position où la place écrit son prochain jeton (côté processeur)
+        a_remplir: list[tuple[int, int]] = []               # (place, conversation) à préremplir
+        for p in range(places):
+            conv_de[p] = attente.pop()
+            a_remplir.append((p, conv_de[p]))
+        with torch.no_grad(), torch.autocast(device_type="cuda", dtype=torch.bfloat16, enabled=self.appareil == "cuda"):
+            self._boucle(convs, executeur, attente, conv_de, generes, position, a_remplir, fins, fenetre_max, longueur_max, requetes_max,
+                         pas_par_lecture, progres)
+        return convs
+
+    def _boucle(self, convs, executeur, attente, conv_de, generes, position, a_remplir, fins, fenetre_max, longueur_max, requetes_max,
+                pas_par_lecture, progres) -> None:
+        import torch
+        places = self.places
+        finies = 0
+
+        def fin_de_segment(p: int, fin: str) -> bool:
+            """Le segment de la place p est fini : le texte, la requête exécutée ou la phrase ; rend vrai si la conversation continue."""
+            c = convs[conv_de[p]]
+            gen = generes[p]
+            self.en_cache[p] = self.en_cache[p] + gen[:-1]   # le dernier jeton généré n'a pas été lu par le réseau
+            morceau_texte = self.tok.decode(gen, skip_special_tokens=False)
+            c.texte = c.texte + morceau_texte.strip()
+            if fin == "</q>":
+                m = re.search(r"<q>(.*)</q>\s*$", morceau_texte, re.S)
+                requete = (m.group(1) if m else morceau_texte.replace("</q>", "")).strip()
+                r = executeur.executer(requete, c.session)
+                if r.erreur:
+                    c.mal_formees += 1
+                c.requetes.append((requete, r.texte))
+                c.resultats.append(r)
+                c.texte += f" <r> {r.texte} </r> "
+                if len(c.requetes) >= requetes_max:
+                    c.fini = True
+            else:
+                m = re.search(r"<say>(.*?)(?:</say>|$)", morceau_texte, re.S)
+                c.say = m.group(1).strip() if m else morceau_texte.strip()
+                c.fini = True
+            return not c.fini
+
+        while True:
+            # 1. le préremplissage des places qui commencent un segment (nouvelle conversation, ou après un `<r>`)
+            while a_remplir:
+                encodes = self.tok.encode_batch([convs[k].texte for _, k in a_remplir])
+                fenetres = [e.ids[-fenetre_max:] for e in encodes]
+                premiers = self._preremplir([p for p, _ in a_remplir], fenetres)
+                suivants = []
+                for (p, k), w, j in zip(a_remplir, fenetres, premiers):
+                    generes[p] = [j]
+                    position[p] = len(w)
+                    if j in fins or longueur_max <= 1:
+                        if fin_de_segment(p, fins.get(j, "longueur")):
+                            suivants.append((p, k))
+                            continue
+                        finies += 1
+                        if progres:
+                            progres(finies, len(convs))
+                        conv_de[p] = attente.pop() if attente else None
+                        if conv_de[p] is not None:
+                            suivants.append((p, conv_de[p]))
+                        else:
+                            position[p] = self.colonne_libre
+                a_remplir = suivants
+                # les premiers jetons des places qui génèrent
+                self.g_derniers.copy_(torch.tensor([generes[p][-1] if conv_de[p] is not None else PAD for p in range(places)]))
+            actives = [p for p in range(places) if conv_de[p] is not None]
+            if not actives:
+                break
+            # 2. `pas_par_lecture` pas sans regarder les jetons (aucune copie vers le processeur)
+            self.g_pos.copy_(torch.tensor(position))
+            self.g_actif.copy_(self.g_pos != self.colonne_libre)
+            longueur = min(self.longueur_cache, max(position[p] for p in actives) + pas_par_lecture)
+            if self.graphe is not None:
+                self._rejouer(longueur)
+            else:
+                self._lecture(longueur)
+            lus = self.g_tampon.tolist()
+            # 3. les arrêts
+            for p in actives:
+                gen = generes[p]
+                fin = None
+                for j in lus[p]:
+                    gen.append(j)
+                    if j in fins:
+                        fin = fins[j]
+                        break
+                    if len(gen) >= longueur_max:
+                        fin = "longueur"
+                        break
+                if fin is None:
+                    position[p] += pas_par_lecture
+                    continue
+                if fin_de_segment(p, fin):
+                    a_remplir.append((p, conv_de[p]))
+                    continue
+                finies += 1
+                if progres:
+                    progres(finies, len(convs))
+                conv_de[p] = attente.pop() if attente else None
+                if conv_de[p] is not None:
+                    a_remplir.append((p, conv_de[p]))
+                else:
+                    position[p] = self.colonne_libre
+        return convs
 
     def _segment(self, textes: list[str], longueur_max: int = 200) -> list[tuple[list[int], str]]:
         """Génère, pour chaque texte, jusqu'à `</q>` ou `</say>` (ou `longueur_max` jetons) ; rend (jetons générés, fin) par texte."""
@@ -231,10 +519,12 @@ class Interacteur:
                 logits = self.reseau(suivant[:, None], pos[:, None], masque, caches)[:, -1]
         return [(g, t or "longueur") for g, t in zip(generes, termine)]
 
-    def repondre(self, questions: list[str], executeur, sessions: list | None = None, prefixes: list[str] | None = None,
-                 requetes_max: int = 12, lot: int = 128) -> list[Conversation]:
-        """La boucle d'inférence (voir le docstring du module) sur des questions ; `prefixes` : un contexte déjà écrit avant la question
-        (le tour précédent d'un dialogue)."""
+    def repondre_par_segments(self, questions: list[str], executeur, sessions: list | None = None, prefixes: list[str] | None = None,
+                              requetes_max: int = 12, lot: int = 128) -> list[Conversation]:
+        """L'ANCIENNE boucle d'inférence (jusqu'au 28 octobre 2026), gardée comme témoin : la nouvelle (`repondre`) doit rendre les mêmes
+        conversations, caractère pour caractère (`tests/test_interaction_modele.py`, et les 12 576 du dev, PLAN-AGENT §9.9). Par lots fixes
+        de `lot` conversations ; à chaque segment, le texte entier est re-tokenisé et repassé dans le réseau (le préremplissage refait),
+        le cache grossit par `torch.cat`, et chaque pas lit les jetons un par un sur la carte (`int(suivant[b])`)."""
         from intellect.requetes import Session
         # le texte finit toujours par une espace avant un segment à générer : dans le flux d'entraînement, le jeton d'espace entre
         # `</user>` (ou `</r>`) et `<q>` n'est pas compté par la perte ; c'est donc le contexte qui le donne, le réseau écrit à partir de `<q>`
