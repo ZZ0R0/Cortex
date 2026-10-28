@@ -37,6 +37,7 @@ from pathlib import Path
 RACINE_POC = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RACINE_POC))
 
+from cortex.transition_v3 import premieres_sources  # noqa: E402
 from ingestion.dates import analyser_date_texte, valeur_de_date  # noqa: E402
 from intellect.sans_modele import normaliser  # noqa: E402
 from mesures.couverture import Resolveur, est_lien_d_homonyme  # noqa: E402
@@ -868,7 +869,7 @@ def meme_par_alias(obtenu: str, attendu: str, base) -> bool:
             return True
         # pas d'une forme courte partagée vers un autre homonyme (« fame →alias→ fame (2009 film) ») ; la clé vers sa forme courte, oui
         voisins = ([c for c, _ in base.links(n, role) if not est_lien_d_homonyme(base.name(n), base.name(c))]
-                   + [s for s, _ in base.sources_all(n)[:200] if base.weight(s, role, n)])
+                   + [s for s, _ in premieres_sources(base, n, 200) if base.weight(s, role, n)])
         for v in voisins:
             if v not in vus:
                 vus.add(v)

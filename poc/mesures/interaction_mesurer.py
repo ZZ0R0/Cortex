@@ -601,7 +601,7 @@ def main(argv: list[str] | None = None) -> None:
             questions = questions[:args.limite]
         if args.systeme == "compose":
             import takalaya
-            lignes = temoin_compose(questions, takalaya.Takalaya.load(str(args.base)))
+            lignes = temoin_compose(questions, takalaya.Archive.open(str(args.base)))
         else:
             lignes = temoin_marcheur(questions, args.base, args.modele)
         for l in lignes:
@@ -614,7 +614,7 @@ def main(argv: list[str] | None = None) -> None:
         from intellect.interaction_modele import Interacteur
         from intellect.requetes import charger_executeur
         interacteur = Interacteur.charger(args.modele, args.tokeniseur)
-        _, ex = charger_executeur(args.base, args.corpus, natures=interacteur.natures)
+        _, ex = charger_executeur(args.base, args.corpus, natures=interacteur.natures, archive=True)
         lignes, resume = mesurer_dialogues(interacteur, ex, args.jeu, args.limite)
         with open(DOSSIER_MESURES / f"interaction.{args.nom}.dialogues.jsonl", "w", encoding="utf-8") as f:
             for l in lignes:
@@ -664,7 +664,7 @@ def main(argv: list[str] | None = None) -> None:
         # la politique écrite elle-même (les trajectoires de référence, relations des preuves) : le plafond de ce que le modèle imite,
         # et le bruit du juge de fidélité sur des phrases de gabarit
         from intellect.requetes import Session, charger_executeur
-        _, ex = charger_executeur(args.base, args.corpus)
+        _, ex = charger_executeur(args.base, args.corpus, archive=True)
         lignes = []
         for t in oracle.values():
             if not t.get("texte"):
@@ -688,7 +688,7 @@ def main(argv: list[str] | None = None) -> None:
         if args.limite:
             questions = questions[:args.limite]
         interacteur = Interacteur.charger(args.modele, args.tokeniseur)
-        _, ex = charger_executeur(args.base, args.corpus, natures=interacteur.natures)
+        _, ex = charger_executeur(args.base, args.corpus, natures=interacteur.natures, archive=True)
         lignes = mesurer_modele(questions, interacteur, ex)
         nom = f"interaction:{args.nom}"
         with open(DOSSIER_MESURES / f"interaction.{args.nom}.jsonl", "w", encoding="utf-8") as f:

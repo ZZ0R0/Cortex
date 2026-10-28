@@ -635,11 +635,15 @@ class Executeur:
         return bool(meme_pays(a.texte, b.texte))
 
 
-def charger_executeur(chemin_base: Path, corpus: Path | None = None, graphies: Path | None = None, natures: bool = False):
+def charger_executeur(chemin_base: Path, corpus: Path | None = None, graphies: Path | None = None, natures: bool = False,
+                      archive: bool = False):
     """La base, ses graphies (le json `<base>.graphies.json`, construit depuis le corpus s'il manque) et l'exécuteur. Exemple :
-    `charger_executeur(Path("data/takalaya/2wiki-contextes.rkyv"), Path("data/corpus/2wiki-contextes"))`."""
+    `charger_executeur(Path("data/takalaya/2wiki-contextes.rkyv"), Path("data/corpus/2wiki-contextes"))`.
+    `archive=True` : la base ouverte par `Archive.open` (lecture seule, projetée en mémoire, sans copie : 0,0 s au lieu de 1 à 6 s de
+    `load`, plan 1 §4.3) — pour qui ne fait que lire ; par défaut `load`, une copie en mémoire que l'appelant peut modifier
+    (`interaction_mesurer.py editabilite`, `pilote/mesurer.py`)."""
     import takalaya
-    base = takalaya.Takalaya.load(str(chemin_base))
+    base = takalaya.Archive.open(str(chemin_base)) if archive else takalaya.Takalaya.load(str(chemin_base))
     chemin_g = graphies or chemin_base.with_suffix(".graphies.json")
     if Path(chemin_g).exists():
         g = Graphies.depuis_fichier(chemin_g)
@@ -657,7 +661,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--base", type=Path, required=True)
     p.add_argument("--corpus", type=Path, default=None, help="data/corpus/<nom> (sans extension) : titres et texte pour les graphies")
     args = p.parse_args(argv)
-    _, ex = charger_executeur(args.base, args.corpus)
+    _, ex = charger_executeur(args.base, args.corpus, archive=True)
     s = Session()
     for q in args.requetes:
         print(f"<q> {q} </q> <r> {ex.executer(q, s).texte} </r>")

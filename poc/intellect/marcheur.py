@@ -60,6 +60,7 @@ from torch import nn
 RACINE_POC = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RACINE_POC))
 
+from cortex.transition_v3 import premiers_proches  # noqa: E402
 from ingestion.dates import analyser_date_texte, valeur_de_date  # noqa: E402
 from intellect.compose import (TITRES_DE_PERSONNE, meme_lieu, meme_pays, meme_personne, meme_reponse, normaliser_nom,  # noqa: E402
                                pays_canonique)  # (la reconnaissance des réponses et la décision « compose »)
@@ -267,7 +268,7 @@ class Graphe:
         b = self.base
         s = []
         if not b.is_compound(noeud):
-            for cible, score in b.closests(noeud)[: SAUTS_MAX * 2]:
+            for cible, score in premiers_proches(b, noeud, SAUTS_MAX * 2):
                 if cible != noeud and not b.is_compound(cible):
                     s.append(Sortie(cible, "closest", 0, None, None, 1, None, (), float(score)))
                 if sum(1 for x in s if x.genre == "closest") >= SAUTS_MAX:
@@ -1783,7 +1784,7 @@ def charger(chemin_base: Path, chemin_modele: Path | None = None, k: int = K, mo
     """La base, le graphe, les plongements (`<base>.plongements.npz`, calculés avant par `plongements.py`), l'encodeur, le réseau. Un modèle
     sauvé impose son mode, ses sauts, sa décision et la forme du réseau (d, couches)."""
     import takalaya
-    base = takalaya.Takalaya.load(str(chemin_base))
+    base = takalaya.Archive.open(str(chemin_base))   # lecture seule, sans copie (plan 1 §4.3)
     pl = Plongements.charger(chemin_base.with_suffix(".plongements.npz"))
     appareil = "cuda" if torch.cuda.is_available() else "cpu"
     if chemin_modele is not None:

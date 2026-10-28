@@ -40,6 +40,7 @@ sys.path.insert(0, str(RACINE_POC))
 
 from cortex.analyse import analyser  # noqa: E402
 from cortex.extraction import index_groupes  # noqa: E402
+from cortex.transition_v3 import premieres_sources  # noqa: E402
 from ingestion.entites import fusionner_groupes_contigus, fusionner_noms_propres  # noqa: E402
 from intellect.sans_modele import groupes_de_la_base, normaliser  # noqa: E402
 
@@ -92,7 +93,7 @@ class RepondeurAncres:
                 poids[cible] = max(poids.get(cible, 0.0), float(lmi))
             for cible, n in self.base.links_all(node_id)[: self.largeur]:
                 poids.setdefault(cible, float(n))
-            for source, n in self.base.sources_all(node_id)[: self.largeur]:
+            for source, n in premieres_sources(self.base, node_id, self.largeur):
                 poids[source] = max(poids.get(source, 0.0), float(n))
             for e in self.base.occurrences_all(node_id)[: self.largeur]:
                 compte = float(self.base.compound_count(e) or 1)

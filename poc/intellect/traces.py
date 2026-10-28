@@ -30,6 +30,7 @@ from pathlib import Path
 RACINE_POC = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RACINE_POC))
 
+from cortex.transition_v3 import premiers_proches  # noqa: E402
 from intellect.sans_modele import Repondeur, normaliser  # noqa: E402
 
 
@@ -45,7 +46,7 @@ def candidats_de(rep: Repondeur, lecture: dict) -> tuple[list[dict], list[dict],
     actions.append({"action": "matching", "verbe": verbe_id, "parties": parties_ids, "resultats": len(trouves)})
     if not trouves and parties_ids:
         for i, (role_id, part_id) in enumerate(parties_ids):
-            for proche, score in base.closests(part_id)[:5]:
+            for proche, score in premiers_proches(base, part_id, 5):
                 essai = list(parties_ids)
                 essai[i] = (role_id, proche)
                 trouves = rep.composes(verbe_id, essai)

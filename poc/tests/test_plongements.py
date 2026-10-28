@@ -8,7 +8,7 @@ from intellect.plongements import Plongements, calculer, recoupement
 
 def test_profils_identiques_vecteurs_proches():
     t = takalaya.Takalaya("en", structure=0, stats=1, nature=2, derived=3)
-    assoc = t.vocabulary_id("assoc")
+    assoc = t.role("assoc")   # ancien module : le réservé 2 ; V3 : « assoc » n'est plus réservé (D84), `role` le crée
     mots = {w: t.intern(w) for w in ["auto", "voiture", "velo", "roue", "moteur", "volant", "pedale", "guidon", "banane", "jaune", "fruit", "sucre"]}
     for a in ("auto", "voiture"):
         for b, n in (("roue", 10), ("moteur", 8), ("volant", 6)):

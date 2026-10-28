@@ -282,3 +282,42 @@ def test_wikipedia_par_etapes_tranches():
     assert sum(n for _, _, n in t) == 512
     assert nom_base(2) == "wikipedia-02"
     assert numeros_demandes(None, 22) == list(range(22)) and numeros_demandes("3-5", 22) == [3, 4, 5] and numeros_demandes("0,4,30", 22) == [0, 4]
+
+
+def test_ingestion_par_lots_donne_la_meme_base(tmp_path):
+    """V3 (D101) : l'écrivain par lots (`event_batch`, `accumulate_batch`) écrit la même base, octet pour octet, et le même rapport (refus
+    par motif compris) que l'écriture un à un, sur des documents réels et des opérations faites pour couvrir chaque chemin : mot neuf au
+    milieu d'un lot, événement nié, date, événement déjà vu, plus de PARTIES_MAX parties, lien réflexif, refus de lien et d'événement."""
+    from cortex.transition_v3 import est_v3
+    from ingestion.vers_takalaya import PARTIES_MAX, operations_du_document
+    if not est_v3():
+        pytest.skip("l'ancien module n'a pas d'écriture par lots")
+    textes = ["The United States Army built the dam. The United States Army built the dam.", "Cats do not eat vegetables.",
+              "Xawery Żuławski (born 22 December 1971 in Warsaw) is a Polish film director. He is the son of actress Małgorzata Braunek.",
+              "The Mask of Fu Manchu is a 1932 adventure film directed by Charles Brabin."]
+    titres = ["Dam", "Cat", "Xawery Żuławski", "The Mask of Fu Manchu"]
+    documents = [operations_du_document(mots, titre, set()) for mots, titre in zip(analyser(textes), titres)]
+    faites = [("document",), ("lien", "a", "alias", "b"), ("lien", "b", "dans", "c"), ("lien", "a", "alias", "a"),
+              ("lien", "a", "contient", "mot neuf"), ("lien", "cat", "polarité", "dog"),
+              ("evenement", "build", [("agent", "army"), ("patient", "dam")], False),
+              ("evenement", "build", [("agent", "army"), ("patient", "dam")], False),
+              ("evenement", "eat", [("agent", "cat"), ("patient", "autre mot neuf")], True),
+              ("evenement", "bear", [("agent", "x"), ("moment", "d:1971-12-22")], False),
+              ("evenement", "dire", [("agent", "x"), ("polarité", "dog")], False),
+              ("evenement", "star", [("agent", "film")] + [("patient", f"acteur {k}") for k in range(PARTIES_MAX + 1)], False),
+              ("lien_date", "x", "naissance", "d:1971-12-22"), ("ecartes", 3), ("lien", "x", "dans", "warsaw")]
+    bases, rapports = [], []
+    for par_lots in (False, True):
+        base = takalaya.Takalaya("en", **FAMILLES)
+        ing = Ingestion(base)
+        assert ing.par_lots
+        ing.par_lots = par_lots
+        for operations, titre in zip(documents + [faites], titres + ["Essai"]):
+            ing.appliquer(operations, titre)
+        base.save(str(tmp_path / f"{par_lots}.rkyv"))
+        bases.append((tmp_path / f"{par_lots}.rkyv").read_bytes())
+        rapports.append(ing.rapport())
+    assert rapports[0] == rapports[1]
+    assert rapports[0]["erreurs_lien"] == 1 and rapports[0]["erreurs_evenement"] == 1 and rapports[0]["evenements_nies"] >= 2
+    assert rapports[0]["evenements"] > rapports[0]["evenements_distincts"] and rapports[0]["liens_reflexifs_ignores"] >= 1
+    assert bases[0] == bases[1]

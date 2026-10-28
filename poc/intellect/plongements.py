@@ -36,6 +36,8 @@ import numpy as np
 RACINE_POC = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RACINE_POC))
 
+from cortex.transition_v3 import premiers_proches  # noqa: E402
+
 
 def matrice_lmi(base, ids_notions: list[int]) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Les triplets (ligne, colonne, poids) de la matrice creuse, indices dans `ids_notions`, SYMÉTRIQUE.
@@ -126,7 +128,7 @@ def recoupement(base, plongements: Plongements, mot: str, k: int = 10) -> dict:
     if node_id is None:
         return {"mot": mot, "erreur": "notion absente"}
     vectoriels = [(base.name(i), round(s, 3)) for i, s in plongements.voisins(node_id, k)]
-    proches = [(base.name(i), round(s, 2)) for i, s in base.closests(node_id)[:k]]
+    proches = [(base.name(i), round(s, 2)) for i, s in premiers_proches(base, node_id, k)]
     communs = {n for n, _ in vectoriels} & {n for n, _ in proches}
     return {"mot": mot, "voisins_vectoriels": vectoriels, "closests": proches, "communs": sorted(communs), "recoupement": len(communs)}
 

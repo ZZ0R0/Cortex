@@ -74,6 +74,7 @@ RACINE_POC = Path(__file__).resolve().parents[1]
 if str(RACINE_POC) not in sys.path:
     sys.path.insert(0, str(RACINE_POC))
 
+from cortex.transition_v3 import premieres_sources  # noqa: E402
 from ingestion.entites import PROFESSIONS  # noqa: E402
 from ingestion.identite import GENERATIONS, TITRES_APPOSES, TITRES_CIVILS, TITRES_DEVANT  # noqa: E402
 
@@ -790,7 +791,7 @@ class VerificateurDeChaine:
             for c, k in self.base.links(n, self.role_alias):
                 if k > 0 and not est_lien_d_homonyme(nom, self.base.name(c)):
                     out.add(c)
-            for s, _ in self.base.sources_all(n)[:200]:
+            for s, _ in premieres_sources(self.base, n, 200):
                 if self.base.weight(s, self.role_alias, n) and not est_lien_d_homonyme(self.base.name(s), nom):
                     out.add(s)
         return out - noeuds

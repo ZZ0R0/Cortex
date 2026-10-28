@@ -38,6 +38,7 @@ sys.path.insert(0, str(RACINE_POC))
 from cortex.analyse import analyser  # noqa: E402
 from cortex.comptage import forme_utile  # noqa: E402
 from cortex.extraction import ROLES_PREPOSITION, index_groupes, triplets  # noqa: E402
+from cortex.transition_v3 import premiers_proches  # noqa: E402
 from ingestion.entites import fusionner_groupes_contigus, fusionner_noms_propres  # noqa: E402
 
 ROLE_DU_MOT = {"who": "agent", "whom": "beneficiaire", "what": "patient", "where": "lieu", "when": "moment"}
@@ -184,7 +185,7 @@ class Repondeur:
             # le pas latéral : une partie remplacée par sa plus proche voisine
             elargi = True
             for i, (role_id, part_id) in enumerate(parties_ids):
-                for proche, _ in base.closests(part_id)[:5]:
+                for proche, _ in premiers_proches(base, part_id, 5):
                     essai = list(parties_ids)
                     essai[i] = (role_id, proche)
                     trouves = self.composes(verbe_id, essai)

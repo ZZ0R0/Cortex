@@ -49,6 +49,7 @@ sys.path.insert(0, str(RACINE_POC))
 
 from cortex.analyse import analyseur  # noqa: E402
 from cortex.extraction import CATEGORIES_NOTION  # noqa: E402
+from cortex.transition_v3 import premieres_sources  # noqa: E402
 from ingestion.dates import analyser_date_texte, valeur_de_date  # noqa: E402
 from ingestion.entites import cle_d_article, forme_du_titre  # noqa: E402
 
@@ -299,7 +300,7 @@ class Resolveur:
         frontiere = list(ids)
         while frontiere:
             n = frontiere.pop()
-            for source, _ in self.base.sources_all(n)[:200]:
+            for source, _ in premieres_sources(self.base, n, 200):
                 if source not in vus and self.base.weight(source, self.role_alias, n) \
                         and not est_lien_d_homonyme(self.base.name(source), self.base.name(n)):   # « fame » n'est pas une graphie de « fame (1936 film) »
                     vus.add(source)
@@ -450,7 +451,7 @@ class Chemins:
                 bas, vus = [node_id], {node_id}
                 while bas:
                     n = bas.pop()
-                    for source, _ in self.base.sources_all(n)[:200]:
+                    for source, _ in premieres_sources(self.base, n, 200):
                         if source not in vus and self.base.weight(source, self.role_alias, n) \
                                 and not est_lien_d_homonyme(self.base.name(source), self.base.name(n)):
                             vus.add(source)
@@ -484,7 +485,7 @@ class Chemins:
                 v.add(tete)
         else:
             v = {cible for cible, _ in self.base.links_all(node_id)[: self.largeur]}
-            v.update(source for source, _ in self.base.sources_all(node_id)[: self.largeur])
+            v.update(source for source, _ in premieres_sources(self.base, node_id, self.largeur))
             v.update(self.base.occurrences_all(node_id)[: self.largeur])
         return v
 

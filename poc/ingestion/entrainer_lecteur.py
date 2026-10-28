@@ -86,7 +86,7 @@ def table_plongements(chemin_base: Path, chemin_plongements: Path | None, vocab:
     import takalaya
     from intellect.plongements import Plongements
     t0 = time.time()
-    base = takalaya.Takalaya.load(str(chemin_base))
+    base = takalaya.Archive.open(str(chemin_base))   # lecture seule, sans copie (plan 1 §4.3)
     pl = Plongements.charger(chemin_plongements)
     table = TablePlongements.depuis_la_base(base, pl, vocab)
     print(f"  table des plongements : {len(table.mots):,} mots sur {len(vocab):,} du vocabulaire ont un plongement ({time.time() - t0:.0f} s)",
