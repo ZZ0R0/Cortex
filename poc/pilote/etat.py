@@ -637,7 +637,8 @@ class Etat:
                 if not fins[j]:
                     continue
                 texte = self.texte_d_etendue(i, j)
-                if not texte or texte[0] in "`(/." or texte[-1] in "`)?,/.":    # ni « pkg/ » ni « /a.py » : un nom n'y commence ni n'y finit
+                # ni « pkg/ » ni « /a.py » (un nom n'y commence ni n'y finit), ni « _ » seul (un nom de la question a une lettre)
+                if not texte or texte[0] in "`(/." or texte[-1] in "`)?,/." or not any(c.isalnum() for c in texte):
                     continue
                 trouves = []
                 for c, noeud in cles:
