@@ -154,7 +154,13 @@ def dans_le_masque(env: Environnement, action: str, permis: dict, elements: list
                 return False, f"créer : {o['type']} n'accepte pas l'attribut {cle}"
         return True, ""
     if verbe == "créer_calque":
-        return (k_de(o["parent"] if isinstance(o["parent"], str) else f"#{o['parent']}") in permis["créer_calque"]), "créer_calque hors du masque"
+        if k_de(o["parent"] if isinstance(o["parent"], str) else f"#{o['parent']}") not in permis["créer_calque"]:
+            return False, "créer_calque hors du masque"
+        roles = g.roles.get(o["type"], {})
+        for cle in o.get("attributs", {}):
+            if f"attribut:{cle.partition('#')[0]}" not in roles:
+                return False, f"créer_calque : {o['type']} n'accepte pas l'attribut {cle}"
+        return True, ""
     if verbe == "lier":
         k = k_de(ref(o["de"]))
         if k not in permis["lier"]:
@@ -392,7 +398,9 @@ def ops_d_enveloppe(env: Environnement, fichier: int, ancien: str, nouveau: str,
     d = f"#{fichier}"
     # `contexte` d'un `étoilé` : seulement si le schéma l'accepte (les règles d'attributs viennent du code analysé)
     contexte = " contexte=lecture" if "attribut:contexte" in env.grammaire.roles.get("étoilé", {}) else ""
-    return [f"<op> créer_calque $1 fonction dans={d} nom={nouveau} asynchrone=False </op>",
+    # de même `asynchrone` d'une fonction : depuis takalaya D114 un attribut sans règle est refusé (avant, il passait sans rien dire)
+    asynchrone = " asynchrone=False" if "attribut:asynchrone" in env.grammaire.roles.get("fonction", {}) else ""
+    return [f"<op> créer_calque $1 fonction dans={d} nom={nouveau}{asynchrone} </op>",
             f"<op> créer $2 nom dans={d} nom={nouveau} contexte=définition </op>",
             "<op> lier $1 nom $2 </op>",
             "<op> créer $3 nom dans=$1 nom=args contexte=paramètre </op>",
@@ -547,7 +555,7 @@ def texte_de_copie(env: Environnement, o: dict, ancien: int) -> str | None:
     from code_python.operations import base_du_role
     t = env.t
     noeud = env.executeur.executeur.noeud
-    if env.type_de(ancien) != o["type"] or env.calque_de(ancien) != noeud(o["calque"]) or env.est_calque(ancien) or ancien in env.neuf_par_id:
+    if env.type_de(ancien) != o["type"] or env.calque_de(ancien) != noeud(o["calque"]) or env.est_calque(ancien) or env.est_neuf(ancien):
         return None
     avant_simples, avant_rangs = {}, {}
     for r, x in env.parties(ancien):

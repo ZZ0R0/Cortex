@@ -20,10 +20,10 @@ from __future__ import annotations
 
 import pytest
 
-from code_python.vers_v3 import charger_takalaya_v3
+from reflexion.module import CHEMIN, charger
 
-tk = charger_takalaya_v3()
-pytestmark = pytest.mark.skipif(tk is None, reason="takalaya V3 absent (poc/data/code_python/v3/takalaya.so)")
+tk = charger()
+pytestmark = pytest.mark.skipif(tk is None, reason=f"takalaya de la réflexion absent ({CHEMIN})")
 
 CALC = '''\
 def decale(x, pas):
@@ -95,7 +95,6 @@ def projet(tmp_path_factory):
         (racine / chemin).parent.mkdir(parents=True, exist_ok=True)
         (racine / chemin).write_text(texte, encoding="utf-8")
     monde = monde_du_poc(tk, racine, "essai")
-    monde.figer(racine / "base.rkyv")
     index = Index(monde)
     index.durees = {"tests/test_calc.py": 0.5}
     return racine, monde, index
@@ -192,7 +191,6 @@ def test_nom_mort(projet):
     assert taches["inutile"]["vérité"] == "mort" and taches["utile"]["vérité"] == "lu" and taches["CACHE"]["vérité"] == "écrit ailleurs"
     for nom in ("inutile", "utile", "CACHE"):
         tache = taches[nom]
-        monde.recharger(tk)
         tests = lanceur(racine, tache["cibles_pytest"], {c: index.textes[c] for c in tache["touchés"]})
         env, r = jouer(monde, tache, tests)
         try:

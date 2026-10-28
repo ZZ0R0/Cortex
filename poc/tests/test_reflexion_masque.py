@@ -13,10 +13,10 @@ from __future__ import annotations
 
 import pytest
 
-from code_python.vers_v3 import charger_takalaya_v3
+from reflexion.module import CHEMIN, charger
 
-tk = charger_takalaya_v3()
-pytestmark = pytest.mark.skipif(tk is None, reason="takalaya V3 absent (poc/data/code_python/v3/takalaya.so)")
+tk = charger()
+pytestmark = pytest.mark.skipif(tk is None, reason=f"takalaya de la réflexion absent ({CHEMIN})")
 
 A = '''\
 def petit(x, y, z=0, w=0, *, fin=False):
@@ -52,14 +52,12 @@ def monde(tmp_path_factory):
         (racine / chemin).parent.mkdir(parents=True, exist_ok=True)
         (racine / chemin).write_text(texte, encoding="utf-8")
     m = monde_du_poc(tk, racine, "essai")
-    m.figer(racine / "base.rkyv")
     return m
 
 
 @pytest.fixture
 def env(monde):
     from reflexion.environnement import Environnement
-    monde.recharger(tk)
     f = monde.repondeur.calque("poc/pkg/a.py", "petit")
     e = Environnement(monde, {"id": "essai", "but": {"sorte": "ajouter_paramètre", "cible": f, "nom": "strict", "valeur": "False"},
                               "contrôle": {}, "cibles_pytest": []})

@@ -5,8 +5,9 @@ Lancement : `cd poc && ./lancer.sh ../.venv/bin/python -m reflexion.jeu --sha ae
 arguments, `recherche.py`) ; le jeu v1 (`data/jeux/reflexion/`) n'est jamais réécrit.
 
 Ce qu'il fait :
-1. l'instantané de `poc/` au commit demandé (HEAD par défaut) et sa base V3, sauvée une fois (`base.rkyv`) : chaque tâche part de cette
-   base rechargée, donc rend les mêmes ids quel que soit le processus ;
+1. l'instantané de `poc/` au commit demandé (HEAD par défaut) et sa base V3, construite une fois et héritée par les ouvriers (fork) ;
+   chaque tâche ouvre ses versions à ids propres (takalaya D112) : la même tâche rend les mêmes ids quel que soit ce qui a tourné avant
+   dans le processus, sans recharger la base ;
 2. les tâches : famille paramètre (toutes celles de N ≥ 4, au plus 60 par N de 1 à 3), renommage (150 variables locales, 150 de module),
    remplacement (150), avec leurs variantes à erreur injectée ; commit (chaque fichier modifié de ≤ 150 opérations des commits qui ont
    des tests) ;
@@ -80,7 +81,17 @@ def selection(index) -> list[dict]:
 # ═══════════════════════════════ l'ouvrier ═══════════════════════════════
 
 def jouer(tache: dict) -> bytes:
-    """Une tâche jouée par son solveur ; rend la trajectoire en JSON compressé (zlib)."""
+    """Une tâche jouée par son solveur ; rend la trajectoire en JSON compressé (zlib). Une exception hors du solveur (la préparation : le
+    rejeu d'un commit, la base modifiée) écarte la tâche, avec sa raison (une exception de takalaya ne passe pas d'un processus à
+    l'autre)."""
+    try:
+        return jouer_sans_garde(tache)
+    except Exception as erreur:  # noqa: BLE001 — compté dans le résumé (« exclues »)
+        return zlib.compress(json.dumps({"id": tache["id"], "famille": tache["famille"],
+                                         "exclue": f"{type(erreur).__name__}: {str(erreur)[:300]}"}, ensure_ascii=False).encode())
+
+
+def jouer_sans_garde(tache: dict) -> bytes:
     from reflexion.controles import lanceur
     from reflexion.environnement import Environnement
     from reflexion.solveurs import resoudre
@@ -105,7 +116,6 @@ def jouer(tache: dict) -> bytes:
         tests = lanceur(copie, tache["cibles_pytest"], {})
     else:
         monde, index = _ETAT["monde"], _ETAT["index"]
-        monde.recharger(tk)
         tests = lanceur(_ETAT["dossier"], tache["cibles_pytest"], {c: index.textes[c] for c in tache["touchés"]})
     preparation = time.perf_counter() - debut
     env = Environnement(monde, tache, lanceur_de_tests=tests)
@@ -170,6 +180,7 @@ class Mesures:
         self.sortes = Counter()
         self.split = Counter()
         self.exceptions = []
+        self.exclues = []
         self.echecs = []
         self.memoire = 0
         self.recherche = defaultdict(lambda: defaultdict(list))   # famille → mesure → valeurs (une par tâche)
@@ -181,6 +192,7 @@ class Mesures:
     def ajouter(self, t: dict) -> None:
         if t.get("exclue"):
             self.par_famille[t["famille"]]["exclues"] += 1
+            self.exclues.append((t["id"], t["exclue"]))
             return
         f = t["famille"]
         reussi = t["verdict"] == "fait"
@@ -281,7 +293,7 @@ class Mesures:
             "coût de lancer_tests (µs)": {k: quantiles(v) for k, v in self.couts_tests.items()},
             "masque": dict(self.masque), "hors du masque, raisons": dict(self.raisons.most_common(20)),
             "actions": dict(self.sortes.most_common()), "partage": {f"{s} {f}": n for (s, f), n in sorted(self.split.items())},
-            "exceptions": self.exceptions[:20], "échecs (dernier lancer_tests)": self.echecs, "mémoire max d'un ouvrier (Mo)": self.memoire,
+            "exceptions": self.exceptions[:20], "exclues": self.exclues[:40], "échecs (dernier lancer_tests)": self.echecs, "mémoire max d'un ouvrier (Mo)": self.memoire,
             "recherche": {f: {k: quantiles(v) for k, v in m.items()} for f, m in sorted(self.recherche.items())},
             "recherche, issues": {f: dict(c) for f, c in sorted(self.issues.items())},
             "nom mort, par vérité": {v: dict(c) for v, c in sorted(self.par_verite.items())},
@@ -351,16 +363,14 @@ def main() -> None:
     arguments = parser.parse_args()
     debut = time.perf_counter()
     from code_python.jeu_operations import JEUX
-    from code_python.vers_v3 import charger_takalaya_v3
+    from reflexion.module import charger
     from reflexion.environnement import grammaire_de, schema_de, BUTS, SOUS_BUTS, SORTES, VERBES, PROFONDEUR_MAX, PAS_MAX, PAS_MAX_PAR_TACHE
     from reflexion.monde import monde_du_poc
     from reflexion.taches import Index, paquets_de_commits, partage
     from reflexion import fenetre as F
-    tk = charger_takalaya_v3()
+    tk = charger()
     sha, dossier = instantane(arguments.sha)
     monde = monde_du_poc(tk, dossier, sha)
-    base = dossier / "base.rkyv"
-    monde.figer(base)
     index = Index(monde)
     from reflexion.controles import durees_des_tests
     index.durees = durees_des_tests(dossier, [c.removeprefix("poc/") for c in index.tests], processus=4)
@@ -397,8 +407,6 @@ def main() -> None:
     comptes = Counter()
     # les ouvriers héritent du monde du principal (fork) : même analyse, mêmes ids que `base.rkyv` — l'analyseur est importé vivant
     # depuis `poc/code_python/`, qu'un autre chantier modifie : une analyse refaite dans un ouvrier pourrait ne plus donner les mêmes ids
-    monde._fige = base
-    monde.indexer_les_parents()
     with multiprocessing.get_context("fork").Pool(arguments.processus) as pool:
         for k, brut in enumerate(pool.imap(jouer, taches, chunksize=1)):
             t = json.loads(zlib.decompress(brut))

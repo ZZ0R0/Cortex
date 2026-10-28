@@ -22,7 +22,7 @@ texte).
 **Le masque** (`permis`) : ce que takalaya permet au pas courant, factorisé par sorte d'action et par élément de la fenêtre. Les règles-nœuds
 de `schéma:python` (D79–D86 : `contient` pour ce qu'un calque peut recevoir, `accepte` / `ordonné` pour les rôles d'un type, `vers` pour
 les types qu'un rôle vise) donnent la grammaire statique (`Grammaire`, écrite une fois dans `grammaire.json`) ; les règles `contient` de
-`schéma:réflexion` disent quelles sous-tâches une tâche peut ouvrir ; l'état de la version dit le reste (rendre exige un essai vide, …).
+`schéma:réflexion` disent quelles sous-tâches une tâche peut ouvrir ; l'état de la version dit le reste (essayer et rembobiner exigent un essai non vide, …).
 
 **Le coût d'un pas** (`couts`, en microsecondes, par morceau) : la fenêtre, le masque, la lecture de l'action, son exécution dans takalaya,
 l'écriture des faits ; `lancer_tests` à part (contrôle, compilation, pytest).
@@ -39,11 +39,13 @@ from code_python.convention import ExecuteurTexte, lire_op
 from code_python.convention import court as court_convention
 from code_python.convention import parties_de
 from code_python.executeurs import ROLES_DE_FAITS as ROLES_D_EXECUTION
+from code_python.executeurs import SCHEMA_EXECUTION
 from code_python.executeurs import TYPES_DE_FAITS as TYPES_D_EXECUTION
 from reflexion import fenetre as F
 from reflexion.monde import TYPES_CALQUES, Monde
 
 SCHEMA_REFLEXION = "schéma:réflexion"
+PREMIER_ID_DE_VERSION = 2 ** 31          # les ids propres d'une version (takalaya D112) : 2³¹ + place·2²⁴
 PROFONDEUR_MAX = 3
 PAS_MAX = 1500
 PAS_MAX_PAR_TACHE = 80
@@ -105,15 +107,13 @@ TYPES_DE_FAITS = {
     "résultat": "{sous_tâche} : {verdict}[ — {détail}]",
     "à_faire": "{repère}",
     "vérification": "{sorte} : {verdict}[ — {détail}] (étape {étape} de la version {version}[, empreinte {empreinte}])",
-    # le résultat d'un test, avec le gabarit de `schéma:exécution` (code_python/executeurs.py) : un fait rangé dans un calque emploie les
-    # rôles du schéma de ce calque (takalaya refuse « rôle refusé dans le calque ») ; on ne peut pas adopter ceux d'un autre schéma
-    # (`adopt_in_schema` : AlreadyInCalque), donc ils sont redéclarés ici, sous les mêmes noms
-    "résultat_de_test": TYPES_D_EXECUTION["résultat_de_test"],
     **{f"but:{sorte}": gabarit for sorte, gabarit in BUTS.items()},
 }
 ROLES = ["action", "verdict", "détail", "pas", "étape", "version", "empreinte", "sous_tâche", "repère", "cible", "site", "nom", "valeur",
-         "ancien", "nouveau", "message", "partie", "sorte", "symbole", "exécuteur", "premier", "second",
-         *[r for r in ROLES_D_EXECUTION if r not in ("verdict", "exécuteur", "version", "empreinte", "site")]]
+         "ancien", "nouveau", "message", "partie", "sorte", "symbole", "exécuteur", "premier", "second"]
+# le résultat d'un test est un fait de `schéma:exécution` (code_python/executeurs.py : son type, ses rôles, son gabarit), rangé dans le
+# calque d'une tâche de réflexion : `schéma:réflexion` importe `schéma:exécution` (takalaya D115, `import_schema`)
+FAITS_D_EXECUTION = ("résultat_de_test",)
 NOEUDS = {"cible", "site", "symbole"}            # les parties qui visent un nœud du code (les autres sont des valeurs)
 
 
@@ -133,6 +133,13 @@ class SchemaReflexion:
         for nom, gabarit in TYPES_DE_FAITS.items():
             if not m.rules_of(self.types[nom]):
                 m.add_rule(self.types[nom], rendu, pour=m.intern(gabarit))
+        execution = m.declare_schema(SCHEMA_EXECUTION)          # comme `code_python.executeurs.Faits` le déclare
+        self.roles_d_execution = {nom: m.declare_role(execution, nom) for nom in ROLES_D_EXECUTION}
+        for nom in FAITS_D_EXECUTION:
+            self.types[nom] = m.declare_type(execution, nom)
+            if not m.rules_of(self.types[nom]):
+                m.add_rule(self.types[nom], rendu, pour=m.intern(TYPES_D_EXECUTION[nom]))
+        m.import_schema(self.schema, execution)
         for parent, enfants in SOUS_BUTS.items():
             existantes = {m.rule(r)["cible"] for r in m.rules_of(self.types[f"but:{parent}"])}
             for enfant in enfants:
@@ -164,7 +171,7 @@ class Journal:
     def __init__(self, t, nom: str):
         self.t, self.m = t, t.m
         self.s = schema_de(t)
-        self.v = self.m.open_version(self.s.tous)
+        self.v = self.m.open_version(self.s.tous, own_ids=True)
         self.racine = self.m.version_create_calque(self.v, self.s.tous, self.s.types["tâche"], nom)
         self._membres: dict[tuple[int, str], list[int]] = {}
         self._rendus: dict[int, str] = {}
@@ -176,6 +183,7 @@ class Journal:
         """Un fait dans la version de la tâche : un composé de tête `sorte` rangé dans `calque` ; une partie de `NOEUDS` vise un nœud du
         code, un entier est un nombre, le reste une notion (son texte)."""
         m, roles = self.m, []
+        noms = self.s.roles_d_execution if sorte in FAITS_D_EXECUTION else self.s.roles
         for role, x in parties.items():
             if x is None or x == "":
                 continue
@@ -185,7 +193,7 @@ class Journal:
                 noeud = m.number(str(x))
             else:
                 noeud = m.intern(str(x))
-            roles.append((self.s.roles[role], noeud))
+            roles.append((noms[role], noeud))
         fait, _ = m.version_compound_in(self.v, calque, self.s.types[sorte], roles, 1)
         self._membres.setdefault((calque, sorte), []).append(fait)
         return fait
@@ -276,20 +284,6 @@ class Etape:
 
 
 @dataclass
-class Neuf:
-    """Un nœud créé dans la version du code (takalaya ne rend ni son type ni son chemin hors de la version)."""
-    identifiant: int
-    nom_local: str
-    type_: str
-    calque: int
-    parties: list[tuple[str, int]]
-    attributs: dict
-    est_calque: bool = False
-    nom: str | None = None
-    bruts: list[tuple[str, int]] = field(default_factory=list)   # les attributs recopiés tels quels par `copier` : (attribut:clé, nœud valeur)
-
-
-@dataclass
 class Cadre:
     """Une (sous-)tâche en cours : son calque, son fait-but, sa sorte et ses arguments, sa cible, sa profondeur, ses pas."""
     calque: int
@@ -302,6 +296,7 @@ class Cadre:
     pas: int = 0
     site: int | None = None
     teste: int | None = None          # le compteur de modifications au dernier `lancer_tests` de ce cadre
+    repere: int = 0                   # le nombre d'étapes gardées de la version du code à son ouverture : `rendre échec` y revient
 
 
 class Environnement:
@@ -322,13 +317,11 @@ class Environnement:
         self.grammaire = grammaire_de(self.t)
         self.journal = Journal(self.t, f"tâche:{tache['id']}")
         self.s = self.journal.s
-        self.v_code = self.m.open_version(monde.attache)
+        self.v_code = self.m.open_version(monde.attache, own_ids=True)
         self.executeur = ExecuteurTexte(self.t, self.v_code)
         self.etape = 0
         self.ouvert = Etape()
         self.gelees: list[Etape] = []
-        self.neufs: dict[str, Neuf] = {}
-        self.neuf_par_id: dict[int, Neuf] = {}
         self.vus: list[int] = []
         self.pas_total = 0
         self.modifications = 0                # chaque écriture et chaque retour arrière dans la version du code
@@ -361,24 +354,39 @@ class Environnement:
     def etapes(self) -> list[Etape]:
         return [*self.gelees, self.ouvert]
 
+    # ── les nœuds neufs : leur nom `$k` est la table de l'exécuteur ; leur type, leur calque, leurs parties se lisent à travers la
+    #    version (takalaya D109 : version_head, version_calque_parent, version_parts…) ; leurs ids sont ceux de la version (D112) ──
+    @property
+    def neufs(self) -> dict[str, int]:
+        """Les nœuds créés par la tâche : nom `$k` → id (la table de `code_python.differences.Executeur`)."""
+        return self.executeur.executeur.neufs
+
     def est_neuf(self, n: int) -> bool:
-        return n in self.neuf_par_id
+        """Un nœud créé dans la version du code : un id de la plage propre à la version (D112), encore vivant (une étape jetée l'efface)."""
+        return n is not None and n >= PREMIER_ID_DE_VERSION and self.m.version_exists(self.v_code, n)
 
     def type_de(self, n: int) -> str | None:
-        if n in self.neuf_par_id:
-            return self.neuf_par_id[n].type_
+        if self.est_neuf(n):
+            m, v = self.m, self.v_code
+            return self.t.noms_de_type.get(m.version_calque_type(v, n) if m.version_is_calque(v, n) else m.version_head(v, n))
         return self.t.type_de(n)
 
     def est_calque(self, n: int) -> bool:
-        if n in self.neuf_par_id:
-            return self.neuf_par_id[n].est_calque
+        if self.est_neuf(n):
+            return self.m.version_is_calque(self.v_code, n)
         return self.t.type_de(n) in TYPES_CALQUES and not self.m.is_compound(n)
+
+    def parties_de_version(self, n: int) -> list[tuple[str, int]]:
+        """Les parties d'un nœud neuf (composé) lues dans la version, nommées (rôles de structure et `attribut:clé`, sans ancrage ni
+        octet)."""
+        return [(nom, c) for r, c in self.m.version_parts(self.v_code, n) if (nom := self.noms_de_role.get(r))]
 
     def nom_de(self, n: int) -> str | None:
         """Le nom d'un nœud qui en a un : un calque (fonction, fichier…), un `nom`, un `paramètre`, une `variable`, un `nom_importé`."""
-        if n in self.neuf_par_id:
-            x = self.neuf_par_id[n]
-            return x.nom or x.attributs.get("nom") or next((self.m.name(c) for r, c in x.bruts if r == "attribut:nom"), None)
+        if self.est_neuf(n):
+            if self.est_calque(n):                              # le nom demandé (l'exécuteur ajoute « @$k » à un nom déjà pris)
+                return (self.m.version_name(self.v_code, n) or "").split("@", 1)[0] or None
+            return next((self.m.name(c) for r, c in self.parties_de_version(n) if r == "attribut:nom"), None)
         if self.est_calque(n):
             return self.m.name(n)
         if self.t.type_de(n) in ("nom", "paramètre", "variable", "nom_importé", "natif", "attribut", "argument_nommé"):
@@ -386,12 +394,12 @@ class Environnement:
         return None
 
     def chemin(self, n: int) -> list[str]:
-        if n in self.neuf_par_id:
-            x = self.neuf_par_id[n]
-            dessus = self.chemin(x.calque) if x.calque in self.neuf_par_id else list(self.monde.chemin_de(x.calque))
-            if self.est_calque(x.calque) and not (dessus and dessus[-1] == self.nom_de(x.calque)):
-                dessus = dessus + [self.nom_de(x.calque) or "?"]
-            return dessus + ([x.nom or "?"] if x.est_calque else [])
+        if self.est_neuf(n):
+            calque = self.calque_de(n)
+            dessus = self.chemin(calque) if self.est_neuf(calque) else list(self.monde.chemin_de(calque))
+            if self.est_calque(calque) and not (dessus and dessus[-1] == self.nom_de(calque)):
+                dessus = dessus + [self.nom_de(calque) or "?"]
+            return dessus + ([self.nom_de(n) or "?"] if self.est_calque(n) else [])
         return self.monde.chemin_de(n)
 
     def court(self, n: int) -> str:
@@ -400,7 +408,7 @@ class Environnement:
         Un nœud de la base dont l'étendue ne contient aucun nœud que la version a touché a le texte de la base : il est lu dans le texte
         source (une tranche), sans rendre le nœud par la version — rendre un fichier entier pour sa première ligne coûtait jusqu'à 1 s."""
         if n not in self._courts:
-            e = None if n in self.neuf_par_id else self.m.span(n)
+            e = None if self.est_neuf(n) else self.m.span(n)
             if e is not None and not any(f == e[0] and e[1] <= d and fin <= e[2] for f, d, fin in self.etendues_touchees()):
                 octets = self.monde.octets(e[0])
                 texte = octets[e[1]:e[2]].decode("utf-8", "replace").strip()
@@ -420,7 +428,7 @@ class Environnement:
         self._touchees = None
         neuves = [e for e in self.etendues_touchees() if e not in avant]
         for n in list(self._courts):
-            if n in self.neuf_par_id:
+            if self.est_neuf(n) or n >= PREMIER_ID_DE_VERSION:
                 del self._courts[n]
                 continue
             e = self.m.span(n)
@@ -435,7 +443,7 @@ class Environnement:
             for etape in self.etapes():
                 noeuds |= set(etape.remplaces)
                 noeuds |= {de for de, _, _ in etape.liens}
-            self._touchees = [e for x in noeuds if x not in self.neuf_par_id and (e := self.m.span(x)) is not None]
+            self._touchees = [e for x in noeuds if x < PREMIER_ID_DE_VERSION and (e := self.m.span(x)) is not None]
         return self._touchees
 
     def remplacant(self, n: int) -> int | None:
@@ -445,10 +453,9 @@ class Environnement:
         return None
 
     def attributs(self, n: int) -> list[tuple[str, str]]:
-        if n in self.neuf_par_id:
-            x = self.neuf_par_id[n]
-            return ([(r.removeprefix("attribut:"), self.m.name(c) or "?") for r, c in x.bruts if r != "attribut:nom"]
-                    + [(k, str(v)) for k, v in x.attributs.items() if k != "nom"])
+        if self.est_neuf(n):                                     # par nom (l'ordre de la version est celui des ids de rôle)
+            return sorted((r.removeprefix("attribut:"), self.m.name(c) or "?") for r, c in self.parties_de_version(n)
+                          if r.startswith("attribut:") and r != "attribut:nom")
         sortie = []
         brutes = self.m.parts(n) if self.m.is_compound(n) else [(r, c) for r, c, k in self.m.links_typed(n) if k > 0]
         for r, c in brutes:
@@ -459,20 +466,22 @@ class Environnement:
 
     def calque_de(self, n: int) -> int | None:
         """Le calque où un nœud est rangé (son `dans`)."""
-        if n in self.neuf_par_id:
-            return self.neuf_par_id[n].calque
+        if self.est_neuf(n):
+            return self.m.version_calque_parent(self.v_code, n)
         return self.m.calque_parent(n)
 
     def parent(self, n: int) -> tuple[int, str] | None:
-        if n in self.neuf_par_id or self.est_calque(n):
+        if self.est_neuf(n) or self.est_calque(n):
             return None
         return self.monde.parent(n)
 
     def parties(self, n: int) -> list[tuple[str, int]]:
         """Les parties de structure d'un nœud vues par la version : celles de la base (ou du nœud neuf), plus les liens que la version a
         ajoutés, moins ceux qu'elle a retirés ; dans l'ordre du texte, puis les neuves par rôle et rang."""
-        if n in self.neuf_par_id:
-            base = [(r, x) for r, x in self.neuf_par_id[n].parties]
+        if self.est_neuf(n):                                     # rôle puis rang (un nœud neuf n'a pas d'étendue)
+            base = [] if self.est_calque(n) else sorted(
+                [(r, x) for r, x in self.parties_de_version(n) if not r.startswith("attribut:") and self.type_de(x) is not None],
+                key=lambda p: (p[0].partition("#")[0], int(p[0].partition("#")[2] or 0)))
         else:
             base = parties_de(self.t, n)
         delta = Counter()
@@ -496,7 +505,7 @@ class Environnement:
         """Les parties de la base qu'une étape de la version a déliées de n et qui ne sont plus, dans la vue de n, liées sous aucun rôle :
         (le rôle d'origine, le nœud). Un commit qui décale une instruction la délie de `corps#26` avant de la relier à `corps#27` ; entre
         les deux, seule cette ligne la rend pointable (PLAN-REFLEXION §11.6)."""
-        if n in self.neuf_par_id:
+        if self.est_neuf(n):
             return []
         if not any(de == n for etape in self.etapes() for de, _, _ in etape.liens):
             return []
@@ -506,8 +515,8 @@ class Environnement:
     def attributs_bruts(self, n: int) -> list[tuple[str, int]]:
         """Les attributs d'un nœud tels qu'ils sont rangés (le nom du rôle `attribut:clé`, le nœud valeur), pour les recopier sans les
         relire en texte (un entier reste un nombre, une notion une notion)."""
-        if n in self.neuf_par_id:
-            return list(self.neuf_par_id[n].bruts)
+        if self.est_neuf(n):
+            return [(r, c) for r, c in self.parties_de_version(n) if r.startswith("attribut:")]
         brutes = self.m.parts(n) if self.m.is_compound(n) else [(r, c) for r, c, k in self.m.links_typed(n) if k > 0]
         return [(nom, c) for r, c in brutes if (nom := self.noms_de_role.get(r)) and nom.startswith("attribut:")]
 
@@ -518,8 +527,7 @@ class Environnement:
 
     def noeud_du_repere(self, repere: str) -> int | None:
         if repere.startswith("$"):
-            x = self.neufs.get(repere)
-            return None if x is None else x.identifiant
+            return self.neufs.get(repere)
         return int(repere[1:]) if repere[1:].isdigit() else None
 
     def a_faire_restants(self, cadre: Cadre) -> tuple[list[int], int]:
@@ -561,7 +569,7 @@ class Environnement:
         cadre = self.cadre
         budget = self.pas_total < self.pas_max and cadre.pas < self.pas_max_par_tache
         essai_vide = self.ouvert.ecritures == 0
-        p: dict = {"rendre": essai_vide, "essayer": not essai_vide, "rembobiner": not essai_vide}
+        p: dict = {"rendre": True, "essayer": not essai_vide, "rembobiner": not essai_vide}
         if not budget:
             p["sortes"] = [s for s in ("rendre", "rembobiner") if p[s]]
             return p
@@ -617,7 +625,7 @@ class Environnement:
                 p["attribut"].append(k)
             if avec_texte:
                 p["texte"].append(k)
-        if essai_vide and cadre.profondeur < self.profondeur_max:
+        if cadre.profondeur < self.profondeur_max:
             for sorte in self.s.sous_buts(self.m, cadre.sorte):
                 types = CIBLE_DE_BUT.get(sorte)
                 cibles = [k for k, e in enumerate(elements) if e["type"] is not None and not e["neuf"] and (types is None or e["type"] in types)]
@@ -846,22 +854,11 @@ class Environnement:
         e = self.ouvert
         noeud = self.executeur.executeur.noeud
         if o["op"] in ("créer", "créer_calque", "renommer"):
-            ident = self.executeur.executeur.neufs[o["id"]]
-            if o["op"] == "créer":
-                x = Neuf(ident, o["id"], o["type"], noeud(o["calque"]), [(r, noeud(c)) for r, c in o["parties"]], dict(o.get("attributs", {})))
-            elif o["op"] == "créer_calque":
-                x = Neuf(ident, o["id"], o["type"], noeud(o["parent"]), [], dict(o.get("attributs", {})), True, o["nom"])
-            else:
-                ancien = noeud(o["nœud"])
-                neuf_ancien = self.neuf_par_id.get(ancien)
-                calque = neuf_ancien.calque if neuf_ancien else self.m.calque_parent(ancien)
-                contexte = neuf_ancien.attributs.get("contexte", "") if neuf_ancien else self.t.attribut(ancien, "contexte") or ""
-                x = Neuf(ident, o["id"], self.type_de(ancien) or "nom", calque, [], {"nom": o["nom"], "contexte": contexte})
-                e.remplaces[ancien] = ident
-            self.neufs[o["id"]] = x
-            self.neuf_par_id[ident] = x
+            ident = self.neufs[o["id"]]
+            if o["op"] == "renommer":
+                e.remplaces[noeud(o["nœud"])] = ident
             e.neufs.append(o["id"])
-            e.fichiers.add(self.fichier_de(x.calque))
+            e.fichiers.add(self.fichier_de(self.calque_de(ident)))
             self._vu(ident)
         elif o["op"] in ("lier", "délier"):
             de, vers = noeud(o["de"]), noeud(o["vers"])
@@ -906,12 +903,8 @@ class Environnement:
         t2 = time.perf_counter()
         cout["lecture"] += round((t1 - t0) * 1e6)
         cout["takalaya"] += round((t2 - t1) * 1e6)
-        x = Neuf(cree, o["id"], creation["type"], creation["calque"], [(r, ex.noeud(c)) for r, c in creation["parties"]],
-                 dict(creation["attributs"]), bruts=bruts)
-        self.neufs[o["id"]] = x
-        self.neuf_par_id[cree] = x
         self.ouvert.neufs.append(o["id"])
-        self.ouvert.fichiers.add(self.fichier_de(x.calque))
+        self.ouvert.fichiers.add(self.fichier_de(creation["calque"]))
         self._vu(cree)
         self._oublier_les_courts()
         self.ouvert.ecritures += 1
@@ -956,10 +949,7 @@ class Environnement:
         parties = [[r, x] for r, x in simples.items()] + [[f"{b}#{k}", x] for b, l in rangs.items() for k, x in enumerate(l, 1)]
         changes = {f"attribut:{c}" for c in o["attributs"]}
         bruts = [(r, c) for r, c in self.attributs_bruts(source) if r not in changes]
-        if source in self.neuf_par_id:                       # les attributs écrits en texte d'un nœud neuf
-            attributs = {**{k: v for k, v in self.neuf_par_id[source].attributs.items() if f"attribut:{k}" not in changes}, **o["attributs"]}
-        else:
-            attributs = dict(o["attributs"])
+        attributs = dict(o["attributs"])
         creation = {"op": "créer", "id": o["id"], "type": self.type_de(source), "calque": self.calque_de(source), "parties": parties,
                     "attributs": attributs}
         if o.get("texte") is not None:
@@ -967,11 +957,10 @@ class Environnement:
         return creation, bruts
 
     def fichier_de(self, n: int) -> int | None:
-        if n in self.neuf_par_id:
-            x = self.neuf_par_id[n]
-            if x.est_calque and x.type_ == "fichier":
+        if self.est_neuf(n):
+            if self.est_calque(n) and self.type_de(n) == "fichier":
                 return n
-            return self.fichier_de(x.calque)
+            return self.fichier_de(self.calque_de(n))
         if self.t.type_de(n) == "fichier":
             return n
         return self.t.calque_fichier(n)
@@ -983,8 +972,6 @@ class Environnement:
         mots = texte.split()
         sorte, cible = mots[1], self._pointeur(mots[2])
         cadre = self.cadre
-        if self.ouvert.ecritures:
-            return "erreur", "l'essai en cours n'est pas vide : essayer ou rembobiner d'abord"
         if cadre.profondeur >= self.profondeur_max:
             return "erreur", f"profondeur {self.profondeur_max} atteinte"
         if sorte not in self.s.sous_buts(self.m, cadre.sorte):
@@ -997,7 +984,9 @@ class Environnement:
         nom = f"sous-tâche:{self.sous_taches_ouvertes}"
         t0 = time.perf_counter()
         calque = self.journal.sous_calque(cadre.calque, nom)
-        sous = Cadre(calque, 0, sorte, args, cible, cadre.profondeur + 1, nom, site=cible)
+        if self.ouvert.ecritures:                          # l'essai en cours est gardé : la sous-tâche part de là (takalaya D113)
+            self._garder()
+        sous = Cadre(calque, 0, sorte, args, cible, cadre.profondeur + 1, nom, site=cible, repere=self.m.version_step_count(self.v_code))
         sous.but = self.ecrire_but(calque, args)
         cout["faits"] += round((time.perf_counter() - t0) * 1e6)
         self.pile.append(sous)
@@ -1010,8 +999,12 @@ class Environnement:
         verdict = mots[1] if len(mots) > 1 else "fait"
         if verdict not in VERDICTS_DE_RENDU:
             return "erreur", f"verdict inconnu : {verdict}"
-        if self.ouvert.ecritures:
-            return "erreur", "l'essai en cours n'est pas vide : essayer ou rembobiner d'abord"
+        cadre = self.cadre
+        if verdict == "échec":                             # ce que la (sous-)tâche a écrit est jeté : retour à son ouverture (D111)
+            if self.ouvert.ecritures or self.m.version_step_count(self.v_code) > cadre.repere:
+                self._revenir_a(cadre.repere)
+        elif self.ouvert.ecritures:                        # ce qu'elle a écrit est gardé
+            self._garder()
         cadre = self.pile.pop()
         resume = F.couper(self.journal.rendre(cadre.but), 90)
         if not self.pile:                                   # la tâche racine : la tâche est rendue
@@ -1028,12 +1021,9 @@ class Environnement:
         if not self.ouvert.ecritures:
             return "erreur", "l'essai en cours est vide"
         t0 = time.perf_counter()
-        self.m.commit_version(self.v_code)
-        cout["takalaya"] += round((time.perf_counter() - t0) * 1e6)
         n = self.ouvert.ecritures
-        self.gelees.append(self.ouvert)
-        self.ouvert = Etape()
-        self.etape += 1
+        self._garder()
+        cout["takalaya"] += round((time.perf_counter() - t0) * 1e6)
         return "ok", f"essai gardé ({n} écritures) : étape {self.etape}"
 
     def action_rembobiner(self, texte: str, cout: dict):
@@ -1043,19 +1033,39 @@ class Environnement:
         self.m.rewind_version(self.v_code)
         cout["takalaya"] += round((time.perf_counter() - t0) * 1e6)
         n = self.ouvert.ecritures
-        for k in self.ouvert.neufs:                    # les nœuds neufs de l'essai jeté n'existent plus
-            x = self.neufs.pop(k)
-            self.neuf_par_id.pop(x.identifiant, None)
-            self.executeur.executeur.neufs.pop(k, None)
-            if x.identifiant in self.vus:
-                self.vus.remove(x.identifiant)
-            if self.courant == x.identifiant:
-                self.courant = self.cadre.cible
+        self._oublier([self.ouvert])
+        return "ok", f"essai jeté ({n} écritures)"
+
+    def _oublier(self, etapes: list[Etape]) -> None:
+        """Après un retour arrière : les noms `$k` des nœuds des étapes jetées sont rendus (takalaya a effacé les nœuds), ils sortent des
+        VUS ; le nœud en cours revient à la cible du cadre s'il en était un."""
+        for etape in etapes:
+            for k in etape.neufs:
+                ident = self.neufs.pop(k, None)
+                if ident in self.vus:
+                    self.vus.remove(ident)
+                if ident is not None and self.courant == ident:
+                    self.courant = self.cadre.cible
         self.ouvert = Etape()
         self._courts.clear()
         self._touchees = None
         self.modifications += 1
-        return "ok", f"essai jeté ({n} écritures)"
+
+    def _garder(self) -> None:
+        """L'essai en cours devient une étape gardée de la version du code (`commit_version`)."""
+        self.m.commit_version(self.v_code)
+        self.gelees.append(self.ouvert)
+        self.ouvert = Etape()
+        self.etape += 1
+
+    def _revenir_a(self, k: int) -> None:
+        """La version du code revient à sa k-ième étape gardée (takalaya D111, `rewind_to`) : les étapes gardées après elle et l'essai en
+        cours sont jetés."""
+        self.m.rewind_to(self.v_code, k)
+        jetees = self.gelees[k:] + [self.ouvert]
+        self.gelees = self.gelees[:k]
+        self.etape = k
+        self._oublier(jetees)
 
     def action_lancer_tests(self, texte: str, cout: dict):
         """Les vérifications du cadre courant : le contrôle de son but (lu sur le texte rendu par la version), la compilation des fichiers

@@ -70,9 +70,7 @@ class Monde:
     copie: Path | None
     nom: str
     mesure: dict = field(default_factory=dict)
-    _parents: dict[int, tuple[int, str]] | None = None
     _chemins: dict[int, list[str]] = field(default_factory=dict)
-    _parents_faits: set[int] = field(default_factory=set)
 
     @property
     def m(self):
@@ -107,36 +105,37 @@ class Monde:
         return self._chemins[noeud]
 
     def parent(self, noeud: int) -> tuple[int, str] | None:
-        """Le parent de structure d'un nœud et le rôle par lequel il le contient (takalaya n'a pas de lecture « le parent d'un nœud » : voir
-        les APIs manquantes de PLAN-REFLEXION §10) ; l'index est calculé fichier par fichier, au premier besoin (≈ 0,1 s par fichier)."""
-        fichier = self.t.calque_fichier(noeud)
-        if fichier is None:
+        """Le parent de structure d'un nœud de la base et le rôle par lequel il le contient (takalaya D110, `structure_parent`).
+
+        `structure_parent` ne voit pas les parties qu'un calque vise alors qu'elles sont rangées dans le calque au-dessus de lui : le nom
+        d'une fonction (`def f` : le `nom` est rangé dans le fichier), son annotation de retour, ses décorateurs, les bases d'une classe
+        (5 225 nœuds sur les 374 408 de `poc/`, PLAN-REFLEXION §11.6) : pour eux, le calque qui les vise par l'un de ces rôles (un lien
+        entrant). Un fichier ou un dossier n'a pas de parent ici (la vue ne monte pas au-dessus d'un fichier)."""
+        t, m = self.t, self.m
+        if t.type_de(noeud) in ("fichier", "dossier", "projet"):
             return None
-        if self._parents is None:
-            self._parents = {}
-        if fichier not in self._parents_faits:
-            debut = time.perf_counter()
-            for n in sorted(self.t.noeuds_du_fichier[fichier]):
-                for role, enfant in parties_de(self.t, n):
-                    self._parents.setdefault(enfant, (n, role))
-            self._parents_faits.add(fichier)
-            self.mesure["index des parents (s)"] = round(self.mesure.get("index des parents (s)", 0) + time.perf_counter() - debut, 2)
-        return self._parents.get(noeud)
+        trouve = m.structure_parent(noeud)
+        if trouve is not None:
+            return trouve[0], self.noms_de_role.get(trouve[1], trouve[1])
+        for role, identifiant in self.roles_de_calque:
+            for source in m.sources_in_family(noeud, t.stats, identifiant):
+                if t.type_de(source) in TYPES_CALQUES and not m.is_compound(source):
+                    return source, role
+        return None
 
-    def figer(self, chemin: Path) -> None:
-        """Sauve la base telle qu'elle est (avant toute tâche) : `recharger` la remet avant chaque tâche, pour que la même tâche rende les
-        mêmes ids quel que soit ce qui a tourné avant dans le processus (takalaya ne rend pas les ids d'une version jetée)."""
-        chemin.parent.mkdir(parents=True, exist_ok=True)
-        self.m.save(str(chemin))
-        self._fige = chemin
+    @property
+    def noms_de_role(self) -> dict[int, str]:
+        if "_noms_de_role" not in self.__dict__:
+            self._noms_de_role = {v: k for k, v in self.t.roles.items()}
+        return self._noms_de_role
 
-    def recharger(self, tk) -> None:
-        """La base d'avant toute tâche (`figer`), rechargée (≈ 0,6 s pour `poc/` entier) ; les lectures du traducteur suivent."""
-        if getattr(self, "_fige", None) is None:
-            return
-        self.t.m = tk.Takalaya.load(str(self._fige))
-        self.repondeur.m = self.t.m
-        self.t._schema_reflexion = None
+    @property
+    def roles_de_calque(self) -> list[tuple[str, int]]:
+        """Les rôles par lesquels un calque vise une partie rangée au-dessus de lui : `nom`, `retour`, `décorateur#k`, `base#k`."""
+        if "_roles_de_calque" not in self.__dict__:
+            self._roles_de_calque = sorted((nom, i) for nom, i in self.t.roles.items()
+                                           if nom.partition("#")[0] in ("nom", "retour", "décorateur", "base"))
+        return self._roles_de_calque
 
     def octets(self, fichier: int) -> bytes:
         """Le texte source d'un calque fichier en octets (gardé : `m.source` recopie le texte à chaque appel)."""
@@ -145,13 +144,6 @@ class Monde:
         if fichier not in self._octets:
             self._octets[fichier] = (self.m.source(fichier) or "").encode("utf-8")
         return self._octets[fichier]
-
-    def indexer_les_parents(self) -> None:
-        """L'index des parents de tous les fichiers, d'un coup (≈ 20 s pour `poc/`) : hors du coût des pas."""
-        for f in sorted(self.fichiers.values()):
-            noeuds = self.t.noeuds_du_fichier[f]
-            if noeuds:
-                self.parent(min(noeuds))
 
     def fichier_de(self, noeud: int) -> int | None:
         return self.t.calque_fichier(noeud)

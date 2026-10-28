@@ -104,3 +104,69 @@ copié dans `poc/data/reflexion/takalaya-6d9d00b/takalaya.so`. Avec lui, les 18 
 3. `rewind_to` (D111), `import_schema` (D115) : pas employés. Le schéma de réflexion redéclaré à la place d'`import_schema` change le
    nombre d'ids alloués, donc tous les ids des nœuds neufs (`$1 = #490131`) : les trajectoires ne pourraient pas être identiques ;
    `rewind_to` ne sert pas tant que chaque sous-tâche garde son essai avant d'être rendue (la discipline du §10.2).
+
+### 2.6 — L'essai des trois familles de recherche (06 h 15, instantané `ae2d2a5`, 16 fautes, module de `data/code_python/v3/`)
+
+176 tâches, 4 752 pas, **4 752 dans le masque** ; 10 min 39 s sur 8 processus. Fautes : 13 / 16 trouvées (la fonction corrigée est la
+fautive dans les 13 ; le texte redevient l'original dans 12 — une inversion ailleurs fait aussi passer les tests) ; médiane 73 pas,
+17 impasses, 3 fonctions examinées, 9 inversions essayées ; les 3 échecs : la faute est au-delà des bornes (8 fonctions, 25 essais).
+Noms morts : 117 / 118 décisions justes (mort 24 / 25, lu 60 / 60, appelé 30 / 30, écrit ailleurs 3 / 3). Ordre : 42 / 42. Fenêtre :
+au plus 1 788 jetons. Partage : 0 fichier et 0 fonction en commun entre train, dev et test.
+
+Un défaut trouvé : un essai d'inversion peut faire une boucle infinie (`while i < n` → `while i <= n`) ; pytest attendait 600 s. Les
+essais et le tri des fautes ont maintenant un délai de 60 s (`controles.DELAI_DE_RECHERCHE`) : au-delà, rien n'a tourné, l'essai échoue.
+
+### 2.7 — Les APIs de takalaya `main` `4a0d05f`, adoptées (06 h 30, demande du coordinateur)
+
+Mon module : `poc/data/reflexion/takalaya-4a0d05f/takalaya.so` (clone de GitHub dans le scratchpad, `cargo build --release --features
+python`, 33 s), chargé par `reflexion/module.py` (`charger()`). Le jeu v2 et les tests de réflexion l'emploient. **Conséquence pour les
+autres** : l'environnement de `poc/reflexion/` demande désormais ce module ; un appelant qui lui passe celui de `data/code_python/v3/`
+(03 h 56 : sans `own_ids`, `rewind_to`, `structure_parent`, `import_schema`) échoue — c'est le cas de `tests/test_pilote_code.py`, qui
+joue l'environnement vivant avec ce module-là (le pilote sur le code emploie sinon son gel `9f51f22`).
+
+Les contournements retirés de `poc/reflexion/`, chacun avec sa preuve :
+1. **le rechargement de la base avant chaque tâche** (`Monde.figer`, `Monde.recharger`, `base.rkyv`) → les deux versions s'ouvrent avec
+   `own_ids=True` (D112) ; les ouvriers jouent leurs tâches à la suite dans la base héritée du principal. Les ids des nœuds neufs sont
+   ceux de la version (`$1 = #2147483649` au lieu de `#490131`) ;
+2. **la table `Neuf`** (type, calque, parties, attributs, nom de chaque nœud créé) → les lectures de version : `version_head`,
+   `version_calque_type`, `version_is_calque`, `version_calque_parent`, `version_parts`, `version_name`, `version_exists` ; un nœud neuf
+   est un id de la plage de la version encore vivant ; les noms `$k` sont la table de l'exécuteur de `code_python`. Un écart d'ordre :
+   `version_parts` rend les parties dans l'ordre des ids de rôle, la table les gardait dans l'ordre de l'opération ; la vue d'un nœud
+   neuf les montre maintenant dans l'ordre canonique de `parties_de` (rôle, puis rang ; les attributs par nom) — la référence de la
+   preuve a reçu le même ordre avant la passe ;
+3. **`Monde.parent` et son index** (construit fichier par fichier, 30,5 s sur `poc/`) → `structure_parent` (D110), complété pour les
+   parties qu'un calque vise depuis le calque au-dessus (le `nom` d'une fonction, `retour`, `décorateur#k`, `base#k` : un lien entrant
+   de l'un de ces rôles). Prouvé sur les 374 408 nœuds de `poc/` : **0 différence avec l'ancien index, 0,7 s** ;
+4. **la discipline « essai vide pour ouvrir ou rendre »** → `ouvrir_sous_tâche` garde l'essai en cours s'il n'est pas vide et note
+   `version_step_count` ; `rendre échec` revient à cette étape (`rewind_to`, D111, D113), même si la sous-tâche a gardé des essais
+   entre-temps ; `rendre fait` garde l'essai en cours. Le masque permet donc `rendre` et `ouvrir_sous_tâche` à tout pas (test
+   `test_une_sous_tache_en_echec_revient_a_son_ouverture`) ;
+5. **les rôles de `résultat_de_test` redéclarés** dans `schéma:réflexion` → `schéma:exécution` déclaré comme `code_python.executeurs`
+   le fait et importé (`import_schema`, D115) ; le fait emploie ses rôles et son gabarit.
+
+Ce qui reste, et pourquoi : **`Etape.liens`** (les liens qu'une étape a ajoutés ou retirés, pour la vue d'un calque). `version_links_typed`
+(D109) rend, après un `remplacer` dans une instruction, l'instruction reconstruite par takalaya (D78, un id neuf) là où la vue montre
+celle de la base avec « remplacé dans la version par » : 369 lectures sur 2 852 diffèrent pendant les tests. L'adopter changerait les
+vues ; c'est une décision de conception, pas un contournement.
+
+**La preuve des retraits** (06 h 45). Deux passes du jeu avec le même module `4a0d05f`, les mêmes arguments, dans deux arbres propres :
+**X**, le code d'avant les retraits (`Neuf`, l'index des parents, la discipline de l'essai vide, la base rechargée avant chaque tâche,
+les rôles redéclarés) avec les versions à ids propres et l'ordre canonique des parties d'un nœud neuf ; **F**, le code sans ces
+contournements. Comparaison pas pour pas (`comparer.py` du scratchpad) de l'action, du retour, de la fenêtre, des éléments et de « dans le
+masque » :
+- échantillon des familles du §10 (`--limite 240` : 123 paramètre, 66 renommage, 33 remplacement, 12 commits) : **234 trajectoires,
+  9 796 pas : actions, retours, éléments, verdicts identiques** ; la fenêtre diffère sur 2 pas d'une trajectoire (un commit) : un nœud neuf
+  à attribut en liste s'affichait `opérateurs=['==']` (la valeur Python de la table) et s'affiche `opérateurs#1===`, la forme des nœuds de
+  la base ;
+- les trois familles de recherche (16 fautes, 118 noms, 42 ordres) : **176 trajectoires, 4 752 pas, 0 différence** ;
+- le masque diffère sur 4 897 et 1 280 pas, par construction : `rendre` et `ouvrir_sous_tâche` sont permis à tout pas ;
+- le coût médian d'un pas (fenêtre + masque + action + faits) : 3,2 ms (X) → 2,1 ms (F), p95 7,6 → 3,9 ms ; la passe : 649 → 554 s.
+
+Deux défauts que le nouveau module a montrés (il vérifie les règles sur un lien écrit dans une version, D114) :
+1. **l'enveloppe des remplacements** était créée avec `asynchrone=False`, un attribut sans règle dans `schéma:python` (aucune fonction de
+   `poc/` n'est asynchrone) : l'ancien module l'acceptait sans rien dire, le nouveau refuse (les 33 remplacements de l'échantillon
+   échouaient dans X comme dans F). Corrigé : l'attribut n'est écrit que si la grammaire l'accepte, et le masque vérifie les attributs de
+   `créer_calque` ;
+2. **le rejeu des commits par `code_python/differences.py`** (ligne 437, `créer_calque` écrit chaque attribut du calque neuf) est refusé
+   de même pour 6 des 18 commits de l'échantillon (« le type #62 n'accepte pas le rôle #2334 ») : ces commits sont écartés de la tâche
+   (`exclues` du résumé). Pas corrigé ici : `poc/code_python/` est à un autre agent.

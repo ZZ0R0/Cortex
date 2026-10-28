@@ -15,10 +15,10 @@ import textwrap
 
 import pytest
 
-from code_python.vers_v3 import charger_takalaya_v3
+from reflexion.module import CHEMIN, charger
 
-tk = charger_takalaya_v3()
-pytestmark = pytest.mark.skipif(tk is None, reason="takalaya V3 absent (poc/data/code_python/v3/takalaya.so)")
+tk = charger()
+pytestmark = pytest.mark.skipif(tk is None, reason=f"takalaya de la réflexion absent ({CHEMIN})")
 
 A = '''\
 FACTEUR = 3
@@ -66,7 +66,6 @@ def monde(tmp_path_factory):
         (racine / chemin).parent.mkdir(parents=True, exist_ok=True)
         (racine / chemin).write_text(texte, encoding="utf-8")
     m = monde_du_poc(tk, racine, "essai")
-    m.figer(racine / "base.rkyv")
     m.racine_disque = racine
     return m
 
@@ -81,7 +80,6 @@ def jouer(monde, tache, avec_tests=False):
     from reflexion.controles import lanceur
     from reflexion.environnement import Environnement
     from reflexion.solveurs import resoudre
-    monde.recharger(tk)
     tests = lanceur(monde.racine_disque, tache["cibles_pytest"], {}) if avec_tests else None
     env = Environnement(monde, tache, lanceur_de_tests=tests)
     r = resoudre(env, tache)
@@ -159,7 +157,6 @@ def test_renommage_et_remplacement(monde, index):
 
 def test_rembobiner_rend_le_texte_d_avant_et_garde_le_fait(monde):
     from reflexion.environnement import Environnement
-    monde.recharger(tk)
     f = monde.repondeur.calque("poc/pkg/a.py", "triple")
     tache = {"id": "essai-rembobiner", "but": {"sorte": "ajouter_paramètre", "cible": f, "nom": "strict", "valeur": "False"},
              "contrôle": {}, "cibles_pytest": []}
@@ -170,11 +167,11 @@ def test_rembobiner_rend_le_texte_d_avant_et_garde_le_fait(monde):
         assert env.agir(f"<op> créer $2 paramètre dans=#{f} nom:$1 nom=strict sorte=mot_clé_seul </op>").startswith("ok")
         assert env.agir(f"<op> lier #{f} paramètre#2 $2 </op>").startswith("ok")
         assert "def triple(y, *, strict):" in env.m.render_source(monde.fichiers["poc/pkg/a.py"], env.v_code)
-        assert env.agir("rendre fait").startswith("erreur")              # un essai non vide ne se rend pas
+        assert env.agir("rendre peut-être").startswith("erreur")          # un verdict hors de la liste
         assert env.agir("rembobiner").startswith("ok")
         assert env.m.render_source(monde.fichiers["poc/pkg/a.py"], env.v_code) == avant
         retours = [env.journal.rendre(x) for x in env.journal.membres(env.journal.racine, "retour")]
-        assert len(retours) == 5 and retours[3].startswith("rendre fait → erreur")   # le retour reste après le retour arrière
+        assert len(retours) == 5 and retours[3].startswith("rendre peut-être → erreur")   # le retour reste après le retour arrière
         assert env.agir("<op> lier #1 rôle_inconnu #2 </op>").startswith("erreur")
         # un refus du schéma revient en noms lisibles
         refus = env.agir(f"<op> créer $3 argument_nommé dans=#{f} corps#1:#{f} nom=x </op>")
@@ -197,7 +194,6 @@ def test_fenetre_bornee_et_masque(monde, index):
     # une action hors du masque est reconnue comme telle
     from reflexion.environnement import Environnement
     from reflexion.solveurs import dans_le_masque
-    monde.recharger(tk)
     env = Environnement(monde, tache)
     try:
         obs = env.observer()
@@ -254,3 +250,35 @@ def test_lecture_pour_le_pilote(monde, index, tmp_path):
     for e in liste:
         assert e["masque_sortes"][SORTES_DU_PILOTE.index(e["sorte"])], e["sorte"]      # la sorte choisie est permise
         assert all(0 <= k < len(e["éléments"]) for k in e["pointeurs"])
+
+
+def test_une_sous_tache_en_echec_revient_a_son_ouverture(monde, index):
+    """takalaya D111, D113 : `ouvrir_sous_tâche` garde l'essai en cours (s'il n'est pas vide) et note le nombre d'étapes gardées ; `rendre
+    échec` y revient (`rewind_to`), même si la sous-tâche a gardé des essais entre-temps ; ce que la racine a écrit avant reste."""
+    from reflexion.environnement import Environnement
+    from reflexion.taches import taches_parametre
+    tache = une(taches_parametre(index), fonction="double", erreur=None)
+    f = tache["but"]["cible"]
+    env = Environnement(monde, tache)
+    try:
+        chemin = "poc/pkg/b.py"
+        avant_b = env.m.render_source(monde.fichiers[chemin], env.v_code)
+        assert env.agir(f"<op> créer $1 nom dans=#{f} nom=strict contexte=paramètre </op>").startswith("ok")
+        assert env.agir(f"<op> créer $2 paramètre dans=#{f} nom:$1 nom=strict sorte=mot_clé_seul </op>").startswith("ok")
+        assert env.agir(f"<op> lier #{f} paramètre#2 $2 </op>").startswith("ok")
+        appel = next(int(s) for s, (c, _) in tache["contrôle"]["sites"].items() if c == chemin)
+        assert env.agir(f"ouvrir_sous_tâche mettre_à_jour_appel #{appel} nom=strict valeur=False").startswith("ok")   # essai non vide : gardé
+        assert env.etape == 1 and env.cadre.repere == 1
+        calque = env.calque_de(appel)
+        assert env.agir(f"<op> créer $3 littéral dans=#{calque} texte=False sorte=bool </op>").startswith("ok")
+        assert env.agir(f"<op> créer $4 argument_nommé dans=#{calque} valeur:$3 nom=strict </op>").startswith("ok")
+        assert env.agir(f"<op> copier $5 #{appel} mot_clé#1:$4 </op>").startswith("ok")
+        assert env.agir(f"<op> remplacer #{appel} $5 </op>").startswith("ok")
+        assert env.agir("essayer").startswith("ok") and env.etape == 2
+        assert "strict=False" in env.m.render_source(monde.fichiers[chemin], env.v_code)
+        assert env.agir("rendre échec").startswith("ok")
+        assert env.etape == 1 and "$5" not in env.neufs and "$1" in env.neufs
+        assert env.m.render_source(monde.fichiers[chemin], env.v_code) == avant_b
+        assert "def double(x, *, strict):" in env.m.render_source(monde.fichiers["poc/pkg/a.py"], env.v_code)
+    finally:
+        env.fermer()
