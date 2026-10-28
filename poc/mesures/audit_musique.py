@@ -126,7 +126,8 @@ def preparer(faits_chemin: Path = FAITS, jeu: Path = DONNEES / "jeux" / "musique
     base = rejoueur = None
     if tracer:
         import takalaya
-        base = takalaya.Takalaya.load(str(base_chemin))
+        # `Archive.open` (second audit d'optimisation §1.6) : lecture seule, par mmap, sans copier la base en mémoire.
+        base = takalaya.Archive.open(str(base_chemin))
         rejoueur = RejoueurMusique()
     lignes = []
     for f in fiches:

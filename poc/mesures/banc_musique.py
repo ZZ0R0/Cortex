@@ -459,7 +459,8 @@ def main(argv: list[str] | None = None) -> None:
     import takalaya
 
     t0 = time.time()
-    base = takalaya.Takalaya.load(str(args.base))
+    # `Archive.open` (second audit d'optimisation §1.6) : lecture seule, par mmap, sans copier la base en mémoire.
+    base = takalaya.Archive.open(str(args.base))
     print(f"base chargée en {time.time() - t0:.1f} s : {base.notion_count():,} notions")
     questions = lire_questions(args.jeu, args.limite)
     t0 = time.time()

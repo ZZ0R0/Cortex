@@ -141,7 +141,8 @@ def main(argv: list[str] | None = None) -> None:
     args = p.parse_args(argv)
     import takalaya
 
-    base = takalaya.Takalaya.load(str(args.base))
+    # `Archive.open` (second audit d'optimisation §1.6) : lecture seule, par mmap, sans copier la base en mémoire.
+    base = takalaya.Archive.open(str(args.base))
     chemin = args.base.with_suffix(".plongements.npz")
     if chemin.exists() and not args.recalculer:
         pl = Plongements.charger(chemin)

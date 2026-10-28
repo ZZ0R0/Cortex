@@ -162,8 +162,9 @@ def main(argv: list[str] | None = None) -> None:
         return
     if a.commande == "evenements":
         import takalaya
-        temoin = takalaya.Takalaya.load(str(a.temoin)) if a.temoin else None
-        lignes = tirer_evenements(takalaya.Takalaya.load(str(a.base)), a.source, a.verbe, a.n, a.graine, temoin)
+        # `Archive.open` (second audit d'optimisation §1.6) : lecture seule, par mmap, sans copier les bases en mémoire.
+        temoin = takalaya.Archive.open(str(a.temoin)) if a.temoin else None
+        lignes = tirer_evenements(takalaya.Archive.open(str(a.base)), a.source, a.verbe, a.n, a.graine, temoin)
     else:
         lignes = tirer_faits(a.source, a.n, a.graine, a.dossier)
     ecrire_a_juger(lignes, a.sortie)

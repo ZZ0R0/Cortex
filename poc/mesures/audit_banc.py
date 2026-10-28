@@ -387,7 +387,8 @@ def main(argv: list[str] | None = None) -> None:
     import takalaya
     fiches = [json.loads(ligne) for ligne in open(args.fiches, encoding="utf-8")]
     totaux = json.loads(args.fiches.with_suffix(".totaux.json").read_text(encoding="utf-8"))
-    base = takalaya.Takalaya.load(str(args.base))
+    # `Archive.open` (second audit d'optimisation §1.6) : lecture seule, par mmap, sans copier la base en mémoire.
+    base = takalaya.Archive.open(str(args.base))
     jugements = lire_jugements(args.jugements)
     if args.vague == 2:
         # le taux « écrit juste » : les 100 fiches de la première vague (99 % justes), sans retracer

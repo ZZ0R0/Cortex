@@ -238,7 +238,9 @@ def compter_groupes_des_parts(parts: list[Path], processus: int) -> tuple[set[st
     compteur: Counter = Counter()
     documents_par_part: list[int] = []
     with mp.Pool(processus) as pool:
-        for n, partiel, _ in pool.imap(vt._travail_groupes, [str(p) for p in parts]):
+        # `*_` : depuis b11a7e5 (28 octobre 2026), `_travail_groupes` rend aussi les tailles des documents (4 valeurs au lieu de 3) ;
+        # le dépaquetage à 3 levait « too many values to unpack » (trouvé par le rejeu d'audit_musique).
+        for n, partiel, *_ in pool.imap(vt._travail_groupes, [str(p) for p in parts]):
             documents_par_part.append(n)
             compteur.update(partiel)
     return {f for f, n in compteur.items() if n >= SEUIL_GROUPE and forme_utile(f)}, documents_par_part
@@ -742,7 +744,8 @@ def main(argv: list[str] | None = None) -> None:
     import takalaya
     from mesures.banc_extracteur import phrase_porteuse
     questions = json.loads(args.jeu.read_text(encoding="utf-8"))
-    base = takalaya.Takalaya.load(str(args.base))
+    # `Archive.open` (second audit d'optimisation §1.6) : lecture seule, par mmap, sans copier la base en mémoire.
+    base = takalaya.Archive.open(str(args.base))
     rejoueur = Rejoueur()
     a_tracer: list[tuple[dict, str, str, str, str, str, str]] = []
     if args.sujet:

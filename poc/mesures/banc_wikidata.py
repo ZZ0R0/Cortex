@@ -224,7 +224,8 @@ def main(argv: list[str] | None = None) -> None:
     faits = [f for f in tous if f["sorte"] == "sujet" and (a.tous or f["garde_par_filtre"])][: a.limite]
     valeurs = None if str(a.valeurs_vraies) == "-" else ValeursVraies(a.valeurs_vraies)
     debut = time.time()
-    base = takalaya.Takalaya.load(str(a.base))
+    # `Archive.open` (second audit d'optimisation §1.6) : lecture seule, par mmap, sans copier la base en mémoire.
+    base = takalaya.Archive.open(str(a.base))
     nouvelles: set[str] = set()
     if a.relations_v2:
         from mesures.banc_extracteur import RELATIONS_TAKALAYA

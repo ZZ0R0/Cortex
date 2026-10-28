@@ -32,6 +32,7 @@ données. Les deux bases sont comparées par `cmp` à la base canonique `poc/dat
 | §1.7 `compose` | `compose.py --jeu dev.json` (12 576 questions), 16 ouvriers | 11,7 / 12,1 s réelles (réponses 5 s) | 7,3 / 8,7 / 8,9 s (réponses 3 s) | `.jsonl` identique (`cmp`) ; 8 031 exacts (63,9 %) |
 | §1.7 couverture | `couverture.py` sur le dev, 16 ouvriers | 41,6 s réelles | 13,5 / 17,5 s | `.txt` identique, `.json` identique hors durée et chemin du jeu |
 | §1.6 `Archive.open` | ouverture de la base dans le banc, `compose`, la couverture | `load` 1,0–1,2 s (2wiki-contextes), 6,3 s (2wiki-tout) | 0,0 s | voir les lignes du dessus |
+| §1.6 `Archive.open` | 13 autres programmes en lecture seule (détail au §4), chacun lancé sur une petite tâche dans les deux arbres | ex. `tracer_fait` 4,1 s / 1 119 Mo, `generer` 2,3 s / 960 Mo, `depart` 10,1 s / 1 949 Mo | 2,7 s / 451 Mo, 0,3 s / 221 Mo, 6,4 s / 1 583 Mo | toutes les sorties identiques (`cmp`), ou égales hors durées et chemins |
 
 ## 1. §1.2 — le `Mot` gelé (`poc/cortex/extraction.py`) — FAIT
 
@@ -153,6 +154,48 @@ complète dans l'arbre propre : 488 passés.
   en cours sur `ingestion/entites.py`).
 - La couverture : à froid, un ouvrier recalcule les voisinages que la boucle unique gardait d'une question à l'autre (`Chemins.cache`) :
   800 questions à froid ~5 s contre ~2 s au chaud. D'où ×3 seulement à 16 ouvriers, et rien de plus à 32.
+
+## 4. §1.6 — les autres programmes qui ne font que lire : `Archive.open` — FAIT
+
+**Ce qui a été fait.** `takalaya.Takalaya.load` (copie de la base en mémoire : 0,9 s et 433 Mo sur 2wiki-contextes, 4,8 s et 1,7 Go sur
+2wiki-tout) remplacé par `takalaya.Archive.open` (mmap, 0 s, pages partagées entre processus) dans les programmes qui ne font que lire.
+Pour chacun, les méthodes appelées sur la base (et dans les modules auxquels elle est passée) ont été comparées à `dir(Archive)` : aucune
+n'est absente de l'archive.
+
+**Preuve, programme par programme** (lancé dans `arbre-avant` puis `arbre-apres`, sorties dans le dossier temporaire, comparées par
+`cmp` ; « égal » = identique hors durées affichées et chemins des deux arbres) :
+
+| programme | tâche lancée | sorties comparées | résultat | temps / pic avant → après |
+|---|---|---|---|---|
+| `intellect/depart.py` | 500 questions du dev | `depart.json`, sortie écran | égal (seuls `temps_par_question_ms` et `temps_titres_ms` diffèrent) | 10,1 s / 1 949 Mo → 6,4 s / 1 583 Mo |
+| `jeux/generer.py` | 3 000 questions générées | `gen.jsonl` | identique | 2,3 s / 960 Mo → 0,3 s / 221 Mo |
+| `intellect/sans_modele.py` | 500 questions du dev | `dev.json.reponses.jsonl` | identique | 31,2 → 26,4 s |
+| `intellect/traces.py` | 500 questions générées | `gen.jsonl.traces.jsonl` | identique | 102,9 → 91,2 s |
+| `intellect/ancres.py` | 300 questions du dev | `dev.json.ancres.….jsonl` | identique | 10,5 → 7,8 s |
+| `intellect/plongements.py` | `--recalculer --dimension 32 --iterations 2 --voisins …` | `.plongements.npz` (identique octet pour octet), `.json`, voisins affichés | identique / égal | 7,8 → 5,9 s |
+| `intellect/entrainer_marcheur.py` (`_initialiser`, dans chaque ouvrier « spawn ») | `--preparer --preparer-seulement --limite 300 --processus 4` | fichier des démonstrations | identique | 17,8 s / 1 973 Mo → 16,7 s / 1 766 Mo |
+| `mesures/banc_musique.py` | 300 questions de MuSiQue | `.faits.jsonl`, `.libres.jsonl`, `.famille2wiki.json`, `.txt`, `.json` | identiques (le `.json` diffère par `duree_s`) | 7,9 → 5,9 s |
+| `mesures/tracer_fait.py` | 20 faits tirés des verdicts du banc | sortie | identique | 4,1 s / 1 119 Mo → 2,7 s / 451 Mo |
+| `mesures/banc_wikidata.py` | 300 faits de wikidata-test | `.faits.jsonl`, `.txt`, `.json` | identiques / égal | 14,7 → 10,1 s |
+| `mesures/audit_banc.py` | `preparer` | fiches et totaux | identiques | 1,0 → 1,0 s |
+| `mesures/audit_musique.py` | `preparer` (avec rejeu) | fiches `.jsonl` et `.txt` | identiques | 8,3 → 7,4 s |
+| `mesures/audit_lecteur_v2.py` | `evenements --verbe direct` | `.tsv` | identique | 1,6 s / 962 Mo → 0,4 s / 244 Mo |
+
+Les écarts de temps mêlent le chargement évité et le bruit de la machine (charge 6 à 22 pendant les mesures). Pytest dans l'arbre propre
+avec tous ces changements : 488 passés.
+
+**Découverte : `audit_musique.py preparer` plantait** (avant mon changement, dans les deux arbres) : `mesures/tracer_fait.py:241`
+dépaquetait 3 valeurs de `vers_takalaya._travail_groupes`, qui en rend 4 depuis le commit b11a7e5 de l'agent d'optimisation Python (les
+tailles des documents) ; « too many values to unpack ». Corrigé (`for n, partiel, *_ in …`) ; c'est ce qui a permis la comparaison
+ci-dessus (même correction appliquée dans les deux arbres).
+
+**Gardés en `load`, et pourquoi.**
+- Ils écrivent dans la base : `mesures/editabilite.py` (modifie puis remesure), `cortex/graph_takalaya.py` (`replace`, `save`),
+  `intellect/marcheur.py::charger` (la base qu'il rend est modifiée par `entrainer_marcheur.editabilite` : `replace`, `accumulate`,
+  `compound`).
+- Hors de mon périmètre (confiés à d'autres agents) : `ingestion/precisions.py`, `ingestion/consolidation.py`,
+  `ingestion/entrainer_lecteur.py` (agent d'optimisation Python) ; `intellect/requetes.py`, `mesures/interaction_mesurer.py` (agent du
+  modèle d'interaction) ; `code_python/vers_v3.py` (agent du chantier du code ; il mesure `load` contre `Archive.open` exprès).
 
 ## Ce qui reste
 

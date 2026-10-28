@@ -143,7 +143,8 @@ def main(argv: list[str] | None = None) -> None:
     import takalaya
 
     t0 = time.time()
-    base = takalaya.Takalaya.load(str(args.base))
+    # `Archive.open` (second audit d'optimisation §1.6) : lecture seule, par mmap, sans copier la base en mémoire.
+    base = takalaya.Archive.open(str(args.base))
     questions = generer(base, args.minimum, args.maximum)
     args.sortie.parent.mkdir(parents=True, exist_ok=True)
     with open(args.sortie, "w", encoding="utf-8") as f:

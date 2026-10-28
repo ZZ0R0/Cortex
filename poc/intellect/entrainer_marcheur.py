@@ -61,7 +61,8 @@ _TRAVAIL: dict = {}
 
 def _initialiser(chemin_base: str, mode: str = "plat", sauts: bool = False, depart: str = "titres", demos: str = "courtes", alias_gratuit: bool = True) -> None:
     import takalaya
-    base = takalaya.Takalaya.load(chemin_base)
+    # `Archive.open` (second audit d'optimisation §1.6) : lecture seule, par mmap, sans copier la base en mémoire.
+    base = takalaya.Archive.open(chemin_base)
     _TRAVAIL["graphe"] = Graphe(base, mode=mode, sauts=sauts, alias_gratuit=alias_gratuit)
     _TRAVAIL["depart"] = Depart(base, depart)
     _TRAVAIL["demos"] = demos

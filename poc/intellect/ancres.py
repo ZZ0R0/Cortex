@@ -182,7 +182,8 @@ def main(argv: list[str] | None = None) -> None:
     args = p.parse_args(argv)
     import takalaya
 
-    base = takalaya.Takalaya.load(str(args.base))
+    # `Archive.open` (second audit d'optimisation §1.6) : lecture seule, par mmap, sans copier la base en mémoire.
+    base = takalaya.Archive.open(str(args.base))
     rep = RepondeurAncres(base, args.sauts, args.largeur)
     if args.question:
         print(json.dumps(rep.repondre(args.question), ensure_ascii=False, indent=2))
