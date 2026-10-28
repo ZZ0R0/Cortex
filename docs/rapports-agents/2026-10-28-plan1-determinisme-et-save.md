@@ -11,7 +11,7 @@ redonne pas la base canonique ; (2) `save` est 5 à 20 % plus lent depuis D132 ;
 |---|---|---|
 | 1. séquentiel ≠ canonique | **corrigé** (Cortex, ce rapport §1) | `--processus-ingestion 1` : `cmp` = `2wiki-contextes.rkyv` (264 165 208 octets), par lots nommés et un à un ; avant : 217 114 496 octets, 204 154 événements de moins ; 40 ouvriers : `cmp` = canonique ; test neuf ; pytest 588 passés, 6 sautés |
 | 2. `save` plus lent depuis D132 | en cours | |
-| 3. 399 / 400 du modèle | en cours | |
+| 3. 399 / 400 du modèle | **cause trouvée, correction proposée** (fichier hors de mon périmètre) | la génération sur la carte est déterministe : 7 passages du dev entier (5 processus) identiques caractère pour caractère, 12 mesures de 400 questions identiques sur la génération ; l'écart est dans la relecture : `interface_verifier.lieux_non_atteints` itère un ensemble de chaînes (ordre fixé par `PYTHONHASHSEED`, tiré au hasard à chaque processus) ; dev entier, graines 0 et 1 : 13 lignes sur 12 576 diffèrent (`regles_v2`, `invention`), 0 sur la phrase, les requêtes, le flux |
 
 ## 1. L'ingestion séquentielle redonne la canonique
 
@@ -67,7 +67,59 @@ En cours.
 
 ## 3. Le modèle d'interaction : 399 / 400
 
-En cours.
+**Ce qu'on cherchait.** Après l'échange du module de 10 h 21, un passage de `interaction_mesurer.py modele --limite 400` sur quatre a
+rendu 399 lignes identiques au témoin au lieu de 400 (comparaison de tous les champs), le fichier effacé avant lecture. Trois causes
+possibles côté carte : l'ordre des places, des noyaux non déterministes (bf16, graphes CUDA, `scaled_dot_product_attention`), la
+composition des lots.
+
+**Mesures** (script de la session `repetitions.py` : charge `interaction.pt`, l'exécuteur sur `2wiki-contextes.rkyv` par l'archive, et
+appelle `Interacteur.repondre` — la génération seule — ou `mesurer_modele` — génération, jugement, relecture — ; sorties dans le dossier
+de la session, rien dans `poc/data/mesures/`) :
+
+| série | ce qui est comparé | résultat |
+|---|---|---|
+| 1 processus, 3 passages du dev entier (12 576 questions) | phrase, requêtes et résultats, texte entier du flux | 3 fichiers identiques (même md5) |
+| 4 processus de plus, 1 passage chacun | idem | identiques aux 3 premiers : **7 / 7** |
+| 6 processus × 2 passages de la mesure entière, 400 questions | toutes les colonnes de `mesurer_modele` | 10 fichiers identiques ; **le processus 2 diffère** (ses deux passages entre eux : identiques), ligne 7, colonnes `regles_v2` et `invention` seulement |
+| dev entier, mesure entière, `PYTHONHASHSEED=0` puis `1` | toutes les colonnes | 0 ligne de génération différente ; **13 lignes sur 12 576** diffèrent, toutes par `regles_v2` / `invention` (« lieu non donné : … ») |
+
+Donc la génération sur la carte est déterministe d'une exécution à l'autre (places, lots, graphes CUDA, bf16 compris) ; rien à changer dans
+`poc/intellect/interaction_modele.py`, pas de mode déterministe à payer. (Durées sur la machine chargée par les tests de l'agent du
+pilote : 97 à 140 s par passage du dev entier, au lieu des 39 s mesurés machine libre ; non comparables.)
+
+**La cause.** La ligne 7 : question sur North Marion High School (Oregon) et Seoul High School ; faits lus (North Marion High School
+(Oregon), country, United States), (Seoul High School, country, South Korea) ; phrase « No: North Marion High School (Oregon) is in the
+United States and Seoul High School is in South Korea. ». La règle « lieu non donné » (`poc/intellect/interface_verifier.py`,
+`lieux_non_atteints`) cherche, pour chaque lieu écrit après « in / of / on / at », le dernier sujet nommé avant la préposition. Les
+sujets sont un ENSEMBLE de chaînes (`sujets = {s for s, r, o in connus …}`), et chaque sujet a plusieurs formes cherchées dans la phrase :
+son nom entier et ses mots (« seoul high school », « seoul », « high », « school » ; « north marion high school oregon », « north »,
+« marion », « high », « school », « oregon »). Avant « in South Korea », trois mentions finissent au même caractère (après « School ») :
+« seoul high school » et deux fois « school », l'une pour chaque sujet. `s = next(x[2] for x in avant if x[1] == fin)` prend la PREMIÈRE
+de la liste `mentions`, dont l'ordre suit l'itération de l'ensemble `sujets` ; l'ordre d'itération d'un ensemble de chaînes dépend de
+l'empreinte des chaînes, que Python tire au hasard à chaque processus (`PYTHONHASHSEED`). Reproduit sur cette seule ligne, graines 0 à
+9 : graines 0, 2, 3, 4, 5 → rien ; graines 1, 6, 7, 8, 9 → « South Korea (North Marion High School (Oregon)) ».
+
+**La correction proposée** (non faite : `interface_verifier.py` n'est pas dans mon périmètre — à décider par le propriétaire de la
+relecture) : deux lignes de `lieux_non_atteints` :
+
+```python
+    for s in sorted(sujets):                                                     # au lieu de : for s in sujets:
+    …
+            s = min((x for x in avant if x[1] == fin), key=lambda x: (x[0], x[2]))[2]   # au lieu de : next(x[2] for x in avant if x[1] == fin)
+```
+
+c'est-à-dire : à égalité de fin, la mention la plus longue (celle qui commence le plus tôt : « seoul high school » plutôt que « school »),
+puis le nom. **Mesuré** (sans toucher au fichier : la fonction recompilée dans un script de la session, `lieux_corrige.py`, sur les
+12 576 phrases et faits du dev) : graines 0 à 4, la version actuelle rend 5 empreintes différentes et signale 23 à 28 phrases ; la
+version corrigée rend la même empreinte aux 5 graines et signale 6 phrases. Les phrases qui ne sont plus signalées sont des phrases
+justes où le mauvais sujet avait été pris (« No: Russell High School is in Canada and Westside Christian High School is in the United
+States. » → « Canada (Westside Christian High School) ») ; des 6 qui restent, 4 viennent de « The United States » écrit avec une
+majuscule (un autre défaut, déterministe). Les autres boucles sur des ensembles de `interface_verifier.py` (lignes 882, 891, 1009) n'ont
+fait diverger aucune ligne du dev entre les graines 0 et 1.
+
+**Autre voie, sans toucher au code** : `PYTHONHASHSEED=0` dans l'environnement des mesures (par exemple `poc/lancer.sh`) fixe l'ordre ;
+mais elle change les sorties de la relecture actuelle pour les processus qui tiraient une autre graine (c'est un choix de graine, pas une
+correction), et elle ne vaut que pour les mesures lancées par ce chemin. Non faite.
 
 ## Commits
 
