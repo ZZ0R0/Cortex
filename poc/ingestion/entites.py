@@ -399,17 +399,35 @@ def fusionner_groupes_contigus(mots: list[Mot], connus: set[str], lg_max: int | 
     return _refaire_indices(mots, pris, formes)
 
 
+_PARENTHESE_FINALE = re.compile(r"\s*\([^)]*\)\s*$")
+_ESPACES = re.compile(r"\s+")
+_FORMES_DU_TITRE: dict[str, str] = {}
+FORMES_DU_TITRE_MAX = 100_000   # entrées gardées au plus (≈ 20 Mo) ; au-delà, le cache est vidé
+
+
 def forme_du_titre(titre: str) -> str:
     """Le titre d'un article sous la forme d'une notion : minuscules, sans la parenthèse finale, sans ponctuation d'extrémité.
 
     Exemple : « Charles Saunders (director) » → `charles saunders` ; « Polish-Russian War (film) » → `polish russian war`.
+    Mise en cache (28 octobre 2026) : 8 872 086 appels pour 600 articles de Wikipédia, 75 s sur 910 s sous profileur, et 1 938 804 appels
+    pour le banc ; un même titre revient des milliers de fois par article. Le résultat ne dépend que du titre, sauf pour un titre qui
+    n'est qu'une parenthèse (il lit `CORTEX_SANS_CORRECTION`) : celui-là n'est pas gardé.
     """
-    sans_parenthese = re.sub(r"\s*\([^)]*\)\s*$", "", titre)
+    forme = _FORMES_DU_TITRE.get(titre)
+    if forme is not None:
+        return forme
+    sans_parenthese = _PARENTHESE_FINALE.sub("", titre)
+    garder = bool(sans_parenthese.strip())
     # « (Otto) » : un titre qui n'est qu'une parenthèse garde son contenu (sinon la forme est vide et l'article n'a pas de notion)
-    titre = sans_parenthese if sans_parenthese.strip() or not correction_active("titres") else titre.strip().strip("()")
-    titre = titre.replace("-", " ")  # « Polish-Russian » : l'analyse sépare les mots sur le tiret, la forme fusionnée est « polish russian »
-    titre = titre.replace(",", " ")  # « Siemowit III, Duke of Masovia » : la virgule n'est pas un mot de l'analyse
-    return re.sub(r"\s+", " ", titre).strip().strip(".,;:?!").lower()   # « Why Does Herr R. Run Amok? » : le « ? » n'est jamais un mot
+    texte = sans_parenthese if garder or not correction_active("titres") else titre.strip().strip("()")
+    texte = texte.replace("-", " ")  # « Polish-Russian » : l'analyse sépare les mots sur le tiret, la forme fusionnée est « polish russian »
+    texte = texte.replace(",", " ")  # « Siemowit III, Duke of Masovia » : la virgule n'est pas un mot de l'analyse
+    forme = _ESPACES.sub(" ", texte).strip().strip(".,;:?!").lower()   # « Why Does Herr R. Run Amok? » : le « ? » n'est jamais un mot
+    if garder:
+        if len(_FORMES_DU_TITRE) >= FORMES_DU_TITRE_MAX:
+            _FORMES_DU_TITRE.clear()
+        _FORMES_DU_TITRE[titre] = forme
+    return forme
 
 
 # Les formes courtes (`forme_du_titre`) que plusieurs titres du corpus ingéré partagent : « thomas jefferson » pour « Thomas Jefferson » et

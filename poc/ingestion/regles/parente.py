@@ -47,6 +47,7 @@ from cortex.comptage import correction_active
 from cortex.extraction import Mot
 from ingestion.dates import OEUVRES, ROLE_ALIAS, est_date
 from ingestion.entites import PROFESSIONS, forme_du_titre
+from ingestion.index_mots import dependants
 from ingestion.vers_takalaya import inscrire_regle
 
 ENFANTS = {"son", "daughter", "child", "stepson", "stepdaughter"}
@@ -101,8 +102,8 @@ def _normaliser(forme: str) -> str:
 
 
 def _enfants(mots: list[Mot], k: int, relations: tuple[str, ...] | None = None) -> list[int]:
-    """Les positions des mots gouvernés par `k` (dans l'ordre de la phrase), restreintes à `relations` si données."""
-    return [i for i, m in enumerate(mots) if m.gouverneur == k and (relations is None or m.relation in relations)]
+    """Les positions des mots gouvernés par `k` (dans l'ordre de la phrase), restreintes à `relations` si données (`ingestion.index_mots`)."""
+    return dependants(mots, k, relations)
 
 
 def _sous_arbre(mots: list[Mot], k: int) -> list[int]:

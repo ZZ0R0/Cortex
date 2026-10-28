@@ -62,6 +62,7 @@ from cortex.comptage import correction_active
 from cortex.extraction import Mot
 from ingestion.dates import OEUVRES, ROLE_ALIAS, VERBES_MORT, VERBES_NAISSANCE, VERBES_QUI_NOMMENT, est_date, parenthese_du_sujet
 from ingestion.entites import forme_du_titre
+from ingestion.index_mots import dependants
 from ingestion.vers_takalaya import inscrire_regle
 
 ROLE_LIEU_NAISSANCE, ROLE_LIEU_MORT, ROLE_NATIONALITE, ROLE_PAYS = "lieu_naissance", "lieu_mort", "nationalite", "pays"
@@ -448,7 +449,10 @@ def _est_lieu(m: Mot) -> bool:
 
 
 def _dependants(mots: list[Mot], position: int, relations: frozenset[str] | None = None) -> list[int]:
-    return [k for k, m in enumerate(mots) if m.gouverneur == position and (relations is None or m.relation in relations)]
+    """Les positions des mots gouvernés par `position`, dans l'ordre, restreintes à `relations` si données : par l'index de la phrase
+    (`ingestion.index_mots`, calculé une fois par liste ; le parcours de tout le document à chaque appel coûtait 160 s sur 910 s pour 600
+    articles de Wikipédia)."""
+    return dependants(mots, position, relations)
 
 
 def _orphelin(mots: list[Mot], k: int) -> bool:

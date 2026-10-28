@@ -26,6 +26,7 @@ import sys
 from cortex.extraction import Mot
 from ingestion.dates import est_date
 from ingestion.entites import PROFESSIONS, forme_du_titre
+from ingestion.index_mots import dependants
 from ingestion.vers_takalaya import inscrire_regle
 
 FILMS = {"film", "movie", "documentary", "short", "feature", "serial", "miniseries", "anime", "cartoon", "telefilm"}
@@ -37,8 +38,8 @@ Evenement = tuple[str, list[tuple[str, str]], bool]
 
 
 def _enfants(mots: list[Mot], k: int, relations: tuple[str, ...]) -> list[int]:
-    """Les positions des mots gouvernés par `k` dont la relation est dans `relations`, dans l'ordre de la phrase."""
-    return [i for i, m in enumerate(mots) if m.gouverneur == k and m.relation in relations]
+    """Les positions des mots gouvernés par `k` dont la relation est dans `relations`, dans l'ordre de la phrase (`ingestion.index_mots`)."""
+    return dependants(mots, k, relations)
 
 
 def _coordonnes(mots: list[Mot], k: int) -> list[int]:
