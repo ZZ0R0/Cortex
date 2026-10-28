@@ -108,6 +108,18 @@ takalaya `5a54164` (D129, sans D132 : les octets sont ceux des canoniques), `--p
 et `notions_internees` / `roles` (`None` en nommé). Temps de l'écrivain : un à un décodage 2,32 s + écriture 10,84 s ; nommé 2,97 s +
 8,31 s ; ingestion 15 → 14 s (ce sont les ouvriers qui limitent la passe) ; pic du principal 880 → 876 Mo (charge 21).
 
+**2wiki-tout, 40 ouvriers** (avec le fil écrivain) : `ecrivain-tout-wb40.rkyv` et `ecrivain-tout-un40.rkyv` : **les deux `cmp`-identiques à
+`2wiki-tout.rkyv`** (1 385 774 624 octets) ; rapports égaux au canonique hors durées, mémoire, `notions_internees` / `roles`. Un passage
+chacun, l'un après l'autre (charge 15 et 21) :
+
+| 2wiki-tout, 40 ouvriers | un à un | lots nommés + fil écrivain |
+|---|---|---|
+| décodage des paquets (principal) | 22,5 s | 18,7 s (recouvert par l'écriture) |
+| écriture | 69,4 s | **49,7 s (−28 %)** |
+| passe 2 entière (`duree_ingestion_s`) | 101 s | **77 s (−24 %)** |
+| pic du principal | 3 661 Mo | 3 724 Mo (+63 Mo : deux tâches décodées à la fois) |
+| ingestion entière (mur, `construire.sh`) | 192 s | 162 s |
+
 **Le séquentiel ne se compare pas au canonique.** En séquentiel (`--processus-ingestion 1`), la règle du lecteur appris au niveau du
 paragraphe ne lit rien (« pas de part d'analyse en cours : la règle n'écrit rien » : `part_en_cours` n'est posé que par l'ouvrier) : une
 base séquentielle n'est pas la canonique, avec n'importe quel écrivain (un défaut d'avant ce travail). La preuve séquentielle est donc :
