@@ -10,7 +10,7 @@ jour au `main` final. Fichier tenu au fil du travail.
 |---|---|---|
 | 1. MOY.2 | **fait** (takalaya `8792818`, D132) | MOY.2 vert ; T12.4 (neuf, échoue avant : 3 674 octets différents) ; T12.5 sur fichiers réels ; 195 tests verts, clippy 0 ×2, Python 15/15 |
 | 2. écrivain `write_batch` | **fait, le défaut** (`CORTEX_ECRITURE=un_a_un` pour le témoin) ; l'écriture par lots d'ids D101 (`CORTEX_ECRITURE_PAR_LOTS=1`) retirée | 2wiki-contextes et 2wiki-tout à 40 ouvriers : **`cmp` = canoniques** ; séquentiel nommé = séquentiel un à un (`cmp`) ; rapports identiques hors durées, mémoire, `notions_internees`, `roles` ; 2wiki-tout : écriture 69,4 → 49,7 s (−28 %), passe 2 101 → 77 s ; 2wiki-contextes : écriture 10,2–13,0 → 8,1–11,5 s (−11 à −22 %, 3 tours alternés) |
-| 3. module du `.venv` | **fait, 28 octobre 09 h 57** | takalaya `8792818` (`--profile dist --features python`, allocateur système), l'ancien en `takalaya.so.6d9d00b` ; format inchangé : lectures identiques (snapshot, `to_text`, 130 144 et 667 405 nœuds lus par l'archive) ; les deux canoniques resauvées par D132 (anciennes en `*.avant-d132.rkyv`) = reconstruction neuve (`cmp`) ; pytest 587 passés ; banc 28 559, verdicts identiques fait par fait ; modèle d'interaction 400 / 400 réponses identiques |
+| 3. module du `.venv` | **fait, 28 octobre 09 h 57, puis 10 h 21 (takalaya `51bc74f`, les lectures du plan 2)** | d'abord takalaya `8792818` (`--profile dist --features python`, allocateur système), l'ancien en `takalaya.so.6d9d00b` ; format inchangé : lectures identiques (snapshot, `to_text`, 130 144 et 667 405 nœuds lus par l'archive) ; les deux canoniques resauvées par D132 (anciennes en `*.avant-d132.rkyv`) = reconstruction neuve (`cmp`) ; pytest 587 passés ; banc 28 559, verdicts identiques fait par fait ; modèle d'interaction 400 / 400 réponses identiques |
 
 ## 1. MOY.2 — une base chargée puis resauvée ne donnait pas le même fichier (takalaya D132)
 
@@ -192,11 +192,22 @@ du `.venv`, aucune base `poc/data/takalaya/2wiki-*.rkyv` projetée, ouverte ou e
   le fichier de référence (3 champs de relecture sur 2 lignes : « lieu non donné : South Korea… », un `fait_relu`) existent aussi dans le
   témoin de l'ancien module : le relecteur a changé depuis (la bascule l'avait déjà noté).
 
+**Seconde mise à jour, 10 h 21 min 27 s : takalaya `51bc74f`** (D133, D134 : les lectures du plan 2 — le rendu par les règles lu dans
+l'archive, les calques racines —, poussées entre-temps). Aucune structure archivée ne change (diff 8792818..51bc74f). Vérifié avant
+l'échange : empreintes de 2wiki-contextes identiques à celles du module `8792818` (snapshot, `to_text`, lectures de l'archive) ;
+2wiki-contextes chargée et resauvée par le neuf = le fichier canonique (`cmp` : même ordre D132, pas de resauvegarde). Construit
+`--profile dist --features python`, sha256 `9671afc7c192…`. Échange par `mv -T` ; le module `8792818` gardé en `takalaya.so.8792818`
+(lien dur ; le journal de `echanger.sh` dit « 6d9d00b, gardé en takalaya.so.6d9d00b » par erreur de texte : celui-là y était déjà).
+Le `.venv` a donc : `takalaya.so` (51bc74f), `takalaya.so.8792818`, `takalaya.so.6d9d00b`, `takalaya.so.avant-v3`. Après : pytest **587
+passés, 6 sautés** ; banc **28 559**, les 31 120 verdicts identiques (`cmp`) ; modèle d'interaction, 400 questions, quatre passages :
+**400 / 400 identiques** au témoin d'avant l'échange pour trois passages, **399 / 400 pour le premier** (la ligne qui diffère n'a pas été
+lue : le fichier a été effacé avant la comparaison détaillée ; les trois passages suivants, même module, même base, sont identiques — un
+écart de la génération sur la carte, pas de la base, est le plus probable, mais ce n'est pas démontré).
+
 ## 4. Ce qui reste
 
-- **Une seconde mise à jour du module** quand le commit de l'agent des lectures du plan 2 (`render_rules` sur l'`Archive`, calques racines)
-  sera sur `origin/main` : même procédure (`echanger.sh` du dossier de la session ; les bases n'ont plus à être resauvées : elles sont déjà
-  dans l'ordre de D132, sauf si un nouveau commit change le format).
+- La ligne qui différait au premier passage du modèle après la seconde mise à jour (399 / 400) : à reproduire si l'identité exacte du
+  décodage compte (trois passages suivants : 400 / 400).
 - Le coût de D132 sur `save` (+5 à +20 %, ~+50 ms sur 205 Mo) n'est pas compensé.
 - La passe 2 reste limitée par les ouvriers à 40 processus : le gain de l'écrivain devient du temps de passe quand les ouvriers vont
   plus vite (rapport d'écriture §9).
@@ -213,4 +224,4 @@ du `.venv`, aucune base `poc/data/takalaya/2wiki-*.rkyv` projetée, ouverte ou e
 takalaya : `8792818` (D132, MOY.2).
 
 Cortex : `4f62a9c` (rapport, MOY.2), `cdbfb33` (l'écrivain par lots nommés, en option), `f0252f4` (rapport, 2wiki-tout), `5675d7e` (lots
-nommés par défaut, D101 retiré, module mis à jour), et le commit de cette mise à jour.
+nommés par défaut, D101 retiré, module mis à jour), `9276f7c` (rapport), et le commit de cette mise à jour (seconde mise à jour du module).
