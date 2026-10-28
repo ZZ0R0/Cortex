@@ -144,4 +144,11 @@ comparé). Résultat en §1. La sortie de la passe est effacée ensuite (elle es
 
 ## 4. Commits
 
-- takalaya `b25387d` — D135, T11.67, roadmap 11 pas 20.
+- takalaya `b25387d` — D135, T11.67, roadmap 11 pas 20 (rebasé sur `main` `51bc74f`, poussé `parent:main`).
+- Cortex `b74c463` — ce rapport, au début.
+- Cortex `74c51bb` — le complément de `Monde.parent` retiré, `reflexion/module.py` sur `takalaya-b25387d`, PLAN-REFLEXION §11.6 et §11.9.
+- Cortex `a730881` — `renommer_calque` dans la découpe et l'environnement, `test_reflexion_commits.py`, le jeu v2.1, PLAN-REFLEXION §11.8–11.9.
+- Nettoyage : les sorties de la preuve et de la régénération effacées (`data/jeux/reflexion-v2-preuve-d135`, `data/reflexion/tmp/v21`) ;
+  les arbres `cortex-parent-propre`, `cortex-parent-v21`, `takalaya-parent` retirés, la branche `parent` effacée, les dossiers de
+  compilation effacés. Gardés : `poc/data/reflexion/takalaya-b25387d/takalaya.so` (le module de la réflexion), `takalaya-8792818/` (celui du
+  jeu v2), `poc/data/jeux/reflexion-v2.1/`.
