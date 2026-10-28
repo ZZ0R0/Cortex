@@ -28,6 +28,8 @@ from __future__ import annotations
 
 import argparse
 import gzip
+import itertools
+from collections.abc import Iterator
 import json
 import os
 import re
@@ -121,33 +123,78 @@ def lire_les_documents(lecteur, docs: list[tuple[str, str]], lot: int, decouper:
     return [list(r.values()) for r in reunis]
 
 
-def documents_par_part(source: str) -> tuple[list[Path], list[list[tuple[str, str]]]]:
+def documents_par_part(source: str, parts_max: int | None = None) -> tuple[list[Path], Iterator[list[tuple[str, str]]]]:
     """Les parts d'analyse d'une source et, pour chacune, ses documents (titre, texte) dans l'ordre, depuis le corpus et `comptes.json`.
-    Exemple : 2wiki-contextes → 512 parts ; la part 0 a 106 documents, le premier (« Xawery Żuławski », « Xawery Żuławski (born … »)."""
+    Exemple : 2wiki-contextes → 512 parts ; la part 0 a 106 documents, le premier (« Xawery Żuławski », « Xawery Żuławski (born … »).
+    Les documents viennent part par part (un itérateur) et seulement pour les `parts_max` premières parts : la liste de tous les documents
+    d'avant le 28 octobre 2026 tenait tout le corpus en mémoire (19 Go pour Wikipédia anglais), même avec `--parts-max`."""
     dossier = DONNEES / "analyse" / source
     from ingestion.vers_takalaya import comptes_par_part   # calcule et met en cache comptes.json s'il manque (2wiki-tout n'en avait pas)
     comptes = comptes_par_part(dossier, processus=32)
-    titres = (DONNEES / "corpus" / f"{source}.titres.txt").read_text(encoding="utf-8").split("\n")
+    if parts_max:
+        comptes = comptes[:parts_max]
     parts = [dossier / f"part{k:04d}.gz" for k in range(len(comptes))]
-    sortie: list[list[tuple[str, str]]] = []
-    with open(DONNEES / "corpus" / f"{source}.txt", encoding="utf-8") as f:
-        rang = 0
-        for n in comptes:
-            docs = []
-            for _ in range(n):
-                texte = f.readline().rstrip("\n")
-                docs.append((titres[rang] if rang < len(titres) else "", texte))
-                rang += 1
-            sortie.append(docs)
-    return parts, sortie
+    chemin_titres = DONNEES / "corpus" / f"{source}.titres.txt"
+    chemin_corpus = DONNEES / "corpus" / f"{source}.txt"
+
+    def documents() -> Iterator[list[tuple[str, str]]]:
+        with open(chemin_corpus, encoding="utf-8") as f, open(chemin_titres, encoding="utf-8") as t:
+            for n in comptes:
+                docs = []
+                for _ in range(n):
+                    texte = f.readline().rstrip("\n")
+                    titre = t.readline()
+                    docs.append((titre.rstrip("\n") if titre else "", texte))
+                yield docs
+    return parts, documents()
+
+
+_LECTEUR_DE_L_OUVRIER: dict = {}
+
+
+def _init_lecteur(chemin_modele: str, lot: int, decouper: bool, fraction_carte: float | None) -> None:
+    """Un lecteur de la passe dans son processus : le modèle chargé une fois (sur la carte s'il y en a une), sa part de la mémoire de la
+    carte bornée (`torch.cuda.set_per_process_memory_fraction`), les seuils à `CONFIANCE_GARDEE` comme dans `passe`."""
+    import torch
+    if fraction_carte and torch.cuda.is_available():
+        torch.cuda.set_per_process_memory_fraction(fraction_carte)
+    lecteur = LecteurParagraphe.charger(Path(chemin_modele))
+    lecteur.seuils = {r: CONFIANCE_GARDEE for r in lecteur.schema.relations if r != lecteur.schema.autre}
+    _LECTEUR_DE_L_OUVRIER.update(lecteur=lecteur, lot=lot, decouper=decouper)
+
+
+def _lire_une_part(docs: list[tuple[str, str]]) -> list[list[list]]:
+    """Les faits des documents d'une part, dans un processus lecteur (`_init_lecteur`) : `lire_les_documents` sur la part entière, donc
+    les mêmes lots que dans le processus principal."""
+    o = _LECTEUR_DE_L_OUVRIER
+    return lire_les_documents(o["lecteur"], docs, o["lot"], o["decouper"])
+
+
+def _en_ordre_borne(bassin, taches, en_vol: int):
+    """Les résultats de `_lire_une_part` sur `taches` (un itérateur), dans l'ordre, au plus `en_vol` parts lues d'avance : `Pool.imap`
+    lirait tout le corpus d'un coup pour remplir sa file. Exemple : 512 parts, 2 lecteurs → 4 parts en mémoire au plus."""
+    from collections import deque
+    attente: deque = deque()
+    for docs in taches:
+        attente.append(bassin.apply_async(_lire_une_part, (docs,)))
+        if len(attente) >= en_vol:
+            yield attente.popleft().get()
+    while attente:
+        yield attente.popleft().get()
 
 
 def passe(source: str, chemin_modele: Path, lot: int = 64, refaire: bool = False, parts_max: int | None = None,
-          dossier_sortie: str | None = None, decouper: bool | None = None) -> dict:
+          dossier_sortie: str | None = None, decouper: bool | None = None, processus: int = 1,
+          fraction_carte: float | None = None) -> dict:
     """La passe entière ; rend le rapport (documents, faits, durée, paragraphes par seconde). `dossier_sortie` : le sous-dossier des parts
     où écrire (`lecteur_paragraphe_v2` pour le lecteur V2, que la règle lit avec `CORTEX_LECTEUR_PARAGRAPHE_DOSSIER`) ; `decouper` : lire
     les documents longs par paragraphes (par défaut : oui pour un modèle V2, non pour le V1, qui lit comme avant). Sans `dossier_sortie` :
-    `DOSSIER_V2` pour un modèle V2, `DOSSIER` pour un V1 (les prédictions V1 de la base témoin ne sont jamais écrasées par un V2)."""
+    `DOSSIER_V2` pour un modèle V2, `DOSSIER` pour un V1 (les prédictions V1 de la base témoin ne sont jamais écrasées par un V2).
+    `processus` > 1 (28 octobre 2026, audit d'optimisation n° 10) : autant de lecteurs, chacun dans son processus avec sa copie du modèle
+    sur la carte (`fraction_carte` de sa mémoire au plus), lisent chacun des parts entières ; le principal écrit les fichiers dans l'ordre
+    des parts. Une part est lue par un seul lecteur, avec les mêmes lots : les faits sont les mêmes qu'avec un seul processus (vérifié par
+    comparaison des fichiers). Mesuré sur 40 parts de 2wiki-contextes : la préparation sur le processeur (découpage en jetons, paires de
+    mentions, tableaux) et les petits calculs sur la carte d'un seul lecteur laissaient la carte attendre."""
     lecteur = LecteurParagraphe.charger(chemin_modele)
     dossier_sortie = dossier_sortie or (DOSSIER if lecteur.schema.nom == "v1" else DOSSIER_V2)
     dossier = DONNEES / "analyse" / source / dossier_sortie
@@ -163,16 +210,30 @@ def passe(source: str, chemin_modele: Path, lot: int = 64, refaire: bool = False
     etat["seuils"] = {r: float(lecteur.seuils.get(r, 2.0)) for r in relations}
     etat["precision_validation"] = lecteur.infos.get("precision_validation", {})   # pour l'arbitrage entre les deux lecteurs
     lecteur.seuils = {r: CONFIANCE_GARDEE for r in relations}       # tout garder dès 0,3 ; les vrais seuils s'appliquent à l'ingestion
-    parts, documents = documents_par_part(source)
-    if parts_max:
-        parts, documents = parts[:parts_max], documents[:parts_max]
+    parts, documents = documents_par_part(source, parts_max)
     t0 = time.time()
     n_docs = n_faits = 0
-    for part, docs in zip(parts, documents):
+    a_lire = ((part, docs) for part, docs in zip(parts, documents) if not etat["parts"].get(part.name.removesuffix(".gz")))
+    if processus > 1:
+        import multiprocessing
+        del lecteur   # chaque processus lecteur charge le sien ; le principal ne garde rien sur la carte
+        import gc
+        gc.collect()
+        try:
+            import torch
+            torch.cuda.empty_cache()
+        except Exception:   # noqa: BLE001 — sans carte, rien à rendre
+            pass
+        bassin = multiprocessing.get_context("spawn").Pool(processus, initializer=_init_lecteur,
+                                                           initargs=(str(chemin_modele), lot, decouper, fraction_carte))
+        a_lire, pour_les_lecteurs = itertools.tee(a_lire)
+        resultats = _en_ordre_borne(bassin, (docs for _, docs in pour_les_lecteurs), 2 * processus)
+    else:
+        bassin = None
+        a_lire, pour_le_lecteur = itertools.tee(a_lire)   # deux lectures du même itérateur : sans `tee`, une part sur deux serait sautée
+        resultats = (lire_les_documents(lecteur, docs, lot, decouper) for _, docs in pour_le_lecteur)
+    for (part, docs), faits_par_document in zip(a_lire, resultats):
         nom = part.name.removesuffix(".gz")
-        if etat["parts"].get(nom):
-            continue
-        faits_par_document = lire_les_documents(lecteur, docs, lot, decouper)
         fichier = dossier / f"{nom}.jsonl.gz"
         temporaire = fichier.with_name(fichier.name + ".tmp")
         with gzip.open(temporaire, "wt", encoding="utf-8", compresslevel=3) as f:
@@ -183,6 +244,9 @@ def passe(source: str, chemin_modele: Path, lot: int = 64, refaire: bool = False
         n_docs += len(docs)
         etat["parts"][nom] = len(docs)
         chemin_etat.write_text(json.dumps(etat, ensure_ascii=False, indent=1), encoding="utf-8")
+    if bassin is not None:
+        bassin.close()
+        bassin.join()
     duree = time.time() - t0
     rapport = {"source": source, "parts": len(parts), "documents_lus": n_docs, "faits_gardes": n_faits, "duree_s": round(duree, 1),
                "documents_par_s": round(n_docs / max(duree, 1e-9), 1)}
@@ -201,9 +265,13 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--dossier", default=None, help="le sous-dossier des parts où écrire (défaut : lecteur_paragraphe_v2 pour un modèle V2, "
                                                   "lecteur_paragraphe pour un V1)")
     p.add_argument("--decouper", choices=("oui", "non"), default=None, help="lire les documents longs par paragraphes (défaut : selon le modèle)")
+    p.add_argument("--processus", type=int, default=1, help="lecteurs en parallèle, une copie du modèle chacun (défaut 1)")
+    p.add_argument("--fraction-carte", type=float, default=None,
+                   help="part de la mémoire de la carte qu'un lecteur peut prendre (torch.cuda.set_per_process_memory_fraction)")
     a = p.parse_args(argv)
     decouper = None if a.decouper is None else a.decouper == "oui"
-    print(json.dumps(passe(a.source, a.modele, a.lot, a.refaire, a.parts_max, a.dossier, decouper), ensure_ascii=False))
+    print(json.dumps(passe(a.source, a.modele, a.lot, a.refaire, a.parts_max, a.dossier, decouper, a.processus, a.fraction_carte),
+                     ensure_ascii=False))
 
 
 if __name__ == "__main__":

@@ -909,8 +909,22 @@ class LecteurParagraphe:
             if sortie is None:
                 sortie = torch.zeros((len(paragraphes), L, h.shape[-1]), device=h.device)
                 meilleur = torch.full((len(paragraphes), L), -1.0, device=h.device)
+            # une seule fenêtre (le cas de presque tous les paragraphes) : aucun bord, la marge vaut l'infini partout et chaque jeton prend
+            # l'état de cette fenêtre — une copie, la même que le chemin général ci-dessous, faite pour tout le paquet d'un coup au lieu de dix
+            # petits calculs par paragraphe et d'une synchronisation de l'indexation par masque (10,5 s sur 25,6 s pour 4 415 paragraphes
+            # de 2Wiki, 28 octobre 2026) ; un paragraphe d'une seule fenêtre n'a qu'une ligne, `meilleur` ne sert qu'aux autres
+            seules = [(r, b, paragraphes[b].decalage + fin) for r, (b, debut, fin) in enumerate(origine[k0:k0 + self.FENETRES_PAR_PASSE])
+                      if debut == 0 and fin == len(paragraphes[b].jetons)]
+            if seules:
+                rangs = torch.tensor([r for r, _, _ in seules], device=h.device)
+                cibles_b = torch.tensor([b for _, b, _ in seules], device=h.device)
+                limites = torch.tensor([n for _, _, n in seules], device=h.device)
+                garde = (torch.arange(h.shape[1], device=h.device)[None, :] < limites[:, None])[:, :, None]
+                sortie[cibles_b, :h.shape[1]] = torch.where(garde, h[rangs], torch.zeros((), device=h.device))
             for r, (b, debut, fin) in enumerate(origine[k0:k0 + self.FENETRES_PAR_PASSE]):
                 p = paragraphes[b]
+                if debut == 0 and fin == len(p.jetons):
+                    continue
                 if debut == 0:
                     sortie[b, :p.decalage] = h[r, :p.decalage]
                 n = fin - debut
@@ -939,17 +953,28 @@ class LecteurParagraphe:
             courant.append(i)
         if courant:
             lots.append(courant)
-        for indices in lots:
-            for i, lecture in zip(indices, self._lire_lot([paires[i] for i in indices])):
-                sortie[i] = lecture
+        # le découpage en jetons du lot suivant (`encoder`, sur le processeur) se fait dans un fil pendant que le lot courant attend la carte
+        # (la copie `.cpu()` relâche le verrou de Python) ; les lots et leur ordre ne changent pas
+        from concurrent.futures import ThreadPoolExecutor
+        def preparer(indices: list[int]) -> list[Paragraphe]:
+            return [encoder(paires[i][0], paires[i][1], self.table, jetons_max=None, schema=self.schema) for i in indices]
+        with ThreadPoolExecutor(max_workers=1) as fil:
+            prochain = fil.submit(preparer, lots[0]) if lots else None
+            for k, indices in enumerate(lots):
+                paragraphes = prochain.result()
+                prochain = fil.submit(preparer, lots[k + 1]) if k + 1 < len(lots) else None
+                for i, lecture in zip(indices, self._lire_lot([paires[i] for i in indices], paragraphes)):
+                    sortie[i] = lecture
         return sortie
 
-    def _lire_lot(self, paires: list[tuple[str, str]]) -> list[Lecture]:
+    def _lire_lot(self, paires: list[tuple[str, str]], paragraphes: list[Paragraphe] | None = None) -> list[Lecture]:
         """Un lot : (1) les états et les étiquettes → les mentions ; (2) les vecteurs des mentions et les scores d'antécédents → les entités ;
-        (3) les paires d'entités → les faits au-dessus des seuils (jamais la classe « autre »)."""
+        (3) les paires d'entités → les faits au-dessus des seuils (jamais la classe « autre »). `paragraphes` : les paires déjà découpées en
+        jetons (`encoder`), sinon découpées ici."""
         torch = _torch()
         schema = self.schema
-        paragraphes = [encoder(titre, texte, self.table, jetons_max=None, schema=schema) for titre, texte in paires]
+        if paragraphes is None:
+            paragraphes = [encoder(titre, texte, self.table, jetons_max=None, schema=schema) for titre, texte in paires]
         R = len(schema.relations)
         with torch.no_grad():
             h = self.etats(paragraphes)
