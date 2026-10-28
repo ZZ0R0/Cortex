@@ -27,6 +27,11 @@ données. Les deux bases sont comparées par `cmp` à la base canonique `poc/dat
 | §1.4 jemalloc | `save` d'une base de 300 000 événements | 0,37 / 0,32 / 0,34 / 0,33 s | 0,25 / 0,26 / 0,26 / 0,25 s (−25 %) | — |
 | §1.4 jemalloc | ingestion de `2wiki-contextes` sous `poc/lancer.sh` (jemalloc + un fil), 2 paires | 34,3 / 64,9 s réelles | 34,6 / 48,0 s réelles ; pic du principal 1 099 → 1 345 Mo (+22 %) | les quatre bases = canonique (`cmp`) |
 | §1.8 fils | `import numpy, spacy, torch`, 3 paires | 2,3–2,4 s réelles, 10,4–10,5 s de processeur | 2,0–2,3 s réelles, 1,7–2,0 s de processeur | — |
+| §1.7 banc | banc du dev (31 120 faits), 16 ouvriers | 23,9 s réelles (verdicts 20 s) | 13,2–13,8 s (verdicts 10 s, dont la boucle des verdicts 10,0 → 1,3 s) | 31 120 verdicts (`--faits`) identiques (`cmp`), `.txt` identique, `.json` identique hors durées |
+| §1.7 banc | banc du train (409 882 faits, base `2wiki-tout`), 16 ouvriers | 371,3 s réelles (verdicts 351 s), pic 6 326 Mo | 89,9 s (verdicts 80 s), pic 4 149 Mo | 409 882 verdicts identiques (`cmp`), `.txt` identique ; écrit juste 394 298 des deux côtés |
+| §1.7 `compose` | `compose.py --jeu dev.json` (12 576 questions), 16 ouvriers | 11,7 / 12,1 s réelles (réponses 5 s) | 7,3 / 8,7 / 8,9 s (réponses 3 s) | `.jsonl` identique (`cmp`) ; 8 031 exacts (63,9 %) |
+| §1.7 couverture | `couverture.py` sur le dev, 16 ouvriers | 41,6 s réelles | 13,5 / 17,5 s | `.txt` identique, `.json` identique hors durée et chemin du jeu |
+| §1.6 `Archive.open` | ouverture de la base dans le banc, `compose`, la couverture | `load` 1,0–1,2 s (2wiki-contextes), 6,3 s (2wiki-tout) | 0,0 s | voir les lignes du dessus |
 
 ## 1. §1.2 — le `Mot` gelé (`poc/cortex/extraction.py`) — FAIT
 
@@ -106,6 +111,48 @@ mesuré).
 
 **Non mesuré ici** : le gain du nœud fixé sur une vraie course (l'audit a mesuré +27 à +34 % en distant sur des lectures isolées) ; les
 courses longues des autres agents sont à eux.
+
+## 3. §1.7 et §1.6 — le banc, `compose` et la couverture sur plusieurs cœurs, sur une archive — FAIT
+
+**Le mécanisme d'avant.** Les trois programmes chargeaient la base en mémoire (`Takalaya.load` : une copie) et traitaient les questions
+une à une sur un cœur.
+
+**Ce qui a été fait** (même schéma dans les trois fichiers : `mesures/banc_extracteur.py`, `intellect/compose.py`,
+`mesures/couverture.py`).
+- La base est ouverte par `Archive.open` (lecture par mmap, sans copie ; les trois programmes ne font que lire). Vérifié : aucune des
+  méthodes appelées n'est absente de l'archive (`dir(Archive)` comparé aux appels), et les sorties sont identiques. Une seule perte :
+  la couverture écrivait le nombre de liens à l'ouverture (`global_links_count`, absent de l'archive) ; la ligne affichée n'a plus ce
+  nombre (le rapport n'a jamais eu ce chiffre).
+- Le calcul par question est séparé des comptes : `_verdicts` / `verdicts_en_parallele` (banc), `repondre_aux_questions` /
+  `reponses_en_parallele` (`compose`), `couverture_des_questions` / `couverture_en_parallele` (couverture). Les questions sont coupées en
+  tranches de 200, calculées par un `Pool` « fork » ; les ouvriers héritent de l'objet déjà préparé (base ouverte, spaCy chargé, lemmes
+  préchauffés) sans rien sérialiser ; les résultats sont relus par `imap` dans l'ordre des tranches, puis comptés par le principal avec la
+  même boucle qu'avant. Les exemples (les N premiers de chaque cas) et `manques.most_common(100)` (égalités départagées par l'ordre
+  d'arrivée) sont donc les mêmes.
+- Option `--processus` (défaut 16) ; `--processus 1` refait la boucle unique. Les autres programmes qui appellent `mesurer` (banc de
+  MuSiQue, de Wikidata, audits) gardent `processus=1` par défaut : rien ne change pour eux.
+- `execution.pool_fork(n)` (dans `cortex/execution.py`) : le `Pool` « fork » commun, avec `gc.freeze()` avant le `fork`. Sans le gel, le
+  ramasse-miettes de chaque ouvrier parcourt les objets hérités et écrit dans leur en-tête : chaque page touchée est recopiée. Mesuré sur la
+  couverture du dev : 9,4 s → 6,7 s pour le calcul à 16 ouvriers.
+- `compose` lit le cache des lemmes de spaCy (19 Mo, lu paresseusement au premier nom) AVANT le `fork` (`resolveur.prechauffer(())`) :
+  sinon chaque ouvrier le relisait (réponses 6 s au lieu de 3 s).
+- Le banc avec les valeurs vraies de Wikidata (`--valeurs-vraies`, une connexion sqlite) : chaque ouvrier ouvre sa propre connexion en
+  lecture seule (une connexion ne se partage pas à travers un `fork`). Non mesuré (le fichier sqlite n'a pas été relancé ici) ; le code est
+  le même que pour le principal.
+
+**Preuves.** Voir le tableau : verdicts fait par fait du dev et du train identiques (`cmp` des fichiers `--faits`), `.txt` identiques,
+`.json` identiques hors durées ; `compose` : `.jsonl` identique ; couverture : `.txt` identique, `.json` identique hors durée. Les
+programmes « avant » tournaient dans l'arbre propre `arbre-avant`, les « après » dans `arbre-apres` (même commit, plus mes fichiers). Tests :
+`poc/tests/test_paralleles.py` (4 tests : banc, `compose`, couverture — la boucle unique et 4 ouvriers rendent la même liste dans le même
+ordre, sur des tranches de 7 questions ; le calcul a bien lieu dans les ouvriers ; `pool_fork` limite les ouvriers à un fil). Suite
+complète dans l'arbre propre : 488 passés.
+
+**Ce qui limite le gain.**
+- Le banc du dev : il reste ~11 s hors des verdicts : import et chargement de spaCy (~3,6 s, `Resolveur`), préchauffage des noms (~3,8 s,
+  dont `noms_a_resoudre` 2,8 s : `titres_apparentes` → `forme_du_titre`, mis en cache par l'agent d'optimisation Python dans son travail
+  en cours sur `ingestion/entites.py`).
+- La couverture : à froid, un ouvrier recalcule les voisinages que la boucle unique gardait d'une question à l'autre (`Chemins.cache`) :
+  800 questions à froid ~5 s contre ~2 s au chaud. D'où ×3 seulement à 16 ouvriers, et rien de plus à 32.
 
 ## Ce qui reste
 

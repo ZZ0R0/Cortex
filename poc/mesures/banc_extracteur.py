@@ -743,14 +743,92 @@ def noms_a_resoudre(questions: list[dict]) -> list[str]:
     return list(dict.fromkeys(noms))
 
 
-def mesurer(base, questions: list[dict], banc: Banc | None = None, exemples_max: int = 5, faits: list | None = None, valeurs=None) -> dict:
+# Les ouvriers du banc (second audit d'optimisation §1.7, 28 octobre 2026). Le banc donnait 20 s de verdicts sur un seul cœur pour le
+# dev (31 120 faits), 660 s pour le train. Les verdicts d'un fait ne dépendent que de la base et du fait (les caches de `Banc`,
+# `Resolveur` et `Chemins` ne gardent que des résultats de fonctions pures) : les tranches de questions sont calculées par des
+# processus « fork » qui héritent du banc déjà préparé (base ouverte par `Archive.open`, partagée sans copie ; lemmes de spaCy
+# préchauffés), puis les verdicts sont relus DANS L'ORDRE des questions (`imap`, pas `imap_unordered`) et agrégés par le principal
+# exactement comme le faisait la boucle unique : les exemples (les N premiers) et les comptes sont les mêmes.
+_TRAVAIL_BANC: dict = {}
+
+PROCESSUS_DEFAUT = 16
+QUESTIONS_PAR_TRANCHE = 200
+
+
+def _verdicts(banc: Banc, questions: list[dict], debut: int, fin: int, valeurs=None) -> list[tuple[int, int, str, dict]]:
+    """Les verdicts des faits de preuve des questions `debut` à `fin` (exclue), dans l'ordre : (rang de la question, rang du fait,
+    relation, verdict).
+
+    À quoi ça sert : le calcul, séparé de l'agrégation (`mesurer`), pour être fait par tranches sur plusieurs cœurs.
+    Exemple : `_verdicts(banc, questions, 0, 1)` sur la question « Who is the director of Blind Shaft? » → [(0, 0, "director",
+    {"verdict": "écrit juste", …})].
+    Ce qu'elle fait : `Banc.verdict` pour chaque fait ; avec `valeurs` (PLAN §8.13), relie d'abord le fait à Wikidata et passe au banc les
+    autres valeurs vraies.
+    """
+    sortie = []
+    for rang_q in range(debut, fin):
+        q = questions[rang_q]
+        for rang_f, (sujet, relation, objet) in enumerate(q.get("evidences", [])):
+            if valeurs is None:
+                v = banc.verdict(q, sujet, relation, objet)
+            else:
+                q_sujet, q_objet, lien = relier_a_wikidata(q, rang_f, sujet, valeurs)
+                autres, etat = autres_valeurs_du_fait(valeurs, q_sujet, q_objet, relation, objet)
+                v = banc.verdict(q, sujet, relation, objet, valeurs_vraies=autres)
+                v.update(qid_sujet=q_sujet, qid_objet=q_objet, lien_wikidata=lien or "aucun", etat_valeurs_vraies=etat,
+                         valeurs_vraies_connues=autres is not None, autres_valeurs_vraies=len(autres or []))
+            sortie.append((rang_q, rang_f, relation, v))
+    return sortie
+
+
+def _ouvrier_banc_debut(fichier_valeurs: str | None) -> None:
+    """L'`initializer` des ouvriers : une connexion sqlite neuve aux valeurs vraies (une connexion ne se partage pas à travers un
+    `fork`)."""
+    if fichier_valeurs is not None:
+        import sqlite3
+        _TRAVAIL_BANC["valeurs"].db = sqlite3.connect(f"file:{fichier_valeurs}?mode=ro&immutable=1", uri=True)
+
+
+def _verdicts_de_tranche(tranche: tuple[int, int]) -> list[tuple[int, int, str, dict]]:
+    return _verdicts(_TRAVAIL_BANC["banc"], _TRAVAIL_BANC["questions"], tranche[0], tranche[1], _TRAVAIL_BANC["valeurs"])
+
+
+def verdicts_en_parallele(banc: Banc, questions: list[dict], processus: int, valeurs=None):
+    """Les verdicts de toutes les questions, calculés par `processus` ouvriers, rendus dans l'ordre (rang de question puis de fait).
+
+    À quoi ça sert : le banc du train (167 454 questions) sur plusieurs cœurs, avec des verdicts identiques fait par fait.
+    Exemple : `list(verdicts_en_parallele(banc, questions, 16))` = `_verdicts(banc, questions, 0, len(questions))`.
+    Ce qu'elle fait : avec 1 processus (ou sans `fork` sur le système), la boucle unique ; sinon des tranches de 200 questions passées à un
+    `Pool` « fork » (`execution.pool_fork` : les ouvriers héritent du banc, de la base ouverte et des caches), relues par `imap` dans
+    l'ordre des tranches.
+    """
+    import multiprocessing as mp
+    from cortex import execution
+    if processus <= 1 or len(questions) <= QUESTIONS_PAR_TRANCHE or "fork" not in mp.get_all_start_methods():
+        yield from _verdicts(banc, questions, 0, len(questions), valeurs)
+        return
+    tranches = [(i, min(i + QUESTIONS_PAR_TRANCHE, len(questions))) for i in range(0, len(questions), QUESTIONS_PAR_TRANCHE)]
+    fichier_valeurs = valeurs.db.execute("PRAGMA database_list").fetchone()[2] if valeurs is not None else None
+    _TRAVAIL_BANC.update(banc=banc, questions=questions, valeurs=valeurs)
+    try:
+        with execution.pool_fork(min(processus, len(tranches)), _ouvrier_banc_debut, (fichier_valeurs,)) as pool:
+            for morceau in pool.imap(_verdicts_de_tranche, tranches):
+                yield from morceau
+    finally:
+        _TRAVAIL_BANC.clear()
+
+
+def mesurer(base, questions: list[dict], banc: Banc | None = None, exemples_max: int = 5, faits: list | None = None, valeurs=None,
+            processus: int = 1) -> dict:
     """La table des verdicts par relation sur tous les faits de preuve des questions, avec les exemples.
 
     Avec `faits` (une liste), chaque verdict y est ajouté, avec le rang de sa question et de son fait de preuve (`q`, `f`) : c'est ce que
     `audit_banc.py` tire au sort et ce que `tracer_fait.py` rejoue.
     Avec `valeurs` (un `valeurs_vraies.ValeursVraies`, PLAN §8.13) : chaque fait est relié à Wikidata (`relier_a_wikidata`), ses autres
     valeurs vraies passées au banc ; le rapport gagne `valeurs_vraies` (la couverture du lien, les « écrit faux » qui ne sont que d'autres
-    valeurs vraies, le verdict strict « parmi les valeurs vraies ») — les verdicts existants ne changent pas."""
+    valeurs vraies, le verdict strict « parmi les valeurs vraies ») — les verdicts existants ne changent pas.
+    Avec `processus` > 1 : les verdicts sont calculés par tranches sur plusieurs cœurs (`verdicts_en_parallele`), agrégés ici dans le même
+    ordre : le rapport et `faits` sont identiques."""
     banc = banc or Banc(base)
     banc.resolveur.prechauffer(noms_a_resoudre(questions))   # spaCy par lots, une fois (audit d'optimisation n° 1)
     vv: Counter = Counter()                # la classification par les valeurs vraies, à part
@@ -763,44 +841,36 @@ def mesurer(base, questions: list[dict], banc: Banc | None = None, exemples_max:
     sous_causes_par_relation: dict[str, Counter] = defaultdict(Counter)
     exemples: dict[str, dict[str, list]] = defaultdict(lambda: {"non écrit": [], "écrit faux": []})
     exemples_causes: dict[str, dict] = {}
-    for rang_q, q in enumerate(questions):
-        for rang_f, (sujet, relation, objet) in enumerate(q.get("evidences", [])):
-            if valeurs is None:
-                v = banc.verdict(q, sujet, relation, objet)
-            else:
-                q_sujet, q_objet, lien = relier_a_wikidata(q, rang_f, sujet, valeurs)
-                autres, etat = autres_valeurs_du_fait(valeurs, q_sujet, q_objet, relation, objet)
-                v = banc.verdict(q, sujet, relation, objet, valeurs_vraies=autres)
-                v.update(qid_sujet=q_sujet, qid_objet=q_objet, lien_wikidata=lien or "aucun", etat_valeurs_vraies=etat,
-                         valeurs_vraies_connues=autres is not None, autres_valeurs_vraies=len(autres or []))
-                compter_valeurs_vraies(v, (vv, vv_par_relation[relation]))
-            if faits is not None:
-                faits.append({"q": rang_q, "f": rang_f, **v})
-            par_relation[relation]["total"] += 1
-            par_relation[relation][v["verdict"]] += 1
-            total[v["verdict"]] += 1
-            if v["precision"] == "imprécis":
-                par_relation[relation]["imprécis"] += 1
-            if v["graphie"]:
-                par_relation[relation]["graphie différente"] += 1
-            if v.get("strict"):
-                par_relation[relation][v["strict"]] += 1
-                total_strict[v["strict"]] += 1
-                if v["valeurs"] >= 2:
-                    par_relation[relation]["plusieurs valeurs"] += 1
-                    total_strict["plusieurs valeurs"] += 1
-                if v["fausses"]:
-                    par_relation[relation]["fausses en plus"] += 1
-                    total_strict["fausses en plus"] += 1
-            if v["verdict"] == "non écrit":
-                cle = f"{v['sous_cause']} · {v['lecture']}"
-                sous_causes[cle] += 1
-                lectures[v["lecture"]] += 1
-                sous_causes_par_relation[relation][v["sous_cause"]] += 1
-                if cle not in exemples_causes:
-                    exemples_causes[cle] = {k: v[k] for k in ("sujet", "relation", "objet", "titre", "phrase", "base")}
-            if v["verdict"] in ("non écrit", "écrit faux") and len(exemples[relation][v["verdict"]]) < exemples_max:
-                exemples[relation][v["verdict"]].append({k: v[k] for k in ("sujet", "objet", "titre", "phrase", "base", "sous_cause", "lecture")})
+    for rang_q, rang_f, relation, v in verdicts_en_parallele(banc, questions, processus, valeurs):
+        if valeurs is not None:
+            compter_valeurs_vraies(v, (vv, vv_par_relation[relation]))
+        if faits is not None:
+            faits.append({"q": rang_q, "f": rang_f, **v})
+        par_relation[relation]["total"] += 1
+        par_relation[relation][v["verdict"]] += 1
+        total[v["verdict"]] += 1
+        if v["precision"] == "imprécis":
+            par_relation[relation]["imprécis"] += 1
+        if v["graphie"]:
+            par_relation[relation]["graphie différente"] += 1
+        if v.get("strict"):
+            par_relation[relation][v["strict"]] += 1
+            total_strict[v["strict"]] += 1
+            if v["valeurs"] >= 2:
+                par_relation[relation]["plusieurs valeurs"] += 1
+                total_strict["plusieurs valeurs"] += 1
+            if v["fausses"]:
+                par_relation[relation]["fausses en plus"] += 1
+                total_strict["fausses en plus"] += 1
+        if v["verdict"] == "non écrit":
+            cle = f"{v['sous_cause']} · {v['lecture']}"
+            sous_causes[cle] += 1
+            lectures[v["lecture"]] += 1
+            sous_causes_par_relation[relation][v["sous_cause"]] += 1
+            if cle not in exemples_causes:
+                exemples_causes[cle] = {k: v[k] for k in ("sujet", "relation", "objet", "titre", "phrase", "base")}
+        if v["verdict"] in ("non écrit", "écrit faux") and len(exemples[relation][v["verdict"]]) < exemples_max:
+            exemples[relation][v["verdict"]].append({k: v[k] for k in ("sujet", "objet", "titre", "phrase", "base", "sous_cause", "lecture")})
     n = sum(total.values())
     return {
         "questions": len(questions), "faits": n,
@@ -1035,12 +1105,16 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--echantillon-dits", type=Path, default=RACINE_POC / "mesures" / "echantillon_dits.jugements.tsv",
                    help="les jugements de l'échantillon lu des « écrit juste » et « écrit faux » (echantillon_dits.py, PLAN §8.17) : le score "
                         "symétrique ; « - » pour ne pas le calculer")
+    p.add_argument("--processus", type=int, default=PROCESSUS_DEFAUT,
+                   help=f"ouvriers pour les verdicts (défaut {PROCESSUS_DEFAUT}) ; les verdicts sont les mêmes quel que soit le nombre")
     args = p.parse_args(argv)
     import takalaya
 
     t0 = time.time()
-    base = takalaya.Takalaya.load(str(args.base))
-    print(f"base chargée en {time.time() - t0:.1f} s : {base.notion_count():,} notions")
+    # `Archive.open` (second audit §1.6) : la base est lue sur le disque par mmap, sans la copier en mémoire (0,9 s et 433 Mo de moins
+    # sur 2wiki-contextes, 4,8 s et 1,7 Go sur 2wiki-tout), et les ouvriers « fork » la partagent. Le banc ne fait que lire.
+    base = takalaya.Archive.open(str(args.base))
+    print(f"base ouverte en {time.time() - t0:.1f} s : {base.notion_count():,} notions")
     with open(args.jeu, encoding="utf-8") as f:
         questions = json.load(f)
     if args.limite:
@@ -1053,7 +1127,7 @@ def main(argv: list[str] | None = None) -> None:
     if args.valeurs_vraies:
         from mesures.valeurs_vraies import ValeursVraies
         valeurs = ValeursVraies(args.valeurs_vraies)
-    rapport = mesurer(base, questions, banc, faits=faits, valeurs=valeurs)
+    rapport = mesurer(base, questions, banc, faits=faits, valeurs=valeurs, processus=args.processus)
     if args.faits and faits is not None:
         args.faits.parent.mkdir(parents=True, exist_ok=True)
         with open(args.faits, "w", encoding="utf-8") as f:

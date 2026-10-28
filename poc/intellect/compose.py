@@ -876,6 +876,62 @@ def meme_par_alias(obtenu: str, attendu: str, base) -> bool:
     return False
 
 
+# Les ouvriers de `main` sur un jeu (second audit d'optimisation §1.7, 28 octobre 2026) : la réponse à une question ne dépend que de la
+# base et de la question (les titres du contexte et la question en cours sont posés avant chaque réponse ; les caches du `Resolveur` ne
+# gardent que des résultats de fonctions pures). Les tranches de questions sont calculées par des processus « fork » qui héritent du
+# répondeur (base ouverte par `Archive.open`, partagée sans copie), relues DANS L'ORDRE (`imap`) et comptées par le principal comme le
+# faisait la boucle unique : le fichier `.jsonl` et les comptes sont identiques.
+_TRAVAIL_COMPOSE: dict = {}
+
+PROCESSUS_DEFAUT = 16
+QUESTIONS_PAR_TRANCHE = 200
+
+
+def repondre_aux_questions(rep: RepondeurCompose, questions: list[dict], debut: int, fin: int) -> list[tuple[dict, bool]]:
+    """Les réponses du répondeur aux questions `debut` à `fin` (exclue), dans l'ordre : (réponse, juste).
+
+    À quoi ça sert : le calcul de `main` sur un jeu, séparé des comptes, pour être fait par tranches sur plusieurs cœurs.
+    Exemple : sur la question « Who is the director of Blind Shaft? » (réponse attendue « Li Yang ») → [({"reponse": "li yang", …}, True)].
+    Ce qu'elle fait : pose les titres du contexte et la question en cours, `repondre`, puis `meme_reponse` contre l'attendu.
+    """
+    sortie = []
+    for q in questions[debut:fin]:
+        rep.titres_contexte, rep.question_en_cours = [t for t, _ in q.get("context", [])], q["question"]
+        r = rep.repondre(q["question"])
+        sortie.append((r, meme_reponse(r["reponse"], q["answer"], rep.base)))
+    return sortie
+
+
+def _reponses_de_tranche(tranche: tuple[int, int]) -> list[tuple[dict, bool]]:
+    return repondre_aux_questions(_TRAVAIL_COMPOSE["rep"], _TRAVAIL_COMPOSE["questions"], tranche[0], tranche[1])
+
+
+def reponses_en_parallele(rep: RepondeurCompose, questions: list[dict], processus: int):
+    """Les réponses à toutes les questions, calculées par `processus` ouvriers, rendues dans l'ordre des questions.
+
+    À quoi ça sert : `compose.py --jeu` sur plusieurs cœurs, avec des réponses identiques question par question.
+    Exemple : `list(reponses_en_parallele(rep, questions, 16))` = `repondre_aux_questions(rep, questions, 0, len(questions))`.
+    Ce qu'elle fait : avec 1 processus (ou sans `fork` sur le système), la boucle unique ; sinon des tranches de 200 questions passées à
+    un `Pool` « fork » (`execution.pool_fork`), relues par `imap` dans l'ordre des tranches.
+    """
+    import multiprocessing as mp
+    from cortex import execution
+    if processus <= 1 or len(questions) <= QUESTIONS_PAR_TRANCHE or "fork" not in mp.get_all_start_methods():
+        yield from repondre_aux_questions(rep, questions, 0, len(questions))
+        return
+    tranches = [(i, min(i + QUESTIONS_PAR_TRANCHE, len(questions))) for i in range(0, len(questions), QUESTIONS_PAR_TRANCHE)]
+    # le cache des lemmes de spaCy (`couverture.CacheLemmes`) n'est lu sur le disque qu'au premier nom résolu : lu ici, avant le `fork`,
+    # il est hérité par les ouvriers au lieu d'être relu par chacun (19 Mo de JSON, ~1 s par ouvrier). Aucun texte n'est analysé.
+    rep.resolveur.prechauffer(())
+    _TRAVAIL_COMPOSE.update(rep=rep, questions=questions)
+    try:
+        with execution.pool_fork(min(processus, len(tranches))) as pool:
+            for morceau in pool.imap(_reponses_de_tranche, tranches):
+                yield from morceau
+    finally:
+        _TRAVAIL_COMPOSE.clear()
+
+
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     p.add_argument("question", nargs="?")
@@ -884,10 +940,14 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--limite", type=int, default=None)
     p.add_argument("--phrase", action="store_true",
                    help="met aussi la réponse en phrase par l'interface générative (intellect/interface_generative.py)")
+    p.add_argument("--processus", type=int, default=PROCESSUS_DEFAUT,
+                   help=f"ouvriers pour les réponses d'un jeu (défaut {PROCESSUS_DEFAUT}) ; les réponses sont les mêmes quel que soit le nombre")
     args = p.parse_args(argv)
     import takalaya
 
-    base = takalaya.Takalaya.load(str(args.base))
+    # `Archive.open` (second audit §1.6) : la base est lue sur le disque par mmap, sans copie en mémoire, et partagée par les ouvriers.
+    # Le répondeur ne fait que lire.
+    base = takalaya.Archive.open(str(args.base))
     rep = RepondeurCompose(base)
     if args.question:
         r = rep.repondre(args.question)
@@ -907,10 +967,7 @@ def main(argv: list[str] | None = None) -> None:
     sortie = Path(str(args.jeu) + f".compose.{args.base.stem}.jsonl")
     justes = 0
     lignes = []
-    for q in questions:
-        rep.titres_contexte, rep.question_en_cours = [t for t, _ in q.get("context", [])], q["question"]
-        r = rep.repondre(q["question"])
-        juste = meme_reponse(r["reponse"], q["answer"], base)
+    for q, (r, juste) in zip(questions, reponses_en_parallele(rep, questions, args.processus)):
         justes += juste
         c = par_type.setdefault(q["type"], Counter())
         c["total"] += 1

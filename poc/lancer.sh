@@ -26,6 +26,7 @@ set -euo pipefail
 
 ICI="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PYTHON="$ICI/../.venv/bin/python"
+[ -x "$PYTHON" ] || PYTHON="$(command -v python3)"   # un arbre de travail git sans .venv à sa racine : execution.py n'importe que la bibliothèque standard
 JEMALLOC=/usr/lib/x86_64-linux-gnu/libjemalloc.so.2
 
 noeud=""

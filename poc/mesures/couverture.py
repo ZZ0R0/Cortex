@@ -508,7 +508,82 @@ def phrase_porteuse(question: dict, sujet: str, objet: str) -> str:
     return ""
 
 
-def mesurer(base, questions: list[dict], sauts: int, largeur: int, souple: bool = False, alias: bool = True) -> dict:
+# Les ouvriers de la couverture (second audit d'optimisation §1.7, 28 octobre 2026) : le résultat d'une question ne dépend que de la base
+# et de la question (les caches du `Resolveur` et de `Chemins` ne gardent que des résultats de fonctions pures). Les tranches de questions
+# sont calculées par des processus « fork » qui héritent du résolveur préchauffé et des chemins (base ouverte par `Archive.open`, partagée
+# sans copie), relues DANS L'ORDRE (`imap`) et comptées par le principal comme le faisait la boucle unique : rapport identique.
+_TRAVAIL_COUVERTURE: dict = {}
+
+PROCESSUS_DEFAUT = 16
+QUESTIONS_PAR_TRANCHE = 200
+
+
+def couverture_des_questions(resolveur: Resolveur, chemins: Chemins, questions: list[dict], debut: int, fin: int,
+                             sauts: int) -> list[tuple[list[tuple], int | None]]:
+    """Le résultat des questions `debut` à `fin` (exclue), dans l'ordre : pour chaque question, ses faits de preuve (relation, sujet,
+    objet, couvert, cause, sauts trouvés, phrase porteuse si manqué) et l'ancre (None : non mesurée ; 0 ou 1 : atteinte ou non).
+
+    À quoi ça sert : le calcul de `mesurer`, séparé des comptes, pour être fait par tranches sur plusieurs cœurs.
+    Exemple : (« Blind Shaft », director, « Li Yang ») relié en un saut → [("director", "Blind Shaft", "Li Yang", True, "", 1, None)].
+    Ce qu'elle fait : résout sujet et objet dans le contexte de la question, cherche un chemin de `sauts` pas au plus, puis les ancres
+    (des sujets des preuves à la réponse), exactement comme la boucle de `mesurer` avant le 28 octobre 2026.
+    """
+    sortie = []
+    for q in questions[debut:fin]:
+        faits = []
+        for sujet, relation, objet in q.get("evidences", []):
+            titres = [t for t, _ in q.get("context", [])]
+            ids_s, cause_s = resolveur.resoudre_dans_le_contexte(sujet, titres, q.get("question"))
+            ids_o, cause_o = resolveur.resoudre_dans_le_contexte(objet, titres, q.get("question"))
+            pas = None
+            if not ids_s or not ids_o:
+                cause = cause_o if cause_o == "valeur numérique" else (cause_s or cause_o)
+                couvert = False
+            else:
+                pas = chemins.relies(ids_s, ids_o, sauts)
+                couvert = pas >= 0
+                cause = "" if couvert else "sans chemin"
+            faits.append((relation, sujet, objet, couvert, cause, pas, None if couvert else phrase_porteuse(q, sujet, objet)))
+        ids_reponse, _ = resolveur.resoudre(q.get("answer", ""))
+        departs = [i for e in q.get("evidences", []) for i in resolveur.resoudre(e[0])[0]]
+        ancre = None
+        if ids_reponse and departs:
+            ancre = int(bool(set(ids_reponse) & chemins.voisinage(departs, sauts)))
+        sortie.append((faits, ancre))
+    return sortie
+
+
+def _couverture_de_tranche(tranche: tuple[int, int]) -> list[tuple[list[tuple], int | None]]:
+    t = _TRAVAIL_COUVERTURE
+    return couverture_des_questions(t["resolveur"], t["chemins"], t["questions"], tranche[0], tranche[1], t["sauts"])
+
+
+def couverture_en_parallele(resolveur: Resolveur, chemins: Chemins, questions: list[dict], sauts: int, processus: int):
+    """Les résultats de toutes les questions, calculés par `processus` ouvriers, rendus dans l'ordre des questions.
+
+    Exemple : `list(couverture_en_parallele(r, c, questions, 2, 16))` = `couverture_des_questions(r, c, questions, 0, len(questions), 2)`.
+    Ce qu'elle fait : avec 1 processus (ou sans `fork` sur le système), la boucle unique ; sinon des tranches de 200 questions passées à
+    un `Pool` « fork » (`execution.pool_fork`), relues par `imap` dans l'ordre des tranches.
+    """
+    import multiprocessing as mp
+    from cortex import execution
+    if processus <= 1 or len(questions) <= QUESTIONS_PAR_TRANCHE or "fork" not in mp.get_all_start_methods():
+        yield from couverture_des_questions(resolveur, chemins, questions, 0, len(questions), sauts)
+        return
+    tranches = [(i, min(i + QUESTIONS_PAR_TRANCHE, len(questions))) for i in range(0, len(questions), QUESTIONS_PAR_TRANCHE)]
+    _TRAVAIL_COUVERTURE.update(resolveur=resolveur, chemins=chemins, questions=questions, sauts=sauts)
+    try:
+        with execution.pool_fork(min(processus, len(tranches))) as pool:
+            for morceau in pool.imap(_couverture_de_tranche, tranches):
+                yield from morceau
+    finally:
+        _TRAVAIL_COUVERTURE.clear()
+
+
+def mesurer(base, questions: list[dict], sauts: int, largeur: int, souple: bool = False, alias: bool = True,
+            processus: int = 1) -> dict:
+    """La couverture des faits de preuve des questions : résolus et reliés en `sauts` pas au plus. Avec `processus` > 1, les questions
+    sont calculées par tranches sur plusieurs cœurs (`couverture_en_parallele`) et comptées ici dans le même ordre : rapport identique."""
     resolveur = Resolveur(base, souple, alias)
     resolveur.prechauffer([n for q in questions for s, _, o in q.get("evidences", []) for n in (s, o)])   # spaCy par lots, une fois
     chemins = Chemins(base, largeur, alias)
@@ -520,22 +595,12 @@ def mesurer(base, questions: list[dict], sauts: int, largeur: int, souple: bool 
     total = couverts = 0
     ancres_total = ancres_atteintes = 0
     questions_entierement_couvertes = 0
-    for q in questions:
+    for q, (faits, ancre) in zip(questions, couverture_en_parallele(resolveur, chemins, questions, sauts, processus)):
         tout_couvert = True
-        for sujet, relation, objet in q.get("evidences", []):
+        for relation, sujet, objet, couvert, cause, pas, phrase in faits:
             total += 1
-            titres = [t for t, _ in q.get("context", [])]
-            ids_s, cause_s = resolveur.resoudre_dans_le_contexte(sujet, titres, q.get("question"))
-            ids_o, cause_o = resolveur.resoudre_dans_le_contexte(objet, titres, q.get("question"))
-            if not ids_s or not ids_o:
-                cause = cause_o if cause_o == "valeur numérique" else (cause_s or cause_o)
-                couvert = False
-            else:
-                pas = chemins.relies(ids_s, ids_o, sauts)
-                couvert = pas >= 0
-                cause = "" if couvert else "sans chemin"
-                if couvert:
-                    sauts_trouves[pas] += 1
+            if couvert:
+                sauts_trouves[pas] += 1
             par_relation[relation]["total"] += 1
             if couvert:
                 couverts += 1
@@ -547,16 +612,13 @@ def mesurer(base, questions: list[dict], sauts: int, largeur: int, souple: bool 
                 cle = (sujet, relation, objet, cause)
                 manques[cle] += 1
                 if cle not in exemples:
-                    exemples[cle] = phrase_porteuse(q, sujet, objet)
+                    exemples[cle] = phrase
         if q.get("evidences") and tout_couvert:
             questions_entierement_couvertes += 1
         # les ancres : des sujets des preuves à la réponse
-        ids_reponse, _ = resolveur.resoudre(q.get("answer", ""))
-        departs = [i for e in q.get("evidences", []) for i in resolveur.resoudre(e[0])[0]]
-        if ids_reponse and departs:
+        if ancre is not None:
             ancres_total += 1
-            if set(ids_reponse) & chemins.voisinage(departs, sauts):
-                ancres_atteintes += 1
+            ancres_atteintes += ancre
     return {
         "questions": len(questions), "sauts": sauts, "largeur": largeur, "resolution": "souple" if souple else "stricte",
         "alias_gratuits": alias,
@@ -605,18 +667,22 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--largeur", type=int, default=50)
     p.add_argument("--sans-alias", action="store_true", help="ne pas traverser alias et dans gratuitement (la mesure d'avant le 26 octobre 2026)")
     p.add_argument("--sortie", type=Path, default=None, help="défaut : <base>.couverture.json / .txt")
+    p.add_argument("--processus", type=int, default=PROCESSUS_DEFAUT,
+                   help=f"ouvriers (défaut {PROCESSUS_DEFAUT}) ; le rapport est le même quel que soit le nombre")
     args = p.parse_args(argv)
     import takalaya
 
     t0 = time.time()
-    base = takalaya.Takalaya.load(str(args.base))
-    print(f"base chargée en {time.time() - t0:.1f} s : {base.notion_count():,} notions, {base.global_links_count():,} liens")
+    # `Archive.open` (second audit §1.6) : la base est lue sur le disque par mmap, sans copie en mémoire, et partagée par les ouvriers.
+    # La couverture ne fait que lire. L'archive n'a pas `global_links_count` : le nombre de liens n'est plus écrit à l'ouverture.
+    base = takalaya.Archive.open(str(args.base))
+    print(f"base ouverte en {time.time() - t0:.1f} s : {base.notion_count():,} notions")
     with open(args.jeu, encoding="utf-8") as f:
         questions = json.load(f)
     if args.limite:
         questions = questions[: args.limite]
     t0 = time.time()
-    rapport = mesurer(base, questions, args.sauts, args.largeur, args.souple, not args.sans_alias)
+    rapport = mesurer(base, questions, args.sauts, args.largeur, args.souple, not args.sans_alias, args.processus)
     rapport["base"] = str(args.base)
     rapport["jeu"] = str(args.jeu)
     rapport["duree_s"] = round(time.time() - t0)
