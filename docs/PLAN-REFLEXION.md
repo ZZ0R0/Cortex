@@ -234,8 +234,8 @@ permet à ce pas ?) :
 
 | | pas de référence | dans le masque | hors du masque : résultat vide ou erreur (sautés) | hors du masque, autre (trou) |
 |---|---|---|---|---|
-| train (167 078 trajectoires) | 722 251 | 703 6xx (97,4 %) | 18 598 | 5 trajectoires (99,999 %) |
-| dev (12 508) | 53 754 | 51 553 (95,9 %) | 2 201 | 0 (100,0 %) |
+| train (167 078 trajectoires) | 722 528 | 703 924 (97,4 %) | 18 599 | 5 pas, 5 trajectoires perdues (99,999 % hors sautés) |
+| dev (12 508) | 53 795 | 51 594 (95,9 %) | 2 201 | 0 (100,0 % hors sautés) |
 
 Les pas sautés sont, par construction, ceux que le masque interdit d'avance : la référence essaie `follow` d'une relation sur le premier
 candidat et reçoit `none` (17 173 au train), ou une relation que l'exécuteur ne porte pas (« presenter », 106) ; le pilote apprend à pointer
