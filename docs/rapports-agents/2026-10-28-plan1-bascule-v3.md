@@ -81,11 +81,79 @@ l'ingestion). L'ingestion elle-même n'en dépend pas (elle lit les prédictions
 
 ## 3. Les bases V3
 
-(en cours)
+**Le nom.** La consigne disait `2wiki-contextes.v3.rkyv`. Ce nom est pris : des fichiers `2wiki-contextes.v3.*` du 25 octobre existent
+(la « v3 » de l'extracteur : `.v3.rapport.json`, `.v3.txt`, `.v3.couverture.*` et surtout `.v3.plongements.npz`, que `marcheur.charger`
+prendrait par `with_suffix` pour une base `2wiki-contextes.v3.rkyv`, avec des ids faux). Les bases V3 s'appellent donc
+**`poc/data/takalaya/2wiki-contextes.v3base.rkyv`** et **`2wiki-tout.v3base.rkyv`** (comme le modèle `interaction.v3base.pt` de la consigne) ;
+chaque fichier qui en dépend porte `.v3base.` dans son nom. Rien n'a été écrit sous l'ancien nom.
+
+**Commande** (parts d'analyse et prédictions en cache, rien n'est réanalysé) :
+
+    PYTHONPATH=/home/zyx/Documents/Cortex/poc/data/v3/module poc/lancer.sh .venv/bin/python poc/ingestion/vers_takalaya.py \
+        --source 2wiki-contextes --sortie poc/data/takalaya/2wiki-contextes.v3base.rkyv
+
+**2wiki-contextes, vérifications d'identité :**
+
+| vérification | résultat |
+|---|---|
+| deux constructions V3 (par lots) | **identiques** (`cmp`), 264 165 208 octets (ancien : 269 618 392, −2,0 %) |
+| V3 par lots contre V3 un à un (`CORTEX_ECRITURE_UN_A_UN=1`) | **identiques** (`cmp`) |
+| rapport de l'ingestion, ancien contre V3 | tous les compteurs égaux (1 309 523 liens, 522 152 événements, 461 141 distincts, mêmes refus par motif) sauf `ids_alloues` 910 955 → 911 004 (+49) et `notion_count` 412 038 → 412 077 (+39) |
+| liens comptés `dans` / `contient` / `alias` | 11 806 / 5 377 / 41 056 dans les deux bases |
+| parties de composés aux rôles réservés (`dans`, `sorte`, `cible`, `pour`…) | ancien : 0 ; V3 : 26 `dans` + 26 `sorte` + 26 `cible` + 1 `pour`, tous dans les 26 règles de `schéma:prose` que takalaya écrit lui-même (`règle{dans: polarité, sorte: parmi, cible: non}`…) |
+| nœuds qui ont un `calque_parent` (V3) | 66, tous des noms de la prose (`schéma:prose` 23, `cmp` 12, `quant` 8…) : aucun nœud de l'ingestion n'est lu comme ancré dans un calque |
+| banc (`banc_extracteur.py --faits`) | **les 31 120 verdicts identiques fait par fait** ; écrit juste **28 559**, juste et lu 26 966, faux 586, non écrit 1 739, absent 236 ; symétrique 97,3 % / 95,8 % |
+| `compose.py --jeu dev.json` (12 576 questions) | **12 576 réponses et jugements identiques** ; les sauts ne diffèrent que par leurs ids (16 429 ids, correspondance sans conflit, croissante : +49 pour 16 419, +50 pour 10) |
+| `couverture.py` | `.txt` identique hors l'en-tête (chemin de la base) ; `.json` identique hors `base` et `duree_s` |
+| trajectoires du dev, monde B (`dev.oracle.mondeB`, `dev.dialogues.mondeB`) | 12 576 + 12 576 lignes **identiques au renommage près** (0 différente ; 35 896 et 11 591 ids, sans conflit, croissante) |
+
+**D'où viennent les +49.** Une base neuve de l'ancien module réserve 55 noms (le premier mot reçoit 56) ; la V3 en réserve 39, puis
+`prose()` écrit `schéma:prose` (ids 40 à 106) avant le premier mot (107) : +51. Ensuite l'ancien module crée `dans` et `contient` comme
+rôles neufs au premier lien qui les emploie (un id chacun) ; la V3 les a en réservés (11 et 24) : −1 puis −1. D'où +51, +50 puis +49 pour
+tout le reste ; l'ordre des ids est conservé.
+
+**Pourquoi 80 témoins du banc changent.** Le fichier des verdicts cite, pour un « écrit juste », le premier fait de la base qui le
+prouve (`base`), et dit si ce fait l'écrit sous la même graphie (`graphie`). Pour 80 faits sur 31 120, le fait cité n'est pas le même, et
+pour 48 d'entre eux la colonne « graphie » change (la colonne « graphie » du tableau par relation bouge de 1 à 3). Cause : `faits_du_role`
+parcourt `for s in sujets:`, un `set` Python d'ids ; l'ordre d'un `set` d'entiers suit `id mod taille de la table`, que le décalage change.
+Exemple : `list({1001, 1007})` → `[1001, 1007]`, `list({1050, 1056})` → `[1056, 1050]` (1056 mod 8 = 0 < 1050 mod 8 = 2). Le verdict ne
+dépend pas de cet ordre (31 120 sur 31 120 égaux), seul le témoin cité en dépend.
+
+**Les plongements ne sont pas déterministes** (`plongements.py`, `torch.svd_lowrank` sur la carte, graine posée) : le recalcul sous
+l'ancien module sur la base canonique ne redonne pas le fichier canonique (écart max 1,3 sur une composante). Mesure de la forme : sur 500
+notions tirées (graine 0), recoupement des 10 plus proches voisins : canonique / recalcul ancien **0,952**, canonique / V3 **0,951**,
+recalcul ancien / V3 0,953. Les plongements V3 diffèrent du fichier canonique autant qu'un recalcul. Calcul : 8 s (ancien) et 19 s (V3,
+carte partagée).
+
+**Les graphies ne sont pas déterministes non plus** (`requetes.construire_graphies`, le fichier `<base>.graphies.json` : nom lu → forme
+écrite, sans id). Le recalcul sous l'ancien module diffère du fichier canonique sur 1 026 clés sur 267 150. Cause :
+`Graphies.indexer_texte` parcourt `for n in noms_de_la_base:`, un `set` de chaînes dont l'ordre change à chaque processus (le hachage des
+chaînes est tiré au hasard au lancement de Python) ; `sans.setdefault(sans_particules(n), n)` garde donc un représentant différent pour
+une même clé sans particules (exemple : `maria of molina` → « María de Molina » dans le fichier canonique, « Maria of Molina » au
+recalcul). Pas corrigé ici (le code n'est pas à moi et la correction changerait les graphies) ; signalé. **Pour la bascule : les bases V3
+reçoivent une copie des graphies canoniques** (`2wiki-contextes.v3base.graphies.json`, `2wiki-tout.v3base.graphies.json`, copies exactes),
+puisque ce fichier ne garde aucun id ; avec elles, le recalcul des trajectoires du dev sous l'ancien module redonne exactement les
+fichiers canoniques (`zcmp`), et la V3 les mêmes au renommage près. Les graphies recalculées sont gardées dans `poc/data/v3/bases/` (
+`*.graphies.recalcul.json`).
 
 ## 4. Ce qui garde des ids de takalaya
 
-(en cours)
+Cherché dans `poc/data/` et dans le code (`with_suffix`, `.stem`, `#\d+`, champs `id`) :
+
+| fichier | garde des ids ? | ce qui est fait |
+|---|---|---|
+| `jeux/2wiki/dev.sachable.json`, `train.sachable.json` (+ `-souple`) | **non** (des questions de 2Wiki, ids Wikidata `Q…`) ; ils dépendent des verdicts du banc, identiques | refaits depuis les verdicts V3 pour le prouver (§4.1) |
+| `takalaya/<base>.plongements.npz` | oui (`ids`) | recalculés : `2wiki-contextes.v3base.plongements.npz`, `2wiki-tout.v3base.plongements.npz` |
+| `takalaya/<base>.graphies.json` | non (noms) | copies des canoniques (§3) |
+| `jeux/interaction/*.mondeB.jsonl.gz` (trajectoires, dialogues, oracle) | oui (`#317` dans le texte) | refaits sur les bases V3 (`*.mondeB.v3base.jsonl.gz`) |
+| `jeux/interaction/jetons-mondeB/` | oui (les trajectoires tokenisées) | refaits (`jetons-mondeB.v3base/`) |
+| `modeles/interaction.pt` (monde B) | appris sur des trajectoires à ids | réentraîné : `interaction.v3base.pt` |
+| `jeux/2wiki/dev.json.marcheur.temoin-canonique.pt` (le marcheur) | **non** : ses rôles sont gardés par leur nom (`agent`, `alias`…) | rien ; il lit `<base>.plongements.npz` (recalculé) |
+| `jeux/2wiki/dev.json.marcheur.demos.2wiki-contextes.*.jsonl` | oui (chemins d'ids) ; un cache d'`entrainer_marcheur`, nommé d'après la base | à renommer à l'échange (temps 2) pour qu'il ne soit pas relu contre la base V3 ; se refait de lui-même |
+| `jeux/2wiki/dev.json.compose.2wiki-contextes.jsonl`, `.ancres.*` | oui (sorties : ids des sauts) | sorties de mesure ; le compose V3 est dans `poc/data/v3/mesures/` |
+| `jeux/pilote/` (le prototype du pilote) | oui | **à l'agent du pilote** (`poc/pilote/` n'est pas touché ici) ; listé pour le temps 2 |
+| `jeux/reflexion*/`, `data/code_python/` | ids des bases du code Python (V3, construites à part) | rien |
+| `2wiki-tout.plongements.npz` canonique | oui, et **déjà périmé** : calculé le 26 octobre à 01 h 39, la base `2wiki-tout.rkyv` est du 27 octobre à 03 h 38 | recalculé sur la V3 |
 
 ## 5. Les temps avant / après
 
