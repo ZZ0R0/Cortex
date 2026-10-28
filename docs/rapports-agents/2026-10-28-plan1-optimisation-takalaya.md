@@ -30,7 +30,27 @@ fichier de test ; « après » = l'arbre `opti`. Avant et après sont lancés EN
 
 | la nuit (base à moyeux, 600 000 événements) | avant | après |
 |---|---|---|
-| `night()` | tuée par la garde de 20 Go après 131 s ; sous une garde de 36 Go : `compute_aliases` seul 51,9 s, pic 16,5 Go (charge 87 à 94) | 44,0 s, pic 2,38 Go |
+| `night()` | tuée par la garde de 20 Go après 131 s ; sous une garde de 36 Go, tuée aussi, pendant `similaires`, après `compute_aliases` (51,9 s, pic 16,5 Go ; charge 87 à 94) | 44,0 s, pic 2,38 Go |
+
+| lectures limitées (D95, base à moyeux, 600 000 événements, charge 13) | liste entière triée | limitée |
+|---|---|---|
+| `closests` d'une notion riche (191 645 candidats) → 5 premiers | 22 ms | 7,0 à 8,4 ms |
+| `sources_all(direct)` (81 876 sources) → 200 premières | 4,7 ms | 0,85 à 0,91 ms |
+
+| le pli à travers une vue (D96 ; un calque d'une seule arête, ailleurs) | avant | après |
+|---|---|---|
+| tranche `origine` de `direct` (1 arête) | 41 à 43 ms | 0,15 µs |
+| `occurrences(direct, kind)` (57 842) | 43 à 44 ms | 0,30 à 0,32 ms |
+| table entrante de `direct` entière (152 728) | 41 à 45 ms (base seule : 0,7 ms) | 0,87 à 0,93 ms |
+| `merged_out` d'une notion riche | 108 à 113 µs | 5,3 à 5,8 µs |
+| `head` d'un événement | 250 ns | 100 à 109 ns |
+
+| tests de performance existants (alternance, charge 5 à 14) | avant | après |
+|---|---|---|
+| T1.21 relecture (fichier) | 0,50 à 0,52 s (122,4 Mo) | 0,19 à 0,23 s (91,9 Mo) |
+| T8.19 nuit, 100 000 événements | 2,1 à 2,6 s | 1,41 à 1,47 s |
+| T8.23 `load` | 0,39 à 0,41 s, +51 Mo | 0,22 s, +30 Mo |
+| T1.18, T1.19, T1.20, T2.19, T5.7, T5.21, T8.7, T10.9 | | dans le bruit |
 
 ## 1. Les tests de performance sur une base à moyeux (point 1)
 
@@ -132,6 +152,39 @@ les tests de copie déterministe verts ; 171 tests verts.
 **Ce qui reste dans la nuit** (200 000 événements, 7,9 s) : la construction du calque des similaires (3,58 M appels à `link` dans une
 mémoire creuse, un seul fil, ~2 s), son versement (~1 à 2 s), `motifs` (~3 s : `matching` sur des moyeux, voir §8).
 
+## 4. Les lectures limitées : `closests_top(k)`, `sources_all_top(limite)` (point 4, D95)
+
+**Le défaut.** `closests` rend tous ses candidats (191 645 pour une notion riche de la base à moyeux) et la façade les trie, alors que
+Cortex en garde 5 (`traces.py:48`, `sans_modele.py:187`, `plongements.py:129`) ; `sources_all(n)[:200]` (`compose.py:870`,
+`couverture.py:161`) trie 81 876 sources pour en garder 200.
+
+**Ce qui a été fait.** `closests_top(n, k)` et `sources_all_top(n, limite)` sur la base, l'archive, `Archives` ; `Read::closests_top`
+employé par `Closest(k)` de `walk.rs`. Le même calcul (mêmes sommes, même ordre), cumulé dans un tableau indexé par id réutilisé par fil,
+puis les premiers selon l'ordre de présentation, qui est total (score décroissant puis id ; compte décroissant puis id) : c'est exactement
+le début de la liste entière triée. Pont Python : `closests(source, k=None)`, `sources_all(cible, limit=None)` (sans argument : comme
+avant). `Memory::closests` garde son ordre de sortie (un appelant de `walk.rs`, `fill`, trie par score seul avec un tri stable).
+
+**Preuve.** T8.25 (`tests/archived.rs`) : pour chaque nœud d'une base à moyeu, k = 0, 1, 5, 200, 100 000, sur la base, l'archive et une
+vue : égalité avec le début de la liste entière ; le test Python vérifie la même chose sur `Takalaya`, `Archive`, `Archives`.
+
+**Pour Cortex** (après la bascule) : remplacer `closests(n)[:5]` par `closests(n, 5)` et `sources_all(n)[:200]` par `sources_all(n, 200)`.
+
+## 5. Le pli par plage et fusion (point 5, D96)
+
+**Le défaut.** À travers une vue (et une version de la V3, qui lit par le même `Fold`), `merged_out` / `merged_in` réunissaient toutes les
+clés de la table dans une table de hachage, les triaient, puis pliaient chaque clé ; `head`, `occurrences`, `matching`… matérialisaient
+toute la table pour en filtrer une tranche.
+
+**Ce qui a été fait.** `merged_out_range` / `merged_in_range` lisent une plage (famille, rôle) : la plage de la table de la base, déjà
+triée, fusionnée avec les clés que les calques y ont. Une clé touchée par un calque passe par `fold_out` ; une autre prend la valeur de la
+base, qui est son pli exact. Côté entrant, c'est le compte du miroir de la base ; l'égalité miroir = arête sortante (un calque écrit
+toujours ses deux côtés) est vérifiée en debug sur chaque clé, par toute la suite de tests.
+
+**Preuve.** T8.26 (`tests/layers.rs`) : sur une pile de trois calques (ajouts, masques à 0, remplacements, un composé né dans un calque, une
+arête dérivée) au-dessus d'une base à moyeu, pour chaque nœud : `merged_out` et `merged_in` égalent l'ancien pli recopié dans le test ;
+`head`, `parts`, `occurrences`, `links_typed`, `derived`, `sources_of_family`, `closests` égalent l'ancien calcul (la table entière pliée,
+puis filtrée). **Remarque** : une base consolidée garde les arêtes de profil posées à 0, la vue les écarte ; c'était déjà le cas avant.
+
 ## 8. Autres trouvailles (à traiter ou non)
 
 - `matching` (`memory/compound.rs`) construit, trie et dédoublonne la liste COMPLÈTE de chaque contrainte avant d'intersecter : sur la
@@ -140,10 +193,14 @@ mémoire creuse, un seul fil, ~2 s), son versement (~1 à 2 s), `motifs` (~3 s :
 
 ## 9. Ce qui reste (au moment d'écrire)
 
-Points 4 à 8 de la consigne : `closests(k)` et `sources_all(limite)`, le pli par fusion de tableaux triés, `[profile.release]`, `save`
-direct dans le fichier et `load` sans copie, le GIL relâché, `closests(k)` au pont, l'API d'écriture par lots (à mesurer d'abord) et
-`occurrence_in` (à vérifier après D79–D91).
+`[profile.release]`, `save` direct dans le fichier et `load` sans copie, le GIL relâché, des lectures par lots au pont si une boucle le
+justifie, l'API d'écriture par lots (à mesurer d'abord sur une ingestion réelle) et `occurrence_in` (à vérifier après D79–D91).
 
 ## 10. Commits
 
-(à compléter au fil des poussées)
+takalaya (poussés sur `main`) :
+- `356abcd` — pas 1 à 3 (D92 à D94) : base à moyeux, gel des tables, la nuit aux k meilleurs et sans copie ; T1.18 corrigé.
+- `0fb67b1` — pas 4 (D95) : `closests_top`, `sources_all_top`, pont Python.
+- `9caa718` — pas 5 (D96) : le pli par plage et fusion.
+
+Cortex : ce fichier seul.
