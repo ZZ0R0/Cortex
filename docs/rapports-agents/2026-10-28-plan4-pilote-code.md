@@ -146,4 +146,170 @@ Note du coordinateur (06 h 20) : takalaya `main` 4a0d05f a `exits(n)` (D116), 4,
 l'environnement donne) ; sur 2Wiki, `Disponibles` tourne sur l'ancien module (la bascule n'est pas faite) : `exits` est à brancher
 après la bascule.
 
+### 2.10 — Deux trajectoires réelles du PILOTE (2,2 M avec provenance, boucle fermée, le pilote seul)
+
+Chaque ligne : le numéro du pas, la profondeur entre crochets, l'action que le pilote a écrite par ses choix, et le retour de
+l'environnement. Aucune action ne vient du solveur.
+
+**1. À sous-tâches** — `paramètre:poc/code_python/convention.py:ecrire_op` (test, N = 2) : ajouter `strict` à `ecrire_op`, une sous-tâche
+par appelant ; le juge : contrôle ok (2 appels justes), compilation ok (3 fichiers), pytest ok.
+
+       1 [0] lire #20028
+               → ok : fonction ecrire_op
+       2 [0] <op> créer $1 nom dans=#20028 nom=strict contexte=paramètre </op>
+               → ok : $1 = #490131
+       3 [0] <op> créer $2 paramètre dans=#20028 nom:$1 nom=strict sorte=mot_clé_seul </op>
+               → ok : $2 = #490137
+       4 [0] <op> lier #20028 paramètre#2 $2 </op>
+               → ok
+       5 [0] essayer
+               → ok : essai gardé (3 écritures) : étape 1
+       6 [0] appelants #20028
+               → ok : 2 appelants écrits comme faits à_faire
+       7 [0] ouvrir_sous_tâche mettre_à_jour_appel #36249 nom=strict valeur=False
+               → ok : sous-tâche:1 ouverte (profondeur 1)
+       8 [1] lire #36249
+               → ok : appel
+       9 [1] <op> créer $3 littéral dans=#36239 texte=False sorte=bool </op>
+               → ok : $3 = #490161
+      10 [1] <op> créer $4 argument_nommé dans=#36239 valeur:$3 nom=strict </op>
+               → ok : $4 = #490167
+      11 [1] <op> créer $5 appel dans=#36239 fonction:#36246 argument#1:#36248 mot_clé#1:$4 résolution=interne </op>
+               → ok : $5 = #490173
+      12 [1] <op> remplacer #36249 $5 </op>
+               → ok
+      13 [1] lancer_tests
+               → ok : contrôle : ok — 1 appels justes ; compilation : ok — 2 fichiers
+      14 [1] essayer
+               → ok : essai gardé (4 écritures) : étape 2
+      15 [1] rendre fait
+               → ok : sous-tâche:1 rendue : fait
+      16 [0] ouvrir_sous_tâche mettre_à_jour_appel #431500 nom=strict valeur=False
+               → ok : sous-tâche:2 ouverte (profondeur 1)
+      17 [1] lire #431500
+               → ok : appel
+      18 [1] <op> créer $6 littéral dans=#431421 texte=False sorte=bool </op>
+               → ok : $6 = #490206
+      19 [1] <op> créer $7 argument_nommé dans=#431421 valeur:$6 nom=strict </op>
+               → ok : $7 = #490212
+      20 [1] <op> créer $8 appel dans=#431421 fonction:#431481 argument#1:#431499 mot_clé#1:$7 résolution=interne </op>
+               → ok : $8 = #490218
+      21 [1] <op> remplacer #431500 $8 </op>
+               → ok
+      22 [1] lancer_tests
+               → ok : contrôle : ok — 1 appels justes ; compilation : ok — 3 fichiers
+      23 [1] essayer
+               → ok : essai gardé (4 écritures) : étape 3
+      24 [1] rendre fait
+               → ok : sous-tâche:2 rendue : fait
+      25 [0] lancer_tests
+               → ok : contrôle : ok — 2 appels justes ; compilation : ok — 3 fichiers ; pytest : ok — sauté 11
+      26 [0] rendre fait
+               → ok : tâche rendue : fait
+
+**2. Où il corrige sa propre erreur** — `remplacement:poc/code_python/rendu.py:plages_permises` (test, N = 5, profondeur 2) : remplacer
+les 5 appels de `plages_permises` (dans 3 fichiers) par son enveloppe. Dans la sous-tâche du fichier `modification.py`, le pilote ne fait
+pas `chercher plages_permises in #40090` (l'import de l'enveloppe) et passe directement aux appels (pas 27) ; le contrôle de la sous-tâche
+le lui dit (pas 40 : « n'est pas importé dans poc/code_python/modification.py »), il rend « échec » ; après les autres fichiers, le
+contrôle de la racine le redit (pas 84 : « import manquant dans poc/code_python/modification.py ») ; il relit la fonction, ROUVRE la
+sous-tâche de ce fichier (pas 86), fait cette fois `chercher`, écrit l'import (pas 90 à 93), refait les deux appels, et la racine passe
+(pas 110 : contrôle 5 appels justes, compilation, pytest). Le juge : réussie.
+
+      26 [0] ouvrir_sous_tâche remplacer_dans_fichier #40090 ancien=plages_permises nouveau=plages_permises_enveloppe
+               → ok : sous-tâche:2 ouverte (profondeur 1)
+      27 [1] appelants #49749 in #40090
+               → ok : 2 appelants écrits comme faits à_faire (dans #40090)
+      28 [1] ouvrir_sous_tâche remplacer_appel #40378 ancien=plages_permises nouveau=plages_permises_enveloppe
+               → ok : sous-tâche:3 ouverte (profondeur 2)
+      29 [2] lire #40378
+               → ok : appel
+      30 [2] <op> renommer $14 #40374 plages_permises_enveloppe </op>
+               → ok : $14 = #490271
+      31 [2] lancer_tests
+               → ok : contrôle : ok — 1 appels justes ; compilation : ok — 2 fichiers
+      32 [2] essayer
+               → ok : essai gardé (1 écritures) : étape 2
+      33 [2] rendre fait
+               → ok : sous-tâche:3 rendue : fait
+      34 [1] ouvrir_sous_tâche remplacer_appel #42256 ancien=plages_permises nouveau=plages_permises_enveloppe
+               → ok : sous-tâche:4 ouverte (profondeur 2)
+      35 [2] lire #42256
+               → ok : appel
+      36 [2] <op> renommer $15 #42252 plages_permises_enveloppe </op>
+               → ok : $15 = #490302
+      37 [2] lancer_tests
+               → ok : contrôle : ok — 1 appels justes ; compilation : ok — 2 fichiers
+      38 [2] essayer
+               → ok : essai gardé (1 écritures) : étape 3
+      39 [2] rendre fait
+               → ok : sous-tâche:4 rendue : fait
+      40 [1] lancer_tests
+               → échec : contrôle : échec — 2 appels justes ; « plages_permises_enveloppe » n'est pas importé dans poc/code_python/modification.py ; compilation : ok —
+      41 [1] rendre échec
+               → ok : sous-tâche:2 rendue : échec
+      42 [0] ouvrir_sous_tâche remplacer_dans_fichier #62945 ancien=plages_permises nouveau=plages_permises_enveloppe
+               → ok : sous-tâche:5 ouverte (profondeur 1)
+       …    (pas 43 à 83 : la sous-tâche du 2ᵉ fichier appelant, vers_v3.py, avec chercher et l'import — réussie)
+      84 [0] lancer_tests
+               → échec : contrôle : échec — import manquant dans poc/code_python/modification.py ; compilation : ok — 4 fichiers ; pytest : ok — réussi 4, sauté 19
+      85 [0] lire #49749
+               → ok : fonction plages_permises
+      86 [0] ouvrir_sous_tâche remplacer_dans_fichier #40090 ancien=plages_permises nouveau=plages_permises_enveloppe
+               → ok : sous-tâche:10 ouverte (profondeur 1)
+      87 [1] chercher plages_permises in #40090
+               → ok : #40188 nom_importé [poc › code_python › modification.py]
+      88 [1] lire #40188
+               → ok : nom_importé plages_permises
+      89 [1] lire #40192
+               → ok : import_depuis
+      90 [1] <op> créer $25 nom dans=#40090 nom=plages_permises_enveloppe contexte=importation </op>
+               → ok : $25 = #490619
+      91 [1] <op> créer $26 nom_importé dans=#40090 nom:$25 nom=plages_permises_enveloppe lie=plages_permises_enveloppe module_résolu=code_python.rendu </op>
+               → ok : $26 = #490625
+      92 [1] <op> créer $27 import_depuis dans=#40090 importé#1:#40181 importé#2:#40184 importé#3:#40188 importé#4:#40191 importé#5:$26 module=code_python.rendu ni
+               → ok : $27 = #490631
+      93 [1] <op> remplacer #40192 $27 </op>
+               → ok
+      94 [1] essayer
+               → ok : essai gardé (4 écritures) : étape 9
+      95 [1] appelants #49749 in #40090
+               → ok : 2 appelants écrits comme faits à_faire (dans #40090)
+      96 [1] ouvrir_sous_tâche remplacer_appel #40378 ancien=plages_permises nouveau=plages_permises_enveloppe
+               → ok : sous-tâche:11 ouverte (profondeur 2)
+      97 [2] lire #40378
+               → ok : appel
+      98 [2] <op> renommer $28 #40377 plages_permises_enveloppe </op>
+               → ok : $28 = #490653
+      99 [2] lancer_tests
+               → ok : contrôle : ok — 1 appels justes ; compilation : ok — 4 fichiers
+     100 [2] essayer
+               → ok : essai gardé (1 écritures) : étape 10
+     101 [2] rendre fait
+               → ok : sous-tâche:11 rendue : fait
+     102 [1] ouvrir_sous_tâche remplacer_appel #42256 ancien=plages_permises nouveau=plages_permises_enveloppe
+               → ok : sous-tâche:12 ouverte (profondeur 2)
+     103 [2] lire #42256
+               → ok : appel
+     104 [2] <op> renommer $29 #42255 plages_permises_enveloppe </op>
+               → ok : $29 = #490679
+     105 [2] lancer_tests
+               → ok : contrôle : ok — 1 appels justes ; compilation : ok — 4 fichiers
+     106 [2] essayer
+               → ok : essai gardé (1 écritures) : étape 11
+     107 [2] rendre fait
+               → ok : sous-tâche:12 rendue : fait
+     108 [1] lancer_tests
+               → ok : contrôle : ok — 2 appels justes ; « plages_permises_enveloppe » importé ; compilation : ok — 4 fichiers
+     109 [1] rendre fait
+               → ok : sous-tâche:10 rendue : fait
+     110 [0] lancer_tests
+               → ok : contrôle : ok — 5 appels justes ; compilation : ok — 4 fichiers ; pytest : ok — réussi 4, sauté 19
+     111 [0] rendre fait
+               → ok : tâche rendue : fait
+
+Une autre correction, du pilote 0,4 M (`remplacement:poc/jeux/supervision_paragraphe.py:est_une_forme_du_titre`, test) : même erreur (pas
+d'import dans `entrainer_lecteur_paragraphe.py`), même correction après le retour de la racine « import manquant dans … » (pas 506 :
+rouvrir la sous-tâche du fichier, `chercher`, l'import) — mais après 500 pas d'errance (sous-tâches rouvertes et rembobinées en boucle) ;
+réussie au juge en 528 pas.
+
 (suite au fil du travail)
