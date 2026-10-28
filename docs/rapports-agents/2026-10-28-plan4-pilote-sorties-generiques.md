@@ -15,6 +15,9 @@ longueur) faits ; l'entraînement sans table et ses mesures en cours.
 | pas `follow` non vides de la politique (dev, 27 903) exprimés en sorties génériques | **99,27 %** : 27 324 en une sortie (97,9 %), 375 en deux (une graphie puis une sortie, 1,3 %), 204 non exprimables (0,7 %) |
 | même liste de valeurs que la table / même valeur en tête, autre liste | 26 888 / 436 des 27 324 |
 | démonstrations du dev converties | 12 304 (la table : 12 508 ; 204 perdues, une par `follow` non exprimable) |
+| démonstrations du train converties | 2Wiki 162 242 (table 167 073, 98,71 % des `follow` exprimés), tours de conversations 117 381 (119 849), tours de dialogues 67 856 (69 162) ; phrase de la référence rendue depuis les pointeurs pour chacune |
+| plafond de l'imitation (la politique rejouée en actions pointées, dev entier, monde B) | **sans table 8 411 (66,9 %)**, table 8 521 (67,8 %) : les phrases converties sont identiques ; l'écart (110) vient des 204 trajectoires non exprimables |
+| sorties hors table là où la politique bute (dev : 1 696 questions dont le dernier `follow` de la table rend « none ») | 66 ont une valeur par une sortie hors table ; juste 17 fois sur 75 propositions : parent sans sexe 8 / 45, alias puis carte 4 / 12, generalise 3 / 14, precise 2 / 3, dans 0 / 1 |
 | éléments lus par question (moyenne, 2 000 questions du dev) | 122,6 sans table (48 sorties au plus par nœud) ; 108,5 avec la table |
 | valeur notée finie à une limite de phrase (modèle v2, sans réentraînement) : 500 conversations de 20 tours | affirmations **1 000 / 1 000** (avant 999), tour final **491 / 500** (avant 490), provenance citée juste **500 / 500** (avant 499) ; 2 phrases changées sur 10 000 tours, toutes deux de la conversation 1000351 |
 | bornes de longueur relevées (intervalle 48 → 64 jetons, question 96 → 128) | coût : 0 intervalle résoluble de plus sur 819 questions de code (21 044), temps de `permis` inchangé (6,1 ms contre 6,5 ms) ; questions de code refaites avec le v2 : **identiques** (0 requête ni phrase changée), 716 / 719 à un calque, 100 / 100 à deux |
@@ -128,6 +131,34 @@ Questions de code refaites avec le v2 : identiques (0 requête ni phrase changé
 Le seul échec du v2 qui n'est pas un échec de la politique (« What are the parameters of `test_chaque_fichier_…_d_unparse` (defined in
 `poc/tests/test_code_python_rendu_regles.py`)? », 95 jetons) ne vient pas des bornes : le nom (44 jetons) et la question tiennent dedans ;
 le pilote résout « texte » (un mot du nom entre deux « _ ») ; la question est plus longue que toutes celles de l'entraînement (82 au plus).
+
+### 2.4 Le plafond de l'imitation sans table (fait)
+
+La politique rejouée en actions pointées (les démonstrations du dev, `mesurer.py politique --generique`), sa phrase rendue depuis les
+pointeurs, même juge, oracle du monde B : sans table 8 411 exactes (66,9 %), exact sur chemin 97,1 %, refus 2 947 (tous justifiés),
+précision 87,4 % ; la table dans les mêmes conditions : 8 521 (67,8 %), 98,3 %, 2 983, 88,8 %. Les 12 304 phrases converties sont celles
+de la politique, caractère pour caractère ; les 110 exactes perdues sont parmi les 204 trajectoires dont un `follow` n'est pas exprimable
+(§2.1). C'est le plafond d'un pilote qui imite cette politique sans la table.
+
+### 2.5 Les sorties hors table apportent-elles des réponses justes ? (mesure sur la base, sans modèle)
+
+Sur le dev, 1 696 questions à une chaîne (compositional, inference) que la politique ne réussit pas butent au dernier pas : le dernier
+`follow` de la table rend « none ». Pour chacune, ce que rendent les sorties que la table ne lit pas : (a) les sorties non strictes de sa
+carte — `parent/enfant/parent`, un parent sans sexe, pour father et mother ; (b) une graphie (`alias`, `generalise`, `precise`, `dans`)
+puis une sortie de la carte, au-delà de ce que la table atteint ; la valeur en tête est jugée par `interaction_mesurer.juger`.
+
+1 630 n'ont rien ; 66 ont au moins une valeur ; 75 propositions, 17 justes :
+- parent sans sexe 8 justes sur 45 : il rend souvent l'autre parent. Exemple réel : « Who is the father of the director of film Lila &
+  Eve? » → « Louise Davis Stone » (attendu Chuck Stone) ; juste : « Who is the paternal grandmother of Alix, Countess Of Eu? » → « alice
+  d'aubigny » ;
+- alias puis carte 4 / 12 (« Where was the performer of song Suicide Social born? » → « Alençon, Orne » ; faux : « Who is the paternal
+  grandfather of Chlothar Iii? » → « Chlothar ») ; generalise 3 / 14 (« Who is Ferdinand I Of The Two Sicilies's paternal grandfather? » →
+  « Philip V of Spain » ; faux : « … Prince Carlos Of Bourbon-Two Sicilies … » → « Juan Manuel, Prince ») ; precise 2 / 3 ; dans 0 / 1.
+
+Conclusion de la mesure : sur cette base, les sorties hors table répondent à au plus 17 questions de plus (si chaque fois la bonne
+proposition était choisie), et 58 des 75 propositions sont fausses : les prendre sans autre signal ferait plus de fausses réponses que de
+justes. Elles faisaient gagner le marcheur quand il les choisissait lui-même par apprentissage ; ici la
+politique imitée ne les emploie pas au-delà de la table (les graphies servent seulement là où la table les suivait déjà : 375 pas du dev).
 
 ## 3. Ce qui reste
 
