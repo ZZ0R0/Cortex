@@ -13,8 +13,8 @@ redémarrer.
 ### 1.1 `pytest-xdist` — la suite de tests sur plusieurs processus
 
 - **Ce que c'est** : une extension de pytest qui répartit les tests sur N processus (`-n 8`).
-- **Gain** : la suite de `poc/` (474 tests) prend 30 à 34 s sur un processus (mesuré ici : 474 passés en 30,0 s ; l'audit §1.10 :
-  34,2 s). Avec 8 processus : ~10 s [estimé par l'audit : le test le plus long, `test_boucle_d_inference`, fait 5,3 s, plus ~3 s
+- **Gain** : la suite de `poc/` prend 30 à 44 s sur un processus (mesuré ici : 474 passés en 30,0 s, puis 488 passés en 31,0 à 43,6 s
+  selon la charge ; l'audit §1.10 : 34,2 s). Avec 8 processus : ~10 s [estimé par l'audit : le test le plus long, `test_boucle_d_inference`, fait 5,3 s, plus ~3 s
   d'import par processus].
 - **Commande** : `cd /home/zyx/Documents/Cortex && .venv/bin/pip install pytest-xdist && echo pytest-xdist >> requirements.txt`, puis
   `cd poc && ../.venv/bin/python -m pytest tests -q -n 8`.
@@ -36,9 +36,10 @@ redémarrer.
 ### 1.3 `isal` — décompression gzip deux fois plus rapide
 
 - **Ce que c'est** : une bibliothèque de compression d'Intel, qui lit les mêmes fichiers `.gz` que le module `gzip`.
-- **Gain** [mesuré par l'audit §1.12] : décompresser `wikipedia/part0000.gz` 1,05 s → 0,53 s, octets identiques. Après la correction du
-  `Mot` (mesuré ici : la relecture d'une part tombe de ~14 s à ~7 s), la décompression pèse ~15 % de la relecture au lieu de 8 % :
-  ~0,5 s par part, ~17 min de processeur par campagne Wikipédia de 4 relectures [estimé : 512 × 4 × 0,5 s].
+- **Gain** [mesuré par l'audit §1.12] : décompresser `wikipedia/part0000.gz` 1,05 s → 0,53 s, octets identiques. **Mesuré ici, après la
+  correction du `Mot`** (bibliothèque de l'audit, hors du `.venv`, substituée à `gzip` dans `analyse.lire_analyse`, cœur 79 fixé, 3 paires
+  alternées) : relire la part 7,63 / 7,24 / 7,10 s → 6,48 / 6,44 / 6,34 s (−12 %), mêmes 6 032 951 mots. Sur une campagne Wikipédia de 4
+  relectures : 512 × 4 × 0,9 s ≈ 30 min de processeur de moins [estimé].
 - **Commande** : `.venv/bin/pip install isal && echo isal >> requirements.txt`, puis dans `poc/cortex/analyse.py::lire_analyse`
   `from isal import igzip` et `igzip.open(chemin, "rt", encoding="utf-8")` à la place de `gzip.open`.
 - **Risque** : nul (mêmes octets).
@@ -124,3 +125,20 @@ redémarrer.
 - **Ce que c'est** : l'autre moyen d'employer jemalloc (l'allocateur de mémoire mesuré plus rapide sur `load` / `save`), compilé dans le
   module au lieu d'être chargé par `LD_PRELOAD`. Ajoute une dépendance au `Cargo.toml` de takalaya : dans le périmètre de l'agent
   d'optimisation de takalaya et de l'accord de l'utilisateur. Le lanceur `poc/lancer.sh` donne le même effet sans rien changer à takalaya.
+
+## 6. Réglage de jemalloc (variable d'environnement, pas une dépendance) — à décider
+
+- **Ce que c'est** : sous jemalloc (posé par `poc/lancer.sh`), le pic de mémoire du principal de l'ingestion de 2wiki-contextes monte de
+  1 099 à 1 345 Mo (+22 %, mesuré ici) : jemalloc garde la mémoire libérée plus longtemps avant de la rendre au système. Sur Wikipédia, où
+  la mémoire du principal est la limite (~1 Go par part), ce surplus compte.
+- **Commande** (si la marge manque) : `MALLOC_CONF=background_thread:true,dirty_decay_ms:1000 poc/lancer.sh …` (rend la mémoire au bout
+  d'une seconde) ; ou `poc/lancer.sh --sans-jemalloc …` pour l'ingestion de Wikipédia.
+- **Gain / risque** : non mesuré ; aucun effet sur les octets (la base reste identique, vérifié par `cmp` sous jemalloc).
+- **Redémarrage** : non.
+
+## 7. NUMA et l'archive mmap — à savoir avant de fixer les nœuds
+
+- `Archive.open` lit les pages du cache de fichiers du noyau. Ces pages sont rangées sur le nœud du processus qui a lu le fichier le
+  premier ; `set_mempolicy` (et `numactl --membind`) ne déplace pas des pages déjà en cache. Pour qu'une archive soit locale à un nœud, il
+  faut que le cache soit vidé (`sudo sh -c 'echo 1 > /proc/sys/vm/drop_caches'`, droits administrateur, ralentit tout le monde le temps de
+  relire) puis que le premier lecteur tourne sur ce nœud. Non fait ; non mesuré.

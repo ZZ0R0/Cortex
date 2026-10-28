@@ -8,6 +8,8 @@ Règle de preuve : rien ne change dans les résultats (bases identiques octet po
 `compose` identiques, pytest vert). Les sorties d'essai sont à moi (`poc/data/takalaya/opti2-*.rkyv`, le dossier temporaire de la session
 `/tmp/claude-1000/-home-zyx-Documents-Cortex/32c65e38-b719-4b9b-bcf5-7ed4ac9b71c5/scratchpad/c2/`).
 
+État : **fini** (28 octobre 2026, ~03 h 30).
+
 **Comment l'identité est prouvée sans être gêné par le travail des autres agents.** Le dossier de travail de Cortex contient des
 modifications non commitées d'autres agents (`ingestion/entites.py`, `vers_takalaya.py`, `regles/*.py`…). Pour qu'une différence de base
 ne puisse venir que de mon changement, je reconstruis dans deux arbres git propres (`git worktree`, au commit `HEAD`) : `arbre-avant`
@@ -197,10 +199,34 @@ ci-dessus (même correction appliquée dans les deux arbres).
   `ingestion/entrainer_lecteur.py` (agent d'optimisation Python) ; `intellect/requetes.py`, `mesures/interaction_mesurer.py` (agent du
   modèle d'interaction) ; `code_python/vers_v3.py` (agent du chantier du code ; il mesure `load` contre `Archive.open` exprès).
 
+## 5. Ce qui est consigné pour l'utilisateur (pas fait : dépendance, droits ou redémarrage)
+
+Tout est détaillé, avec la commande exacte, dans `docs/rapports-agents/2026-10-28-reglages-systeme-a-faire.md` :
+- §1.12 `orjson` (lecture JSON 41 → 15 µs par ligne, ~1 s par processus) et `isal` (relecture d'une part 7,3 → 6,4 s, −12 %, **mesuré
+  ici** après la correction du `Mot`) : nouvelles dépendances, non installées ;
+- §1.10 `pytest-xdist` : nouvelle dépendance ; suite de 488 tests en 31 à 44 s aujourd'hui, ~10 s estimés à 8 processus ;
+- §1.13 PyPy : le binaire téléchargé par l'audit n'est pas lancé (refusé par les permissions pendant l'audit) ; commande donnée ;
+- réglages système : `numactl`, `numa_balancing`, `swappiness`, swap et bases sur `sdb`, BIOS « Static High Performance » (redémarrage),
+  carte à 350 W (à ne pas faire) ; jemalloc dans takalaya (`Cargo.toml`, agent de takalaya) ; `MALLOC_CONF` si le pic de jemalloc gêne ;
+  le cas de l'archive mmap face au nœud NUMA.
+
 ## Ce qui reste
 
-(tenu au fil du travail)
+- **Non mesuré** : le gain du nœud NUMA fixé sur une vraie course longue (le module et le lanceur sont prêts ; l'audit a mesuré +27 à
+  +34 % en distant sur des lectures isolées). Une mesure honnête demande une machine calme et, pour les archives, un cache de fichiers
+  vidé (droits administrateur, voir le fichier des réglages §7).
+- **Banc avec `--valeurs-vraies`** en parallèle : codé (une connexion sqlite par ouvrier), non relancé ici.
+- **Ce qui borne encore le banc et la couverture** : le chargement de spaCy (~3,6 s) et le préchauffage des noms (~3,8 s) dans le
+  principal ; les caches froids des ouvriers de la couverture (§3).
+- **Gardés en `load`** : les programmes qui écrivent (`editabilite`, `graph_takalaya`, `marcheur.charger`) et ceux des autres agents (§4).
+- Aucun fichier de mon périmètre n'est resté occupé : tous étaient libres quand je les ai modifiés (`git status`, aucun commit d'un autre
+  agent de moins de 30 min).
+- Les autres agents peuvent lancer leurs courses par `poc/lancer.sh` (mode d'emploi au §2) ; je n'ai pas modifié leurs programmes.
 
 ## Commits
 
-(tenu au fil du travail)
+- `e74954a` — §1.2 : `Mot` non gelé, décodage positionnel.
+- `c1f71d5` — §1.3/§1.4/§1.8 : `cortex/execution.py`, `poc/lancer.sh`, tests.
+- `f5f03df` — §1.7/§1.6 : banc, `compose`, couverture sur plusieurs cœurs et sur l'archive ; `execution.pool_fork` ; tests.
+- `f9e9f35` — §1.6 : `Archive.open` dans 13 programmes en lecture seule ; correction de `tracer_fait`.
+- ce commit — rapport final, réglages mesurés (isal).
