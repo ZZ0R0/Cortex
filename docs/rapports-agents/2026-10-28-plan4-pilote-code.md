@@ -103,4 +103,47 @@ du nom, comme le gabarit de la référence (`interface_questions.possessif`). De
 (inchangé : le juge n'est pas touché) ; **à requêtes égales, phrases différentes de la référence : 422 → 103** (12 238 identiques sur
 12 341).
 
+### 2.8 — 2Wiki : le monde B des égalités (06 h 30)
+
+**De quoi on parle** : une égalité = `follow` rend plusieurs valeurs au même compte le plus haut (« Julian Richards (1) ; Fangoria (1) »
+pour un réalisateur). Monde B (décision du 28 octobre) : départager seulement par la nature des valeurs, refuser sinon.
+
+**Ce qui est fait** : la nature de chaque valeur de `follow` (`requetes.Executeur.nature` : person, country, place, organization, award,
+work, ou rien) devient un trait du nœud du pilote (`etat.GENRES_DE_VALEUR`, trait `genre`, dernier de `modele.TRAITS` ; un modèle
+d'avant se charge avec sa table à zéro et rend les mêmes sorties). Démonstrations : les trajectoires du monde B déjà écrites
+(`data/jeux/interaction/train.mondeB.jsonl.gz`, `dev.oracle.mondeB.jsonl.gz`) converties avec `--natures` (`data/jeux/pilote/mondeB/`) :
+couverture du masque hors pas vides 99,999 % (train) et 100 % (dev), aucun résultat différent de la référence. Pilote 1,9 M, même
+recette que le prototype (8 époques, lots de 128), 7 min sur la carte ; mesuré sur le dev entier avec l'oracle du monde B (ancien
+module du `.venv`, base `2wiki-contextes.rkyv`, avant la bascule).
+
+| dev entier (12 576), monde B | modèle d'interaction monde B (PLAN-AGENT §9.10) | pilote 1,9 M monde B | politique imitée |
+|---|---|---|---|
+| paramètres | 33,4 M | **1,9 M** | |
+| exact | 8 414 (66,9 %) | **8 499 (67,6 %)** | 8 521 |
+| exact sur chemin | | 8 435 (97,7 %) | |
+| refus justifiés / injustifiés | 2 938 / 176 | 2 941 / **82** | |
+| précision quand il répond | 88,9 % | 89,0 % | |
+| mot hors des faits | | 0,15 % | |
+| requêtes par question / mal formées | | 4,13 / **0** | |
+| mêmes requêtes que la politique (12 508) | | 12 341 | |
+
+**Sur les 1 008 égalités du monde A** (questions dont la référence du monde A finit sur une égalité) : le pilote en répond 198 (**122
+justes**, 76 fausses) et refuse 810 ; le modèle d'interaction monde B : 182 répondues (117 justes, 65 fausses). La politique du monde B en
+départage 216 (125 justes, 66 fausses) ; sur ces 216, le pilote : 114 justes, 61 fausses, 41 refus.
+
+Temps par question : 73,7 ms (processeur saturé par trois entraînements et une boucle fermée en même temps ; non comparable aux 11,4 ms
+du prototype).
+
+### 2.9 — Les tests sur le gel (06 h 45)
+
+À 06 h 30, l'environnement vivant n'a plus `Monde.figer` ni `Environnement.neuf_par_id` (refonte par l'agent des tâches de recherche
+avec les APIs D109–D116 : ids d'une version jetée rendus, lectures à travers une version). Mes tests tournent désormais sur le gel :
+`test_sur_le_gel` relance le fichier dans un sous-processus avec `PILOTE_GEL=1` (le gel en tête de `sys.path`), pour ne pas changer ce
+que voient les tests de `poc/reflexion/` dans la même session.
+
+Note du coordinateur (06 h 20) : takalaya `main` 4a0d05f a `exits(n)` (D116), 4,3 µs par nœud au lieu de 15,1 µs en Python, pour
+`Disponibles`. Sur le code, l'état du pilote ne passe pas par `Disponibles` (les candidats viennent du masque et des parties que
+l'environnement donne) ; sur 2Wiki, `Disponibles` tourne sur l'ancien module (la bascule n'est pas faite) : `exits` est à brancher
+après la bascule.
+
 (suite au fil du travail)
