@@ -38,6 +38,8 @@ else:
 def test_sur_le_gel():
     if SUR_LE_GEL:
         pytest.skip("déjà dans le sous-processus")
+    if str(Path(__file__).resolve().parents[1]) not in sys.path:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     from pilote import code_gel
     if not code_gel.MODULE_V3.exists() and not (code_gel.dossier_du_gel() / "takalaya.so").exists():
         pytest.skip("takalaya V3 absent")
