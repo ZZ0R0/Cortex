@@ -9,7 +9,7 @@ jour au `main` final. Fichier tenu au fil du travail.
 | tâche | état | résultat |
 |---|---|---|
 | 1. MOY.2 | **fait** (takalaya `8792818`, D132) | MOY.2 vert ; T12.4 (neuf, échoue avant : 3 674 octets différents) ; T12.5 sur fichiers réels ; 195 tests verts, clippy 0 ×2, Python 15/15 |
-| 2. écrivain `write_batch` | en cours | — |
+| 2. écrivain `write_batch` | en cours : derrière `CORTEX_ECRITURE=write_batch` | 2wiki-contextes à 40 ouvriers : **`cmp` = canonique** ; rapport identique (hors durées, mémoire, `notions_internees`, `roles`) ; écriture 10,84 → 8,31 s (un passage, sans recouvrement) |
 | 3. module du `.venv` | à faire | — |
 
 ## 1. MOY.2 — une base chargée puis resauvée ne donnait pas le même fichier (takalaya D132)
@@ -63,6 +63,55 @@ comparaison) : d'où l'empreinte. Ce coût est le prix du déterminisme (exigenc
 
 **Numéro.** D131 était pris entre-temps par le chantier du rendu (une liste coupée à une largeur, `5a54164`) : la décision est **D132**
 (`takalaya/SPECS-A-CADRER.md`, partie 19 ; roadmap 12, pas 11).
+
+## 2. L'écrivain de Cortex sur `write_batch` (takalaya D129)
+
+**Ce que fait l'écrivain aujourd'hui** (`poc/ingestion/vers_takalaya.py`, `Ingestion.appliquer`, mode « un à un ») : les 40 ouvriers de la
+passe 2 calculent les opérations de Cortex de chaque document (`("lien", "charles saunders", "alias", "charles joel saunders")`,
+`("evenement", "direct", [("agent", "charles brabin"), …], False)`…) ; le processus principal, seul, les décode (`pickle.loads`) et les écrit :
+pour chaque mot, il cherche son id dans son cache (`notions`, 319 253 mots sur 2wiki-contextes) ou appelle `intern` ; pour chaque
+événement, quatre appels au pont (`allocated`, `event`, `allocated`, `add_provenance`). Les ids sont alloués dans l'ordre des appels : le
+même ordre donne la même base.
+
+**Ce qui est codé (derrière `CORTEX_ECRITURE=write_batch`, le défaut reste « un à un » tant que ce n'est pas prouvé).**
+- `operations_nommees` (nouveau, dans l'OUVRIER) : traduit les opérations d'un document en opérations de `write_batch` où chaque nœud est
+  donné par son NOM : `("accumulate", source, rôle, cible, 1)` ; `("event", verbe, [(rôle, valeur), …], ("in", "doc", titre))` ; une date
+  `("cache", "d:1877-05-13", ("quantity", date, ("number", "18770513")))` (le cache de session de takalaya sous le texte de la date, comme
+  `dates_cache`) ; la négation `(polarité, non)` en ids ; le titre `("resolve", ("in", "doc", titre))`. Toutes les opérations d'une tâche
+  (~1 000 documents) vont dans un seul lot, coupé seulement par un événement de plus de `PARTIES_MAX` parties (un morceau « référence »,
+  écrit par le chemin d'avant : découpe ou troncature). Les compteurs qui ne dépendent pas de la base (liens, événements, niés, écartés,
+  réflexifs, documents en erreur) sont comptés par l'ouvrier. Les ids fixes d'une base neuve (`date`, `polarité`, `non`) sont donnés aux
+  ouvriers à leur lancement (`_init_operations`, `Ingestion.ids_fixes`).
+- `Ingestion.ecrire_nommees` (dans l'écrivain PRINCIPAL) : un `write_batch` par lot ; `evenements_distincts` += les événements neufs que
+  rend `write_batch` ; un refus retire ce que l'ouvrier avait compté et note le même motif et le même exemple qu'un à un
+  (`compter_refus_nomme`, l'exemple d'un événement relu sur les ids déjà résolus, sans allocation).
+- le chemin de référence (événement de plus de 8 parties) : ses dates passent par `quantite_date`, qui, en mode nommé, résout
+  `("cache", texte, …)` par `write_batch` : le même cache que les lots (sinon une date vue ici puis dans un lot serait comptée deux fois).
+- en parallèle, l'écriture se fait dans un fil à part, une tâche à la fois, dans l'ordre : le fil principal décode la tâche suivante
+  pendant que `write_batch` écrit, GIL relâché (rapport d'écriture §8.4).
+- le rapport : `notions_internees` et `roles` (la taille des caches de l'écrivain un à un, qui n'existent plus) valent `None` ; la ligne
+  affichée prend `base.notion_count()`. Ajoutés au rapport du parallèle : `ecriture` (le mode), `duree_decodage_s`, `duree_ecriture_s`.
+- `poc/cortex/transition_v3.py` : `ecrit_par_lots_nommes(base)` (le module a `write_batch` et `CORTEX_ECRITURE=write_batch`).
+
+**Tests** (`poc/tests/test_ingestion.py`, 16 passés sous le module D129, 15 + 1 sauté sous le module du `.venv` qui n'a pas `write_batch`) :
+`test_ingestion_par_lots_donne_la_meme_base` couvre désormais les trois modes (un à un, par lots D101, par lots nommés) : même fichier, même
+rapport (refus par motif et exemples compris : un lien refusé, un événement refusé, un nié, une date, plus de `PARTIES_MAX` parties, un
+réflexif) ; nouveau `test_ingestion_parallele_par_lots_nommes_donne_la_meme_base` : séquentiel un à un, séquentiel nommé, parallèle nommé
+à 2 ouvriers : trois fichiers identiques, trois rapports égaux.
+
+**Le module des essais.** Le `.venv` n'a pas `write_batch` (6d9d00b). Les bases d'essai sont écrites avec un module construit depuis
+takalaya `5a54164` (D129, sans D132 : les octets sont ceux des canoniques), `--profile dist --features python`, chargé par `PYTHONPATH`
+(dossier de la session, `moy2/modules/avant-d132/`). Sorties : `poc/data/takalaya/ecrivain-*.rkyv` (à moi, supprimées à la fin).
+
+**2wiki-contextes, 40 ouvriers** (sans le fil écrivain, ce passage-là) : `ecrivain-ctx-wb40.rkyv` (lots nommés) et `ecrivain-ctx-un40.rkyv`
+(un à un, même module) : **les deux `cmp`-identiques à `2wiki-contextes.rkyv`** ; rapports égaux au canonique sauf les durées, la mémoire
+et `notions_internees` / `roles` (`None` en nommé). Temps de l'écrivain : un à un décodage 2,32 s + écriture 10,84 s ; nommé 2,97 s +
+8,31 s ; ingestion 15 → 14 s (ce sont les ouvriers qui limitent la passe) ; pic du principal 880 → 876 Mo (charge 21).
+
+**Le séquentiel ne se compare pas au canonique.** En séquentiel (`--processus-ingestion 1`), la règle du lecteur appris au niveau du
+paragraphe ne lit rien (« pas de part d'analyse en cours : la règle n'écrit rien » : `part_en_cours` n'est posé que par l'ouvrier) : une
+base séquentielle n'est pas la canonique, avec n'importe quel écrivain (un défaut d'avant ce travail). La preuve séquentielle est donc :
+séquentiel nommé = séquentiel un à un.
 
 ## Commits
 

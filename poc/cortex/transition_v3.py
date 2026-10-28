@@ -10,6 +10,8 @@ changent entre les deux passent par ici :
   première phrase écrite ; avant, `vocabulary_id("polarité")` rend rien. L'ancien module l'a en noms réservés (ids 11, 36…).
 - `ecrit_par_lots()` : V3 (D101) a `event_batch` et `accumulate_batch` (un appel par lot au lieu de quatre par événement) ; employés
   seulement sur demande (`CORTEX_ECRITURE_PAR_LOTS=1`) : mesurés plus lents que l'écriture un à un sur les documents de 2Wiki.
+- `ecrit_par_lots_nommes()` : takalaya D129 a `write_batch` (les mots donnés par leur nom, résolus par takalaya à leur place : les ouvriers
+  construisent les lots sans la base) ; `CORTEX_ECRITURE=write_batch` le demande.
 
 Exemple : `premiers_proches(base, base.id("paris"), 5)` → `[(1234, 0.81), …]` (5 couples au plus) avec l'un ou l'autre module.
 Le module en service se reconnaît à `Takalaya.event_batch` (D101 ; l'ancien module n'en a pas). Un seul module `takalaya` par processus.
@@ -60,3 +62,13 @@ def ecrit_par_lots(base) -> bool:
     `accumulate` (la liste de tuples construite en Python coûte plus que l'appel évité). Les deux écritures donnent la même base, octet pour
     octet. Exemple : base V3, variable absente → faux ; `CORTEX_ECRITURE_PAR_LOTS=1` → vrai ; base de l'ancien module → faux."""
     return hasattr(base, "event_batch") and os.environ.get("CORTEX_ECRITURE_PAR_LOTS") == "1"
+
+
+def ecrit_par_lots_nommes(base) -> bool:
+    """Vrai si l'écrivain de l'ingestion écrit par lots NOMMÉS (`write_batch`, takalaya D129) : les ouvriers de la passe 2 traduisent les
+    opérations de chaque document en opérations de lot où les mots, les rôles, les titres et les dates sont donnés par leur nom
+    (`vers_takalaya.operations_nommees`), et l'écrivain principal fait un `write_batch` par tâche (~1 000 documents).
+
+    Exemple : module sans `write_batch` → faux ; `CORTEX_ECRITURE=write_batch` et un module D129 → vrai ; variable absente → faux.
+    Ce qu'elle fait : lit `CORTEX_ECRITURE` (« write_batch » ou « un_a_un ») et vérifie que la base a `write_batch`."""
+    return hasattr(base, "write_batch") and os.environ.get("CORTEX_ECRITURE") == "write_batch"

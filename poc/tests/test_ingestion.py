@@ -138,6 +138,9 @@ def test_decoupage_en_parts_ne_perd_aucune_ligne(tmp_path):
         assert lues == lignes, parts
 
 
+RAPPORT_DU_PARALLELE = {"memoire_ouvrier_mo", "duree_decodage_s", "duree_ecriture_s", "ecriture"}   # les clés que seul le parallèle a
+
+
 def test_ingestion_parallele_donne_la_meme_base(tmp_path):
     """`ingerer_parallele` (2 processus, 2 parts) donne la même base que `ingerer` : mêmes groupes, même rapport, même fichier sauvé."""
     from cortex.analyse import ecrire_analyse
@@ -158,6 +161,8 @@ def test_ingestion_parallele_donne_la_meme_base(tmp_path):
     parallele = takalaya.Takalaya("en", **FAMILLES)
     rapport_par = ingerer_parallele(parallele, dossier, titres, groupes, documents_par_part, 2)
     assert rapport_par.pop("memoire_ouvrier_mo") > 0
+    assert rapport_par.pop("ecriture") in ("un_a_un", "par_lots", "write_batch")
+    rapport_par.pop("duree_decodage_s"), rapport_par.pop("duree_ecriture_s")
     assert rapport_seq == rapport_par and rapport_seq["evenements"] >= 6
     assert (sequentielle.notion_count(), sequentielle.global_links_count(), sequentielle.allocated()) == \
            (parallele.notion_count(), parallele.global_links_count(), parallele.allocated())
@@ -166,6 +171,42 @@ def test_ingestion_parallele_donne_la_meme_base(tmp_path):
     sequentielle.save(str(tmp_path / "s.rkyv"))
     parallele.save(str(tmp_path / "p.rkyv"))
     assert (tmp_path / "s.rkyv").read_bytes() == (tmp_path / "p.rkyv").read_bytes()   # mêmes ids, dans le même ordre
+
+
+def test_ingestion_parallele_par_lots_nommes_donne_la_meme_base(tmp_path, monkeypatch):
+    """takalaya D129 : l'ingestion parallèle par lots nommés (`CORTEX_ECRITURE=write_batch` : les ouvriers construisent les lots, l'écrivain
+    fait un `write_batch` par tâche) et la séquentielle par lots nommés donnent la base de l'ingestion séquentielle un à un, octet pour
+    octet, et son rapport (sans `notions_internees` ni `roles`, les caches de l'écrivain un à un)."""
+    from cortex.analyse import ecrire_analyse
+    from ingestion.vers_takalaya import compter_groupes_parallele, documents_analyses, ingerer, ingerer_parallele
+    if not hasattr(takalaya.Takalaya, "write_batch"):
+        pytest.skip("le module n'a pas write_batch (D129)")
+    dossier = tmp_path / "analyse"
+    dossier.mkdir()
+    textes = ["The United States Army built the dam. The United States Army built the dam.", "Cats do not eat vegetables.",
+              "The black cat quickly ate the small mouse in the kitchen.",
+              "Xawery Żuławski (born 22 December 1971 in Warsaw) is a Polish film director. He is the son of actress Małgorzata Braunek.",
+              "The Mask of Fu Manchu is a 1932 adventure film directed by Charles Brabin."]
+    assert ecrire_analyse(textes[:3], dossier / "part0000.gz") == 3 and ecrire_analyse(textes[3:], dossier / "part0001.gz") == 2
+    titres = ["Dam", "Cat", "Kitchen", "Xawery Żuławski", "The Mask of Fu Manchu"]
+    groupes, documents_par_part, _ = compter_groupes_parallele(dossier, 2, 2)
+    bases, rapports = [], []
+    for mode, processus in (("un_a_un", 1), ("write_batch", 1), ("write_batch", 2)):
+        monkeypatch.setenv("CORTEX_ECRITURE", mode)
+        base = takalaya.Takalaya("en", **FAMILLES)
+        if processus == 1:
+            rapport = ingerer(base, documents_analyses(dossier), titres, groupes)
+        else:
+            rapport = ingerer_parallele(base, dossier, titres, groupes, documents_par_part, processus)
+            assert rapport.pop("memoire_ouvrier_mo") > 0 and rapport.pop("ecriture") == mode
+            rapport.pop("duree_decodage_s"), rapport.pop("duree_ecriture_s")
+        assert (rapport.pop("notions_internees") is None) == (mode == "write_batch")
+        rapport.pop("roles")
+        rapports.append(rapport)
+        base.save(str(tmp_path / f"{mode}-{processus}.rkyv"))
+        bases.append((tmp_path / f"{mode}-{processus}.rkyv").read_bytes())
+    assert rapports[0] == rapports[1] == rapports[2] and rapports[0]["evenements"] >= 6
+    assert bases[0] == bases[1] == bases[2]
 
 
 def test_ingestion_par_tranches_donne_la_meme_base(tmp_path):
@@ -195,7 +236,7 @@ def test_ingestion_par_tranches_donne_la_meme_base(tmp_path):
     decalages = decalages_des_parts(corpus, tailles_des_tranches(taches))
     rapport_par = ingerer_parallele(parallele, dossier, titres, groupes, documents_par_part, 2, corpus=corpus, decalages=decalages,
                                     tailles=tailles, documents_max=2, mots_max=12)
-    rapport_par.pop("memoire_ouvrier_mo")
+    rapport_par.pop("memoire_ouvrier_mo"), rapport_par.pop("ecriture"), rapport_par.pop("duree_decodage_s"), rapport_par.pop("duree_ecriture_s")
     temoin = takalaya.Takalaya("en", **FAMILLES)   # le texte brut ne change rien sur ces phrases : la même chose sans corpus, une part par tâche
     assert ingerer_parallele(temoin, dossier, titres, groupes, documents_par_part, 2)["documents"] == 6
     assert rapport_seq == rapport_par
@@ -226,7 +267,7 @@ def test_parts_max_lit_les_premieres_parts(tmp_path):
     assert titres_dans_la_base == {"The Mask of Fu Manchu", "Cat"} and base.id("xawery żuławski") is None   # la part 1 n'est pas lue
     sequentielle = takalaya.Takalaya("en", **FAMILLES)
     assert ingerer(sequentielle, documents_analyses(dossier, parts_max=1), titres, groupes) == {k: v for k, v in rapport.items()
-                                                                                              if k != "memoire_ouvrier_mo"}
+                                                                                              if k not in RAPPORT_DU_PARALLELE}
     assert (sequentielle.notion_count(), sequentielle.allocated()) == (base.notion_count(), base.allocated())
 
 
@@ -285,7 +326,8 @@ def test_wikipedia_par_etapes_tranches():
 
 
 def test_ingestion_par_lots_donne_la_meme_base(tmp_path):
-    """V3 (D101) : l'écrivain par lots (`event_batch`, `accumulate_batch`) écrit la même base, octet pour octet, et le même rapport (refus
+    """V3 (D101) : l'écrivain par lots (`event_batch`, `accumulate_batch`) et, avec un module D129, l'écrivain par lots nommés
+    (`write_batch`, les lots construits par `operations_nommees`) écrivent la même base, octet pour octet, et le même rapport (refus
     par motif compris) que l'écriture un à un, sur des documents réels et des opérations faites pour couvrir chaque chemin : mot neuf au
     milieu d'un lot, événement nié, date, événement déjà vu, plus de PARTIES_MAX parties, lien réflexif, refus de lien et d'événement."""
     from cortex.transition_v3 import est_v3
@@ -307,16 +349,22 @@ def test_ingestion_par_lots_donne_la_meme_base(tmp_path):
               ("evenement", "star", [("agent", "film")] + [("patient", f"acteur {k}") for k in range(PARTIES_MAX + 1)], False),
               ("lien_date", "x", "naissance", "d:1971-12-22"), ("ecartes", 3), ("lien", "x", "dans", "warsaw")]
     bases, rapports = [], []
-    for par_lots in (False, True):
+    modes = ["un_a_un", "par_lots"] + (["write_batch"] if hasattr(takalaya.Takalaya, "write_batch") else [])
+    for mode in modes:
         base = takalaya.Takalaya("en", **FAMILLES)
         ing = Ingestion(base)
-        ing.par_lots = par_lots
+        ing.par_lots, ing.nommee = mode == "par_lots", mode == "write_batch"
         for operations, titre in zip(documents + [faites], titres + ["Essai"]):
             ing.appliquer(operations, titre)
-        base.save(str(tmp_path / f"{par_lots}.rkyv"))
-        bases.append((tmp_path / f"{par_lots}.rkyv").read_bytes())
-        rapports.append(ing.rapport())
-    assert rapports[0] == rapports[1]
+        base.save(str(tmp_path / f"{mode}.rkyv"))
+        bases.append((tmp_path / f"{mode}.rkyv").read_bytes())
+        rapport = ing.rapport()
+        if mode == "write_batch":   # les caches de mots et de rôles de l'écrivain n'existent plus : takalaya les tient (`notion_count`)
+            assert rapport.pop("notions_internees") is None and rapport.pop("roles") is None
+        else:
+            rapport.pop("notions_internees"), rapport.pop("roles")
+        rapports.append(rapport)
+    assert all(rapport == rapports[0] for rapport in rapports[1:])
     assert rapports[0]["erreurs_lien"] == 1 and rapports[0]["erreurs_evenement"] == 1 and rapports[0]["evenements_nies"] >= 2
     assert rapports[0]["evenements"] > rapports[0]["evenements_distincts"] and rapports[0]["liens_reflexifs_ignores"] >= 1
-    assert bases[0] == bases[1]
+    assert all(octets == bases[0] for octets in bases[1:])

@@ -48,7 +48,7 @@ from cortex import analyse, parallele  # noqa: E402
 from cortex.comptage import NOMS_A_CHIFFRES, correction_active, declarer_noms_a_chiffres, forme_utile  # noqa: E402
 from cortex.corpus import nettoyer_balisage  # noqa: E402
 from cortex.extraction import Mot, fusionner_groupes, groupes, index_groupes, triplets  # noqa: E402
-from cortex.transition_v3 import ecrit_par_lots, preparer_la_prose  # noqa: E402
+from cortex.transition_v3 import ecrit_par_lots, ecrit_par_lots_nommes, preparer_la_prose  # noqa: E402
 from ingestion.dates import ROLE_TEMPS, detecter_dates, est_date, liens_de_la_parenthese, regles_dates, valeur_de_date  # noqa: E402
 from ingestion.entites import (CLES_PARTAGEES, cle_du_sujet, declarer_cles_partagees, prenoms_du_titre,  # noqa: E402
                                fusionner_groupes_contigus, fusionner_noms_au_de, fusionner_noms_propres, fusionner_titre, forme_du_titre,
@@ -624,6 +624,85 @@ def operations_a_la_cle(operations: list[tuple], titre: str | None) -> list[tupl
     return sortie
 
 
+def nom_de_date(texte: str, unite_date: int) -> tuple:
+    """Le nom, pour `write_batch` (takalaya D129), de la quantité d'une date : `date{valeur: n}`, gardée dans le cache de la session sous
+    son texte, comme `Ingestion.quantite_date` la garde dans `dates_cache` : `quantity` n'est appelé qu'à la première rencontre du texte.
+
+    Exemple : `nom_de_date("d:1877-05-13", 107)` → `("cache", "d:1877-05-13", ("quantity", 107, ("number", "18770513")))`. Deux textes de
+    même valeur (« d:1877-5-13 ») ont deux clés : `quantity` est appelé deux fois, comme par `quantite_date` (la seconde compte une lecture
+    de plus de la quantité, hash-consée)."""
+    return ("cache", texte, ("quantity", unite_date, ("number", valeur_de_date(texte))))
+
+
+def lots_nommes_vides() -> tuple[list, Counter, list, list]:
+    """Un accumulateur de lots nommés vide, que `operations_nommees` remplit : (morceaux, compteurs, exemples d'erreurs, [documents]).
+    Exemple : `lots = lots_nommes_vides()` ; `operations_nommees(ops, "Dam", ids, lots)` ; `lots[3][0]` vaut 1 (un document)."""
+    return [], Counter(), [], [0]
+
+
+def operations_nommees(operations: list[tuple], titre: str | None, ids_fixes: tuple[int, int, int], lots: tuple) -> None:
+    """Le travail d'un OUVRIER de la passe 2 pour l'écriture par lots nommés (takalaya D129, `CORTEX_ECRITURE=write_batch`) : les
+    opérations de Cortex d'un document deviennent des opérations de `write_batch`, mots, rôles, titre et dates donnés par leur NOM.
+
+    À quoi ça sert : l'écrivain principal ne traduit plus rien (ni mot → id, ni rôle → id, ni date → quantité) : un `write_batch` par tâche
+    de ~1 000 documents, au lieu de quatre appels au pont par événement et d'un par lien. Les ids sont alloués par takalaya au moment où
+    chaque nom est résolu, dans l'ordre des appels un à un d'`appliquer` : même base, octet pour octet.
+    Exemple : `[("document",), ("lien", "charles saunders", "alias", "charles joel saunders"), ("evenement", "direct", [("agent",
+    "charles brabin"), ("moment", "d:1932")], False)]`, titre « The Mask of Fu Manchu », `ids_fixes` = (date 107, polarité 61, non 63) →
+    `("resolve", ("in", "doc", "The Mask of Fu Manchu"))`, `("accumulate", "charles saunders", "alias", "charles joel saunders", 1)`,
+    `("event", "direct", [("agent", "charles brabin"), ("moment", ("cache", "d:1932", …))], ("in", "doc", "The Mask of Fu Manchu"))`.
+    Ce qu'elle fait : ajoute à `lots` (`lots_nommes_vides`), sans la base : chaque opération va dans le lot en cours (le dernier morceau
+    `("lot", ops)`), sauf un événement de plus de `PARTIES_MAX` parties, qui devient un morceau `("reference", verbe, parties, nié,
+    titre ou None)` écrit par le chemin de référence (`Ingestion.evenement` : découpe ou troncature). Les compteurs qui ne dépendent pas de
+    la base sont comptés ici, en supposant chaque écriture acceptée (l'écrivain retire un refus) ; un lien réflexif n'est pas écrit.
+    """
+    morceaux, compteurs, erreurs, documents = lots
+    unite_date, polarite, non = ids_fixes
+    if not morceaux or morceaux[-1][0] != "lot":
+        morceaux.append(("lot", []))
+    ops = morceaux[-1][1]
+    doc = None
+    for operation in operations:
+        genre = operation[0]
+        if genre == "lien":
+            _, source, nom_role, cible = operation
+            if source == cible:
+                compteurs["liens_reflexifs_ignores"] += 1
+                continue
+            ops.append(("accumulate", source, nom_role, cible, 1))
+            compteurs["liens"] += 1
+        elif genre == "evenement":
+            _, verbe, parties, nie = operation
+            if len(parties) > PARTIES_MAX:
+                morceaux.append(("reference", verbe, parties, nie, titre if doc is not None else None))
+                morceaux.append(("lot", []))
+                ops = morceaux[-1][1]
+                continue
+            parts = [(r, nom_de_date(v, unite_date) if v[:2] == "d:" and est_date(v) else v) for r, v in parties]
+            if nie:
+                parts.append((polarite, non))
+                compteurs["evenements_nies"] += 1
+            ops.append(("event", verbe, parts, doc))
+            compteurs["evenements"] += 1
+        elif genre == "lien_date":
+            _, porteur, nom_role, date = operation
+            ops.append(("accumulate", porteur, nom_role, nom_de_date(date, unite_date), 1))
+            compteurs["liens_dates"] += 1
+        elif genre == "document":
+            doc = ("in", LANGUE_DOCUMENTS, titre) if titre else None
+            if doc is not None:
+                ops.append(("resolve", doc))
+        elif genre == "ecartes":
+            compteurs["triplets_ecartes"] += operation[1]
+        elif genre == "erreur_document":
+            compteurs["documents_en_erreur"] += 1
+            if len(erreurs) < DOCUMENTS_EN_ERREUR_MAX:
+                erreurs.append({"titre": operation[1], "erreur": operation[2]})
+        else:
+            raise ValueError(f"opération inconnue : {genre!r}")
+    documents[0] += 1
+
+
 class Ingestion:
     """L'écriture dans takalaya, avec ses caches (un mot → son id, un rôle → son id) et ses compteurs.
 
@@ -640,6 +719,7 @@ class Ingestion:
         self.roles: dict[str, int] = {}
         preparer_la_prose(base)          # V3 (D84) : `polarité` et `non` sont des données de `schéma:prose`, créé ici avant le premier mot
         self.par_lots = ecrit_par_lots(base)   # V3 (D101), sur demande : `event_batch` / `accumulate_batch` (`appliquer_par_lots`)
+        self.nommee = ecrit_par_lots_nommes(base)   # takalaya D129, `CORTEX_ECRITURE=write_batch` : `write_batch` (`ecrire_nommees`)
         self.non = base.vocabulary_id("non")
         self.polarite = base.vocabulary_id("polarité")
         self.evenements_distincts = 0   # les événements créés (un id neuf) : un compteur, pas l'ensemble des ids (862 Mo pour 10,4 M ids)
@@ -647,9 +727,23 @@ class Ingestion:
         self.unite_date = base.intern("date")
         self.dates_cache: dict[str, int] = {}
         self.refus: dict[str, dict] = {}
+        self.temps_ecrivain = [0.0, 0.0]   # l'ingestion parallèle : (décodage des paquets des ouvriers, écriture), secondes de mur
+
+    def ids_fixes(self) -> tuple[int, int, int]:
+        """Les ids que les ouvriers de l'écriture par lots nommés donnent tels quels : (`date`, `polarité`, `non`), fixés à la création de
+        l'écrivain. Exemple : sur une base neuve V3, `(107, 61, 63)` (les deux derniers viennent de `schéma:prose`)."""
+        return self.unite_date, self.polarite, self.non
 
     def quantite_date(self, base_date: str) -> int:
-        """La quantité takalaya d'une date : `date{valeur: 18991206}`, hash-consée (la même date → le même id), en cache."""
+        """La quantité takalaya d'une date : `date{valeur: 18991206}`, hash-consée (la même date → le même id), en cache.
+
+        Avec l'écriture par lots nommés, le cache est celui de la session de takalaya (`nom_de_date`), partagé avec les lots : une date vue
+        ici (le chemin de référence, un événement de plus de `PARTIES_MAX` parties) puis dans un lot n'appelle `quantity` qu'une fois."""
+        if self.nommee:
+            ids, refus, _ = self.base.write_batch([("resolve", nom_de_date(base_date, self.unite_date))])
+            if refus:
+                raise RuntimeError(refus[0][1])
+            return ids[0]
         q = self.dates_cache.get(base_date)
         if q is None:
             q = self.base.quantity(self.unite_date, self.base.number(valeur_de_date(base_date)), None)
@@ -714,6 +808,11 @@ class Ingestion:
         # le chemin rapide des deux opérations les plus nombreuses (« lien » et « evenement » : 96 % sur Wikipédia), écrit en ligne avec des
         # noms locaux : 2,76 → 1,95 à 2,06 µs par opération sur 1,5 M opérations de Wikipédia ; les appels à la base sont les mêmes, dans le même ordre (`lien`,
         # `evenement`, `evenement_ids` restent la référence et servent les cas rares : refus, plus de PARTIES_MAX parties)
+        if self.nommee:
+            lots = lots_nommes_vides()
+            operations_nommees(operations, titre, self.ids_fixes(), lots)
+            self.ecrire_nommees(lots)
+            return
         if self.par_lots:
             self.appliquer_par_lots(operations, titre)
             return
@@ -797,6 +896,75 @@ class Ingestion:
                     exemples.append({"titre": operation[1], "erreur": operation[2]})
             else:
                 raise ValueError(f"opération inconnue : {genre!r}")
+
+    def ecrire_nommees(self, lots: tuple) -> int:
+        """Le travail de l'écrivain PRINCIPAL avec l'écriture par lots nommés : écrit les lots qu'un ouvrier a construits
+        (`operations_nommees`), dans l'ordre ; rend le nombre de documents.
+
+        Exemple : les lots d'une tâche de 1 000 documents de 2Wiki → un `write_batch` de ~40 000 opérations (plus un appel au chemin de
+        référence par événement de plus de `PARTIES_MAX` parties). Ce qu'elle fait : ajoute les compteurs de l'ouvrier ; pour chaque morceau,
+        `write_batch(ops)` (GIL relâché) ou `evenement` (le chemin de référence, ses dates par le cache de la session, `quantite_date`) ;
+        `evenements_distincts` += les événements neufs que `write_batch` rend ; chaque refus retire ce que l'ouvrier avait compté comme
+        écrit et est noté avec le même motif et le même exemple qu'`appliquer` un à un (`noter_refus`)."""
+        debut = time.perf_counter()
+        morceaux, compteurs_ouvrier, erreurs, documents = lots
+        base, compteurs = self.base, self.compteurs
+        compteurs.update(compteurs_ouvrier)
+        if erreurs:
+            exemples = self.__dict__.setdefault("exemples_erreurs", [])
+            exemples.extend(erreurs[:max(0, DOCUMENTS_EN_ERREUR_MAX - len(exemples))])
+        for morceau in morceaux:
+            if morceau[0] == "reference":
+                _, verbe, parties, nie, titre = morceau
+                self.evenement(verbe, parties, nie, base.intern_in(LANGUE_DOCUMENTS, titre) if titre else None)
+                continue
+            ops = morceau[1]
+            if not ops:
+                continue
+            _, refus, neufs = base.write_batch(ops)
+            self.evenements_distincts += neufs
+            for i, message in refus:
+                self.compter_refus_nomme(ops[i], message)
+        self.temps_ecrivain[1] += time.perf_counter() - debut
+        return documents[0]
+
+    def compter_refus_nomme(self, op: tuple, message: str) -> None:
+        """Un refus d'une opération de `write_batch` : le compte de l'ouvrier corrigé, le motif noté comme par `appliquer` un à un.
+        Exemple : `("accumulate", "a", "polarité", "dog", 1)` refusé → `liens` −1, `erreurs_lien` +1, motif « lien : la valeur … »,
+        exemple `("a", "polarité", "dog")` ; un événement refusé : son exemple `(verbe, [(nom du rôle, nom de la partie), …])`, lu sur les ids
+        que takalaya a déjà résolus (aucun id n'est alloué ici)."""
+        compteurs = self.compteurs
+        genre = op[0]
+        if genre == "accumulate":
+            cible = op[3]
+            if isinstance(cible, tuple) and cible[0] == "cache":
+                compteurs["liens_dates"] -= 1
+                compteurs["erreurs_lien"] += 1
+                self.noter_refus(f"lien_date : {message}", (op[1], op[2], cible[1]))
+            else:
+                compteurs["liens"] -= 1
+                compteurs["erreurs_lien"] += 1
+                self.noter_refus(f"lien : {message}", (op[1], op[2], cible))
+        elif genre == "event":
+            _, verbe, parts, _ = op
+            nie = bool(parts) and parts[-1] == (self.polarite, self.non)
+            compteurs["evenements"] -= 1
+            if nie:
+                compteurs["evenements_nies"] -= 1
+            compteurs["erreurs_evenement"] += 1
+            vues: set[tuple[int, int]] = set()
+            parts_ids: list[tuple[int, int]] = []
+            for r, v in (parts[:-1] if nie else parts):
+                paire = (r if isinstance(r, int) else self.role(r),
+                         v if isinstance(v, int) else self.quantite_date(v[1]) if isinstance(v, tuple) else self.notion(v))
+                if paire not in vues:
+                    vues.add(paire)
+                    parts_ids.append(paire)
+            if nie:
+                parts_ids.append((self.polarite, self.non))
+            self.noter_refus(f"événement : {message}", (verbe, [(self.base.name(r), self.base.name(q)) for r, q in parts_ids]))
+        else:   # un titre refusé : `appliquer` un à un lèverait (`intern_in` n'y est pas gardé) — on lève aussi
+            raise RuntimeError(f"write_batch : {op!r} refusé : {message}")
 
     def appliquer_par_lots(self, operations: list[tuple], titre: str | None = None) -> None:
         """`appliquer` pour takalaya V3 : les liens et les événements écrits par lots (`accumulate_batch`, `event_batch`, D101).
@@ -1000,8 +1168,11 @@ class Ingestion:
             self.base.add_provenance(e, doc_node)
 
     def rapport(self) -> dict:
+        """Les compteurs de l'écriture. Avec l'écriture par lots nommés, `notions_internees` et `roles` (la taille des caches de mots et
+        de rôles de l'écrivain, que takalaya tient désormais) valent `None` : `notion_count` (le rapport de `main`) les remplace."""
         return {**self.compteurs, "evenements_distincts": self.evenements_distincts,
-                "notions_internees": len(self.notions), "roles": len(self.roles), "refus_par_motif": self.refus,
+                "notions_internees": None if self.nommee else len(self.notions), "roles": None if self.nommee else len(self.roles),
+                "refus_par_motif": self.refus,
                 "exemples_documents_en_erreur": self.__dict__.get("exemples_erreurs", [])}
 
 
@@ -1195,9 +1366,12 @@ def liberer_numa(affinite=None) -> None:
         pass
 
 
-def _init_operations(groupes_connus: set[str], noms_a_chiffres: set[str] | None = None, cles_partagees: set[str] | None = None) -> None:
+def _init_operations(groupes_connus: set[str], noms_a_chiffres: set[str] | None = None, cles_partagees: set[str] | None = None,
+                     ids_fixes: tuple[int, int, int] | None = None) -> None:
     """Prépare un ouvrier de la passe 2 : les règles inscrites, l'index des groupes connus, les titres à chiffres (`comptage.NOMS_A_CHIFFRES`,
     pour `forme_utile`), les formes courtes partagées (`entites.CLES_PARTAGEES`, pour la clé d'article) — une fois par processus, pas par part.
+    Avec `ids_fixes` (`Ingestion.ids_fixes`, l'écriture par lots nommés), l'ouvrier rend des lots nommés (`operations_nommees`) au lieu des
+    opérations de Cortex.
     L'ouvrier hérite par `fork` de l'écrivain fixé sur le nœud 0 (`fixer_l_ecrivain_numa`) : il reprend toute la machine (`liberer_numa`)."""
     liberer_numa()
     if noms_a_chiffres:
@@ -1208,7 +1382,7 @@ def _init_operations(groupes_connus: set[str], noms_a_chiffres: set[str] | None 
         CLES_PARTAGEES.update(nouvelles)
     charger_regles()
     connus, index = index_groupes(groupes_connus)
-    _CONTEXTE_INGESTION.update(groupes_connus=connus, lg_max=index["lg_max"])
+    _CONTEXTE_INGESTION.update(groupes_connus=connus, lg_max=index["lg_max"], ids_fixes=ids_fixes)
 
 
 DOCUMENTS_EN_ERREUR_MAX = 20   # exemples gardés dans le rapport
@@ -1261,7 +1435,9 @@ def _travail_operations(tache: tuple) -> tuple[bytes, float]:
     debut, fin = (tache[4], tache[5]) if len(tache) >= 6 else (0, None)
     c = _CONTEXTE_INGESTION
     c["part_en_cours"] = part   # la règle du lecteur appris y lit le fichier de prédictions de cette part (regles/lecteur_appris.py)
+    ids_fixes = c.get("ids_fixes")
     resultats: list[list[tuple]] = []
+    lots = lots_nommes_vides() if ids_fixes is not None else None
     fichier = open(corpus, "rb") if corpus else None
     try:
         if fichier is not None:
@@ -1269,12 +1445,16 @@ def _travail_operations(tache: tuple) -> tuple[bytes, float]:
         for n, mots in enumerate(documents_de_la_tranche(Path(part), debut, fin)):
             titre = titres_part[n] if n < len(titres_part) else None
             c["texte_en_cours"] = fichier.readline().decode("utf-8", "replace").rstrip("\n") if fichier is not None else None
-            resultats.append(operations_sures(mots, titre, c["groupes_connus"], c["lg_max"]))
+            operations = operations_sures(mots, titre, c["groupes_connus"], c["lg_max"])
+            if lots is None:
+                resultats.append(operations)
+            else:
+                operations_nommees(operations, titre, ids_fixes, lots)
     finally:
         c["texte_en_cours"] = None
         if fichier is not None:
             fichier.close()
-    return pickle.dumps(resultats, protocol=pickle.HIGHEST_PROTOCOL), _memoire_pic_mo()
+    return pickle.dumps(resultats if lots is None else lots, protocol=pickle.HIGHEST_PROTOCOL), _memoire_pic_mo()
 
 
 DOCUMENTS_PAR_TACHE = 1000   # une tâche de la passe 2 : au plus 1 000 documents…
@@ -1375,6 +1555,8 @@ def ingerer_parallele(base, dossier_parts: Path, titres: list[str] | None, group
     rapport = ing.rapport()
     rapport["documents"] = ecrits
     rapport["memoire_ouvrier_mo"] = round(pic)
+    rapport["duree_decodage_s"], rapport["duree_ecriture_s"] = (round(t, 2) for t in ing.temps_ecrivain)
+    rapport["ecriture"] = "write_batch" if ing.nommee else "par_lots" if ing.par_lots else "un_a_un"
     return rapport
 
 
@@ -1388,17 +1570,39 @@ def _ecrire_en_parallele(ing: "Ingestion", taches: list, processus: int, groupes
     from cortex import execution
     # `pool_fork` : ramasse-miettes gelé avant le fork (les ouvriers ne recopient pas les pages du principal qu'ils ne font que lire) et
     # un fil de calcul par ouvrier (second audit §1.8) ; les opérations ne changent pas
-    with execution.pool_fork(processus, initializer=_init_operations, initargs=(groupes_connus, NOMS_A_CHIFFRES, CLES_PARTAGEES)) as pool:
+    from concurrent.futures import ThreadPoolExecutor
+    ids_fixes = ing.ids_fixes() if ing.nommee else None   # l'écriture par lots nommés : les ouvriers construisent les lots
+    temps = ing.temps_ecrivain   # (décodage des paquets, écriture) en secondes de mur : le rapport, `duree_decodage_s` et `duree_ecriture_s`
+    # l'écriture par lots nommés se fait dans un fil à part, une tâche à la fois, dans l'ordre : `write_batch` relâche le GIL pendant
+    # qu'il écrit, et le fil principal décode (`pickle.loads`) la tâche suivante pendant ce temps (rapport d'écriture §8.4)
+    with execution.pool_fork(processus, initializer=_init_operations,
+                             initargs=(groupes_connus, NOMS_A_CHIFFRES, CLES_PARTAGEES, ids_fixes)) as pool, \
+            ThreadPoolExecutor(1, thread_name_prefix="ecrivain") as fil_ecrivain:
+        en_cours = None
         for (paquet, memoire), (_, titres_part, *_) in zip(
                 _resultats_en_ordre(pool, _travail_operations, taches, TACHES_EN_VOL_PAR_PROCESSUS * processus), taches):
             pic = max(pic, memoire)
+            t0 = time.perf_counter()
             operations_part = pickle.loads(paquet)
             del paquet
+            t1 = time.perf_counter()
+            temps[0] += t1 - t0
+            if ids_fixes is not None:
+                avant = ecrits
+                if en_cours is not None:
+                    ecrits += en_cours.result()   # la tâche précédente écrite (une erreur s'y lève ici)
+                en_cours = fil_ecrivain.submit(ing.ecrire_nommees, operations_part)
+                if ecrits // 20_000 != avant // 20_000:
+                    print(f"      {ecrits:,} documents, {ing.compteurs['evenements']:,} événements", file=sys.stderr)
+                continue
             for n, operations in enumerate(operations_part):
                 ing.appliquer(operations, titres_part[n] if n < len(titres_part) else None)
                 ecrits += 1
                 if ecrits % 20_000 == 0:
                     print(f"      {ecrits:,} documents, {ing.compteurs['evenements']:,} événements", file=sys.stderr)
+            temps[1] += time.perf_counter() - t1
+        if en_cours is not None:
+            ecrits += en_cours.result()
     return ecrits, pic
 
 
@@ -1578,8 +1782,9 @@ def main(argv: list[str] | None = None) -> None:
     else:
         rapport = ingerer(base, documents_analyses(dossier_parts, parts_max, parts_debut), titres, groupes_connus)
     duree_ingestion = time.time() - t0
+    notions = rapport['notions_internees'] if rapport['notions_internees'] is not None else base.notion_count()
     print(f"│  ingestion  {rapport['evenements']:,} événements ({rapport['evenements_distincts']:,} distincts), "
-          f"{rapport['liens']:,} liens, {rapport['notions_internees']:,} notions, en {duree_ingestion:.0f} s "
+          f"{rapport['liens']:,} liens, {notions:,} notions, en {duree_ingestion:.0f} s "
           f"({processus_ingestion} processus ; ouvrier au plus {max(memoire_groupes, rapport.get('memoire_ouvrier_mo', 0)):.0f} Mo)")
     from ingestion.consolidation import consolider_si_demande   # une valeur par relation fonctionnelle (§7.4) ; témoin : CORTEX_SANS_CONSOLIDATION=1
     rapport["consolidation"] = consolider_si_demande(base)
