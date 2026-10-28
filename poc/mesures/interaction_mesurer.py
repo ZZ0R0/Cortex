@@ -559,13 +559,18 @@ def mesurer_code(interacteur, chemin: Path, base: Path, lot: int = 256) -> tuple
     lignes = []
     for q, c in zip(qs, convs):
         phrase = c.say or ""
-        exact = all(f"{t} ({v})" in phrase for t, v in q["attendu"]) and (q["famille"] != "couvre" or q["fonction"] in phrase.split()[0:1])
+        if q["famille"] in ("couvre", "verdicts"):
+            exact = all(f"{t} ({v})" in phrase for t, v in q["attendu"]) and (q["famille"] != "couvre" or q["fonction"] in phrase.split()[0:1])
+        else:                               # les familles à un calque : chaque nom attendu dans la phrase
+            exact = all(n in phrase for n in q["attendu"]) and not est_refus(phrase)
         lignes.append({"question": q["question"], "famille": q["famille"], "attendu": q["attendu"], "fonction": q["fonction"],
                        "phrase": phrase, "appels": c.requetes, "requetes": len(c.requetes), "mal_formees": c.mal_formees,
                        "exact": exact, "refus": est_refus(phrase), "partage": q["partage"], "reference": q.get("say"),
                        "texte": c.texte})
     resume = {"questions": len(lignes), "exact": sum(l["exact"] for l in lignes),
               "exact_%": round(100 * sum(l["exact"] for l in lignes) / max(1, len(lignes)), 1),
+              "deux calques (couvre, verdicts)": {"questions": sum(l["famille"] in ("couvre", "verdicts") for l in lignes),
+                                                  "exact": sum(l["exact"] for l in lignes if l["famille"] in ("couvre", "verdicts"))},
               "par famille": {f: {"questions": sum(l["famille"] == f for l in lignes), "exact": sum(l["exact"] for l in lignes if l["famille"] == f)}
                               for f in sorted({l["famille"] for l in lignes})},
               "mêmes requêtes que la politique": sum([tuple(a) for a in l["appels"]] == [tuple(a) for a in q["appels"]] for l, q in zip(lignes, qs)),

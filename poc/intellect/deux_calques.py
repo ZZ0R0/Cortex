@@ -40,6 +40,7 @@ import argparse
 import gzip
 import hashlib
 import json
+import re
 import sys
 import time
 import xml.etree.ElementTree as ET
@@ -62,7 +63,14 @@ VERDICTS_ANGLAIS = {"réussi": "passed", "échoué": "failed", "sauté": "skippe
 GABARITS = {
     "couvre": "Which test covers the function that reads `{nom}` (defined in `{chemin}`), and did it pass?",
     "verdicts": "Did the tests that call `{nom}` (defined in `{chemin}`) pass?",
+    # les familles à un calque (le code seul) : elles n'entrent pas dans le test (a) ; elles apprennent au modèle à recopier des noms de
+    # code jamais vus (544 questions à deux calques sur ~150 fichiers ne suffisaient pas : « resolve poc/ingestion/tableau.py » pour
+    # `entites.py`, un chemin du train recopié à la place du chemin de la question)
+    "appelants": "Which functions call `{nom}` (defined in `{chemin}`)?",
+    "lecteurs": "Which functions read `{nom}` (defined in `{chemin}`)?",
+    "paramètres": "What are the parameters of `{nom}` (defined in `{chemin}`)?",
 }
+DEUX_CALQUES = ("couvre", "verdicts")
 
 
 def partage(chemin: str) -> str:
@@ -162,6 +170,20 @@ def trajectoire(lec, q: dict) -> dict:
     if not cible:
         return {**q, "issue": "manque"}
     fonction = cible[0]
+    if q["famille"] in ("appelants", "lecteurs", "paramètres"):
+        requete = {"appelants": f"callers {cible[0].repere}", "lecteurs": f"readers {cible[0].repere}",
+                   "paramètres": f"follow {cible[0].repere} paramètre"}[q["famille"]]
+        r = p.demander(requete)
+        if not r.valeurs:
+            return {**q, "issue": "manque"}
+        noms = [v.texte.split()[-1] if q["famille"] == "paramètres" else nom_de_fonction(v) for v in r.valeurs]
+        plus = int(m.group(1)) if (m := re.search(r"\(\+(\d+)\)$", r.texte)) else 0
+        liste = noms[0] if len(noms) == 1 else ", ".join(noms[:-1]) + " and " + noms[-1]
+        debut = {"appelants": f"The functions that call {q['nom']}", "lecteurs": f"The functions that read {q['nom']}",
+                 "paramètres": f"The parameters of {q['nom']}"}[q["famille"]]
+        say = f"{debut}: {liste}" + (f", and {plus} more." if plus else ".")
+        return {**q, "texte": p.texte(q["question"], say), "say": say, "reponse": noms, "appels": p.appels,
+                "issue": "juste" if noms == q["attendu"] else "faux"}
     if q["famille"] == "couvre":
         lecteurs = p.demander(f"readers {cible[0].repere}").valeurs
         if len(lecteurs) != 1:
@@ -185,6 +207,11 @@ def trajectoire(lec, q: dict) -> dict:
     reponse = [(t, VERDICTS_ANGLAIS.get(v, "no result")) for t, v in lus]
     return {**q, "texte": p.texte(q["question"], say), "say": say, "reponse": reponse, "appels": p.appels,
             "issue": "juste" if reponse == [tuple(x) for x in q["attendu"]] else "faux"}
+
+
+def rang_de(nom: str) -> int:
+    """« paramètre#2 » → 2."""
+    return int(nom.partition("#")[2] or 0)
 
 
 def nom_de_fonction(v) -> str:
@@ -214,7 +241,33 @@ def questions(lec) -> list[dict]:
 
     sortie = []
     fonctions_vues = set()
+    from intellect.requetes import LISTE_MAX
+    role_parametre = [r for nom, r in lec.roles.items() if nom.startswith("paramètre#")]
     for i in range(1, b.allocated()):
+        # les familles à un calque : toute fonction du niveau d'un fichier de `poc/` (tests compris), toute variable du niveau d'un module
+        type_1 = lec.type_de(i)
+        if type_1 in ("fonction", "variable") and b.name(i) and "@" not in (b.name(i) or ""):
+            chemin_1 = chemin_du_fichier(lec, i)
+            fichier_1 = lec.par_chemin(chemin_1) if chemin_1.startswith("poc/") else None
+            if fichier_1 is not None and b.resolve_name(b.name(i), fichier_1) == i and \
+                    (type_1 == "variable" or b.calque_parent(i) == fichier_1):
+                familles = []
+                if type_1 == "fonction":
+                    appelants = lec.appelants(i)
+                    if appelants:
+                        familles.append(("appelants", [b.name(x) for x in appelants[:LISTE_MAX]]))
+                    params = sorted((rang_de(lec.nom_du_role(r)), c) for r, c, k in b.links_typed(i) if r in role_parametre and k > 0)
+                    noms_p = [b.name(c) for _, c in params if b.name(c)]
+                    if noms_p:
+                        familles.append(("paramètres", noms_p))
+                else:
+                    lecteurs = lec.lecteurs(i)
+                    if lecteurs:
+                        familles.append(("lecteurs", [b.name(x) for x in lecteurs[:LISTE_MAX]]))
+                for famille, attendu in familles:
+                    sortie.append({"question": GABARITS[famille].format(nom=b.name(i), chemin=chemin_1), "famille": famille,
+                                   "nom": b.name(i), "chemin": chemin_1, "fonction": b.name(i), "attendu": attendu,
+                                   "partage": partage(chemin_1), "type": f"code:{famille}"})
         type_ = lec.type_de(i)
         if type_ not in ("fonction", "variable") or b.is_compound(i) and type_ == "fonction":
             continue
