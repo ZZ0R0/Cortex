@@ -80,22 +80,33 @@ class CacheLemmes:
     pleine écriture) est ignorée à la lecture. `nlp.pipe` par lots de 256 rend les mêmes lemmes et les mêmes `pos_` que l'appel isolé sur
     les 26 272 noms du banc (vérifié le 28 octobre 2026) ; sans l'analyseur syntaxique, 130 diffèrent (« a » PRON → DET) : il reste actif.
     `CORTEX_CACHE_LEMMES=0` coupe l'écriture et la lecture du disque (le cache en mémoire reste).
+    Le modèle n'est chargé qu'au premier texte absent du cache (`nlp` peut être une fonction qui le charge) : l'empreinte se lit dans le
+    `meta.json` du paquet installé et la version de spaCy dans ses métadonnées, sans importer spaCy (2 s) ni charger le modèle (1,2 s,
+    1,2 Go) ; elle est revérifiée sur le modèle une fois chargé.
     """
 
     def __init__(self, nlp, dossier: Path = DOSSIER_CACHE_LEMMES) -> None:
-        import hashlib
         import os
-        import spacy
-        self.nlp = nlp
-        meta = getattr(nlp, "meta", {}) or {}
-        identite = f"{meta.get('lang', '?')}_{meta.get('name', '?')}-{meta.get('version', '?')}|spacy-{spacy.__version__}|{','.join(nlp.pipe_names)}"
-        self.empreinte = hashlib.blake2b(identite.encode(), digest_size=6).hexdigest()
-        self.identite = identite
+        self._nlp = nlp
+        meta, pipes = (nlp.meta, list(nlp.pipe_names)) if hasattr(nlp, "pipe_names") else meta_du_modele()
+        self.identite = identite_du_modele(meta, pipes)
+        import hashlib
+        self.empreinte = hashlib.blake2b(self.identite.encode(), digest_size=6).hexdigest()
         self.disque = os.environ.get("CORTEX_CACHE_LEMMES", "1") != "0"
         self.chemin = dossier / f"{meta.get('name', 'modele')}-{meta.get('version', '?')}-{self.empreinte}.jsonl"
         self.jetons: dict[str, tuple[tuple[str, str, bool], ...]] = {}
         self.lu = False
         self.appels_spacy = 0   # textes passés à spaCy par ce processus (le reste vient du cache)
+
+    @property
+    def nlp(self):
+        """Le modèle spaCy, chargé au premier besoin ; son empreinte doit être celle du fichier de cache."""
+        if not hasattr(self._nlp, "pipe_names"):
+            self._nlp = self._nlp()
+            reelle = identite_du_modele(self._nlp.meta, list(self._nlp.pipe_names))
+            if reelle != self.identite:
+                raise RuntimeError(f"cache des lemmes : le modèle chargé ({reelle}) n'est pas celui de l'empreinte ({self.identite})")
+        return self._nlp
 
     def _lire(self) -> None:
         self.lu = True
@@ -157,14 +168,33 @@ class CacheLemmes:
         return len(a_faire)
 
 
-_CACHES_LEMMES: dict[int, CacheLemmes] = {}
+def identite_du_modele(meta: dict, pipes: list[str]) -> str:
+    """Ce qui distingue un modèle d'un autre pour le cache des lemmes : « en_core_web_lg-3.8.0|spacy-3.8.16|tok2vec,tagger,… »."""
+    import importlib.metadata
+    return (f"{meta.get('lang', '?')}_{meta.get('name', '?')}-{meta.get('version', '?')}|spacy-{importlib.metadata.version('spacy')}"
+            f"|{','.join(pipes)}")
 
 
-def cache_lemmes(nlp) -> CacheLemmes:
-    """Le cache des lemmes du modèle `nlp`, un par processus et par modèle (partagé par tous les `Resolveur`)."""
-    if id(nlp) not in _CACHES_LEMMES:
-        _CACHES_LEMMES[id(nlp)] = CacheLemmes(nlp)
-    return _CACHES_LEMMES[id(nlp)]
+def meta_du_modele() -> tuple[dict, list[str]]:
+    """Le `meta.json` du modèle de l'analyse (`cortex.analyse.MODELE`) et ses composants actifs (le pipeline moins
+    `cortex.analyse.DESACTIVES`), lus dans le paquet installé sans charger le modèle."""
+    import importlib.util
+    import os
+    from cortex.analyse import DESACTIVES, MODELE
+    spec = importlib.util.find_spec(MODELE)
+    meta = json.loads(Path(os.path.dirname(spec.origin), "meta.json").read_text(encoding="utf-8"))
+    return meta, [c for c in meta.get("pipeline", []) if c not in DESACTIVES]
+
+
+_CACHE_LEMMES: dict[str, CacheLemmes] = {}
+
+
+def cache_lemmes(nlp=None) -> CacheLemmes:
+    """Le cache des lemmes du modèle de l'analyse, un par processus (partagé par tous les `Resolveur`). `nlp` : le modèle déjà chargé, ou
+    rien (il sera chargé par `cortex.analyse.analyseur` au premier texte absent du cache)."""
+    if "modele" not in _CACHE_LEMMES:
+        _CACHE_LEMMES["modele"] = CacheLemmes(nlp if nlp is not None else analyseur)
+    return _CACHE_LEMMES["modele"]
 
 
 def est_lien_d_homonyme(nom_court: str | None, nom_cle: str | None) -> bool:
@@ -253,7 +283,6 @@ class Resolveur:
         self.souple = souple  # vrai : un nom de plusieurs mots peut se rabattre sur son mot de tête (« colorado » pour « Del Norte, Colorado »)
         self.alias = alias    # vrai : une notion est aussi résolue en ses canoniques (« irish » → « ireland », par `alias` à rebours)
         self.role_alias = base.vocabulary_id("alias")
-        self.nlp = analyseur()
         self.cache: dict[str, tuple[list[int], str]] = {}
 
     def canoniques(self, ids: list[int]) -> list[int]:
@@ -291,14 +320,20 @@ class Resolveur:
     def lemmes(self, texte: str) -> list[str]:
         """Les lemmes en minuscules des mots porteurs de sens d'un nom (sans la parenthèse finale ; le tiret sépare, entites.py).
         Exemple : « Tangled Destinies (1932 film) » → ["tangle", "destiny"]. Les jetons de spaCy viennent du cache (`CacheLemmes`)."""
-        jetons = cache_lemmes(self.nlp).jetons_de(texte_pour_lemmes(texte))
+        jetons = cache_lemmes().jetons_de(texte_pour_lemmes(texte))
         return [lemme for lemme, pos, ponctuation in jetons if pos in CATEGORIES_NOTION and not ponctuation]
 
     def prechauffer(self, textes) -> int:
         """Passe d'un coup dans spaCy, par lots (`CacheLemmes.prechauffer`), les noms qu'un appelant va résoudre : `resoudre` les trouvera
         ensuite dans le cache. Rend le nombre de textes analysés. Les noms qui ne passent pas par les lemmes (un chiffre : une date, ou un
         titre à chiffre) sont sautés. Exemple : le banc prépare les sujets, objets et titres apparentés de ses 31 120 faits avant de juger."""
-        return cache_lemmes(self.nlp).prechauffer(texte_pour_lemmes(t) for t in textes if t and not CHIFFRES.search(t))
+        return cache_lemmes().prechauffer(texte_pour_lemmes(t) for t in textes if t and not CHIFFRES.search(t))
+
+    @property
+    def nlp(self):
+        """Le modèle spaCy, chargé au premier nom absent du cache des lemmes (avant le 28 octobre 2026 : à la construction, 1,2 Go et ~3 s
+        même quand tous les noms étaient dans le cache)."""
+        return cache_lemmes().nlp
 
     def resoudre_dans_le_contexte(self, texte: str, titres: list[str] | None = None, question: str | None = None,
                                   autre_que_la_question: bool = False) -> tuple[list[int], str]:
