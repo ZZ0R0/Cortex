@@ -145,6 +145,7 @@ class Trajectoire:
         self.session = Session()
         self.appels: list[tuple[str, str]] = []
         self.resultats = []
+        self.departages: list[dict] = []
 
     def demander(self, requete: str):
         r = self.ex.executer(requete, self.session)
@@ -185,6 +186,41 @@ def valeur_de_fait(v) -> str:
     return v.iso if v.iso is not None else v.texte
 
 
+# ── les égalités (PLAN-AGENT §9.10) ──
+# « refus » : le monde A (PLAN-INTELLECT §8.5.7) — deux valeurs au même compte en tête → je ne sais pas.
+# « strict » : le monde B décidé par l'utilisateur le 28 octobre 2026 — à égalité, seules restent les valeurs dont la nature lue dans la
+#   base (`Executeur.nature`, affichée dans le résultat de `follow`) est celle que la relation attend (`NATURES_ATTENDUES`) ; une seule
+#   reste → elle est prise ; sinon refus. « Julian Richards (1) person ; Fangoria (1) » pour un réalisateur → Julian Richards.
+# « souple » : la variante mesurée à côté — seules sont retirées les valeurs dont la nature lue est une AUTRE nature ; une valeur sans
+#   nature lisible reste (« Julian Richards (1) person ; Fangoria (1) » → les deux restent → refus).
+EGALITES = {"mode": "refus"}
+EGALITE = object()
+
+
+def valeur_retenue(t: "Trajectoire", valeurs: list, relation: str):
+    """La valeur que la politique prend dans le résultat d'un `follow` : None s'il est vide, `EGALITE` si l'égalité en tête n'est pas
+    départagée, la valeur sinon (la plus comptée, ou à égalité celle que la nature désigne, voir `EGALITES`). Un départage est noté dans
+    `t.departages`."""
+    from intellect.requetes import NATURES_ATTENDUES, VALEURS_MAX
+    if not valeurs:
+        return None
+    if len(valeurs) == 1 or valeurs[0].compte != valeurs[1].compte:
+        return valeurs[0]
+    mode = EGALITES["mode"]
+    attendues = NATURES_ATTENDUES.get(relation)
+    egales = [v for v in valeurs if v.compte == valeurs[0].compte]
+    if mode == "refus" or not attendues or len(egales) >= VALEURS_MAX:
+        return EGALITE                  # cinq valeurs à égalité : d'autres, que `follow` ne montre pas, peuvent l'être aussi
+    if mode == "strict":
+        restent = [v for v in egales if v.nature in attendues]
+    else:
+        restent = [v for v in egales if v.nature is None or v.nature in attendues]
+    if len(restent) != 1:
+        return EGALITE
+    t.departages.append({"relation": relation, "egales": [v.rendu() for v in egales], "retenue": restent[0].rendu()})
+    return restent[0]
+
+
 def suivre_chaine(t: Trajectoire, texte: str, relations: list[str]) -> tuple[list[tuple[str, str, str]], object | None, str, str | None]:
     """Exécute la chaîne d'une entité (étapes 1 à 3 de la politique). Rend (faits lus, valeur finale ou None, issue « » / « manque » /
     « egalite », texte affiché de l'entité)."""
@@ -206,13 +242,14 @@ def suivre_chaine(t: Trajectoire, texte: str, relations: list[str]) -> tuple[lis
     for k, rel in enumerate(relations):
         if k > 0:
             valeurs = t.demander(f"follow {sujet.repere} {rel}").valeurs
-        if not valeurs or (len(valeurs) > 1 and valeurs[0].compte == valeurs[1].compte):
-            issue = "manque" if not valeurs else "egalite"
+        retenue = valeur_retenue(t, valeurs, rel)
+        if retenue is None or retenue is EGALITE:
+            issue = "manque" if retenue is None else "egalite"
             faits.append((valeur_de_fait(sujet), rel, INCONNU))
             faits += [(INCONNU, r2, INCONNU) for r2 in relations[k + 1:]]
             return faits, None, issue, choisi.texte
-        faits.append((valeur_de_fait(sujet), rel, valeur_de_fait(valeurs[0])))
-        sujet = valeurs[0]
+        faits.append((valeur_de_fait(sujet), rel, valeur_de_fait(retenue)))
+        sujet = retenue
     return faits, sujet, "", choisi.texte
 
 
@@ -298,7 +335,8 @@ def construire(ex: Executeur, q: dict) -> dict:
     else:
         issue_finale = "juste" if reponse_juste(reponse, q["answer"]) else "faux"
     return {**sortie, "texte": t.texte(say), "say": say, "reponse": reponse, "issue": issue_finale, "faits": tous_faits,
-            "appels": t.appels, "entites": [e for e, _ in entites], "relations": [r for _, r in entites]}
+            "appels": t.appels, "entites": [e for e, _ in entites], "relations": [r for _, r in entites],
+            "departages": t.departages}
 
 
 # ── les dialogues à deux tours (PLAN-AGENT §6.4 temps 2) : « Who directed X? » puis « And where was the director born? » ──
@@ -346,29 +384,32 @@ def dialogue(ex: Executeur, q: dict) -> dict | None:
     t.question = q2
     debut = len(t.appels)
     valeurs = t.demander(f"follow {finale1.repere} {r2}").valeurs
-    if not valeurs or (len(valeurs) > 1 and valeurs[0].compte == valeurs[1].compte):
-        issue = "manque" if not valeurs else "egalite"
+    retenue = valeur_retenue(t, valeurs, r2)
+    if retenue is None or retenue is EGALITE:
+        issue = "manque" if retenue is None else "egalite"
         faits2 = [(valeur_de_fait(finale1), r2, INCONNU)]
         reponse = None
     else:
-        faits2 = [(valeur_de_fait(finale1), r2, valeur_de_fait(valeurs[0]))]
-        reponse = valeur_de_fait(valeurs[0])
+        faits2 = [(valeur_de_fait(finale1), r2, valeur_de_fait(retenue))]
+        reponse = valeur_de_fait(retenue)
         issue = "juste" if reponse_juste(reponse, q["answer"]) else "faux"
     say2 = phrase_de_reponse(q2, reponse, faits2, q["type"]) if faits2 else phrase_gabarit(q2, [], None)
     tour2 = [f"<user> {q2} </user>"] + [f"<q> {x} </q> <r> {y} </r>" for x, y in t.appels[debut:]] + [f"<say> {say2} </say>"]
     return {"question": q["question"], "type": "dialogue", "tours": [{"question": q1, "attendu": attendu1, "say": say1},
                                                                     {"question": q2, "attendu": q["answer"], "say": say2}],
-            "texte": texte1 + " " + " ".join(tour2), "issue": issue, "appels": t.appels, "relations": [r1, r2], "entite": texte}
+            "texte": texte1 + " " + " ".join(tour2), "issue": issue, "appels": t.appels, "relations": [r1, r2], "entite": texte,
+            "departages": t.departages}
 
 
 _TRAVAIL: dict = {}
 
 
-def _initialiser(chemin_base: str, chemin_graphies: str, chemin_titres: str | None) -> None:
+def _initialiser(chemin_base: str, chemin_graphies: str, chemin_titres: str | None, egalites: str = "refus") -> None:
     import takalaya
     base = takalaya.Archive.open(chemin_base)
     titres = Path(chemin_titres).read_text(encoding="utf-8").splitlines() if chemin_titres else []
-    _TRAVAIL["ex"] = Executeur(base, Graphies.depuis_fichier(Path(chemin_graphies)), titres=titres)
+    EGALITES["mode"] = egalites
+    _TRAVAIL["ex"] = Executeur(base, Graphies.depuis_fichier(Path(chemin_graphies)), titres=titres, natures=egalites != "refus")
 
 
 def _construire(q: dict) -> dict:
@@ -391,6 +432,8 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--processus", type=int, default=16)
     p.add_argument("--limite", type=int, default=None)
     p.add_argument("--dialogues", action="store_true", help="les dialogues à deux tours (questions composées) au lieu des trajectoires")
+    p.add_argument("--egalites", choices=["refus", "strict", "souple"], default="strict",
+                   help="refus : monde A ; strict (défaut, monde B décidé le 28 octobre 2026) / souple : départage par la nature, §9.10")
     args = p.parse_args(argv)
     _TRAVAIL["dialogues"] = args.dialogues
     t0 = time.time()
@@ -411,17 +454,21 @@ def main(argv: list[str] | None = None) -> None:
     import multiprocessing as mp
     args.sortie.parent.mkdir(parents=True, exist_ok=True)
     issues: Counter = Counter()
+    departages: Counter = Counter()      # les trajectoires où une égalité a été départagée par la nature, par issue
     par_type: dict[str, Counter] = {}
     ctx = mp.get_context("fork")
-    with ctx.Pool(args.processus, initializer=_initialiser, initargs=(str(args.base), str(graphies), f"{args.corpus}.titres.txt")) as pool, \
+    with ctx.Pool(args.processus, initializer=_initialiser, initargs=(str(args.base), str(graphies), f"{args.corpus}.titres.txt", args.egalites)) as pool, \
             gzip.open(args.sortie, "wt", encoding="utf-8") as f:
         for n, tr in enumerate(pool.imap(_construire, questions, chunksize=32)):
             issues[tr["issue"]] += 1
+            if tr.get("departages"):
+                departages[tr["issue"]] += 1
             par_type.setdefault(tr["type"], Counter())[tr["issue"]] += 1
             f.write(json.dumps(tr, ensure_ascii=False) + "\n")
             if (n + 1) % 10000 == 0:
                 print(f"  {n + 1:,} · {time.time() - t0:.0f} s · {dict(issues)}", flush=True)
-    resume = {"questions": len(questions), "issues": dict(issues), "par_type": {k: dict(v) for k, v in par_type.items()},
+    resume = {"questions": len(questions), "egalites": args.egalites, "issues": dict(issues),
+              "departagees": dict(departages), "par_type": {k: dict(v) for k, v in par_type.items()},
               "duree_s": round(time.time() - t0), "base": str(args.base), "jeu": str(args.jeu)}
     Path(str(args.sortie).replace(".jsonl.gz", ".resume.json")).write_text(json.dumps(resume, indent=1, ensure_ascii=False), encoding="utf-8")
     print(json.dumps(resume, indent=1, ensure_ascii=False))

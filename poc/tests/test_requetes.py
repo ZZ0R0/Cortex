@@ -99,3 +99,53 @@ def test_regrouper_les_graphies():
     c = t.intern("beitar jerusalem")
     assert ex.regrouper([(a, 1), (b, 1)]) == [(b, 2)]
     assert len(ex.regrouper([(a, 2), (c, 2)])) == 2
+
+
+def test_la_nature_d_une_valeur():
+    """La nature lue dans la base (monde B des égalités, PLAN-AGENT §9.10) : par la tête du nom, par un rôle de personne, et affichée dans
+    le résultat de `follow` quand l'exécuteur la donne."""
+    from base_interaction import base_et_executeur
+    from intellect.requetes import Executeur, nature_d_une_tete, tete_du_nom
+    assert tete_du_nom("University of Bergen") == "university"
+    assert tete_du_nom("Mervyn Tuchet, 2nd Earl of Castlehaven") == "earl"
+    assert tete_du_nom("Eastern Jin Dynasty") == "dynasty"
+    assert [nature_d_une_tete(t) for t in ("dynasty", "university", "river", "magazine", "director", "award", "version")] == \
+        ["country", "organization", "place", "work", "person", "award", None]
+    base, ex = base_et_executeur()
+    avec = Executeur(base, ex.graphies, titres=["Polish-Russian War", "Xawery Żuławski", "Blind Shaft", "The Mask of Fu Manchu", "Li Yang"],
+                     natures=True)
+    s = Session()
+    film = avec.executer("resolve Polish-Russian War", s).valeurs[0]
+    r = avec.executer(f"follow {film.repere} director", s)
+    assert r.valeurs[0].nature == "person"                      # « born 22 December 1971 in Warsaw » : une naissance écrite
+    assert r.texte.endswith(") person")
+    assert ex.executer(f"follow {film.repere} director", s).texte.endswith(")")   # sans natures : le rendu du monde A, inchangé
+    d = avec.executer(f"follow {r.valeurs[0].repere} date of birth", s)
+    assert d.valeurs[0].nature is None and d.texte.endswith(")")  # une date n'a pas de nature affichée
+
+
+def test_le_depart_des_egalites_par_la_nature():
+    """Monde B : à égalité en tête, seules restent les valeurs dont la nature est celle que la relation attend ; une seule → prise ;
+    sinon refus. Les exemples de l'utilisateur (28 octobre 2026)."""
+    from intellect import interaction_trajectoires as it
+    from intellect.requetes import Valeur
+
+    class T:
+        departages: list = []
+    julian = Valeur("#42499", 42499, "Julian Richards", compte=1, nature="person")
+    fangoria = Valeur("#42514", 42514, "Fangoria", compte=1, nature=None)
+    chine = Valeur("#614", 614, "China", compte=1, nature="country")
+    jin = Valeur("#258787", 258787, "Eastern Jin Dynasty", compte=1, nature="country")
+    ancien = it.EGALITES["mode"]
+    try:
+        it.EGALITES["mode"] = "strict"
+        assert it.valeur_retenue(T(), [julian, fangoria], "director") is julian
+        assert it.valeur_retenue(T(), [chine, jin], "country of citizenship") is it.EGALITE
+        assert it.valeur_retenue(T(), [fangoria, julian], "cause of death") is it.EGALITE     # une relation sans nature attendue
+        assert it.valeur_retenue(T(), [], "director") is None
+        it.EGALITES["mode"] = "souple"
+        assert it.valeur_retenue(T(), [julian, fangoria], "director") is it.EGALITE           # Fangoria, sans nature, reste
+        it.EGALITES["mode"] = "refus"
+        assert it.valeur_retenue(T(), [julian, fangoria], "director") is it.EGALITE
+    finally:
+        it.EGALITES["mode"] = ancien

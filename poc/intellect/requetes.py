@@ -179,6 +179,81 @@ def construire_graphies(base, corpus: Path, sortie: Path | None = None) -> Graph
     return g
 
 
+# ── la nature d'une valeur (monde B des égalités, décision de l'utilisateur du 28 octobre 2026 ; PLAN-AGENT §9.10) ──
+# Une égalité : `follow #42510 director` rend « #42499 Julian Richards (1) ; #42514 Fangoria (1) », deux valeurs au même compte. Le monde B
+# départage SEULEMENT par la nature des valeurs : la question attend une personne (un réalisateur), Julian Richards est une personne,
+# Fangoria n'en est pas une connue → Julian Richards. « #614 China (1) ; #258787 Eastern Jin Dynasty (1) » pour une nationalité : deux pays
+# → refus, comme avant.
+NATURES = ("person", "country", "place", "organization", "award", "work")
+TETES_DE_NATURE: dict[str, frozenset[str]] = {
+    "country": frozenset({"country", "kingdom", "empire", "dynasty", "republic", "sultanate", "caliphate", "khanate", "principality",
+                          "duchy", "confederation", "federation", "emirate", "shogunate", "nation", "monarchy", "realm", "commonwealth"}),
+    "place": frozenset({"city", "town", "village", "hamlet", "municipality", "commune", "county", "province", "district", "region",
+                        "prefecture", "borough", "parish", "suburb", "neighbourhood", "neighborhood", "settlement", "locality", "capital",
+                        "island", "river", "lake", "mountain", "valley", "peninsula", "oblast", "raion", "canton", "department",
+                        "territory", "cemetery", "port", "metropolis", "voivodeship", "governorate", "arrondissement", "townland",
+                        "state"}),
+    "organization": frozenset({"university", "college", "academy", "institute", "school", "conservatory", "seminary", "company",
+                               "corporation", "studio", "studios", "records", "label", "club", "team", "party", "society", "association",
+                               "foundation", "agency", "firm", "band", "group", "orchestra", "network", "publisher", "museum", "library",
+                               "hospital", "polytechnic", "gymnasium", "lyceum", "conglomerate", "enterprise", "inc", "ltd", "airline",
+                               "bank", "army", "navy", "ministry", "council", "church", "abbey", "monastery"}),
+    "award": frozenset({"award", "awards", "prize", "medal", "trophy", "cross", "order", "honour", "honor", "decoration", "fellowship",
+                        "laureate", "oscar", "grammy", "emmy"}),
+    "work": frozenset({"film", "movie", "song", "single", "album", "novel", "book", "magazine", "series", "show", "play", "opera",
+                       "poem", "painting", "game", "newspaper", "journal", "comic", "episode", "soundtrack", "ep", "documentary",
+                       "sitcom", "musical", "symphony", "anthology", "manga", "telenovela"}),
+}
+TETES_DE_PERSONNE = frozenset({"king", "queen", "prince", "princess", "duke", "duchess", "earl", "count", "countess", "baron", "baroness",
+                               "lord", "lady", "emperor", "empress", "sultan", "pope", "saint", "bishop", "archbishop", "marquess",
+                               "marquis", "viscount", "margrave", "landgrave", "elector", "infante", "infanta", "tsar", "shah", "khan",
+                               "pharaoh", "son", "daughter", "wife", "husband", "man", "woman", "person", "consort", "heir", "regent",
+                               "caliph", "chieftain", "chief", "nobleman", "noblewoman", "knight", "sir", "dame", "mother", "father",
+                               "brother", "sister", "boy", "girl", "child", "jr", "sr"})
+# les rôles de profil que seule une personne porte (sa naissance, sa mort, sa parenté, son mariage)
+ROLES_DE_PERSONNE = ("naissance", "mort", "lieu_naissance", "lieu_mort", "pere", "mere", "enfant", "epoux")
+# la nature que chaque relation attend de ses valeurs ; une relation absente (cause of death, occupation) ne départage pas
+NATURES_ATTENDUES: dict[str, frozenset[str]] = {
+    **{r: frozenset({"person"}) for r in ("director", "father", "mother", "spouse", "child", "sibling", "composer", "producer",
+                                          "editor", "creator")},
+    "performer": frozenset({"person", "organization"}),          # un chanteur ou un groupe
+    "founded by": frozenset({"person", "organization"}),
+    "publisher": frozenset({"organization", "person"}),
+    **{r: frozenset({"country"}) for r in ("country of citizenship", "country of origin", "country")},
+    **{r: frozenset({"place", "country"}) for r in ("place of birth", "place of death", "place of burial")},
+    **{r: frozenset({"organization"}) for r in ("educated at", "employer")},
+    "award received": frozenset({"award"}),
+}
+
+
+def tete_du_nom(nom: str) -> str:
+    """Le mot qui dit ce qu'est une chose nommée : le dernier mot, ou le dernier mot avant « of » / « in » (« university of bergen » →
+    « university » ; « order of the british empire » → « order » ; « mervyn tuchet 2nd earl of castlehaven » → « earl » ; « eastern jin
+    dynasty » → « dynasty » ; « academy of performing arts in bratislava » → « academy » ; « grammy award for best new artist » →
+    « award »)."""
+    mots = cle_de_mots(nom).split()
+    for k, m in enumerate(mots):
+        if m in ("of", "in", "for", "de", "von") and k > 0:
+            return mots[k - 1]
+    return mots[-1] if mots else ""
+
+
+def nature_d_une_tete(tete: str, metiers: bool = True) -> str | None:
+    """La nature que dit un mot de tête : « dynasty » → country, « magazine » → work, « earl » → person ; avec `metiers` (la tête d'un
+    lien `identite`, « american film director »), aussi un nom de métier ou de fonction (`lieux.designe_une_fonction` : « director »,
+    « singer », « politician ») ; sans (la tête d'un nom propre), non : « Mannerist », « Palestinian », « Officer of the » ne sont pas des
+    personnes."""
+    for nature, tetes in TETES_DE_NATURE.items():
+        if tete in tetes:
+            return nature
+    if tete in TETES_DE_PERSONNE:
+        return "person"
+    if not metiers:
+        return None
+    from ingestion.regles.lieux import designe_une_fonction
+    return "person" if designe_une_fonction(tete) else None
+
+
 @dataclass
 class Valeur:
     """Une valeur rendue dans un résultat : son repère (`#81234` ou `$1`), le nœud (ou None pour une durée), son texte affiché, sa forme
@@ -189,9 +264,12 @@ class Valeur:
     iso: str | None = None
     annees: float | None = None
     compte: int | None = None
+    nature: str | None = None
 
     def rendu(self, avec_compte: bool = True) -> str:
-        return f"{self.repere} {self.texte}" + (f" ({self.compte})" if avec_compte and self.compte is not None else "")
+        """« #57 Xawery Żuławski (3) », avec la nature quand l'exécuteur la donne : « #57 Xawery Żuławski (3) person »."""
+        return f"{self.repere} {self.texte}" + (f" ({self.compte})" if avec_compte and self.compte is not None else "") + \
+            (f" {self.nature}" if avec_compte and self.nature else "")
 
 
 @dataclass
@@ -218,8 +296,14 @@ class Executeur:
     Exemple : `ex = Executeur(base, graphies)` ; `s = Session()` ; `ex.executer('resolve("Blind Shaft")', s).texte` → « #767 Blind Shaft » ;
     `ex.executer('follow(#767, "director")', s).texte` → « #3120 Li Yang (1) »."""
 
-    def __init__(self, base, graphies: Graphies | None = None, banc: Banc | None = None, titres: list[str] | None = None) -> None:
+    def __init__(self, base, graphies: Graphies | None = None, banc: Banc | None = None, titres: list[str] | None = None,
+                 natures: bool = False) -> None:
         self.base = base
+        self.natures = natures              # vrai : chaque valeur de `follow` porte sa nature (monde B des égalités, `nature`)
+        self.cache_nature: dict[int, str | None] = {}
+        self.roles_de_personne = [r for r in (base.vocabulary_id(n) for n in ROLES_DE_PERSONNE) if r is not None]
+        self.roles_dates_de_personne = [r for r in (base.vocabulary_id(n) for n in ("naissance", "mort")) if r is not None]
+        self.role_identite = base.vocabulary_id("identite")
         self.banc = banc or Banc(base)
         self.graphies = graphies or Graphies()
         self.id_date = base.id("date")
@@ -270,9 +354,59 @@ class Executeur:
             return self.base.render(noeud), None
         return self.graphies.graphie(nom), None
 
-    def valeur(self, noeud: int, compte: int | None = None) -> Valeur:
+    def valeur(self, noeud: int, compte: int | None = None, avec_nature: bool = False) -> Valeur:
         texte, iso = self.texte_de(noeud)
-        return Valeur(f"#{noeud}", noeud, texte, iso, None, compte)
+        return Valeur(f"#{noeud}", noeud, texte, iso, None, compte, self.nature(noeud) if avec_nature and iso is None else None)
+
+    def nature(self, noeud: int) -> str | None:
+        """Ce qu'est une valeur, lu dans la base : « person », « country », « place », « organization », « award », « work », ou rien.
+
+        Ce qu'elle fait, dans l'ordre (le premier signal qui répond gagne) :
+        1. une date → rien (le texte le dit déjà ; une égalité entre deux dates n'est pas départagée) ;
+        2. un pays connu de la table des pays (`compose.pays_canonique` : « china », « pakistan », « united states ») → country ;
+        3. la tête de son nom (`tete_du_nom`, `nature_d_une_tete` sans les métiers) : « eastern jin dynasty » → country, « university of
+           bergen » → organization, « river indus » → place, « mervyn tuchet 2nd earl of castlehaven » → person ;
+        4. les têtes de ses liens `identite` (« X is a Y » lu par l'ingestion), la nature la plus comptée si elle est seule en tête :
+           « bob seger →identite→ musician, singer » → person ; « bengal →identite→ region » → place ;
+        5. un rôle de profil que seule une personne porte (`ROLES_DE_PERSONNE` : une naissance, une mort, un lieu de naissance, une
+           parenté, un mariage) → person, à condition d'au plus 2 dates de naissance et 2 dates de mort distinctes : l'ingestion écrit
+           parfois la naissance d'une personne sur le lieu de la phrase (« montevideo » porte 6 dates de naissance, celles des gens nés là ;
+           lu sur 30 départages faux du train, 28 octobre 2026), et ce signal vient donc en dernier.
+        Rien sinon : « fangoria » (seul `identite → version`), « the horizontal bop », « bob wills » n'ont pas de nature lisible."""
+        if noeud in self.cache_nature:
+            return self.cache_nature[noeud]
+        nature = self._nature(noeud)
+        self.cache_nature[noeud] = nature
+        return nature
+
+    def _nature(self, noeud: int) -> str | None:
+        from intellect.compose import pays_canonique
+        b = self.base
+        if b.is_compound(noeud) or self.date_iso(noeud) is not None:
+            return None
+        nom = b.name(noeud) or ""
+        if pays_canonique(nom) is not None or pays_canonique(cle_de_mots(nom)) is not None:   # « american- » : le tiret de la base
+            return "country"
+        nature = nature_d_une_tete(tete_du_nom(nom), metiers=False)
+        if nature is not None:
+            return nature
+        if self.role_identite is not None:
+            votes: Counter = Counter()
+            for cible, n in b.links(noeud, self.role_identite):
+                if n > 0 and not b.is_compound(cible):
+                    v = nature_d_une_tete(tete_du_nom(b.name(cible) or ""))
+                    if v is not None:
+                        votes[v] += n
+            if votes:
+                (premier, n1), *reste = votes.most_common(2)
+                if not reste or reste[0][1] < n1:
+                    return premier
+        dates = {r: {c for c, n in b.links(noeud, r) if n > 0} for r in self.roles_dates_de_personne}
+        if all(len(v) <= 2 for v in dates.values()):
+            for r in self.roles_de_personne:
+                if any(n > 0 for _, n in b.links(noeud, r)):
+                    return "person"
+        return None
 
     # ── les appels ──
     def resoudre(self, texte: str) -> list[int]:
@@ -459,7 +593,7 @@ class Executeur:
             sujet, relation = arguments[0][1], arguments[1][1]
             if relation not in RELATIONS_TAKALAYA:
                 return Resultat(f'error: unknown relation "{relation}"', appel=appel, erreur="relation inconnue")
-            valeurs = [self.valeur(i, n) for i, n in self.suivre(sujet.noeud, relation)[:VALEURS_MAX]]
+            valeurs = [self.valeur(i, n, self.natures) for i, n in self.suivre(sujet.noeud, relation)[:VALEURS_MAX]]
             for v in valeurs:
                 session.reperes[v.repere] = v
             return Resultat(" ; ".join(v.rendu() for v in valeurs) or "none", appel, [sujet, relation], valeurs)
@@ -501,7 +635,7 @@ class Executeur:
         return bool(meme_pays(a.texte, b.texte))
 
 
-def charger_executeur(chemin_base: Path, corpus: Path | None = None, graphies: Path | None = None):
+def charger_executeur(chemin_base: Path, corpus: Path | None = None, graphies: Path | None = None, natures: bool = False):
     """La base, ses graphies (le json `<base>.graphies.json`, construit depuis le corpus s'il manque) et l'exécuteur. Exemple :
     `charger_executeur(Path("data/takalaya/2wiki-contextes.rkyv"), Path("data/corpus/2wiki-contextes"))`."""
     import takalaya
@@ -514,7 +648,7 @@ def charger_executeur(chemin_base: Path, corpus: Path | None = None, graphies: P
     else:
         g = Graphies()
     titres = Path(f"{corpus}.titres.txt").read_text(encoding="utf-8").splitlines() if corpus else []
-    return base, Executeur(base, g, titres=titres)
+    return base, Executeur(base, g, titres=titres, natures=natures)
 
 
 def main(argv: list[str] | None = None) -> None:

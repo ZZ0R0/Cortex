@@ -436,13 +436,13 @@ JUGEMENTS = ("juste fondée", "juste par hasard", "fausse par la base", "fausse 
              "phrase mal écrite")
 
 
-def fiches(nom: str, nombre: int = 100, graine: int = 3) -> Path:
+def fiches(nom: str, nombre: int = 100, graine: int = 3, chemin_oracle: Path = ORACLE) -> Path:
     """`nombre` conversations du modèle tirées au sort sur le dev entier, en .tsv à lire et juger à la main : la question, la réponse du jeu,
     l'issue de la trajectoire de référence, chaque requête et son résultat, la phrase, le jugement automatique, et deux colonnes vides
     (jugement, note) — les jugements possibles : `JUGEMENTS`."""
     import random
     lignes = [json.loads(x) for x in open(DOSSIER_MESURES / f"interaction.{nom}.jsonl", encoding="utf-8")]
-    oracle = charger_oracle()
+    oracle = charger_oracle(chemin_oracle)
     tirage = random.Random(graine).sample(lignes, min(nombre, len(lignes)))
     chemin = DOSSIER_MESURES / f"interaction.{nom}.jugements.tsv"
     with open(chemin, "w", encoding="utf-8") as f:
@@ -454,6 +454,52 @@ def fiches(nom: str, nombre: int = 100, graine: int = 3) -> Path:
                               [k + 1, l["question"], l["type"], l["attendu"], oracle.get(l["question"], {}).get("issue", ""), trajectoire,
                                l["phrase"], l["exact"], l["refus"], "", ""]) + "\n")
     return chemin
+
+
+RESULTAT_DE_FOLLOW = re.compile(r"^follow (#\d+) (.+)$")
+
+
+def mesurer_egalites(nom: str, oracle_a: dict[str, dict], oracle_b: dict[str, dict], nombre: int = 100, graine: int = 3) -> dict:
+    """Les questions du dev dont la trajectoire de référence du monde A finit sur une égalité (1 008 : deux valeurs au même compte en tête,
+    refusées en monde A) : ce que le modèle en fait maintenant — répondues, justes, refusées —, ce que la politique du monde B en fait
+    (`oracle_b` : départagées par la nature, justes / fausses), et `nombre` d'entre elles tirées au sort en .tsv à lire à la main
+    (`interaction.<nom>.egalites.tsv` : la question, la réponse du jeu, les valeurs à égalité avec leur nature, la valeur retenue par la
+    politique, la trajectoire du modèle, sa phrase, le jugement automatique, et deux colonnes vides : jugement, note).
+    Jugements à la main : « juste fondée », « fausse : nature fausse dans la base » (la valeur retenue n'a pas la nature affichée : un
+    magazine lu comme une personne), « fausse : valeur fausse de la bonne nature » (deux personnes, celle qui a une nature lisible n'est
+    pas la bonne), « fausse par un autre fait », « refus justifié », « refus injustifié », « phrase mal écrite »."""
+    import random
+    lignes = {json.loads(x)["question"]: json.loads(x) for x in open(DOSSIER_MESURES / f"interaction.{nom}.jsonl", encoding="utf-8")}
+    egalites = [q for q, t in oracle_a.items() if t.get("issue") == "egalite" and q in lignes]
+    for q in egalites:
+        lignes[q].update(juger(q, lignes[q]["type"], lignes[q]["attendu"], lignes[q]["phrase"]))
+    modele = Counter("refus" if lignes[q]["refus"] else "juste" if lignes[q]["exact"] else "faux" for q in egalites)
+    politique = Counter(oracle_b.get(q, {}).get("issue", "?") for q in egalites)
+    departagees = [q for q in egalites if oracle_b.get(q, {}).get("departages")]
+    resume = {"egalites_monde_A": len(egalites), "modele": {"repondues": modele["juste"] + modele["faux"], "justes": modele["juste"],
+                                                              "fausses": modele["faux"], "refus": modele["refus"]},
+              "politique_monde_B": {"departagees": len(departagees), **dict(politique)},
+              "modele_sur_les_departagees": dict(Counter("refus" if lignes[q]["refus"] else "juste" if lignes[q]["exact"] else "faux"
+                                                         for q in departagees))}
+    tirage = random.Random(graine).sample(egalites, min(nombre, len(egalites)))
+    chemin = DOSSIER_MESURES / f"interaction.{nom}.egalites.tsv"
+    with open(chemin, "w", encoding="utf-8") as f:
+        f.write("\t".join(["n", "question", "attendu", "valeurs_a_egalite", "retenue_par_la_politique_B", "issue_B", "trajectoire_du_modele",
+                           "phrase", "exact_auto", "refus_auto", "jugement", "note"]) + "\n")
+        for k, q in enumerate(tirage):
+            l, b = lignes[q], oracle_b.get(q, {})
+            dep = b.get("departages") or []
+            egales = " | ".join(" ; ".join(d["egales"]) for d in dep)
+            if not egales:     # non départagée : les valeurs à égalité telles que le modèle les a lues (le dernier `follow` à égalité)
+                for requete, r in l["appels"]:
+                    comptes = re.findall(r"\((\d+)\)", r)
+                    if RESULTAT_DE_FOLLOW.match(requete) and len(comptes) > 1 and comptes[0] == comptes[1]:
+                        egales = r
+            f.write("\t".join(str(x).replace("\t", " ").replace("\n", " ") for x in
+                              [k + 1, q, l["attendu"], egales, " | ".join(d["retenue"] for d in dep), b.get("issue", ""),
+                               " ‖ ".join(f"{a} → {r}" for a, r in l["appels"]), l["phrase"], l["exact"], l["refus"], "", ""]) + "\n")
+    resume["fiches"] = str(chemin)
+    return resume
 
 
 def editabilite_du_marcheur(exemples: list[dict], chemin_copie: Path, chemin_modele: Path) -> dict:
@@ -489,6 +535,8 @@ def editabilite_du_marcheur(exemples: list[dict], chemin_copie: Path, chemin_mod
 
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    p.add_argument("--oracle", type=Path, default=ORACLE, help="les trajectoires de référence du dev (monde A : dev.oracle ; monde B : "
+                   "dev.oracle.mondeB) : elles disent si la base a le chemin et si un refus est justifié")
     sous = p.add_subparsers(dest="commande", required=True)
     t = sous.add_parser("temoin")
     t.add_argument("--systeme", choices=["compose", "marcheur"], required=True)
@@ -513,6 +561,11 @@ def main(argv: list[str] | None = None) -> None:
     o = sous.add_parser("oracle")
     o.add_argument("--base", type=Path, default=BASE_CANONIQUE)
     o.add_argument("--corpus", type=Path, default=RACINE_POC / "data" / "corpus" / "2wiki-contextes")
+    o.add_argument("--nom", default="oracle", help="la sortie : interaction.<nom>.jsonl (monde B : oracle-mondeB)")
+    eg = sous.add_parser("egalites")
+    eg.add_argument("--nom", required=True, help="les réponses du modèle : interaction.<nom>.jsonl")
+    eg.add_argument("--oracle-a", type=Path, default=ORACLE, help="l'oracle du monde A, où les 1 008 égalités sont des refus")
+    eg.add_argument("--nombre", type=int, default=100)
     di = sous.add_parser("dialogues")
     di.add_argument("--modele", type=Path, default=RACINE_POC / "data" / "modeles" / "interaction.pt")
     di.add_argument("--tokeniseur", type=Path, default=RACINE_POC / "data" / "modeles" / "interaction.tokeniseur.json")
@@ -532,7 +585,7 @@ def main(argv: list[str] | None = None) -> None:
     r.add_argument("--systeme", required=True)
     r.add_argument("--relire", action="store_true", help="refait la relecture des phrases (les deux mesures de fidélité)")
     args = p.parse_args(argv)
-    oracle = charger_oracle()
+    oracle = charger_oracle(args.oracle)
     if args.commande == "temoin":
         questions = json.load(open(DOSSIER_2WIKI / "dev.json", encoding="utf-8"))
         if args.limite:
@@ -551,8 +604,9 @@ def main(argv: list[str] | None = None) -> None:
     elif args.commande == "dialogues":
         from intellect.interaction_modele import Interacteur
         from intellect.requetes import charger_executeur
-        _, ex = charger_executeur(args.base, args.corpus)
-        lignes, resume = mesurer_dialogues(Interacteur.charger(args.modele, args.tokeniseur), ex, args.jeu, args.limite)
+        interacteur = Interacteur.charger(args.modele, args.tokeniseur)
+        _, ex = charger_executeur(args.base, args.corpus, natures=interacteur.natures)
+        lignes, resume = mesurer_dialogues(interacteur, ex, args.jeu, args.limite)
         with open(DOSSIER_MESURES / f"interaction.{args.nom}.dialogues.jsonl", "w", encoding="utf-8") as f:
             for l in lignes:
                 f.write(json.dumps(l, ensure_ascii=False) + "\n")
@@ -569,15 +623,22 @@ def main(argv: list[str] | None = None) -> None:
         RESUME.write_text(json.dumps(tout, indent=1, ensure_ascii=False), encoding="utf-8")
         print(json.dumps(resume, indent=1, ensure_ascii=False))
         return
+    elif args.commande == "egalites":
+        resume = mesurer_egalites(args.nom, charger_oracle(args.oracle_a), oracle, args.nombre)
+        tout = json.loads(RESUME.read_text(encoding="utf-8")) if RESUME.exists() else {}
+        tout[f"égalités du monde A · interaction:{args.nom}"] = resume
+        RESUME.write_text(json.dumps(tout, indent=1, ensure_ascii=False), encoding="utf-8")
+        print(json.dumps(resume, indent=1, ensure_ascii=False))
+        return
     elif args.commande == "fiches":
-        print(fiches(args.nom, args.nombre))
+        print(fiches(args.nom, args.nombre, chemin_oracle=args.oracle))
         return
     elif args.commande == "editabilite":
         from intellect.interaction_modele import Interacteur
         from intellect.requetes import charger_executeur
         lignes = [json.loads(x) for x in open(DOSSIER_MESURES / f"interaction.{args.nom}.jsonl", encoding="utf-8")]
-        base, ex = charger_executeur(args.base, args.corpus, graphies=args.base.with_suffix(".graphies.json"))
         interacteur = Interacteur.charger(args.modele, args.tokeniseur)
+        base, ex = charger_executeur(args.base, args.corpus, graphies=args.base.with_suffix(".graphies.json"), natures=interacteur.natures)
         resultat = editabilite(lignes, interacteur, ex, args.nombre)
         base.save(str(args.copie))
         resultat["copie"] = str(args.copie)
@@ -607,8 +668,8 @@ def main(argv: list[str] | None = None) -> None:
         for l in lignes:
             l.update(juger(l["question"], l["type"], l["attendu"], l["phrase"]))
         relire(lignes)
-        nom = "politique écrite (référence)"
-        with open(DOSSIER_MESURES / "interaction.oracle.jsonl", "w", encoding="utf-8") as f:
+        nom = "politique écrite (référence)" if args.nom == "oracle" else f"politique écrite ({args.nom})"
+        with open(DOSSIER_MESURES / f"interaction.{args.nom}.jsonl", "w", encoding="utf-8") as f:
             for l in lignes:
                 f.write(json.dumps(l, ensure_ascii=False) + "\n")
     elif args.commande == "modele":
@@ -617,8 +678,8 @@ def main(argv: list[str] | None = None) -> None:
         questions = json.load(open(DOSSIER_2WIKI / "dev.json", encoding="utf-8"))
         if args.limite:
             questions = questions[:args.limite]
-        _, ex = charger_executeur(args.base, args.corpus)
         interacteur = Interacteur.charger(args.modele, args.tokeniseur)
+        _, ex = charger_executeur(args.base, args.corpus, natures=interacteur.natures)
         lignes = mesurer_modele(questions, interacteur, ex)
         nom = f"interaction:{args.nom}"
         with open(DOSSIER_MESURES / f"interaction.{args.nom}.jsonl", "w", encoding="utf-8") as f:
