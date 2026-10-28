@@ -29,6 +29,12 @@ Le cas qui sert d'exemple : la tâche « ajouter à `double` un paramètre `stri
   rechargement, **60 / 60 trajectoires identiques** à celles des tâches jouées seules ; ids de la base sans rechargement, 1 / 60. Temps,
   les deux modes en alternance tâche par tâche dans le même processus : **36,9 s → 14,5 s pour les 60 tâches (÷ 2,5)** ; médianes :
   rechargement 0,356 s, tâche avec rechargement 0,213 s, tâche sans rechargement 0,192 s (charge de la machine 12 à 37).
+- Fin (takalaya `4a0d05f`, rebasé sur le pas 16 d'un autre agent, D117 à D120) : `cargo test` 186 verts, 0 échec, 17 ignorés ; clippy
+  0 avec et sans `--features python` ; `test_takalaya.py` 14/14. **Performance, en alternance avec `8176ef2`** (charge 30 à 73) : T8.19
+  nuit, cinq passes, médianes 893 ms contre 921 ms (après un chemin court : la table de traduction de la consolidation n'est lue que si
+  elle n'est pas vide — avant ce chemin, 1 007 ms contre 888 ms) ; MOY.3 nuit, quatre passes dont deux dans l'ordre inverse, 38,0 / 44,7
+  / 33,9 / 39,0 s contre 36,1 / 38,1 / 37,1 / 64,1 s (dans le bruit, l'écart suit l'ordre de passage) ; T8.7 (pli) et T11.34
+  (`occurrence_in`) dans le bruit ; même empreinte de la base après MOY.3 des deux côtés (`2d7cd2ee1789a6f3`).
 - **D116** : `exits` 4,3 µs par nœud contre 15,1 µs pour le même calcul en Python (×3,5), 0,17 ms contre 0,65 ms pour un nœud de 2 048
   occurrences.
 
@@ -130,8 +136,9 @@ n'a pas le type attendu » ; `appel →corps#1→ return` : « le type … n'acc
 plus (2 écrites) » ; `lecture →référence→ paramètre` passe.
 
 Décidé : la base (`accumulate`) n'est pas vérifiée. Raison : elle est écrite par l'analyseur (aller-retour 181/181) à 150 000
-opérations par seconde ; c'est le modèle qui écrit dans une version. Laissé au rendu (l'autre agent) : un lien d'un rôle de structure
-ACCEPTÉ sur un composé (`appel →mot_clé#1→ argument_nommé`) passe les règles ; qu'il soit écrit dans le texte est l'affaire du rendu.
+opérations par seconde ; c'est le modèle qui écrit dans une version. Complété ensuite par un autre agent (takalaya D120, pas 16) : un
+lien d'un rôle de structure posé sur un COMPOSÉ (`appel →mot_clé#1→ argument_nommé`) est refusé (`PartOfACompound` : « créer le composé
+neuf, puis remplacer ») ; et la borne haute ne compte plus les projections (D44).
 
 ### 2.7 Un fait d'un autre schéma dans un calque (D115) — demande 7
 
@@ -167,6 +174,23 @@ travers une version (faits ajoutés et retirés, liens ajoutés et retirés) et 
 la base est au format d'avant la V3, que ce module ne lit pas (bascule non faite) ; les ~4 ms de Cortex comprennent aussi
 l'extension aux graphies (`alias`) et la table des 28 relations, qui restent côté Cortex.
 
+### 2.9 Les noms côté Python, en résumé (pour l'agent qui les emploiera)
+
+Ce qui précède les explique ; voici la liste, par demande. Toutes sur `m` = `tk.Takalaya` (le module chargé par son chemin), sauf
+`Archive.exits`.
+- Demande 1 (D109) : `version_links_typed(v, n)`, `version_links_in_family(v, n, famille, rôle)`, `version_sources_in_family(v, cible,
+  famille, rôle)`, `version_head(v, n)`, `version_is_compound(v, n)`, `version_exists(v, n)`, `version_calque_parent(v, n)`,
+  `version_calque_path(v, n)`, `version_calque_type(v, n)`, `version_is_calque(v, n)`, `version_name(v, n)`.
+- Demande 2 (D110) : `structure_parent(n)` ; `structure_parent(n, v)` à travers une version → `(parent, rôle)` ou `None`.
+- Demande 3 (D111) : `version_step_count(v)`, `rewind_to(v, k)`.
+- Demande 4 (D112) : `open_version(calque, own_ids=True)`, `fold_into_ids(v)` → `(réunions, [(id de version, id de la base)])`,
+  `version_has_own_ids(v)` ; le numéro d'une version jetée est redonné.
+- Demande 5 (D113) : rien de neuf — `commit_version`, `version_step_count`, `rewind_to`.
+- Demande 6 (D114) : rien de neuf à appeler — `version_accumulate` et `version_set` (compte positif) lèvent `TakalayaError` quand un lien
+  viole une règle du schéma.
+- Demande 7 (D115) : `import_schema(schéma, schéma_importé)`.
+- Demande ajoutée (D116) : `exits(n, version=None, limit=None)` et `Archive.exits(n, limit=None)` → `(liens, événements)`.
+
 ## 3. Ce qui reste
 
 1. **Côté Cortex (pas fait ici : ce chantier ne touche que takalaya)** — l'environnement (`poc/reflexion/`) peut retirer ses
@@ -176,8 +200,8 @@ l'extension aux graphies (`alias`) et la table des 28 relations, qui restent cô
    de `résultat_de_test` redéclarés (→ `import_schema(schéma:réflexion, schéma:exécution)`). Le pilote (`poc/pilote/etat.py`) peut
    calculer `Disponibles` sur `exits`. Ces changements demandent le `.so` de la branche dans `poc/data/code_python/v3/` (non remplacé ici :
    un autre agent s'en sert) ; `exits` côté pilote demande en plus la bascule V3 des bases de prose.
-2. **Les défauts de rendu** (parenthèse d'un générateur ; un lien d'un rôle de structure accepté posé sur un composé, que D114 laisse
-   passer et que le rendu n'écrit pas) : confiés à l'autre agent.
+2. **Les défauts de rendu** (la parenthèse d'un générateur) : confiés à l'autre agent ; le lien de structure sur un composé est réglé par
+   son D120 (refusé).
 3. **D114 sur la base** : non vérifié par choix (coût sur l'ingestion) ; à reprendre si le modèle écrit un jour directement dans la base.
 4. **Les règles d'attributs de `schéma:python` viennent du code analysé** (constat de l'agent du plan 3) : D114 refuse désormais aussi, dans
    une version, un lien d'attribut qu'aucun nœud de ce type ne portait dans le code analysé (comme la création le refusait déjà).
@@ -187,3 +211,5 @@ l'extension aux graphies (`alias`) et la table des 28 relations, qui restent cô
 - takalaya `c189030` — D109 à D111, T11.50 à T11.52, `test_reflexion` (Python).
 - takalaya `6d9d00b` — D114, D115, T11.54, T11.55, T11.27b adapté.
 - takalaya `ede3324` — D112, D113, D116, T11.53, T11.56, T11.57.
+- takalaya `4a0d05f` — le chemin court de la consolidation (la nuit au niveau d'avant), les mesures dans la spec, la roadmap 11 (pas 15).
+- Cortex : ce rapport (`f296aa9`, `b009aba`, `15e48eb`, et le commit final).
