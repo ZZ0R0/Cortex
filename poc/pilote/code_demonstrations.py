@@ -56,7 +56,7 @@ def valeurs_du_jeu(jeu: Path = JEU_V1) -> tuple[Counter, dict]:
     with gzip.open(jeu / "train.jsonl.gz", "rt", encoding="utf-8") as f:
         for ligne in f:
             t = json.loads(ligne)
-            if t["erreur"] is not None or t["famille"] == "commit":
+            if t.get("erreur") is not None or t["famille"] == "commit":
                 continue
             for p in t["pas"]:
                 a = p["action"]
@@ -208,14 +208,41 @@ class EnregistreurDuPilote:
 
 # ═══════════════════════════════ l'ouvrier ═══════════════════════════════
 
+def monde_de_la_tache(tache: dict):
+    """Le monde, la tâche préparée et le lanceur de tests d'une tâche, comme `reflexion.jeu.jouer_sans_garde` du jeu qui l'a écrite : le
+    monde de l'instantané (rechargé avant la tâche dans l'environnement du jeu v1) ; pour une faute ou un ordre (jeu v2), une base où
+    le texte a la faute, et la tâche préparée par `recherche.py`."""
+    from reflexion.controles import lanceur
+    tk, monde, index = _ETAT["tk"], _ETAT["monde"], _ETAT["index"]
+    if tache["famille"] in ("faute", "ordre"):
+        from reflexion import recherche as R
+        from reflexion.controles import DELAI_DE_RECHERCHE
+        from reflexion.monde import monde_modifie
+        monde = monde_modifie(tk, _ETAT["dossier"], _ETAT["sha"], tache["textes_modifiés"])
+        tache = (R.preparer_faute if tache["famille"] == "faute" else R.preparer_ordre)(monde, tache)
+        tests = lanceur(_ETAT["dossier"], tache["cibles_pytest"], {**{c: index.textes[c] for c in tache["touchés"]}, **tache["textes_modifiés"]},
+                        {c: index.textes[c] for c in tache["touchés"]}, delai=DELAI_DE_RECHERCHE)
+        return monde, tache, tests
+    if hasattr(monde, "recharger"):
+        monde.recharger(tk)
+    return monde, tache, lanceur(_ETAT["dossier"], tache["cibles_pytest"], {c: index.textes[c] for c in tache["touchés"]})
+
+
+def issue(env, tache: dict) -> dict:
+    """Ce que la trajectoire a fait du code, pour les familles de recherche du jeu v2 (`reflexion.jeu.issue_de`) ; rien sinon."""
+    from reflexion import jeu
+    return jeu.issue_de(env, tache) if hasattr(jeu, "issue_de") else {}
+
+
 def jouer(tache: dict) -> bytes:
     """Une tâche jouée par son solveur dans le monde gelé, chaque pas lu par le pilote ; rend les pas (pickle compressé)."""
-    from reflexion.controles import lanceur
     from reflexion.environnement import Environnement
     from reflexion.solveurs import SOLVEURS
-    tk, monde, index = _ETAT["tk"], _ETAT["monde"], _ETAT["index"]
-    monde.recharger(tk)
-    tests = lanceur(_ETAT["dossier"], tache["cibles_pytest"], {c: index.textes[c] for c in tache["touchés"]})
+    try:
+        monde, tache, tests = monde_de_la_tache(tache)
+    except Exception as e:  # noqa: BLE001 — la préparation d'une tâche de recherche : la tâche est écartée, comptée
+        return zlib.compress(pickle.dumps({"id": tache["id"], "split": tache["split"], "pas": [], "actions": [], "verdict": None,
+                                           "exception": f"préparation : {type(e).__name__}: {str(e)[:200]}"}))
     env = Environnement(monde, tache, lanceur_de_tests=tests)
     rec = EnregistreurDuPilote(env, tache, _ETAT["vocabulaire"], _ETAT["jetons"])
     erreur = None
@@ -230,31 +257,49 @@ def jouer(tache: dict) -> bytes:
                                        "verdict": verdict, "exception": erreur}))
 
 
-def preparer(sha: str = SHA_INSTANTANE):
-    """Le monde gelé de l'instantané, l'index, les tâches fabriquées (celles du jeu), le tokeniseur, le vocabulaire ; rangés dans `_ETAT`
-    (les ouvriers en héritent par fork)."""
-    code_gel.installer()
-    tk = code_gel.takalaya_gele()
+JEU_V2 = code_gel.RACINE_POC / "data" / "jeux" / "reflexion-v2"
+
+
+def preparer(version: str = "v1"):
+    """Le monde gelé de l'instantané, l'index, les tâches (celles du jeu), le tokeniseur, le vocabulaire ; rangés dans `_ETAT` (les
+    ouvriers en héritent par fork). `version` : « v1 » (le jeu `data/jeux/reflexion/`, gel 9f51f22) ou « v2 » (le jeu des tâches de
+    recherche, `data/jeux/reflexion-v2/`, gel au commit que son résumé donne, avec son propre module takalaya `reflexion/module.py`)."""
+    from pilote.code_etat import Jetons
+    if version == "v2":
+        resume = json.loads((JEU_V2 / "resume.json").read_text(encoding="utf-8"))
+        sha_gel, sha = resume["code de l'analyseur"]["HEAD"], resume["instantané"]
+        code_gel.installer(sha_gel)
+        from reflexion.module import charger
+        tk = charger()
+        jeu_dir = JEU_V2
+    else:
+        code_gel.installer()
+        tk = code_gel.takalaya_gele()
+        sha, jeu_dir = SHA_INSTANTANE, JEU_V1
     from reflexion import jeu
     from reflexion.controles import durees_des_tests
     from reflexion.environnement import Environnement
     from reflexion.monde import instantane, monde_du_poc
     from reflexion.taches import Index
-    from pilote.code_etat import Jetons
     sha, dossier = instantane(sha)
     monde = monde_du_poc(tk, dossier, sha)
-    base = DOSSIER / f"base-{sha[:7]}.rkyv"
-    monde.figer(base)
+    if hasattr(monde, "figer"):
+        monde.figer(DOSSIER / f"base-{sha[:7]}.rkyv")
     index = Index(monde)
     index.durees = durees_des_tests(dossier, [c.removeprefix("poc/") for c in index.tests], processus=4)
     taches = jeu.selection(index)
-    monde.indexer_les_parents()
-    premiere = taches[0]
-    env = Environnement(monde, premiere)
-    vocabulaire = vocabulaire_du_jeu(env)
+    if hasattr(monde, "indexer_les_parents"):
+        monde.indexer_les_parents()
+    if version == "v2":
+        jeu._ETAT.update(tk=tk, monde=monde, index=index, dossier=dossier, sha=sha, fautes=None)
+        taches += jeu.taches_de_recherche(index, 8, None)
+    env = Environnement(monde, taches[0])
+    vocabulaire = vocabulaire_du_jeu(env, jeu_dir)
     env.fermer()
-    monde.recharger(tk)
-    _ETAT.update(tk=tk, monde=monde, index=index, dossier=dossier, vocabulaire=vocabulaire, jetons=Jetons(tokeniseur(dossier)), sha=sha)
+    if hasattr(monde, "recharger"):
+        monde.recharger(tk)
+    _ETAT.update(tk=tk, monde=monde, index=index, dossier=dossier, vocabulaire=vocabulaire, jetons=Jetons(tokeniseur(dossier)), sha=sha,
+                 version=version, jeu=jeu_dir)
     return taches
 
 
@@ -262,10 +307,12 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="les démonstrations du pilote sur le code (PLAN-REFLEXION §11)")
     parser.add_argument("--processus", type=int, default=12)
     parser.add_argument("--limite", type=int, default=None)
-    parser.add_argument("--sortie", type=Path, default=DOSSIER)
+    parser.add_argument("--sortie", type=Path, default=None, help="data/jeux/pilote/code (v1) ou data/jeux/pilote/code-v2 (v2)")
+    parser.add_argument("--jeu", choices=("v1", "v2"), default="v1")
     arguments = parser.parse_args()
+    arguments.sortie = arguments.sortie or (DOSSIER if arguments.jeu == "v1" else DOSSIER.with_name("code-v2"))
     debut = time.perf_counter()
-    taches = preparer()
+    taches = preparer(arguments.jeu)
     if arguments.limite:
         taches = taches[:: max(1, len(taches) // arguments.limite)][:arguments.limite]
     print(f"{len(taches)} tâches ; préparation {time.perf_counter() - debut:.0f} s", flush=True)
@@ -273,7 +320,7 @@ def main() -> None:
     _ETAT["vocabulaire"].ecrire(arguments.sortie / "vocabulaire.json")
     reference = {}
     for split in ("train", "dev", "test"):
-        with gzip.open(JEU_V1 / f"{split}.jsonl.gz", "rt", encoding="utf-8") as f:
+        with gzip.open(_ETAT["jeu"] / f"{split}.jsonl.gz", "rt", encoding="utf-8") as f:
             for ligne in f:
                 t = json.loads(ligne)
                 reference[t["id"]] = [(p["action"], p["retour"]) for p in t["pas"]]

@@ -174,12 +174,15 @@ def jouer(tache: dict) -> bytes:
     from reflexion import controles
     from reflexion.environnement import Environnement
     torch.set_num_threads(1)
-    tk, monde, index, pilote = _ETAT["tk"], _ETAT["monde"], _ETAT["index"], _ETAT["pilote"]
-    monde.recharger(tk)
-    tests = controles.lanceur(_ETAT["dossier"], tache["cibles_pytest"], {c: index.textes[c] for c in tache["touchés"]})
+    from pilote.code_demonstrations import issue, monde_de_la_tache
+    pilote = _ETAT["pilote"]
+    monde, tache, tests = monde_de_la_tache(tache)
     env = Environnement(monde, tache, lanceur_de_tests=tests)
     try:
         bilan = episode(env, pilote, prefixe=_ETAT.get("préfixes", {}).get(tache["id"]))
+        bilan["issue"] = issue(env, tache)
+        if bilan["issue"]:                   # une tâche de recherche : réussie = vérifications vertes ET ce qu'elle devait faire au code
+            bilan["réussie"] = bilan["réussie"] and all(bilan["issue"].values())
     finally:
         env.fermer()
     bilan.update({"id": tache["id"], "famille": tache["famille"], "split": tache["split"], "N": tache.get("N"), "erreur": tache.get("erreur")})
@@ -245,6 +248,7 @@ def main() -> None:
     parser.add_argument("--avec-variantes", action="store_true", help="jouer aussi les variantes à erreur injectée (le même but)")
     parser.add_argument("--limite", type=int, default=None)
     parser.add_argument("--sortie", type=Path, default=None)
+    parser.add_argument("--jeu", choices=("v1", "v2"), default="v1")
     parser.add_argument("--reprendre-apres-erreur", action="store_true",
                         help="les variantes à erreur injectée : le solveur joue jusqu'à l'échec qui révèle l'erreur, le pilote reprend")
     arguments = parser.parse_args()
@@ -252,18 +256,17 @@ def main() -> None:
     from pilote import code_demonstrations
     from pilote.code_demonstrations import DOSSIER, preparer
     from pilote.code_etat import Vocabulaire
-    taches = preparer()
+    taches = preparer(arguments.jeu)
     _ETAT.update(code_demonstrations._ETAT)          # le monde gelé, l'index, les jetons (les ouvriers en héritent par fork)
     splits = set(arguments.splits.split(","))
     if arguments.reprendre_apres_erreur:
         import gzip
-        from pilote.code_demonstrations import JEU_V1
         prefixes = {}
         for split in splits:
-            with gzip.open(JEU_V1 / f"{split}.jsonl.gz", "rt", encoding="utf-8") as f:
+            with gzip.open(_ETAT["jeu"] / f"{split}.jsonl.gz", "rt", encoding="utf-8") as f:
                 for ligne in f:
                     t = json.loads(ligne)
-                    if not t["erreur"]:
+                    if not t.get("erreur"):
                         continue
                     k = next((i for i, p in enumerate(t["pas"]) if p["sorte"] == "lancer_tests" and not p["retour"].startswith("ok")), None)
                     if k is not None:
@@ -271,10 +274,12 @@ def main() -> None:
         _ETAT["préfixes"] = prefixes
         taches = [t for t in taches if t["split"] in splits and t["id"] in prefixes]
     else:
-        taches = [t for t in taches if t["split"] in splits and (arguments.avec_variantes or t["erreur"] is None)]
+        taches = [t for t in taches if t["split"] in splits and (arguments.avec_variantes or t.get("erreur") is None)]
     if arguments.limite:
         taches = taches[:: max(1, len(taches) // arguments.limite)][:arguments.limite]
-    vocabulaire = Vocabulaire.lire(DOSSIER / "vocabulaire.json")
+    vocabulaire = Vocabulaire.lire((DOSSIER if arguments.jeu == "v1" else DOSSIER.with_name("code-v2")) / "vocabulaire.json")
+    if arguments.jeu == "v2":
+        taches = [t for t in taches if t["famille"] != "commit"]
     reseau = charger_reseau(arguments.modele)
     _ETAT["pilote"] = Pilote(reseau, vocabulaire, _ETAT["jetons"])
     print(f"{len(taches)} tâches ; préparation {time.perf_counter() - debut:.0f} s", flush=True)
