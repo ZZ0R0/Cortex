@@ -259,6 +259,14 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    actions permises données par les règles-nœuds, taille mesurée). Égalités du modèle : monde B (départage par la nature seulement).
    Agents en cours le 28 octobre : optimisation Python, modèle (décodage + égalités), chantier du code monde B (étapes 1–4).
 
+9. **Nuit du 27 au 28 octobre** (rapports complets : `docs/rapports-agents/2026-10-28-*.md`) : modèle d'interaction — décodage
+   228,8 s → 39,2 s (12 574 / 12 576 identiques), entraînement ×1,52 à ×1,63 (1 984 → 1 435 s), égalités en monde B (nature affichée
+   dans `follow`, règle stricte) : dev exact 66,9 % (v3 66,2 %), `interaction.pt` = monde B, v3 gardé en `.v3.pt` ; chantier du code
+   étapes 1–4 (D87–D91 rendu par gabarit ; 186/186 même arbre ast ; CommitPackFT 34 731 / 35 094 rejoués) ; second audit (13 goulots :
+   `Mot` gelé 92 % de la relecture des parts, NUMA +27 à +34 %, jemalloc, lots du lecteur V2 à 7 000 jetons ; puissance de la carte
+   inutile). Décisions en attente de l'utilisateur : style des gabarits (ast.unparse ou PEP 8), lots du lecteur V2, dépendances et
+   réglages système (`docs/rapports-agents/2026-10-28-reglages-systeme-a-faire.md`).
+
 ## Reprise — état au 25 octobre 2026
 
 **Où est le code.** takalaya vit DANS Cortex : `/home/zyx/Documents/Cortex/takalaya/` (dépôt git séparé, ignoré par le `.gitignore`
