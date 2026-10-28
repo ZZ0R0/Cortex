@@ -180,6 +180,8 @@ def dans_le_masque(env: Environnement, action: str, permis: dict, elements: list
         return (k_de(ref(o["de"])) in permis["attribut"]), "attribut hors du masque"
     if verbe == "texte":
         return (k_de(ref(o["nœud"])) in permis["texte"]), "texte hors du masque"
+    if verbe == "renommer_calque":
+        return (k_de(ref(o["calque"])) in permis.get("renommer_calque", [])), "renommer_calque hors du masque"
     return False, f"verbe inconnu {verbe}"
 
 

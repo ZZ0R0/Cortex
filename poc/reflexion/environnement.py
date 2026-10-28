@@ -15,7 +15,7 @@ liste fermée que le masque restreint.
 
 **Les actions** (liste fermée, `SORTES`) : `lire #n`, `appelants #f [in #calque]`, `lecteurs #s [in #calque]`, `chercher <nom> in
 #calque`, `<op> … </op>` (les opérations de `code_python/convention.py` : créer, créer_calque, lier, délier, remplacer, renommer, attribut,
-texte), `ouvrir_sous_tâche <sorte de but> #cible clé=valeur…`, `rendre fait|échec`, `essayer`, `rembobiner`, `lancer_tests`. Bornes :
+texte, et `renommer_calque` dans une tâche de commit ; `copier`, écrit par l'environnement), `ouvrir_sous_tâche <sorte de but> #cible clé=valeur…`, `rendre fait|échec`, `essayer`, `rembobiner`, `lancer_tests`. Bornes :
 profondeur 3, 80 pas par (sous-)tâche, 1 500 pas en tout. Tout est déterministe (aucun hasard, tout parcours dans l'ordre des ids ou du
 texte).
 
@@ -53,7 +53,7 @@ PAS_MAX_PAR_TACHE = 80
 # sortes du jeu v1 ne bougent pas)
 SORTES = ("lire", "appelants", "lecteurs", "chercher", "op", "ouvrir_sous_tâche", "rendre", "essayer", "rembobiner", "lancer_tests",
           "appelés", "membres")
-VERBES = ("créer", "créer_calque", "lier", "délier", "remplacer", "renommer", "attribut", "texte", "copier")
+VERBES = ("créer", "créer_calque", "lier", "délier", "remplacer", "renommer", "attribut", "texte", "copier", "renommer_calque")
 # les verdicts de `rendre` : « fait » / « échec » (le but est atteint ou non) ; « lu » / « non_lu » (une vérification de lecteur : ce
 # site fait-il vivre le nom ?)
 VERDICTS_DE_RENDU = ("fait", "échec", "lu", "non_lu")
@@ -281,6 +281,7 @@ class Etape:
     liens: Counter = field(default_factory=Counter)          # (de, rôle, vers) → +1 (lier) / −1 (délier)
     remplaces: dict[int, int] = field(default_factory=dict)  # ancien → nouveau
     fichiers: set[int] = field(default_factory=set)
+    renommes: set[int] = field(default_factory=set)          # les calques de la base renommés (`renommer_calque`, takalaya D123)
 
 
 @dataclass
@@ -388,6 +389,8 @@ class Environnement:
                 return (self.m.version_name(self.v_code, n) or "").split("@", 1)[0] or None
             return next((self.m.name(c) for r, c in self.parties_de_version(n) if r == "attribut:nom"), None)
         if self.est_calque(n):
+            if any(n in e.renommes for e in self.etapes()):     # renommé dans la version (« @#c » si le nom était pris)
+                return (self.m.version_name(self.v_code, n) or "").split("@", 1)[0] or self.m.name(n)
             return self.m.name(n)
         if self.t.type_de(n) in ("nom", "paramètre", "variable", "nom_importé", "natif", "attribut", "argument_nommé"):
             return self.t.attribut(n, "nom")
@@ -396,10 +399,21 @@ class Environnement:
     def chemin(self, n: int) -> list[str]:
         if self.est_neuf(n):
             calque = self.calque_de(n)
-            dessus = self.chemin(calque) if self.est_neuf(calque) else list(self.monde.chemin_de(calque))
+            dessus = list(self.chemin(calque))
             if self.est_calque(calque) and not (dessus and dessus[-1] == self.nom_de(calque)):
                 dessus = dessus + [self.nom_de(calque) or "?"]
             return dessus + ([self.nom_de(n) or "?"] if self.est_calque(n) else [])
+        renommes = {c for e in self.etapes() for c in e.renommes}
+        if renommes and renommes.intersection(chemin := self.m.calque_path(n)):
+            noms = []                     # `Monde.chemin_de`, avec le nom neuf d'un calque renommé dans la version (takalaya D123)
+            for calque in chemin:
+                if calque == self.monde.racine:
+                    break
+                if calque == n and self.t.type_de(n) not in TYPES_CALQUES:
+                    continue
+                if self.m.name(calque) is not None:
+                    noms.append(self.nom_de(calque) if calque in renommes else self.m.name(calque))
+            return list(reversed(noms))
         return self.monde.chemin_de(n)
 
     def court(self, n: int) -> str:
@@ -443,6 +457,7 @@ class Environnement:
             for etape in self.etapes():
                 noeuds |= set(etape.remplaces)
                 noeuds |= {de for de, _, _ in etape.liens}
+                noeuds |= etape.renommes
             self._touchees = [e for x in noeuds if x < PREMIER_ID_DE_VERSION and (e := self.m.span(x)) is not None]
         return self._touchees
 
@@ -585,6 +600,8 @@ class Environnement:
                   "lier": [], "délier": {}, "remplacer": {}, "renommer": [], "attribut": [], "lancer_tests": self.non_teste,
                   "texte": [], "ouvrir_sous_tâche": {}, "copier": [], "appelés": [], "membres": {}})
         avec_texte = self.tache.get("textes_permis", False)
+        if avec_texte:           # une tâche de commit : un calque de la base (fonction, classe) peut être renommé (takalaya D123)
+            p["renommer_calque"] = []
         types_calques = {t for t, s in self.t.sortes_de_type.items() if s == "calque"}
         for k, e in enumerate(elements):
             type_ = e["type"]
@@ -625,6 +642,8 @@ class Environnement:
                 p["attribut"].append(k)
             if avec_texte:
                 p["texte"].append(k)
+                if e["calque"] and not e["neuf"] and type_ in ("fonction", "classe"):
+                    p["renommer_calque"].append(k)
         if cadre.profondeur < self.profondeur_max:
             for sorte in self.s.sous_buts(self.m, cadre.sorte):
                 types = CIBLE_DE_BUT.get(sorte)
@@ -872,6 +891,10 @@ class Environnement:
             e.fichiers.add(self.fichier_de(noeud(o["de"])))
         elif o["op"] == "texte":
             e.fichiers.add(self.fichier_de(noeud(o["nœud"])))
+        elif o["op"] == "renommer_calque":
+            calque = noeud(o["calque"])
+            e.renommes.add(calque)
+            e.fichiers.add(self.fichier_de(calque))
 
     def copier(self, texte: str, cout: dict):
         """`<op> copier $k #n [rôle:nœud] [+rôle#r:nœud] [-rôle] [clé=valeur] [texte⁼"…"] </op>` : un nœud neuf du type de n, rangé dans

@@ -813,6 +813,16 @@ l'annotation et les décorateurs dans la mauvaise portée, et la base changerait
 que le complément trouvait ; 0 changé. Le module de la réflexion est `takalaya-b25387d` ; le jeu v2 rejoué avec lui, sans complément, dans un
 arbre propre : 1 926 trajectoires, 124 838 pas, 0 différence (action, retour, fenêtre, éléments, masque, issue).
 
+**`renommer_calque` dans les commits.** Le commit écarté du v2 (`c744608`, `poc/tests/test_ecriture.py`) renomme la fonction
+`test_noms_contenus_chaines_et_titres` en `test_alias_de_sortie` (takalaya D123) et réécrit son corps. La découpe range l'opération dans la
+portée du calque renommé (`taches.CLES_DE_PORTEE`) ; `renommer_calque` est le 10ᵉ verbe (`environnement.VERBES`, en dernier : la 21ᵉ sorte
+du pilote, `op:renommer_calque`) ; le masque le permet sur les fonctions et classes de la base visibles, dans une tâche de commit seulement
+(comme `texte`) ; la vue et le chemin montrent le nom neuf (`version_name`). **Le jeu v2.1** (`poc/data/jeux/reflexion-v2.1/`, le v2
+n'est pas touché) : les familles du v2 reprises telles quelles, la famille commit régénérée — 130 / 130 réussies, 0 écarté ; le commit neuf :
+92 pas, tous dans le masque, le texte rendu = le texte d'après, pytest vert ; les 129 autres identiques au v2 pas pour pas, sauf le masque
+qui a la clé `renommer_calque` en plus (vide sur 4 712 pas) ; 1 927 trajectoires (train 1 417, dev 240, test 270), 124 928 / 124 930 pas
+dans le masque. Un échantillon de 240 tâches des autres familles rejouées avec ce code : 17 024 pas, 0 différence avec le v2.
+
 # 12. Plan 4, le pilote sur le code (28 octobre 2026) `✅` fait · mesures en §12.6
 
 `✅` fait · `🔸` proposé · `⬜` ouvert. Codé par un sous-agent de l'assistant. Code : `poc/pilote/code_gel.py`, `code_etat.py`,

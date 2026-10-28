@@ -327,8 +327,10 @@ def taches_remplacement(index: Index, n_max: int = 12) -> list[dict]:
 
 # ═══════════════════════════════ les commits ═══════════════════════════════
 
+# le nœud qui situe chaque opération ; `renommer_calque` (takalaya D123, `code_python/differences.py`) : le calque renommé — une fonction
+# renommée par un commit est dans la sous-tâche de sa propre portée, avec ce que le commit réécrit dedans
 CLES_DE_PORTEE = {"créer": "calque", "créer_calque": "parent", "lier": "de", "délier": "de", "remplacer": "ancien", "renommer": "nœud",
-                  "attribut": "de", "texte": "nœud"}
+                  "attribut": "de", "texte": "nœud", "renommer_calque": "calque"}
 
 
 def portees_des_operations(monde: Monde, fichier: int, ops: list[dict]) -> list[object]:

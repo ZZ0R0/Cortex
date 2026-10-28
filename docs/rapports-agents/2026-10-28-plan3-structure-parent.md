@@ -25,7 +25,18 @@ propres (`git worktree add --detach`, `poc/data` et `.venv` en liens) : `cortex-
   avec le jeu v2 (chaque champ de chaque trajectoire et de chaque pas — action, retour, fenêtre, éléments, masque, gabarit et pointeurs,
   profondeur, verdict, issue — hors les durées `coût_µs`, `coût_tests_µs`, `secondes`, `mémoire`) ; mêmes mesures (124 836 pas dans le
   masque, faute 232 / 300, paramètre 733 / 735, le même commit écarté) ; 1 560 s sur 8 processus (les verdicts de pytest étaient en cache).
-- (à venir) le jeu v2.1.
+- **Le jeu v2.1** (`poc/data/jeux/reflexion-v2.1/`, le v2 n'est pas touché) : **1 927 trajectoires** (train 1 417, dev 240, test 270),
+  124 930 pas, **124 928 dans le masque** (les 2 pas de la borne de la fenêtre du v2) ; commits **130 / 130** réussis, 0 écarté (v2 : 129,
+  1 écarté) ; le commit neuf `commit:c744608:poc/tests/test_ecriture.py` (train) : 50 opérations, 3 sous-tâches, **92 pas, 92 dans le
+  masque**, contrôle « rendu = texte d'après du commit, octet pour octet », pytest vert ; les 129 autres commits : identiques au v2 pas pour
+  pas (15 410 pas) sauf `permis`, qui a la clé `renommer_calque` en plus (seule différence, vérifiée en la retirant ; vide sur 4 712 pas) ;
+  les 1 797 trajectoires des autres familles sont celles du v2, octet pour octet. Partage : 0 fichier et 0 fonction en commun. Lecture pour
+  le pilote : 21 sortes (`op:renommer_calque` en dernier), 1 pas de cette sorte, 0 pas dans le masque dont la sorte serait hors du masque des
+  sortes.
+- **Les autres familles ne changent pas avec le code du point 2** : un échantillon de 240 tâches (`--sans-commits --limite 240` : 105
+  paramètre, 58 renommage, 43 faute, 28 remplacement, 6 nom mort), 17 024 pas, **0 différence** avec le v2.
+- Tests : `-k reflexion` **22 verts** ; `-k "reflexion or pilote_code"` 23 verts, 6 sautés (ceux que `test_sur_le_gel` lance en
+  sous-processus, comme avant).
 
 ## 2. Le journal du travail
 
@@ -108,9 +119,28 @@ data/jeux/reflexion-v2-preuve-d135` dans `cortex-parent-propre` ; les fichiers l
 comparaison par un script du dossier temporaire de la session (`comparer.py` : les deux jeux lus par id de trajectoire, chaque champ
 comparé). Résultat en §1. La sortie de la passe est effacée ensuite (elle est identique au v2).
 
+### 2.7 — Le jeu v2.1 (11 h 33 → 12 h 05)
+
+1. La famille commit régénérée dans `cortex-parent-v21` (points 1 et 2) : `reflexion.jeu --sha ae2d2a5 --processus 4 --familles commit
+   --sortie data/reflexion/tmp/v21/commits` (165 s) : 130 tâches, 130 réussies.
+2. Le commit neuf, lu : pas 0–2, lecture du fichier, de la fonction (`corps#42`), ouverture de la sous-tâche `modifier_portée #4609` ;
+   pas 3, `<op> renommer_calque #4609 nom=test_alias_de_sortie </op>` → ok : la vue montre aussitôt « #4609 fonction test_alias_de_sortie »
+   et les chemins `[… › test_alias_de_sortie]` (65 fenêtres ; 0 avec l'ancien nom après le renommage), mais le texte court de la fonction
+   reste « def test_noms_contenus_chaines_et_titres(): » : c'est juste — `renommer_calque` change le nom de la portée, le texte change au pas
+   56, quand le commit renomme l'occurrence (`<op> renommer $31 #4616 test_alias_de_sortie </op>`) ; la fenêtre montre `def
+   test_alias_de_sortie` à partir du pas 60.
+3. L'assemblage (script `assembler.py` du dossier temporaire de la session) : pour chaque côté, les lignes du v2 dans leur ordre, la famille
+   commit remplacée à sa place par la régénérée ; `grammaire.json` de la régénération (10 verbes) ; `resume.json` recalculé sur toutes les
+   lignes (`jeu.Mesures`) avec la provenance (familles reprises du v2, commit de la régénération).
+4. L'échantillon des autres familles (§1) : pour que les lignes reprises du v2 soient bien celles que ce code écrirait.
+
 ## 3. Ce qui reste
 
-- Le jeu v2.1 (`poc/data/jeux/reflexion-v2.1/`) : la famille des commits régénérée (en cours), 129 + 1 attendus.
+- `déplacer` (takalaya D108, `code_python/differences.py`) n'est pas non plus dans `CLES_DE_PORTEE` ni dans le masque : aucun commit du jeu
+  ne l'emploie aujourd'hui (0 écarté pour cette raison) ; un commit qui déplace une fonction serait écarté comme l'était `renommer_calque`.
+- `version_links_typed` à la place de `Etape.liens` (rapport précédent §2.7) : toujours une décision de conception ouverte.
+- Le pilote : `reflexion/lecture.py` lit le v2.1 par `exemples(split, RACINE_POC / "data/jeux/reflexion-v2.1")` (pas de constante neuve,
+  pour ne rien changer aux importations du pilote).
 
 ## 4. Commits
 
