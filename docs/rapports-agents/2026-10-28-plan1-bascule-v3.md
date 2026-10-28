@@ -107,6 +107,17 @@ chaque fichier qui en dépend porte `.v3base.` dans son nom. Rien n'a été écr
 | `couverture.py` | `.txt` identique hors l'en-tête (chemin de la base) ; `.json` identique hors `base` et `duree_s` |
 | trajectoires du dev, monde B (`dev.oracle.mondeB`, `dev.dialogues.mondeB`) | 12 576 + 12 576 lignes **identiques au renommage près** (0 différente ; 35 896 et 11 591 ids, sans conflit, croissante) |
 
+**2wiki-tout, vérifications d'identité :**
+
+| vérification | résultat |
+|---|---|
+| code modifié + ancien module : `2wiki-tout` reconstruite | **identique** à la canonique (`cmp`) |
+| deux constructions V3 (par lots) | **identiques** (`cmp`), 1 385 774 624 octets (ancien : 1 417 136 496, −2,2 %) |
+| V3 par lots contre V3 un à un | **identiques** (`cmp`) |
+| rapport de l'ingestion | tous les compteurs égaux sauf `ids_alloues` 4 671 784 → 4 671 833 (+49) et `notion_count` 2 017 180 → 2 017 219 (+39) |
+| banc du train (`--jeu train.json`, 409 882 faits) | **409 882 verdicts identiques** (verdict et strict) ; écrit juste 394 298, juste et lu 377 797 ; 920 lignes ne diffèrent que par le témoin cité |
+| `train.sachable.json` refait depuis les verdicts V3 | **identique** octet pour octet (138 833 strictes, 152 614 souples) ; `dev.sachable.json` aussi (8 947, 10 195) |
+
 **D'où viennent les +49.** Une base neuve de l'ancien module réserve 55 noms (le premier mot reçoit 56) ; la V3 en réserve 39, puis
 `prose()` écrit `schéma:prose` (ids 40 à 106) avant le premier mot (107) : +51. Ensuite l'ancien module crée `dans` et `contient` comme
 rôles neufs au premier lien qui les emploie (un id chacun) ; la V3 les a en réservés (11 et 24) : −1 puis −1. D'où +51, +50 puis +49 pour
