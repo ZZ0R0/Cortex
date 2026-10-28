@@ -278,6 +278,25 @@ avec le nom neuf), les appels : réussie en 78 pas.
 **Vérifié encore** (15 h 35) : le code d'état et d'inférence de cette heure (normes repliées, norme/GELU/softmax de torch, lectures des
 nœuds neufs et des attributs gardées) sur le 0,41 M avec trait : 0 trajectoire différente sur 367 (33 892 pas), 316 / 316.
 
+### 2.12 — Le renforcement, premier essai : il dégrade (15 h 22 – 15 h 50)
+
+**Le dispositif** (`pilote/code_renforcer.py`) : les tâches du train que le glouton rate, ou où il se trompe hors de la faute (75), plus
+100 réussies tirées (graine 0) ; chacune jouée 6 fois en tirant les choix (softmax / 1,5 ; graine sha256 de « tâche:itération:k ») dans
+l'environnement gelé, au plus 400 pas et 300 s par épisode. Récompense : 1 si le juge déclare la tâche réussie (`critere` compris), moins
+0,001 par pas. Avantage « leave-one-out » (la récompense moins la moyenne des 5 autres tirages de la même tâche). Mise à jour sur le
+processeur (rejouable) : −avantage × Σ log π(choix tiré) par pas, plus la perte d'imitation sur des lots des démonstrations (poids 1),
+2 passes, lots de 64, taux 1e-4.
+
+**Itération 1** (1 334 s) : 1 050 épisodes, 636 réussis ; 122 tâches avec au moins un tirage réussi, 82 toutes réussies, **102 tâches qui
+apprennent** (récompenses différentes), 91 003 pas gardés. **Après la mise à jour, le dev forcé de l'imitation tombe de 99,71 % à
+91,56 %** d'actions justes (perte d'imitation 0,0043 → 0,317) : les épisodes ratés, majoritaires sur les tâches dures, poussent vers le
+bas les choix qu'ils partagent avec les épisodes réussis (le même `lire`, le même `appelants`…), et la température 1,5 les remplit de choix
+au hasard. Arrêté pendant l'itération 2 ; le modèle de cet essai est gardé à part (`pilote-code-v2ocr-02m.essai1-negatifs.pt`).
+
+**Repris** avec : seulement les épisodes d'avantage positif (`--seulement-positifs` : le pilote s'imite là où un de ses tirages a fait mieux
+que les autres — un épisode raté ne pousse plus rien vers le bas), une passe, taux 3e-5, et le dev forcé mesuré après chaque itération
+(la non-régression de l'imitation).
+
 ## 3. Ce qui reste
 
 (en cours)

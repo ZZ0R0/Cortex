@@ -202,10 +202,11 @@ class Jetons:
         if not texte:
             return [0] * n
         cle = (texte, n)
-        if cle not in self.cache:
-            self.cache[cle] = self.premiers(texte, n)
-        ids = self.cache[cle]
-        return ids + [0] * (n - len(ids))
+        ids = self.cache.get(cle)
+        if ids is None:                         # gardés complétés à n (la ligne les recopie : la liste gardée n'est pas modifiée)
+            ids = self.premiers(texte, n)
+            ids = self.cache[cle] = ids + [0] * (n - len(ids))
+        return ids
 
     def premiers(self, texte: str, n: int) -> list[int]:
         """Les n premiers jetons de `texte`, sans découper tout le texte (0,7 µs par caractère : 2 ms pour un retour de 3 000 caractères,

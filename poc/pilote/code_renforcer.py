@@ -145,6 +145,8 @@ def main() -> None:
     parser.add_argument("--graine", type=int, default=0)
     parser.add_argument("--nom", required=True)
     parser.add_argument("--limite", type=int, default=None, help="au plus N tâches jouées (essai)")
+    parser.add_argument("--seulement-positifs", action="store_true",
+                        help="ne garder que les épisodes d'avantage positif (s'imiter là où un tirage a fait mieux que les autres)")
     arguments = parser.parse_args()
     debut = time.perf_counter()
     random.seed(arguments.graine)
@@ -182,6 +184,8 @@ def main() -> None:
         jouees = jouees[:arguments.limite]
     ancre_dossier = arguments.demonstrations or (RACINE_POC / d["démonstrations"])
     ancre = charger("train", ancre_dossier, familles)
+    dev = charger("dev", ancre_dossier, familles)
+    from pilote.code_entrainer import evaluer
     for c in arguments.corrections:
         ancre += charger("train", c, None)
     print(f"{len(jouees)} tâches jouées ({len(dures)} ratées ou à erreur) × {arguments.k} ; ancre {len(ancre)} pas ; "
@@ -189,7 +193,7 @@ def main() -> None:
     optimiseur = torch.optim.AdamW(reseau.parameters(), lr=arguments.taux, weight_decay=0.0)
     journal = {"modèle de départ": str(arguments.modele), "tâches jouées": len(jouees), "ratées ou à erreur": len(dures), "k": arguments.k,
                "température": arguments.temperature, "taux": arguments.taux, "poids imitation": arguments.poids_imitation,
-               "pénalité par pas": PENALITE, "itérations": []}
+               "pénalité par pas": PENALITE, "seulement positifs": arguments.seulement_positifs, "itérations": []}
     gen = random.Random(arguments.graine)
     for it in range(arguments.iterations):
         t0 = time.perf_counter()
@@ -216,7 +220,7 @@ def main() -> None:
             somme = sum(recompenses)
             for r in rs:
                 avantage = r["récompense"] - (somme - r["récompense"]) / max(1, len(rs) - 1)
-                if abs(avantage) >= 1e-9:
+                if avantage >= 1e-9 or (avantage <= -1e-9 and not arguments.seulement_positifs):
                     exemples.extend(en_exemple(p, avantage) for p in r["pas"])
         for travail, brut in executer_avec_delai(liste, arguments.processus, arguments.delai, fonction=jouer_tire):
             r = pickle.loads(zlib.decompress(brut)) if brut is not None else {"travail": travail, "récompense": 0.0, "réussie": False,
@@ -255,6 +259,9 @@ def main() -> None:
         journal["itérations"].append(ligne)
         print(json.dumps(ligne, ensure_ascii=False), flush=True)
         reseau.eval()
+        mesure = evaluer(reseau, dev, "cpu")             # la non-régression de l'imitation : le dev forcé des démonstrations
+        ligne["dev forcé actions justes %"] = mesure["actions justes %"]
+        print(json.dumps({"itération": it + 1, "dev forcé actions justes %": mesure["actions justes %"]}, ensure_ascii=False), flush=True)
         torch.save({**{k: v for k, v in d.items() if k != "état"}, "état": reseau.state_dict(), "renforcement": journal},
                    MODELES / f"{arguments.nom}.pt")
     journal["secondes"] = round(time.perf_counter() - debut)

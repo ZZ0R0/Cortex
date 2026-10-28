@@ -152,8 +152,12 @@ class Pilote:
             trace["hors"] = []
         precedent = V[i]
         c.commencer(sorte)
-        while (d := c.decision()) is not None:
-            t2 = time.perf_counter()
+        while True:
+            t2 = time.perf_counter()               # les listes de candidats du constructeur comptent dans l'état du pilote
+            d = c.decision()
+            if d is None:
+                couts["état"] += time.perf_counter() - t2
+                break
             lignes_hors = []
             rangees = []
             for x in d.candidats:
@@ -184,8 +188,12 @@ class Pilote:
                     trace["hors"].append(lh.astype(np.int32))
             precedent = V[i]
             trace["décisions"].append((d.sorte, len(d.candidats)))
+            t4 = time.perf_counter()
             c.choisir(i)
+            couts["état"] += time.perf_counter() - t4
+        t5 = time.perf_counter()
         texte = c.texte()
+        couts["état"] += time.perf_counter() - t5
         return texte, trace
 
 
