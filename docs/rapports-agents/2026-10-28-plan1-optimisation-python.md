@@ -29,6 +29,15 @@ carte (15,6 Go de 16 Go occupés à partir de 01 h 18) et la génération de tra
 | 5 passe B | 200 parts de 2wiki-contextes | — | 324 à 340 (1 lecteur), 493 à 510 (2 lecteurs) | 200 fichiers identiques à la canonique |
 | 15 préparation | opérations de 150 articles de la part 1 de Wikipédia | 97,6 s | 60,6 s | opérations égales (par valeur) |
 | audit 2 §1.6 | `precisions.py --chaines` sur 2wiki-contextes | 12,5 s | 9,1 s | sortie identique (`cmp`) |
+| 1 bis | banc complet, cache des lemmes plein, spaCy chargé seulement s'il manque un nom | 18,7 s, 1 898 Mo | 9,1 s, 1 082 Mo | verdicts identiques (`cmp`) |
+| 3 + 15 | passe A, parts 1 à 4 de Wikipédia | 1 642 s | 542 s | 4 fichiers de prédictions identiques |
+| 5 | passe B, part 1 de Wikipédia (4 546 articles) | 225 s (20,7 articles/s) | 124 s (37,9) | fichier identique |
+| 15 binaire | relecture de la part 1 de Wikipédia (processeur) | 6,8 s (texte) | 4,0 s (binaire) | 6 407 814 documents de Wikipédia : 0 différent |
+| total | Wikipédia anglais entier, estimé (passes A, B, C) | ≈ 74 h en série | ≈ 19,5 h en série, ≈ 14,5 h de bout en bout | — |
+
+**Contrôles finaux (le code de tous les commits ci-dessous).** 2wiki-contextes reconstruit depuis les parts canoniques (qui ont maintenant
+leur forme binaire à côté) : `.rkyv` identique à la canonique (`cmp`) ; banc sur la base canonique et sur la base reconstruite : fichier des
+31 120 verdicts identique à celui d'avant tout changement, écrit juste 28 559 ; `pytest` : 515 passés.
 
 ## 1. spaCy appelé nom par nom (`poc/mesures/couverture.py`) — FAIT, commit 2c097aa
 
@@ -98,6 +107,12 @@ passe reprend après un arrêt entre les deux tours, tout est relu (pas d'état 
   tour 2 trouve 1 083 candidats nouveaux (82 phrases) ; le nouveau relit 256 documents sur 16 144 et trouve les mêmes 1 083 ; 150 fichiers
   identiques ; candidats demandés 349 012 des deux côtés ; 10,3 s → 2,1 s.
 - Tests : `test_lecteur.py` (15 passés, dont `test_tour_2_ne_relit_que_les_documents_touches`).
+- **Wikipédia, parts 1 à 4 (31 152 articles, une source à moi où elles sont renumérotées 0 à 3)** : ancien code (491a8eb, 7 ouvriers, les
+  deux tours entiers) 1 642 s (tour 1 944 s, tour 2 659 s, 0 candidat nouveau) ; nouveau code (36 ouvriers, préparation du point 15, parts
+  binaires) 542 s (tour 1 506 s, tour 2 17 s), ×3,0 ; les 4 fichiers de prédictions identiques (contenu décompressé), 4 948 998 candidats
+  des deux côtés. Avec une tâche par part, 4 parts n'occupent que 4 ouvriers dans les deux cas : le gain vient du tour 2 et de la
+  préparation, pas du nombre d'ouvriers. Sur la carte : 96,5 s puis 76,9 s pour les mêmes 4,95 M candidats (51 000 puis 64 000 par
+  seconde ; la carte était partagée pendant l'ancien).
 
 ## 4. L'ingestion parallèle (`ingestion/vers_takalaya.py`) — FAIT, commit b11a7e5
 
@@ -259,15 +274,47 @@ neuve : en bf16 la confiance peut différer à la 4ᵉ décimale (mesuré : les 
 diffèrent de 0,02 au plus sur la confiance arrondie des lignes « aucune », 4 relations sur 1 083 595), donc le fichier ne serait plus
 identique à une passe neuve. Contraire à la règle d'or : laissé à la décision de l'utilisateur.
 
+## Estimation : Wikipédia anglais entier (512 parts, 6 407 814 articles, 28,9 Go de parts)
+
+**La méthode.** Chaque passe est mesurée sur un morceau de Wikipédia, ancien code et nouveau code sur le même morceau, puis multipliée par
+le rapport des tailles : les parts 1 à 4 font 228 Mo sur 28,9 Go (×126,8), la part 1 seule 57,7 Mo (×501). Les premières parts portent les
+articles les plus longs (4 500 mots en moyenne pour la part 0) : le rapport des tailles suppose un coût par octet constant, ce qui surestime
+plutôt les parts suivantes, plus courtes, pour les règles en n².
+
+**Passe A (le lecteur par phrase).** Mesuré sur les parts 1 à 4. Le travail des ouvriers : ancien 4 × 1 603 s = 6 412 s de processeur (deux
+tours), nouveau 4 × 506 s = 2 024 s ; la carte : 96,5 s et 76,9 s. Sur Wikipédia : ancien 813 000 s de processeur, soit 32 h à 7 ouvriers
+(le réglage par défaut de `passe_lecteur.py`), plus 3,4 h de carte ; nouveau 257 000 s, soit 3,0 h à 24 ouvriers, la carte 2,7 h en même temps
+(elle prédit pendant que les ouvriers préparent) : **≈ 3 h** si l'on passe `--processus 24` (le défaut reste 7, voir « Ce qui reste »).
+
+**Passe B (le lecteur V2).** Mesuré sur la part 1 : ancien 225 s, nouveau 124 s (1 lecteur). Sur Wikipédia : ancien 31 h ; nouveau 17,3 h
+à 1 lecteur, **≈ 11,5 h à 2 lecteurs** (×1,5 mesuré sur 200 parts de 2Wiki ; 2 × 5,4 Go de carte, ce qui suppose la carte libre).
+
+**Passe C (l'ingestion), 22 bases de 24 parts.** Parts 1 à 4 à 40 ouvriers : passe 1 (groupes) 58 à 65 s, passe 2 71 à 107 s, la suite
+(consolidation, homonymes, précisions, sommeil, sauvegarde) 26 s, la mise en place (titres, décalages) ~37 s. Par base de 24 parts : passe
+2 7 à 11 min, passe 1 1 à 1,5 min (les 24 parts lues en même temps), la suite ~2,6 min, la mise en place ~0,6 min, soit 11 à 16 min ; pour
+21,3 bases : **4 à 5,7 h**. Ancien code à 12 ouvriers (`wikipedia_par_etapes.py`) : passe 2 ≈ 24 parts / 12 × 733 s par part = 24 min par
+base, ~30 min avec le reste, soit ≈ 10,7 h (l'audit disait ~9 h).
+
+**Total.** Ancien : 32 + 31 + 10,7 ≈ **74 h** en série (l'audit disait ~50 h : il comptait 17 h 30 pour la passe A). Nouveau : 3 + 11,5 + 5 ≈
+**19,5 h** en série ; la passe B (carte) peut tourner pendant la passe C (processeur) : **≈ 14,5 h de bout en bout** (passe A, puis B et C
+ensemble). L'audit visait 8 à 10 h : la passe B sur la carte reste la limite (3 lecteurs, s'ils tiennent sur la carte, la ramèneraient vers
+8 à 9 h, non mesuré). Ces chiffres sont mesurés sur une machine chargée par d'autres agents (charge 9 à 160) : sur une machine libre, les
+passes A et C seraient plus courtes.
+
 ## Ce qui reste
 
-- Point 5 : la mesure sur Wikipédia (en cours), puis commit.
-- NUMA : mesure en alternance, puis commit avec §1.6 et §1.5.
-- Point 15 : commit de la préparation après `cmp` des bases ; l'empreinte par candidat ; le format binaire des parts (à côté des parts
-  d'origine, jamais à leur place ; la suppression des anciennes est la décision de l'utilisateur).
-- Relevé hors périmètre : le `Resolveur` charge spaCy (1,2 Go, ~3 s) même quand tous les noms sont dans le cache des lemmes (les 8
-  ouvriers de `precisions --chaines` le chargent chacun) ; un chargement paresseux le retirerait.
-- Estimation du temps de Wikipédia anglais (512 parts).
+- **Remesurer le NUMA sur une machine libre** (la série en alternance de ce rapport : −24 % sur l'écriture, sous une charge de 20 à 73).
+- **`passe_lecteur.py --processus`** : le défaut est 7 ; sur Wikipédia, 24 ouvriers suffiraient à nourrir la carte (2 450 candidats/s par
+  ouvrier mesurés, la carte en prédit 64 000/s) ; la mémoire des ouvriers à 24 n'est pas mesurée (à 36 : 47 Go en somme des RSS, mémoire
+  partagée comptée plusieurs fois) — le défaut n'a pas été changé.
+- **La passe A découpe par parts entières** (comme la passe C avant le point 4) : sur 4 parts, 4 ouvriers travaillent. Des tâches par
+  tranches y demanderaient de garder l'ordre des candidats de la part (leur ordre fixe les lots et donc les confiances) : non fait.
+- **Plusieurs lecteurs V2 sur Wikipédia** : non mesuré (≈ 5,4 Go de carte par lecteur).
+- **L'empreinte par candidat** : laissée à la décision de l'utilisateur (voir point 15).
+- **Les parts texte** : les parts binaires sont à côté ; supprimer les parts texte (28,9 Go pour Wikipédia) est la décision de
+  l'utilisateur.
+- Relevé, hors des points confiés : la suite de l'ingestion après la passe 2 (consolidation, homonymes, précisions) tourne sur un seul fil :
+  ~26 s pour 4 parts, ~2,6 min par base de Wikipédia estimées.
 
 ## Commits
 
