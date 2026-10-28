@@ -1106,9 +1106,9 @@ et retire les 9 résultats ; `fold_into` garde 20 873 faits dans la base.
 
 1. `🔸` **Le style des gabarits** (à trancher par l'utilisateur) : `ast.unparse` (aujourd'hui) ou PEP 8 (`strict: bool = False`, deux
    lignes vides avant un `def` de premier niveau) — une donnée de `schema.py`.
-2. `⬜` **Les commentaires et les lignes vides** : aucun gabarit ne les écrit ; c'est l'essentiel des 41,6 → 99,0 % (règles seules → avec
-   textes) de CommitPackFT et des 4,3 + 7,9 Mo de fichiers entiers donnés. Piste : des commentaires rangés parmi les instructions (`corps`)
-   par l'analyseur, que le gabarit du bloc écrirait.
+2. `⬜` **Les commentaires et les lignes vides** : aucun gabarit ne les écrit ; c'est l'essentiel de l'écart entre 41,6 % de fichiers de
+   CommitPackFT rejoués par les seules règles et 99,0 % avec les textes, et des 4,3 + 7,9 Mo de fichiers entiers donnés. Piste : des
+   commentaires rangés parmi les instructions (`corps`) par l'analyseur, que le gabarit du bloc écrirait.
 3. `⬜` **La cible d'entraînement** : les opérations sans texte (niveau 1) ; le jeu les a pour 34 731 + 331 fichiers ; il manque l'entrée
    du modèle (le message du commit, la vue des nœuds concernés) mise en forme, et la mesure (la part des modifications dont les tests
    passent, §4 objection 2 de la préparation).
