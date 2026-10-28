@@ -1186,3 +1186,102 @@ en fin de comparaison, « resolve The Rewal » pour « The Rewrite » ; une autr
    un départage par la nature (11 dialogues du dev sur 4 740) ; écrire la valeur retenue demande que la phrase soit liée à un nœud.
 4. Les tâches (§5 point 3) : un calque par tâche, une version par hypothèse, est le fait de l'environnement du plan 3 (`poc/reflexion/`,
    §10.2) pour le code ; ce chantier ne le refait pas pour la prose (une question de 2Wiki n'a pas d'hypothèse à rembobiner).
+
+# 14. Plan 2 porté dans le pilote (28 octobre 2026) `🟡` en cours · mesures en §14.6
+
+`✅` fait · `🔸` proposé · `⬜` ouvert. Codé par un sous-agent de l'assistant. Code : `poc/pilote/etat.py`, `demonstrations.py`,
+`modele.py`, `entrainer.py`, `pilote.py`, `mesurer.py` ; tests `poc/tests/test_pilote_calques.py` (7). Démonstrations
+`poc/data/jeux/pilote/calques/` (`fabriquer.sh`) ; modèles `poc/data/modeles/pilote-calques-<taille>.pt`. `poc/intellect/` n'est pas
+modifié (il est importé : `conversation.py`, `requetes.py`, `deux_calques.py`). Journal : `docs/rapports-agents/2026-10-28-plan4-pilote-calques.md`.
+
+## 14.1 — De quoi on parle, sur un cas `✅`
+
+Le plan 2 fait dans le modèle texte (§13) réussit 79 questions à deux calques sur 100 ; les 21 échecs sont tous des noms recopiés de
+travers : le modèle doit ÉCRIRE `resolve TITRES_CIVILS in #138377`, et il écrit « resolve PRONOMS_OSSESSIFS ». Le pilote (§9) ne recopie
+rien : il désigne. Ce chantier lui donne ce que le plan 2 a donné au modèle texte, chaque fois sous forme d'éléments qu'il pointe.
+
+Le cas de la conversation (dev, conversation n° 1000000, tour 20, « Who directed my favourite film? ») :
+- le modèle texte écrit `recall my favourite film`, puis `resolve The Fj Holden` (il recopie le titre lu dans le fait) ;
+- le pilote voit les 43 faits des tours 1 à 19, chacun un élément (son tour, son exécuteur, sa clé et sa valeur en jetons) ; il POINTE le
+  fait `@1 [conversation › tour 1 · user] my favourite film = The Fj Holden` ; ce fait devient deux slots, le texte « The Fj Holden » et le
+  tour « 1 » ; `resolve` pointe le slot de texte (le titre n'est pas dans la question) ; `follow director` ; la phrase recopie quatre
+  pointeurs : « Your favourite film is [The Fj Holden] (you told me at turn [1]). The director of [The FJ Holden] is [Michael Thornhill]. »
+  Le tour cité est donc celui du fait relu, par construction.
+
+Le cas du code (« Which test covers the function that reads `TITRES_CIVILS` (defined in `poc/ingestion/identite.py`), and did it pass? ») :
+`resolve` d'un intervalle de la question (le chemin), portée « sans » ; `resolve` d'un intervalle (`TITRES_CIVILS`), portée = le slot du
+fichier ; `readers` du slot de la variable ; `callers` du slot de la fonction, portée = le calque présenté `poc/tests` ; `facts` du slot de
+chaque test, portée = le calque présenté `résultats pytest` ; la phrase recopie le nom de la fonction, des tests, et le verdict de chaque
+fait lu (« passed »). Aucun nom n'est écrit lettre par lettre.
+
+## 14.2 — La conversation dans l'état `✅` (`etat.py`)
+
+**Les faits sont des éléments** : au début de chaque tour, les faits des tours précédents sont relus dans les calques `tour:k` de la
+conversation (`Conversation.faits`, dans la version) ; chacun est présenté (élément `G_FAIT`, né avant toute décision) par : la sorte qui
+l'a écrit (`note` pour une affirmation de l'utilisateur, `follow`, `compare`, `same`, `duration`), l'écart de tour (tour en cours − tour
+du fait), son rang dans son tour, sa relation (un `résultat`), sa clé en jetons (la clé d'une affirmation, le sujet d'un résultat, la
+requête d'un calcul) et sa valeur en jetons (second nom). Au plus 96 (au tour 20 du dev : 44 en moyenne, 62 au plus).
+
+**`recall` = pointer un fait** (la tête du premier argument, sur les éléments `G_FAIT`) ; la requête enregistrée est `recall @k` et le
+résultat est la ligne du fait écrite par takalaya avec son chemin (`@1 [conversation › tour 1 · user] my favourite film = The Fj Holden`).
+Ses nœuds deviennent des slots : la valeur d'une affirmation (nature « texte »), le tour (nature « tour »), le sujet et la valeur d'un
+résultat (deux nœuds de 2Wiki, suivables, citables par `follow`). Un fait déjà relu n'est plus permis.
+
+**`note` = deux intervalles de la question** (la clé, la valeur ; une note par tour) ; la valeur notée devient un slot de texte, que la
+phrase recopie (« Noted: your sister is called [Paule]. »).
+
+**`resolve` d'un slot de texte** : la tête du début d'intervalle pointe soit un jeton de la question, soit un slot de texte (la valeur
+d'une affirmation relue).
+
+**La phrase** : le tour ne se recopie que juste après « turn », pour que la provenance citée soit celle du fait relu.
+
+## 14.3 — Les lectures génériques dans l'état `✅` (`etat.py`, `SortiesGeneriques`)
+
+- **Les sorties d'un nœud d'une base à calques** sont celles que takalaya rend : `exits` (D116), chaque rôle rangé ramené à son rôle
+  général par `general_role` (`corps#1`, `corps#2` → `corps`), un composé où le nœud tient un rôle écrit `tête/rôle/autre`
+  (`résultat_de_test/test/verdict`). Chacune est un élément (`G_SORTIE`, son nom en jetons), comme les relations de la table de 2Wiki ;
+  `follow` en pointe une. Vérifié : même liste que `Lecteur.sorties` (Python) sur 615 nœuds tirés de la base à deux calques, et sur tous les
+  nœuds de la petite base des tests.
+- **Les sortes d'action à arguments pointés** : `callers`, `readers` (un slot qui a des appelants / des lecteurs — deux drapeaux lus dans
+  la base —, puis une portée), `facts` (un slot, puis une portée obligatoire), `members` (un slot qui est un calque), `parts` (un composé),
+  `path` (un slot). La politique écrite n'emploie ni `members`, ni `parts`, ni `path` : ces trois sortes sont permises et exécutables,
+  jamais démontrées.
+- **La portée** (une tête de plus) : « sans portée » (un élément `G_SANS`), un calque présenté d'avance (`G_CALQUE` : les racines de
+  `root_calques` qui ne sont ni muettes ni des schémas, puis les dossiers sous les racines ; sur la base à deux calques : `résultats pytest`,
+  `poc`, `poc/code_python` … `poc/tests`, `poc/ingestion/regles` : 11 calques), ou un slot qui est un calque à membres. La requête écrite garde la forme de la
+  politique : `callers #f in poc/tests`, `resolve FORME_DATE in #98873`.
+- **Le fait d'un calque lu par `facts`** devient un slot (nature « fait », sa ligne rendue par takalaya) ; la phrase en recopie la partie
+  qu'une phrase dit, par une règle de rendu (`résultat_de_test` → son `verdict`, « réussi » → « passed ») — comme le possessif (§12.5),
+  takalaya donne la valeur et une règle l'écrit. Le verdict ne se recopie qu'entre parenthèses, et seulement le fait lu pour le test
+  recopié juste avant.
+- **La provenance de chaque nœud** : son chemin de calque en jetons (second nom : « poc › ingestion › dates.py › est_date ») et sa racine
+  (un trait). Un nœud venu d'un fait relu porte la racine « conversation » et l'écart de tour du fait.
+- Un « (+3) » d'une liste coupée devient un slot nombre, recopié seulement devant « more ».
+
+## 14.4 — Ce qui ne change pas `✅`
+
+Sur la prose de 2Wiki hors conversation, l'état, le masque, les blocs et la séquence sont ceux d'avant (aucun élément neuf ; les traits
+neufs valent 0). Un modèle d'avant le plan 2 se charge (`modele.adapter_etat` : tables agrandies complétées par des zéros, sortes neuves à
+−10⁴) : sur 3 000 questions du dev, `pilote-1m-mondeB.pt` rend avec le nouveau code les mêmes requêtes et les mêmes phrases que l'ancien
+code (corrigé du seul défaut ci-dessous), 3 000 / 3 000.
+
+**Un défaut du pilote d'avant, corrigé** : la phrase avec cache (`Pilote._phrases`, celle des mesures) ne donnait pas le trait « genre »
+(monde B) d'un nœud recopié, alors que l'entraînement le donne. 39 phrases sur 3 000 changent avec `pilote-1m-mondeB.pt` ; celles lues
+sont réparées (avant : « Louis, Grand Dauphin's spouse is Louis, Grand Dauphin, whose father is Louis, Grand Dauphin » ; après : « Maria
+Luisa of Savoy's spouse is Philip V of Spain, whose father is Louis, Grand Dauphin »).
+
+## 14.5 — Les démonstrations `✅` (`demonstrations.py --mode tours | code`)
+
+Les trajectoires de la politique du plan 2 (`data/jeux/calques/`) rejouées et traduites en actions pointées ; chaque conversation (ou
+dialogue) est rejouée dans une conversation neuve rangée dans takalaya, un tour après l'autre, pour que les faits relus soient ceux que le
+pilote a lui-même écrits. `recall <mots>` devient le pointeur vers le fait que la politique relit en premier. Contrôle : la phrase de la
+référence rendue depuis les pointeurs.
+
+| jeu | tours (enregistrements) | couverture du masque hors pas vides | phrase rendue = référence |
+|---|---|---|---|
+| conversations du train (6 000 × 20 tours, `2wiki-tout`) | 119 849 | 100,0 % | 119 849 / 119 849 |
+| dialogues du train (les 80 000 premières lignes : 34 581 dialogues) | 69 162 | 99,999 % (1 intervalle, 1 `recall` vide) | 69 162 / 69 162 |
+| conversations du dev (500 × 20) | 9 972 | 100,0 % | 9 972 / 9 972 |
+| code train / dev / test | 3 885 / 547 / 272 | 100,0 % (0 résultat différent de la référence) | 3 885 / 547 / 272 |
+
+Les pas vides sautés sont, comme au §9.4, des `follow` vers une relation que le nœud n'a pas (le masque l'interdit d'avance).
