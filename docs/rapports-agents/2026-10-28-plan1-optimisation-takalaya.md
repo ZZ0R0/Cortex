@@ -69,6 +69,22 @@ fichier de test ; « après » = l'arbre `opti`. Avant et après sont lancés EN
 | `matching(direct, agent: notion riche)` (D102), base chargée / archive | 2,5 ms / 3,1 ms | 0,27 à 0,29 ms / 0,09 ms |
 | la nuit, 200 000 événements (après D102, motifs) | 7,9 s | 6,6 s, empreinte `d939e9eae5fa40c0` |
 
+| allocateur (D103), par le module Python, base de 198 Mo, 3 passages | système | mimalloc | jemalloc |
+|---|---|---|---|
+| `load` | 0,263 à 0,267 s | 0,197 à 0,205 s | 0,202 à 0,207 s |
+| mémoire après `load` | +225 Mo | +456 Mo | +237 à +239 Mo |
+| `save`, lectures de moyeu | | inchangés | inchangés |
+| pic de la nuit (200 000 événements, test Rust) | 0,84 Go | 1,28 à 1,34 Go | 1,07 à 1,15 Go |
+| octets du fichier | | `cmp` égal | `cmp` égal |
+
+| dernière alternance des tests existants (aff246e → cb20779, charge 25 à 33) | avant | après |
+|---|---|---|
+| T1.21 relecture | 0,55 / 0,84 s (122,4 Mo) | 0,27 / 0,23 s (91,9 Mo) |
+| T2.19 matching | 619 / 636 µs | 120 / 97 µs |
+| T8.19 nuit | 3,23 / 3,47 s | 1,50 / 1,04 s |
+| T8.23 `load` | 0,42 / 0,51 s, +51 Mo | 0,27 / 0,21 s, +25 Mo |
+| T1.18, T1.19, T1.20, T5.7, T5.21, T8.7, T10.9 | | égaux ou meilleurs, dans le bruit |
+
 ## 1. Les tests de performance sur une base à moyeux (point 1)
 
 **Pourquoi.** Les tests de performance de takalaya (T1.18 à T10.9) ont 20 liens par notion et aucun moyeu. Un moyeu est un nœud dont la
@@ -240,9 +256,36 @@ processus Python au lieu de lever une exception), ni `target-cpu=native` (aucun 
   autres se testent sur chaque candidat (l'arête, ou une arête vers un groupe de tête le nœud). L'ancienne forme reste
   (`matching_by_lists`) et chaque `matching` lui est comparé en debug : toute la suite de tests passe dessus. T8.25 : base = archive.
 
-## 9. Ce qui reste (au moment d'écrire)
+## 8 bis. L'allocateur et NUMA (le second audit, D103)
 
-Voir la fin du rapport (mis à jour à la dernière étape).
+- `#[global_allocator]` derrière une feature : `--features mimalloc` ou `--features jemalloc` (`tikv-jemallocator` avec
+  `disable_initial_exec_tls`). **Erreur trouvée** : sans cette option, Python refuse le module jemalloc (« cannot allocate memory in static
+  TLS block ») ; corrigé et vérifié (Python 13/13 avec chaque allocateur ; 173 tests Rust avec chaque feature).
+- Chiffres au §0. **Proposé, à décider par l'utilisateur** : le module installé en `cargo build --profile dist --features python,jemalloc`
+  (`load` −23 %, écriture −15 à −30 % dans les tests Rust, +6 % de mémoire après `load`, +30 % au pic de la nuit). mimalloc non
+  recommandé : deux fois la mémoire après `load`, et les 16 processus des trajectoires chargent chacun leur base. Rien n'est changé par
+  défaut.
+- NUMA (second audit §1.3) : rien à faire côté Rust ; lancer le processus lié à un nœud (`numactl --cpunodebind=N --membind=N`). Pour une
+  archive partagée, les pages du fichier vont au nœud du premier qui les lit.
+
+## 9. Ce qui reste
+
+- Décider l'allocateur du module installé (D103).
+- `export_snapshot` construit encore tout en mémoire (`to_bytes`) ; à faire comme `save` si une copie de Wikipédia est demandée.
+- La nuit (6,6 s à 200 000 événements) reste quadratique dans les moyeux (1,08 × 10⁹ visites, en mémoire bornée) ; la construction du
+  calque des similaires (3,58 M `link` dans une mémoire creuse, un fil, ~2 s) et son versement sont le reste.
+- `Fold::matching` (à travers une vue ou une version) lit encore toutes les listes ; `Fold::closests` hache ses candidats.
+- Mesurer sur la canonique réelle après la bascule : la base à moyeux en imite la forme, elle ne la remplace pas.
+
+## 9 bis. Ce que ça change pour la bascule de Cortex
+
+- **Toutes les bases V3 sont à reconstruire** (D92 change le format des tables). Aucune n'est en service : ce sont celles de la bascule
+  elle-même (`2wiki-contextes`, `2wiki-tout`) et les bases du code Python (`poc/data/code_python/v3/`, 4,8 s) ; le `takalaya.so` copié dans
+  `poc/data/code_python/v3/` est à remplacer en même temps.
+- À changer dans `poc/` au moment de la bascule (pas fait ici, consigne) : `closests(n)[:5]` → `closests(n, 5)` (`traces.py:48`,
+  `sans_modele.py:187`, `plongements.py:129`) ; `sources_all(n)[:200]` → `sources_all(n, 200)` (`compose.py:870`, `couverture.py:161`) ;
+  l'écrivain `vers_takalaya.py::appliquer` en `event_batch` / `accumulate_batch` (un appel par document) ; les cinq programmes en
+  `Archive.open` (avec D92, une tranche en archive coûte autant que sur la base chargée) ; le module en `--profile dist`.
 
 ## 10. Commits
 
@@ -252,5 +295,7 @@ takalaya (poussés sur `main`) :
 - `9caa718` — pas 5 (D96) : le pli par plage et fusion.
 - `7988125` — pas 6 et 7 (D97 à D99) : profil `dist`, `save` dans le fichier, `load` sans copie, le GIL relâché.
 - `662de0b` — pas 8 (D100 à D102) : `occurrence_in`, écritures par lots, `matching`.
+- `71dad67` — pas 9 (D103) : l'allocateur au choix.
+- `cb20779` — état final de l'étape 12 dans SPECS-GLOBALES, 00-index, roadmap 12.
 
-Cortex : ce fichier seul.
+Cortex : ce fichier seul (`06e9d1b`, `cfd1b02`, `fc8edea`, et le commit de cette mise à jour).
