@@ -637,7 +637,7 @@ class Etat:
                 if not fins[j]:
                     continue
                 texte = self.texte_d_etendue(i, j)
-                if not texte or texte[0] in "`(" or texte[-1] in "`)?,":
+                if not texte or texte[0] in "`(/." or texte[-1] in "`)?,/.":    # ni « pkg/ » ni « /a.py » : un nom n'y commence ni n'y finit
                     continue
                 trouves = []
                 for c, noeud in cles:
