@@ -71,7 +71,10 @@ def dans_le_masque(env: Environnement, action: str, permis: dict, elements: list
     if sorte in ("essayer", "rembobiner", "lancer_tests", "rendre"):
         return True, ""
     if sorte == "lire" and len(mots) > 2:
-        return (mots[2] in permis["lire_partie"].get(k_de(mots[1]), [])), "lire : partie hors du masque"
+        k = k_de(mots[1])
+        if k in permis["lire_partie"]:
+            return (mots[2] in permis["lire_partie"][k]), "lire : partie hors du masque"
+        return (k in permis.get("lire_partie_de", [])), "lire : partie hors du masque"
     if sorte == "lire" and mots[1].startswith("$") and mots[1] in permis.get("lire_neuf", []):
         return True, ""
     if sorte in ("lire", "appelants", "lecteurs"):
@@ -467,8 +470,6 @@ def aller_a(rec: Enregistreur, cible: int, rep: str | None = None) -> None:
         chaine[-1] = (chaine[-1][0], haut[1])
         chaine.append((haut[0], None))
     chaine.reverse()                                        # du nœud présent vers la cible : (nœud, rôle de l'enfant suivant)
-    if env.courant != chaine[0][0]:
-        rec.faire(f"lire #{chaine[0][0]}")
     for k in range(len(chaine) - 1):
         noeud = chaine[k][0]
         role = next((r for r, x in env.parties(noeud) if x == chaine[k + 1][0]), None)

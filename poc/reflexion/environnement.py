@@ -49,6 +49,7 @@ PAS_MAX = 1500
 PAS_MAX_PAR_TACHE = 80
 SORTES = ("lire", "appelants", "lecteurs", "chercher", "op", "ouvrir_sous_tâche", "rendre", "essayer", "rembobiner", "lancer_tests")
 VERBES = ("créer", "créer_calque", "lier", "délier", "remplacer", "renommer", "attribut", "texte")
+FEUILLES = {"nom", "littéral", "natif", "variable", "module_externe", "membre_externe", "commentaire", "ligne_vide"}
 SYMBOLES = {"variable", "paramètre", "fonction", "classe", "nom_importé", "natif"}
 
 # Les buts : sorte → gabarit de rendu (une règle `rendu` du type `but:<sorte>` dans schéma:réflexion) et sous-buts permis (règles
@@ -524,6 +525,9 @@ class Environnement:
         courant = index.get(f"#{self.courant}") if self.courant is not None else None
         p.update({"lire": list(range(len(elements))),
                   "lire_partie": {courant: [r for r, _ in self.parties(self.courant)]} if courant is not None else {},
+                  # `lire #n rôle` depuis un autre élément que le nœud en cours : permis pour tout élément qui a des parties (le rôle
+                  # se lit dans la ligne « rangs » de sa vue ; il n'est vérifié qu'à l'exécution)
+                  "lire_partie_de": [k for k, e in enumerate(elements) if e["type"] not in FEUILLES and e["type"] is not None],
                   "lire_neuf": sorted(self.neufs, key=lambda x: int(x[1:])), "appelants": [], "lecteurs": [], "chercher": [], "créer": [], "créer_calque": [],
                   "lier": [], "délier": {}, "remplacer": {}, "renommer": [], "attribut": [], "lancer_tests": self.non_teste,
                   "texte": [], "ouvrir_sous_tâche": {}})

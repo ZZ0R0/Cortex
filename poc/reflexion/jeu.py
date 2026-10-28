@@ -77,17 +77,6 @@ def selection(index) -> list[dict]:
 
 # ═══════════════════════════════ l'ouvrier ═══════════════════════════════
 
-def initialiser(sha: str, dossier: str, base: str) -> None:
-    from code_python.vers_v3 import charger_takalaya_v3
-    from reflexion.monde import monde_du_poc
-    from reflexion.taches import Index
-    tk = charger_takalaya_v3()
-    monde = monde_du_poc(tk, Path(dossier), sha)
-    monde._fige = Path(base)
-    monde.indexer_les_parents()
-    _ETAT.update(tk=tk, monde=monde, index=Index(monde), dossier=Path(dossier))
-
-
 def jouer(tache: dict) -> bytes:
     """Une tâche jouée par son solveur ; rend la trajectoire en JSON compressé (zlib)."""
     from reflexion.controles import lanceur
@@ -280,8 +269,12 @@ def main() -> None:
     mesures = Mesures()
     fichiers = {s: gzip.open(arguments.sortie / f"{s}.jsonl.gz", "wt", encoding="utf-8") for s in ("train", "dev", "test")}
     comptes = Counter()
-    with multiprocessing.get_context("fork").Pool(arguments.processus, initializer=initialiser,
-                                                  initargs=(sha, str(dossier), str(base))) as pool:
+    # les ouvriers héritent du monde du principal (fork) : même analyse, mêmes ids que `base.rkyv` — l'analyseur est importé vivant
+    # depuis `poc/code_python/`, qu'un autre chantier modifie : une analyse refaite dans un ouvrier pourrait ne plus donner les mêmes ids
+    monde._fige = base
+    monde.indexer_les_parents()
+    _ETAT.update(tk=tk, monde=monde, index=index, dossier=dossier)
+    with multiprocessing.get_context("fork").Pool(arguments.processus) as pool:
         for k, brut in enumerate(pool.imap(jouer, taches, chunksize=1)):
             t = json.loads(zlib.decompress(brut))
             mesures.ajouter(t)
@@ -292,7 +285,10 @@ def main() -> None:
                 print(f"  {k + 1}/{len(taches)} · {time.perf_counter() - debut:.0f} s", flush=True)
     for f in fichiers.values():
         f.close()
-    resume = {"instantané": sha, "ids de la base": monde.mesure["ids_alloues"], "tâches": len(taches), "trajectoires": dict(comptes),
+    from reflexion.monde import git
+    resume = {"instantané": sha, "ids de la base": monde.mesure["ids_alloues"],
+              "code de l'analyseur": {"HEAD": git("rev-parse", "HEAD").strip(),
+                                      "modifié dans l'arbre de travail": git("status", "--short", "poc/code_python").split()}, "tâches": len(taches), "trajectoires": dict(comptes),
               "fichiers de test trop lents (jamais lancés)": lents,
               "secondes": round(time.perf_counter() - debut), **mesures.resume()}
     (arguments.sortie / "resume.json").write_text(json.dumps(resume, ensure_ascii=False, indent=1), encoding="utf-8")
