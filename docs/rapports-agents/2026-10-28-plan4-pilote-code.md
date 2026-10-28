@@ -392,6 +392,28 @@ réflexion (`reflexion/module.py`), pour une faute ou un ordre la base modifiée
 `reflexion.jeu.jouer_sans_garde`) ; une tâche de recherche est réussie quand les vérifications passent ET que `issue_de` est vrai partout
 (la fonction corrigée est la fautive, le texte redevient l'original, le nom mort retiré si et seulement s'il est mort).
 
+### 2.13 — Les commits mesurés, et deux trous de la grammaire bouchés (07 h 30 – 08 h 00)
+
+**Les commits en boucle fermée** (31 tâches du dev et du test, jamais vues à l'imitation) : **0 / 31 réussies**, 3 rendues « fait » à
+tort ; médiane 110 pas. Ce que fait le pilote, lu (`commit:39998aa:poc/intellect/ancres.py`) : il ouvre une sous-tâche `modifier_portée`
+en recopiant le message du commit, puis crée des `nom` dont la valeur est un morceau du message (« "Entités ») et relie des parties au
+hasard ; le contrôle « le rendu diffère du texte d'après à l'octet 2769 » ne lui apprend rien. C'est attendu : le but d'un commit ne dit
+pas le texte d'après.
+
+Deux défauts en chemin :
+- **`paquets_de_commits` ne retrouvait plus aucun commit** : il filtre par la taille lue dans `data/jeux/code/operations_git.jsonl`, que
+  l'agent du rendu a réécrit à 06 h 45 dans un autre format ; les commits sont maintenant retrouvés par les ids des trajectoires du jeu
+  (`commit:<sha>:<chemin>`) dans `modifications_git.jsonl`, et `paquets_git` lance `git show` depuis la racine du gel : un lien `.git`
+  vers le vrai dépôt (lectures seules) est ajouté au gel.
+- **6 actions mal formées** (hors du masque de l'environnement), toutes sur les commits : `chercher "Entités : fusion des noms propres…"
+  in #2` → « action illisible » — une valeur à blancs dans une action dont les mots sont séparés par des blancs. Ma grammaire proposait
+  toute valeur ; maintenant, pour `chercher`, les arguments d'une sous-tâche et les filtres de `membres`, seulement les valeurs sans blanc
+  (et une clé n'est proposée que si elle a au moins une valeur). Sur les trois familles apprises, il n'y en avait aucune (valeurs du but :
+  un mot). Commits remesurés après la correction : ci-dessous.
+
+**Le trou des attributs ordonnés** (les 7 refus de takalaya du test, §1) : `opérateurs` d'une comparaison ne reçoit plus qu'une valeur en
+liste (`["=="]`), et n'est proposé que s'il en existe une. Les mesures des §1 et §2.10 ont été faites avant ces deux corrections.
+
 ## 3. Ce qui reste
 
 1. **Le jeu v2** des tâches de recherche n'existait pas pendant ce travail (`data/jeux/reflexion-v2/` absent à 07 h) : imitation et boucle
