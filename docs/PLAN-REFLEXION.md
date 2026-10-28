@@ -754,9 +754,52 @@ l'enveloppe des remplacements n'écrit plus `asynchrone=False` (aucune fonction 
 attributs de `créer_calque` ; et `code_python/differences.py` (`créer_calque`, ligne 437) est refusé pour 6 des 18 commits d'un
 échantillon : ces commits sont écartés (`ouvert` pour l'agent de `code_python/`).
 
-## 11.7 — Les mesures
+## 11.7 — Les mesures `✅` (jeu v2 final : `cd poc && ./lancer.sh ../.venv/bin/python -m reflexion.jeu --sha ae2d2a5 --processus 8`)
 
-(en cours)
+L'instantané `poc/` à `ae2d2a5` analysé par `code_python/` au commit `28cf6cd` (base de 490 099 ids), module takalaya `8792818`, module
+des tests `4fafc2f49b3a` (pytest importe ce module figé : celui du `.venv` a changé pendant le travail, et un verdict gardé en cache ne
+vaut que pour le module qui l'a produit) ; 1 927 tâches, 1 926 trajectoires (train 1 416, dev 240, test 270), 124 838 pas, 78 min sur 8
+processus.
+
+**La recherche** (réussie = le dernier `lancer_tests` de la racine passe ; pour le nom mort, la décision suit la vérité) :
+
+| famille | tâches | réussies | pas (médiane / max) | impasses (médiane / max) | profondeur | fenêtre max (jetons) |
+|---|---|---|---|---|---|---|
+| faute | 300 | 232 (77,3 %) | 73 / 925 | 18 / 294 | 2 | 1 871 |
+| nom mort | 118 | 118 | 8 / 63 | 0 / 1 | 1 ou 2 | 1 585 |
+| ordre | 42 | 42 | 17 / 49 | 0 | 1 | 1 732 |
+
+Une **impasse** = une sous-tâche rendue en échec ou un essai rembobiné. **Faute, par cran d'appel depuis le test** : 1 → 152 / 157,
+2 → 69 / 111, 3 → 11 / 32 ; la fonction corrigée est la fautive dans 228 cas, le texte redevient l'original dans 212 (16 corrections
+« équivalentes » : une autre inversion fait aussi passer les tests) ; fonctions examinées 3 (médiane), 8 au plus ; inversions essayées 10
+(médiane), 143 au plus. **Nom mort, par vérité** : mort 25 / 25 retirés, lu 60 / 60 et appelé 30 / 30 gardés, écrit ailleurs 3 / 3
+retirés puis rembobinés. **Ordre** : les deux appels échangés trouvés et corrigés dans les 42, le texte redevient l'original.
+
+**Les familles du §10** : paramètre 733 / 735, renommage 403 / 403, remplacement 199 / 199, commits 129 / 129 (1 écarté :
+`renommer_calque`, une opération neuve de `code_python/`) ; erreurs injectées corrigées 456 / 457.
+
+**Le masque** : **124 836 / 124 838 pas (99,998 %)** ; v1 : 99,19 % (commits 96,77 %) ; commits v2 15 408 / 15 410, toutes les autres
+familles 100 %.
+
+**La fenêtre** : médiane 1 038 jetons, p95 1 565, maximum 1 886. **Le coût d'un pas** (hors `lancer_tests`) : médiane 1,50 ms, p95
+2,92 ms, 99,3 % sous 5 ms ; v1 : 1,41 / 2,62 ms (la fenêtre a les lignes « déliés », le masque trois sortes de plus).
+
+**Le partage** : par fichier (le fichier de la fonction fautive, du nom, de la définition) ; 0 fichier et 0 fonction en commun entre
+train, dev et test (mesuré par le résumé).
+
+**La preuve des retraits** (§11.6) : deux passes du même échantillon avec le même module, avant et après : 234 trajectoires des
+familles du §10 (9 796 pas) et 176 des familles de recherche (4 752 pas) ont les mêmes actions, retours, éléments et verdicts ; 2
+fenêtres d'un commit diffèrent par l'affichage d'un attribut en liste d'un nœud neuf (`opérateurs=['==']` → `opérateurs#1===`) ; le
+masque diffère par construction (`rendre`, `ouvrir_sous_tâche` permis à tout pas).
+
+**Le déterminisme** : voir le rapport, §2.10.
+
+## 11.8 — Ce qui reste `⬜`
+
+1. Le pilote entraîné sur le v2 (imitation, puis renforcement) ; la courbe de taille sur ces tâches.
+2. Les fautes au-delà des bornes (68 / 300, surtout aux crans 2 et 3) ; les corrections équivalentes (16).
+3. La famille « `**kwargs` » (des appelants fabriqués dans une base modifiée).
+4. `renommer_calque` dans la découpe des commits.
 
 # 12. Plan 4, le pilote sur le code (28 octobre 2026) `✅` fait · mesures en §12.6
 

@@ -5,9 +5,43 @@ Plan : `docs/PLAN-REFLEXION.md` §11 (à écrire) ; suite de §10 (l'environneme
 `poc/data/jeux/reflexion-v2/` (le jeu v1 `poc/data/jeux/reflexion/` n'est pas touché). Processeur seul. `takalaya/`, `poc/code_python/`,
 `poc/pilote/` non modifiés.
 
-## 1. Les chiffres bruts
+## 1. Les chiffres bruts (jeu v2 final : `poc/data/jeux/reflexion-v2/`, instantané `poc/` à `ae2d2a5`)
 
-(en cours)
+Arbre propre au commit `43544ba` (analyseur `code_python/` à `28cf6cd`), base V3 de 490 099 ids ; module takalaya `main` `8792818`
+(`poc/data/reflexion/takalaya-8792818/`) ; module des tests figé `4fafc2f49b3a` ; 78 min sur 8 processus, 1,79 Go au plus par ouvrier.
+
+- **1 926 trajectoires, 124 838 pas** (train 1 416, dev 240, test 270) ; **0 fichier et 0 fonction en commun** entre train, dev et test.
+- **Les trois familles de recherche** (le solveur ne connaît ni le site ni la correction) :
+  - **faute** (un opérateur inversé dans une fonction de `poc/` qu'un test rapide voit ; le but nomme seulement le test cassé) :
+    **232 / 300 réussies (77,3 %)** ; la fonction corrigée est la fautive dans 228, le texte redevient l'original dans 212 (16
+    corrections « équivalentes » : une autre inversion fait aussi passer les tests). Par cran d'appel de la faute depuis le test :
+    1 → 152 / 157, 2 → 69 / 111, 3 → 11 / 32 (les échecs : la faute est au-delà des bornes, 8 fonctions examinées et 25 inversions par
+    fonction). Par tâche (médiane, p95, max) : pas 73 / 657 / 925 ; **impasses** (sous-tâches rendues en échec + rembobinages) 18 / 208 /
+    294 ; rembobinages 9 / 100 / 143 ; fonctions examinées 3 / 8 / 8 ; inversions essayées 10 / 100 / 143 ; `lancer_tests` 12 / 101 /
+    144 ; profondeur 2 ; fenêtre au plus 1 871 jetons. Le tri : 540 candidates, 300 gardées, 234 qu'aucun test rapide ne voit, 6 vues par
+    un test qui n'atteint pas la fonction par le graphe d'appels.
+  - **nom mort** : **118 / 118 décisions justes** (25 morts retirés, 60 lus, 30 appelés et 3 écrits ailleurs gardés) ; pas 8 / 37 / 63 ;
+    lecteurs vérifiés 2 / 16 / 29 ; profondeur 1 ou 2 (un import vérifié par ses propres lecteurs).
+  - **ordre des arguments** : **42 / 42** (les deux appels échangés trouvés par la lecture, le texte redevient l'original) ; pas 17 / 25 /
+    49 ; appels vérifiés 3 / 7 / 19.
+  - **« ajouter un paramètre quand des appelants passent par `**kwargs` »** : non faite — aucun appel de `poc/` résolu vers une fonction
+    interne ne passe `**x` (PLAN-REFLEXION §11.2.4).
+- **Les familles du §10, rejouées** : paramètre 733 / 735, renommage 403 / 403, remplacement 199 / 199, commits 129 / 129 (un écarté :
+  l'opération `renommer_calque`, neuve dans `code_python/`, que la découpe des commits ne connaît pas) ; erreurs injectées corrigées
+  456 / 457.
+- **Le masque : 124 836 / 124 838 pas dans le masque (99,998 %)** — jeu v1 : 99,19 %, commits 96,77 % ; v2 : commits 15 408 / 15 410,
+  toutes les autres familles 100 %. Les 2 pas restants sont la borne de la fenêtre (plus de nœuds neufs dans une opération que les VUS
+  n'en montrent, §2.3).
+- **La fenêtre** : médiane 1 038 jetons, p95 1 565, **max 1 886** (3 125 caractères).
+- **Le coût d'un pas** (fenêtre + masque + action + faits, hors `lancer_tests`) : **médiane 1,50 ms, p95 2,92 ms, 99,3 % sous 5 ms**
+  (109 438 / 110 252) ; fenêtre 52 %, masque 35 %, takalaya 3 %. `lancer_tests` : contrôle médiane 64 ms (il lance pytest pour une
+  faute), compilation 15 ms.
+- **Les APIs de takalaya adoptées** (§2.7) : versions à ids propres sans rechargement, nœuds neufs lus dans la version, `structure_parent`
+  (0 différence sur 374 408 nœuds, 30,5 s → 0,7 s), `rewind_to`, `import_schema` ; **preuve : 234 + 176 trajectoires identiques**
+  pas pour pas, avant et après les retraits.
+- **Déterminisme** : voir §2.10.
+- Tests : `cd poc && ../.venv/bin/python -m pytest tests -q -k reflexion` → **20 verts** (dont `test_reflexion_recherche.py` 6,
+  `test_reflexion_masque.py` 4).
 
 ## 2. Le journal du travail
 
@@ -192,3 +226,226 @@ Une seconde correction, vue au relancement : avec le module figé, la mesure de 
 prennent 98 s sous la charge du jeu ; lancés par une tâche de recherche (délai de 60 s), ils auraient donné de faux échecs. Ces 5 fichiers
 (ceux qui entraînent un réseau) ne sont jamais lancés, quelle que soit la durée mesurée (`taches.FICHIERS_LENTS`). Jeu v2 relancé à
 08 h 55 (commit `d9471c8`, voir §4).
+
+### 2.9 — Le module et l'analyseur du jeu v2, fixés (09 h 20)
+
+`code_python/` a reçu trois commits d'un autre chantier pendant mes passes (`deeab83`, `d6b3fb9`, `28cf6cd` : rendus au plus près, analyse
+déterministe, coupure des nœuds neufs trop larges) qui demandent takalaya D125, D126 et D131. Le module de la réflexion suit : construit
+depuis takalaya `main` `8792818` (D131 la coupure, D132 l'ordre d'écriture d'une table) dans `poc/data/reflexion/takalaya-8792818/`.
+Les deux passes du jeu lancées avec `b27fd17` puis `02e3c8d` ont été arrêtées. Le jeu v2 final : arbre propre au commit `43544ba`
+(analyseur `28cf6cd`), module `8792818`, module des tests `4fafc2f49b3a`, lancé à 09 h 20. La preuve des retraits (§2.7) a été faite
+avec `4a0d05f` et l'analyseur de `d8d6ced` : elle compare deux versions de MON code sur le même module et la même base ; elle ne dépend
+pas du module ni de l'analyseur choisis ensuite.
+
+## 3. Deux trajectoires de recherche réelles, en entier (jeu v2 final)
+
+### 3.1 — Une faute trouvée au deuxième cran, après sept impasses (cinq sous-tâches rendues en échec, deux essais rembobinés)
+
+`faute:poc/mesures/faits_dits.py:jugement_du_fait:94` (train). La faute : dans `jugement_du_fait`, `par_sans_titre is not None` est
+devenu `par_sans_titre is None`. Le but nomme seulement le test cassé, `tests/test_faits_dits.py::test_repli_sans_titre`. Le solveur
+lance les tests (pas 1), demande les fonctions que le test appelle (pas 2), examine `_fait` — une aide de `tests/`, rendue en échec sans
+essai (pas 3–4) —, puis `score_ingestion` (l'inversion de `verdict == "non écrit"` échoue : rembobinée, pas 12–17), puis
+`index_sans_titre` (rien à inverser), puis `jugement_du_fait` : la première comparaison inversée (`j is None`) échoue, la seconde fait
+passer le test (pas 40–45). Profondeur entre crochets.
+
+         1 [0] lancer_tests
+                → échec : contrôle : échec — 1 sur 1 échouent encore (tests.test_faits_dits::test_repli_sans_titre) ; compilation : ok — 0 fichiers ; pytest : échec — 1 tests cassés (tests.test_faits_dits::test_repli_sans_titre #447955) ; réussi 13, échoué 1
+         2 [0] appelés #447955
+                → ok : 2 fonctions appelées écrites comme faits à_faire ; 0 appels sans cible connue
+         3 [0] ouvrir_sous_tâche examiner_fonction #447672
+                → ok : sous-tâche:1 ouverte (profondeur 1)
+         4 [1] rendre échec
+                → ok : sous-tâche:1 rendue : échec
+         5 [0] appelés #447672
+                → ok : 0 fonctions appelées écrites comme faits à_faire ; 0 appels sans cible connue
+         6 [0] ouvrir_sous_tâche examiner_fonction #384831
+                → ok : sous-tâche:2 ouverte (profondeur 1)
+         7 [1] membres #384831 comparaison
+                → ok : 1 comparaison écrits comme faits à_faire
+         8 [1] membres #384831 opération_binaire opérateur=+
+                → ok : 0 opération_binaire écrits comme faits à_faire (opérateur=+)
+         9 [1] membres #384831 opération_binaire opérateur=-
+                → ok : 0 opération_binaire écrits comme faits à_faire (opérateur=-)
+        10 [1] membres #384831 opération_booléenne
+                → ok : 0 opération_booléenne écrits comme faits à_faire
+        11 [1] membres #384831 littéral sorte=bool
+                → ok : 0 littéral écrits comme faits à_faire (sorte=bool)
+        12 [1] ouvrir_sous_tâche essayer_correction #384907
+                → ok : sous-tâche:3 ouverte (profondeur 2)
+        13 [2] <op> copier $1 #384907 opérateurs#1="!=" </op>
+                → ok : $1 = #2164260865
+        14 [2] <op> remplacer #384907 $1 </op>
+                → ok
+        15 [2] lancer_tests
+                → échec : contrôle : échec — 1 sur 1 échouent encore (tests.test_faits_dits::test_repli_sans_titre) ; compilation : ok — 1 fichiers
+        16 [2] rembobiner
+                → ok : essai jeté (2 écritures)
+        17 [2] rendre échec
+                → ok : sous-tâche:3 rendue : échec
+        18 [1] rendre échec
+                → ok : sous-tâche:2 rendue : échec
+        19 [0] appelés #384831
+                → ok : 4 fonctions appelées écrites comme faits à_faire ; 2 appels sans cible connue
+        20 [0] ouvrir_sous_tâche examiner_fonction #384759
+                → ok : sous-tâche:4 ouverte (profondeur 1)
+        21 [1] membres #384759 comparaison
+                → ok : 0 comparaison écrits comme faits à_faire
+        22 [1] membres #384759 opération_binaire opérateur=+
+                → ok : 0 opération_binaire écrits comme faits à_faire (opérateur=+)
+        23 [1] membres #384759 opération_binaire opérateur=-
+                → ok : 0 opération_binaire écrits comme faits à_faire (opérateur=-)
+        24 [1] membres #384759 opération_booléenne
+                → ok : 0 opération_booléenne écrits comme faits à_faire
+        25 [1] membres #384759 littéral sorte=bool
+                → ok : 0 littéral écrits comme faits à_faire (sorte=bool)
+        26 [1] rendre échec
+                → ok : sous-tâche:4 rendue : échec
+        27 [0] appelés #384759
+                → ok : 1 fonctions appelées écrites comme faits à_faire ; 3 appels sans cible connue
+        28 [0] ouvrir_sous_tâche examiner_fonction #384701
+                → ok : sous-tâche:5 ouverte (profondeur 1)
+        29 [1] membres #384701 comparaison
+                → ok : 2 comparaison écrits comme faits à_faire
+        30 [1] membres #384701 opération_binaire opérateur=+
+                → ok : 0 opération_binaire écrits comme faits à_faire (opérateur=+)
+        31 [1] membres #384701 opération_binaire opérateur=-
+                → ok : 0 opération_binaire écrits comme faits à_faire (opérateur=-)
+        32 [1] membres #384701 opération_booléenne
+                → ok : 1 opération_booléenne écrits comme faits à_faire
+        33 [1] membres #384701 littéral sorte=bool
+                → ok : 0 littéral écrits comme faits à_faire (sorte=bool)
+        34 [1] ouvrir_sous_tâche essayer_correction #384742
+                → ok : sous-tâche:6 ouverte (profondeur 2)
+        35 [2] <op> copier $2 #384742 opérateurs#1="is not" </op>
+                → ok : $2 = #2164260869
+        36 [2] <op> remplacer #384742 $2 </op>
+                → ok
+        37 [2] lancer_tests
+                → échec : contrôle : échec — 1 sur 1 échouent encore (tests.test_faits_dits::test_repli_sans_titre) ; compilation : ok — 1 fichiers
+        38 [2] rembobiner
+                → ok : essai jeté (2 écritures)
+        39 [2] rendre échec
+                → ok : sous-tâche:6 rendue : échec
+        40 [1] ouvrir_sous_tâche essayer_correction #384745
+                → ok : sous-tâche:7 ouverte (profondeur 2)
+        41 [2] <op> copier $3 #384745 opérateurs#1="is not" </op>
+                → ok : $3 = #2164260873
+        42 [2] <op> remplacer #384745 $3 </op>
+                → ok
+        43 [2] lancer_tests
+                → ok : contrôle : ok — les 1 tests qui échouaient passent ; aucun autre cassé ; compilation : ok — 1 fichiers
+        44 [2] essayer
+                → ok : essai gardé (2 écritures) : étape 1
+        45 [2] rendre fait
+                → ok : sous-tâche:7 rendue : fait
+        46 [1] rendre fait
+                → ok : sous-tâche:5 rendue : fait
+        47 [0] lancer_tests
+                → ok : contrôle : ok — les 1 tests qui échouaient passent ; aucun autre cassé ; compilation : ok — 1 fichiers ; pytest : ok — réussi 14
+        48 [0] rendre fait
+                → ok : tâche rendue : fait
+    FENÊTRE au pas 30 (1007 jetons)
+    TÂCHE
+      0 le test « tests/test_faits_dits.py::test_repli_sans_titre » échoue : trouver la fonction fautive (hors de tests/) et la corriger ; le test : #447955 foncti…
+      1 chercher la faute dans #384701 fonction jugement_du_fait « def jugement_du_fait(fait: dict, jugements: dict[str, dict]… » [poc › mesures › faits_dits.py › …
+    ÉTAT profondeur 1/3 · pas 1 dans la tâche, 29 en tout (bornes 80, 1500) · version du code 1, étape 0 · essai : vide, non testé
+    À FAIRE 2 restants sur 2
+      #384742 comparaison « j is None » [poc › mesures › faits_dits.py › jugement_du_fait] fichier #384373
+      #384745 comparaison « par_sans_titre is None » [poc › mesures › faits_dits.py › jugement_du_fait] fichier #…
+    NŒUD
+    #384701 fonction jugement_du_fait « def jugement_du_fait(fait: dict, jugements: dict[str, dict]… » [poc › mes…
+      attributs : asynchrone=False
+      calque : #384373 fichier faits_dits.py
+      rangs : paramètre#1–#3, corps#1–#4
+      nom: #384704 nom jugement_du_fait « jugement_du_fait »
+      paramètre#1: #384707 paramètre fait « fait: dict »
+      paramètre#2: #384714 paramètre jugements « jugements: dict[str, dict] »
+      paramètre#3: #384725 paramètre par_sans_titre « par_sans_titre: dict[str, dict] | None = None »
+      retour: #384728 opération_binaire « dict | None »
+      corps#1: #384731 instruction_expression « """Le jugement d'un fait : par sa clé complète, à défaut pa… »
+      … 3 parties de plus
+      appelé par : 3 sites
+    RETOURS
+      membres #384701 comparaison → ok : 2 comparaison écrits comme faits à_faire (pas 29)
+    VUS #384759 fonction index_sans_titre « def index_sans_titre(jugements: d… ; #384907 comparaison « verdict == "non écrit" » ; #384831 fonction score_ingestion « def score_ingestion(faits: list[di… ; #447672 fonction _fait « def _fait(sujet, relation, objet, verdict, t…
+
+### 3.2 — Un nom « écrit ailleurs » : retiré, contredit, rembobiné
+
+`nom_mort:poc/cortex/execution.py:JEMALLOC` (train, vérité : écrit ailleurs). `JEMALLOC` n'a aucun lecteur que takalaya résolve (la seule
+occurrence est son écriture) ; le solveur le retire (l'affectation déliée du fichier), et le contrôle trouve le nom encore écrit dans
+`tests/test_execution.py` (`execution.JEMALLOC`, un accès d'attribut que l'analyseur ne relie pas au symbole) : il rembobine et rend la
+tâche sans rien changer.
+
+         1 [0] lecteurs #80871
+                → ok : 1 occurrences écrites comme faits à_faire
+         2 [0] ouvrir_sous_tâche vérifier_lecteur #80913 nom=JEMALLOC
+                → ok : sous-tâche:1 ouverte (profondeur 1)
+         3 [1] rendre non_lu
+                → ok : sous-tâche:1 rendue : non_lu
+         4 [0] lire #80871
+                → ok : variable JEMALLOC
+         5 [0] lire #80913
+                → ok : nom JEMALLOC
+         6 [0] lire #80917
+                → ok : affectation
+         7 [0] <op> délier #80868 corps#10 #80917 </op>
+                → ok
+         8 [0] lancer_tests
+                → échec : contrôle : échec — « JEMALLOC » retiré mais encore écrit : poc/tests/test_execution.py l. 42 ; compilation : ok — 1 fichiers ; pytest : échec — 1 tests cassés (tests.test_execution::test_lanceur_pose_jemalloc_et_un_fil #446476) ; réussi 5, échoué 3
+         9 [0] rembobiner
+                → ok : essai jeté (1 écritures)
+        10 [0] rendre fait
+                → ok : tâche rendue : fait
+    FENÊTRE au pas 9 (758 jetons)
+    TÂCHE
+      0 « JEMALLOC » ne serait lu nulle part : vérifier ses lecteurs ; s'il est mort, le retirer avec ses imports ; #80871 variable JEMALLOC « JEMALLOC » [poc › co…
+    ÉTAT profondeur 0/3 · pas 7 dans la tâche, 8 en tout (bornes 80, 1500) · version du code 1, étape 0 · essai : 1 écritures
+    À FAIRE 0 restants sur 1
+    RENDU 1 sous-tâches : 0 faites, 0 échecs, 1 non_lu
+      sous-tâche:1 : non_lu — ce site fait-il vivre « JEMALLOC » ? #80913 nom JEMALLOC « JEMALLOC » [poc › cortex…
+    NŒUD
+    #80917 affectation « JEMALLOC = "/usr/lib/x86_64-linux-gnu/libjemalloc.so.2" » [poc › cortex › execution.py]
+      calque : #80868 fichier execution.py
+      dans : #80868 fichier (corps#10)
+      cible#1: #80913 nom JEMALLOC « JEMALLOC »
+      valeur: #80916 littéral « "/usr/lib/x86_64-linux-gnu/libjemalloc.so.2" »
+    RETOURS
+      lire #80913 → ok : nom JEMALLOC (pas 5)
+      lire #80917 → ok : affectation (pas 6)
+      <op> délier #80868 corps#10 #80917 </op> → ok (pas 7)
+      lancer_tests → échec : contrôle : échec — « JEMALLOC » retiré mais encore écrit : poc/tests/test_execution.py l. 42 ; compilation : ok — 1 fichiers ; pytest : échec — 1 tests cassés (tests.test_execution::test_lanceur…
+
+Le cas voisin, `initialiser_ouvrier` (vérité : mort), va jusqu'au bout : vérifié, délié, contrôle et pytest verts, gardé (8 pas). Dans le
+premier jeu v2 (environnement faussé, §2.8), le même retrait était rembobiné parce qu'un test cassé par le `.venv` était compté contre la
+tâche.
+
+## 4. Ce qui reste
+
+1. **Le pilote** : l'entraîner sur ce jeu (imitation), puis renforcement (récompense : le dernier `lancer_tests` de la racine ; pour le
+   nom mort, la décision juste). `reflexion/lecture.py` lit le v2 (`exemples(split, JEU_V2)`) ; les sortes neuves (`appelés`, `membres`,
+   `op:copier`) sont en fin de `SORTES_DU_PILOTE`.
+2. **Les fautes au-delà des bornes** (68 / 300, surtout aux crans 2 et 3) : une recherche moins aveugle (lire la trace d'une exception
+   d'abord — déjà fait —, ordonner les essais par ce que la fonction calcule pour le test) ; et un délai de pytest qui ne dépende pas de la
+   charge de la machine.
+3. **Les corrections équivalentes** (16) : une inversion ailleurs que la faute fait passer les tests ; le contrôle d'un essai ne le voit
+   pas (il ne lit que les tests). Une mesure de plus est possible (le texte d'origine), à ne pas montrer au solveur.
+4. **`**kwargs`** : la famille demande des appelants fabriqués dans une base modifiée.
+5. **La vérité du nom mort** compte les identifiants : un nom lu par son texte seul (un crochet de pytest, `pytest_configure`) est
+   « mort » pour la fabrique ; les tests rapides ne lancent pas toujours ce qui le lirait.
+6. **`renommer_calque`** dans la découpe des commits (`taches.CLES_DE_PORTEE`) : un commit écarté.
+7. **Pour `code_python/` (autre agent)** : `differences.py` (`créer_calque`, ligne 437) refusé par D114 sur 6 commits avec le module
+   `4a0d05f` (résolu depuis par « les attributs des calques acceptés par leur type », `0b93b0a` : 0 commit refusé dans le jeu final).
+8. **Pour takalaya** : `structure_parent` ne voit pas les parties qu'un calque vise depuis le calque au-dessus (§2.5) ;
+   `version_links_typed` montre les parents reconstruits par D78 (§2.7).
+9. **Pour les autres appelants de `poc/reflexion/`** : l'environnement demande désormais un module avec `own_ids`, `rewind_to`,
+   `structure_parent`, `import_schema` ; `tests/test_pilote_code.py` lui passe le module de `data/code_python/v3/` (à jour depuis 08 h 22).
+
+## 5. Commits
+
+- `e1d7a0f` — le masque : la ligne « déliés », `copier`, la navigation ; `appelés`, `membres`, verdicts `lu` / `non_lu` ; 4 tests.
+- `d8d6ced` — les trois familles de recherche (`recherche.py`), la base modifiée, les contrôles par les tests cassés, la trace en faits ;
+  PLAN-REFLEXION §11 (conception) ; 19 tests.
+- `975c194` — les APIs de takalaya adoptées, les contournements retirés, la preuve ; 20 tests.
+- `6e83eb7`, `6e6d41f`, `43544ba` — le module de la réflexion suit takalaya `main` (`b27fd17`, `02e3c8d`, `8792818`).
+- `7694739` — pytest avec un module takalaya figé ; `d9471c8` — les 5 fichiers de test lents jamais lancés.
+- le commit de ce rapport final et de PLAN-REFLEXION §11.7.
