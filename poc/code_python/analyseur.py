@@ -578,6 +578,13 @@ class AnalyseFichier:
     def visiter_Call(self, n: ast.Call, calque: int) -> int:
         identifiant = self.visiter_generique(n, calque)
         self.appels.append((identifiant, self.portee_de[calque]))
+        if len(n.args) == 1 and not n.keywords and isinstance(n.args[0], ast.GeneratorExp) \
+                and self.etendue(n.args[0])[1] == self.etendue(n)[1]:
+            # `f(x for x in y)` : le générateur seul argument prend les parenthèses de l'appel (son étendue, `(x for x in y)`, les
+            # contient) ; la règle de l'appel ne les écrit pas une seconde fois, et les écrit autour de lui quand il n'est plus seul
+            # (`f((x for x in y), strict=False)`, un mot-clé ajouté par une version)
+            generateur = next(e for r, e in self.projet.noeuds[identifiant].parties if r == "argument#1")
+            self.projet.noeuds[generateur].attributs["parenthèses_de_l_appel"] = True
         return identifiant
 
     def visiter_Attribute(self, n: ast.Attribute, calque: int) -> int:

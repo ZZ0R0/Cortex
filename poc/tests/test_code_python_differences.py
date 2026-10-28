@@ -35,6 +35,15 @@ CAS = {
                                "def f():\n    a = 1\n    b = 2\n    for m in x:\n        g(m, 1)\n    return a\n", "règles"),
     "retirer entre commentaires": ("def f():\n    # a\n    a = 1\n\n    # b\n    b = 2\n    return a\n",
                                    "def f():\n    # a\n    a = 1\n\n    return a\n", "règles"),
+    # un générateur seul argument prend les parenthèses de l'appel ; un mot-clé ajouté : elles sont écrites autour de lui (le rendu au plus
+    # près écrivait `f(g(t) for t in L, strict=False)`, une erreur de syntaxe : le défaut 1 du plan 3)
+    "générateur qui n'est plus seul": ("x = f(g(t) for t in L)\n", "x = f((g(t) for t in L), strict=False)\n", "règles"),
+    # l'attribut d'un calque neuf (`asynchrone` d'une fonction) : accepté par son type (takalaya D114 vérifie les liens d'une version)
+    "fonction asynchrone neuve": ("x = 1\n", "x = 1\n\n\nasync def g():\n    return 1\n", "règles"),
+    # l'élément d'une compréhension contient un nom renommé (son élément est reconstruit, takalaya D78) et change : le reconstruit est
+    # délié lui aussi (sinon deux éléments, « au plus 1 », takalaya D114)
+    "élément d'une compréhension reconstruit": ("w = [url(u, c(fn)) for u, fn in m()]\n", "w = [url(u, e(c(fn))) for u, fn in m()]\n",
+                                                "règles"),
 }
 
 
@@ -124,3 +133,19 @@ def test_deux_fonctions_internes_de_meme_nom_sorties_au_fichier():
              "def compare_b(x):\n    return x\n\n\ndef test_b():\n    yield compare_b, 2\n")
     m = rejouer(TK, Modification("poc/m.py", avant, apres))
     assert m.niveau in ("règles", "textes des nœuds neufs", "mise en forme"), m.niveau
+
+
+def test_un_lien_de_structure_sur_un_compose_est_refuse():
+    """takalaya D120 : `lier #appel mot_clé#1 $k` est refusé (les parties d'un composé sont son squelette) ; on crée l'appel neuf puis on
+    remplace (le défaut 5 du plan 3 : le lien était accepté et rien ne s'écrivait)."""
+    texte = "x = f(a)\ny = g(b=1)\n"            # un argument nommé quelque part : ses attributs ont leurs règles (vers_v3.regles_d_attributs)
+    m = rejouer(TK, Modification("poc/m.py", texte, texte))
+    t, fichier = m.base
+    appel = min((n for n in t.noeuds_du_fichier[fichier] if t.type_de(n) == "appel"), key=lambda n: t.m.span(n)[1])
+    version = t.m.open_version(fichier)
+    executeur = ExecuteurTexte(t, version)
+    assert executeur.executer("<op> créer $1 littéral dans=#%d texte=False sorte=bool </op>" % fichier).startswith("ok")
+    assert executeur.executer("<op> créer $2 argument_nommé dans=#%d valeur:$1 nom=strict </op>" % fichier).startswith("ok")
+    refus = executeur.executer("<op> lier #%d mot_clé#1 $2 </op>" % appel)
+    assert refus.startswith("erreur") and "composé" in refus, refus
+    assert t.m.render_source(fichier, version) == texte

@@ -255,6 +255,23 @@ class Traducteur:
         for type_, cle, liste in sorted(vus):
             self.regle(self.types[type_], ordonne if liste else accepte, self.role("attribut:" + cle))
 
+    def regles_d_attributs_des_calques(self, operations: list[dict]) -> None:
+        """Les rôles `attribut:<clé>` des calques (une `fonction` `asynchrone`, une `compréhension` de `sorte` `liste`) acceptés par leur
+        type : un lien écrit dans une version est vérifié par les règles du schéma (takalaya D114) ; sans elles, l'attribut d'une fonction
+        neuve est refusé (`fonction` n'accepte pas `attribut:asynchrone` : 503 fichiers du jeu de modifications de CommitPackFT).
+        Écrites APRÈS les nœuds des fichiers (`base_d_avant`, `construire`) : les ids de la base ne bougent pas.
+
+        Exemple : `créer_calque fonction {asynchrone: False}` → `règle{sorte: accepte, cible: attribut:asynchrone, dans: fonction}`.
+        """
+        accepte, ordonne = self.m.vocabulary_id("accepte"), self.m.vocabulary_id("ordonné")
+        vus = set()
+        for o in operations:
+            if o["op"] == "creer_calque" and o["type"] in self.types:
+                for cle, valeur in (o.get("attributs") or {}).items():
+                    vus.add((o["type"], cle, isinstance(valeur, list)))
+        for type_, cle, liste in sorted(vus):
+            self.regle(self.types[type_], ordonne if liste else accepte, self.role("attribut:" + cle))
+
     # --- le contenu ---
 
     def valeur(self, valeur) -> int:
@@ -960,6 +977,7 @@ def construire(tk, operations: dict[str, list[dict]], compter_fusions_sans_octet
     t = Traducteur(tk, compter_fusions_sans_octet)
     for projet, ops in operations.items():
         t.traduire_operations(projet, ops)
+    t.regles_d_attributs_des_calques([o for ops in operations.values() for o in ops])
     duree = time.perf_counter() - debut
     mesure = {"secondes": round(duree, 1), "memoire_residente_mo": round(memoire_residente_mo(), 1),
               "memoire_ajoutee_mo": round(memoire_residente_mo() - memoire_avant, 1),

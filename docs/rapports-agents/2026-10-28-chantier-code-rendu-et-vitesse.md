@@ -1,8 +1,9 @@
 # Chantier du code, monde B — le rendu et la vitesse (28 octobre 2026)
 
 Agent : sous-agent de l'assistant (Opus), processeur seulement. Suite de `2026-10-28-chantier-code-monde-b-suite.md` (« Ce qui reste »).
-Rapport tenu au fil du travail. takalaya : branche `rendu` (arbre `/home/zyx/Documents/takalaya-rendu`), décisions **D116 à D119** dans
-`takalaya/SPECS-A-CADRER.md` partie 17 (D109 à D115 ont été pris pendant ce travail par l'agent des APIs de la réflexion).
+Rapport tenu au fil du travail. takalaya : branche `rendu` (arbre `/home/zyx/Documents/takalaya-rendu`), décisions **D117 à D120** dans
+`takalaya/SPECS-A-CADRER.md` partie 18 (D109 à D116 ont été pris pendant ce travail par l'agent des APIs de la réflexion : mes
+numéros ont glissé deux fois).
 
 **De quoi on parle.** En monde B, le modèle écrit des opérations sur des nœuds ; takalaya écrit le texte par une règle de rendu (un
 gabarit par type, `poc/code_python/schema.py`). Trois mesures servent ici :
@@ -26,6 +27,42 @@ gabarit par type, `poc/code_python/schema.py`). Trois mesures servent ici :
 | `version_occurrence_in` (jeu git, par appel) | 62 µs | **9,3 µs** |
 | déclarer `schéma:python` dans une base neuve (une par fichier du jeu) | 5,3–5,8 ms | **4,0 ms** |
 | sorties du jeu (331 + 38 148 fichiers, sans le champ « secondes ») | — | **identiques** (voir §2.4 pour le seul écart, qui vient de la référence) |
+
+### 1.2 — Les deux défauts du plan 3, et le module de takalaya qui vérifie les liens (D114, D120)
+
+L'agent des APIs de la réflexion a poussé pendant ce travail **D114** (takalaya vérifie les règles du schéma sur un lien écrit dans une
+version). Rejoué avec ce module, le jeu de modifications cassait : **git 224 / 331 fichiers en erreur, CommitPackFT 1 030**. Trois causes,
+toutes corrigées :
+
+| cause | fichiers (CommitPackFT) | correction |
+|---|---|---|
+| un attribut de calque (`fonction` `asynchrone`, `compréhension` `sorte`) : aucune règle ne l'acceptait (seuls les attributs des nœuds avaient la leur) | 503 + 418 | Cortex : `vers_v3.regles_d_attributs_des_calques`, écrites après les nœuds des fichiers (les ids de la base ne bougent pas) |
+| une projection comptée comme une partie (`lambda →valeur→ affectation`, D44) : « au plus 1 », 2 écrites | 98 + 10 | takalaya **D120** (le compte saute les liens vers un type du schéma, comme le rendu) ; test T11.58 |
+| le nœud lié reconstruit plus tôt dans la version (un `renommer` dans l'élément d'une compréhension : D78 déplace le lien vers le reconstruit) : délier l'ancien laissait le reconstruit | 5 (+ 1 git) | Cortex : `Executeur`, `délier` délie aussi le reconstruit de même étendue ; test « élément d'une compréhension reconstruit » |
+
+**Défaut 1 du plan 3, un générateur qui n'est plus seul argument.** `f(g(t) for t in L)` : l'étendue du générateur, pour `ast`, est
+`(g(t) for t in L)` — il prend les parenthèses de l'appel. Un mot-clé ajouté par une version : le rendu au plus près écrivait
+`f(g(t) for t in L, strict=False)`, une erreur de syntaxe. Correction : l'analyseur marque ce générateur (`parenthèses_de_l_appel`), la règle
+de l'appel ne lui ajoute pas de parenthèses tant qu'il est seul (`{?#argument=1&!mot_clé&argument.attribut:parenthèses_de_l_appel=True}`),
+et les écrit autour de lui sinon : `f((g(t) for t in L), strict=False)`, par les seules règles (test « générateur qui n'est plus seul »).
+Effet de bord mesuré : `render_rules` écrit maintenant `f(x for x in y)` comme la source (avant : `f((x for x in y))`, comme `ast.unparse`).
+
+**Défaut 5 du plan 3, un lien ajouté à un composé n'était ni rendu ni refusé** (`lier #appel mot_clé#1 $2` rendait `ok`, le texte ne
+changeait pas). **Choix : refuser** (takalaya **D120**, `PartOfACompound`). Deux mondes, sur ce cas :
+- *écrire le lien* : l'appel #4140 aurait deux sortes de parties, celles de son squelette (ce qui fait son identité : deux appels de mêmes
+  parties sont un seul nœud, D42) et des liens ajoutés ensuite ; le rendu, la comparaison, `fold_into`, la portée devraient fusionner les
+  deux, et `#4140` ne dirait plus ce qu'il contient ;
+- *refuser* : `lier` rend « le composé #4140 ne reçoit pas de lien de structure (rôle #…) : créer le composé neuf, puis remplacer » ; le
+  modèle écrit `créer $3 appel … mot_clé#1:$2` puis `remplacer #4140 $3` — ce que le jeu de modifications et l'opération `copier` du plan 3
+  font déjà ; le texte est réécrit au plus près (D89 : seul `, strict=False` est écrit).
+Un renvoi (`référence`, `appelle`) sur un composé passe toujours ; la base n'est pas vérifiée. Tests : T11.54 (suit), Cortex
+`test_un_lien_de_structure_sur_un_compose_est_refuse`.
+
+**Le jeu après ces corrections** (module de takalaya `3a7abea`, installé dans `poc/data/code_python/v3/takalaya.so`, l'ancien gardé en
+`takalaya.8176ef2.so`) : 0 erreur ; **git : seules règles 67 → 77, textes des nœuds neufs 57 → 70, mise en forme 207 → 184** ;
+**CommitPackFT : seules règles 22 213 → 22 987 (65,5 %), textes 5 053 → 5 184, mise en forme 7 828 → 6 923** ; la convention en texte
+rejoue exactement 331 / 331 et 35 094 / 35 094. `vers_v3.py` : aller-retour 224 / 224, portée 143 295 + 2 115 accords, 300 / 300 questions
+(avant et après les deux modifications), 1 636 règles-nœuds (+4 : les attributs des calques). `pytest -k code_python` : 74 verts.
 
 ## 2. Le détail
 
@@ -61,10 +98,10 @@ CommitPackFT (des fichiers courts), la déclaration du schéma prenait 28 % (3 2
 chaque règle), `operations_du_schema` et `Schema.depuis` recalculés deux fois par fichier, `importlib.util.find_spec` 7 810 fois.
 
 Ce qui a été changé :
-- **takalaya D116** : le résolveur d'une version est servi par le cache de la base tant que la version n'a écrit aucune règle (ni fait
+- **takalaya D117** : le résolveur d'une version est servi par le cache de la base tant que la version n'a écrit aucune règle (ni fait
   de nature depuis un nœud de la base) ; T11.43 (la même version modifie sa règle : la vérification suivante la lit), T11.44 (perf) ;
-- **takalaya D117** : le cache de lecture (la table des offices) ne tombe que pour une règle `office` ou `parmi` ;
-- **takalaya D118** : `add_rules`, les règles d'un schéma par lots (`declarer` vide le lot avant chaque rôle neuf : mêmes ids) ;
+- **takalaya D118** : le cache de lecture (la table des offices) ne tombe que pour une règle `office` ou `parmi` ;
+- **takalaya D119** : `add_rules`, les règles d'un schéma par lots (`declarer` vide le lot avant chaque rôle neuf : mêmes ids) ;
 - **Cortex** : `convention.jetons` par expressions (vérifié sur 128 613 opérations et 200 000 textes au hasard) ; l'analyseur calcule les
   débuts de ligne par `bytes.find` et les colonnes d'une ligne ASCII sans encoder (vérifié sur 8 228 fichiers) ; `differences.py`
   mémorise les étiquettes et le texte encodé d'un arbre, compare les textes par blocs (`premier_ecart`), retire une recherche
@@ -98,7 +135,8 @@ identiques**, CommitPackFT **38 147 / 38 148** (le champ « secondes » retiré)
 
 ## 3. Les décisions
 
-- **D116**, **D117**, **D118** (takalaya, ci-dessus).
+- **D117**, **D118**, **D119** (takalaya, la vitesse), **D120** (takalaya, les liens de structure d'une version).
+- Cortex : `parenthèses_de_l_appel` (un générateur seul argument), `regles_d_attributs_des_calques`, `délier` du reconstruit.
 
 ## 4. Ce qui reste
 
@@ -106,5 +144,5 @@ identiques**, CommitPackFT **38 147 / 38 148** (le champ « secondes » retiré)
 
 ## 5. Commits
 
-- takalaya (branche `rendu`) : pas 16 (D116 à D118).
-- Cortex : le pas 1 (vitesse) et ce rapport.
+- takalaya (branche `rendu`, poussée sur `main`) : `9f82e2b` (D117 à D119 ; son message dit D116 à D118), `3a7abea` (D120).
+- Cortex : `498c67e` (le pas 1, vitesse) ; le commit des défauts du plan 3 et de D114.

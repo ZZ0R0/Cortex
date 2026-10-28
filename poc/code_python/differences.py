@@ -491,7 +491,17 @@ class Executeur:
         elif sorte == "lier":
             m.version_accumulate(v, self.noeud(o["de"]), t.role(o["rôle"]), self.noeud(o["vers"]), 1)
         elif sorte == "délier":
-            m.version_set(v, self.noeud(o["de"]), t.role(o["rôle"]), self.noeud(o["vers"]), 0)
+            de, role, vers = self.noeud(o["de"]), t.role(o["rôle"]), self.noeud(o["vers"])
+            m.version_set(v, de, role, vers, 0)
+            # le nœud lié a pu être reconstruit plus tôt dans la version (takalaya D78 : un `renommer` à l'intérieur de l'élément d'une
+            # compréhension reconstruit l'élément, et le lien du calque passe au reconstruit, qui a l'étendue de l'ancien) : délier aussi
+            # le reconstruit, sinon le calque garderait deux éléments (takalaya D114 : « au plus 1 », 6 fichiers des deux jeux)
+            if isinstance(vers, int) and hasattr(m, "version_links_typed"):
+                etendue = m.span(vers)
+                for r, cible, compte in m.version_links_typed(v, de):
+                    if r == role and cible != vers and compte > 0 and etendue is not None and m.version_span(v, cible) == etendue \
+                            and m.span(cible) is None:
+                        m.version_set(v, de, role, cible, 0)
         elif sorte == "attribut":
             role = t.role("attribut:" + o["clé"])
             if o.get("avant") is not None:
@@ -530,6 +540,7 @@ def base_d_avant(tk, chemin: str, texte_avant: str, texte_apres: str, style: str
     t = Traducteur(tk)
     t.traduire_operations("avant", ops_avant)
     t.regles_d_attributs(ops_apres)
+    t.regles_d_attributs_des_calques(ops_avant + ops_apres)
     v3 = t.ids["avant"]
     return t, v3[avant.racine], avant, apres, v3
 

@@ -337,7 +337,8 @@ GABARITS: dict[str, str] = {
     "produire": r"{#3}yield[ {valeur@18}]",
     "produire_depuis": r"{#3}yield from {valeur@18}",
     "comparaison": r"{#8}{gauche@9}{comparé% {attribut:opérateurs#.} {.@9}}",
-    "appel": r"{@4}{fonction@18}({argument*, }{?argument&mot_clé}, {;}{mot_clé*, })",
+    "appel": r"{@4}{fonction@18}{?#argument=1&!mot_clé&argument.attribut:parenthèses_de_l_appel=True}{argument}{:}"
+             r"({argument*, }{?argument&mot_clé}, {;}{mot_clé*, }){;}",
     "argument_nommé": r"{@4}{?attribut:nom}{attribut:nom}={valeur}{:}**{valeur}{;}",
     "valeur_formatée": r"\{{valeur@5}{?attribut:conversion=114}!r{;}{?attribut:conversion=115}!s{;}{?attribut:conversion=97}!a{;}"
                        r"[:{format}]\}",
