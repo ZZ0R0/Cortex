@@ -96,7 +96,7 @@ def test_boucle_d_inference(trajectoires, tok):
 
 def test_la_nouvelle_boucle_rend_les_memes_conversations(trajectoires, tok):
     """`Interacteur.repondre` (cache alloué une fois, places remplies au fil de l'eau, préremplissage incrémental, arrêts lus tous les
-    `pas_par_lecture` pas, graphes CUDA sur la carte) rend les mêmes conversations que l'ancienne boucle `repondre_par_segments`,
+    `pas_par_lecture` pas, graphes CUDA sur la carte, un ou deux moteurs en alternance) rend les mêmes conversations que l'ancienne boucle `repondre_par_segments`,
     caractère pour caractère : sur un réseau au hasard (des générations longues, jusqu'à la borne de 200 jetons, des requêtes mal formées)
     et avec plus de questions que de places (une place resservie à une autre conversation). Sur le processeur, en float32 : un réseau au
     hasard a des logits presque plats, et en bf16 sur la carte deux jetons à quelques millièmes l'un de l'autre s'échangent d'un ordre de
@@ -109,7 +109,7 @@ def test_la_nouvelle_boucle_rend_les_memes_conversations(trajectoires, tok):
     questions = [t["question"] for t in trajectoires] * 3
     inter = Interacteur(reseau, tok, appareil)
     anciennes = inter.repondre_par_segments(questions, ex, lot=4)
-    for places, pas in ((3, 8), (5, 3)):
-        nouvelles = inter.repondre(questions, ex, lot=places, pas_par_lecture=pas)
+    for places, pas, groupes in ((3, 8, 1), (5, 3, 1), (4, 8, 2), (5, 3, 2)):
+        nouvelles = inter.repondre(questions, ex, lot=places, pas_par_lecture=pas, groupes=groupes)
         for a, n in zip(anciennes, nouvelles):
             assert (n.texte, n.say, n.requetes, n.mal_formees) == (a.texte, a.say, a.requetes, a.mal_formees)

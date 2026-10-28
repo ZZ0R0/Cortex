@@ -34,6 +34,13 @@ Sorties : `poc/data/mesures/interaction.<systeme>.jsonl` (une ligne par question
 
 from __future__ import annotations
 
+import os
+
+# OpenBLAS lance 64 fils par processus, qui attendent en tournant (second audit d'optimisation §1.8) : un seul fil de calcul numérique,
+# fixé avant le premier import de numpy (ce programme ne fait pas de gros calcul numpy sur le processeur)
+os.environ.setdefault("OMP_NUM_THREADS", "1")
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+
 import argparse
 import gzip
 import json
@@ -585,6 +592,8 @@ def main(argv: list[str] | None = None) -> None:
     r.add_argument("--systeme", required=True)
     r.add_argument("--relire", action="store_true", help="refait la relecture des phrases (les deux mesures de fidélité)")
     args = p.parse_args(argv)
+    from intellect.interaction_modele import fixer_pres_de_la_carte
+    fixer_pres_de_la_carte()            # les cœurs du nœud NUMA de la carte (second audit §1.3) : ne change aucun résultat
     oracle = charger_oracle(args.oracle)
     if args.commande == "temoin":
         questions = json.load(open(DOSSIER_2WIKI / "dev.json", encoding="utf-8"))

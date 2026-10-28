@@ -43,6 +43,30 @@ LONGUEUR_MAX = 640
 PALIERS = (96, 160, 224, 288, 352, 416, 480, 544)   # les longueurs de cache lues par les graphes de décodage (`Interacteur._capturer`)
 
 
+def fixer_pres_de_la_carte() -> list[int]:
+    """Fixe le fil courant (et les fils qu'il lancera ensuite) sur les cœurs du nœud NUMA de la carte graphique : sur cette machine, la
+    carte est sur le nœud 1 (`/sys/bus/pci/devices/0000:af:00.0/numa_node`), fils 20–39 et 60–79 ; la mémoire lue loin de son nœud coûte
+    +27 à +34 % (second audit d'optimisation §1.3). À appeler au début du programme, avant de lancer des fils. Ne change aucun résultat.
+    Rend les cœurs retenus (rien si la carte ou le nœud ne se lisent pas)."""
+    import glob
+    import os
+    for dossier in sorted(glob.glob("/sys/bus/pci/drivers/nvidia/0000:*")):
+        try:
+            noeud = int(open(f"{dossier}/numa_node").read())
+            liste = open(f"/sys/devices/system/node/node{noeud}/cpulist").read().strip()
+        except (OSError, ValueError):
+            continue
+        coeurs = []
+        for morceau in liste.split(","):
+            a, _, b = morceau.partition("-")
+            coeurs += list(range(int(a), int(b or a) + 1))
+        coeurs = [c for c in coeurs if c in os.sched_getaffinity(0)]
+        if coeurs:
+            os.sched_setaffinity(0, coeurs)
+            return coeurs
+    return []
+
+
 def apprendre_tokeniseur(textes, chemin: Path = CHEMIN_TOKENISEUR, taille: int = TAILLE_VOCABULAIRE):
     """Apprend le BPE au niveau de l'octet (chiffres un par un, balises spéciales) sur un itérable de textes ; l'écrit en JSON."""
     from tokenizers import Tokenizer, decoders, models, pre_tokenizers, trainers
@@ -210,45 +234,13 @@ class Conversation:
     fini: bool = False
 
 
-class Interacteur:
-    """Le modèle chargé, avec la boucle d'inférence. Exemple : `Interacteur.charger().repondre(["Who is …?"], executeur)` →
-    [Conversation(say="The director of … is …", requetes=[…])]."""
+class Moteur:
+    """Le décodage d'un groupe de `places` conversations sur la carte : son cache des clés et valeurs (alloué une fois), ce que chaque
+    place y a (`en_cache`), ses tampons fixes et ses graphes CUDA. `Interacteur.repondre` en fait tourner deux en alternance (§9.9)."""
 
-    def __init__(self, reseau, tok, appareil: str = "cuda") -> None:
-        self.reseau = reseau.eval()
-        self.tok = tok
-        self.appareil = appareil
-        self.id = {t: tok.token_to_id(t) for t in SPECIAUX}
-        self.interdits = [self.id[t] for t in ("<pad>", "<r>", "</r>", "<user>", "</user>")]
-        self.natures = False             # les `follow` affichent-ils la nature des valeurs (monde B) : lu dans le modèle sauvé
-        self.avec_graphe = True          # le décodage par graphe CUDA (`_capturer`) ; faux : les mêmes pas lancés un à un
-
-    @classmethod
-    def charger(cls, chemin: Path = CHEMIN_MODELE, chemin_tok: Path = CHEMIN_TOKENISEUR, appareil: str | None = None) -> "Interacteur":
+    def __init__(self, reseau, interdits: list[int], appareil: str, places: int, pas_par_lecture: int, avec_graphe: bool = True) -> None:
         import torch
-        appareil = appareil or ("cuda" if torch.cuda.is_available() else "cpu")
-        sauve = torch.load(chemin, map_location=appareil, weights_only=False)
-        reseau = construire_reseau(**sauve["config"]).to(appareil)
-        reseau.load_state_dict(sauve["etat"])
-        inter = cls(reseau, charger_tokeniseur(chemin_tok), appareil)
-        # le monde des égalités appris (PLAN-AGENT §9.10) : vrai, le modèle a appris sur des `follow` qui affichent la nature des valeurs
-        # (« #42499 Julian Richards (1) person ») ; l'exécuteur doit lui rendre la même forme
-        inter.natures = bool(sauve.get("natures", False))
-        return inter
-
-    # ── la boucle d'inférence (28 octobre 2026, PLAN-AGENT §9.9) ──
-    # Les mêmes conversations que `repondre_par_segments`, caractère pour caractère, en 5 à 6 fois moins de temps :
-    # - un cache des clés et valeurs alloué une fois (`places` × `LONGUEUR_MAX` + marge), au lieu d'un `torch.cat` à chaque pas ;
-    # - des « places » : chaque place porte une conversation ; dès qu'une conversation finit, la suivante prend sa place (pas de lot qui
-    #   attend sa conversation la plus longue) ;
-    # - le préremplissage incrémental : après un `<r>`, le texte entier est re-tokenisé (comme avant : c'est la garantie que le flux se
-    #   découpe comme à l'entraînement), mais seuls les jetons qui suivent le plus long préfixe commun avec ce que la place a déjà en cache
-    #   repassent dans le réseau — d'ordinaire ` <r> … </r> ` ;
-    # - les arrêts (`</q>`, `</say>`, 200 jetons) lus tous les `pas_par_lecture` pas, en une seule copie de la carte vers le processeur,
-    #   au lieu d'une copie par conversation et par pas (les pas faits après un arrêt sont jetés).
-
-    def _preparer_moteur(self, places: int, pas_par_lecture: int) -> None:
-        import torch
+        self.reseau, self.interdits, self.appareil, self.avec_graphe = reseau, interdits, appareil, avec_graphe
         cfg = self.reseau.config
         self.places = places
         self.pas_par_lecture = pas_par_lecture
@@ -397,12 +389,55 @@ class Interacteur:
         derniers = x[torch.arange(B, device=self.appareil), n_val - 1]
         return self._choisir(self._logits(derniers)).tolist()
 
+
+class Interacteur:
+    """Le modèle chargé, avec la boucle d'inférence. Exemple : `Interacteur.charger().repondre(["Who is …?"], executeur)` →
+    [Conversation(say="The director of … is …", requetes=[…])]."""
+
+    def __init__(self, reseau, tok, appareil: str = "cuda") -> None:
+        self.reseau = reseau.eval()
+        self.tok = tok
+        self.appareil = appareil
+        self.id = {t: tok.token_to_id(t) for t in SPECIAUX}
+        self.interdits = [self.id[t] for t in ("<pad>", "<r>", "</r>", "<user>", "</user>")]
+        self.natures = False             # les `follow` affichent-ils la nature des valeurs (monde B) : lu dans le modèle sauvé
+        self.avec_graphe = True          # le décodage par graphe CUDA (`_capturer`) ; faux : les mêmes pas lancés un à un
+
+    @classmethod
+    def charger(cls, chemin: Path = CHEMIN_MODELE, chemin_tok: Path = CHEMIN_TOKENISEUR, appareil: str | None = None) -> "Interacteur":
+        import torch
+        appareil = appareil or ("cuda" if torch.cuda.is_available() else "cpu")
+        sauve = torch.load(chemin, map_location=appareil, weights_only=False)
+        reseau = construire_reseau(**sauve["config"]).to(appareil)
+        reseau.load_state_dict(sauve["etat"])
+        inter = cls(reseau, charger_tokeniseur(chemin_tok), appareil)
+        # le monde des égalités appris (PLAN-AGENT §9.10) : vrai, le modèle a appris sur des `follow` qui affichent la nature des valeurs
+        # (« #42499 Julian Richards (1) person ») ; l'exécuteur doit lui rendre la même forme
+        inter.natures = bool(sauve.get("natures", False))
+        return inter
+
+    # ── la boucle d'inférence (28 octobre 2026, PLAN-AGENT §9.9) ──
+    # Les mêmes conversations que `repondre_par_segments`, caractère pour caractère, en 5 à 6 fois moins de temps :
+    # - un cache des clés et valeurs alloué une fois (`places` × `LONGUEUR_MAX` + marge), au lieu d'un `torch.cat` à chaque pas ;
+    # - des « places » : chaque place porte une conversation ; dès qu'une conversation finit, la suivante prend sa place (pas de lot qui
+    #   attend sa conversation la plus longue) ;
+    # - le préremplissage incrémental : après un `<r>`, le texte entier est re-tokenisé (comme avant : c'est la garantie que le flux se
+    #   découpe comme à l'entraînement), mais seuls les jetons qui suivent le plus long préfixe commun avec ce que la place a déjà en cache
+    #   repassent dans le réseau — d'ordinaire ` <r> … </r> ` ;
+    # - les arrêts (`</q>`, `</say>`, 200 jetons) lus tous les `pas_par_lecture` pas, en une seule copie de la carte vers le processeur,
+    #   au lieu d'une copie par conversation et par pas (les pas faits après un arrêt sont jetés) ;
+    # - (en option, `groupes=2`) deux moteurs (`Moteur`) en alternance : la carte décode un demi-lot pendant que le processeur exécute
+    #   les requêtes de l'autre — sans gain mesuré depuis que l'exécuteur est rapide.
+
     def repondre(self, questions: list[str], executeur, sessions: list | None = None, prefixes: list[str] | None = None,
                  requetes_max: int = 12, lot: int = 256, pas_par_lecture: int = 8, longueur_max: int = 200,
-                 progres=None) -> list[Conversation]:
+                 progres=None, groupes: int = 1) -> list[Conversation]:
         """La boucle d'inférence (voir le docstring du module) sur des questions ; `prefixes` : un contexte déjà écrit avant la question
-        (le tour précédent d'un dialogue) ; `lot` : le nombre de places (de conversations sur la carte en même temps) ; `progres(n, total)`
-        appelé à chaque conversation finie. Les mêmes sorties que `repondre_par_segments` (voir le commentaire au-dessus)."""
+        (le tour précédent d'un dialogue) ; `lot` : le nombre de places (de conversations sur la carte en même temps), réparties en
+        `groupes` moteurs qui tournent en alternance (la carte décode l'un pendant que le processeur exécute les requêtes de l'autre ;
+        mesuré le 28 octobre sur 4 096 questions : 2 groupes de 256 places 21,8 s, 1 groupe 21,6 s, 2 groupes de 128 places 19,0 s contre
+        14,6 s sur 2 048 — l'exécuteur ne prend plus que 12 % du temps depuis le cache des lemmes : un seul groupe par défaut) ;
+        `progres(n, total)` appelé à chaque conversation finie. Les mêmes sorties que `repondre_par_segments` (voir le commentaire au-dessus)."""
         import torch
         from intellect.requetes import Session
         convs = [Conversation((prefixes[k].rstrip() + " " if prefixes else "") + f"<user> {q} </user> ", (sessions[k] if sessions else None) or Session())
@@ -410,34 +445,41 @@ class Interacteur:
         if not convs:
             return convs
         places = min(lot, len(convs))
-        if getattr(self, "places", None) != places or getattr(self, "pas_par_lecture", None) != pas_par_lecture:
-            self._preparer_moteur(places, pas_par_lecture)
-        fenetre_max = LONGUEUR_MAX - longueur_max
-        fins = {self.id["</q>"]: "</q>", self.id["</say>"]: "</say>"}
-        attente = list(range(len(convs)))[::-1]          # les conversations pas encore placées (la prochaine à la fin)
-        conv_de: list[int | None] = [None] * places
-        generes: list[list[int]] = [[] for _ in range(places)]
-        position = [self.colonne_libre] * places          # la position où la place écrit son prochain jeton (côté processeur)
-        a_remplir: list[tuple[int, int]] = []               # (place, conversation) à préremplir
-        for p in range(places):
-            conv_de[p] = attente.pop()
-            a_remplir.append((p, conv_de[p]))
+        groupes = max(1, min(groupes, places))
+        tailles = [places // groupes + (1 if g < places % groupes else 0) for g in range(groupes)]
+        cle = (tuple(tailles), pas_par_lecture, self.avec_graphe)
+        if getattr(self, "cle_moteurs", None) != cle:
+            self.moteurs = None
+            self.moteurs = [Moteur(self.reseau, self.interdits, self.appareil, t, pas_par_lecture, self.avec_graphe) for t in tailles]
+            self.cle_moteurs = cle
         with torch.no_grad(), torch.autocast(device_type="cuda", dtype=torch.bfloat16, enabled=self.appareil == "cuda"):
-            self._boucle(convs, executeur, attente, conv_de, generes, position, a_remplir, fins, fenetre_max, longueur_max, requetes_max,
-                         pas_par_lecture, progres)
+            self._boucle(convs, executeur, LONGUEUR_MAX - longueur_max, longueur_max, requetes_max, pas_par_lecture, progres)
         return convs
 
-    def _boucle(self, convs, executeur, attente, conv_de, generes, position, a_remplir, fins, fenetre_max, longueur_max, requetes_max,
-                pas_par_lecture, progres) -> None:
+    def _boucle(self, convs, executeur, fenetre_max, longueur_max, requetes_max, pas_par_lecture, progres) -> None:
+        """Les moteurs à tour de rôle : lire les jetons du paquet que la carte vient de finir (une copie), traiter les arrêts (requêtes
+        exécutées sur le processeur pendant que la carte calcule le paquet de l'autre moteur), préremplir, relancer un paquet."""
         import torch
-        places = self.places
-        finies = 0
+        fins = {self.id["</q>"]: "</q>", self.id["</say>"]: "</say>"}
+        attente = list(range(len(convs)))[::-1]          # les conversations pas encore placées (la prochaine à la fin)
+        compteur = {"finies": 0}
 
-        def fin_de_segment(p: int, fin: str) -> bool:
+        class Groupe:
+            def __init__(g, m: Moteur) -> None:
+                g.m = m
+                g.conv_de: list[int | None] = [attente.pop() if attente else None for _ in range(m.places)]
+                g.generes: list[list[int]] = [[] for _ in range(m.places)]
+                g.position = [m.colonne_libre] * m.places     # où la place écrit son prochain jeton (côté processeur)
+                g.a_remplir = [(p, k) for p, k in enumerate(g.conv_de) if k is not None]
+                g.lance = False
+
+        groupes = [Groupe(m) for m in self.moteurs]
+
+        def fin_de_segment(g: Groupe, p: int, fin: str) -> bool:
             """Le segment de la place p est fini : le texte, la requête exécutée ou la phrase ; rend vrai si la conversation continue."""
-            c = convs[conv_de[p]]
-            gen = generes[p]
-            self.en_cache[p] = self.en_cache[p] + gen[:-1]   # le dernier jeton généré n'a pas été lu par le réseau
+            c = convs[g.conv_de[p]]
+            gen = g.generes[p]
+            g.m.en_cache[p] = g.m.en_cache[p] + gen[:-1]   # le dernier jeton généré n'a pas été lu par le réseau
             morceau_texte = self.tok.decode(gen, skip_special_tokens=False)
             c.texte = c.texte + morceau_texte.strip()
             if fin == "</q>":
@@ -457,46 +499,57 @@ class Interacteur:
                 c.fini = True
             return not c.fini
 
-        while True:
-            # 1. le préremplissage des places qui commencent un segment (nouvelle conversation, ou après un `<r>`)
-            while a_remplir:
-                encodes = self.tok.encode_batch([convs[k].texte for _, k in a_remplir])
-                fenetres = [e.ids[-fenetre_max:] for e in encodes]
-                premiers = self._preremplir([p for p, _ in a_remplir], fenetres)
-                suivants = []
-                for (p, k), w, j in zip(a_remplir, fenetres, premiers):
-                    generes[p] = [j]
-                    position[p] = len(w)
-                    if j in fins or longueur_max <= 1:
-                        if fin_de_segment(p, fins.get(j, "longueur")):
-                            suivants.append((p, k))
-                            continue
-                        finies += 1
-                        if progres:
-                            progres(finies, len(convs))
-                        conv_de[p] = attente.pop() if attente else None
-                        if conv_de[p] is not None:
-                            suivants.append((p, conv_de[p]))
-                        else:
-                            position[p] = self.colonne_libre
-                a_remplir = suivants
-                # les premiers jetons des places qui génèrent
-                self.g_derniers.copy_(torch.tensor([generes[p][-1] if conv_de[p] is not None else PAD for p in range(places)]))
-            actives = [p for p in range(places) if conv_de[p] is not None]
-            if not actives:
-                break
-            # 2. `pas_par_lecture` pas sans regarder les jetons (aucune copie vers le processeur)
-            self.g_pos.copy_(torch.tensor(position))
-            self.g_actif.copy_(self.g_pos != self.colonne_libre)
-            longueur = min(self.longueur_cache, max(position[p] for p in actives) + pas_par_lecture)
-            if self.graphe is not None:
-                self._rejouer(longueur)
+        def liberer(g: Groupe, p: int, suivants: list) -> None:
+            """La conversation de la place p est finie : la suivante en attente prend la place."""
+            compteur["finies"] += 1
+            if progres:
+                progres(compteur["finies"], len(convs))
+            g.conv_de[p] = attente.pop() if attente else None
+            if g.conv_de[p] is not None:
+                suivants.append((p, g.conv_de[p]))
             else:
-                self._lecture(longueur)
-            lus = self.g_tampon.tolist()
-            # 3. les arrêts
-            for p in actives:
-                gen = generes[p]
+                g.position[p] = g.m.colonne_libre
+
+        def preremplir(g: Groupe) -> None:
+            """Le préremplissage des places qui commencent un segment (nouvelle conversation, ou après un `<r>`)."""
+            while g.a_remplir:
+                encodes = self.tok.encode_batch([convs[k].texte for _, k in g.a_remplir])
+                fenetres = [e.ids[-fenetre_max:] for e in encodes]
+                premiers = g.m._preremplir([p for p, _ in g.a_remplir], fenetres)
+                suivants: list = []
+                for (p, k), w, j in zip(g.a_remplir, fenetres, premiers):
+                    g.generes[p] = [j]
+                    g.position[p] = len(w)
+                    if j in fins or longueur_max <= 1:
+                        if fin_de_segment(g, p, fins.get(j, "longueur")):
+                            suivants.append((p, k))
+                        else:
+                            liberer(g, p, suivants)
+                g.a_remplir = suivants
+                g.m.g_derniers.copy_(torch.tensor([g.generes[p][-1] if g.conv_de[p] is not None else PAD for p in range(g.m.places)]))
+
+        def lancer(g: Groupe) -> None:
+            """`pas_par_lecture` pas sans regarder les jetons (aucune copie vers le processeur ; rejeu asynchrone du graphe)."""
+            actives = [p for p in range(g.m.places) if g.conv_de[p] is not None]
+            if not actives:
+                return
+            g.m.g_pos.copy_(torch.tensor(g.position))
+            g.m.g_actif.copy_(g.m.g_pos != g.m.colonne_libre)
+            longueur = min(g.m.longueur_cache, max(g.position[p] for p in actives) + pas_par_lecture)
+            if g.m.graphe is not None:
+                g.m._rejouer(longueur)
+            else:
+                g.m._lecture(longueur)
+            g.lance = True
+
+        def traiter(g: Groupe) -> None:
+            """Les arrêts du paquet que la carte a fini pour ce groupe."""
+            lus = g.m.g_tampon.tolist()
+            g.lance = False
+            for p in range(g.m.places):
+                if g.conv_de[p] is None:
+                    continue
+                gen = g.generes[p]
                 fin = None
                 for j in lus[p]:
                     gen.append(j)
@@ -507,20 +560,21 @@ class Interacteur:
                         fin = "longueur"
                         break
                 if fin is None:
-                    position[p] += pas_par_lecture
-                    continue
-                if fin_de_segment(p, fin):
-                    a_remplir.append((p, conv_de[p]))
-                    continue
-                finies += 1
-                if progres:
-                    progres(finies, len(convs))
-                conv_de[p] = attente.pop() if attente else None
-                if conv_de[p] is not None:
-                    a_remplir.append((p, conv_de[p]))
+                    g.position[p] += pas_par_lecture
+                elif fin_de_segment(g, p, fin):
+                    g.a_remplir.append((p, g.conv_de[p]))
                 else:
-                    position[p] = self.colonne_libre
-        return convs
+                    liberer(g, p, g.a_remplir)
+
+        for g in groupes:
+            preremplir(g)
+            lancer(g)
+        while any(g.lance for g in groupes):
+            for g in groupes:
+                if g.lance:
+                    traiter(g)
+                preremplir(g)
+                lancer(g)
 
     def _segment(self, textes: list[str], longueur_max: int = 200) -> list[tuple[list[int], str]]:
         """Génère, pour chaque texte, jusqu'à `</q>` ou `</say>` (ou `longueur_max` jetons) ; rend (jetons générés, fin) par texte."""

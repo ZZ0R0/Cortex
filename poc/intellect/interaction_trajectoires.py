@@ -39,6 +39,13 @@ justifié si la trajectoire de référence finit en `manque` ou `egalite`.
 
 from __future__ import annotations
 
+import os
+
+# OpenBLAS lance 64 fils par processus, qui attendent en tournant (second audit d'optimisation §1.8) : un seul fil de calcul numérique,
+# fixé avant le premier import de numpy (ce programme ne fait pas de gros calcul numpy sur le processeur)
+os.environ.setdefault("OMP_NUM_THREADS", "1")
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+
 import argparse
 import gzip
 import json

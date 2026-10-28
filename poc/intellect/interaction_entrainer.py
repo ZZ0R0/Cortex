@@ -23,6 +23,13 @@ Ce qu'il fait :
 
 from __future__ import annotations
 
+import os
+
+# OpenBLAS lance 64 fils par processus, qui attendent en tournant (second audit d'optimisation §1.8) : un seul fil de calcul numérique,
+# fixé avant le premier import de numpy (ce programme ne fait pas de gros calcul numpy sur le processeur)
+os.environ.setdefault("OMP_NUM_THREADS", "1")
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+
 import argparse
 import gzip
 import json
@@ -40,7 +47,8 @@ if str(RACINE_POC) not in sys.path:
     sys.path.insert(0, str(RACINE_POC))
 
 from intellect.interaction_modele import (CHEMIN_MODELE, CHEMIN_TOKENISEUR, LONGUEUR_MAX, PAD, apprendre_tokeniseur,  # noqa: E402
-                                          charger_tokeniseur, construire_reseau, masque_de_perte, nombre_de_parametres)
+                                          charger_tokeniseur, construire_reseau, fixer_pres_de_la_carte, masque_de_perte,
+                                          nombre_de_parametres)
 
 DOSSIER = RACINE_POC / "data" / "jeux" / "interaction"
 ISSUES_GARDEES = ("juste", "faux", "manque", "egalite")
@@ -310,6 +318,7 @@ def main(argv: list[str] | None = None) -> None:
     if args.preparer:
         print(json.dumps(preparer(args.trajectoires, args.dossier, args.tokeniseur, garder_tokeniseur=args.garder_tokeniseur), indent=1))
         return
+    fixer_pres_de_la_carte()            # les cœurs du nœud NUMA de la carte (second audit §1.3)
     print(json.dumps(entrainer(args), indent=1, ensure_ascii=False))
 
 

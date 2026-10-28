@@ -621,7 +621,8 @@ jamais vu une question à une seule relation). Le second tour exact (51,9 %) est
 ## 9.8 — Ce qui reste `⬜`
 
 1. **L'écart d'exact avec le marcheur (6,5 points sur son test) est dans la politique** : le départage des égalités par la nature des
-   valeurs (une personne contre un magazine) et les rôles hors de la table. Les deux demandent une décision : le §8.5.7 dit « je ne sais
+   valeurs (une personne contre un magazine) et les rôles hors de la table. *Le départage est fait en monde B (§9.10) : l'écart passe à
+   5,9 points ; il reste les rôles hors de la table.* Les deux demandent une décision : le §8.5.7 dit « je ne sais
    pas » à l'égalité ; un départage par le type des valeurs (la nature du nœud dans takalaya) serait une règle de l'exécuteur, mesurée
    comme le repli `parent`.
 2. **Les relations rares** (161 trajectoires où le réseau choisit une autre relation) et les noms longs recopiés de travers : plus de
@@ -690,6 +691,38 @@ table : +7 et +14 % sur deux paires A/B (carte partagée avec un autre agent). E
 8 époques en 1 435 s au lieu de 1 984, **perte de validation 0,00151 (v3 : 0,00152)**. Le remplissage des lots ne fait que 1,9 % des jetons
 calculés : l'emballage des séquences n'a pas été fait. × 2 non atteint : le pas compilé est limité par les produits de matrices bf16 (la
 carte n'attend jamais le processeur au profileur) ; le reste demanderait de changer la recette. Détail et chiffres :
+`docs/rapports-agents/2026-10-28-plan1-modele-vitesse-et-egalites.md`.
+
+## 9.10 — Les égalités en monde B (décision de l'utilisateur, 28 octobre 2026) `✅`
+
+**De quoi on parle.** Une *égalité* : `follow #id relation` rend plusieurs valeurs au même compte le plus haut ; exemple réel :
+`follow #42510 director` (The Last Horror Movie) → `#42499 Julian Richards (1) ; #42514 Fangoria (1)`. En monde A (§9.4, PLAN-INTELLECT
+§8.5.7), la politique refuse. **Monde B, décidé** : départager *seulement par la nature des valeurs*, refuser sinon — Julian Richards est
+une personne, la question attend un réalisateur → Julian Richards ; « China (1) ; Eastern Jin Dynasty (1) » pour une nationalité : deux
+pays → refus.
+
+**La nature d'une valeur** (`requetes.Executeur.nature`) : la base n'a pas de type d'entité (`est→` ne mène qu'à « notion ») ; la nature est
+lue, dans l'ordre : date → rien ; table des pays (`compose.pays_canonique`) → country ; tête du nom (« eastern jin dynasty » → country,
+« university of bergen » → organization, « … 2nd earl of castlehaven » → person) ; têtes des liens `identite` (« bob seger →identite→
+musician » → person) ; rôles de profil de personne (naissance, mort, parenté, mariage) seulement si au plus 2 dates de naissance et 2 de
+mort (l'ingestion écrit la naissance d'une personne sur le lieu de la phrase : « montevideo » porte 6 dates de naissance). La nature
+attendue vient de la relation (director → person ; country of citizenship → country ; place of birth → place ou country ; educated at →
+organization ; award received → award ; cause of death et dates : pas de départage). **La forme pour le modèle** : la nature affichée dans
+le résultat de `follow`, après le compte (`#42499 Julian Richards (1) person ; #42514 Fangoria (1)`) — l'information est là où le modèle
+décide, sans requête de plus ; +2,3 % de jetons. **La règle** (`interaction_trajectoires.valeur_retenue`, `--egalites strict`) : à
+égalité, seules restent les valeurs dont la nature lue est attendue ; une seule → prise ; sinon refus. La variante « souple » (retirer
+seulement les natures contraires) faisait 20 justes / 33 fausses sur le dev contre 116 / 61 : écartée. Réglage fait sur le train seul.
+
+**Les chiffres** (modèle de zéro, recette v3 sur les jeux du monde B ; `interaction.pt` = monde B, v3 gardé en `interaction.v3.pt`) :
+dev entier exact **8 414 (66,9 %) contre 8 330 (66,2 %)** ; test propre du marcheur 1 652 (66,8 %) contre 1 637 (marcheur 1 799, 72,7 %) ;
+dev.sachable 7 972 contre 7 975 ; précision quand il répond 88,9 contre 89,6 % ; refus justifiés / injustifiés (chacun dans son monde)
+2 938 / 176 contre 3 152 / 129 ; éditabilité 98 / 100 (inchangée) ; dialogues, second tour 52,2 % contre 51,9 % ; plafond de la politique
+8 521 contre 8 398. **Sur les 1 008 égalités du monde A** : la politique en départage 216 (125 justes, 66 fausses, 25 finissent ailleurs en
+refus) ; **le modèle en répond 182, dont 117 justes et 65 fausses**, et refuse les 826 autres ; 100 lues à la main
+(`poc/mesures/interaction.egalites-mondeB.jugements.tsv`) : 12 justes, 78 refus justifiés, 5 refus injustifiés, 2 fausses (la bonne
+valeur sans nature lisible), 1 fausse par le bond suivant, 1 par le modèle, 1 phrase mal écrite. **Les natures fausses** (un lieu ou une
+chaîne lus personne) ne donnent une réponse fausse que dans 1 cas sur 100 lus ; la cause n° 1 des départages faux est **la bonne valeur
+sans nature lisible** (valeur mal coupée par l'ingestion : « of bob dylan » ; nom sans tête parlante : « Eastern Han »). Détail :
 `docs/rapports-agents/2026-10-28-plan1-modele-vitesse-et-egalites.md`.
 
 ---
