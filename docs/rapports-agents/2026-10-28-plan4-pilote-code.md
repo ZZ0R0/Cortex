@@ -449,6 +449,27 @@ ordonnés). Les échecs qui ne tenaient qu'à pytest sont de vraies erreurs du p
 recopie d'un appel de 11 arguments, que le contrôle du mot-clé ne voit pas). Les mesures d'avant : `data/mesures/
 pilote.code-*.boucle-pytest-du-venv.*`.
 
+### 2.16 — Le jeu v2 (10 h 35 – 12 h 30)
+
+Le jeu v2 (`data/jeux/reflexion-v2/`, écrit de 09 h 21 à 10 h 35 par le code du commit `43544ba`, module takalaya de la réflexion
+`8792818`) : 1 927 tâches, dont les familles de recherche — faute injectée à trouver (300, le solveur en réussit 232), nom mort (118 / 118),
+arguments échangés (42 / 42). Le jeu v2.1 (même contenu + le 130ᵉ commit, verbe `renommer_calque`) n'est pas employé : la seule
+différence est un commit, et les commits sont hors de l'imitation ; v2.1 rejoue v2 sans différence (coordinateur).
+
+Le rejeu des solveurs dans le gel `43544ba` (`--jeu v2`), et ce qu'il a fallu corriger chez moi :
+1. `copier` dans la lecture des valeurs du jeu (la préparation s'arrêtait après les 26 min de la fabrique des fautes) ; la liste des
+   tâches de recherche est maintenant gardée sur disque (`code-v2/taches_de_recherche.pkl` : 33 s au lieu de 1 588 s) ;
+2. **les cibles pytest de chaque tâche reprises du jeu** : elles dépendent des durées des fichiers de test mesurées à la préparation
+   (seuil de 15 s), qui varient avec la charge ; avec d'autres cibles, d'autres tests, d'autres retours, et le cache de pytest manqué
+   (100 tâches en 12 min au lieu de 20 s) ;
+3. les solveurs de recherche passent par `solveurs.solveur(famille)` (`KeyError: 'faute'` : 460 exceptions au premier rejeu) ;
+4. **`copier` d'un attribut ordonné par son rang** (`<op> copier $1 #2242 opérateurs#1="<=" </op>` : la comparaison `x < LIMITE` écrite
+   `x <= LIMITE`) : 4 318 pas des fautes hors de ma grammaire au deuxième rejeu.
+
+Au deuxième rejeu : 107 583 pas, **4 trajectoires sur 1 797 différentes du jeu** (des fautes dont pytest rend d'autres comptes d'échecs,
+« 6 sur 6 » au lieu de « 10 sur 10 » : des tests de l'instantané dont le résultat varie) ; exclus : 919 erreurs injectées, 4 318 copies
+(corrigé, troisième rejeu en cours).
+
 ## 3. Ce qui reste
 
 1. **Le jeu v2** des tâches de recherche n'existait pas pendant ce travail (`data/jeux/reflexion-v2/` absent à 07 h) : imitation et boucle
