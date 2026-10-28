@@ -251,6 +251,14 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    Large jamais gelées 394 µs → 0,5 µs, 5 programmes en `load`, nuit 48 Go, ingestion 12 ouvriers sur 80, Wikipédia ~50 h → ~8–10 h) et
    `docs/recherche/polyvalence-preparation.md`.
 
+8. **Validé le 28 octobre 2026 : `docs/PLAN-REFLEXION.md`** — le modèle d'interaction actuel est un petit LM classique (ne travaille ni
+   n'écrit dans un calque, contexte = fenêtre de 640 jetons, une seule base, boucle sur un rail, aucune récursion) ; cible : la réflexion
+   a lieu DANS takalaya (tâche = calque, essai = version, résultat = fait, sous-problème = sous-calque ; le réseau pilote). Quatre plans
+   dans l'ordre : (1) optimisation maximale puis bascule V3 unique, (2) plusieurs calques (conversation, tâche, provenance, requêtes
+   génériques), (3) réflexion récursive (sous-tâches, essayer / rembobiner, tests en faits), (4) modèle sur mesure (nœud = pointeur,
+   actions permises données par les règles-nœuds, taille mesurée). Égalités du modèle : monde B (départage par la nature seulement).
+   Agents en cours le 28 octobre : optimisation Python, modèle (décodage + égalités), chantier du code monde B (étapes 1–4).
+
 ## Reprise — état au 25 octobre 2026
 
 **Où est le code.** takalaya vit DANS Cortex : `/home/zyx/Documents/Cortex/takalaya/` (dépôt git séparé, ignoré par le `.gitignore`
