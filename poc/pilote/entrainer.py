@@ -28,7 +28,8 @@ RACINE_POC = Path(__file__).resolve().parents[1]
 if str(RACINE_POC) not in sys.path:
     sys.path.insert(0, str(RACINE_POC))
 
-from pilote.etat import A_DEUX_NOEUDS, ETENDUE_MAX, S_FOLLOW, S_RESOLVE, descriptif_de_relation  # noqa: E402
+from pilote.etat import (A_DEUX_NOEUDS, A_UN_NOEUD, CALQUE_0, ETENDUE_MAX, S_FOLLOW, S_NOTE, S_RECALL, S_RESOLVE, SANS,  # noqa: E402
+                         SORTES, descriptif_de_relation)
 from pilote.modele import G_NOEUD, G_QTOK, NOM_MAX, TAILLES, TRAITS, Encodeur, construire_reseau, nombre_de_parametres  # noqa: E402
 
 TOKENISEUR = RACINE_POC / "data" / "modeles" / "pilote.tokeniseur.json"
@@ -48,6 +49,68 @@ def entrees_de_say(say: list) -> list:
     return [(g, v if g == 0 else v[0]) for g, v in say[:-1]]
 
 
+def decision_complete(d: tuple) -> tuple:
+    """Une décision enregistrée sous sa forme du plan 2 : (sorte, a, b, relation, début, fin, sortes permises en bits, a permis, b permis,
+    relations permises, portée, portées permises, début 2, fin 2, sources permises). Une démonstration d'avant le plan 2 en a 10 champs."""
+    return tuple(d) + (-1, [], -1, -1, []) if len(d) == 10 else tuple(d)
+
+
+def sequence_de(enc: Encodeur, r: dict):
+    """La séquence d'éléments d'une démonstration (avec ses faits et ses calques présentés, au plan 2)."""
+    return enc.sequence(r["q"], r["blocs"], len(r["decisions"]), fin=r["decisions"][-1][0], say_entrees=entrees_de_say(r["say"]),
+                        faits=r.get("faits"), calques=r.get("calques"))
+
+
+def position_de_portee(s, portee: int) -> int:
+    """L'indice dans la séquence d'une portée (SANS, un slot, CALQUE_0 + j)."""
+    if portee == SANS:
+        return s.idx_sans
+    if portee >= CALQUE_0:
+        return s.idx_calque[portee - CALQUE_0]
+    return s.idx_slot[portee]
+
+
+def position_de_a(s, sorte: int, a: int) -> int:
+    """L'indice du premier argument : un fait pour `recall`, un slot sinon."""
+    return s.idx_fait[a] if sorte == S_RECALL else s.idx_slot[a]
+
+
+def cibles_et_masques(r: dict, s, nq: int) -> tuple[list, dict]:
+    """Les cibles de chaque décision (indices dans la séquence) et les masques en listes de (k, indice), communs aux trois collations.
+    Rend ([(idx_act, sorte, a, b, rel, début, fin, début 2, fin 2, portée, bits)], {masque: [(k, j)]})."""
+    cibles, ix = [], {k: [] for k in ("m_a", "m_b", "m_rel", "m_fin", "m_src", "m_fin2", "m_portee")}
+    for k, d in enumerate(r["decisions"]):
+        (sorte, ka, kb, rel, debut, fin, bits, m_a, m_b, m_rel, portee, m_portee, debut2, fin2, m_src) = decision_complete(d)
+        c = [s.idx_act[k], sorte, -1, -1, -1, -1, -1, -1, -1, -1, bits]
+        if sorte == S_FOLLOW or sorte in A_DEUX_NOEUDS or sorte in A_UN_NOEUD or sorte == S_RECALL:
+            c[2] = position_de_a(s, sorte, ka)
+            ix["m_a"] += [(k, position_de_a(s, sorte, x)) for x in m_a]
+        if sorte in A_DEUX_NOEUDS:
+            c[3] = s.idx_slot[kb]
+            ix["m_b"] += [(k, s.idx_slot[x]) for x in m_b]
+        if sorte == S_FOLLOW:
+            c[4] = s.idx_sortie[(ka, rel)]
+            ix["m_rel"] += [(k, s.idx_sortie[(ka, x)]) for x in m_rel]
+        if sorte in (S_RESOLVE, S_NOTE):
+            if 0 <= debut and 0 <= fin < nq:
+                c[5], c[6] = s.idx_q[debut], s.idx_q[fin]
+                ix["m_fin"] += [(k, s.idx_q[j]) for j in range(debut, min(nq, debut + ETENDUE_MAX))]
+            elif debut <= -2:                      # `resolve` d'un slot de texte (la valeur d'une affirmation relue)
+                c[5] = s.idx_slot[-2 - debut]
+            ix["m_src"] += [(k, s.idx_slot[x]) for x in m_src]
+        if sorte == S_NOTE and 0 <= debut2 and 0 <= fin2 < nq:
+            c[7], c[8] = s.idx_q[debut2], s.idx_q[fin2]
+            ix["m_fin2"] += [(k, s.idx_q[j]) for j in range(debut2, min(nq, debut2 + ETENDUE_MAX))]
+        if portee != -1:
+            c[9] = position_de_portee(s, portee)
+            ix["m_portee"] += [(k, position_de_portee(s, x)) for x in m_portee]
+        cibles.append(c)
+    return cibles, ix
+
+
+CIBLES = ("idx_act", "sorte", "a", "b", "rel_cible", "debut", "fin", "debut2", "fin2", "portee")
+
+
 def collationner(recs: list[dict], enc: Encodeur):
     """Un lot de démonstrations → les tenseurs du réseau (entrée, cibles et masques de chaque choix).
 
@@ -55,24 +118,24 @@ def collationner(recs: list[dict], enc: Encodeur):
     puis une seule conversion en tenseur par champ. Mêmes tenseurs que `collationner_temoin`."""
     import numpy as np
     import torch
-    seqs = [enc.sequence(r["q"], r["blocs"], len(r["decisions"]), fin=r["decisions"][-1][0], say_entrees=entrees_de_say(r["say"]))
-            for r in recs]
+    seqs = [sequence_de(enc, r) for r in recs]
     B = len(recs)
     S = max(len(s.genre) for s in seqs)
     A = max(len(r["decisions"]) for r in recs)
     P = max(len(s.idx_say) for s in seqs)
     R = len(enc.descriptifs)
     L = NOM_MAX
+    NS = len(SORTES)
     i64, bo = np.int64, np.bool_
     a = {"genre": np.zeros((B, S), i64), "jeton": np.zeros((B, S), i64), "pos": np.zeros((B, S), i64), "ne": np.zeros((B, S), i64),
          "say": np.zeros((B, S), bo), "rel": np.full((B, S), -1, i64), "traits": np.zeros((B, S, len(TRAITS)), i64),
-         "nom": np.zeros((B, S, L), i64), "idx_act": np.full((B, A), -1, i64), "sorte": np.full((B, A), -1, i64),
-         "m_sorte": np.zeros((B, A, 7), bo), "a": np.full((B, A), -1, i64), "b": np.full((B, A), -1, i64),
-         "rel_cible": np.full((B, A), -1, i64), "debut": np.full((B, A), -1, i64), "fin": np.full((B, A), -1, i64),
+         "nom": np.zeros((B, S, L), i64), "nom2": np.zeros((B, S, L), i64), "m_sorte": np.zeros((B, A, NS), bo),
          "idx_say": np.full((B, P), -1, i64), "say_vocab": np.full((B, P), -1, i64)}
+    for c in CIBLES:
+        a[c] = np.full((B, A), -1, i64)
     # les masques booléens : des listes d'indices, posées en une fois à la fin
-    ix = {k: [] for k in ("sac", "m_q", "m_noeuds", "m_a", "m_b", "m_rel", "m_fin", "say_copie")}
-    bits7 = np.array([1 << j for j in range(7)])
+    ix = {k: [] for k in ("sac", "m_q", "m_noeuds", "m_a", "m_b", "m_rel", "m_fin", "m_src", "m_fin2", "m_portee", "say_copie")}
+    bits_ = np.array([1 << j for j in range(NS)])
     for i, (r, s) in enumerate(zip(recs, seqs)):
         n = len(s.genre)
         a["genre"][i, :n] = s.genre
@@ -85,29 +148,21 @@ def collationner(recs: list[dict], enc: Encodeur):
         for j, nom in enumerate(s.nom):
             if nom:
                 a["nom"][i, j, :len(nom)] = nom
+            nom2 = s.nom2[j]
+            if nom2:
+                a["nom2"][i, j, :len(nom2)] = nom2
             sac = s.sac[j]
             if sac:
                 ix["sac"] += [(i, j, x) for x in sac]
         ix["m_q"] += [(i, j) for j in s.idx_q]
         ix["m_noeuds"] += [(i, j) for j in s.idx_slot]
-        nq = len(s.idx_q)
-        for k, (sorte, ka, kb, rel, debut, fin, bits, m_a, m_b, m_rel) in enumerate(r["decisions"]):
-            a["idx_act"][i, k] = s.idx_act[k]
-            a["sorte"][i, k] = sorte
-            a["m_sorte"][i, k] = (bits & bits7) > 0
-            if sorte == S_FOLLOW or sorte in A_DEUX_NOEUDS:
-                a["a"][i, k] = s.idx_slot[ka]
-                ix["m_a"] += [(i, k, s.idx_slot[x]) for x in m_a]
-            if sorte in A_DEUX_NOEUDS:
-                a["b"][i, k] = s.idx_slot[kb]
-                ix["m_b"] += [(i, k, s.idx_slot[x]) for x in m_b]
-            if sorte == S_FOLLOW:
-                a["rel_cible"][i, k] = s.idx_sortie[(ka, rel)]
-                ix["m_rel"] += [(i, k, s.idx_sortie[(ka, x)]) for x in m_rel]
-            if sorte == S_RESOLVE and 0 <= fin < nq:
-                a["debut"][i, k] = s.idx_q[debut]
-                a["fin"][i, k] = s.idx_q[fin]
-                ix["m_fin"] += [(i, k, s.idx_q[j]) for j in range(debut, min(nq, debut + ETENDUE_MAX))]
+        cibles, masques = cibles_et_masques(r, s, len(s.idx_q))
+        for k, c in enumerate(cibles):
+            for nom_c, v in zip(CIBLES, c[:-1]):
+                a[nom_c][i, k] = v
+            a["m_sorte"][i, k] = (c[-1] & bits_) > 0
+        for m, liste in masques.items():
+            ix[m] += [(i, k, j) for k, j in liste]
         for p, (genre, valeur) in enumerate(r["say"][:len(s.idx_say)]):
             a["idx_say"][i, p] = s.idx_say[p]
             if genre == 0:
@@ -115,7 +170,7 @@ def collationner(recs: list[dict], enc: Encodeur):
             else:
                 ix["say_copie"] += [(i, p, s.idx_slot[x]) for x in valeur]
     formes = {"sac": (B, S, R), "m_q": (B, S), "m_noeuds": (B, S), "m_a": (B, A, S), "m_b": (B, A, S), "m_rel": (B, A, S),
-              "m_fin": (B, A, S), "say_copie": (B, P, S)}
+              "m_fin": (B, A, S), "m_src": (B, A, S), "m_fin2": (B, A, S), "m_portee": (B, A, S), "say_copie": (B, P, S)}
     for k, forme in formes.items():
         m = np.zeros(forme, bo)
         if ix[k]:
@@ -130,19 +185,21 @@ def collationner(recs: list[dict], enc: Encodeur):
 
 
 CHAMPS = ("genre", "jeton", "pos", "ne", "say", "rel")
-MASQUES = {"sac": 3, "m_q": 2, "m_noeuds": 2, "m_a": 3, "m_b": 3, "m_rel": 3, "m_fin": 3, "say_copie": 3}
-CIBLES_A = ("idx_act", "sorte", "a", "b", "rel_cible", "debut", "fin")
+MASQUES = {"sac": 3, "m_q": 2, "m_noeuds": 2, "m_a": 3, "m_b": 3, "m_rel": 3, "m_fin": 3, "m_src": 3, "m_fin2": 3, "m_portee": 3,
+           "say_copie": 3}
+CIBLES_A = CIBLES
 
 
 def compacter(rec: dict, enc: Encodeur) -> dict:
     """Une démonstration réduite une fois pour toutes à des tableaux d'entiers courts (int16) : les champs des éléments [S, 6 + traits +
-    nom], les cibles des décisions [A, 7], les sortes permises [A, 7], la phrase [P, 2], et chaque masque en liste d'indices (sans la
-    ligne du lot). Environ 12 Ko par démonstration ; `collationner_compacts` en fait un lot sans repasser par `Encodeur.sequence`."""
+    nom + nom2], les cibles des décisions [A, 10], les sortes permises [A, 15], la phrase [P, 2], et chaque masque en liste d'indices (sans
+    la ligne du lot). Environ 12 Ko par démonstration ; `collationner_compacts` en fait un lot sans repasser par `Encodeur.sequence`."""
     import numpy as np
     lot = collationner([rec], enc)
     S = lot["genre"].shape[1]
     dense = np.concatenate([np.stack([lot[k][0].numpy().astype(np.int16) for k in CHAMPS], 1),
-                            lot["traits"][0].numpy().astype(np.int16), lot["nom"][0].numpy().astype(np.int16)], 1)
+                            lot["traits"][0].numpy().astype(np.int16), lot["nom"][0].numpy().astype(np.int16),
+                            lot["nom2"][0].numpy().astype(np.int16)], 1)
     c = {"dense": dense, "S": S,
          "cibles": np.stack([lot[k][0].numpy() for k in CIBLES_A], 1).astype(np.int16),
          "m_sorte": lot["m_sorte"][0].numpy(),
@@ -161,10 +218,11 @@ def collationner_compacts(cs: list[dict], R: int, descriptifs_tenseur):
     A = max(len(c["cibles"]) for c in cs)
     P = max(len(c["phrase"]) for c in cs)
     F_ = len(TRAITS)
-    dense = np.zeros((B, S, len(CHAMPS) + F_ + NOM_MAX), np.int64)
+    NS = len(SORTES)
+    dense = np.zeros((B, S, len(CHAMPS) + F_ + 2 * NOM_MAX), np.int64)
     dense[:, :, CHAMPS.index("rel")] = -1
     cibles = np.full((B, A, len(CIBLES_A)), -1, np.int64)
-    m_sorte = np.zeros((B, A, 7), np.bool_)
+    m_sorte = np.zeros((B, A, NS), np.bool_)
     phrase = np.full((B, P, 2), -1, np.int64)
     for i, c in enumerate(cs):
         dense[i, :c["S"]] = c["dense"]
@@ -175,14 +233,15 @@ def collationner_compacts(cs: list[dict], R: int, descriptifs_tenseur):
     lot["say"] = lot["say"].bool()
     n = len(CHAMPS)
     lot["traits"] = torch.from_numpy(np.ascontiguousarray(dense[:, :, n:n + F_]))
-    lot["nom"] = torch.from_numpy(np.ascontiguousarray(dense[:, :, n + F_:]))
+    lot["nom"] = torch.from_numpy(np.ascontiguousarray(dense[:, :, n + F_:n + F_ + NOM_MAX]))
+    lot["nom2"] = torch.from_numpy(np.ascontiguousarray(dense[:, :, n + F_ + NOM_MAX:]))
     for j, k in enumerate(CIBLES_A):
         lot[k] = torch.from_numpy(np.ascontiguousarray(cibles[:, :, j]))
     lot["m_sorte"] = torch.from_numpy(m_sorte)
     lot["idx_say"] = torch.from_numpy(np.ascontiguousarray(phrase[:, :, 0]))
     lot["say_vocab"] = torch.from_numpy(np.ascontiguousarray(phrase[:, :, 1]))
     formes = {"sac": (B, S, R), "m_q": (B, S), "m_noeuds": (B, S), "m_a": (B, A, S), "m_b": (B, A, S), "m_rel": (B, A, S),
-              "m_fin": (B, A, S), "say_copie": (B, P, S)}
+              "m_fin": (B, A, S), "m_src": (B, A, S), "m_fin2": (B, A, S), "m_portee": (B, A, S), "say_copie": (B, P, S)}
     for k, forme in formes.items():
         m = np.zeros(forme, np.bool_)
         morceaux = [np.concatenate([np.full((len(c[k]), 1), i, np.int64), c[k]], 1) for i, c in enumerate(cs) if len(c[k])]
@@ -209,21 +268,24 @@ def compacter_tout(recs: list[dict], enc: Encodeur, processus: int = 8) -> list[
 
 def collationner_temoin(recs: list[dict], enc: Encodeur):
     """La première version de `collationner` (un petit tenseur par champ et par élément : 183 ms par lot de 128, audit
-    d'optimisation n° 2 §1.1), gardée en témoin : `tests/test_pilote_modele.py` vérifie que les deux rendent les mêmes tenseurs."""
+    d'optimisation n° 2 §1.1), gardée en témoin : `tests/test_pilote_modele.py` vérifie que les deux rendent les mêmes tenseurs. Les
+    champs du plan 2 (second nom, portée, second intervalle, sources) y sont écrits champ par champ, sans `cibles_et_masques`."""
     import torch
-    seqs = [enc.sequence(r["q"], r["blocs"], len(r["decisions"]), fin=r["decisions"][-1][0], say_entrees=entrees_de_say(r["say"]))
-            for r in recs]
+    seqs = [sequence_de(enc, r) for r in recs]
     B = len(recs)
     S = max(len(s.genre) for s in seqs)
     A = max(len(r["decisions"]) for r in recs)
     P = max(len(s.idx_say) for s in seqs)
     R = len(enc.descriptifs)
+    NS = len(SORTES)
     z = lambda *forme, v=0, t=torch.long: torch.full(forme, v, dtype=t)  # noqa: E731
     lot = {"genre": z(B, S), "jeton": z(B, S), "pos": z(B, S), "ne": z(B, S), "say": z(B, S, t=torch.bool), "rel": z(B, S, v=-1),
-           "traits": z(B, S, len(TRAITS)), "nom": z(B, S, NOM_MAX), "sac": z(B, S, R, t=torch.bool),
-           "idx_act": z(B, A, v=-1), "sorte": z(B, A, v=-1), "m_sorte": z(B, A, 7, t=torch.bool), "a": z(B, A, v=-1), "b": z(B, A, v=-1),
-           "rel_cible": z(B, A, v=-1), "debut": z(B, A, v=-1), "fin": z(B, A, v=-1), "m_a": z(B, A, S, t=torch.bool),
+           "traits": z(B, S, len(TRAITS)), "nom": z(B, S, NOM_MAX), "nom2": z(B, S, NOM_MAX), "sac": z(B, S, R, t=torch.bool),
+           "idx_act": z(B, A, v=-1), "sorte": z(B, A, v=-1), "m_sorte": z(B, A, NS, t=torch.bool), "a": z(B, A, v=-1), "b": z(B, A, v=-1),
+           "rel_cible": z(B, A, v=-1), "debut": z(B, A, v=-1), "fin": z(B, A, v=-1), "debut2": z(B, A, v=-1), "fin2": z(B, A, v=-1),
+           "portee": z(B, A, v=-1), "m_a": z(B, A, S, t=torch.bool),
            "m_b": z(B, A, S, t=torch.bool), "m_rel": z(B, A, S, t=torch.bool), "m_fin": z(B, A, S, t=torch.bool),
+           "m_src": z(B, A, S, t=torch.bool), "m_fin2": z(B, A, S, t=torch.bool), "m_portee": z(B, A, S, t=torch.bool),
            "m_q": z(B, S, t=torch.bool), "m_noeuds": z(B, S, t=torch.bool),
            "idx_say": z(B, P, v=-1), "say_vocab": z(B, P, v=-1), "say_copie": z(B, P, S, t=torch.bool)}
     d = enc.descriptifs
@@ -243,6 +305,8 @@ def collationner_temoin(recs: list[dict], enc: Encodeur):
         for j, nom in enumerate(s.nom):
             if nom:
                 lot["nom"][i, j, :len(nom)] = torch.tensor(nom)
+            if s.nom2[j]:
+                lot["nom2"][i, j, :len(s.nom2[j])] = torch.tensor(s.nom2[j])
         for j, sac in enumerate(s.sac):
             if sac:
                 lot["sac"][i, j, list(sac)] = True
@@ -250,23 +314,38 @@ def collationner_temoin(recs: list[dict], enc: Encodeur):
         if s.idx_slot:
             lot["m_noeuds"][i, s.idx_slot] = True
         q_de = {k: s.idx_q[k] for k in range(len(s.idx_q))}
-        for k, (sorte, a, b, rel, debut, fin, bits, m_a, m_b, m_rel) in enumerate(r["decisions"]):
+        for k, dec in enumerate(r["decisions"]):
+            (sorte, a, b, rel, debut, fin, bits, m_a, m_b, m_rel, portee, m_portee, debut2, fin2, m_src) = decision_complete(dec)
             lot["idx_act"][i, k] = s.idx_act[k]
             lot["sorte"][i, k] = sorte
-            lot["m_sorte"][i, k] = torch.tensor([(bits >> j) & 1 == 1 for j in range(7)])
-            if sorte == S_FOLLOW or sorte in A_DEUX_NOEUDS:
+            lot["m_sorte"][i, k] = torch.tensor([(bits >> j) & 1 == 1 for j in range(NS)])
+            if sorte == S_FOLLOW or sorte in A_DEUX_NOEUDS or sorte in A_UN_NOEUD:
                 lot["a"][i, k] = s.idx_slot[a]
                 lot["m_a"][i, k, [s.idx_slot[x] for x in m_a]] = True
+            if sorte == S_RECALL:
+                lot["a"][i, k] = s.idx_fait[a]
+                lot["m_a"][i, k, [s.idx_fait[x] for x in m_a]] = True
             if sorte in A_DEUX_NOEUDS:
                 lot["b"][i, k] = s.idx_slot[b]
                 lot["m_b"][i, k, [s.idx_slot[x] for x in m_b]] = True
             if sorte == S_FOLLOW:
                 lot["rel_cible"][i, k] = s.idx_sortie[(a, rel)]
                 lot["m_rel"][i, k, [s.idx_sortie[(a, x)] for x in m_rel]] = True
-            if sorte == S_RESOLVE and fin in q_de:
+            if sorte in (S_RESOLVE, S_NOTE) and debut >= 0 and fin in q_de:
                 lot["debut"][i, k] = q_de[debut]
                 lot["fin"][i, k] = q_de[fin]
                 lot["m_fin"][i, k, [q_de[j] for j in range(debut, min(len(s.idx_q), debut + ETENDUE_MAX))]] = True
+            if sorte == S_RESOLVE and debut <= -2:
+                lot["debut"][i, k] = s.idx_slot[-2 - debut]
+            if sorte in (S_RESOLVE, S_NOTE) and m_src:
+                lot["m_src"][i, k, [s.idx_slot[x] for x in m_src]] = True
+            if sorte == S_NOTE and debut2 >= 0 and fin2 in q_de:
+                lot["debut2"][i, k] = q_de[debut2]
+                lot["fin2"][i, k] = q_de[fin2]
+                lot["m_fin2"][i, k, [q_de[j] for j in range(debut2, min(len(s.idx_q), debut2 + ETENDUE_MAX))]] = True
+            if portee != -1:
+                lot["portee"][i, k] = position_de_portee(s, portee)
+                lot["m_portee"][i, k, [position_de_portee(s, x) for x in m_portee]] = True
         for p, (genre, valeur) in enumerate(r["say"][:len(s.idx_say)]):
             lot["idx_say"][i, p] = s.idx_say[p]
             if genre == 0:
@@ -283,7 +362,8 @@ class Lots:
         self.recs = recs
         self.par_lot = par_lot
         self.graine = graine
-        self.longueurs = [len(r["q"]) + 6 * len(r["decisions"]) + len(r["say"]) for r in recs]
+        self.longueurs = [len(r["q"]) + 6 * len(r["decisions"]) + len(r["say"]) + len(r.get("faits") or ()) +
+                          len(r.get("calques") or ()) for r in recs]
 
     def epoque(self, e: int) -> list[list[int]]:
         rng = random.Random(self.graine + e)

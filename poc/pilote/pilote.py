@@ -24,7 +24,8 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from pilote.etat import A_DEUX_NOEUDS, ETENDUE_MAX, S_ANSWER, S_FOLLOW, S_REFUSE, S_RESOLVE, SORTES, Action, Disponibles, Etat
+from pilote.etat import (A_DEUX_NOEUDS, A_UN_NOEUD, AVEC_PORTEE, CALQUE_0, ETENDUE_MAX, S_ANSWER, S_FOLLOW, S_NOTE, S_RECALL,
+                         S_REFUSE, S_RESOLVE, SANS, SORTES, Action, Disponibles, Etat, SortiesGeneriques)
 from pilote.jetons import FIN, PAD
 from pilote.modele import NOM_MAX, SAY_MAX, TRAITS, Encodeur
 
@@ -61,7 +62,7 @@ def rendre_phrase(etat: Etat, morceaux: list, tok) -> str:
                 sortie.append(tok.decode(suite))
                 suite = []
             slot = valeur[0] if isinstance(valeur, list) else valeur
-            sortie.append(COPIE + etat.noeuds[slot].texte)
+            sortie.append(COPIE + etat.noeuds[slot].texte_recopie)
     if suite:
         sortie.append(tok.decode(suite))
     return possessifs(sortie)
@@ -95,6 +96,8 @@ def possessifs(morceaux: list[str]) -> str:
 class Pilote:
     """Le réseau chargé et la boucle. Exemple : `Pilote.charger("data/modeles/pilote-5m.pt").repondre(["Who directed Blind Shaft?"], ex)`."""
 
+    plan2 = True             # les dialogues : le second tour relit le premier dans le calque de la conversation (`mesurer_dialogues`)
+
     def __init__(self, reseau, tok, relations: tuple[str, ...], appareil: str = "cuda") -> None:
         from pilote.entrainer import descriptifs
         import torch
@@ -116,14 +119,17 @@ class Pilote:
         from pilote.jetons import charger
         from pilote.modele import construire_reseau
         appareil = appareil or ("cuda" if torch.cuda.is_available() else "cpu")
+        from pilote.modele import adapter_etat
         sauve = torch.load(str(chemin), map_location="cpu", weights_only=False)
         reseau = construire_reseau(**sauve["config"])
-        manquants, inattendus = reseau.load_state_dict(sauve["etat"], strict=False)
-        if inattendus or any(not m.startswith(f"traits.{len(reseau.traits) - 1}.") for m in manquants):
-            raise RuntimeError(f"{chemin} : paramètres manquants {manquants}, inattendus {inattendus}")
-        if manquants:                        # un modèle d'avant le trait « genre » (monde A) : sa table à zéro, ses sorties inchangées
-            torch.nn.init.zeros_(reseau.traits[len(reseau.traits) - 1].weight)
+        # un modèle d'avant le trait « genre » ou d'avant le plan 2 : ses tables complétées par des zéros, ses sorties inchangées
+        reseau.load_state_dict(adapter_etat(reseau, sauve["etat"]), strict=True)
         return cls(reseau.to(appareil), charger(Path(sauve["tokeniseur"])), tuple(sauve["relations"]), appareil)
+
+    def sequence(self, e: Etat, fin: int | None = None, say_entrees: list | None = None):
+        """La séquence d'éléments d'un état vivant (avec ses faits et ses calques présentés, au plan 2)."""
+        return self.enc.sequence(e.jetons, e.blocs(), e.pas + 1, fin=fin, say_entrees=say_entrees, faits=e.faits_blocs(),
+                                 calques=e.calques_blocs())
 
     # ── les tenseurs d'entrée ──
     def _entree(self, seqs):
@@ -131,7 +137,7 @@ class Pilote:
         B, S, R = len(seqs), max(len(s.genre) for s in seqs), len(self.relations)
         z = lambda *forme, v=0, t=torch.long: torch.full(forme, v, dtype=t)  # noqa: E731
         lot = {"genre": z(B, S), "jeton": z(B, S), "pos": z(B, S), "ne": z(B, S), "say": z(B, S, t=torch.bool), "rel": z(B, S, v=-1),
-               "traits": z(B, S, len(TRAITS)), "nom": z(B, S, NOM_MAX), "sac": z(B, S, R, t=torch.bool)}
+               "traits": z(B, S, len(TRAITS)), "nom": z(B, S, NOM_MAX), "nom2": z(B, S, NOM_MAX), "sac": z(B, S, R, t=torch.bool)}
         for i, s in enumerate(seqs):
             n = len(s.genre)
             for k in ("genre", "jeton", "pos", "ne", "say", "rel", "traits"):
@@ -139,6 +145,9 @@ class Pilote:
             for j, nom in enumerate(s.nom):
                 if nom:
                     lot["nom"][i, j, :len(nom)] = torch.tensor(nom)
+            for j, nom in enumerate(s.nom2):
+                if nom:
+                    lot["nom2"][i, j, :len(nom)] = torch.tensor(nom)
             for j, sac in enumerate(s.sac):
                 if sac:
                     lot["sac"][i, j, list(sac)] = True
@@ -155,69 +164,113 @@ class Pilote:
 
     # ── une décision par état ──
     def _decider(self, H, seqs, etats) -> list[Action]:
-        """Pour chaque état du lot : la sorte sous le masque, puis ses arguments sous leurs masques (argmax à chaque étage)."""
+        """Pour chaque état du lot : la sorte sous le masque, puis ses arguments sous leurs masques (argmax à chaque étage). Les étages,
+        chacun un passage d'une tête pour tout le lot : le premier argument (un slot ; un fait pour `recall`) ; la relation (`follow`), le
+        second slot (`compare`, `same`, `duration`) ou la portée (`callers`, `readers`, `facts`) ; le début d'un intervalle (`resolve` :
+        un jeton de la question ou un slot de texte ; `note` : la clé), sa fin ; le second intervalle de `note` (la valeur) ; la portée de
+        `resolve` dans une base à calques."""
         import torch
+        from pilote.entrainer import position_de_portee
         r = self.reseau
         B, S = H.shape[0], H.shape[1]
         dev = H.device
+        ar = torch.arange(B, device=dev)
         idx = torch.tensor([s.idx_act[-1] for s in seqs], device=dev)
-        h_act = H[torch.arange(B, device=dev), idx].unsqueeze(1)                # [B, 1, d]
+        h_act = H[ar, idx].unsqueeze(1)                # [B, 1, d]
         permis = [e.permis() for e in etats]
         m = torch.tensor([p.sortes for p in permis], device=dev).unsqueeze(1)
         with torch.no_grad():
             sortes = r.scores_sorte(h_act, m)[:, 0].argmax(-1).tolist()
             actions = [Action(s) for s in sortes]
-            ma = torch.zeros(B, 1, S, dtype=torch.bool, device=dev)
-            for i, (s, p, q) in enumerate(zip(sortes, permis, seqs)):
-                if s == S_FOLLOW:
-                    ma[i, 0, [q.idx_slot[x] for x in p.noeuds_follow]] = True
-                elif s in A_DEUX_NOEUDS:
-                    ma[i, 0, [q.idx_slot[x] for x in p.premiers[s]]] = True
             st = torch.tensor(sortes, device=dev).unsqueeze(1)
-            if ma.any():
-                choix_a = r.scores_a(H, h_act, st, ma)[:, 0].argmax(-1).tolist()
-                ia = torch.tensor(choix_a, device=dev)
-                h_a = H[torch.arange(B, device=dev), ia].unsqueeze(1)
-                mb = torch.zeros(B, 1, S, dtype=torch.bool, device=dev)
-                mr = torch.zeros(B, 1, S, dtype=torch.bool, device=dev)
-                for i, (s, p, q) in enumerate(zip(sortes, permis, seqs)):
-                    if s == S_FOLLOW or s in A_DEUX_NOEUDS:
-                        actions[i].a = q.idx_slot.index(choix_a[i])
-                    if s == S_FOLLOW:
-                        mr[i, 0, [q.idx_sortie[(actions[i].a, x)] for x in p.relations[actions[i].a]]] = True
-                    elif s in A_DEUX_NOEUDS:
-                        mb[i, 0, [q.idx_slot[x] for x in p.seconds[(s, actions[i].a)]]] = True
-                if mr.any():
-                    choix_r = r.scores_rel(H, h_act, h_a, mr)[:, 0].argmax(-1).tolist()
-                    for i, s in enumerate(sortes):
-                        if s == S_FOLLOW:
-                            actions[i].relation = next(r_ for (sl, r_), j in seqs[i].idx_sortie.items()
-                                                       if j == choix_r[i] and sl == actions[i].a)
-                if mb.any():
-                    choix_b = r.scores_b(H, h_act, st, h_a, mb)[:, 0].argmax(-1).tolist()
-                    for i, s in enumerate(sortes):
-                        if s in A_DEUX_NOEUDS:
-                            actions[i].b = seqs[i].idx_slot.index(choix_b[i])
-            resolve = [i for i, s in enumerate(sortes) if s == S_RESOLVE]
-            if resolve:
-                mq = torch.zeros(B, 1, S, dtype=torch.bool, device=dev)
-                for i in resolve:
-                    mq[i, 0, seqs[i].idx_q] = True
-                for i in range(B):
-                    if i not in resolve:
-                        mq[i, 0, 0] = True
-                debut = r.scores_debut(H, h_act, mq)[:, 0].argmax(-1).tolist()
-                h_d = H[torch.arange(B, device=dev), torch.tensor(debut, device=dev)].unsqueeze(1)
-                mf = torch.zeros(B, 1, S, dtype=torch.bool, device=dev)
-                for i in range(B):
-                    if i in resolve:
-                        k = seqs[i].idx_q.index(debut[i])
-                        mf[i, 0, seqs[i].idx_q[k:k + ETENDUE_MAX]] = True
-                    else:
-                        mf[i, 0, 0] = True
-                fin = r.scores_fin(H, h_act, h_d, mf)[:, 0].argmax(-1).tolist()
-                for i in resolve:
-                    actions[i].etendue = (seqs[i].idx_q.index(debut[i]), seqs[i].idx_q.index(fin[i]))
+
+            def choisir(tete, listes):
+                """argmax de `tete(masque)` sous le masque de chaque état (les positions de `listes[i]`) ; rien pour un état sans liste."""
+                if not any(listes):
+                    return [None] * B
+                mk = torch.zeros(B, 1, S, dtype=torch.bool, device=dev)
+                for i, liste in enumerate(listes):
+                    mk[i, 0, liste if liste else [0]] = True
+                choix = tete(mk)[:, 0].argmax(-1).tolist()
+                return [c if liste else None for c, liste in zip(choix, listes)]
+
+            def h_de(positions):
+                return H[ar, torch.tensor([c if c is not None else 0 for c in positions], device=dev)].unsqueeze(1)
+
+            # le premier argument
+            listes = []
+            for s, p, q in zip(sortes, permis, seqs):
+                if s == S_FOLLOW:
+                    listes.append([q.idx_slot[x] for x in p.noeuds_follow])
+                elif s in A_DEUX_NOEUDS or s in A_UN_NOEUD:
+                    listes.append([q.idx_slot[x] for x in p.premiers[s]])
+                elif s == S_RECALL:
+                    listes.append([q.idx_fait[x] for x in p.faits])
+                else:
+                    listes.append(None)
+            pos_a = choisir(lambda mk: r.scores_a(H, h_act, st, mk), listes)
+            for i, c in enumerate(pos_a):
+                if c is not None:
+                    actions[i].a = seqs[i].idx_fait.index(c) if sortes[i] == S_RECALL else seqs[i].idx_slot.index(c)
+            h_a = h_de(pos_a)
+            # la relation, le second slot, la portée de l'argument
+            rel_l, b_l, por_l = [None] * B, [None] * B, [None] * B
+            for i, (s, p, q) in enumerate(zip(sortes, permis, seqs)):
+                a = actions[i].a
+                if s == S_FOLLOW:
+                    rel_l[i] = [q.idx_sortie[(a, x)] for x in p.relations[a]]
+                elif s in A_DEUX_NOEUDS:
+                    b_l[i] = [q.idx_slot[x] for x in p.seconds[(s, a)]]
+                elif s in AVEC_PORTEE:
+                    por_l[i] = [position_de_portee(q, x) for x in p.portees[(s, a)]]
+            for i, c in enumerate(choisir(lambda mk: r.scores_rel(H, h_act, h_a, mk), rel_l)):
+                if c is not None:
+                    actions[i].relation = next(k for (sl, k), j in seqs[i].idx_sortie.items() if j == c and sl == actions[i].a)
+            for i, c in enumerate(choisir(lambda mk: r.scores_b(H, h_act, st, h_a, mk), b_l)):
+                if c is not None:
+                    actions[i].b = seqs[i].idx_slot.index(c)
+            for i, c in enumerate(choisir(lambda mk: r.scores_portee(H, h_act, st, h_a, mk), por_l)):
+                if c is not None:
+                    actions[i].portee = next(x for x in permis[i].portees[(sortes[i], actions[i].a)] if position_de_portee(seqs[i], x) == c)
+            # les intervalles de la question (resolve, note) et les slots de texte (resolve)
+            deb_l = [None] * B
+            for i, (s, p, q) in enumerate(zip(sortes, permis, seqs)):
+                if s == S_RESOLVE:
+                    deb_l[i] = list(q.idx_q) + [q.idx_slot[x] for x in p.sources]
+                elif s == S_NOTE:
+                    deb_l[i] = list(q.idx_q)
+            pos_d = choisir(lambda mk: r.scores_debut(H, h_act, mk, st), deb_l)
+            fin_l = [None] * B
+            for i, c in enumerate(pos_d):
+                if c is None:
+                    continue
+                q = seqs[i]
+                if c in q.idx_q:
+                    k = q.idx_q.index(c)
+                    fin_l[i] = q.idx_q[k:k + ETENDUE_MAX]
+                else:
+                    actions[i].source = q.idx_slot.index(c)
+            pos_f = choisir(lambda mk: r.scores_fin(H, h_act, h_de(pos_d), mk), fin_l)
+            for i, c in enumerate(pos_f):
+                if c is not None:
+                    actions[i].etendue = (seqs[i].idx_q.index(pos_d[i]), seqs[i].idx_q.index(c))
+            h_f = h_de(pos_f)
+            deb2_l = [list(seqs[i].idx_q) if sortes[i] == S_NOTE and pos_f[i] is not None else None for i in range(B)]
+            pos_d2 = choisir(lambda mk: r.scores_debut2(H, h_act, h_f, mk), deb2_l)
+            fin2_l = [None] * B
+            for i, c in enumerate(pos_d2):
+                if c is not None:
+                    k = seqs[i].idx_q.index(c)
+                    fin2_l[i] = seqs[i].idx_q[k:k + ETENDUE_MAX]
+            for i, c in enumerate(choisir(lambda mk: r.scores_fin(H, h_act, h_de(pos_d2), mk), fin2_l)):
+                if c is not None:
+                    actions[i].etendue2 = (seqs[i].idx_q.index(pos_d2[i]), seqs[i].idx_q.index(c))
+            # la portée de `resolve` (une base à calques)
+            por_r = [[position_de_portee(seqs[i], x) for x in permis[i].portees_resolve] if sortes[i] == S_RESOLVE and permis[i].portees_resolve
+                     else None for i in range(B)]
+            for i, c in enumerate(choisir(lambda mk: r.scores_portee(H, h_act, st, h_f, mk), por_r)):
+                if c is not None:
+                    actions[i].portee = next(x for x in permis[i].portees_resolve if position_de_portee(seqs[i], x) == c)
         for a, p in zip(actions, permis):
             assert p.contient(a), a           # par construction ; vérifié quand même
         return actions
@@ -230,13 +283,13 @@ class Pilote:
         chose."""
         import torch
         from pilote.modele import G_PAD, G_SAY_COPIE, G_SAY_JETON, POSITIONS, T
-        seqs = [self.enc.sequence(e.jetons, e.blocs(), e.pas + 1, fin=e.fin, say_entrees=[]) for e in etats]
+        seqs = [self.sequence(e, fin=e.fin, say_entrees=[]) for e in etats]
         lot = self._entree(seqs)
         B, S = lot["genre"].shape
         dev = lot["genre"].device
         noms_slots = []
         for e in etats:
-            noms_slots.append([(x.nature, list(x.nom)) for x in e.noeuds])
+            noms_slots.append([(x.nature, list(x.nom), x.genre) for x in e.noeuds])
         with torch.no_grad(), torch.autocast(self.appareil, dtype=torch.bfloat16, enabled=self.appareil == "cuda"):
             H, caches = self.reseau(lot, garder=True)
             visibles = lot["genre"] != G_PAD
@@ -253,6 +306,7 @@ class Pilote:
                 nouveau = {k: torch.zeros(B, 1, dtype=torch.long) for k in ("genre", "jeton", "pos", "ne")}
                 nouveau["traits"] = torch.zeros(B, 1, len(TRAITS), dtype=torch.long)
                 nouveau["nom"] = torch.zeros(B, 1, NOM_MAX, dtype=torch.long)
+                nouveau["nom2"] = torch.zeros(B, 1, NOM_MAX, dtype=torch.long)
                 for i, c in enumerate(choix):
                     if fini[i]:
                         continue
@@ -267,9 +321,12 @@ class Pilote:
                     else:
                         slot = seqs[i].idx_slot.index(c - self.V)
                         morceaux[i].append((1, slot))
-                        nature, nom = noms_slots[i][slot]
+                        nature, nom, genre = noms_slots[i][slot]
                         nouveau["genre"][i, 0] = G_SAY_COPIE
                         nouveau["traits"][i, 0, T["nature"]] = nature
+                        # le genre du nœud recopié, comme `Encodeur.sequence` l'écrit à l'entraînement (oublié avant le 28 octobre au
+                        # soir : en monde B, la phrase avec cache ne voyait pas le genre d'un nœud recopié)
+                        nouveau["traits"][i, 0, T["genre"]] = genre
                         nouveau["traits"][i, 0, T["slot"]] = slot + 1
                         nouveau["nom"][i, 0, :len(nom)] = torch.tensor(nom)
                 if all(fini):
@@ -290,8 +347,7 @@ class Pilote:
         for _ in range(SAY_MAX):
             if not actifs:
                 break
-            seqs = [self.enc.sequence(etats[i].jetons, etats[i].blocs(), etats[i].pas + 1, fin=etats[i].fin,
-                                      say_entrees=morceaux[i]) for i in actifs]
+            seqs = [self.sequence(etats[i], fin=etats[i].fin, say_entrees=morceaux[i]) for i in actifs]
             H = self._passage(seqs)
             B, S = H.shape[0], H.shape[1]
             dev = H.device
@@ -319,25 +375,29 @@ class Pilote:
     # ── l'interface du juge commun ──
     def repondre(self, questions: list[str], executeur, sessions: list | None = None, prefixes: list[str] | None = None,
                  lot: int = 256, progres=None) -> list[Conversation]:
-        """Les conversations des questions (voir le docstring du module). `sessions` / `prefixes` (les dialogues du modèle actuel) ne
-        sont pas pris en charge par ce prototype."""
-        if sessions or prefixes:
-            raise NotImplementedError("dialogues : hors du prototype")
-        dispo = Disponibles(executeur, self.relations)          # recalculé à chaque appel : la base a pu changer (éditabilité)
+        """Les conversations des questions (voir le docstring du module). `executeur` : un `requetes.Executeur` (la prose de 2Wiki) ou un
+        `requetes.Lecteur` (une base à calques : le code et les résultats de tests). `sessions` (plan 2) : une session par question, qui
+        porte la conversation rangée dans takalaya, son tour déjà ouvert (`Session.nouveau_tour`) ; les faits des tours précédents y sont
+        relus. `prefixes` (le texte des tours précédents, la manière du modèle actuel d'avant le plan 2) n'est pas pris en charge : le pilote
+        ne lit pas de texte, il relit le calque."""
+        if prefixes:
+            raise NotImplementedError("le pilote relit le calque de la conversation (sessions), pas le texte des tours précédents")
+        # recalculé à chaque appel : la base a pu changer (éditabilité)
+        dispo = SortiesGeneriques(executeur) if getattr(executeur, "prose", 0) is None else Disponibles(executeur, self.relations)
         sortie = []
         for k in range(0, len(questions), lot):
-            sortie += self._repondre_lot(questions[k:k + lot], executeur, dispo)
+            sortie += self._repondre_lot(questions[k:k + lot], executeur, dispo, sessions[k:k + lot] if sessions else None)
             if progres:
                 progres(len(sortie), len(questions))
         return sortie
 
-    def _repondre_lot(self, questions, ex, dispo) -> list[Conversation]:
+    def _repondre_lot(self, questions, ex, dispo, sessions=None) -> list[Conversation]:
         t0 = time.time()
-        etats = [Etat(q, ex, self.tok, dispo, self.relations) for q in questions]
+        etats = [Etat(q, ex, self.tok, dispo, self.relations, session=sessions[k] if sessions else None) for k, q in enumerate(questions)]
         actions: list[list] = [[] for _ in etats]
         actifs = list(range(len(etats)))
         while actifs:
-            seqs = [self.enc.sequence(etats[i].jetons, etats[i].blocs(), etats[i].pas + 1) for i in actifs]
+            seqs = [self.sequence(etats[i]) for i in actifs]
             H = self._passage(seqs)
             choisies = self._decider(H, seqs, [etats[i] for i in actifs])
             suivants = []
@@ -354,10 +414,11 @@ class Pilote:
             say = rendre_phrase(e, m, self.tok)
             texte = " ".join([f"<user> {e.question} </user>"] + [f"<q> {q} </q> <r> {r} </r>" for q, r in e.requetes] +
                              [f"<say> {say} </say>"])
-            seq = self.enc.sequence(e.jetons, e.blocs(), e.pas + 1, fin=e.fin, say_entrees=m[:-1])
+            seq = self.sequence(e, fin=e.fin, say_entrees=m[:-1])
             convs.append(Conversation(texte=texte, session=e.session, requetes=list(e.requetes), resultats=list(e.resultats), say=say,
                                       decisions=len(acts), sorties_phrase=len(m), elements=len(seq.genre), fin=SORTES[e.fin],
-                                      actions=[(SORTES[a.sorte], a.a, a.b, a.relation, a.etendue) for a in acts]))
+                                      actions=[(SORTES[a.sorte], a.a, a.b, a.relation, a.etendue) + ((a.portee, a.source, a.etendue2)
+                                               if (a.portee, a.source, a.etendue2) != (-1, -1, None) else ()) for a in acts]))
             convs[-1].secondes = duree
         return convs
 

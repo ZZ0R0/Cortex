@@ -31,22 +31,28 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from pilote.etat import (A_DEUX_NOEUDS, DECISIONS, ETENDUE_MAX, NOM_MAX, PAS_MAX, S_FOLLOW, S_RESOLVE, SLOTS_MAX,  # noqa: F401
-                         SORTES)
+from pilote.etat import (A_DEUX_NOEUDS, CALQUE_0, CALQUES_MAX, DECISIONS, ETENDUE_MAX, NOM_MAX, PAS_MAX, S_FOLLOW, S_NOTE,  # noqa: F401
+                         S_RESOLVE, SANS, SLOTS_MAX, SORTES, SORTES_D_AVANT, TOUR_MAX)
 from pilote.jetons import PAD
 
 G_PAD, G_QTOK, G_REL, G_ACT, G_HIST, G_NOEUD, G_SAY_DEBUT, G_SAY_JETON, G_SAY_COPIE, G_SORTIE = range(10)
-GENRES = 10
+# plan 2 (PLAN-REFLEXION §14) : un fait de la conversation, un calque présenté d'avance (une portée), l'élément « sans portée »
+G_FAIT, G_CALQUE, G_SANS = 10, 11, 12
+GENRES = 13
+GENRES_D_AVANT = 10
+S_NOTE_VALEUR = len(SORTES)      # la requête du second intervalle de `note` (la valeur) : une ligne de plus dans la table des sortes
 QUESTION_MAX = 96
 SAY_MAX = 120
 POSITIONS = 160
 # les traits catégoriels d'un élément (0 = sans) et la taille de leur table
-TRAITS = (("nature", 4), ("origine", len(SORTES) + 1), ("rang", 8), ("compte", 8), ("egalite", 3), ("slot", SLOTS_MAX + 2),
+TRAITS = (("nature", 8), ("origine", len(SORTES) + 1), ("rang", 8), ("compte", 8), ("egalite", 3), ("slot", SLOTS_MAX + 2),
           ("parent", SLOTS_MAX + 2), ("second", SLOTS_MAX + 2), ("decision", len(DECISIONS) + 1), ("pas", PAS_MAX + 3),
-          ("valeurs", 8), ("genre", 8))
+          ("valeurs", 8), ("genre", 8), ("tour", TOUR_MAX + 2), ("racine", 8), ("drapeaux", 8), ("portee", CALQUES_MAX + 2))
 T = {nom: k for k, (nom, _) in enumerate(TRAITS)}
-# « genre » (la nature d'une valeur en monde B, `etat.GENRES_DE_VALEUR`) est le dernier trait : un modèle entraîné avant lui se charge
-# avec sa table à zéro (`Pilote.charger`), ce qui rend exactement ses sorties d'avant (le trait vaut 0 partout en monde A)
+# « genre » (la nature d'une valeur en monde B, `etat.GENRES_DE_VALEUR`) puis les traits du plan 2 (« tour » : l'écart de tour d'un fait
+# relu ; « racine » : la racine du calque d'un nœud ; « drapeaux » : a des appelants, des lecteurs, est un calque ; « portee » : la portée
+# d'une action) viennent en dernier : un modèle entraîné avant eux se charge avec leurs tables à zéro (`adapter_etat`), ce qui rend
+# exactement ses sorties d'avant (ces traits valent 0 partout sur la prose de 2Wiki hors conversation)
 
 
 @dataclass
@@ -66,7 +72,11 @@ class Sequence:
     idx_act: list          # décision k → indice
     idx_slot: list         # slot k → indice
     idx_say: list          # entrée de phrase p → indice
-    idx_sortie: dict = None   # (slot, relation) → indice de la sortie : une relation que ce nœud a dans la base
+    idx_sortie: dict = None   # (slot, relation) → indice de la sortie : une relation que ce nœud a dans la base (ou une sortie générique)
+    nom2: list = None         # plan 2 : un second nom par élément (le chemin de calque d'un nœud, la valeur d'un fait)
+    idx_fait: list = None     # plan 2 : fait k de la conversation → indice
+    idx_calque: list = None   # plan 2 : calque présenté j → indice
+    idx_sans: int = -1        # plan 2 : l'élément « sans portée »
 
 
 class Encodeur:
@@ -80,11 +90,15 @@ class Encodeur:
         self.descriptifs = [d[:NOM_MAX] for d in descriptifs]
 
     def sequence(self, q: list[int], blocs: list, decisions: int, fin: int | None = None,
-                 say_entrees: list | None = None, noms_des_slots: list | None = None) -> Sequence:
-        s = Sequence(*[[] for _ in range(14)], idx_sortie={})
+                 say_entrees: list | None = None, noms_des_slots: list | None = None, faits: list | None = None,
+                 calques: list | None = None) -> Sequence:
+        """Plan 2 : `faits` — les faits de la conversation présentés (`Etat.faits_blocs`), chacun un élément `G_FAIT` né au pas 0 ;
+        `calques` — les calques présentés d'avance comme portées (`Etat.calques_blocs`, une base à calques seulement), précédés de l'élément
+        « sans portée ». Sans eux (la prose de 2Wiki hors conversation), la séquence est exactement celle d'avant."""
+        s = Sequence(*[[] for _ in range(14)], idx_sortie={}, nom2=[], idx_fait=[], idx_calque=[])
         vide = [0] * len(TRAITS)
 
-        def ajouter(genre, ne, jeton=PAD, pos=0, say=False, traits=None, nom=(), sac=(), rel=-1):
+        def ajouter(genre, ne, jeton=PAD, pos=0, say=False, traits=None, nom=(), sac=(), rel=-1, nom2=()):
             s.genre.append(genre)
             s.jeton.append(jeton)
             s.pos.append(min(pos, POSITIONS - 1))
@@ -94,28 +108,44 @@ class Encodeur:
             s.nom.append(list(nom)[:NOM_MAX])
             s.sac.append(tuple(sac))
             s.rel.append(rel)
+            s.nom2.append(list(nom2)[-NOM_MAX:])
             return len(s.genre) - 1
         for k, t in enumerate(q[:QUESTION_MAX]):
             s.idx_q.append(ajouter(G_QTOK, 0, jeton=t, pos=k + 1))
         for d in self.descriptifs:
             s.idx_rel.append(ajouter(G_REL, 0, nom=d))
+        if calques is not None:
+            s.idx_sans = ajouter(G_SANS, 0)
+            for racine, jetons in calques:
+                t = list(vide)
+                t[T["racine"]] = racine
+                s.idx_calque.append(ajouter(G_CALQUE, 0, traits=t, nom=jetons))
+        for (origine, ecart, rang, rel, cle, valeur) in faits or ():
+            t = list(vide)
+            t[T["origine"]] = origine + 1
+            t[T["tour"]] = min(ecart, TOUR_MAX) + 1
+            t[T["rang"]] = min(rang, 6) + 1
+            s.idx_fait.append(ajouter(G_FAIT, 0, traits=t, nom=cle, rel=rel, nom2=valeur))
         noms = []
         for k in range(decisions):
             t = list(vide)
             t[T["pas"]] = k + 1
             s.idx_act.append(ajouter(G_ACT, k, traits=t))
             if k < len(blocs) and k < decisions - 1:
-                (sorte, relation, a, b, decision, valeurs), noeuds = blocs[k]
+                (sorte, relation, a, b, decision, valeurs, *plus), noeuds = blocs[k]
+                portee, nom_h = plus if plus else (-1, [])
                 t = list(vide)
                 t[T["origine"]] = sorte + 1
                 t[T["decision"]] = decision + 1
                 t[T["valeurs"]] = min(valeurs, 6) + 1
                 t[T["parent"]] = a + 1 if a >= 0 else 0
-                t[T["second"]] = b + 1 if b >= 0 else 0
+                t[T["second"]] = b + 1 if b >= 0 else portee + 1 if 0 <= portee < CALQUE_0 else 0
+                t[T["portee"]] = 1 if portee == SANS else 2 + portee - CALQUE_0 if portee >= CALQUE_0 else 0
                 t[T["pas"]] = k + 2
-                ajouter(G_HIST, k + 1, traits=t, rel=relation)
+                ajouter(G_HIST, k + 1, traits=t, rel=relation, nom=nom_h)
                 for (nature, origine, rel, rang, compte, egal, parent, dispo, nom, *reste) in noeuds:
                     genre = reste[0] if reste else 0
+                    chemin, racine, generiques, drapeaux, est_calque, tour = reste[1:7] if len(reste) > 1 else ((), 0, (), 0, 0, 0)
                     t = list(vide)
                     t[T["nature"]] = nature
                     t[T["genre"]] = genre
@@ -126,8 +156,11 @@ class Encodeur:
                     t[T["slot"]] = len(s.idx_slot) + 1
                     t[T["parent"]] = parent + 1 if parent >= 0 else 0
                     t[T["pas"]] = k + 2
+                    t[T["racine"]] = racine
+                    t[T["drapeaux"]] = drapeaux | (4 if est_calque else 0)
+                    t[T["tour"]] = min(tour, TOUR_MAX) + 1 if tour else 0
                     slot = len(s.idx_slot)
-                    s.idx_slot.append(ajouter(G_NOEUD, k + 1, traits=t, nom=nom, sac=dispo, rel=rel))
+                    s.idx_slot.append(ajouter(G_NOEUD, k + 1, traits=t, nom=nom, sac=dispo, rel=rel, nom2=chemin))
                     noms.append((nature, nom, genre))
                     # chaque relation que ce nœud a dans la base est un élément à part (une « sortie ») : le réseau voit ce qui est
                     # permis, et la relation de `follow` se choisit en pointant l'une d'elles
@@ -136,6 +169,12 @@ class Encodeur:
                         t[T["parent"]] = slot + 1
                         t[T["pas"]] = k + 2
                         s.idx_sortie[(slot, r)] = ajouter(G_SORTIE, k + 1, traits=t, rel=r)
+                    # plan 2 : une sortie générique (`exits` de takalaya) est présentée par son nom en jetons
+                    for g, jetons in generiques:
+                        t = list(vide)
+                        t[T["parent"]] = slot + 1
+                        t[T["pas"]] = k + 2
+                        s.idx_sortie[(slot, g)] = ajouter(G_SORTIE, k + 1, traits=t, nom=jetons)
         if fin is not None:
             ne = decisions - 1
             t = list(vide)
@@ -196,12 +235,14 @@ def construire_reseau(vocabulaire: int = 6000, d: int = 256, couches: int = 5, t
             self.vers_second = nn.Linear(d, d, bias=False)
             self.vers_sac = nn.Linear(d, d, bias=False)
             self.vers_rel = nn.Linear(d, d, bias=False)
+            self.vers_nom2 = nn.Linear(d, d, bias=False)              # plan 2 : le second nom (chemin de calque, valeur d'un fait)
             self.blocs = nn.ModuleList(Bloc() for _ in range(couches))
             self.norme = nn.LayerNorm(d)
             # les sorties
             self.sorte = nn.Linear(d, len(SORTES))
-            self.sorte_q = nn.Embedding(len(SORTES), d)
-            noms = ("qa", "ka", "qb", "ab", "qr", "ar", "kr", "qs", "ks", "qe", "se", "ke", "qc", "kc")
+            self.sorte_q = nn.Embedding(len(SORTES) + 1, d)            # + la requête du second intervalle de `note`
+            # « s2 » : le second intervalle sachant le premier ; « qp », « ap », « kp » : la portée (plan 2)
+            noms = ("qa", "ka", "qb", "ab", "qr", "ar", "kr", "qs", "ks", "qe", "se", "ke", "qc", "kc", "s2", "qp", "ap", "kp")
             self.proj = nn.ModuleDict({n: nn.Linear(d, d, bias=False) for n in noms})
 
         # ── l'entrée ──
@@ -219,6 +260,8 @@ def construire_reseau(vocabulaire: int = 6000, d: int = 256, couches: int = 5, t
             x = x + self.vers_parent(slot(tr[..., T["parent"]])) * (tr[..., T["parent"]] > 0).unsqueeze(-1)
             x = x + self.vers_second(slot(tr[..., T["second"]])) * (tr[..., T["second"]] > 0).unsqueeze(-1)
             x = x + self.noms_moyens(lot["nom"])
+            if "nom2" in lot:
+                x = x + self.vers_nom2(self.noms_moyens(lot["nom2"]))
             descriptifs = self.noms_moyens(lot["descriptifs"])                # [R, d]
             sac = lot["sac"].to(x.dtype)                                         # [B, S, R]
             x = x + self.vers_sac(sac @ descriptifs / sac.sum(-1, keepdim=True).clamp(min=1))
@@ -279,8 +322,21 @@ def construire_reseau(vocabulaire: int = 6000, d: int = 256, couches: int = 5, t
         def scores_rel(self, H, h_act, h_a, masque):
             return self._scores(self.proj["qr"](h_act + self.proj["ar"](h_a)), self.proj["kr"](H), masque)
 
-        def scores_debut(self, H, h_act, masque):
-            return self._scores(self.proj["qs"](h_act + self.sorte_q.weight[S_RESOLVE]), self.proj["ks"](H), masque)
+        def scores_debut(self, H, h_act, masque, sorte=None):
+            """Le début d'un intervalle de la question (ou un slot de texte, pour `resolve`) ; `sorte` [B, A] : `resolve` par défaut, ou
+            `note` (la clé)."""
+            q = h_act + (self.sorte_q.weight[S_RESOLVE] if sorte is None else self.sorte_q(sorte))
+            return self._scores(self.proj["qs"](q), self.proj["ks"](H), masque)
+
+        def scores_debut2(self, H, h_act, h_fin, masque):
+            """Le début du second intervalle de `note` (la valeur), sachant la fin du premier (la clé)."""
+            q = h_act + self.sorte_q.weight[S_NOTE_VALEUR] + self.proj["s2"](h_fin)
+            return self._scores(self.proj["qs"](q), self.proj["ks"](H), masque)
+
+        def scores_portee(self, H, h_act, sorte, h_x, masque):
+            """La portée d'une action (plan 2) : « sans portée », un calque présenté, ou un slot qui est un calque ; sachant la sorte et
+            l'argument (le slot de `callers` / `readers` / `facts`, ou la fin de l'intervalle de `resolve`)."""
+            return self._scores(self.proj["qp"](h_act + self.sorte_q(sorte) + self.proj["ap"](h_x)), self.proj["kp"](H), masque)
 
         def scores_fin(self, H, h_act, h_debut, masque):
             return self._scores(self.proj["qe"](h_act + self.proj["se"](h_debut)), self.proj["ke"](H), masque)
@@ -323,10 +379,23 @@ def construire_reseau(vocabulaire: int = 6000, d: int = 256, couches: int = 5, t
             rel = lot["rel_cible"]
             details["rel"] = ce(self.scores_rel(H, h_act, h_a, lot["m_rel"]), rel.clamp(min=0), va & (rel >= 0))
             debut, fin = lot["debut"], lot["fin"]
-            details["debut"] = ce(self.scores_debut(H, h_act, lot["m_q"].unsqueeze(1).expand(-1, act.shape[1], -1)),
+            m_debut = lot["m_q"].unsqueeze(1).expand(-1, act.shape[1], -1)
+            if "m_src" in lot:
+                m_debut = m_debut | lot["m_src"]
+            details["debut"] = ce(self.scores_debut(H, h_act, m_debut, sorte if "m_src" in lot else None),
                                   debut.clamp(min=0), va & (debut >= 0))
             h_debut = prendre(debut)
             details["fin"] = ce(self.scores_fin(H, h_act, h_debut, lot["m_fin"]), fin.clamp(min=0), va & (fin >= 0))
+            if "portee" in lot:                  # plan 2 : le second intervalle de `note`, la portée
+                debut2, fin2 = lot["debut2"], lot["fin2"]
+                h_fin = prendre(fin)
+                details["debut2"] = ce(self.scores_debut2(H, h_act, h_fin, lot["m_q"].unsqueeze(1).expand(-1, act.shape[1], -1)),
+                                       debut2.clamp(min=0), va & (debut2 >= 0))
+                details["fin2"] = ce(self.scores_fin(H, h_act, prendre(debut2), lot["m_fin2"]), fin2.clamp(min=0), va & (fin2 >= 0))
+                portee = lot["portee"]
+                h_x = torch.where((a >= 0).unsqueeze(-1), h_a, h_fin)
+                details["portee"] = ce(self.scores_portee(H, h_act, sorte, h_x, lot["m_portee"]), portee.clamp(min=0),
+                                       va & (portee >= 0))
             # la phrase
             idx_say = lot["idx_say"]
             vs = idx_say >= 0
@@ -346,6 +415,38 @@ def construire_reseau(vocabulaire: int = 6000, d: int = 256, couches: int = 5, t
             return sum(pertes) / max(1, n), details
 
     return Reseau()
+
+
+def adapter_etat(reseau, etat: dict) -> dict:
+    """L'état sauvé d'un modèle d'avant le plan 2 rendu chargeable dans le réseau d'aujourd'hui, sans rien changer à ses sorties sur la
+    prose de 2Wiki hors conversation (le témoin, `tests/test_pilote_calques.py`) :
+    - les tables qui ont grandi (les genres d'éléments, les natures, les origines ; les sortes et leurs requêtes) gardent leurs lignes, les
+      lignes neuves sont à zéro — et le biais d'une sorte neuve à −10⁴ : un modèle d'avant ne la choisit jamais ;
+    - les tables et projections neuves (les traits « genre », « tour », « racine », « drapeaux », « portee » ; le second nom ; les têtes de
+      portée et du second intervalle) sont à zéro : leurs entrées valent 0 sur la prose, et leurs sorties ne sont jamais demandées.
+    Rend l'état complet (`load_state_dict(…, strict=True)` l'accepte)."""
+    import torch
+    cible = reseau.state_dict()
+    sortie = {}
+    for k, v in cible.items():
+        if k not in etat:
+            sortie[k] = torch.zeros_like(v)
+            continue
+        x = etat[k]
+        if x.shape == v.shape:
+            sortie[k] = x
+            continue
+        if x.dim() != v.dim() or x.shape[1:] != v.shape[1:] or x.shape[0] > v.shape[0]:
+            raise RuntimeError(f"{k} : forme sauvée {tuple(x.shape)}, attendue {tuple(v.shape)}")
+        y = torch.zeros_like(v)
+        y[:x.shape[0]] = x
+        if k == "sorte.bias":
+            y[x.shape[0]:] = -1e4
+        sortie[k] = y
+    inattendus = sorted(set(etat) - set(cible))
+    if inattendus:
+        raise RuntimeError(f"paramètres inattendus : {inattendus}")
+    return sortie
 
 
 def nombre_de_parametres(reseau) -> int:

@@ -1,4 +1,4 @@
-"""L'état que takalaya présente au pilote, et les actions qu'il permet à chaque pas (PLAN-REFLEXION §7 points 1 et 2, §9).
+"""L'état que takalaya présente au pilote, et les actions qu'il permet à chaque pas (PLAN-REFLEXION §7 points 1 et 2, §9, §14).
 
 À quoi ça sert : le modèle d'interaction actuel écrit ses requêtes en texte (`follow #317 director`) ; il peut écrire un id qu'il n'a jamais
 lu, une relation qui n'existe pas, une requête mal formée (48 sur 53 950). Ici, le réseau ne fait que CHOISIR dans une liste que ce module
@@ -22,10 +22,33 @@ slot 2, `Małgorzata Braunek` ; `answer` → la phrase.
 
 L'exécution passe par `requetes.Executeur` (les mêmes requêtes que le modèle actuel, rendues en texte depuis l'action pointée :
 `follow #317 director`) : les valeurs, les comptes, les graphies et le regroupement sont exactement ceux des trajectoires de référence.
+
+**Le plan 2 dans le pilote (PLAN-REFLEXION §14)** — trois choses de plus, chacune un élément pointable, jamais un nom recopié :
+
+1. **La conversation** (`intellect/conversation.py`) : quand la session porte une conversation rangée dans takalaya, chaque fait des tours
+   précédents (`affirmation`, `résultat`, `calcul`), relu dans les calques des tours au début du tour, est un élément de l'état (`Fait`,
+   avec son tour, son exécuteur, sa clé et sa valeur en jetons). `recall` est le choix d'UN de ces faits (pas de mots à écrire) : ses
+   nœuds deviennent des slots — la valeur d'une affirmation (un texte, « Paule »), le tour où il a été dit (« 17 »), le sujet et la valeur
+   d'un résultat (deux nœuds de 2Wiki, suivables). `note` est le choix de deux intervalles de la question (la clé, la valeur). Exemple
+   réel (dev, conversation n° 1000005) : au tour 20, « What is my brother called? » ; les faits présentés contiennent `@1 [tour 1 · user]
+   my brother = Baptiste` et `@35 [tour 17 · user] my brother = Hortense` ; le pilote pointe le second ; la phrase recopie ses deux slots :
+   « Your brother is called [Hortense] (you told me at turn [17]). ».
+2. **Les lectures génériques** (`requetes.Lecteur`, toute base à calques : le code de `poc/` et le calque `résultats pytest`) : les sorties
+   d'un nœud sont celles que takalaya rend (`exits`, rangs regroupés par `general_role` : `corps#1`, `corps#2` → `corps`), chacune un
+   élément, comme les relations de 2Wiki ; `callers`, `readers`, `facts`, `members`, `parts`, `path` sont des sortes d'action à arguments
+   pointés ; `resolve` et les trois premières prennent une **portée** pointée : rien, un slot qui est un calque, ou un calque présenté
+   d'avance (les racines `root_calques` et les dossiers sous elles, « résultats pytest », « poc/tests »). Chaque nœud porte son chemin de
+   calque (en jetons) et sa racine (un trait) : sa provenance.
+3. **`resolve` d'un nom de code** : un intervalle de la question (« poc/ingestion/identite.py », « TITRES_CIVILS »), comme pour 2Wiki, plus
+   la portée — ou un slot de texte (la valeur d'une affirmation relue : « Who directed my favourite film? » → `resolve The Fj Holden`).
+
+Sans conversation et sur la prose de 2Wiki, l'état, le masque et les blocs sont exactement ceux d'avant (un modèle d'avant le plan 2 rend les
+mêmes sorties : `tests/test_pilote_calques.py`).
 """
 
 from __future__ import annotations
 
+import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -34,23 +57,46 @@ RACINE_POC = Path(__file__).resolve().parents[1]
 if str(RACINE_POC) not in sys.path:
     sys.path.insert(0, str(RACINE_POC))
 
-from intellect.requetes import RELATIONS, RELATIONS_TAKALAYA, Session  # noqa: E402
+from intellect.requetes import RELATIONS, RELATIONS_TAKALAYA, ROLES_SANS_SORTIE, Session, Valeur  # noqa: E402
 
-SORTES = ("resolve", "follow", "compare", "same", "duration", "answer", "refuse")
-S_RESOLVE, S_FOLLOW, S_COMPARE, S_SAME, S_DURATION, S_ANSWER, S_REFUSE = range(len(SORTES))
+SORTES = ("resolve", "follow", "compare", "same", "duration", "answer", "refuse",
+          "recall", "note", "callers", "readers", "facts", "members", "parts", "path")
+(S_RESOLVE, S_FOLLOW, S_COMPARE, S_SAME, S_DURATION, S_ANSWER, S_REFUSE, S_RECALL, S_NOTE, S_CALLERS, S_READERS, S_FACTS, S_MEMBERS,
+ S_PARTS, S_PATH) = range(len(SORTES))
+SORTES_D_AVANT = 7           # les sortes d'un modèle d'avant le plan 2 (resolve … refuse) : il se charge sans rien changer à ses sorties
 A_DEUX_NOEUDS = (S_COMPARE, S_SAME, S_DURATION)
+A_UN_NOEUD = (S_CALLERS, S_READERS, S_FACTS, S_MEMBERS, S_PARTS, S_PATH)     # un slot, puis (pour les trois premières) une portée
+AVEC_PORTEE = (S_CALLERS, S_READERS, S_FACTS)
 PAS_MAX = 12                 # le budget d'actions exécutées (PLAN-REFLEXION §4.4) ; au-delà, seuls answer et refuse
 SLOTS_MAX = 64               # les nœuds présentés au plus (12 actions × 5 valeurs au plus)
 ETENDUE_MAX = 48             # un `resolve` désigne au plus 48 jetons consécutifs de la question (les plus longs titres du dev en font 30)
 NOM_MAX = 16                 # jetons d'un nom présentés au réseau
+FAITS_MAX = 96               # les faits de la conversation présentés au plus (les plus récents ; 44 en moyenne au tour 20, 62 au plus)
+CALQUES_MAX = 32             # les calques présentés d'avance comme portées (racines et dossiers)
+SORTIES_GENERIQUES_MAX = 16  # les sorties génériques d'un nœud présentées au plus (les plus comptées)
+TOUR_MAX = 22                # l'écart de tour d'un fait, en trait (au-delà : 22)
 
-# la nature d'un nœud (lue dans la base : une quantité `date{valeur}` est une date ; une durée est calculée par `duration`)
-N_ENTITE, N_DATE, N_DUREE = 1, 2, 3
+# la nature d'un nœud (lue dans la base : une quantité `date{valeur}` est une date ; une durée est calculée par `duration`) ; plan 2 : un
+# texte dit par l'utilisateur (la valeur d'une affirmation), le tour d'un fait relu, un fait d'un calque (le verdict d'un test), un nombre
+# (le « (+3) » d'une liste coupée)
+N_ENTITE, N_DATE, N_DUREE, N_TEXTE, N_TOUR, N_FAIT, N_NOMBRE = 1, 2, 3, 4, 5, 6, 7
 # la décision rendue par une action, présentée dans l'élément d'historique
 DECISIONS = ("", "<", ">", "=", "yes", "no", "vide", "erreur")
 # le genre d'une valeur en monde B des égalités (`requetes.Executeur.nature`, affichée par `follow` après le compte : « #42499 Julian
 # Richards (1) person ») : 0 = rien de lisible (et toujours 0 en monde A, où l'exécuteur ne la donne pas)
 GENRES_DE_VALEUR = ("", "person", "country", "place", "organization", "award", "work")
+# la portée d'une action : SANS (aucune), un slot (k ≥ 0), ou le calque présenté j (CALQUE_0 + j)
+SANS, CALQUE_0 = -2, 1000
+# la racine d'un nœud (trait « racine ») : 0 = la prose de 2Wiki (pas de calque), 1 + rang de sa racine parmi `root_calques`, ou la
+# conversation (un nœud venu d'un fait relu)
+R_CONVERSATION = 7
+# l'exécuteur d'un fait de la conversation → la sorte qui l'a écrit (trait « origine » de l'élément du fait)
+ORIGINE_DE_L_EXECUTEUR = {"user": S_NOTE, "follow": S_FOLLOW, "compare": S_COMPARE, "same": S_SAME, "duration": S_DURATION}
+# la règle de rendu d'un fait d'un calque (PLAN-REFLEXION §14.3) : la partie qu'une phrase en dit, et sa forme anglaise — le verdict d'un
+# test, « réussi » → « passed » (comme le possessif, c'est takalaya qui donne la valeur et une règle qui l'écrit)
+PARTIE_DITE = {"résultat_de_test": "verdict"}
+EN_ANGLAIS = {"réussi": "passed", "échoué": "failed", "sauté": "skipped", "erreur": "error"}
+PLUS = re.compile(r" ; \(\+(\d+)\)$")
 
 
 def tranche_de_compte(compte: int | None) -> int:
@@ -72,6 +118,12 @@ def descriptif_de_relation(relation: str) -> str:
         morceaux.append(tete)
         morceaux += sorted(roles_objet)[:2]
     return f"{relation} : " + " ".join(dict.fromkeys(morceaux))
+
+
+def descriptif_de_sortie(sortie: str) -> str:
+    """Le texte d'une sortie générique : son nom, les `/` et `_` en blancs. « résultat_de_test/test/verdict » → « résultat de test test
+    verdict » ; « paramètre » → « paramètre »."""
+    return re.sub(r"[/_:]+", " ", sortie).strip()
 
 
 class Disponibles:
@@ -183,6 +235,102 @@ class Disponibles:
         self.cache.clear()
 
 
+class SortiesGeneriques:
+    """Ce qu'un nœud d'une base à calques a dans la base, lu par takalaya (plan 2) : ses sorties (`exits`, chaque rôle rangé ramené à son
+    rôle général par `general_role` : `corps#1`, `corps#2` → `corps` ; un composé où il tient un rôle : `tête/rôle/autre`), s'il a des
+    appelants ou des lecteurs (`Lecteur.appelants`, `Lecteur.lecteurs`), s'il est un calque à membres (une portée possible).
+
+    Exemple (base `code-et-tests.rkyv`) : `est_date` → sorties (corps, attribut:asynchrone, nom, paramètre, retour), appelants oui ;
+    un test → … `résultat_de_test/test/verdict` (le fait du calque des résultats qui le nomme). Même liste que `Lecteur.sorties`, vérifié
+    sur 615 nœuds tirés au hasard (`tests/test_pilote_calques.py` le vérifie sur la petite base)."""
+
+    def __init__(self, lec) -> None:
+        self.lec = lec
+        self.b = lec.b
+        self.cache: dict[int, tuple[tuple[str, ...], int, bool]] = {}
+        self.nom_general: dict[int, str] = {}
+        self._racines: list[int] | None = None
+
+    def nom_du_role(self, r: int) -> str:
+        if r not in self.nom_general:
+            g = self.b.general_role(r) if hasattr(self.b, "general_role") else None
+            self.nom_general[r] = (self.b.name(g) if g is not None else None) or self.lec.nom_du_role(r).split("#", 1)[0]
+        return self.nom_general[r]
+
+    def sorties(self, n: int) -> list[tuple[str, int, int]]:
+        """[(sortie, cibles, compte)], la plus comptée d'abord (l'ordre de `Lecteur.sorties`)."""
+        b = self.b
+        if not hasattr(b, "exits"):
+            return self.lec.sorties(n)
+        liens, evenements = b.exits(n)
+        d: dict[str, list[int]] = {}
+        for r, cibles, compte in liens:
+            nom = self.nom_du_role(r)
+            if nom in ROLES_SANS_SORTIE:
+                continue
+            x = d.setdefault(nom, [0, 0])
+            x[0] += cibles
+            x[1] += compte
+        for tete, mien, autre, cibles, compte in evenements:
+            nm, na = self.nom_du_role(mien), self.nom_du_role(autre)
+            if nm in ROLES_SANS_SORTIE or na in ROLES_SANS_SORTIE:
+                continue
+            x = d.setdefault(f"{b.name(tete) or '?'}/{nm}/{na}", [0, 0])
+            x[0] += cibles
+            x[1] += compte
+        return sorted(((k, v[0], v[1]) for k, v in d.items()), key=lambda x: (-x[2], -x[1], x[0]))
+
+    def __call__(self, n: int | None) -> tuple[tuple[str, ...], int, bool]:
+        """(sorties, drapeaux, calque ?) ; drapeaux : 1 = a des appelants, 2 = a des lecteurs."""
+        if n is None:
+            return (), 0, False
+        if n not in self.cache:
+            sorties = tuple(k for k, _, _ in self.sorties(n)[:SORTIES_GENERIQUES_MAX])
+            drapeaux = (1 if self.lec.appelants(n) else 0) | (2 if self.lec.lecteurs(n) else 0)
+            self.cache[n] = (sorties, drapeaux, self.lec.est_conteneur(n))
+        return self.cache[n]
+
+    @property
+    def racines(self) -> list[int]:
+        """Les calques racines (`root_calques` de takalaya, D134), triés par id."""
+        if self._racines is None:
+            self._racines = list(self.b.root_calques()) if hasattr(self.b, "root_calques") else list(self.lec.racines)
+        return self._racines
+
+    def racine_de(self, n: int) -> int:
+        """Le trait « racine » d'un nœud : 1 + le rang de sa racine parmi les racines (0 hors de tout calque)."""
+        chemin = self.b.calque_path(n)
+        if not chemin:
+            return 0
+        haut = chemin[-1]
+        return 1 + self.racines.index(haut) if haut in self.racines and self.racines.index(haut) < R_CONVERSATION - 1 else 0
+
+    def calques_presentes(self) -> list[tuple[int, str]]:
+        """Les calques présentés d'avance comme portées : chaque racine qui n'est pas muette, puis les dossiers sous les racines (en largeur,
+        par id), au plus `CALQUES_MAX`. Rend [(id, chemin écrit avec « / » : « résultats pytest », « poc/tests »)]. Le chemin est celui que
+        `Lecteur.par_chemin` relit (la racine muette omise)."""
+        b, lec = self.b, self.lec
+        sortie: list[tuple[int, str]] = []
+        file: list[tuple[int, list[str]]] = []
+        for r in self.racines:
+            nom = b.name(r) or ""
+            if nom in lec.racines_muettes:
+                file.append((r, []))
+            elif lec.est_conteneur(r) and not nom.startswith("schéma:"):
+                sortie.append((r, nom))
+                file.append((r, [nom]))
+        while file and len(sortie) < CALQUES_MAX:
+            c, noms = file.pop(0)
+            for x in b.calque_members(c, None):
+                if lec.type_de(x) in ("dossier", "projet") and b.name(x):
+                    chemin = noms + [b.name(x)]
+                    sortie.append((x, "/".join(chemin)))
+                    file.append((x, chemin))
+                    if len(sortie) >= CALQUES_MAX:
+                        break
+        return sortie
+
+
 @dataclass
 class Noeud:
     """Un nœud présenté au réseau (voir le docstring du module). `valeur` est la `requetes.Valeur` rendue par l'exécuteur."""
@@ -199,6 +347,15 @@ class Noeud:
     disponibles: tuple[int, ...]
     nom: list[int]               # les jetons de son texte affiché
     genre: int = 0               # la nature de la valeur en monde B (`GENRES_DE_VALEUR`), 0 sinon
+    # plan 2 (vides pour la prose de 2Wiki : ses blocs restent ceux d'avant)
+    copie: str | None = None     # ce que la phrase écrit quand elle le recopie (son nom : « est_date », « passed », « 17 ») ; sinon `texte`
+    chemin: list[int] = field(default_factory=list)      # les jetons de son chemin de calque (« poc › ingestion › dates.py »)
+    racine: int = 0              # sa racine (trait), `R_CONVERSATION` pour un nœud venu d'un fait relu
+    generiques: tuple[str, ...] = ()                     # ses sorties génériques (`SortiesGeneriques`)
+    drapeaux: int = 0            # 1 : a des appelants ; 2 : a des lecteurs
+    est_calque: bool = False     # un calque à membres : une portée possible
+    tour: int = 0                # le tour du fait d'où il vient (relu), 0 sinon
+    noms_generiques: list = field(default_factory=list)  # les jetons de chaque sortie générique
 
     @property
     def repere(self) -> str:
@@ -207,6 +364,28 @@ class Noeud:
     @property
     def texte(self) -> str:
         return self.valeur.texte
+
+    @property
+    def texte_recopie(self) -> str:
+        return self.copie if self.copie is not None else self.valeur.texte
+
+    @property
+    def sorties(self) -> tuple:
+        """Toutes ses sorties suivables : les relations de la table de 2Wiki (entiers) et les sorties génériques (textes)."""
+        return tuple(self.disponibles) + tuple(self.generiques)
+
+
+@dataclass
+class FaitPresente:
+    """Un fait de la conversation présenté au réseau (plan 2) : le fait relu (`conversation.Fait`), sa place, ce qui le présente."""
+    index: int
+    fait: object
+    origine: int                 # la sorte qui l'a écrit (`ORIGINE_DE_L_EXECUTEUR`)
+    ecart: int                   # tour en cours − tour du fait (1 = le tour précédent)
+    rang_dans_le_tour: int
+    relation: int                # la relation d'un `résultat` (indice), -1 sinon
+    cle: list[int]               # les jetons de la clé (affirmation), du sujet (résultat), de la requête (calcul)
+    valeur: list[int]            # les jetons de la valeur
 
 
 @dataclass
@@ -221,17 +400,24 @@ class Historique:
     valeurs: int
     ne: int
     etendue: tuple[int, int] | None = None
+    portee: int = -1             # plan 2 : la portée (SANS, un slot, CALQUE_0 + j), -1 sans objet
+    nom: list = field(default_factory=list)              # plan 2 : les jetons d'une sortie générique suivie
 
 
 @dataclass
 class Action:
     """Une action pointée : la sorte, puis selon la sorte un ou deux slots de nœud, une relation, ou un intervalle de la question
-    (indices de jetons, bornes comprises)."""
+    (indices de jetons, bornes comprises). Plan 2 : `relation` peut être une sortie générique (un texte) ; `portee` (SANS, un slot ou
+    CALQUE_0 + j) ; `a` est l'indice d'un fait pour `recall` ; `source` est le slot d'un texte relu que `resolve` résout (au lieu d'un
+    intervalle) ; `etendue2` est le second intervalle de `note` (la valeur)."""
     sorte: int
     a: int = -1
     b: int = -1
-    relation: int = -1
+    relation: object = -1
     etendue: tuple[int, int] | None = None
+    portee: int = -1
+    source: int = -1
+    etendue2: tuple[int, int] | None = None
 
 
 @dataclass
@@ -239,17 +425,37 @@ class Permis:
     """Ce que takalaya permet à un pas : les sortes, et pour chaque sorte les arguments possibles."""
     sortes: list[bool]
     noeuds_follow: list[int] = field(default_factory=list)
-    relations: dict[int, list[int]] = field(default_factory=dict)       # slot → relations encore permises
-    premiers: dict[int, list[int]] = field(default_factory=dict)        # sorte à deux nœuds → slots permis en premier
+    relations: dict[int, list] = field(default_factory=dict)         # slot → relations (ou sorties génériques) encore permises
+    premiers: dict[int, list[int]] = field(default_factory=dict)        # sorte à deux nœuds (ou à un nœud, plan 2) → slots permis en premier
     seconds: dict[tuple[int, int], list[int]] = field(default_factory=dict)   # (sorte, slot a) → slots permis en second
+    # plan 2
+    faits: list[int] = field(default_factory=list)                   # recall : les faits encore permis
+    portees: dict[tuple[int, int], list[int]] = field(default_factory=dict)   # (sorte, slot a) → portées permises
+    portees_resolve: list[int] = field(default_factory=list)         # resolve dans une base à calques : les portées permises
+    sources: list[int] = field(default_factory=list)                 # resolve : les slots de texte permis à la place d'un intervalle
 
     def contient(self, action: Action) -> bool:
-        if not self.sortes[action.sorte]:
+        s = action.sorte
+        if not self.sortes[s]:
             return False
-        if action.sorte == S_FOLLOW:
+        if s == S_FOLLOW:
             return action.a in self.relations and action.relation in self.relations[action.a]
-        if action.sorte in A_DEUX_NOEUDS:
-            return action.b in self.seconds.get((action.sorte, action.a), [])
+        if s in A_DEUX_NOEUDS:
+            return action.b in self.seconds.get((s, action.a), [])
+        if s == S_RECALL:
+            return action.a in self.faits
+        if s in A_UN_NOEUD:
+            if action.a not in self.premiers.get(s, []):
+                return False
+            return s not in AVEC_PORTEE or action.portee in self.portees.get((s, action.a), [])
+        if s == S_RESOLVE:
+            if action.source >= 0 and action.source not in self.sources:
+                return False
+            if action.source < 0 and action.etendue is None:
+                return False
+            return not self.portees_resolve or action.portee in self.portees_resolve
+        if s == S_NOTE:
+            return action.etendue is not None and action.etendue2 is not None
         return True
 
 
@@ -257,9 +463,13 @@ class Etat:
     """L'état d'une réponse en cours : la question en jetons, les nœuds lus, l'historique des actions, la session de l'exécuteur.
 
     Exemple : `e = Etat("Who directed Blind Shaft?", ex, tok, dispo)` ; `e.jouer(Action(S_RESOLVE, etendue=(2, 3)))` (les jetons « Blind
-    Shaft ») ; `e.permis().relations[0]` → les relations du film dans la base ; `e.jouer(Action(S_FOLLOW, a=0, relation=k))`."""
+    Shaft ») ; `e.permis().relations[0]` → les relations du film dans la base ; `e.jouer(Action(S_FOLLOW, a=0, relation=k))`.
 
-    def __init__(self, question: str, ex, tok, dispo: Disponibles, relations: tuple[str, ...] = RELATIONS) -> None:
+    Plan 2 : `ex` peut être un `requetes.Lecteur` (une base à calques : le code et les résultats de tests) ; `dispo` est alors un
+    `SortiesGeneriques`. `session` peut porter une conversation (`Session(conversation=…)`, son tour déjà ouvert) : ses faits sont relus
+    dans les calques des tours et présentés (`faits`), `recall` et `note` sont permis."""
+
+    def __init__(self, question: str, ex, tok, dispo, relations: tuple[str, ...] = RELATIONS, session: Session | None = None) -> None:
         self.question = question
         self.ex = ex
         self.tok = tok
@@ -268,18 +478,70 @@ class Etat:
         self.index_relation = {r: k for k, r in enumerate(relations)}
         enc = tok.encode(question)
         self.jetons: list[int] = list(enc.ids)
-        self.session = Session()
+        self.session = session if session is not None else Session()
         self.noeuds: list[Noeud] = []
         self.historique: list[Historique] = []
         self.resultats = []                    # les `requetes.Resultat`, dans l'ordre (pour les faits lus du juge)
         self.requetes: list[tuple[str, str]] = []
         self.faites: set = set()               # (sorte, repère a, repère b ou relation) déjà exécutées
         self.fin: int | None = None            # S_ANSWER ou S_REFUSE
+        # plan 2
+        self.generique = isinstance(dispo, SortiesGeneriques)
+        self.conversation = self.session.conversation
+        self.faits: list[FaitPresente] = self._faits_presentes() if self.conversation is not None else []
+        self.calques: list[tuple[int, str]] | None = None
+        self.jetons_calques: list[list[int]] = []
+        self.racines_calques: list[int] = []
+        if self.generique:
+            self.calques = dispo.calques_presentes()
+            for c, chemin in self.calques:
+                v = ex.valeur(c)
+                self.session.reperes[v.repere] = v            # un calque présenté se cite comme un repère lu (`resolve … in #c`)
+                self.jetons_calques.append(tok.encode(chemin).ids[:NOM_MAX])
+                self.racines_calques.append(dispo.racine_de(c))
+        self.note_faite = False
+
+    # ── la conversation (plan 2) ──
+    def _faits_presentes(self) -> list[FaitPresente]:
+        """Les faits des tours précédents, relus dans les calques des tours (`Conversation.faits`), les `FAITS_MAX` plus récents."""
+        conv = self.conversation
+        faits = [f for f in conv.faits() if f.tour < conv.tour][-FAITS_MAX:]
+        rangs: dict[int, int] = {}
+        sortie = []
+        for k, f in enumerate(faits):
+            p = f.parties
+            if f.sorte == "affirmation":
+                cle, valeur, relation = str(p.get("clé", "")), str(p.get("valeur", "")), -1
+            elif f.sorte == "résultat":
+                cle, valeur = str(p.get("sujet", "")), str(p.get("valeur", ""))
+                relation = self.index_relation.get(str(p.get("relation", "")), -1)
+            else:
+                cle, valeur, relation = str(p.get("requête", "")), str(p.get("résultat", "")), -1
+            rang = rangs.get(f.tour, 0)
+            rangs[f.tour] = rang + 1
+            sortie.append(FaitPresente(k, f, ORIGINE_DE_L_EXECUTEUR.get(f.executeur, S_NOTE), max(1, conv.tour - f.tour), rang, relation,
+                                       self.tok.encode(cle).ids[:NOM_MAX], self.tok.encode(valeur).ids[:NOM_MAX]))
+        return sortie
 
     # ── ce qui est permis ──
     def texte_d_etendue(self, debut: int, fin: int) -> str:
         """Le texte de la question que désigne un intervalle de jetons : « Polish-Russian War (Film) »."""
         return self.tok.decode(self.jetons[debut:fin + 1]).strip()
+
+    def portees_possibles(self, sauf: int | None = None, sans: bool = True) -> list[int]:
+        """Les portées d'une action dans une base à calques : SANS, les calques présentés, les slots qui sont des calques."""
+        sortie = [SANS] if sans else []
+        sortie += [CALQUE_0 + j for j in range(len(self.calques or []))]
+        sortie += [x.slot for x in self.noeuds if x.est_calque and x.slot != sauf]
+        return sortie
+
+    def code_de_portee(self, portee: int) -> str:
+        """La portée écrite dans la requête : « » (SANS), « in #98873 » (un slot), « in poc/tests » (un calque présenté)."""
+        if portee == SANS or portee < 0:
+            return ""
+        if portee >= CALQUE_0:
+            return f" in {self.calques[portee - CALQUE_0][1]}"
+        return f" in {self.noeuds[portee].repere}"
 
     def permis(self) -> Permis:
         n = len(self.historique)
@@ -291,26 +553,65 @@ class Etat:
         if not budget:
             return p
         sortes[S_RESOLVE] = bool(self.jetons)
+        p.sources = [x.slot for x in self.noeuds if x.nature == N_TEXTE and (S_RESOLVE, x.repere) not in self.faites]
+        sortes[S_RESOLVE] = bool(self.jetons) or bool(p.sources)
+        if self.generique:
+            p.portees_resolve = self.portees_possibles()
         for x in self.noeuds:
             if x.nature != N_ENTITE:
                 continue
-            rels = [k for k in x.disponibles if (S_FOLLOW, x.repere, k) not in self.faites]
+            rels = [k for k in x.sorties if (S_FOLLOW, x.repere, k) not in self.faites]
             if rels:
                 p.relations[x.slot] = rels
         p.noeuds_follow = sorted(p.relations)
         sortes[S_FOLLOW] = bool(p.relations)
-        for sorte in A_DEUX_NOEUDS:
-            premiers = []
-            for x in self.noeuds:
-                # deux slots distincts (deux chaînes peuvent finir sur le même nœud : `same #290 #290` → yes)
-                seconds = [y.slot for y in self.noeuds if y.slot != x.slot and self.compatibles(sorte, x, y)
-                           and (sorte, x.repere, y.repere) not in self.faites]
-                if seconds:
+        if not self.generique:
+            for sorte in A_DEUX_NOEUDS:
+                premiers = []
+                for x in self.noeuds:
+                    # deux slots distincts (deux chaînes peuvent finir sur le même nœud : `same #290 #290` → yes)
+                    seconds = [y.slot for y in self.noeuds if y.slot != x.slot and self.compatibles(sorte, x, y)
+                               and (sorte, x.repere, y.repere) not in self.faites]
+                    if seconds:
+                        premiers.append(x.slot)
+                        p.seconds[(sorte, x.slot)] = seconds
+                p.premiers[sorte] = premiers
+                sortes[sorte] = bool(premiers)
+        if self.conversation is not None:
+            p.faits = [f.index for f in self.faits if (S_RECALL, f.index) not in self.faites]
+            sortes[S_RECALL] = bool(p.faits)
+            sortes[S_NOTE] = bool(self.jetons) and not self.note_faite
+        if self.generique:
+            for sorte in A_UN_NOEUD:
+                premiers = []
+                for x in self.noeuds:
+                    if x.nature != N_ENTITE or x.valeur.noeud is None:
+                        continue
+                    if sorte == S_CALLERS and not x.drapeaux & 1 or sorte == S_READERS and not x.drapeaux & 2:
+                        continue
+                    if sorte == S_MEMBERS and not x.est_calque or sorte == S_PARTS and not self.ex.b.is_compound(x.valeur.noeud):
+                        continue
+                    if sorte in AVEC_PORTEE:
+                        portees = [c for c in self.portees_possibles(sauf=x.slot, sans=sorte != S_FACTS)
+                                   if (sorte, x.repere, self._cle_de_portee(c)) not in self.faites]
+                        if not portees:
+                            continue
+                        p.portees[(sorte, x.slot)] = portees
+                    elif (sorte, x.repere, None) in self.faites:
+                        continue
                     premiers.append(x.slot)
-                    p.seconds[(sorte, x.slot)] = seconds
-            p.premiers[sorte] = premiers
-            sortes[sorte] = bool(premiers)
+                p.premiers[sorte] = premiers
+                sortes[sorte] = bool(premiers)
         return p
+
+    def _cle_de_portee(self, portee: int):
+        """La portée comme clé de « déjà fait » : le repère du calque désigné (un slot et un calque présenté qui désignent le même calque
+        sont la même portée)."""
+        if portee == SANS or portee < 0:
+            return None
+        if portee >= CALQUE_0:
+            return f"#{self.calques[portee - CALQUE_0][0]}"
+        return self.noeuds[portee].repere
 
     @staticmethod
     def compatibles(sorte: int, x: Noeud, y: Noeud) -> bool:
@@ -324,13 +625,64 @@ class Etat:
 
     # ── l'exécution ──
     def requete(self, action: Action) -> str:
-        """La requête en texte d'une action pointée, celle que `requetes.Executeur` exécute (et que le juge relit)."""
+        """La requête en texte d'une action pointée, celle que `requetes.Executeur` (ou `Lecteur`) exécute (et que le juge relit)."""
         s = action.sorte
         if s == S_RESOLVE:
-            return f"resolve {self.texte_d_etendue(*action.etendue)}"
+            texte = self.noeuds[action.source].texte if action.source >= 0 else self.texte_d_etendue(*action.etendue)
+            if action.portee >= 0 and action.portee != SANS:
+                cible = self.noeuds[action.portee].repere if action.portee < CALQUE_0 else f"#{self.calques[action.portee - CALQUE_0][0]}"
+                return f"resolve {texte} in {cible}"
+            return f"resolve {texte}"
         if s == S_FOLLOW:
-            return f"follow {self.noeuds[action.a].repere} {self.relations[action.relation]}"
+            relation = action.relation if isinstance(action.relation, str) else self.relations[action.relation]
+            return f"follow {self.noeuds[action.a].repere} {relation}"
+        if s == S_RECALL:
+            return f"recall @{self.faits[action.a].fait.rang}"
+        if s == S_NOTE:
+            return f"note {self.texte_d_etendue(*action.etendue)} = {self.texte_d_etendue(*action.etendue2)}"
+        if s in A_UN_NOEUD:
+            return f"{SORTES[s]} {self.noeuds[action.a].repere}" + self.code_de_portee(action.portee)
         return f"{SORTES[s]} {self.noeuds[action.a].repere} {self.noeuds[action.b].repere}"
+
+    def _rappeler(self, action: Action):
+        """`recall` d'un fait pointé : la ligne du fait (relue dans la version, son chemin de calque et son exécuteur), et ses nœuds
+        devenus citables. Rend (Resultat, [(Valeur, nature, tour)])."""
+        from intellect.requetes import Resultat
+        fp = self.faits[action.a]
+        f = fp.fait
+        valeurs = []
+        if f.sorte == "affirmation":
+            valeurs.append((Valeur(f"@{f.rang}:valeur", None, str(f.parties.get("valeur", ""))), N_TEXTE))
+        else:
+            for cle in ("nœud_sujet", "nœud"):
+                if f.parties.get(cle) is not None:
+                    n = int(f.parties[cle])
+                    prose = getattr(self.ex, "natures", False)
+                    v = self.ex.valeur(n, None, prose) if hasattr(self.ex, "banc") else self.ex.valeur(n)
+                    self.session.reperes[v.repere] = v
+                    valeurs.append((v, N_DATE if v.iso is not None else N_ENTITE))
+        valeurs.append((Valeur(f"@{f.rang}:tour", None, str(f.tour)), N_TOUR))
+        return Resultat(f.rendu(), "recall", [str(f.rang), [f]], [v for v, _ in valeurs]), valeurs
+
+    def _faits_lus(self, action: Action) -> list[tuple[Valeur, int]]:
+        """`facts #n in …` : les faits du calque où n tient une partie, chacun un nœud (sa ligne, et ce que la phrase en dit : le verdict
+        d'un test en anglais, `PARTIE_DITE`, `EN_ANGLAIS`)."""
+        lec = self.ex
+        n = self.noeuds[action.a].valeur.noeud
+        portee = self.calques[action.portee - CALQUE_0][0] if action.portee >= CALQUE_0 else self.noeuds[action.portee].valeur.noeud
+        from intellect.requetes import NOEUDS_MAX
+        sortie = []
+        for f in lec.faits_dans(n, portee)[:NOEUDS_MAX]:
+            v = lec.valeur(f)
+            v.texte = lec.ligne_de_fait(f)
+            dite = None
+            partie = PARTIE_DITE.get(lec.type_de(f) or "")
+            if partie is not None and partie in lec.roles:
+                x = lec.b.part(f, lec.roles[partie])
+                if x is not None and lec.b.name(x):
+                    dite = EN_ANGLAIS.get(lec.b.name(x), lec.b.name(x))
+            sortie.append((v, dite))
+        return sortie
 
     def jouer(self, action: Action):
         """Exécute une action pointée (supposée permise) : la requête sur la base, l'élément d'historique, les nœuds rendus. Rend le
@@ -339,11 +691,15 @@ class Etat:
             self.fin = action.sorte
             return None
         q = self.requete(action)
-        r = self.ex.executer(q, self.session)
+        s = action.sorte
+        rappeles = None
+        if s == S_RECALL:
+            r, rappeles = self._rappeler(action)
+        else:
+            r = self.ex.executer(q, self.session)
         self.requetes.append((q, r.texte))
         self.resultats.append(r)
         ne = len(self.historique) + 1
-        s = action.sorte
         if s == S_FOLLOW:
             self.faites.add((S_FOLLOW, self.noeuds[action.a].repere, action.relation))
         elif s in A_DEUX_NOEUDS:
@@ -351,43 +707,118 @@ class Etat:
             self.faites.add((s, ra, rb))
             if s in (S_COMPARE, S_SAME):
                 self.faites.add((s, rb, ra))
+        elif s == S_RECALL:
+            self.faites.add((S_RECALL, action.a))
+        elif s == S_NOTE:
+            self.note_faite = True
+        elif s in A_UN_NOEUD:
+            self.faites.add((s, self.noeuds[action.a].repere, self._cle_de_portee(action.portee) if s in AVEC_PORTEE else None))
+        elif s == S_RESOLVE and action.source >= 0:
+            self.faites.add((S_RESOLVE, self.noeuds[action.source].repere))
+        lus = None
+        if s == S_FACTS and not r.erreur:
+            lus = self._faits_lus(action)
+        nombre = len(r.valeurs) if s in (S_RESOLVE, S_FOLLOW, S_DURATION) else 0
+        if s in (S_RECALL, S_CALLERS, S_READERS, S_MEMBERS, S_PARTS, S_PATH):
+            nombre = len(r.valeurs)
+        elif s == S_FACTS:
+            nombre = len(lus or [])
         decision = DECISIONS.index(r.decision) if r.decision in DECISIONS else 0
         if r.erreur:
             decision = DECISIONS.index("erreur")
-        elif s in (S_RESOLVE, S_FOLLOW, S_DURATION) and not r.valeurs:
+        elif s in (S_RESOLVE, S_FOLLOW, S_DURATION, S_RECALL, S_FACTS) + A_UN_NOEUD and not nombre:
             decision = DECISIONS.index("vide")
-        self.historique.append(Historique(s, action.relation, action.a, action.b, decision,
-                                          len(r.valeurs) if s in (S_RESOLVE, S_FOLLOW, S_DURATION) else 0, ne, action.etendue))
-        if s in (S_RESOLVE, S_FOLLOW, S_DURATION) and not r.erreur:
+        relation = action.relation if isinstance(action.relation, int) and s == S_FOLLOW else -1
+        nom_h = self.tok.encode(descriptif_de_sortie(action.relation)).ids[:NOM_MAX] if isinstance(action.relation, str) else []
+        self.historique.append(Historique(s, relation, action.a if s != S_RESOLVE else action.source, action.b, decision, nombre, ne,
+                                          action.etendue, action.portee, nom_h))
+        if r.erreur:
+            return r
+        if s in (S_RESOLVE, S_FOLLOW, S_DURATION) or (self.generique and s in (S_CALLERS, S_READERS, S_MEMBERS, S_PARTS, S_PATH)):
             valeurs = r.valeurs
             tete = valeurs[0].compte if valeurs else None
+            parent = action.a if s in (S_FOLLOW, S_DURATION) or s in A_UN_NOEUD else -1
             for k, v in enumerate(valeurs):
-                if len(self.noeuds) >= SLOTS_MAX:
-                    break
                 nature = N_DUREE if v.annees is not None else N_DATE if v.iso is not None else N_ENTITE
                 egal = v.compte is not None and len(valeurs) > 1 and \
                     sum(1 for w in valeurs if w.compte == tete) > 1 and v.compte == tete
-                self.noeuds.append(Noeud(
-                    slot=len(self.noeuds), valeur=v, nature=nature, origine=s, relation=action.relation if s == S_FOLLOW else -1,
-                    rang=k, compte=v.compte, egalite=egal, parent=action.a if s in (S_FOLLOW, S_DURATION) else -1, ne=ne,
-                    disponibles=self.dispo(v.noeud) if nature == N_ENTITE else (), nom=self.tok.encode(v.texte).ids[:NOM_MAX],
-                    genre=GENRES_DE_VALEUR.index(v.nature) if getattr(v, "nature", None) in GENRES_DE_VALEUR else 0))
+                self._ajouter(v, nature, s, relation, k, v.compte, egal, parent, ne)
+            plus = PLUS.search(r.texte) if self.generique else None
+            if plus:
+                self._ajouter(Valeur(f"+{ne}", None, plus.group(1)), N_NOMBRE, s, -1, len(valeurs), None, False, parent, ne)
+        elif s == S_RECALL:
+            for k, (v, nature) in enumerate(rappeles):
+                self._ajouter(v, nature, s, self.faits[action.a].relation if nature == N_ENTITE else -1, k, None, False, -1, ne,
+                              tour=self.faits[action.a].fait.tour)
+        elif s == S_FACTS:
+            for k, (v, dite) in enumerate(lus):
+                self._ajouter(v, N_FAIT, s, -1, k, None, False, action.a, ne, copie=dite)
+        elif s == S_NOTE:
+            # la valeur notée devient un slot de texte : la phrase la recopie (« Noted: your sister is called [Paule]. »)
+            self._ajouter(Valeur(f"@note:{ne}", None, self.texte_d_etendue(*action.etendue2)), N_TEXTE, s, -1, 0, None, False, -1, ne)
         return r
+
+    def _ajouter(self, v, nature: int, origine: int, relation: int, rang: int, compte, egal: bool, parent: int, ne: int,
+                 tour: int = 0, copie: str | None = None) -> None:
+        """Un nœud rendu ajouté à l'état (au plus `SLOTS_MAX`), avec ce que la base en dit."""
+        if len(self.noeuds) >= SLOTS_MAX:
+            return
+        x = Noeud(slot=len(self.noeuds), valeur=v, nature=nature, origine=origine, relation=relation, rang=rang, compte=compte,
+                  egalite=egal, parent=parent, ne=ne, disponibles=(), nom=self.tok.encode(v.texte).ids[:NOM_MAX],
+                  genre=GENRES_DE_VALEUR.index(v.nature) if getattr(v, "nature", None) in GENRES_DE_VALEUR else 0, tour=tour)
+        if nature == N_ENTITE and v.noeud is not None:
+            if self.generique:
+                b = self.ex.b
+                x.generiques, x.drapeaux, x.est_calque = self.dispo(v.noeud)
+                x.noms_generiques = [self.tok.encode(descriptif_de_sortie(g)).ids[:NOM_MAX] for g in x.generiques]
+                x.copie = b.name(v.noeud) or v.texte
+                x.chemin = self.tok.encode(self.ex.chemin(v.noeud)).ids[-NOM_MAX:]
+                x.racine = self.dispo.racine_de(v.noeud)
+            else:
+                x.disponibles = self.dispo(v.noeud)
+        if origine == S_RECALL:
+            x.racine = R_CONVERSATION
+        if nature == N_FAIT:
+            x.copie = copie if copie is not None else v.texte
+            x.chemin = self.tok.encode(self.ex.chemin(v.noeud)).ids[-NOM_MAX:] if v.noeud is not None else []
+            x.racine = self.dispo.racine_de(v.noeud) if self.generique and v.noeud is not None else 0
+        self.noeuds.append(x)
 
     # ── ce que le réseau lit ──
     def blocs(self) -> list[tuple[tuple, list[tuple]]]:
         """L'historique en blocs, un par action exécutée : (élément d'historique, [nœuds rendus]), chacun en tuple d'entiers (le format
         des démonstrations, `modele.Encodeur`). Un nœud : (nature, origine, relation, rang, tranche de compte, égalité, slot parent,
-        relations disponibles, jetons du nom, genre de la valeur en monde B)."""
+        relations disponibles, jetons du nom, genre de la valeur en monde B) et, au plan 2 seulement (rien n'est ajouté pour la prose de
+        2Wiki hors conversation : ses blocs sont ceux d'avant), (jetons du chemin, racine, [(sortie générique, ses jetons)], drapeaux,
+        calque ?, tour). L'élément d'historique : (sorte, relation, a, b, décision, valeurs) et, au plan 2, (portée, jetons de la sortie)."""
         sortie = []
         par_pas: dict[int, list[Noeud]] = {}
         for x in self.noeuds:
             par_pas.setdefault(x.ne, []).append(x)
         for h in self.historique:
-            noeuds = [(x.nature, x.origine, x.relation, x.rang, tranche_de_compte(x.compte), int(x.egalite), x.parent,
-                       tuple(x.disponibles), list(x.nom), x.genre) for x in par_pas.get(h.ne, [])]
-            sortie.append(((h.sorte, h.relation, h.a, h.b, h.decision, h.valeurs), noeuds))
+            noeuds = []
+            for x in par_pas.get(h.ne, []):
+                t = (x.nature, x.origine, x.relation, x.rang, tranche_de_compte(x.compte), int(x.egalite), x.parent,
+                     tuple(x.disponibles), list(x.nom), x.genre)
+                if x.chemin or x.racine or x.generiques or x.drapeaux or x.est_calque or x.tour:
+                    t += (list(x.chemin), x.racine, [(g, list(j)) for g, j in zip(x.generiques, x.noms_generiques)], x.drapeaux,
+                          int(x.est_calque), x.tour)
+                noeuds.append(t)
+            hist = (h.sorte, h.relation, h.a, h.b, h.decision, h.valeurs)
+            if h.portee != -1 or h.nom:
+                hist += (h.portee, list(h.nom))
+            sortie.append((hist, noeuds))
         return sortie
+
+    def faits_blocs(self) -> list[tuple]:
+        """Les faits présentés, en tuples (origine, écart de tour, rang dans le tour, relation, jetons de la clé, jetons de la valeur)."""
+        return [(f.origine, f.ecart, f.rang_dans_le_tour, f.relation, list(f.cle), list(f.valeur)) for f in self.faits]
+
+    def calques_blocs(self) -> list[tuple] | None:
+        """Les calques présentés (base à calques), en tuples (racine, jetons du chemin) ; rien pour la prose."""
+        if self.calques is None:
+            return None
+        return [(r, list(j)) for r, j in zip(self.racines_calques, self.jetons_calques)]
 
     @property
     def pas(self) -> int:

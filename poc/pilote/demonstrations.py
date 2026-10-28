@@ -41,24 +41,48 @@ RACINE_POC = Path(__file__).resolve().parents[1]
 if str(RACINE_POC) not in sys.path:
     sys.path.insert(0, str(RACINE_POC))
 
-from pilote.etat import (A_DEUX_NOEUDS, ETENDUE_MAX, PAS_MAX, S_ANSWER, S_FOLLOW, S_REFUSE, S_RESOLVE, SORTES, Action, Disponibles,  # noqa: E402
-                         Etat)
+from pilote.etat import (A_DEUX_NOEUDS, A_UN_NOEUD, AVEC_PORTEE, CALQUE_0, ETENDUE_MAX, N_FAIT, N_NOMBRE, N_TEXTE, N_TOUR,  # noqa: E402
+                         PAS_MAX, S_ANSWER, S_FOLLOW, S_NOTE, S_RECALL, S_REFUSE, S_RESOLVE, SANS, SORTES, Action, Disponibles, Etat,
+                         SortiesGeneriques)
 from pilote.jetons import FIN  # noqa: E402
 
 REFUS = re.compile(r"\bi don'?t know\b", re.I)
+DANS_LE_CALQUE = re.compile(r"^(.*?)\s+in\s+(\S.*?)\s*$", re.S)
 
 
-def etendue_de_texte(etat: Etat, texte: str) -> tuple[int, int] | None:
-    """L'intervalle de jetons de la question qui se relit exactement `texte` (le premier, le plus court) ; rien si aucun."""
+def etendue_de_texte(etat: Etat, texte: str, casse: bool = True) -> tuple[int, int] | None:
+    """L'intervalle de jetons de la question qui se relit exactement `texte` (le premier, le plus court) ; rien si aucun. `casse=False` :
+    à la casse près (la clé d'une affirmation : la politique écrit `note my brother = …` pour « My brother is called … »)."""
     n = len(etat.jetons)
     cible = texte.strip()
+    egal = (lambda a, b: a == b) if casse else (lambda a, b: a.lower() == b.lower())
     for i in range(n):
         for j in range(i, min(n, i + ETENDUE_MAX)):
             t = etat.texte_d_etendue(i, j)
-            if t == cible:
+            if egal(t, cible):
                 return i, j
             if len(t) > len(cible) + 2:
                 break
+    return None
+
+
+def portee_de_texte(etat: Etat, texte: str | None) -> int | None:
+    """La portée qu'une requête écrit (`in #98873`, `in poc/tests`, `in résultats pytest`) : un slot, ou un calque présenté ; SANS si la
+    requête n'en écrit pas ; rien si elle n'est ni l'un ni l'autre."""
+    if texte is None:
+        return SANS
+    texte = texte.strip()
+    if texte.startswith(("#", "$")):
+        slot = slot_du_repere(etat, texte)
+        if slot is not None and etat.noeuds[slot].est_calque:
+            return slot
+        for j, (c, _) in enumerate(etat.calques or []):
+            if f"#{c}" == texte:
+                return CALQUE_0 + j
+        return slot
+    for j, (_, chemin) in enumerate(etat.calques or []):
+        if chemin == texte:
+            return CALQUE_0 + j
     return None
 
 
@@ -71,12 +95,53 @@ def slot_du_repere(etat: Etat, repere: str, sauf: int | None = None) -> int | No
 
 
 def action_de_requete(etat: Etat, requete: str) -> tuple[Action | None, str]:
-    """L'action pointée d'une requête de la référence, ou (rien, raison)."""
+    """L'action pointée d'une requête de la référence, ou (rien, raison). Plan 2 : `resolve <nom> in #c` (la portée : un slot ou un
+    calque présenté), `resolve <texte relu>` (un slot de texte), `recall <mots>` (le fait que la politique a relu en premier, pointé parmi
+    les faits présentés), `note <clé> = <valeur>` (deux intervalles), `callers` / `readers` / `facts` (un slot, une portée), `members`,
+    `parts`, `path` (un slot), `follow #n <sortie générique>`."""
     mots = requete.split(None, 1)
     appel, reste = mots[0], (mots[1] if len(mots) > 1 else "")
     if appel == "resolve":
-        e = etendue_de_texte(etat, reste)
-        return (Action(S_RESOLVE, etendue=e), "") if e else (None, "intervalle introuvable dans la question")
+        texte, portee = reste, SANS
+        m = DANS_LE_CALQUE.match(reste) if etat.generique else None
+        if m:
+            texte, portee = m.group(1), portee_de_texte(etat, m.group(2))
+            if portee is None:
+                return None, "portée absente de l'état"
+        e = etendue_de_texte(etat, texte)
+        if e:
+            return Action(S_RESOLVE, etendue=e, portee=portee if etat.generique else -1), ""
+        source = next((x.slot for x in reversed(etat.noeuds) if x.nature == N_TEXTE and x.texte == texte.strip()), None)
+        if source is not None:
+            return Action(S_RESOLVE, source=source, portee=portee if etat.generique else -1), ""
+        return None, "intervalle introuvable dans la question"
+    if appel == "recall":
+        if etat.conversation is None:
+            return None, "recall sans conversation"
+        trouves = etat.conversation.rappeler(reste)
+        if not trouves:
+            return None, "recall vide"
+        j = next((f.index for f in etat.faits if f.fait.rang == trouves[0].rang), None)
+        return (Action(S_RECALL, a=j), "") if j is not None else (None, "fait relu absent des faits présentés")
+    if appel == "note":
+        cle, egal, valeur = reste.partition("=")
+        e1 = etendue_de_texte(etat, cle, casse=False) if egal else None
+        e2 = etendue_de_texte(etat, valeur) if egal else None
+        if e1 is None or e2 is None:
+            return None, "clé ou valeur introuvable dans la question"
+        return Action(S_NOTE, etendue=e1, etendue2=e2), ""
+    if appel in ("callers", "readers", "facts", "members", "parts", "path"):
+        m = re.fullmatch(r"([#$]\d+)(?:\s+in\s+(.+))?", reste.strip())
+        if not m:
+            return None, "requête illisible"
+        a = slot_du_repere(etat, m.group(1))
+        if a is None:
+            return None, "repère absent de l'état"
+        sorte = SORTES.index(appel)
+        portee = portee_de_texte(etat, m.group(2)) if sorte in AVEC_PORTEE else -1
+        if portee is None:
+            return None, "portée absente de l'état"
+        return Action(sorte, a=a, portee=portee), ""
     if appel == "follow":
         m = re.fullmatch(r"([#$]\d+)\s+(.+)", reste.strip())
         if not m:
@@ -85,6 +150,8 @@ def action_de_requete(etat: Etat, requete: str) -> tuple[Action | None, str]:
         if a is None:
             return None, "repère absent de l'état"
         if m.group(2) not in etat.index_relation:
+            if etat.generique:                # une sortie générique (`exits`) : `follow #99934 paramètre`
+                return Action(S_FOLLOW, a=a, relation=m.group(2).strip()), ""
             return None, "relation hors de la liste"
         return Action(S_FOLLOW, a=a, relation=etat.index_relation[m.group(2)]), ""
     if appel in ("compare", "same", "duration"):
@@ -108,7 +175,7 @@ def raison_hors_masque(etat: Etat, permis, action: Action) -> str:
         return f"{SORTES[action.sorte]} : aucun argument permis (aucun nœud n'a de relation, aucune paire compatible)"
     if action.sorte == S_FOLLOW:
         x = etat.noeuds[action.a]
-        if action.relation not in x.disponibles:
+        if action.relation not in x.sorties:
             return "follow vide (le nœud n'a pas cette relation dans la base)"
         return "follow déjà fait"
     if action.sorte in A_DEUX_NOEUDS:
@@ -118,16 +185,43 @@ def raison_hors_masque(etat: Etat, permis, action: Action) -> str:
 
 def segments_de_say(say: str, etat: Etat, tok) -> tuple[list[tuple[int, object]], int]:
     """La phrase en morceaux : (1, [slots]) pour un nom recopié d'un nœud présent (tous les slots qui ont ce texte), (0, id) pour un jeton,
-    et (0, FIN) à la fin. Le plus long nom d'abord, entre deux limites de mot. Rend (morceaux, caractères recopiés)."""
+    et (0, FIN) à la fin. Le plus long nom d'abord, entre deux limites de mot. Rend (morceaux, caractères recopiés).
+
+    Plan 2 : un nœud se recopie par ce qu'il écrit (`Noeud.texte_recopie` : le nom d'une fonction, « passed » pour le fait d'un test) ;
+    trois natures ne se recopient qu'à leur place, pour que la provenance soit celle du bon élément : le tour d'un fait relu juste après
+    « turn » (« you told me at turn [17] ») ; le nombre d'une liste coupée juste avant « more » (« and [3] more ») ; le verdict d'un fait
+    entre parenthèses, et seulement le fait lu pour le test recopié juste avant (« test_a ([passed]) and test_b ([failed]) »)."""
     textes: dict[str, list[int]] = {}
     for x in etat.noeuds:
-        if len(x.texte) >= 2:
-            textes.setdefault(x.texte, []).append(x.slot)
+        t = x.texte_recopie
+        if len(t) >= 2 or (x.nature in (N_TOUR, N_NOMBRE) and t):
+            textes.setdefault(t, []).append(x.slot)
     ordre = sorted(textes, key=len, reverse=True)
     morceaux: list[tuple[int, object]] = []
     courant = []
     recopies = 0
     i = 0
+    precedents: list[int] = []
+
+    def admis(slots: list[int], debut: int, fin: int) -> list[int]:
+        sortie = []
+        for k in slots:
+            x = etat.noeuds[k]
+            if x.nature == N_TOUR and not say[:debut].endswith("turn "):
+                continue
+            if x.nature == N_NOMBRE and not say[fin:].startswith(" more"):
+                continue
+            if x.nature == N_FAIT and not (say[:debut].endswith("(") and say[fin:].startswith(")")):
+                continue
+            if x.nature != N_TOUR and x.nature != N_NOMBRE and x.nature != N_FAIT and any(
+                    etat.noeuds[j].nature in (N_TOUR, N_NOMBRE) for j in slots) and len(say[debut:fin]) < 2:
+                continue
+            sortie.append(k)
+        faits = [k for k in sortie if etat.noeuds[k].nature == N_FAIT]
+        if faits:
+            du_test = [k for k in faits if etat.noeuds[k].parent in precedents]
+            sortie = [k for k in sortie if etat.noeuds[k].nature != N_FAIT] + (du_test or faits)
+        return sortie
 
     def vider():
         if courant:
@@ -138,13 +232,17 @@ def segments_de_say(say: str, etat: Etat, tok) -> tuple[list[tuple[int, object]]
         if i == 0 or not say[i - 1].isalnum():
             for t in ordre:
                 if say.startswith(t, i) and (i + len(t) == len(say) or not say[i + len(t)].isalnum()):
-                    pris = t
-                    break
+                    slots = admis(textes[t], i, i + len(t))
+                    if slots:
+                        pris = (t, slots)
+                        break
         if pris is not None:
             vider()
-            morceaux.append((1, list(textes[pris])))
-            recopies += len(pris)
-            i += len(pris)
+            t, slots = pris
+            morceaux.append((1, list(slots)))
+            precedents = list(slots)
+            recopies += len(t)
+            i += len(t)
         else:
             courant.append(say[i])
             i += 1
@@ -155,25 +253,41 @@ def segments_de_say(say: str, etat: Etat, tok) -> tuple[list[tuple[int, object]]
 
 def decision_enregistree(etat: Etat, permis, action: Action) -> tuple:
     """La décision d'un pas, avec ce que le masque permettait pour la sorte choisie (l'entraînement en a besoin) : (sorte, a, b, relation,
-    début, fin, sortes permises en bits, slots permis en premier, slots permis en second, relations permises)."""
+    début, fin, sortes permises en bits, slots permis en premier, slots permis en second, relations permises) et, au plan 2 seulement
+    (portée, portées permises, début 2, fin 2, slots de texte permis). Un `resolve` d'un slot de texte a pour début −2 − slot."""
     s = action.sorte
     bits = sum(1 << k for k, ok in enumerate(permis.sortes) if ok)
-    m_a, m_b, m_rel = [], [], []
+    m_a, m_b, m_rel, m_portee, m_src = [], [], [], [], []
     if s == S_FOLLOW:
         m_a, m_rel = list(permis.noeuds_follow), list(permis.relations[action.a])
     elif s in A_DEUX_NOEUDS:
         m_a, m_b = list(permis.premiers[s]), list(permis.seconds[(s, action.a)])
+    elif s == S_RECALL:
+        m_a = list(permis.faits)
+    elif s in A_UN_NOEUD:
+        m_a = list(permis.premiers[s])
+        if s in AVEC_PORTEE:
+            m_portee = list(permis.portees[(s, action.a)])
+    elif s == S_RESOLVE:
+        m_portee, m_src = list(permis.portees_resolve), list(permis.sources)
     debut, fin = action.etendue if action.etendue else (-1, -1)
-    return (s, action.a, action.b, action.relation, debut, fin, bits, m_a, m_b, m_rel)
+    if s == S_RESOLVE and action.source >= 0:
+        debut, fin = -2 - action.source, -1
+    debut2, fin2 = action.etendue2 if action.etendue2 else (-1, -1)
+    base = (s, action.a, action.b, action.relation, debut, fin, bits, m_a, m_b, m_rel)
+    plan2 = (action.portee, m_portee, debut2, fin2, m_src)
+    return base if plan2 == (-1, [], -1, -1, []) else base + plan2
 
 
-def convertir(ex, dispo: Disponibles, tok, t: dict) -> tuple[dict | None, Counter]:
-    """Une trajectoire de référence → un enregistrement (voir le docstring du module) et ses comptes de couverture."""
+def convertir(ex, dispo, tok, t: dict, session=None) -> tuple[dict | None, Counter]:
+    """Une trajectoire de référence → un enregistrement (voir le docstring du module) et ses comptes de couverture. Plan 2 : `session`
+    porte la conversation (son tour déjà ouvert) ; `ex` peut être un `requetes.Lecteur` (une base à calques, `dispo` un
+    `SortiesGeneriques`)."""
     c = Counter()
     if not t.get("texte"):
         c["sans trajectoire (hors politique)"] += 1
         return None, c
-    etat = Etat(t["question"], ex, tok, dispo)
+    etat = Etat(t["question"], ex, tok, dispo, session=session)
     decisions = []
     for requete, attendu in t["appels"]:
         c["pas de la référence"] += 1
@@ -189,10 +303,11 @@ def convertir(ex, dispo: Disponibles, tok, t: dict) -> tuple[dict | None, Counte
                 continue
             return None, c
         c["dans le masque"] += 1
+        c[f"dans le masque : {SORTES[action.sorte]}"] += 1
         decisions.append(decision_enregistree(etat, permis, action))
         r = etat.jouer(action)
         if r.texte != attendu:
-            c["résultat différent de la référence"] += 1
+            c["résultat différent de la référence" if action.sorte != S_RECALL else "recall : un seul fait rendu (la référence en rend 3)"] += 1
     fin = S_REFUSE if REFUS.search(t["say"]) else S_ANSWER
     permis = etat.permis()
     c["décisions finales"] += 1
@@ -204,48 +319,100 @@ def convertir(ex, dispo: Disponibles, tok, t: dict) -> tuple[dict | None, Counte
     say, recopies = segments_de_say(t["say"], etat, tok)
     c["caractères de phrase"] += len(t["say"])
     c["caractères recopiés d'un nœud"] += recopies
+    from pilote.pilote import rendre_phrase
+    c["phrase rendue depuis les pointeurs = phrase de référence"] += rendre_phrase(etat, say, tok) == t["say"]
     rec = {"question": t["question"], "type": t["type"], "issue": t["issue"], "attendu": t["attendu"], "q": list(etat.jetons),
            "blocs": etat.blocs(), "decisions": decisions, "say": say}
+    if etat.conversation is not None:
+        rec["faits"] = etat.faits_blocs()
+    if etat.generique:
+        rec["calques"] = etat.calques_blocs()
     return rec, c
+
+
+def convertir_tours(ex, dispo, tok, tours: list[dict], memoire) -> tuple[list[dict], Counter]:
+    """Les tours d'une conversation (ou d'un dialogue) rejoués dans une conversation neuve rangée dans takalaya : un tour ouvert à chaque
+    fois (`Session.nouveau_tour`), ses requêtes traduites en actions pointées et jouées — les faits écrits par l'exécuteur sont ceux que
+    le pilote relira au tour suivant. La conversation est jetée à la fin. Rend (un enregistrement par tour converti, comptes)."""
+    from intellect.requetes import Session
+    conv = memoire.ouvrir()
+    s = Session(conversation=conv)
+    recs, total = [], Counter()
+    try:
+        for tour in tours:
+            s.nouveau_tour()
+            t = {"question": tour["question"], "texte": tour.get("texte"), "appels": tour.get("appels", []), "say": tour.get("say") or "",
+                 "type": f"conversation:{tour['sorte']}", "issue": tour.get("issue"), "attendu": tour.get("attendu")}
+            rec, c = convertir(ex, dispo, tok, t, session=s)
+            total.update(c)
+            total[f"tours {tour['sorte']}"] += 1
+            if rec is not None:
+                rec["tour"] = tour.get("tour")
+                recs.append(rec)
+                total[f"tours {tour['sorte']} convertis"] += 1
+    finally:
+        conv.fermer()
+    return recs, total
 
 
 _TRAVAIL: dict = {}
 
 
-def executeur_sur_archive(chemin_base: Path, corpus: Path, natures: bool = False):
+def executeur_sur_archive(chemin_base: Path, corpus: Path, natures: bool = False, plan2: bool = False):
     """L'exécuteur des requêtes sur la base ouverte par `takalaya.Archive.open` (mmap, sans copie en mémoire) et ses graphies ; avec
-    `natures`, chaque valeur de `follow` porte sa nature (le monde B des égalités, PLAN-AGENT §9.10)."""
+    `natures`, chaque valeur de `follow` porte sa nature (le monde B des égalités, PLAN-AGENT §9.10) ; avec `plan2`, les requêtes de la
+    conversation (`note`) et le chemin de calque des valeurs rendues (« #367 [2wiki] Polish-Russian War ») — les résultats écrits comme
+    faits de la conversation (les trajectoires du plan 2 ont été faites ainsi)."""
     import takalaya
     from intellect.requetes import Executeur, Graphies
     base = takalaya.Archive.open(str(chemin_base))
     titres = Path(f"{corpus}.titres.txt").read_text(encoding="utf-8").splitlines()
-    return Executeur(base, Graphies.depuis_fichier(Path(chemin_base).with_suffix(".graphies.json")), titres=titres, natures=natures)
+    return Executeur(base, Graphies.depuis_fichier(Path(chemin_base).with_suffix(".graphies.json")), titres=titres, natures=natures,
+                     chemins=plan2, generiques=plan2)
 
 
-def _initialiser(chemin_base: str, corpus: str, chemin_tok: str, natures: bool = False) -> None:
+def _initialiser(chemin_base: str, corpus: str, chemin_tok: str, natures: bool = False, mode: str = "questions") -> None:
     from pilote.jetons import charger
-    ex = executeur_sur_archive(Path(chemin_base), Path(corpus), natures)
-    _TRAVAIL.update(ex=ex, dispo=Disponibles(ex), tok=charger(Path(chemin_tok)))
+    tok = charger(Path(chemin_tok))
+    if mode == "code":
+        from intellect.deux_calques import charger as charger_code
+        _, lec = charger_code(Path(chemin_base))
+        _TRAVAIL.update(ex=lec, dispo=SortiesGeneriques(lec), tok=tok, mode=mode)
+        return
+    ex = executeur_sur_archive(Path(chemin_base), Path(corpus), natures, plan2=mode == "tours")
+    _TRAVAIL.update(ex=ex, dispo=Disponibles(ex), tok=tok, mode=mode)
+    if mode == "tours":
+        from intellect.conversation import Memoire
+        _TRAVAIL["memoire"] = Memoire()
 
 
 def _convertir(t: dict):
     try:
-        return convertir(_TRAVAIL["ex"], _TRAVAIL["dispo"], _TRAVAIL["tok"], t)
+        if _TRAVAIL["mode"] == "tours":
+            if not t.get("tours"):
+                return [], Counter({"sans tours (hors politique)": 1})
+            return convertir_tours(_TRAVAIL["ex"], _TRAVAIL["dispo"], _TRAVAIL["tok"], t["tours"], _TRAVAIL["memoire"])
+        rec, c = convertir(_TRAVAIL["ex"], _TRAVAIL["dispo"], _TRAVAIL["tok"], t)
+        return ([rec] if rec is not None else []), c
     except Exception as erreur:          # compté, pas fatal
-        return None, Counter({f"erreur : {type(erreur).__name__}": 1})
+        return [], Counter({f"erreur : {type(erreur).__name__}": 1})
 
 
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     p.add_argument("--trajectoires", type=Path, required=True)
     p.add_argument("--base", type=Path, required=True)
-    p.add_argument("--corpus", type=Path, required=True)
+    p.add_argument("--corpus", type=Path, default=None)
     p.add_argument("--tokeniseur", type=Path, default=RACINE_POC / "data" / "modeles" / "pilote.tokeniseur.json")
     p.add_argument("--sortie", type=Path, required=True, help="préfixe : <sortie>.<k>.pkl et <sortie>.resume.json")
     p.add_argument("--processus", type=int, default=8)
     p.add_argument("--limite", type=int, default=None)
     p.add_argument("--par-fichier", type=int, default=20000)
     p.add_argument("--natures", action="store_true", help="monde B des égalités : la nature de chaque valeur de follow (trajectoires *.mondeB)")
+    p.add_argument("--mode", choices=["questions", "tours", "code"], default="questions",
+                   help="questions : une trajectoire par question (2Wiki) ; tours : les dialogues et les conversations du plan 2 (un "
+                        "enregistrement par tour, la conversation rangée dans takalaya) ; code : les questions de `deux_calques.py` sur la "
+                        "base à calques (`--base data/calques/code-et-tests.rkyv`)")
     args = p.parse_args(argv)
     t0 = time.time()
     args.sortie.parent.mkdir(parents=True, exist_ok=True)
@@ -255,14 +422,15 @@ def main(argv: list[str] | None = None) -> None:
     import multiprocessing as mp
     ctx = mp.get_context("fork")
     # les ouvriers sont créés AVANT de lire les trajectoires : ils n'en héritent pas (la mémoire reste celle d'un exécuteur par ouvrier)
-    with ctx.Pool(args.processus, initializer=_initialiser, initargs=(str(args.base), str(args.corpus), str(args.tokeniseur), args.natures)) as pool, \
+    with ctx.Pool(args.processus, initializer=_initialiser, initargs=(str(args.base), str(args.corpus), str(args.tokeniseur), args.natures,
+                                                                       args.mode)) as pool, \
             gzip.open(args.trajectoires, "rt", encoding="utf-8") as f:
         trajectoires = (json.loads(x) for x in itertools.islice(f, args.limite))
-        for n, (rec, c) in enumerate(pool.imap(_convertir, trajectoires, chunksize=64)):
+        n = -1
+        for n, (recs, c) in enumerate(pool.imap(_convertir, trajectoires, chunksize=16 if args.mode == "tours" else 64)):
             total.update(c)
-            total["enregistrements"] += rec is not None
-            if rec is not None:
-                lot.append(rec)
+            total["enregistrements"] += len(recs)
+            lot += recs
             if len(lot) >= args.par_fichier:
                 pickle.dump(lot, open(f"{args.sortie}.{k}.pkl", "wb"))
                 lot, k = [], k + 1
@@ -275,7 +443,7 @@ def main(argv: list[str] | None = None) -> None:
               "couverture des pas (dans le masque / pas de la référence) %": round(100 * total["dans le masque"] / max(1, pas), 3),
               "couverture hors pas sautés %": round(100 * total["dans le masque"] / max(1, pas - total["sautés (résultat vide ou erreur)"]), 3),
               "part recopiée de la phrase %": round(100 * total["caractères recopiés d'un nœud"] / max(1, total["caractères de phrase"]), 1),
-              "duree_s": round(time.time() - t0), "base": str(args.base), "natures (monde B)": args.natures}
+              "duree_s": round(time.time() - t0), "base": str(args.base), "natures (monde B)": args.natures, "mode": args.mode}
     Path(f"{args.sortie}.resume.json").write_text(json.dumps(resume, indent=1, ensure_ascii=False), encoding="utf-8")
     print(json.dumps(resume, indent=1, ensure_ascii=False))
 
