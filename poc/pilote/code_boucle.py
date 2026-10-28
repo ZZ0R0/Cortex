@@ -57,16 +57,17 @@ def charger_reseau(chemin: Path, appareil: str = "cpu"):
 
 class Pilote:
     """Le réseau et ce qu'il lui faut pour décider dans un environnement : le vocabulaire, les jetons. `rapide` : l'inférence pas à pas
-    de `code_rapide.py` (décodeur à clés gardées, plongements des lignes gardés) au lieu de `PiloteCode.scorer` (mêmes poids, mêmes
-    choix aux arrondis près : PLAN-REFLEXION §14)."""
+    de `code_rapide.py` (décodeur à clés gardées, plongements des lignes gardés) au lieu de `PiloteCode.scorer` — « numpy » (par défaut :
+    les mêmes poids en numpy, moins cher par appel), « torch » (les mêmes opérations que le modèle), ou rien (l'ancienne voie) ; mêmes
+    choix aux arrondis près (PLAN-REFLEXION §14)."""
 
-    def __init__(self, reseau, vocabulaire, jetons, rapide: bool = True):
+    def __init__(self, reseau, vocabulaire, jetons, rapide: str | bool | None = "numpy"):
         self.r, self.v, self.j = reseau, vocabulaire, jetons
         self.traits = getattr(reseau, "traits", frozenset())
         self.rapide = None
         if rapide:
-            from pilote.code_rapide import Rapide
-            self.rapide = Rapide(reseau)
+            from pilote.code_rapide import Rapide, RapideNumpy
+            self.rapide = Rapide(reseau) if rapide == "torch" else RapideNumpy(reseau)
 
     def agir(self, env, obs: dict, couts: dict) -> tuple[str | None, dict]:
         """Une action choisie par le réseau dans l'état de `obs` ; rend (texte de l'action ou rien s'il n'y a aucune sorte permise,
@@ -142,7 +143,7 @@ class Pilote:
         pas.ajouter(K["sorte"], 0, None)
         cands = np.array([[-1, self.v.id(f"sorte:{s}"), 0, -1] for s in sortes], dtype=np.int64)
         scores, V = pas.scorer(cands)
-        i = int(torch.argmax(scores)) if choisir is None else choisir(scores)
+        i = int(np.argmax(np.asarray(scores))) if choisir is None else choisir(scores)
         sorte = sortes[i]
         trace = {"sorte": sorte, "sortes": len(sortes), "décisions": []}
         if choisir is not None:
@@ -173,7 +174,7 @@ class Pilote:
                 trace["forcées"] = trace.get("forcées", 0) + 1
             else:
                 scores, V = pas.scorer(rangees)
-                i = int(torch.argmax(scores)) if choisir is None else choisir(scores)
+                i = int(np.argmax(np.asarray(scores))) if choisir is None else choisir(scores)
             if choisir is not None:
                 base = sum(len(x) for x in trace["hors"])
                 r_ = rangees.astype(np.int32)
@@ -429,6 +430,7 @@ def main() -> None:
     parser.add_argument("--delai", type=float, default=900.0, help="secondes au plus par tâche (le processus est tué au-delà)")
     parser.add_argument("--commits", action="store_true", help="seulement les tâches tirées des commits (jamais vues à l'imitation)")
     parser.add_argument("--lent", action="store_true", help="l'inférence d'avant (`PiloteCode.scorer`), pour comparer")
+    parser.add_argument("--inference", choices=("numpy", "torch"), default="numpy", help="la voie de `code_rapide`")
     parser.add_argument("--reprendre-apres-erreur", action="store_true",
                         help="les variantes à erreur injectée : le solveur joue jusqu'à l'échec qui révèle l'erreur, le pilote reprend")
     arguments = parser.parse_args()
@@ -465,7 +467,7 @@ def main() -> None:
         taches = [t for t in taches if t["famille"] != "commit"]
     reseau = charger_reseau(arguments.modele)
     vocabulaire = Vocabulaire.lire(dossier_du_vocabulaire(reseau, arguments.jeu) / "vocabulaire.json")
-    _ETAT["pilote"] = Pilote(reseau, vocabulaire, _ETAT["jetons"], rapide=not arguments.lent)
+    _ETAT["pilote"] = Pilote(reseau, vocabulaire, _ETAT["jetons"], rapide=None if arguments.lent else arguments.inference)
     print(f"{len(taches)} tâches ; préparation {time.perf_counter() - debut:.0f} s", flush=True)
     bilans, exclues = [], []
     for k, (tache, brut) in enumerate(executer_avec_delai(taches, arguments.processus, arguments.delai)):

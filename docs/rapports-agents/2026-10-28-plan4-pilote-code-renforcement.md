@@ -62,6 +62,39 @@ couche, ≈ 13,7 Mflop) ; l'état du pilote relit l'environnement pour chaque n�
 Le réseau 2,2 M reste le gros morceau : l'encodeur de 4 couches à d = 128 est du calcul (≈ 55 Mflop par pas, 1,8 ms sur un cœur). D'où la
 courbe de taille (§2.4).
 
+### 2.4 — La courbe de taille sur v2 (13 h 10 – 13 h 50)
+
+Même recette que le 2,2 M du rapport précédent (10 époques, lots de 128, mêmes démonstrations `data/jeux/pilote/code-v2/`) ; boucle fermée
+sur les 367 tâches de dev et de test du jeu v2 (gel `43544ba`) ; inférence `code_rapide` (torch) :
+
+| configuration | paramètres | dev forcé (actions justes) | réussies / 367 | faute / nom mort / ordre / paramètre / remplacement / renommage | ses erreurs / réussies quand même |
+|---|---|---|---|---|---|
+| 02m (d 48, 2+1 couches) | 411 840 | 99,63 % | **311** | 36 / 40 / 7 / 110 / 31 / 87 | 97 / 41 |
+| 05m (d 64, 3+2) | 713 984 | 99,68 % | **316** | 41 / 40 / 8 / 110 / 31 / 86 | 94 / 43 |
+| 2m (d 128, 4+2) | 2 240 640 | 99,65 % | 308 | 38 / 40 / 4 / 110 / 29 / 87 | 100 / 41 |
+| 7m (d 256, 5+3) | 9 175 296 | 99,63 % | 314 | 41 / 40 / 7 / 110 / 29 / 87 | 96 / 43 |
+| solveur | | | 330 | 45 / 40 / 15 / 110 / 33 / 87 | |
+
+**Plate sur v2 aussi** (311, 316, 308, 314 : ± 4 tâches, du bruit d'entraînement — l'ordre passe de 4 à 8 sans rien changer d'autre que la
+taille). Le plus petit qui tient le score du 2,2 M est le **0,41 M** : c'est lui que la suite emploie (le 0,71 M fait 5 tâches de plus,
+toutes dans la faute et l'ordre ; à reprendre si la vitesse le permet).
+
+### 2.5 — La même inférence en numpy (13 h 45 – 14 h 00)
+
+Mesuré sur un fil (`pilote/code_vitesse.py` : le réseau seul sur 1 000 pas réels du dev, choix forcés sur ceux du solveur) : pour le
+0,41 M, un appel d'opération torch coûte 5 à 30 µs, le calcul moins d'une microseconde ; le coût d'un pas est celui des appels.
+`RapideNumpy` (dans `code_rapide.py`) fait les mêmes opérations avec les mêmes poids en numpy (1 à 3 µs l'appel) : la norme écrite avec
+`np.add.reduce` (`x.mean` de numpy passe par une fonction Python : 60 µs), GELU exacte avec l'erf d'Abramowitz et Stegun (écart à celle de
+torch ≤ 1,2e-6 sur [−8, 8]), les candidats identiques calculés une fois (OpenBLAS ne calcule pas deux lignes égales par le même noyau :
+leurs scores différaient au dernier chiffre et l'argmax tombait sur le second).
+
+- Écart des scores numpy / torch sur 8 996 décisions du dev : ≤ 3,1e-5 ; argmax différent : 0 (0,41 M), 1 (0,71 M : deux candidats
+  identiques à égalité, même action).
+- Banc du réseau seul (charge ≈ 21) : 0,41 M **3,9 → 2,2 ms** par pas (médiane ; p95 7,9 → 4,7) ; 0,71 M 5,4 → 3,4 ms.
+- **Boucle fermée v2, 0,41 M, numpy contre torch : 0 trajectoire différente sur 367 (32 316 pas), 311 / 311.** Coût d'un pas (12 ouvriers,
+  charge 30 à 35) : **total médiane 6,4 ms (p95 12,0)** ; réseau 2,7 ms, état du pilote 1,5 ms, fenêtre et masque 1,46 ms, exécution
+  0,32 ms. (Le 2,2 M d'avant ces changements : 17,6 ms.)
+
 ## 3. Ce qui reste
 
 (en cours)

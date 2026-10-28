@@ -322,3 +322,42 @@ def test_un_reseau_entraine_sur_une_tache_la_resout_seul(outils, tmp_path):
         env.fermer()
     assert b["réussie"] and b["verdict rendu"] == "fait" and b["hors du masque"] == 0, (b["juge"], [(p["action"], p["retour"][:60]) for p in b["trajectoire"]])
     assert "return double(double(x, strict=False), strict=False)" in texte
+
+
+@sur_le_gel
+def test_le_correcteur_reprend_un_etat_d_erreur(outils, tmp_path):
+    """Le correcteur (`code_correcteur.py`) repris depuis un état d'erreur : la trajectoire du solveur sur la variante à faute de frappe
+    (`stirct`) est rejouée jusqu'au `lancer_tests` en échec de la sous-tâche ; le correcteur rembobine, refait l'appel juste, relance les
+    tests, garde, rend « fait » ; chaque pas de la correction se lit dans la grammaire du pilote (aucun exclu)."""
+    from reflexion.environnement import Environnement
+    from reflexion.solveurs import Enregistreur, SOLVEURS
+    from reflexion.taches import Index, taches_parametre
+    from pilote.code_correcteur import Correcteur
+    from pilote.code_demonstrations import EnregistreurDuPilote
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    monde = monde_neuf(tmp_path / "a")
+    base = next(t for t in taches_parametre(Index(monde)) if t["fonction"] == "double" and t["erreur"] is None)
+    tache = {**base, "id": base["id"] + ":faute", "erreur": "faute_de_frappe", "erreur_site": int(sorted(base["contrôle"]["sites"])[0])}
+    env = Environnement(monde, tache)
+    rec = Enregistreur(env, avec_fenetres=False)
+    SOLVEURS["paramètre"](rec, tache)
+    actions = [(p["action"], p["retour"]) for p in rec.pas]
+    env.fermer()
+    k = next(i for i, (a, r) in enumerate(actions) if a == "lancer_tests" and not r.startswith("ok"))
+    monde = monde_neuf(tmp_path / "b")
+    env = Environnement(monde, tache)
+    try:
+        for a, r in actions[:k + 1]:
+            assert env.agir(a) == r
+        profondeur = env.cadre.profondeur
+        assert profondeur == 1
+        enregistreur = EnregistreurDuPilote(env, tache, outils["vocabulaire"], outils["jetons"])
+        issue = Correcteur(enregistreur, tache).corriger(actions[k][1])
+        faites = [p["action"] for p in enregistreur.pas]
+        assert issue == "corrigée", (issue, faites)
+        assert faites[0] == "rembobiner" and faites[-3:] == ["lancer_tests", "essayer", "rendre fait"], faites
+        assert env.cadre.profondeur == 0
+        assert not [p["exclu"] for p in enregistreur.pas if p["exclu"]]
+    finally:
+        env.fermer()

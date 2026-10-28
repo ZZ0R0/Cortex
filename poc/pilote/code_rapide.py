@@ -61,12 +61,12 @@ class Rapide:
     @torch.inference_mode()
     def plonger(self, lignes: np.ndarray) -> torch.Tensor:
         """Les plongements (`Lignes`) des lignes [E, L] → [E, d] ; une ligne déjà vue n'est pas recalculée."""
+        if len(self.cache_lignes) > self.LIGNES_GARDEES:
+            self.cache_lignes.clear()
         cles = [l.tobytes() for l in lignes]
         neuves = [k for k, c in enumerate(cles) if c not in self.cache_lignes]
         if neuves:
             x = self.r.lignes(torch.as_tensor(lignes[neuves]).long())
-            if len(self.cache_lignes) > self.LIGNES_GARDEES:
-                self.cache_lignes.clear()
             for k, v in zip(neuves, x):
                 self.cache_lignes[cles[k]] = v
         return torch.stack([self.cache_lignes[c] for c in cles])
@@ -174,3 +174,236 @@ class Pas:
         Q = self.requete()
         V = self.vecteurs(cands)
         return (self.q.r.cle(V) @ Q) / self.q.racine_d, V
+
+
+# ═══════════════════════════════ la même inférence en numpy ═══════════════════════════════
+# Pour un petit réseau (d = 48 à 64), un appel d'opération torch coûte 5 à 30 µs sur un fil (mesuré le 28 octobre), le calcul lui-même
+# moins d'une microseconde : le coût d'un pas est celui des appels. numpy appelle moins cher (1 à 2 µs). Mêmes poids, même ordre des
+# opérations ; les produits passent par OpenBLAS au lieu de MKL et la norme est écrite à la main : les nombres diffèrent de ceux de torch
+# au dernier chiffre (≈ 1e-6), ce qui ne change un choix que si deux candidats sont à égalité à 1e-6 près — vérifié sur les boucles
+# fermées (PLAN-REFLEXION §14). GELU reste celle de torch (la fonction d'erreur exacte), appelée sur la mémoire du tableau.
+
+_SOMME = np.add.reduce
+
+
+def _ln(x: np.ndarray, w: np.ndarray, b: np.ndarray, eps: float) -> np.ndarray:
+    """La norme de couche (`x.mean` passe par une fonction Python de numpy : 60 µs l'appel ; `np.add.reduce`, 2 µs)."""
+    n = np.float32(1.0 / x.shape[-1])
+    c = x - _SOMME(x, -1, keepdims=True) * n
+    v = _SOMME(c * c, -1, keepdims=True) * n
+    return c * (1.0 / np.sqrt(v + np.float32(eps))) * w + b
+
+
+_A = (np.float32(0.254829592), np.float32(-0.284496736), np.float32(1.421413741), np.float32(-1.453152027), np.float32(1.061405429))
+
+
+def _gelu(x: np.ndarray) -> np.ndarray:
+    """GELU exacte, x·Φ(x) = x/2·(1 + erf(x/√2)), avec erf d'Abramowitz et Stegun (7.1.26, erreur absolue ≤ 1,5e-7 — l'ordre de
+    l'arrondi de float32) ; numpy n'a pas d'erf, et l'appel de celle de torch coûte plus que son calcul."""
+    z = np.abs(x) * np.float32(0.70710678)
+    t = 1.0 / (1.0 + np.float32(0.3275911) * z)
+    a1, a2, a3, a4, a5 = _A
+    y = 1.0 - ((((a5 * t + a4) * t + a3) * t + a2) * t + a1) * t * np.exp(-z * z)
+    return np.float32(0.5) * x * (1.0 + np.copysign(y, x))
+
+
+def _softmax(s: np.ndarray) -> np.ndarray:
+    e = np.exp(s - s.max(-1, keepdims=True))
+    return e / e.sum(-1, keepdims=True)
+
+
+class RapideNumpy:
+    """`Rapide` en numpy (voir au-dessus) : les poids copiés une fois en tableaux float32 (les matrices transposées pour `x @ W`)."""
+
+    LIGNES_GARDEES = 20000
+
+    def __init__(self, r: PiloteCode):
+        from pilote.code_etat import CATEGORIES, DRAPEAUX, TAILLE_CATEGORIE
+        from pilote.code_modele import C_CAT, C_DRAP, C_GENRE, C_NOM, C_SYM, C_TEXTE
+        r.eval()
+        self.r = r
+        n = lambda t: t.detach().float().numpy().copy()  # noqa: E731
+        lin = lambda m: (n(m.weight).T.copy(), n(m.bias) if m.bias is not None else None)  # noqa: E731
+        ln = lambda m: (n(m.weight), n(m.bias), m.eps)  # noqa: E731
+        self.d = d = r.d
+        L = r.lignes
+        self.C = (C_GENRE, C_SYM, C_CAT, C_DRAP, C_NOM, C_TEXTE)
+        self.genre, self.sym, self.place, self.cat = n(L.genre.weight), n(L.sym.weight), n(L.place), n(L.cat.weight)
+        self.drap = n(L.drap.weight).T.copy()
+        self.jeton, self.nom, self.texte, self.norme_lignes = n(L.jeton.weight), n(L.nom.weight).T.copy(), n(L.texte.weight).T.copy(), ln(L.norme)
+        self.bits = (2 ** np.arange(DRAPEAUX)).astype(np.int64)
+        self.decalage = (np.arange(CATEGORIES) * TAILLE_CATEGORIE).astype(np.int64)
+        self.cls = n(r.cls)
+        self.tetes = r.encodeur.layers[0].self_attn.num_heads
+        self.enc = []
+        for c in r.encodeur.layers:
+            self.enc.append({"n1": ln(c.norm1), "n2": ln(c.norm2), "qkv": (n(c.self_attn.in_proj_weight).T.copy(), n(c.self_attn.in_proj_bias)),
+                             "o": lin(c.self_attn.out_proj), "l1": lin(c.linear1), "l2": lin(c.linear2)})
+        self.fin_encodeur = ln(r.fin_encodeur)
+        self.hors_l1, self.hors_l2 = lin(r.hors[0]), lin(r.hors[2])
+        self.sorte_decision, self.position, self.rang, self.debut = n(r.sorte_decision.weight), n(r.position.weight), n(r.rang.weight), n(r.debut)
+        self.dec = []
+        for c in r.decodeur.layers:
+            sa, ca = c.self_attn, c.multihead_attn
+            w, b = n(ca.in_proj_weight), n(ca.in_proj_bias)
+            self.dec.append({"n1": ln(c.norm1), "n2": ln(c.norm2), "n3": ln(c.norm3),
+                             "qkv": (n(sa.in_proj_weight).T.copy(), n(sa.in_proj_bias)), "o": lin(sa.out_proj),
+                             "q": (w[:d].T.copy(), b[:d]), "kv": (w[d:].T.copy(), b[d:]), "co": lin(ca.out_proj),
+                             "l1": lin(c.linear1), "l2": lin(c.linear2)})
+        self.fin_decodeur = ln(r.fin_decodeur)
+        self.requete = lin(r.requete)
+        self.candidat_n, self.candidat_l = ln(r.candidat[0]), lin(r.candidat[1])
+        self.cle = lin(r.cle)
+        self.cache_lignes: dict[bytes, np.ndarray] = {}
+        self.racine_d = np.float32(math.sqrt(d))
+
+    def lignes(self, lignes: np.ndarray) -> np.ndarray:
+        """`Lignes.forward` sur [E, L] → [E, d]."""
+        C_GENRE, C_SYM, C_CAT, C_DRAP, C_NOM, C_TEXTE = self.C
+        lignes = lignes.astype(np.int64)
+        sym = lignes[:, C_SYM]
+        x = self.genre[lignes[:, C_GENRE]]
+        x = x + (self.sym[sym] + (sym > 0)[..., None] * self.place).sum(-2)
+        x = x + self.cat[lignes[:, C_CAT] + self.decalage].sum(-2)
+        bits = ((lignes[:, C_DRAP][:, None] & self.bits) > 0).astype(np.float32)
+        x = x + bits @ self.drap
+        x = x + self._moyenne(lignes[:, C_NOM]) @ self.nom + self._moyenne(lignes[:, C_TEXTE]) @ self.texte
+        return _ln(x, *self.norme_lignes).astype(np.float32)
+
+    def _moyenne(self, ids: np.ndarray) -> np.ndarray:
+        e = self.jeton[ids]
+        k = np.maximum((ids > 0).sum(-1, keepdims=True), 1).astype(np.float32)
+        return e.sum(-2) / k
+
+    def plonger(self, lignes: np.ndarray) -> np.ndarray:
+        if len(self.cache_lignes) > self.LIGNES_GARDEES:
+            self.cache_lignes.clear()
+        cles = [l.tobytes() for l in lignes]
+        neuves = [k for k, c in enumerate(cles) if c not in self.cache_lignes]
+        if neuves:
+            x = self.lignes(lignes[neuves])
+            for k, v in zip(neuves, x):
+                self.cache_lignes[cles[k]] = v
+        return np.stack([self.cache_lignes[c] for c in cles])
+
+    def _attention(self, q: np.ndarray, k: np.ndarray, v: np.ndarray, masque: np.ndarray | None = None) -> np.ndarray:
+        """q [h, P, hd], k et v [h, T, hd] → [P, d]."""
+        s = (q @ k.transpose(0, 2, 1)) * np.float32(1.0 / math.sqrt(q.shape[-1]))
+        if masque is not None:
+            s = np.where(masque, s, np.float32(-np.inf))
+        a = _softmax(s) @ v
+        return a.transpose(1, 0, 2).reshape(q.shape[1], -1)
+
+    def pas(self, lignes: np.ndarray) -> "PasNumpy":
+        d, h = self.d, self.tetes
+        hd = d // h
+        x = np.concatenate([self.cls[None], self.plonger(lignes)], 0)
+        E = x.shape[0]
+        for c in self.enc:
+            y = _ln(x, *c["n1"])
+            qkv = y @ c["qkv"][0] + c["qkv"][1]
+            q, k, v = qkv.reshape(E, 3, h, hd).transpose(1, 2, 0, 3)
+            x = x + self._attention(q, k, v) @ c["o"][0] + c["o"][1]
+            y = _ln(x, *c["n2"])
+            x = x + _gelu(y @ c["l1"][0] + c["l1"][1]) @ c["l2"][0] + c["l2"][1]
+        H = _ln(x, *self.fin_encodeur).astype(np.float32)
+        memoire = []
+        for c in self.dec:
+            kv = H @ c["kv"][0] + c["kv"][1]
+            k, v = kv[:, :d], kv[:, d:]
+            memoire.append((k.reshape(E, h, hd).transpose(1, 0, 2).copy(), v.reshape(E, h, hd).transpose(1, 0, 2).copy()))
+        return PasNumpy(self, H, memoire)
+
+
+class PasNumpy:
+    """`Pas` en numpy : mêmes méthodes, des tableaux au lieu de tenseurs."""
+
+    def __init__(self, q: RapideNumpy, H: np.ndarray, memoire: list):
+        self.q, self.H, self.memoire = q, H, memoire
+        self.cles = [None] * len(q.dec)
+        self.valeurs = [None] * len(q.dec)
+        self.attente: list[np.ndarray] = []
+        self.position = 0
+        self.Hhors = np.zeros((0, q.d), dtype=np.float32)
+
+    def ajouter(self, sorte: int, contexte: int, precedent: np.ndarray | None) -> None:
+        q = self.q
+        prec = q.debut if precedent is None else precedent
+        self.attente.append(q.sorte_decision[sorte] + q.sym[contexte] + prec + q.position[min(self.position, 63)])
+        self.position += 1
+
+    def requete(self) -> np.ndarray:
+        q = self.q
+        d, h = q.d, q.tetes
+        hd = d // h
+        x = np.stack(self.attente)
+        P = x.shape[0]
+        for k, c in enumerate(q.dec):
+            y = _ln(x, *c["n1"])
+            qkv = y @ c["qkv"][0] + c["qkv"][1]
+            qq, kk, vv = qkv.reshape(P, 3, h, hd).transpose(1, 2, 0, 3)
+            if self.cles[k] is not None:
+                kk = np.concatenate([self.cles[k], kk], 1)
+                vv = np.concatenate([self.valeurs[k], vv], 1)
+            self.cles[k], self.valeurs[k] = kk, vv
+            T = kk.shape[1]
+            masque = np.tril(np.ones((P, T), dtype=bool), T - P) if P > 1 else None
+            x = x + q._attention(qq, kk, vv, masque) @ c["o"][0] + c["o"][1]
+            y = _ln(x, *c["n2"])
+            qq = (y @ c["q"][0] + c["q"][1]).reshape(P, h, hd).transpose(1, 0, 2)
+            mk, mv = self.memoire[k]
+            x = x + q._attention(qq, mk, mv) @ c["co"][0] + c["co"][1]
+            y = _ln(x, *c["n3"])
+            x = x + _gelu(y @ c["l1"][0] + c["l1"][1]) @ c["l2"][0] + c["l2"][1]
+        self.attente = []
+        y = _ln(x[-1], *q.fin_decodeur)
+        return y @ q.requete[0] + q.requete[1]
+
+    def hors(self, lignes_hors: np.ndarray | None) -> None:
+        q = self.q
+        if lignes_hors is None or not len(lignes_hors):
+            self.Hhors = np.zeros((0, q.d), dtype=np.float32)
+        else:
+            x = q.lignes(np.asarray(lignes_hors))
+            x = _gelu(x @ q.hors_l1[0] + q.hors_l1[1]) @ q.hors_l2[0] + q.hors_l2[1]
+            self.Hhors = x.astype(np.float32)
+
+    def vecteurs(self, cands: np.ndarray) -> np.ndarray:
+        """Les vecteurs des candidats ; deux candidats identiques (« False » connu deux fois) sont calculés une fois : ils ont alors
+        exactement le même score (OpenBLAS ne calcule pas deux lignes égales d'un produit par le même noyau : leurs scores différaient au
+        dernier chiffre, et l'argmax tombait sur le second)."""
+        c = np.asarray(cands, dtype=np.int64)
+        uniques, inverse = _uniques(c)
+        return self._vecteurs(c) if inverse is None else self._vecteurs(uniques)[inverse]
+
+    def _vecteurs(self, c: np.ndarray) -> np.ndarray:
+        q = self.q
+        elem, sym, rang, hors = c[:, 0], c[:, 1], c[:, 2], c[:, 3]
+        v = q.sym[sym] + q.rang[np.clip(rang, 0, RANGS - 1)]
+        v = v + (elem >= 0)[:, None] * self.H[np.maximum(elem + 1, 0)]
+        if self.Hhors.shape[0]:
+            v = v + (hors >= 0)[:, None] * self.Hhors[np.maximum(hors, 0)]
+        return (_ln(v, *q.candidat_n) @ q.candidat_l[0] + q.candidat_l[1]).astype(np.float32)
+
+    def scorer(self, cands: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        Q = self.requete()
+        c = np.asarray(cands, dtype=np.int64)
+        uniques, inverse = _uniques(c)
+        V = self._vecteurs(uniques)
+        s = ((V @ self.q.cle[0] + self.q.cle[1]) @ Q) / self.q.racine_d
+        return (s, V) if inverse is None else (s[inverse], V[inverse])
+
+
+def _uniques(c: np.ndarray) -> tuple[np.ndarray, np.ndarray | None]:
+    """Les lignes distinctes de c dans l'ordre de leur première apparition, et l'indice de chaque ligne parmi elles (rien si toutes sont
+    distinctes : le cas courant, vérifié par un ensemble de tuples, sans `np.unique` qui trie)."""
+    lignes = list(map(tuple, c.tolist()))
+    if len(set(lignes)) == len(lignes):
+        return c, None
+    place: dict[tuple, int] = {}
+    premiere: dict[tuple, int] = {}
+    inverse = []
+    for k, l in enumerate(lignes):
+        inverse.append(place.setdefault(l, len(place)))
+        premiere.setdefault(l, k)
+    return c[[premiere[l] for l in place]], np.array(inverse, dtype=np.int64)
