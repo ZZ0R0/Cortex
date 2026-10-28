@@ -4,7 +4,7 @@ Plan : `docs/PLAN-REFLEXION.md` §5 (le plan 2 et son test de fin), §9 (le pilo
 conception et mesures en §14 du même document. Code : `poc/pilote/etat.py`, `demonstrations.py`, `modele.py`, `entrainer.py`, `pilote.py`,
 `mesurer.py` ; tests `poc/tests/test_pilote_calques.py`. Ce fichier est tenu au fil du travail (règle de `docs/rapports-agents/README.md`).
 
-État : **en cours** (pas 1 et 2 faits : le code, ses tests, les démonstrations ; pas 3 : l'entraînement du 1m en cours).
+État : **en cours** (pas 1 à 3 faits ; v1 mesuré ; v2 en entraînement, puis ses mesures et les 100 fiches de provenance).
 
 ## Chiffres bruts (état courant)
 
@@ -16,7 +16,9 @@ conception et mesures en §14 du même document. Code : `poc/pilote/etat.py`, `d
 | conversion des 547 questions de code du dev | couverture **100 %** (1 766 pas, 0 hors masque, 0 résultat différent) ; phrase rendue depuis les pointeurs **547 / 547** |
 | démonstrations du plan 2 (`data/jeux/pilote/calques/`) | conversations du train 119 849 tours, dialogues du train 69 162 tours, conversations du dev 9 972, code 3 885 / 547 / 272 ; couverture hors pas vides 100 % (dialogues 99,999 %) ; phrase de la référence rendue depuis les pointeurs : **tous** |
 | référence remesurée avec la correction du genre (`pilote-1m-mondeB.pt`, dev entier, oracle du monde B) | exact **8 502 (67,6 %)** (avant la correction : 8 499) ; sur chemin 97,7 % ; refus justifiés / injustifiés 2 944 / 80 (2 941 / 82) ; défauts d'écriture 15,47 % (15,78 %) ; éditabilité (monde B, natures données à l'exécuteur) **99 / 100** |
-| entraînement `pilote-calques-1m` (1 990 799 paramètres, d 128, 4 couches) | 375 930 démonstrations (2Wiki monde B 167 073, conversations 119 849, dialogues 69 162, code 3 885 × 6), 3 274 de validation ; époques de 150 à 170 s (carte partagée) ; en cours |
+| entraînement `pilote-calques-1m.v1` (1 990 799 paramètres, d 128, 4 couches) | 375 930 démonstrations (2Wiki monde B 167 073, conversations 119 849, dialogues 69 162, code 3 885 × 6), 3 274 de validation ; 8 époques de 136 à 229 s (carte partagée), meilleure validation à l'époque 6 (0,00446) |
+| **v1, mesuré avec les règles du §2.3** (intervalle résoluble, verdict à sa place, « no result ») | (a) deux calques **100 / 100** (dev 68 / 68, test 32 / 32 ; modèle texte 79) ; une famille à un calque : 1 078 / 1 100 hors « deux calques » (paramètres 240 / 258 : le premier paramètre écrit « g » pour « graphe », §2.4) ; mêmes requêtes que la politique 547 / 547 (dev), 271 / 272 (test) · (b) 500 conversations : tour final exact **492 / 500** (politique 492), relu **500 / 500**, provenance **500 / 500** ; affirmations 1 000 / 1 000, corrections 112 / 112 · dev 2Wiki **8 496 (67,6 %)**, refus injustifiés 95 · éditabilité **100 / 100** · dialogues : second tour 2 483 (52,4 %), relu dans le calque 100 % |
+| entraînement `pilote-calques-1m` (v2 : les démonstrations de code refaites, §2.3, §2.4) | en cours |
 
 ## 1. De quoi on parle
 
@@ -36,6 +38,9 @@ modèle texte, sous forme d'éléments pointables :
 ## 2. Le détail - `6c2d6a8` — pas 1 : l'état, le masque, le réseau, la conversion, 7 tests.
 - `dafeaf0` — entraînement sur plusieurs jeux, mesures du plan 2.
 - `cf7ad3c` — PLAN-REFLEXION §14 (conception, démonstrations).
+- `15663ad` — rapport, `editabilite` transmet `--natures`.
+- `b454887` — intervalles résolubles, verdict à sa place, « no result » ; test 8 / 8.
+- `8a82026` — un nom de code d'une lettre se recopie.
 
 ### 2.1 Pas 1 — l'état, le masque, le réseau, la conversion (fait)
 
@@ -80,6 +85,34 @@ Deux choix faits en chemin :
 Défaut trouvé dans `pilote/mesurer.py editabilite` : l'exécuteur de la base copiée était construit sans `natures`, donc un pilote du monde
 B y voyait le genre de chaque valeur à 0. Corrigé (`--natures` transmis).
 
+### 2.3 Trois règles de masque ajoutées après la première mesure (fait)
+
+Le point sauvé à l'époque 4 du v1 faisait 88 / 100 questions à deux calques. Les 12 échecs lus :
+- **un intervalle de chemin coupé** : « resolve poc/tests/test_code_py » pour `poc/tests/test_code_python_v3.py` (6 questions) — la fin de
+  l'intervalle pointée un jeton trop tôt : l'équivalent pointé de la recopie ratée ;
+- **le verdict d'un autre test** : quand `facts` d'un test ne rend aucun fait (la politique dit « _preparer (no result) »), le pilote
+  recopiait le verdict du fait lu pour l'AUTRE test (« _preparer (passed) ») — une provenance fausse (6 questions) ; 12 exemples seulement
+  de « (no result) » au train.
+
+Les règles, chacune « takalaya dit ce qui est permis » :
+1. **dans une base à calques, `resolve` n'est permis que sur un intervalle que takalaya résout** sous une portée permise (`Etat.resolubles` :
+   SANS → `Lecteur.par_chemin`, un calque → `resolve_name` dans sa portée) ; le début, la fin et la portée sont masqués en conséquence.
+   « poc/tests/test_code_py » n'est plus exprimable. (La prose de 2Wiki n'est pas touchée : sa résolution reste celle d'avant.)
+2. **le verdict d'un fait ne se recopie qu'après le nœud pour lequel il a été lu** (`pilote.copiables` : son parent est le dernier slot
+   recopié, au plus deux jetons avant) ;
+3. **un `facts` qui ne rend rien produit un slot « no result »**, rattaché au nœud lu : l'absence lue dans le calque des résultats est
+   recopiée comme le reste.
+
+Effet sur le même point de l'époque 4 : 89 / 100 avec la règle 1 seule (les chemins passent) ; avec les trois, le v1 final : 100 / 100.
+
+### 2.4 Un défaut de mes démonstrations : les noms d'une lettre (corrigé)
+
+Les 18 échecs du v1 sur « paramètres » : « The parameters of _arrivee: g, depart and chemin » pour « graphe, depart and chemin ». La cause
+est dans les démonstrations : la phrase n'était découpée en pointeurs que pour les noms d'au moins 2 caractères (la règle de la prose de
+2Wiki) ; un paramètre `r`, `k`, `t` était donc écrit en jeton (« Ġr ») — 105 des 1 156 questions « paramètres » du train commençaient leur
+liste par un jeton d'une lettre, et le pilote a appris à écrire « g ». Corrigé : dans une base à calques, un nom de nœud se recopie dès
+1 caractère ; les 1 156 démonstrations recopient maintenant leur premier paramètre. L'entraînement v2 (en cours) part de ces démonstrations.
+
 ## 3. Ce qui reste
 
 - Pas 3 : l'entraînement (taille petite d'abord : 05m puis 1m).
@@ -90,3 +123,6 @@ B y voyait le genre de chaque valeur à 0. Corrigé (`--natures` transmis).
 - `6c2d6a8` — pas 1 : l'état, le masque, le réseau, la conversion, 7 tests.
 - `dafeaf0` — entraînement sur plusieurs jeux, mesures du plan 2.
 - `cf7ad3c` — PLAN-REFLEXION §14 (conception, démonstrations).
+- `15663ad` — rapport, `editabilite` transmet `--natures`.
+- `b454887` — intervalles résolubles, verdict à sa place, « no result » ; test 8 / 8.
+- `8a82026` — un nom de code d'une lettre se recopie.
