@@ -676,12 +676,14 @@ class Constructeur:
                 for cle in cles:
                     if cle in m.setdefault("attributs", []) or (verbe == "créer_calque" and cle == "nom"):
                         continue
+                    if self._attribut_ordonne(type_, cle) and not self._valeurs_d_attribut(type_, cle):
+                        continue                    # un attribut ordonné sans valeur en liste possible : pas proposé
                     cands.append(Candidat(("attr", cle), symbole=f"attr:{cle}"))
                 return Decision("partie", cands)
             if ph == 4:            # le nœud du rôle choisi
                 return Decision("noeud", self._cibles_du_role(m["role"]), f"rôle:{m['role']}")
             if ph == 5:            # la valeur de l'attribut choisi
-                return Decision("valeur", self.valeurs(m["attr"]), f"attr:{m['attr']}")
+                return Decision("valeur", self._valeurs_d_attribut(type_, m["attr"]), f"attr:{m['attr']}")
             return None
         if verbe == "lier":
             if ph == 0:                # seules les sources qui ont au moins un rôle dont la cible est visible
@@ -763,6 +765,17 @@ class Constructeur:
                 return Decision("valeur", self.valeurs("nom_neuf"), "clé:nom_neuf")
             return None
         return None
+
+    def _attribut_ordonne(self, type_: str, cle: str) -> bool:
+        return bool(self.g.roles.get(type_, {}).get(f"attribut:{cle}", {}).get("ordonné"))
+
+    def _valeurs_d_attribut(self, type_: str, cle: str) -> list[Candidat]:
+        """Les valeurs d'un attribut ; pour un attribut ordonné (« opérateurs » d'une comparaison : takalaya demande un rang), seulement
+        les valeurs en liste (`["=="]`) — une valeur seule y est refusée (7 refus de la première boucle fermée)."""
+        valeurs = self.valeurs(cle)
+        if self._attribut_ordonne(type_, cle):
+            valeurs = [c for c in valeurs if (c.texte or "").startswith("[")]
+        return valeurs
 
     def _rangs_de_copie(self, source: int) -> dict[str, int]:
         """Le nombre de parties de chaque rôle de la copie en cours : celles de la source, plus les insertions, moins les retraits déjà
