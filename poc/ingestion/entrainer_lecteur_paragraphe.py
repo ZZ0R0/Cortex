@@ -823,9 +823,13 @@ def entrainer_v2(table: TablePlongements, sortie: Path = CHEMIN_MODELE_V2, epoqu
             vus += nb
             vus_course += nb
             n_cumul += 1
+            # les pertes s'additionnent sur la carte, en float64 (la même somme, dans le même ordre, que les `float(...)` d'avant) : lire
+            # chaque perte à chaque pas faisait attendre la carte trois fois par pas (second audit d'optimisation §1.5) ; lues tous les 100 pas
             for nom, v in p.items():
-                cumul[nom] += float(v.detach())
+                v = v.detach().double()
+                cumul[nom] = cumul[nom] + v if nom in cumul else v
             if pas % 100 == 0:
+                cumul = Counter({nom: float(v) for nom, v in cumul.items()})
                 vitesse = vus_course / max(1e-9, time.time() - debut_course)
                 reste_h = (total - vus) / max(vitesse, 1e-9) / 3600
                 for nom in ("etiquettes", "regroupement", "faits"):

@@ -904,10 +904,12 @@ def classe_de_coupure(atteints: list[str], porteurs: list[str]) -> str:
 
 
 def _ouvrier_chaines(arguments):
-    """Un ouvrier de `mesurer_chaines` : charge la base, suit les questions de sa tranche, pour chaque jeu de sauts."""
+    """Un ouvrier de `mesurer_chaines` : ouvre la base en archive (projetée en mémoire, partagée par les ouvriers : `Takalaya.load` en
+    faisait une copie de 433 Mo par ouvrier sur 2wiki-contextes, second audit d'optimisation §1.6), suit les questions de sa tranche,
+    pour chaque jeu de sauts. Les lectures sont les mêmes (l'archive ne fait que lire)."""
     chemin_base, questions, jeux_de_sauts = arguments
     import takalaya
-    base = takalaya.Takalaya.load(str(chemin_base))
+    base = takalaya.Archive.open(str(chemin_base))
     verificateurs = {nom: VerificateurDeChaine(base, sauts) for nom, sauts in jeux_de_sauts.items()}
     out = []
     for q in questions:
