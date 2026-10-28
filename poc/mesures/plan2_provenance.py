@@ -85,6 +85,7 @@ def main(argv: list[str] | None = None) -> None:
     choix = [("final", l) for l in h.sample(finals, min(30, len(finals)))]
     choix += [("conversation:" + l["sorte"], l) for l in h.sample(autres, min(20, len(autres)))]
     choix += [("dialogue2", l) for l in h.sample([l for l in dial if not l.get("refus")], min(25, len(dial)))]
+    code = [l for l in code if l["famille"] in ("couvre", "verdicts")]      # les questions à deux calques seulement
     choix += [("code", l) for l in h.sample(code, min(25, len(code)))]
     lignes = ["\t".join(COLONNES)]
     for n, (sorte, l) in enumerate(choix, 1):

@@ -119,6 +119,10 @@ de run du modèle et de takalaya, et donc d'entraînement »)
 du code + calque des résultats de tests) ; (b) après 20 tours de conversation (bien au-delà de 640 jetons), un fait dit au tour 1 est
 retrouvé en le relisant dans le calque ; (c) provenance juste à 100 % sur 100 réponses lues.
 
+**État (28 octobre 2026)** : réalisé, conception et mesures au §12. Points 2, 4, 5 faits (conversation rangée dans takalaya, chemin de
+calque sur chaque nœud rendu, requêtes génériques à côté de la table de 2Wiki) ; point 3 (un calque par tâche, une version par hypothèse)
+fait pour le code par l'environnement du plan 3 (§10.2), pas refait pour la prose (§12.8). Le test de fin : §12.6.
+
 # 6. Plan 3 — la réflexion récursive avec takalaya `✅`
 
 ## 6.1 — La boucle
@@ -1028,3 +1032,28 @@ Quand le tour en cours dépasse la fenêtre (440 jetons), les échanges les plus
 sortent ; la question reste. Avant, un texte trop long était coupé par la gauche (la question sortait la première). Un tour qui tient est lu
 tel quel, comme avant. À l'entraînement, un tour trop long devient plusieurs exemples, chacun avec la fenêtre que le modèle aurait à ce pas,
 la perte ne comptant que les cibles de ce pas (test `test_la_fenetre_garde_la_question`).
+
+## 12.7 — Ce qui manque à takalaya `⬜` (consigné ; `takalaya/` n'est pas touché par ce chantier)
+
+1. **`exits` dans le module du `.venv`** : D116 (`exits`, `Archive.exits`) est au commit ede3324 ; le `.venv` porte 6d9d00b, qui ne l'a pas.
+   `Lecteur.sorties` refait le calcul en Python (liens par `links_typed`, composés par `occurrences_all`, `head`, `parts`, `compound_count`).
+   Installer un module ≥ ede3324 dans le `.venv` le remplacerait (même forme de sortie, aux noms de rôles près).
+2. **`render_rules` sur une archive** : `Archive` n'a pas `render_rules` ; la base à deux calques est donc chargée (`Takalaya.load`,
+   0,3 s, 491 044 ids) pour que la ligne d'un fait soit écrite par takalaya ; sur une archive, `Lecteur.ligne_de_fait` écrit ses parties.
+3. **Le parent d'un calque sur une archive par le nom** : `resolve <chemin>` cherche les racines en parcourant tous les ids une fois
+   (`calque_type`, `calque_parent`, `calque_members` : ≈ 0,15 s pour 491 044 ids) ; une liste des calques racines (`root_calques()`) éviterait
+   ce parcours.
+4. **Les ids d'une version jetée** : sans `own_ids` (D112, absent de 6d9d00b), chaque conversation fermée laisse ses ids alloués dans la
+   base des conversations ; sans effet sur les sorties (un fait se désigne par `@k`), mais la base grandit (un processus de fabrication du
+   train ouvre ≈ 10 000 conversations).
+
+## 12.8 — Ce qui reste `⬜`
+
+1. Le pilote (plan 4, `poc/pilote/`, un autre agent) : prendre `Lecteur.sorties` et les requêtes génériques comme éléments pointables (§12.3) ;
+   une conversation de plusieurs tours = un état qui relit le calque, pas qui continue l'état du tour précédent.
+2. Le rappel par sens, pas par mots : `recall director` cherche le mot « director » ; « And who is the mother of the filmmaker? » demanderait
+   que le modèle traduise lui-même « filmmaker » en relation (appris seulement sur les gabarits de 2Wiki).
+3. La réponse d'un tour comme fait : le rappel rend la valeur la plus comptée du `follow` lu, pas la valeur que la phrase a retenue après
+   un départage par la nature (11 dialogues du dev sur 4 740) ; écrire la valeur retenue demande que la phrase soit liée à un nœud.
+4. Les tâches (§5 point 3) : un calque par tâche, une version par hypothèse, est le fait de l'environnement du plan 3 (`poc/reflexion/`,
+   §10.2) pour le code ; ce chantier ne le refait pas pour la prose (une question de 2Wiki n'a pas d'hypothèse à rembobiner).
