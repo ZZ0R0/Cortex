@@ -582,3 +582,144 @@ ids quand les commentaires sont devenus des nœuds) : le résumé du jeu note le
    la fenêtre en montre assez pour qu'elle soit lisible (99,2 % des pas dans le masque), mais aucune tâche ne demande de chercher.
 3. Les APIs du §10.10 ; la bascule V3 du `.venv` (le `.so` est chargé par son chemin).
 4. Des familles de plus : ajouter un test, extraire une fonction, déplacer (l'opération `déplacer` de D108).
+
+# 11. Plan 3, les tâches de recherche (28 octobre 2026) `✅` fait · mesures en §11.7
+
+`✅` fait · `🔸` proposé · `⬜` ouvert. Codé par un sous-agent de l'assistant, processeur seul. Code : `poc/reflexion/recherche.py` (les
+trois familles, leurs solveurs), plus `environnement.py`, `controles.py`, `monde.py`, `solveurs.py`, `fenetre.py`, `jeu.py` ; tests :
+`poc/tests/test_reflexion_recherche.py`, `test_reflexion_masque.py` ; données : `poc/data/jeux/reflexion-v2/` (le jeu v1 du §10 n'est
+pas réécrit) ; rapport : `docs/rapports-agents/2026-10-28-plan3-taches-de-recherche.md`.
+
+## 11.1 — De quoi on parle, sur un cas `✅`
+
+Dans les familles du §10, le solveur connaît la réponse : « ajouter `strict` à `double` » dit la fonction, les appelants sont listés, et
+chaque opération est écrite d'avance. Une **tâche de recherche** ne dit ni où agir ni quoi écrire. Le cas du test
+`test_la_faute_trouvee_apres_deux_impasses`, sur un petit projet :
+
+- le code juste : `decale(x, pas)` rend `x + pas` ; `suite` fait une liste de `decale` ; `somme_suite` additionne la suite (`s = s + v`) ;
+  le test `test_somme` vérifie `somme_suite(10, 3, 2) == 36` ;
+- la faute injectée (dans le texte de la base, tirée par hachage) : `return x - pas` ; le test rend 24 au lieu de 36 ;
+- le but que voit le solveur : « le test « tests/test_calc.py::test_somme » échoue : trouver la fonction fautive (hors de tests/) et la
+  corriger » ; rien ne nomme `decale` ;
+- ce que fait le solveur (39 pas) : il lance les tests (l'échec est lu), demande les fonctions que le test appelle (`appelés`), examine
+  `somme_suite` — il y inverse `s + v` en `s - v`, relance le test, qui échoue encore : il rembobine (impasse 1) —, puis `suite` (rien à
+  inverser : impasse 2), puis `decale`, au troisième cran d'appel, où inverser `x - pas` fait passer le test. Le texte rendu redevient
+  l'original octet pour octet.
+
+Une **impasse** est une sous-tâche rendue en échec ou un essai rembobiné : elle reste dans la trajectoire et dans le calque de la tâche
+(le fait « sous-tâche:2 : échec »), et le pilote l'apprend comme un pas normal.
+
+## 11.2 — Les trois familles `✅` (`recherche.py`)
+
+### 11.2.1 — La faute (but `corriger_test`)
+
+**La faute** : un opérateur inversé par le tableau `INVERSES`, une involution — `<` ↔ `<=`, `>` ↔ `>=`, `==` ↔ `!=`, `is` ↔ `is not`,
+`in` ↔ `not in`, `+` ↔ `-`, `and` ↔ `or`, `True` ↔ `False`. Elle vise un membre de la fonction (rangé dans son calque : pas une
+compréhension emboîtée) : une comparaison à un seul opérateur, une addition ou une soustraction, un `and` / `or` à deux opérandes, un
+booléen. Le texte muté est prouvé : `ast.parse` du texte muté = l'arbre d'origine avec cet opérateur changé, sinon la faute est écartée.
+
+**Le tirage** : les fonctions de `poc/` hors de `tests/` qu'un test d'un fichier rapide (≤ 15 s seul) atteint en au plus 3 crans du graphe
+d'appels, dans l'ordre d'un hachage ; une faute par fonction (le site tiré par hachage parmi ses membres inversables) ; 900 candidates.
+**Gardée** si pytest, lancé sur les fichiers de test qui l'atteignent avec le texte muté, casse au moins un test qui réussit sur
+l'original, ET si l'un des tests cassés atteint la fonction par le graphe d'appels (sinon le solveur, qui cherche par ce graphe, ne
+pourrait la trouver qu'au hasard). Le but nomme le test cassé le plus proche (le cran le plus petit). **La base** est celle du texte muté
+(`monde.monde_modifie`, 15 s) : la vue, le texte court et le rendu montrent la faute.
+
+**Le solveur** (la largeur d'abord) :
+1. `lancer_tests` : le contrôle dit « 1 sur 1 échouent encore (tests.test_calc::test_somme) », pytest nomme le test cassé avec son
+   repère ; si la trace de l'échec passe par des fonctions hors de `tests/` (une exception levée dans la fonction fautive), elles sont
+   écrites comme faits `à_faire` de la racine, la plus profonde d'abord ;
+2. `appelés #test` : les fonctions que le test appelle, en `à_faire` ;
+3. tant qu'il en reste et qu'au plus 8 fonctions ont été examinées : la première `à_faire`, examinée dans une sous-tâche
+   `examiner_fonction` — une fonction de `tests/` est rendue en échec tout de suite (la faute est hors de tests/) ; sinon cinq `membres`
+   (les comparaisons, les `+`, les `-`, les `and`/`or`, les booléens), puis chaque membre essayé dans une sous-sous-tâche
+   `essayer_correction` (au plus 25 par fonction) : `<op> copier $k #site opérateurs#1="<=" </op>`, `<op> remplacer #site $k </op>`,
+   `lancer_tests` — gardé (`essayer`, `rendre fait`) si les tests cassés passent et qu'aucun autre ne casse, rembobiné sinon ;
+4. une fonction examinée sans correction : ses fonctions appelées s'ajoutent à la file (`appelés #f`), tant que le cran est sous 3 ;
+5. à la racine, `lancer_tests` puis `rendre fait` (ou `rendre échec` si rien n'a été trouvé dans les bornes).
+
+**Le contrôle** d'un essai, d'un examen et de la racine (`controle_tests_casses`) : les tests que la faute cassait, lancés seuls par leur
+identifiant pytest (une seconde au lieu du fichier) ; s'ils passent, les fichiers de test entiers (aucun test cassé). **Mesuré à part**
+(jamais montré au solveur) : la fonction corrigée est-elle la fautive, le texte redevient-il l'original — une inversion ailleurs peut faire
+passer les tests (une faute « équivalente »).
+
+### 11.2.2 — Le nom mort (but `retirer_si_mort`)
+
+Le but : « « tirer_cas » ne serait lu nulle part : vérifier ses lecteurs ; s'il est mort, le retirer avec ses imports ». **Les noms** :
+les fonctions, classes et variables du niveau d'un module hors de `tests/`, sans homonyme dans `poc/` (sinon « le nom est écrit ailleurs »
+ne dirait rien), une fonction ou une classe sans décorateur, une variable dont chaque écriture est une instruction du module à une seule
+cible. **La vérité** (connue de la fabrique, pas du solveur) : « appelé » (des appels résolus), « lu » (un lecteur hors de son propre
+corps, ou un import qui a un lecteur), « mort » (le nom n'est écrit que dans sa définition et ses imports), « écrit ailleurs » (aucun
+lecteur résolu, mais le nom est écrit : `calc.CACHE` dans un autre module). Gardés : tous les morts et écrits ailleurs, 60 lus, 30 appelés.
+
+**Le solveur** : `lecteurs #s` (les occurrences et, depuis ce plan, les imports) ; pour chaque site une sous-tâche `vérifier_lecteur`,
+rendue `lu` ou `non_lu` : une définition, une écriture, une lecture dans le corps du nom lui-même → `non_lu` ; une autre lecture → `lu` ;
+un import → ses propres lecteurs, chacun vérifié un cran plus bas. Un `lu` : la racine est rendue sans rien écrire. Aucun : le retrait,
+dans un seul essai — chaque import (le nom retiré de son `import_depuis` par `copier … -importé#2`, ou l'instruction déliée du fichier),
+puis la définition (`délier #fichier corps#k #s`) —, `lancer_tests` (le contrôle : plus aucun identifiant du nom dans `poc/`, compilation,
+pytest), et `essayer` ou `rembobiner`.
+
+### 11.2.3 — L'ordre des arguments (but `corriger_ordre`)
+
+Le but : « deux appelants de #f passent « source » et « cible » dans le mauvais ordre : les trouver et les corriger ». **Les fonctions** :
+au moins 3 appelants ; une paire de paramètres positionnels telle que chaque appel passe aux deux places des arguments qui portent les
+noms des deux paramètres (le même nom, ou ce nom en tête ou en fin : `ma_source` va à `source`), et pas l'inverse. Deux appels tirés par
+hachage reçoivent les deux arguments échangés (dans le texte de la base). **Le solveur** : les rangs des deux paramètres lus dans la vue
+de la définition ; `appelants #f` ; chaque appel vérifié dans une sous-tâche `vérifier_appel` : échangé (`copier $k #a argument#1:#y
+argument#2:#x`, `remplacer`, `lancer_tests`) si l'argument au rang du premier porte le nom du second et réciproquement, laissé sinon.
+
+### 11.2.4 — « Ajouter un paramètre quand des appelants passent par `**kwargs` » `⬜` non faite
+
+Aucune fonction de `poc/` n'est appelée avec `**x` par un appel que l'analyseur résout vers elle : les 93 lignes de `poc/` qui écrivent
+`**` dans un appel sont des dictionnaires (`{**f, …}`) ou des appels externes (`takalaya.Takalaya("en", **FAMILLES)`). La famille
+demanderait d'écrire ces appelants dans une base modifiée (des enveloppes `g(**kw)` fabriquées) : pas fait.
+
+## 11.3 — Les actions ajoutées `✅`
+
+| action | ce qu'elle fait | exemple |
+|---|---|---|
+| `appelés #f` | les fonctions que les appels de f désignent (liens `appelle`), en faits `à_faire`, dans l'ordre du premier appel ; une classe appelée compte par son `__init__` ; le retour compte les appels sans cible (méthode sur une valeur de type inconnu) | `appelés #2353` → « 1 fonctions appelées écrites comme faits à_faire ; 0 appels sans cible connue » |
+| `membres #c type [clé=valeur]` | les nœuds de ce type rangés dans le calque c (`version_calque_members`), filtrés par un attribut, en `à_faire`, dans l'ordre du texte | `membres #2284 opération_binaire opérateur=-` |
+| `<op> copier $k #n [rôle:nœud] [+rôle#r:nœud] [-rôle#r] [clé=valeur] </op>` | un nœud neuf du type de n, dans le même calque, fait des parties et des attributs de n avec ces changements (remplacer ou ajouter une partie, l'insérer au rang r, la retirer, changer un attribut) ; l'environnement l'écrit en `créer` complet pour l'exécuteur | `<op> copier $1 #2393 opérateur=- </op>` |
+| `rendre lu` / `rendre non_lu` | les deux verdicts d'une vérification de lecteur, en plus de `fait` / `échec` | |
+
+`lecteurs #s` voit aussi les imports : un `nom_importé` relié à s par `importe` (`from pkg.calc import inutile`). À la racine d'une
+tâche `corriger_test`, `lancer_tests` écrit la trace de l'échec (les fonctions hors de `tests/` qu'elle nomme) comme faits `à_faire`.
+Les sous-buts : `corriger_test contient examiner_fonction`, `examiner_fonction contient essayer_correction`, `retirer_si_mort contient
+vérifier_lecteur`, `vérifier_lecteur contient vérifier_lecteur` (une règle-nœud d'un type vers lui-même, sans arête réflexive : D79),
+`corriger_ordre contient vérifier_appel`.
+
+## 11.4 — Le masque, remonté `✅`
+
+Les 597 pas hors du masque du jeu v1, classés (rapport §2.2) : 511 `lire #n` d'un nœud qu'un commit a délié de son parent avant de le
+relier ailleurs (aucune vue ne le montrait plus) ; 80 `créer` qui recopient toutes les parties d'un nœud plus grand que sa vue (un appel de
+12 arguments, un `import_depuis` de 7 noms, un dictionnaire de 20 clés) ; 3 `lancer_tests` relancés sans modification ; 3 `créer` dont le
+calque était sorti des VUS pendant la navigation. Les corrections :
+1. **la ligne « déliés »** de la vue d'un calque (« déliés : #2617 (corps#26) », 3 lignes au plus) ;
+2. **l'opération `copier`** (§11.3) : modifier un nœud ne demande plus de désigner chacune de ses parties ; le solveur des commits écrit
+   en `copier` chaque `créer` suivi d'un `remplacer` du même nœud (la différence par rôle de rang, par `difflib` ; la copie est vérifiée :
+   son extension redonne exactement les parties et les attributs du `créer`, sinon le `créer` reste) ;
+3. le solveur paramètre ne relance plus `lancer_tests` sans modification ; la navigation rend visibles les nœuds de la base, puis les
+   neufs, puis le calque, et recommence si l'un est sorti ;
+4. un nœud neuf désigné par son nom (`lire $22`) reste `$22` dans le gabarit, pas ⟨?⟩.
+
+Ce qui reste hors du masque est la borne de la fenêtre : une opération qui désigne plus de nœuds neufs que les 12 VUS n'en montrent (un
+commit ajoute 30 éléments à une liste en une copie). Mesures : §11.7.
+
+## 11.5 — Le jeu v2 `✅` (`poc/data/jeux/reflexion-v2/`)
+
+Même format que le v1 (§10.9), donc lisible par `reflexion/lecture.py` (`exemples(split, JEU_V2)`) et par le pilote : une ligne = une
+trajectoire ; chaque pas avec sa fenêtre, ses éléments, son masque, l'action en gabarit et pointeurs. En plus pour la recherche :
+`vérité` (nom mort), `N` (le cran de la faute, le nombre de lecteurs, le nombre d'appelants), et `issue` (fonction corrigée = fautive,
+texte d'origine retrouvé, nom retiré, décision juste). Le partage train / dev / test se fait par fichier (sha256 du chemin, 8/1/1) : pour
+une faute, le fichier de la fonction fautive ; pour un nom mort, celui du nom ; pour l'ordre, celui de la définition. Un fichier et toutes
+ses fonctions sont d'un seul côté ; le résumé le vérifie (`partage, recouvrements` : 0 fichier et 0 fonction en commun). `grammaire.json`
+porte les sortes (12), les verbes (9 : `copier` en dernier), les buts et sous-buts.
+
+## 11.6 — Les APIs de takalaya arrivées pendant ce plan
+
+(voir §11.7 et le rapport)
+
+## 11.7 — Les mesures
+
+(en cours)

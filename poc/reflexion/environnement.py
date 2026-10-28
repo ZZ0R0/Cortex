@@ -1075,6 +1075,8 @@ class Environnement:
                                     empreinte=v.get("empreinte"))
             morceaux.append(f"{v['sorte']} : {'ok' if v['ok'] else 'échec'}" + (f" — {v['détail']}" if v["détail"] else ""))
             tout_ok &= v["ok"]
+            if v.get("à_faire"):                              # ce qu'une vérification désigne (la trace d'un échec) : des faits à faire
+                self._ecrire_a_faire(v["à_faire"], None, "trace")
         fin = time.perf_counter()
         self.couts_tests.append({**{v["sorte"]: v.get("µs", 0) for v in verifs}, "faits": round((fin - ecrire) * 1e6),
                                  "total": round((fin - debut) * 1e6)})
@@ -1122,17 +1124,26 @@ def lire_copie(texte: str) -> dict:
 
 
 def appeles(env: "Environnement", f: int) -> tuple[list[int], int]:
-    """Les fonctions que les appels de f désignent (voir `Environnement.action_appelés`) et le nombre d'appels sans cible. Un appel est
-    « de f » quand le premier calque fonction ou classe au-dessus de lui est f (une lambda, une compréhension de f en font partie)."""
-    t, m = env.t, env.m
-    fichier = t.calque_fichier(f)
+    """Les fonctions que les appels de f désignent (voir `Environnement.action_appelés`) et le nombre d'appels sans cible."""
+    return graphe_du_fichier(env.t, env.m, env.t.calque_fichier(f)).get(f, ([], 0))
+
+
+def graphe_du_fichier(t, m, fichier: int) -> dict[int, tuple[list[int], int]]:
+    """Pour chaque fonction ou classe d'un fichier : (les fonctions que ses appels désignent, dans l'ordre du premier appel ; le nombre
+    de ses appels sans cible). Un appel est « de f » quand le premier calque fonction ou classe au-dessus de lui est f (une lambda, une
+    compréhension de f en font partie) ; une classe appelée compte par son `__init__`. Lu dans la base (un appel neuf de la version n'y
+    est pas), gardé sur le traducteur par fichier : la base ne change pas d'une tâche à l'autre (elle est rechargée telle quelle)."""
+    cache = t.__dict__.setdefault("_graphe_d_appels", {})
+    if fichier in cache:
+        return cache[fichier]
     appelle = t.role("appelle")
-    cibles, sans_cible = [], 0
+    table: dict[int, tuple[list[int], int]] = {}
     appels = [a for a in t.noeuds_du_fichier.get(fichier, ()) if t.type_de(a) == "appel"]
     for a in sorted(appels, key=lambda a: ((m.span(a) or (0, 0, 0))[1], a)):
         proprietaire = next((c for c in m.calque_path(a)[1:] if t.type_de(c) in ("fonction", "classe") and not m.is_compound(c)), None)
-        if proprietaire != f:
+        if proprietaire is None:
             continue
+        cibles, sans_cible = table.get(proprietaire, ([], 0))
         vers = [c for c, k in m.links_in_family(a, t.stats, appelle) if k > 0]
         if not vers:
             sans_cible += 1
@@ -1140,9 +1151,11 @@ def appeles(env: "Environnement", f: int) -> tuple[list[int], int]:
             if t.type_de(c) == "classe":
                 init = m.resolve_name("__init__", c)
                 c = init if init is not None and m.calque_parent(init) == c else None
-            if c is not None and c != f and t.type_de(c) == "fonction" and c not in cibles:
+            if c is not None and c != proprietaire and t.type_de(c) == "fonction" and c not in cibles:
                 cibles.append(c)
-    return cibles, sans_cible
+        table[proprietaire] = (cibles, sans_cible)
+    cache[fichier] = table
+    return table
 
 
 def portee_de(env: Environnement, occurrence: int) -> int:

@@ -169,6 +169,31 @@ def monde_du_poc(tk, dossier: Path, sha: str = "") -> Monde:
     return Monde(t, repondeur, repondeur.racine, fichiers, dossier, f"poc@{sha[:12]}", mesure)
 
 
+def monde_modifie(tk, dossier: Path, sha: str, textes: dict[str, str]) -> Monde:
+    """La base V3 de tout `poc/` d'un instantané où des fichiers ont un autre texte (chemin « poc/… » → texte) : une faute injectée, deux
+    arguments inversés (PLAN-REFLEXION §11). La faute est dans la base, comme dans un dépôt réel : la vue, le texte court, le rendu la
+    montrent tous ; la version du code part de là. Rend un monde dont `copie` est l'instantané d'origine (pytest y écrit les textes rendus :
+    l'empreinte d'un résultat se calcule par rapport à l'original, donc deux tâches qui rendent les mêmes textes partagent leur verdict).
+
+    Ce qu'elle fait : copie `dossier/poc` (≈ 5 Mo) dans un dossier provisoire, y écrit les textes, analyse (≈ 15 s pour `poc/`), efface.
+    Exemple : `monde_modifie(tk, instantane()[1], sha, {"poc/ingestion/dates.py": texte_fautif})`.
+    """
+    import shutil
+    import tempfile
+    (DOSSIER / "tmp").mkdir(parents=True, exist_ok=True)
+    provisoire = Path(tempfile.mkdtemp(prefix="monde-", dir=DOSSIER / "tmp"))
+    try:
+        shutil.copytree(dossier / "poc", provisoire / "poc", ignore=shutil.ignore_patterns("__pycache__", ".pytest_cache"))
+        for chemin, texte in textes.items():
+            (provisoire / chemin).write_text(texte, encoding="utf-8")
+        monde = monde_du_poc(tk, provisoire, sha)
+    finally:
+        shutil.rmtree(provisoire, ignore_errors=True)
+    monde.copie = dossier
+    monde.nom = f"poc@{sha[:12]} modifié ({', '.join(sorted(textes))})"
+    return monde
+
+
 def monde_d_un_fichier_de_commit(tk, paquet: dict):
     """La base du fichier d'avant d'un commit (`differences.rejouer` : schéma, projet « avant », le fichier), et la modification rejouée
     (ses opérations, son niveau). Rend (monde, modification)."""

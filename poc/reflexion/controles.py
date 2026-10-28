@@ -21,6 +21,7 @@ import ast
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -260,7 +261,96 @@ def controle(env, cadre) -> tuple[bool, str]:
         return False, f"le rendu diffère du texte d'après à l'octet {k}"
     if sorte == "modifier_portée":
         return True, "pas de contrôle propre : le commit est vérifié à la racine"
+    if sorte in ("corriger_test", "examiner_fonction", "essayer_correction"):
+        return controle_tests_casses(env)
+    if sorte == "retirer_si_mort":
+        return controle_nom_retire(env)
+    if sorte == "vérifier_lecteur":
+        return True, "pas de contrôle propre : la décision se lit à la racine"
+    if sorte == "corriger_ordre":
+        return controle_ordre(env, [int(x) for x in info["sites"]])
+    if sorte == "vérifier_appel":
+        if str(cadre.cible) not in info["sites"]:
+            return False, f"#{cadre.cible} n'est pas un appel de la tâche"
+        return controle_ordre(env, [cadre.cible])
     return False, f"sorte de but sans contrôle : {sorte}"
+
+
+def controle_tests_casses(env) -> tuple[bool, str]:
+    """Une tâche « un test échoue » (et ses sous-tâches) : les tests que la faute casse passent (lancés seuls, par leur identifiant pytest :
+    une seconde au lieu du fichier entier), puis aucun test des fichiers visés n'est cassé (le fichier entier, seulement si le premier
+    passe)."""
+    info = env.tache["contrôle"]
+    r = env.lanceur_de_tests(env, info["identifiants"])
+    encore = [n for n in info["cassés"] if r["tests"].get(n) != "réussi"]
+    if encore:
+        return False, f"{len(encore)} sur {len(info['cassés'])} échouent encore ({encore[0]})"
+    r2 = env.lanceur_de_tests(env)
+    if not r2["ok"]:
+        return False, f"les tests qui échouaient passent, mais {r2['détail']}"
+    return True, f"les {len(info['cassés'])} tests qui échouaient passent ; aucun autre cassé"
+
+
+def controle_nom_retire(env) -> tuple[bool, str]:
+    """« Retirer un nom s'il est mort » : gardé (sa définition est encore là) → ok ; retiré → aucun identifiant de ce nom ne doit rester
+    dans `poc/` (les fichiers touchés relus dans le texte rendu, les autres dans le texte d'origine). La justesse de la décision (était-il
+    mort ?) n'est pas lue ici : elle se mesure à part, sur la vérité de la tâche."""
+    info = env.tache["contrôle"]
+    nom = info["nom"]
+    try:
+        arbre = ast.parse(rendu(env, info["fichier"]))
+    except SyntaxError as erreur:
+        return False, f"{info['fichier']} ne s'analyse plus : {erreur.msg} l. {erreur.lineno}"
+    if definit(arbre, nom):
+        return True, f"« {nom} » gardé"
+    touches = {env.monde.chemin_du_fichier(f): f for f in env.fichiers_touches()}
+    restes = []
+    for chemin, lignes in sorted(info["occurrences"].items()):
+        if chemin in touches:
+            texte = rendu(env, chemin)
+            lignes = [texte.encode("utf-8").count(b"\n", 0, o) + 1 for o, n in identifiants(texte) if n == nom]
+        if lignes:
+            restes.append(f"{chemin} l. {lignes[0]}" + (f" (+{len(lignes) - 1})" if len(lignes) > 1 else ""))
+    if restes:
+        return False, f"« {nom} » retiré mais encore écrit : " + ", ".join(restes[:3])
+    return True, f"« {nom} » retiré ; plus aucun « {nom} » dans poc/"
+
+
+def definit(arbre: ast.Module, nom: str) -> bool:
+    """Le module définit-il ce nom à son niveau (`def`, `class`, une affectation) ?"""
+    for n in arbre.body:
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and n.name == nom:
+            return True
+        cibles = n.targets if isinstance(n, ast.Assign) else [n.target] if isinstance(n, (ast.AnnAssign, ast.AugAssign)) else []
+        if any(isinstance(c, ast.Name) and c.id == nom for c in cibles):
+            return True
+    return False
+
+
+def controle_ordre(env, sites: list[int]) -> tuple[bool, str]:
+    """« Deux appelants passent deux arguments dans le mauvais ordre » : à chaque site, l'appel de même rang dans le fichier rendu a, aux
+    deux places, les textes que le code juste y avait (`attendus`, lus à la création sur le texte d'origine)."""
+    info = env.tache["contrôle"]
+    noms = set(info["noms_d_appel"])
+    par_fichier, fautifs = {}, []
+    for site in sites:
+        chemin, rang = info["sites"][str(site)]
+        if chemin not in par_fichier:
+            try:
+                par_fichier[chemin] = appels_nommes(ast.parse(rendu(env, chemin)), noms)
+            except SyntaxError as erreur:
+                return False, f"{chemin} ne s'analyse plus : {erreur.msg} l. {erreur.lineno}"
+        appels = par_fichier[chemin]
+        if len(appels) != info["appels_par_fichier"][chemin]:
+            return False, f"{chemin} : {len(appels)} appels nommés {'/'.join(sorted(noms))} au lieu de {info['appels_par_fichier'][chemin]}"
+        i, j = info["positions"][str(site)]
+        a = appels[rang]
+        textes = [ast.unparse(a.args[k]) if k < len(a.args) else None for k in (i, j)]
+        if textes != info["attendus"][str(site)]:
+            fautifs.append(f"#{site} l. {a.lineno}")
+    if fautifs:
+        return False, f"{len(fautifs)} sur {len(sites)} dans le mauvais ordre : " + ", ".join(fautifs[:6])
+    return True, f"{len(sites)} appels dans l'ordre de la définition"
 
 
 def compiler(env) -> tuple[bool, str, int]:
@@ -287,8 +377,14 @@ def verifier(env, cadre, racine: bool) -> list[dict]:
     if racine and env.lanceur_de_tests is not None:
         debut = time.perf_counter()
         r = env.lanceur_de_tests(env)
-        sortie.append(verification("pytest", r["ok"], r["détail"], debut, exécuteur="pytest", empreinte=r["empreinte"], tests=r["tests"],
-                                   pytest_secondes=r.get("secondes", 0.0), en_cache=r.get("en_cache", False)))
+        detail, trace = r["détail"], []
+        if env.tache["but"]["sorte"] == "corriger_test" and r.get("cassés"):
+            # lire l'échec : les fonctions que la trace du premier test cassé nomme, écrites comme faits à faire de la racine
+            trace = trace_de_l_echec(env, r["messages"].get(r["cassés"][0], ""))
+            if trace:
+                detail += " ; trace : " + " ← ".join(f"#{f} {env.nom_de(f)}" for f in trace[:4])
+        sortie.append(verification("pytest", r["ok"], detail, debut, exécuteur="pytest", empreinte=r["empreinte"], tests=r["tests"],
+                                   pytest_secondes=r.get("secondes", 0.0), en_cache=r.get("en_cache", False), à_faire=trace))
     return sortie
 
 
@@ -303,7 +399,10 @@ def lancer_pytest(copie: Path, textes: dict[str, str], cibles: list[str], delai:
     (junit), la dernière ligne de pytest, la durée, et l'empreinte (textes + cibles). Gardé sur le disque par empreinte."""
     # un fichier écrit tel qu'il est déjà dans la copie ne change rien : il sort de l'empreinte (le même état, le même verdict)
     textes = {c: x for c, x in textes.items() if not ((copie / c).exists() and (copie / c).read_text(encoding="utf-8") == x)}
-    marque = empreinte({**textes, "\0cibles": " ".join(cibles)})
+    # une copie hors de `data/reflexion/` (le petit projet d'un test) entre dans l'empreinte : deux projets aux mêmes noms de fichiers
+    # n'ont pas les mêmes tests ; les instantanés et les commits gardent l'empreinte du jeu v1 (son cache sert encore)
+    hors = {} if Path(copie).resolve().is_relative_to(DOSSIER.resolve()) else {"\0copie": str(Path(copie).resolve())}
+    marque = empreinte({**textes, "\0cibles": " ".join(cibles), **hors})
     cache = CACHE_PYTEST / f"{marque}.json"
     if cache.exists():
         return {**json.loads(cache.read_text(encoding="utf-8")), "en_cache": True}
@@ -324,7 +423,7 @@ def lancer_pytest(copie: Path, textes: dict[str, str], cibles: list[str], delai:
             fin = lignes[-1] if lignes else processus.stderr[-200:]
         except subprocess.TimeoutExpired:
             fin = f"plus de {delai} s"
-        verdicts = {}
+        verdicts, messages = {}, {}
         if junit.exists():
             for cas in ET.parse(junit).getroot().iter("testcase"):
                 nom = f"{cas.get('classname', '')}::{cas.get('name')}"
@@ -332,8 +431,11 @@ def lancer_pytest(copie: Path, textes: dict[str, str], cibles: list[str], delai:
                 for enfant in cas:
                     if enfant.tag in ("failure", "error", "skipped"):
                         etat = {"failure": "failed"}.get(enfant.tag, enfant.tag)
+                        if enfant.tag != "skipped":          # la trace de l'échec (les cadres « fichier.py:ligne: »), pour la lire
+                            messages[nom] = (enfant.text or enfant.get("message") or "")[-6000:]
                 verdicts[nom] = VERDICTS.get(etat, etat)
-        resultat = {"verdicts": verdicts, "ligne": fin, "secondes": round(time.perf_counter() - debut, 2), "empreinte": marque}
+        resultat = {"verdicts": verdicts, "messages": messages, "ligne": fin, "secondes": round(time.perf_counter() - debut, 2),
+                    "empreinte": marque}
         CACHE_PYTEST.mkdir(parents=True, exist_ok=True)
         cache.write_text(json.dumps(resultat, ensure_ascii=False), encoding="utf-8")
         return {**resultat, "en_cache": False}
@@ -341,34 +443,117 @@ def lancer_pytest(copie: Path, textes: dict[str, str], cibles: list[str], delai:
         shutil.rmtree(dossier, ignore_errors=True)
 
 
-def lanceur(copie: Path, cibles: list[str], originaux: dict[str, str]):
+DELAI_DE_RECHERCHE = 60      # secondes : un essai d'inversion peut faire une boucle infinie (`while i < n` → `while i <= n`)
+
+
+def lanceur(copie: Path, cibles: list[str], originaux: dict[str, str], reference: dict[str, str] | None = None, delai: int = 600):
     """Le lanceur de tests d'une tâche : pytest sur `cibles` avec les fichiers touchés rendus par la version ; « ok » quand aucun test qui
-    réussit sur l'original (la ligne de base, lancée une fois) n'échoue sur la version.
+    réussit sur le code de référence (la ligne de base, lancée une fois par liste de cibles) n'échoue sur la version.
 
-    `originaux` : chemin → texte d'origine de chaque fichier que la tâche peut toucher (la ligne de base les écrit tels quels)."""
-    base = {}
+    `originaux` : chemin → texte de départ de chaque fichier que la tâche peut toucher (écrit tel quel quand la version ne l'a pas touché :
+    pour une tâche à faute injectée, le texte fautif) ; `reference` : les textes de la ligne de base (le code juste ; par défaut
+    `originaux`). `lancer(env, cibles=…)` lance d'autres cibles (les tests cassés seuls, par leur identifiant pytest). `delai` : au-delà,
+    pytest est arrêté et rien n'a tourné (un échec)."""
+    bases: dict[tuple, dict] = {}
+    reference = originaux if reference is None else reference
 
-    def lancer(env) -> dict:
-        if not cibles:                                     # sans cible, pytest lancerait tout `tests/` : rien n'est lancé
+    def lancer(env, cibles_=None) -> dict:
+        cibles_ = list(cibles if cibles_ is None else cibles_)
+        if not cibles_:                                    # sans cible, pytest lancerait tout `tests/` : rien n'est lancé
             return {"ok": True, "détail": "aucun fichier de test rapide ne vise ce code", "tests": {}, "empreinte": None, "secondes": 0.0,
-                    "en_cache": False}
-        if not base:
-            base.update(lancer_pytest(copie, originaux, cibles))
+                    "en_cache": False, "messages": {}, "cassés": []}
+        cle = tuple(cibles_)
+        if cle not in bases:
+            bases[cle] = lancer_pytest(copie, reference, cibles_)
+        base = bases[cle]
         textes = {env.monde.chemin_du_fichier(f): env.m.render_source(f, env.v_code) for f in env.fichiers_touches()}
         textes = {**originaux, **textes}
-        r = lancer_pytest(copie, textes, cibles)
+        r = lancer_pytest(copie, textes, cibles_, delai=delai)
         reussis_avant = {n for n, v in base["verdicts"].items() if v == "réussi"}
         casses = sorted(n for n, v in r["verdicts"].items() if v != "réussi" and n in reussis_avant)
         compte = {v: list(r["verdicts"].values()).count(v) for v in ("réussi", "échoué", "erreur", "sauté")}
         detail = ", ".join(f"{k} {n}" for k, n in compte.items() if n) or r["ligne"][:80]
         if casses:
-            detail = f"{len(casses)} tests cassés ({casses[0]}) ; " + detail
+            test = noeud_du_test(env, casses[0])
+            detail = f"{len(casses)} tests cassés ({casses[0]}" + (f" #{test}" if test is not None else "") + ") ; " + detail
         if not r["verdicts"] and base["verdicts"]:
             detail = "aucun test n'a tourné : " + r["ligne"][:120]
         ok = not casses and (bool(r["verdicts"]) or not base["verdicts"])
         return {"ok": ok, "détail": detail, "tests": r["verdicts"], "empreinte": r["empreinte"], "secondes": r["secondes"],
-                "en_cache": r["en_cache"]}
+                "en_cache": r["en_cache"], "messages": r.get("messages", {}), "cassés": casses}
     return lancer
+
+
+def noeud_du_test(env, nom: str) -> int | None:
+    """La fonction de test d'un nom de junit (« tests.test_dates::test_est_date », « tests.test_x.TestY::test_z[1] ») dans la base de la
+    tâche ; rien si elle n'y est pas (un test engendré, une méthode d'une classe imbriquée)."""
+    classe, _, nom_du_test = nom.partition("::")
+    nom_du_test = nom_du_test.split("[", 1)[0]
+    morceaux = classe.split(".")
+    for k in range(len(morceaux), 0, -1):
+        chemin = "poc/" + "/".join(morceaux[:k]) + ".py"
+        if chemin in env.monde.fichiers:
+            try:
+                return env.monde.repondeur.calque(chemin, ".".join(morceaux[k:] + [nom_du_test]))
+            except Exception:  # noqa: BLE001 — un nom que la base n'a pas
+                return None
+    return None
+
+
+def identifiant_pytest(nom: str, fichiers: dict) -> str:
+    """Le nom de junit → l'identifiant que pytest prend en argument : « tests.test_x.TestY::test_z » → « tests/test_x.py::TestY::test_z »."""
+    classe, _, nom_du_test = nom.partition("::")
+    morceaux = classe.split(".")
+    for k in range(len(morceaux), 0, -1):
+        chemin = "/".join(morceaux[:k]) + ".py"
+        if "poc/" + chemin in fichiers:
+            return "::".join([chemin, *morceaux[k:], nom_du_test])
+    return f"{classe.replace('.', '/')}.py::{nom_du_test}"
+
+
+CADRE = re.compile(r"^(\S+\.py):(\d+): ", re.M)
+
+
+def trace_de_l_echec(env, message: str) -> list[int]:
+    """Les fonctions de la base hors de `tests/` que la trace d'un échec nomme (les cadres « ingestion/dates.py:42: in est_date »), la plus
+    profonde d'abord : la fonction qui contient la ligne, lue dans le texte que la version rend. Une faute qui lève une exception est dans
+    l'une d'elles ; une assertion fausse n'en nomme aucune (le seul cadre est le test)."""
+    sortie = []
+    for chemin, ligne in reversed(CADRE.findall(message)):
+        chemin = "poc/" + chemin.removeprefix("./")
+        if chemin not in env.monde.fichiers or chemin.startswith("poc/tests/"):
+            continue
+        f = fonction_de_la_ligne(env, chemin, int(ligne))
+        if f is not None and f not in sortie:
+            sortie.append(f)
+    return sortie
+
+
+def fonction_de_la_ligne(env, chemin: str, ligne: int) -> int | None:
+    """La fonction (calque) la plus proche qui contient cette ligne du fichier rendu ; rien au niveau du module."""
+    try:
+        arbre = ast.parse(rendu(env, chemin))
+    except SyntaxError:
+        return None
+    meilleure = None
+
+    def descendre(noeud, noms):
+        nonlocal meilleure
+        for enfant in ast.iter_child_nodes(noeud):
+            if isinstance(enfant, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                qualifie = noms + [enfant.name]
+                if enfant.lineno <= ligne <= (enfant.end_lineno or enfant.lineno) and not isinstance(enfant, ast.ClassDef):
+                    meilleure = qualifie
+                descendre(enfant, qualifie)
+            else:
+                descendre(enfant, noms)
+    descendre(arbre, [])
+    if meilleure is None:
+        return None
+    try:
+        return env.monde.repondeur.calque(chemin, ".".join(meilleure))
+    except Exception:  # noqa: BLE001 — une fonction que la base nomme autrement (deux définitions du même nom)
+        return None
 
 
 def durees_des_tests(copie: Path, fichiers: list[str], processus: int = 4, delai: int = 120) -> dict[str, float]:

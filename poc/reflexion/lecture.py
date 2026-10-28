@@ -19,7 +19,8 @@ from pathlib import Path
 from code_python.analyseur import RACINE_POC
 from reflexion.environnement import SORTES, VERBES
 
-JEU = RACINE_POC / "data" / "jeux" / "reflexion"
+JEU = RACINE_POC / "data" / "jeux" / "reflexion"            # le jeu v1 (PLAN-REFLEXION §10.9)
+JEU_V2 = RACINE_POC / "data" / "jeux" / "reflexion-v2"      # le jeu v2 : les familles du §10 et les tâches de recherche (§11)
 # une sorte par action, l'opération éclatée par verbe (le pilote choisit d'abord la sorte, puis ses pointeurs)
 SORTES_DU_PILOTE = tuple([s for s in SORTES if s != "op"] + [f"op:{v}" for v in VERBES])
 
@@ -61,4 +62,4 @@ def exemples(split: str, dossier: Path = JEU):
             yield {"tâche": t["id"], "famille": t["famille"], "pas": k, "profondeur": pas["profondeur"], "fenêtre": pas["fenêtre"],
                    "éléments": pas["éléments"], "masque_sortes": masque_des_sortes(pas["permis"]), "permis": pas["permis"],
                    "sorte": sorte_du_pas(pas), "gabarit": pas["pointée"]["gabarit"], "pointeurs": pas["pointée"]["pointeurs"],
-                   "dans_le_masque": pas["dans_le_masque"], "retour": pas["retour"]}
+                   "dans_le_masque": pas["dans_le_masque"], "retour": pas["retour"], "issue": t.get("issue")}

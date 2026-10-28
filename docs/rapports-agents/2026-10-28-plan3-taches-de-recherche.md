@@ -67,3 +67,40 @@ Les lectures ajoutées pour les tâches de recherche (même pas) :
 
 Tests : `tests/test_reflexion_masque.py` (4 verts : copier un appel, un opérateur, une partie retirée et insérée ; un nœud délié pointable ;
 lecteurs, appelés, membres).
+
+### 2.4 — Un incident : l'analyseur modifié en cours de travail (05 h 45)
+
+Après le commit `e1d7a0f`, 3 tests de `test_reflexion_environnement.py` échouaient dans l'arbre de travail (« noeud inexistant » à la
+deuxième opération d'une tâche). Cause : un autre agent a des modifications NON commitées dans `poc/code_python/` (`analyseur.py`,
+`convention.py`, `differences.py`, `vers_v3.py`), que mes tests importent vivantes. Vérifié sur un arbre propre au commit
+(`git worktree add --detach` dans le scratchpad, `poc/data` et `.venv` en liens) : 13 / 13 verts. Depuis, les tests et le jeu tournent
+dans cet arbre propre, où `code_python` est celui d'un commit ; mes fichiers y sont recopiés avant chaque lancement. Le résumé du jeu note
+le commit de l'arbre (`code de l'analyseur`) : son `git status` de `poc/code_python` y est vide.
+
+Une faute de ma part : le commit `e1d7a0f` est parti alors que la commande des tests rendait ces 3 échecs (le `tail` a masqué le code de
+sortie). Le code de ce commit est vert sur l'arbre propre ; depuis, je lis le résultat des tests avant de committer.
+
+### 2.5 — Les APIs takalaya arrivées (`origin/main` `6d9d00b`), essayées sur mon module (06 h 00)
+
+Mon module : takalaya cloné dans le scratchpad (aucune écriture dans `takalaya/`), `cargo build --release --features python` (23 s),
+copié dans `poc/data/reflexion/takalaya-6d9d00b/takalaya.so`. Avec lui, les 18 tests de réflexion passent.
+
+1. **`structure_parent(n)` (D110) à la place de `Monde.parent`** (l'index fichier par fichier, 24 s pour `poc/`) : comparés sur les
+   374 408 nœuds des fichiers de `poc/` (base de 490 042 ids) : **5 225 différents**. 4 992 sont des parties d'un calque rangées dans le
+   calque au-dessus, pour lesquelles `structure_parent` ne rend rien : le `nom` d'une fonction (3 790 : `def f` — le nom est rangé dans le
+   fichier, la fonction le vise par `nom`), son annotation de retour (`retour` : 667 accès indicés, 323 littéraux, 172 opérations…), ses
+   décorateurs (`décorateur#1`), les bases d'une classe (`base#1`). Les 206 autres : un fichier sous un dossier (`membre#1`), que l'index
+   n'a pas (sans effet : l'environnement ne demande pas le parent d'un calque). **Non adopté** : la vue (« dans : ») et la navigation
+   perdraient ces parents. Le cas à donner à l'agent takalaya : `def f(x) -> int:` — le parent de `int` est `(f, retour)`, celui du nom
+   `f` est `(f, nom)` ; la règle de D110 (« le calque où n est rangé s'il le vise ») ne les voit pas, parce que ces nœuds sont rangés dans
+   le fichier, pas dans `f`. L'API coûte 0,32 s pour les 374 408 nœuds (l'index : 24 s).
+2. **`version_links_typed(v, n)` (D109) à la place de `Etape.liens`** (les parties d'un calque vues à travers la version) : comparées à
+   chaque appel de `Environnement.parties` pendant les 18 tests (2 639 lectures d'un calque) : 1 279 ont les mêmes parties dans un autre
+   ordre (l'ordre se recalcule), **359 ont d'autres parties** : après un `remplacer` dans une instruction (un appel neuf dans
+   `total = double(x) + …`), takalaya montre au rang `corps#1` l'instruction reconstruite (D78 : l'arbre suit le texte, un id neuf) là
+   où l'environnement montre l'instruction de la base (#2302) et, dans sa vue, « remplacé dans la version par ». **Non adopté** : les
+   vues changeraient d'ids, les trajectoires ne seraient plus identiques. Adopter D78 dans la fenêtre est une décision de conception
+   (la vue montrerait le nœud reconstruit), pas un remplacement de contournement.
+3. `rewind_to` (D111), `import_schema` (D115) : pas employés. Le schéma de réflexion redéclaré à la place d'`import_schema` change le
+   nombre d'ids alloués, donc tous les ids des nœuds neufs (`$1 = #490131`) : les trajectoires ne pourraient pas être identiques ;
+   `rewind_to` ne sert pas tant que chaque sous-tâche garde son essai avant d'être rendue (la discipline du §10.2).

@@ -159,7 +159,9 @@ def fenetre(env) -> str:
     resultats = env.journal.membres(cadre.calque, "résultat")
     if resultats:
         verdicts = [env.journal.valeur(f, "verdict") for f in resultats]
-        lignes.append(f"RENDU {len(resultats)} sous-tâches : {verdicts.count('fait')} faites, {len(resultats) - verdicts.count('fait')} échecs")
+        lus = "".join(f", {verdicts.count(v)} {v}" for v in ("lu", "non_lu") if v in verdicts)     # les vérifications de lecteur
+        echecs = len(resultats) - verdicts.count("fait") - verdicts.count("lu") - verdicts.count("non_lu")
+        lignes.append(f"RENDU {len(resultats)} sous-tâches : {verdicts.count('fait')} faites, {echecs} échecs{lus}")
         for fait in resultats[-RESUMES_MONTRES:]:
             lignes.append(couper("  " + env.journal.rendre(fait)))
     lignes.append("NŒUD")

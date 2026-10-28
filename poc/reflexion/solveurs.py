@@ -653,12 +653,20 @@ def solveur_commit(rec: Enregistreur, tache: dict) -> None:
 SOLVEURS = {"paramètre": solveur_parametre, "renommage": solveur_renommage, "remplacement": solveur_remplacement, "commit": solveur_commit}
 
 
+def solveur(famille: str):
+    """Le solveur d'une famille (celles du §10 ici, celles de la recherche dans `recherche.py`)."""
+    if famille in SOLVEURS:
+        return SOLVEURS[famille]
+    from reflexion.recherche import SOLVEURS_DE_RECHERCHE
+    return SOLVEURS_DE_RECHERCHE[famille]
+
+
 def resoudre(env: Environnement, tache: dict, avec_fenetres: bool = True) -> dict:
     """Joue le solveur de la famille de la tâche ; rend la trajectoire (les pas) et son bilan."""
     rec = Enregistreur(env, avec_fenetres)
     debut = time.perf_counter()
     try:
-        SOLVEURS[tache["famille"]](rec, tache)
+        solveur(tache["famille"])(rec, tache)
         erreur = None
     except Exception as e:  # noqa: BLE001 — un défaut du solveur ou de l'environnement est un résultat, compté
         erreur = f"{type(e).__name__}: {str(e)[:300]}"
