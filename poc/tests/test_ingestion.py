@@ -209,6 +209,51 @@ def test_ingestion_parallele_par_lots_nommes_donne_la_meme_base(tmp_path, monkey
     assert bases[0] == bases[1] == bases[2]
 
 
+def test_ingestion_sequentielle_lit_le_lecteur_du_paragraphe(tmp_path, monkeypatch):
+    """L'ingestion à un processus (`ingerer_parallele(…, 1)`, le chemin de `--processus-ingestion 1`) pose la part en cours comme un
+    ouvrier : la règle du lecteur au niveau du paragraphe lit les prédictions de la part et écrit ses faits ; la base est celle du
+    parallèle à 2 ouvriers, octet pour octet, avec le même rapport. Jusqu'au 28 octobre 2026, le séquentiel passait par `ingerer`, qui ne
+    pose pas la part : le fait du lecteur manquait (c'est ce que vérifie le témoin `ingerer` ici)."""
+    import gzip
+    import json
+    from cortex.analyse import ecrire_analyse
+    from ingestion.vers_takalaya import compter_groupes_parallele, documents_analyses, ingerer, ingerer_parallele
+    monkeypatch.delenv("CORTEX_LECTEUR_PARAGRAPHE_DOSSIER", raising=False)
+    monkeypatch.delenv("CORTEX_LECTEURS", raising=False)
+    dossier = tmp_path / "analyse"
+    dossier.mkdir()
+    textes = ["The Mask of Fu Manchu is a 1932 adventure film.", "Cats do not eat vegetables.",
+              "Il ladro di Bagdad is a 1961 Italian film. It was written by Nino Stresa."]
+    assert ecrire_analyse(textes[:2], dossier / "part0000.gz") == 2 and ecrire_analyse(textes[2:], dossier / "part0001.gz") == 1
+    titres = ["The Mask of Fu Manchu", "Cat", "Il ladro di Bagdad"]
+    predictions = dossier / "lecteur_paragraphe"   # le dossier V1 (pas de seuils V2 dans ce dossier de parts)
+    predictions.mkdir()
+    (predictions / "seuils.json").write_text(json.dumps({"seuils": {"director": 0.5}}), encoding="utf-8")
+    faits = {"part0000": [("The Mask of Fu Manchu", [["titre", "director", "Charles Brabin", "nom", 0.97]])],
+             "part0001": [("Il ladro di Bagdad", [["titre", "director", "Giuseppe Vari", "nom", 0.98]])]}
+    for part, documents in faits.items():
+        with gzip.open(predictions / f"{part}.jsonl.gz", "wt", encoding="utf-8") as f:
+            for titre, liste in documents:
+                f.write(json.dumps({"titre": titre, "faits": liste}) + "\n")
+    groupes, documents_par_part, _ = compter_groupes_parallele(dossier, 2, 1)
+    assert (groupes, documents_par_part) == compter_groupes_parallele(dossier, 2, 2)[:2] and documents_par_part == [2, 1]
+    fichiers, rapports = [], []
+    for processus in (1, 2):
+        base = takalaya.Takalaya("en", **FAMILLES)
+        rapport = ingerer_parallele(base, dossier, titres, groupes, documents_par_part, processus)
+        rapport.pop("memoire_ouvrier_mo"), rapport.pop("duree_decodage_s"), rapport.pop("duree_ecriture_s")
+        rapports.append(rapport)
+        direct, agent, patient = base.id("direct"), base.vocabulary_id("agent"), base.vocabulary_id("patient")
+        for realisateur, film in (("giuseppe vari", "il ladro di bagdad"), ("charles brabin", "the mask of fu manchu")):
+            assert base.find(direct, [(agent, base.id(realisateur)), (patient, base.id(film))]) is not None, (processus, realisateur)
+        base.save(str(tmp_path / f"p{processus}.rkyv"))
+        fichiers.append((tmp_path / f"p{processus}.rkyv").read_bytes())
+    assert rapports[0] == rapports[1] and fichiers[0] == fichiers[1]
+    temoin = takalaya.Takalaya("en", **FAMILLES)   # `ingerer` sur les mêmes documents : sans part en cours, le lecteur n'écrit rien
+    ingerer(temoin, documents_analyses(dossier), titres, groupes)
+    assert temoin.id("giuseppe vari") is None
+
+
 def test_ingestion_par_tranches_donne_la_meme_base(tmp_path):
     """Les tâches de la passe 2 coupées en tranches de documents (au plus 2 documents ou 12 mots), avec le texte brut du corpus : même
     rapport et même fichier sauvé que la version séquentielle ; les tailles par document viennent de la passe 1."""

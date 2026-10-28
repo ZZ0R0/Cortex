@@ -113,7 +113,7 @@ MODE_PAR_DEFAUT = "union"
 JUGES_MINIMUM = 30
 PRECISION_MINIMUM = 0.90
 
-_ETAT: dict = {"part": None, "documents": None, "seuils": None, "precisions": None, "force": None, "schema": None}
+_ETAT: dict = {"part": None, "documents": None, "seuils": None, "precisions": None, "force": None, "schema": None, "dossier_seuils": None}
 
 
 def mode() -> str:
@@ -201,6 +201,8 @@ def document_courant(titre: str | None) -> dict | None:
         return None
     if part != _ETAT["part"]:
         _ETAT["part"], _ETAT["documents"] = part, {}
+        if _ETAT["dossier_seuils"] != Path(part).parent:   # les seuils du dossier de CETTE part, pas ceux d'une source lue avant (ou forcés)
+            _ETAT["seuils"], _ETAT["dossier_seuils"] = None, Path(part).parent
         _charger_seuils_si_besoin()
         fichier = Path(part).parent / dossier_des_predictions(part) / (Path(part).name.removesuffix(".gz") + ".jsonl.gz")
         if fichier.exists():

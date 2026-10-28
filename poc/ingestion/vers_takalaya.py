@@ -33,6 +33,7 @@ Ils sont écrits dans `<sortie>.rapport.json`, avec un échantillon lisible dans
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import re
 import sys
@@ -1065,7 +1066,12 @@ def decouper_parties(parts_ids: list[tuple[int, int]], parties_max: int) -> list
 
 
 def ingerer(base, documents: Iterable[list[Mot]], titres: list[str] | None, groupes_connus: set[str]) -> dict:
-    """Passe 2 : tous les documents dans la base. Rend le rapport de l'ingestion."""
+    """Passe 2 : tous les documents dans la base. Rend le rapport de l'ingestion.
+
+    Pour des documents qui ne viennent pas d'une part d'analyse (des phrases analysées à la main, un test) : la part en cours et le texte
+    brut ne sont pas posés, donc les règles qui lisent les prédictions d'une part (les lecteurs appris, `regles/lecteur_appris.py`,
+    `regles/lecteur_paragraphe.py`) n'écrivent rien sauf prédictions forcées. L'ingestion d'un dossier de parts, même à un processus,
+    passe par `ingerer_parallele` (le script : `main`), qui les pose."""
     ing = Ingestion(base, groupes_connus)
     n = -1
     for n, mots in enumerate(documents):
@@ -1154,7 +1160,7 @@ def compter_groupes_parallele(dossier_parts: Path, seuil: int, processus: int,
     Exemple : sur les 512 parts des contextes de 2Wiki, 6 processus, rend les mêmes 64 750 groupes que `compter_groupes`, et
     `[107, 108, …]` : la part 0 a 107 documents — c'est ce qui permet à la passe 2 de donner à chaque part ses titres.
     Ce qu'elle fait : un compteur par part dans les ouvriers (`_travail_groupes`), sommés dans le principal — la somme ne dépend pas
-    de l'ordre ; le seuil et `forme_utile` s'appliquent sur la somme, comme dans `compter_groupes` (un groupe vu une fois dans chacune
+    de l'ordre ; avec un seul processus, les mêmes `_travail_groupes` tournent ici, sans bassin ; le seuil et `forme_utile` s'appliquent sur la somme, comme dans `compter_groupes` (un groupe vu une fois dans chacune
     de 300 parts compte 300). Avec `tailles` (une liste), y ajoute pour chaque part le nombre de mots de chacun de ses documents
     (`array("I")`).
     """
@@ -1164,9 +1170,13 @@ def compter_groupes_parallele(dossier_parts: Path, seuil: int, processus: int,
     compteur: Counter[str] = Counter()
     documents_par_part: list[int] = []
     pic = 0.0
-    with mp.Pool(processus) as pool:
-        for n, partiel, memoire, tailles_part in _resultats_en_ordre(pool, _travail_groupes, [str(p) for p in parts],
-                                                                     TACHES_EN_VOL_PAR_PROCESSUS * processus):
+    with contextlib.ExitStack() as pile:
+        if processus <= 1:   # un processus : les mêmes tâches, lues ici, dans le même ordre (la somme ne dépend pas de l'ordre)
+            resultats = map(_travail_groupes, [str(p) for p in parts])
+        else:
+            pool = pile.enter_context(mp.Pool(processus))
+            resultats = _resultats_en_ordre(pool, _travail_groupes, [str(p) for p in parts], TACHES_EN_VOL_PAR_PROCESSUS * processus)
+        for n, partiel, memoire, tailles_part in resultats:
             documents_par_part.append(n)
             if tailles is not None:
                 tailles.append(array("I", tailles_part))
@@ -1376,14 +1386,15 @@ def ingerer_parallele(base, dossier_parts: Path, titres: list[str] | None, group
     des parts précédentes (`documents_par_part`, compté à la passe 1), et, avec `corpus`, le décalage en octets de sa première ligne
     (`decalages` : un par tranche, dans l'ordre, `decalages_des_parts` sur les tailles des tranches) ; les résultats reviennent dans
     l'ordre des tranches (`_resultats_en_ordre`), donc des parts puis des documents, et `Ingestion.appliquer` écrit chaque document dans
-    l'ordre. Avec un seul processus demandé, la version séquentielle est appelée.
+    l'ordre. Avec un seul processus demandé, les MÊMES tâches sont calculées dans ce processus, l'une après l'autre (`_resultats_ici`) :
+    la part en cours et le texte brut sont posés comme dans un ouvrier, donc la base est celle du parallèle, octet pour octet. (Jusqu'au
+    28 octobre 2026, un processus appelait `ingerer`, qui ne pose pas la part en cours : la règle du lecteur appris au niveau du
+    paragraphe n'écrivait rien et la base séquentielle n'était pas la canonique.)
     """
     import multiprocessing as mp
     parts = parts_a_lire(dossier_parts, parts_max, parts_debut)
     if len(documents_par_part) != len(parts):
         raise ValueError(f"{len(documents_par_part)} comptes de documents pour {len(parts)} parts")
-    if processus <= 1:
-        return ingerer(base, documents_analyses(dossier_parts, parts_max, parts_debut), titres, groupes_connus)
     ing = Ingestion(base, groupes_connus)
     bornes = taches_d_ingestion(documents_par_part, tailles, documents_max, mots_max)
     if corpus is not None and decalages is not None and len(decalages) != len(bornes):
@@ -1394,7 +1405,8 @@ def ingerer_parallele(base, dossier_parts: Path, titres: list[str] | None, group
         titres_tranche = titres[debut_part[k] + a:debut_part[k] + b] if titres else []
         texte = (str(corpus), decalages[i]) if corpus is not None and decalages is not None else (None, None)   # le texte brut (la ponctuation)
         taches.append((str(parts[k]), titres_tranche, *texte, a, b))
-    affinite = fixer_l_ecrivain_numa()   # l'écrivain et la base sur le nœud 0 pendant la passe ; rendu à la fin
+    # l'écrivain et la base sur le nœud 0 pendant la passe ; rendu à la fin (un seul processus : rien à séparer, rien n'est fixé)
+    affinite = fixer_l_ecrivain_numa() if processus > 1 else None
     try:
         resultat = _ecrire_en_parallele(ing, taches, processus, groupes_connus)
     finally:
@@ -1425,12 +1437,16 @@ def _ecrire_en_parallele(ing: "Ingestion", taches: list, processus: int, groupes
     temps = ing.temps_ecrivain   # (décodage des paquets, écriture) en secondes de mur : le rapport, `duree_decodage_s` et `duree_ecriture_s`
     # l'écriture par lots nommés se fait dans un fil à part, une tâche à la fois, dans l'ordre : `write_batch` relâche le GIL pendant
     # qu'il écrit, et le fil principal décode (`pickle.loads`) la tâche suivante pendant ce temps (rapport d'écriture §8.4)
-    with execution.pool_fork(processus, initializer=_init_operations,
-                             initargs=(groupes_connus, NOMS_A_CHIFFRES, CLES_PARTAGEES, ids_fixes)) as pool, \
-            ThreadPoolExecutor(1, thread_name_prefix="ecrivain") as fil_ecrivain:
+    with contextlib.ExitStack() as pile:
+        if processus <= 1:   # un processus : les mêmes tâches calculées ici, une à la fois (la suivante pendant que le fil écrit)
+            resultats = _resultats_ici(taches, groupes_connus, ids_fixes)
+        else:
+            pool = pile.enter_context(execution.pool_fork(processus, initializer=_init_operations,
+                                                          initargs=(groupes_connus, NOMS_A_CHIFFRES, CLES_PARTAGEES, ids_fixes)))
+            resultats = _resultats_en_ordre(pool, _travail_operations, taches, TACHES_EN_VOL_PAR_PROCESSUS * processus)
+        fil_ecrivain = pile.enter_context(ThreadPoolExecutor(1, thread_name_prefix="ecrivain"))
         en_cours = None
-        for (paquet, memoire), (_, titres_part, *_) in zip(
-                _resultats_en_ordre(pool, _travail_operations, taches, TACHES_EN_VOL_PAR_PROCESSUS * processus), taches):
+        for (paquet, memoire), (_, titres_part, *_) in zip(resultats, taches):
             pic = max(pic, memoire)
             t0 = time.perf_counter()
             operations_part = pickle.loads(paquet)
@@ -1454,6 +1470,28 @@ def _ecrire_en_parallele(ing: "Ingestion", taches: list, processus: int, groupes
         if en_cours is not None:
             ecrits += en_cours.result()
     return ecrits, pic
+
+
+def _resultats_ici(taches: list, groupes_connus: set[str], ids_fixes: tuple[int, int, int] | None) -> Iterator[tuple[bytes, float]]:
+    """Les résultats de `_travail_operations` pour chaque tâche, calculés dans CE processus, dans l'ordre : l'ingestion à un seul processus.
+
+    À quoi ça sert : que la base séquentielle soit celle du parallèle, octet pour octet. Le contexte d'un ouvrier (`_CONTEXTE_INGESTION` :
+    groupes indexés, `lg_max`, ids fixes de l'écriture par lots nommés, puis, posés par `_travail_operations`, la part en cours et le texte
+    brut du document) est posé ici comme `_init_operations` le pose dans un ouvrier ; les titres à chiffres et les formes courtes partagées
+    sont déjà ceux de ce processus. Exemple : sur 2wiki-contextes, `--processus-ingestion 1` donne le fichier de `--processus-ingestion 40`.
+    Ce qu'elle fait : pose le contexte, rend les résultats un à un (le suivant n'est calculé qu'à la demande : une tâche en mémoire à la
+    fois), puis remet le contexte d'avant (le processus continue : une passe de lecture, un test).
+    """
+    avant = dict(_CONTEXTE_INGESTION)
+    charger_regles()
+    connus, index = index_groupes(groupes_connus)
+    _CONTEXTE_INGESTION.update(groupes_connus=connus, lg_max=index["lg_max"], ids_fixes=ids_fixes)
+    try:
+        for tache in taches:
+            yield _travail_operations(tache)
+    finally:
+        _CONTEXTE_INGESTION.clear()
+        _CONTEXTE_INGESTION.update(avant)
 
 
 def taches_d_ingestion(documents_par_part: list[int], tailles: list | None = None, documents_max: int | None = None,
@@ -1604,14 +1642,11 @@ def main(argv: list[str] | None = None) -> None:
     comptes = comptes_par_part(dossier_parts, processus_ingestion) if parts_debut else []
     decalage_titres = sum(comptes[:parts_debut])
     tailles: list = []   # le nombre de mots de chaque document, par part : la passe 2 coupe ses tâches à ~200 000 mots
-    if processus_ingestion > 1:
-        groupes_connus, documents_par_part, memoire_groupes = compter_groupes_parallele(dossier_parts, seuil_groupe, processus_ingestion,
-                                                                                        parts_max, parts_debut, tailles)
-        if comptes and documents_par_part != comptes[parts_debut:parts_debut + len(documents_par_part)]:
-            raise RuntimeError(f"les comptes de {dossier_parts / FICHIER_COMPTES} ne correspondent pas aux parts lues : supprimer le cache")
-    else:
-        groupes_connus, documents_par_part, memoire_groupes = (
-            compter_groupes(documents_analyses(dossier_parts, parts_max, parts_debut), seuil_groupe), [], 0.0)
+    # un seul chemin, quel que soit le nombre de processus : à un processus, les mêmes tâches tournent dans le principal (même base)
+    groupes_connus, documents_par_part, memoire_groupes = compter_groupes_parallele(dossier_parts, seuil_groupe, processus_ingestion,
+                                                                                    parts_max, parts_debut, tailles)
+    if comptes and documents_par_part != comptes[parts_debut:parts_debut + len(documents_par_part)]:
+        raise RuntimeError(f"les comptes de {dossier_parts / FICHIER_COMPTES} ne correspondent pas aux parts lues : supprimer le cache")
     duree_groupes = time.time() - t0
     print(f"│  groupes    {len(groupes_connus):,} groupes nominaux retenus (seuil {seuil_groupe}) en {duree_groupes:.0f} s "
           f"({processus_ingestion} processus ; {len(parts_a_lire(dossier_parts, parts_max, parts_debut))} parts"
@@ -1621,16 +1656,13 @@ def main(argv: list[str] | None = None) -> None:
     del lignes_titres
     t0 = time.time()
     base = takalaya.Takalaya(LANGUE_TEXTES, **FAMILLES)
-    if processus_ingestion > 1:
-        # le texte brut de chaque document, pour la ponctuation que l'analyse a perdue (la parenthèse « (– Saronno, 1355) », PLAN §8.15)
-        taches = taches_d_ingestion(documents_par_part, tailles)
-        decalages = decalages_des_parts(corpus_texte, tailles_des_tranches(taches), decalage_titres) \
-            if corpus_texte.exists() and correction_active("parenthese_brute") else None
-        rapport = ingerer_parallele(base, dossier_parts, titres, groupes_connus, documents_par_part, processus_ingestion, parts_max,
-                                    parts_debut, corpus_texte if decalages is not None else None, decalages, tailles)
-        rapport["taches_ingestion"] = len(taches)
-    else:
-        rapport = ingerer(base, documents_analyses(dossier_parts, parts_max, parts_debut), titres, groupes_connus)
+    # le texte brut de chaque document, pour la ponctuation que l'analyse a perdue (la parenthèse « (– Saronno, 1355) », PLAN §8.15)
+    taches = taches_d_ingestion(documents_par_part, tailles)
+    decalages = decalages_des_parts(corpus_texte, tailles_des_tranches(taches), decalage_titres) \
+        if corpus_texte.exists() and correction_active("parenthese_brute") else None
+    rapport = ingerer_parallele(base, dossier_parts, titres, groupes_connus, documents_par_part, processus_ingestion, parts_max,
+                                parts_debut, corpus_texte if decalages is not None else None, decalages, tailles)
+    rapport["taches_ingestion"] = len(taches)
     duree_ingestion = time.time() - t0
     notions = rapport['notions_internees'] if rapport['notions_internees'] is not None else base.notion_count()
     print(f"│  ingestion  {rapport['evenements']:,} événements ({rapport['evenements_distincts']:,} distincts), "
