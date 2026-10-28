@@ -89,3 +89,38 @@ def takalaya_gele(sha: str = SHA_DU_JEU_V1):
     from code_python.vers_v3 import charger_takalaya_v3
     chemin = dossier_du_gel(sha) / "takalaya.so"
     return charger_takalaya_v3(chemin if chemin.exists() else MODULE_V3)
+
+
+MODULE_DES_TESTS = DOSSIER / "module-des-tests"
+CACHE_PYTEST = DOSSIER / "cache_pytest"
+CHANGEMENT_DU_VENV = "2026-10-28 05:10:33"      # le takalaya.so du `.venv` remplacé (horodatage du fichier) ; l'ancien : `takalaya.so.avant-v3`
+
+
+def isoler_pytest() -> dict:
+    """pytest des tâches avec le module takalaya de l'instantané et un cache à soi (adaptateur, comme `controles.MODULE_DES_TESTS` de
+    l'environnement refondu).
+
+    À quoi ça sert : `controles.lancer_pytest` lance le Python du `.venv` ; son `takalaya.so` a été remplacé le 28 octobre à 05 h 10 ; sur
+    le code d'origine de l'instantané, 4 tests échouent désormais (`test_ingestion::test_evenements_negation_et_liens`…), alors que les
+    lignes de base du cache (clé : les seuls textes) datent d'avant — un test cassé par l'environnement comptait comme cassé par la tâche.
+    Ce qu'elle fait : copie une fois l'ancien module (`takalaya.so.avant-v3` du `.venv`) dans `data/jeux/pilote/code/module-des-tests/`
+    et le met en tête du `PYTHONPATH` des sous-processus ; donne à `controles` un cache à soi (`data/jeux/pilote/code/cache_pytest/`),
+    amorcé avec les seules entrées écrites avant le changement du `.venv` (celles du jeu v1). Rend un petit bilan."""
+    import datetime
+    import os
+    from reflexion import controles
+    source = DEPOT / ".venv" / "lib" / "python3.13" / "site-packages" / "takalaya.so.avant-v3"
+    MODULE_DES_TESTS.mkdir(parents=True, exist_ok=True)
+    if not (MODULE_DES_TESTS / "takalaya.so").exists():
+        shutil.copy2(source, MODULE_DES_TESTS / "takalaya.so")
+    os.environ["PYTHONPATH"] = os.pathsep.join([str(MODULE_DES_TESTS), *filter(None, [os.environ.get("PYTHONPATH")])])
+    amorcees = 0
+    if not CACHE_PYTEST.exists():
+        CACHE_PYTEST.mkdir(parents=True)
+        limite = datetime.datetime.fromisoformat(CHANGEMENT_DU_VENV).timestamp()
+        for f in sorted(controles.CACHE_PYTEST.glob("*.json")):
+            if f.stat().st_mtime < limite:
+                shutil.copy2(f, CACHE_PYTEST / f.name)
+                amorcees += 1
+    controles.CACHE_PYTEST = CACHE_PYTEST
+    return {"module des tests": str(MODULE_DES_TESTS / "takalaya.so"), "cache": str(CACHE_PYTEST), "entrées amorcées": amorcees}

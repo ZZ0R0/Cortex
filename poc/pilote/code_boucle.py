@@ -316,6 +316,8 @@ def main() -> None:
     from pilote.code_demonstrations import DOSSIER, preparer
     from pilote.code_etat import Vocabulaire
     taches = preparer(arguments.jeu)
+    if arguments.jeu == "v1":                     # pytest avec le module de l'instantané et un cache à soi (voir `code_gel.isoler_pytest`)
+        print(code_gel.isoler_pytest(), flush=True)
     _ETAT.update(code_demonstrations._ETAT)          # le monde gelé, l'index, les jetons (les ouvriers en héritent par fork)
     splits = set(arguments.splits.split(","))
     if arguments.commits:
