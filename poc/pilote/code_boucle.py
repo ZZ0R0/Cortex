@@ -176,7 +176,11 @@ def jouer(tache: dict) -> bytes:
     torch.set_num_threads(1)
     from pilote.code_demonstrations import issue, monde_de_la_tache
     pilote = _ETAT["pilote"]
-    monde, tache, tests = monde_de_la_tache(tache)
+    try:
+        monde, tache, tests = monde_de_la_tache(tache)
+    except Exception as e:  # noqa: BLE001 — la préparation (un commit sans texte d'après) : la tâche est comptée, écartée
+        return zlib.compress(pickle.dumps({"id": tache["id"], "famille": tache["famille"], "split": tache["split"], "N": tache.get("N"),
+                                           "erreur": tache.get("erreur"), "exclue": f"{type(e).__name__}: {str(e)[:200]}"}))
     env = Environnement(monde, tache, lanceur_de_tests=tests)
     try:
         bilan = episode(env, pilote, prefixe=_ETAT.get("préfixes", {}).get(tache["id"]))
@@ -249,6 +253,7 @@ def main() -> None:
     parser.add_argument("--limite", type=int, default=None)
     parser.add_argument("--sortie", type=Path, default=None)
     parser.add_argument("--jeu", choices=("v1", "v2"), default="v1")
+    parser.add_argument("--commits", action="store_true", help="seulement les tâches tirées des commits (jamais vues à l'imitation)")
     parser.add_argument("--reprendre-apres-erreur", action="store_true",
                         help="les variantes à erreur injectée : le solveur joue jusqu'à l'échec qui révèle l'erreur, le pilote reprend")
     arguments = parser.parse_args()
@@ -259,6 +264,8 @@ def main() -> None:
     taches = preparer(arguments.jeu)
     _ETAT.update(code_demonstrations._ETAT)          # le monde gelé, l'index, les jetons (les ouvriers en héritent par fork)
     splits = set(arguments.splits.split(","))
+    if arguments.commits:
+        taches = code_demonstrations.taches_de_commits()
     if arguments.reprendre_apres_erreur:
         import gzip
         prefixes = {}
@@ -283,16 +290,20 @@ def main() -> None:
     reseau = charger_reseau(arguments.modele)
     _ETAT["pilote"] = Pilote(reseau, vocabulaire, _ETAT["jetons"])
     print(f"{len(taches)} tâches ; préparation {time.perf_counter() - debut:.0f} s", flush=True)
-    bilans = []
+    bilans, exclues = [], []
     with multiprocessing.get_context("fork").Pool(arguments.processus) as pool:
         for k, brut in enumerate(pool.imap(jouer, taches, chunksize=1)):
-            bilans.append(pickle.loads(zlib.decompress(brut)))
+            b = pickle.loads(zlib.decompress(brut))
+            if b.get("exclue"):
+                exclues.append((b["id"], b["exclue"]))
+                continue
+            bilans.append(b)
             if (k + 1) % 50 == 0:
                 print(f"  {k + 1}/{len(taches)} · {time.perf_counter() - debut:.0f} s · réussies "
                       f"{sum(b['réussie'] for b in bilans)}", flush=True)
     resume = {"modèle": str(arguments.modele), "paramètres": sum(p.numel() for p in reseau.parameters()),
-              "secondes": round(time.perf_counter() - debut), **resumer(bilans)}
-    suffixe = ".reprise" if arguments.reprendre_apres_erreur else ""
+              "secondes": round(time.perf_counter() - debut), "exclues": exclues, **resumer(bilans)}
+    suffixe = ".reprise" if arguments.reprendre_apres_erreur else ".commits" if arguments.commits else ""
     nom = arguments.sortie or MESURES / f"pilote.{arguments.modele.stem.removeprefix('pilote-')}.boucle{suffixe}.{arguments.splits.replace(',', '-')}"
     MESURES.mkdir(parents=True, exist_ok=True)
     Path(f"{nom}.json").write_text(json.dumps(resume, ensure_ascii=False, indent=1, default=str), encoding="utf-8")

@@ -223,9 +223,48 @@ def monde_de_la_tache(tache: dict):
         tests = lanceur(_ETAT["dossier"], tache["cibles_pytest"], {**{c: index.textes[c] for c in tache["touchés"]}, **tache["textes_modifiés"]},
                         {c: index.textes[c] for c in tache["touchés"]}, delai=DELAI_DE_RECHERCHE)
         return monde, tache, tests
+    if tache["famille"] == "commit":                  # le fichier d'avant du commit, ses opérations rejouées (`taches.tache_de_commit`)
+        from reflexion.monde import DOSSIER as DOSSIER_REFLEXION
+        from reflexion.taches import tache_de_commit
+        r = tache_de_commit(tk, tache["paquet"])
+        if r is None:
+            raise ValueError("rejeu sans texte d'après")
+        monde, tache = r
+        return monde, tache, lanceur(DOSSIER_REFLEXION / "commits" / tache["sha"][:12], tache["cibles_pytest"], {})
     if hasattr(monde, "recharger"):
         monde.recharger(tk)
     return monde, tache, lanceur(_ETAT["dossier"], tache["cibles_pytest"], {c: index.textes[c] for c in tache["touchés"]})
+
+
+def taches_de_commits() -> list[dict]:
+    """Les tâches tirées des commits du jeu, comme `reflexion.jeu.main` les ajoute (les fichiers de test lents retirés). Les commits sont
+    ceux dont le jeu a une trajectoire (`commit:<sha>:<chemin>`), lus dans `modifications_git.jsonl` (`paquets_git`) : le filtre de taille
+    du jeu lisait `operations_git.jsonl`, réécrit à 06 h 45 par un autre chantier dans un autre format (il ne retrouve plus rien)."""
+    from code_python.jeu_operations import JEUX, paquets_git
+    from reflexion.monde import DOSSIER as DOSSIER_REFLEXION
+    from reflexion.monde import instantane
+    from reflexion.taches import partage
+    lents = {c for c, d in (_ETAT["index"].durees or {}).items() if d > 15}
+    voulus = set()
+    for split in ("train", "dev", "test"):
+        with gzip.open(_ETAT["jeu"] / f"{split}.jsonl.gz", "rt", encoding="utf-8") as f:
+            for ligne in f:
+                if '"famille": "commit"' in ligne:
+                    voulus.add(json.loads(ligne)["id"])
+    tests = {}
+    for ligne in open(JEUX / "modifications_git.jsonl", encoding="utf-8"):
+        c = json.loads(ligne)
+        if c.get("tests"):
+            tests[c["sha"]] = [x for test in c["tests"] for x in test["commande"].split("pytest -q ", 1)[1].split()]
+    paquets = [{**p, "cibles_pytest": tests[p["sha"]]} for p in paquets_git(JEUX / "modifications_git.jsonl")
+               if p["sha"] in tests and f"commit:{p['sha'][:7]}:{p['chemin']}" in voulus]
+    sortie = []
+    for p in paquets:
+        instantane(p["sha"], DOSSIER_REFLEXION / "commits")
+        p["cibles_pytest"] = [c for c in p["cibles_pytest"] if c.split("::")[0] not in lents]
+        sortie.append({"id": f"commit:{p['sha'][:7]}:{p['chemin']}", "famille": "commit", "split": partage(p["chemin"]), "paquet": p,
+                       "erreur": None, "N": 0, "fichier": p["chemin"]})
+    return sortie
 
 
 def issue(env, tache: dict) -> dict:

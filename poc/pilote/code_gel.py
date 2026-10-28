@@ -54,10 +54,16 @@ def geler(sha: str = SHA_DU_JEU_V1) -> Path:
 
 def lier_le_venv(cible: Path) -> None:
     """`controles.lancer_pytest` lance `RACINE_POC.parent/.venv/bin/python` : dans le gel, `gel-<sha>/.venv` doit mener au vrai `.venv`
-    (sans ce lien, tout pytest qui ne vient pas du cache lève FileNotFoundError — trouvé à la première boucle fermée)."""
+    (sans ce lien, tout pytest qui ne vient pas du cache lève FileNotFoundError — trouvé à la première boucle fermée) ; et `.git` au vrai
+    dépôt (les commits relus par `git show`)."""
     lien = cible / ".venv"
     if not lien.exists():
         lien.symlink_to(DEPOT / ".venv")
+    # `code_python.jeu_operations.paquets_git` lit les commits par `git diff` / `git show` depuis `RACINE_POC.parent` : le dossier du gel
+    # doit mener aux objets du vrai dépôt (lectures seules)
+    lien = cible / ".git"
+    if not lien.exists():
+        lien.symlink_to(DEPOT / ".git")
 
 
 def installer(sha: str = SHA_DU_JEU_V1) -> Path:
