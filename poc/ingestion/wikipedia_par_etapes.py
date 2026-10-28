@@ -43,7 +43,7 @@ SCRIPT_INGESTION = RACINE_POC / "ingestion" / "vers_takalaya.py"
 # Le seuil de récurrence d'un groupe nominal, PAR BASE : 200 vaut pour le corpus entier (19,4 Go) ; une base de 24 parts en est un
 # vingt-et-unième (910 Mo de texte), soit 3,5 fois Wikipédia simplifié (262 Mo, seuil 20). On garde 20 : le régime du simplifié.
 SEUIL_GROUPE = 20
-PROCESSUS_INGESTION = 12
+PROCESSUS_INGESTION = None   # selon la mémoire et les cœurs (`vers_takalaya.processus_pour_ingestion`) ; 12 avant les tâches par tranches
 MEMOIRE_MIN_GO = 8.0
 DISQUE_MIN_GO = 20.0
 
@@ -93,7 +93,7 @@ def construire_base(k: int, debut: int, n: int, dossier_bases: Path, processus: 
     sortie = dossier_bases / f"{nom_base(k)}.rkyv"
     journal = dossier_bases / f"{nom_base(k)}.log"
     commande = [sys.executable, str(SCRIPT_INGESTION), "--source", "wikipedia", "--parts-debut", str(debut), "--parts-max", str(n),
-                "--seuil-groupe", str(seuil), "--processus-ingestion", str(processus), "--sortie", str(sortie)]
+                "--seuil-groupe", str(seuil), *(["--processus-ingestion", str(processus)] if processus else []), "--sortie", str(sortie)]
     t0 = time.time()
     with open(journal, "w", encoding="utf-8") as f:
         code = subprocess.run(commande, stdout=f, stderr=subprocess.STDOUT, cwd=str(RACINE_POC.parent)).returncode
@@ -109,7 +109,7 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     p.add_argument("--bases", default=None, help="les numéros de base à construire (`0`, `3-5`, `0,4,7`) ; défaut : toutes celles qui manquent")
     p.add_argument("--parts-par-base", type=int, default=PARTS_PAR_BASE)
-    p.add_argument("--processus-ingestion", type=int, default=PROCESSUS_INGESTION)
+    p.add_argument("--processus-ingestion", type=int, default=PROCESSUS_INGESTION, help="défaut : selon la mémoire et les cœurs")
     p.add_argument("--seuil-groupe", type=int, default=SEUIL_GROUPE)
     p.add_argument("--dossier", type=Path, default=DOSSIER_BASES, help="où écrire les bases (défaut : data/takalaya/wikipedia/)")
     p.add_argument("--memoire-min-go", type=float, default=MEMOIRE_MIN_GO, help="ne pas lancer une base sous ce seuil de mémoire disponible")

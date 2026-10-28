@@ -168,6 +168,42 @@ def test_ingestion_parallele_donne_la_meme_base(tmp_path):
     assert (tmp_path / "s.rkyv").read_bytes() == (tmp_path / "p.rkyv").read_bytes()   # mêmes ids, dans le même ordre
 
 
+def test_ingestion_par_tranches_donne_la_meme_base(tmp_path):
+    """Les tâches de la passe 2 coupées en tranches de documents (au plus 2 documents ou 12 mots), avec le texte brut du corpus : même
+    rapport et même fichier sauvé que la version séquentielle ; les tailles par document viennent de la passe 1."""
+    from cortex.analyse import ecrire_analyse
+    from ingestion.vers_takalaya import (compter_groupes_parallele, decalages_des_parts, documents_analyses, ingerer, ingerer_parallele,
+                                         tailles_des_tranches, taches_d_ingestion, tranches_d_une_part)
+    dossier = tmp_path / "analyse"
+    dossier.mkdir()
+    textes = ["The United States Army built the dam.", "Cats do not eat vegetables.", "The black cat quickly ate the small mouse in the kitchen.",
+              "Xawery Żuławski (born 22 December 1971 in Warsaw) is a Polish film director.", "He is the son of actress Małgorzata Braunek.",
+              "The Mask of Fu Manchu is a 1932 adventure film directed by Charles Brabin."]
+    assert ecrire_analyse(textes[:4], dossier / "part0000.gz") == 4 and ecrire_analyse(textes[4:], dossier / "part0001.gz") == 2
+    corpus = tmp_path / "corpus.txt"
+    corpus.write_text("".join(t + "\n" for t in textes), encoding="utf-8")
+    titres = ["Dam", "Cat", "Kitchen", "Xawery Żuławski", "Xawery Żuławski", "The Mask of Fu Manchu"]
+    tailles: list = []
+    groupes, documents_par_part, _ = compter_groupes_parallele(dossier, 2, 2, tailles=tailles)
+    assert documents_par_part == [4, 2] and [len(t) for t in tailles] == [4, 2] and all(n > 0 for t in tailles for n in t)
+    assert tranches_d_une_part([100, 150_000, 80_000, 10], 4, 1000, 200_000) == [(0, 2), (2, 4)]
+    taches = taches_d_ingestion(documents_par_part, tailles, 2, 12)
+    assert len(taches) >= 4 and tailles_des_tranches(taches) and sum(tailles_des_tranches(taches)) == 6
+    sequentielle = takalaya.Takalaya("en", **FAMILLES)
+    rapport_seq = ingerer(sequentielle, documents_analyses(dossier), titres, groupes)
+    parallele = takalaya.Takalaya("en", **FAMILLES)
+    decalages = decalages_des_parts(corpus, tailles_des_tranches(taches))
+    rapport_par = ingerer_parallele(parallele, dossier, titres, groupes, documents_par_part, 2, corpus=corpus, decalages=decalages,
+                                    tailles=tailles, documents_max=2, mots_max=12)
+    rapport_par.pop("memoire_ouvrier_mo")
+    temoin = takalaya.Takalaya("en", **FAMILLES)   # le texte brut ne change rien sur ces phrases : la même chose sans corpus, une part par tâche
+    assert ingerer_parallele(temoin, dossier, titres, groupes, documents_par_part, 2)["documents"] == 6
+    assert rapport_seq == rapport_par
+    for b, nom in ((sequentielle, "s"), (parallele, "p"), (temoin, "t")):
+        b.save(str(tmp_path / f"{nom}.rkyv"))
+    assert (tmp_path / "s.rkyv").read_bytes() == (tmp_path / "p.rkyv").read_bytes() == (tmp_path / "t.rkyv").read_bytes()
+
+
 def test_parts_max_lit_les_premieres_parts(tmp_path):
     """`--parts-max N` : les deux passes ne lisent que les N premières parts, et les titres restent ceux des premiers documents."""
     from cortex.analyse import ecrire_analyse

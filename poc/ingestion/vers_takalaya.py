@@ -639,7 +639,7 @@ class Ingestion:
         self.roles: dict[str, int] = {}
         self.non = base.vocabulary_id("non")
         self.polarite = base.vocabulary_id("polarité")
-        self.evenements_distincts: set[int] = set()
+        self.evenements_distincts = 0   # les événements créés (un id neuf) : un compteur, pas l'ensemble des ids (862 Mo pour 10,4 M ids)
         self.compteurs: Counter[str] = Counter()
         self.unite_date = base.intern("date")
         self.dates_cache: dict[str, int] = {}
@@ -708,11 +708,74 @@ class Ingestion:
         « evenement » (`event` + `add_provenance`), « ecartes » (compteur `triplets_ecartes`, rien n'est écrit). L'ordre des appels à la
         base est exactement celui de l'ancienne méthode `document`, pour que les ids attribués soient les mêmes.
         """
+        # le chemin rapide des deux opérations les plus nombreuses (« lien » et « evenement » : 96 % sur Wikipédia), écrit en ligne avec des
+        # noms locaux : 2,76 → 1,95 à 2,06 µs par opération sur 1,5 M opérations de Wikipédia ; les appels à la base sont les mêmes, dans le même ordre (`lien`,
+        # `evenement`, `evenement_ids` restent la référence et servent les cas rares : refus, plus de PARTIES_MAX parties)
+        base, notions, roles, compteurs = self.base, self.notions, self.roles, self.compteurs
+        notion, role, accumulate, event, allocated = self.notion, self.role, base.accumulate, base.event, base.allocated
         doc_node = None
         for operation in operations:
             genre = operation[0]
             if genre == "lien":
-                self.lien(operation[1], operation[2], operation[3])
+                _, source, nom_role, cible = operation
+                if source == cible:
+                    compteurs["liens_reflexifs_ignores"] += 1
+                    continue
+                try:
+                    s_id = notions.get(source)
+                    if s_id is None:
+                        s_id = notion(source)
+                    r_id = roles.get(nom_role)
+                    if r_id is None:
+                        r_id = role(nom_role)
+                    c_id = notions.get(cible)
+                    if c_id is None:
+                        c_id = notion(cible)
+                    accumulate(s_id, r_id, c_id, 1)
+                    compteurs["liens"] += 1
+                except Exception as erreur:  # refus de takalaya : compté par motif, pas fatal
+                    compteurs["erreurs_lien"] += 1
+                    self.noter_refus(f"lien : {erreur}", (source, nom_role, cible))
+            elif genre == "evenement":
+                _, verbe, parties, nie = operation
+                if len(parties) > PARTIES_MAX:
+                    self.evenement(verbe, parties, nie, doc_node)   # découpe ou troncature : le chemin de référence
+                    continue
+                vues: set[tuple[int, int]] = set()
+                parts_ids: list[tuple[int, int]] = []
+                for nom_role, source in parties:
+                    r_id = roles.get(nom_role)
+                    if r_id is None:
+                        r_id = role(nom_role)
+                    if source[:2] == "d:" and est_date(source):
+                        p_id = self.quantite_date(source)
+                    else:
+                        p_id = notions.get(source)
+                        if p_id is None:
+                            p_id = notion(source)
+                    paire = (r_id, p_id)
+                    if paire not in vues:
+                        vues.add(paire)
+                        parts_ids.append(paire)
+                if nie:
+                    parts_ids.append((self.polarite, self.non))
+                try:
+                    tete = notions.get(verbe)
+                    if tete is None:
+                        tete = notion(verbe)
+                    alloues = allocated()
+                    e = event(tete, parts_ids)
+                except Exception as erreur:
+                    compteurs["erreurs_evenement"] += 1
+                    self.noter_refus(f"événement : {erreur}", (verbe, [(base.name(r), base.name(q)) for r, q in parts_ids]))
+                    continue
+                compteurs["evenements"] += 1
+                if nie:
+                    compteurs["evenements_nies"] += 1
+                if allocated() != alloues:
+                    self.evenements_distincts += 1
+                if doc_node is not None:
+                    base.add_provenance(e, doc_node)
             elif genre == "lien_date":
                 self.lien_date(operation[1], operation[2], operation[3])
             elif genre == "document":
@@ -769,7 +832,9 @@ class Ingestion:
         if nie:
             parts_ids = parts_ids + [(self.polarite, self.non)]
         try:
-            e = self.base.event(self.notion(verbe), parts_ids)
+            tete = self.notion(verbe)
+            alloues = self.base.allocated()
+            e = self.base.event(tete, parts_ids)
         except Exception as erreur:
             self.compteurs["erreurs_evenement"] += 1
             self.noter_refus(f"événement : {erreur}", (verbe, [(self.base.name(r), self.base.name(p)) for r, p in parts_ids]))
@@ -777,12 +842,13 @@ class Ingestion:
         self.compteurs["evenements"] += 1
         if nie:
             self.compteurs["evenements_nies"] += 1
-        self.evenements_distincts.add(e)
+        if self.base.allocated() != alloues:   # un événement déjà vu ne crée aucun id : seul `event` alloue ici (ses parties sont internées avant)
+            self.evenements_distincts += 1
         if doc_node is not None:
             self.base.add_provenance(e, doc_node)
 
     def rapport(self) -> dict:
-        return {**self.compteurs, "evenements_distincts": len(self.evenements_distincts),
+        return {**self.compteurs, "evenements_distincts": self.evenements_distincts,
                 "notions_internees": len(self.notions), "roles": len(self.roles), "refus_par_motif": self.refus,
                 "exemples_documents_en_erreur": self.__dict__.get("exemples_erreurs", [])}
 
@@ -895,35 +961,41 @@ def _resultats_en_ordre(pool, fonction, taches: list, en_vol: int) -> Iterator:
         yield resultat
 
 
-def _travail_groupes(part: str) -> tuple[int, Counter, float]:
-    """Passe 1 d'une part, dans un ouvrier : le nombre de documents, le compteur des groupes candidats, le pic mémoire (Mo)."""
+def _travail_groupes(part: str) -> tuple[int, Counter, float, bytes]:
+    """Passe 1 d'une part, dans un ouvrier : le nombre de documents, le compteur des groupes candidats, le pic mémoire (Mo), et le nombre
+    de mots de chaque document (`array("I")` en octets : de quoi couper la passe 2 en tâches de taille voisine, `taches_d_ingestion`)."""
+    from array import array
     compteur: Counter[str] = Counter()
-    n = 0
+    tailles = array("I")
     for mots in analyse.lire_analyse(Path(part)):
         compteur.update(g.forme() for g in groupes(mots))
-        n += 1
-    return n, compteur, _memoire_pic_mo()
+        tailles.append(len(mots))
+    return len(tailles), compteur, _memoire_pic_mo(), tailles.tobytes()
 
 
 def compter_groupes_parallele(dossier_parts: Path, seuil: int, processus: int,
-                              parts_max: int | None = None, parts_debut: int = 0) -> tuple[set[str], list[int], float]:
+                              parts_max: int | None = None, parts_debut: int = 0, tailles: list | None = None) -> tuple[set[str], list[int], float]:
     """Passe 1 sur plusieurs cœurs : les groupes retenus, le nombre de documents de chaque part, le pic mémoire d'un ouvrier (Mo).
 
     Exemple : sur les 512 parts des contextes de 2Wiki, 6 processus, rend les mêmes 64 750 groupes que `compter_groupes`, et
     `[107, 108, …]` : la part 0 a 107 documents — c'est ce qui permet à la passe 2 de donner à chaque part ses titres.
     Ce qu'elle fait : un compteur par part dans les ouvriers (`_travail_groupes`), sommés dans le principal — la somme ne dépend pas
     de l'ordre ; le seuil et `forme_utile` s'appliquent sur la somme, comme dans `compter_groupes` (un groupe vu une fois dans chacune
-    de 300 parts compte 300).
+    de 300 parts compte 300). Avec `tailles` (une liste), y ajoute pour chaque part le nombre de mots de chacun de ses documents
+    (`array("I")`).
     """
     import multiprocessing as mp
+    from array import array
     parts = parts_a_lire(dossier_parts, parts_max, parts_debut)
     compteur: Counter[str] = Counter()
     documents_par_part: list[int] = []
     pic = 0.0
     with mp.Pool(processus) as pool:
-        for n, partiel, memoire in _resultats_en_ordre(pool, _travail_groupes, [str(p) for p in parts],
-                                                       TACHES_EN_VOL_PAR_PROCESSUS * processus):
+        for n, partiel, memoire, tailles_part in _resultats_en_ordre(pool, _travail_groupes, [str(p) for p in parts],
+                                                                     TACHES_EN_VOL_PAR_PROCESSUS * processus):
             documents_par_part.append(n)
+            if tailles is not None:
+                tailles.append(array("I", tailles_part))
             compteur.update(partiel)
             pic = max(pic, memoire)
     return {forme for forme, n in compteur.items() if n >= seuil and forme_utile(forme)}, documents_par_part, pic
@@ -962,13 +1034,30 @@ def operations_sures(mots: list[Mot], titre: str | None, groupes_connus: set[str
         return [("erreur_document", titre, f"{type(erreur).__name__}: {erreur}")]
 
 
-def _travail_operations(tache: tuple) -> tuple[list[list[tuple]], float]:
-    """Passe 2 d'une part, dans un ouvrier : les opérations de chacun de ses documents (dans l'ordre), le pic mémoire (Mo).
+def documents_de_la_tranche(part: Path, debut: int, fin: int | None) -> Iterator[list[Mot]]:
+    """Les documents `debut` … `fin − 1` d'une part (tous à partir de `debut` si `fin` est None) ; les lignes d'avant sont sautées sans être
+    décodées, la lecture s'arrête à `fin`. Exemple : `documents_de_la_tranche(part0003.gz, 1000, 2000)` → les documents 1000 à 1999."""
+    import gzip
+    with gzip.open(part, "rt", encoding="utf-8") as f:
+        for n, ligne in enumerate(f):
+            if fin is not None and n >= fin:
+                return
+            if n >= debut:
+                yield analyse._decoder(ligne)
 
-    La tâche : (part, titres de la part[, corpus, décalage en octets de la première ligne de la part]) ; avec le corpus, chaque document a son
-    texte brut dans `_CONTEXTE_INGESTION["texte_en_cours"]` (la ponctuation que l'analyse a perdue : `lieux_par_la_parenthese_brute`)."""
-    part, titres_part = tache[0], tache[1]
-    corpus, decalage = (tache[2], tache[3]) if len(tache) >= 4 else (None, None)
+
+def _travail_operations(tache: tuple) -> tuple[bytes, float]:
+    """Passe 2 d'une tranche de documents d'une part, dans un ouvrier : les opérations de chacun de ses documents (dans l'ordre), en octets
+    (pickle), et le pic mémoire (Mo).
+
+    La tâche : (part, titres de la tranche, corpus ou None, décalage en octets de la première ligne de la tranche ou None[, premier document,
+    fin]) ; sans les deux derniers, la part entière. Avec le corpus, chaque document a son texte brut dans
+    `_CONTEXTE_INGESTION["texte_en_cours"]` (la ponctuation que l'analyse a perdue : `lieux_par_la_parenthese_brute`).
+    Les opérations reviennent picklées : le principal garde en attente des octets (environ 4 fois moins que les tuples Python) et ne les
+    décode qu'au moment de les écrire (`ingerer_parallele`)."""
+    import pickle
+    part, titres_part, corpus, decalage = tache[:4]
+    debut, fin = (tache[4], tache[5]) if len(tache) >= 6 else (0, None)
     c = _CONTEXTE_INGESTION
     c["part_en_cours"] = part   # la règle du lecteur appris y lit le fichier de prédictions de cette part (regles/lecteur_appris.py)
     resultats: list[list[tuple]] = []
@@ -976,7 +1065,7 @@ def _travail_operations(tache: tuple) -> tuple[list[list[tuple]], float]:
     try:
         if fichier is not None:
             fichier.seek(decalage)
-        for n, mots in enumerate(analyse.lire_analyse(Path(part))):
+        for n, mots in enumerate(documents_de_la_tranche(Path(part), debut, fin)):
             titre = titres_part[n] if n < len(titres_part) else None
             c["texte_en_cours"] = fichier.readline().decode("utf-8", "replace").rstrip("\n") if fichier is not None else None
             resultats.append(operations_sures(mots, titre, c["groupes_connus"], c["lg_max"]))
@@ -984,7 +1073,34 @@ def _travail_operations(tache: tuple) -> tuple[list[list[tuple]], float]:
         c["texte_en_cours"] = None
         if fichier is not None:
             fichier.close()
-    return resultats, _memoire_pic_mo()
+    return pickle.dumps(resultats, protocol=pickle.HIGHEST_PROTOCOL), _memoire_pic_mo()
+
+
+DOCUMENTS_PAR_TACHE = 1000   # une tâche de la passe 2 : au plus 1 000 documents…
+MOTS_PAR_TACHE = 200_000     # … et au plus 200 000 mots (un article long de Wikipédia en a 4 500 : 44 articles), au moins un document
+
+
+def tranches_d_une_part(tailles: list[int] | None, n_documents: int, documents_max: int | None = None,
+                        mots_max: int | None = None) -> list[tuple[int, int]]:
+    """Les tranches (début, fin) de documents consécutifs d'une part : au plus `documents_max` documents et `mots_max` mots chacune.
+
+    À quoi ça sert : une tâche par part entière (1 763 à 23 449 articles de Wikipédia) faisait attendre l'écrivain sur la part la plus
+    longue et montait l'ouvrier à 2,8 Go ; la part 0 de Wikipédia (1 763 articles longs, 4 500 mots en moyenne) occupait un ouvrier ~20 min.
+    Exemple : tailles [100, 150_000, 80_000, 10] → [(0, 2), (2, 4)] ; sans tailles (`None`), 2 500 documents → [(0, 1000), (1000, 2000),
+    (2000, 2500)].
+    """
+    documents_max, mots_max = documents_max or DOCUMENTS_PAR_TACHE, mots_max or MOTS_PAR_TACHE   # lus à l'appel : un essai peut les changer
+    if tailles is None:
+        return [(d, min(d + documents_max, n_documents)) for d in range(0, n_documents, documents_max)] or [(0, 0)]
+    tranches: list[tuple[int, int]] = []
+    debut, mots = 0, 0
+    for n, t in enumerate(tailles):
+        if n > debut and (n - debut >= documents_max or mots + t > mots_max):
+            tranches.append((debut, n))
+            debut, mots = n, 0
+        mots += t
+    tranches.append((debut, len(tailles)))
+    return tranches
 
 
 def decalages_des_parts(corpus: Path, documents_par_part: list[int], premiere_ligne: int = 0) -> list[int]:
@@ -1013,7 +1129,8 @@ def decalages_des_parts(corpus: Path, documents_par_part: list[int], premiere_li
 
 def ingerer_parallele(base, dossier_parts: Path, titres: list[str] | None, groupes_connus: set[str], documents_par_part: list[int],
                       processus: int, parts_max: int | None = None, parts_debut: int = 0, corpus: Path | None = None,
-                      decalages: list[int] | None = None) -> dict:
+                      decalages: list[int] | None = None, tailles: list | None = None, documents_max: int | None = None,
+                      mots_max: int | None = None) -> dict:
     """Passe 2 sur plusieurs cœurs : les ouvriers calculent les opérations, le principal les écrit. Rend le rapport (+ `memoire_ouvrier_mo`).
 
     `titres` commence au premier document de la première part lue : avec `parts_debut` K, l'appelant passe `titres[d_K:]` (voir
@@ -1022,9 +1139,13 @@ def ingerer_parallele(base, dossier_parts: Path, titres: list[str] | None, group
     Exemple : `ingerer_parallele(base, data/analyse/2wiki-contextes, titres, groupes, [107, 108, …], 6)` donne la même base que
     `ingerer(base, documents_analyses(...), titres, groupes)` — mêmes comptes et mêmes ids, le fichier `.rkyv` sauvé est identique octet
     pour octet.
-    Ce qu'elle fait : la part k reçoit les titres `titres[d_k : d_k + n_k]` où `d_k` est la somme des documents des parts précédentes
-    (`documents_par_part`, compté à la passe 1) ; les résultats reviennent dans l'ordre des parts (`_resultats_en_ordre`) et
-    `Ingestion.appliquer` écrit chaque document dans l'ordre. Avec un seul processus demandé, la version séquentielle est appelée.
+    Ce qu'elle fait : chaque part est coupée en tranches de documents consécutifs (`tranches_d_une_part` : au plus `documents_max`
+    documents et `mots_max` mots, d'après `tailles`, le nombre de mots par document compté à la passe 1 ; sans `tailles`, par
+    `documents_max` seulement) ; la tranche (k, a, b) reçoit les titres `titres[d_k + a : d_k + b]` où `d_k` est la somme des documents
+    des parts précédentes (`documents_par_part`, compté à la passe 1), et, avec `corpus`, le décalage en octets de sa première ligne
+    (`decalages` : un par tranche, dans l'ordre, `decalages_des_parts` sur les tailles des tranches) ; les résultats reviennent dans
+    l'ordre des tranches (`_resultats_en_ordre`), donc des parts puis des documents, et `Ingestion.appliquer` écrit chaque document dans
+    l'ordre. Avec un seul processus demandé, la version séquentielle est appelée.
     """
     import multiprocessing as mp
     parts = parts_a_lire(dossier_parts, parts_max, parts_debut)
@@ -1032,22 +1153,25 @@ def ingerer_parallele(base, dossier_parts: Path, titres: list[str] | None, group
         raise ValueError(f"{len(documents_par_part)} comptes de documents pour {len(parts)} parts")
     if processus <= 1:
         return ingerer(base, documents_analyses(dossier_parts, parts_max, parts_debut), titres, groupes_connus)
+    import pickle
     ing = Ingestion(base, groupes_connus)
+    bornes = taches_d_ingestion(documents_par_part, tailles, documents_max, mots_max)
+    if corpus is not None and decalages is not None and len(decalages) != len(bornes):
+        raise ValueError(f"{len(decalages)} décalages pour {len(bornes)} tranches (decalages_des_parts sur tailles_des_tranches)")
     taches = []
-    debut = 0
-    for k, (part, n) in enumerate(zip(parts, documents_par_part)):
-        titres_part = titres[debut:debut + n] if titres else []
-        if corpus is not None and decalages is not None:
-            taches.append((str(part), titres_part, str(corpus), decalages[k]))   # le texte brut de chaque document (la ponctuation)
-        else:
-            taches.append((str(part), titres_part))
-        debut += n
+    debut_part = [sum(documents_par_part[:k]) for k in range(len(parts))]
+    for i, (k, a, b) in enumerate(bornes):
+        titres_tranche = titres[debut_part[k] + a:debut_part[k] + b] if titres else []
+        texte = (str(corpus), decalages[i]) if corpus is not None and decalages is not None else (None, None)   # le texte brut (la ponctuation)
+        taches.append((str(parts[k]), titres_tranche, *texte, a, b))
     pic = 0.0
     ecrits = 0
     with mp.Pool(processus, initializer=_init_operations, initargs=(groupes_connus, NOMS_A_CHIFFRES, CLES_PARTAGEES)) as pool:
-        for (operations_part, memoire), (_, titres_part, *_) in zip(
+        for (paquet, memoire), (_, titres_part, *_) in zip(
                 _resultats_en_ordre(pool, _travail_operations, taches, TACHES_EN_VOL_PAR_PROCESSUS * processus), taches):
             pic = max(pic, memoire)
+            operations_part = pickle.loads(paquet)
+            del paquet
             for n, operations in enumerate(operations_part):
                 ing.appliquer(operations, titres_part[n] if n < len(titres_part) else None)
                 ecrits += 1
@@ -1059,19 +1183,53 @@ def ingerer_parallele(base, dossier_parts: Path, titres: list[str] | None, group
     return rapport
 
 
-def processus_pour_ingestion(demande: int | None = None, cout_go: float = 0.6, marge_go: float = 14.0) -> int:
-    """Combien de processus ouvriers pour l'ingestion : les cœurs moins quatre, plafonnés par la mémoire disponible.
+def taches_d_ingestion(documents_par_part: list[int], tailles: list | None = None, documents_max: int | None = None,
+                       mots_max: int | None = None) -> list[tuple[int, int, int]]:
+    """Les tâches de la passe 2, dans l'ordre d'écriture : (rang de la part, premier document, fin) — `tranches_d_une_part` pour chaque part.
+    Exemple : parts de [3, 2] documents, `documents_max` 2 → [(0, 0, 2), (0, 2, 3), (1, 0, 2)]."""
+    return [(k, a, b) for k, n in enumerate(documents_par_part)
+            for a, b in tranches_d_une_part(list(tailles[k]) if tailles is not None else None, n, documents_max, mots_max)]
 
-    Exemple : 80 fils et 24 Go disponibles → min(76, (24 − 14) / 0,6 = 16) = 16 processus.
-    Ce qu'elle fait : même garde-fou que `parallele.processus_pour_analyse`, avec le coût d'un ouvrier d'ingestion (`cout_go`, mesuré
-    sur les contextes de 2Wiki : voir PLAN-INTELLECT §7.4, « L'ingestion parallèle ») ; le processus principal garde la base, dont la
-    mémoire croît avec le corpus, d'où la marge.
+
+def tailles_des_tranches(taches: list[tuple[int, int, int]]) -> list[int]:
+    """Le nombre de documents de chaque tâche, pour `decalages_des_parts` (une tâche = des lignes consécutives du corpus).
+    Exemple : [(0, 0, 2), (0, 2, 3), (1, 0, 2)] → [2, 1, 2]."""
+    return [b - a for _, a, b in taches]
+
+
+COUT_OUVRIER_GO = 0.4          # la mémoire propre (PSS) d'un ouvrier de la passe 2 : 0,21 à 0,26 Go mesurés sur Wikipédia (×2 de marge)
+PROCESSUS_INGESTION_MAX = 40   # au-delà, rien de mesuré : 4 parts de Wikipédia, passe 2 en 89 s à 40 ouvriers, 106 s à 64 (28 octobre 2026)
+PRINCIPAL_PAR_GO_D_ANALYSE = 15.0   # le pic du principal ≈ 15 × la taille gzip des parts lues (mesuré, voir `memoire_principal_estimee_go`)
+MARGE_LIBRE_GO = 10.0          # la mémoire laissée libre aux autres programmes de la machine
+
+
+def memoire_principal_estimee_go(parts: list[Path]) -> float:
+    """Le pic de mémoire attendu du processus principal (la base en mémoire, le tampon de `save`, les titres) pour ces parts d'analyse.
+
+    Mesuré sur trois bases (rapports `memoire_principal_pic_mo`) : 2wiki-contextes 73 Mo de parts → 1,1 Go (×15) ; 2wiki-tout 421 Mo →
+    4,8 Go (×11) ; wikipedia-00 (24 parts, 1,27 Go) → 18,8 Go (×15). Exemple : 8 parts de Wikipédia (≈ 430 Mo) → 6,4 Go."""
+    return PRINCIPAL_PAR_GO_D_ANALYSE * sum(p.stat().st_size for p in parts if p.exists()) / 1e9
+
+
+def processus_pour_ingestion(demande: int | None = None, cout_go: float | None = None, marge_go: float | None = None,
+                             principal_go: float = 0.0) -> int:
+    """Combien de processus ouvriers pour l'ingestion : un par cœur physique (`PROCESSUS_INGESTION_MAX`, 40 ; et au plus les fils de la
+    machine moins deux), plafonnés par la mémoire disponible, moins ce que le principal va prendre et une marge.
+
+    Exemple : 80 fils, 30 Go disponibles, principal estimé à 6,4 Go, marge 10 Go → min(40, 78, (30 − 10 − 6,4) / 0,4) = 34 processus.
+    Ce qu'elle fait : `cout_go` est la mémoire propre d'un ouvrier (`COUT_OUVRIER_GO` : PSS de 0,21 à 0,26 Go mesurée sur Wikipédia avec
+    des tâches de 200 000 mots au plus, `taches_d_ingestion`) ; l'ancien coût, 0,6 Go mesuré sur 2Wiki avec une tâche par part, aurait lancé
+    56 ouvriers sur Wikipédia où chacun montait à 2,8 Go (157 Go). `memoire_libre_go` lit `MemAvailable` : les autres programmes en cours
+    sont déjà décomptés. Au-delà de 40 : sur 4 parts de Wikipédia, 64 ouvriers ne font pas mieux que 40 (106 s contre 89 s pour la passe 2) ;
+    l'écrivain unique y écrit 8,85 M d'opérations en 39 à 42 s.
     """
     import os
     if demande is not None:
         return max(1, demande)
-    plafond_cpu = max(1, (os.cpu_count() or 2) - 4)
-    libre = max(0.0, parallele.memoire_libre_go() - marge_go)
+    cout_go = cout_go or COUT_OUVRIER_GO
+    marge_go = MARGE_LIBRE_GO if marge_go is None else marge_go
+    plafond_cpu = max(1, min(PROCESSUS_INGESTION_MAX, (os.cpu_count() or 2) - 2))
+    libre = max(0.0, parallele.memoire_libre_go() - marge_go - principal_go)
     return max(1, min(plafond_cpu, int(libre / cout_go)))
 
 
@@ -1156,23 +1314,26 @@ def main(argv: list[str] | None = None) -> None:
     t0 = time.time()
     # les titres d'articles qui contiennent un chiffre sont des notions (« 45 Fathers ») : TOUS ceux du corpus, pas seulement ceux des parts
     # lues, pour qu'un objet nommé dans une part et décrit dans une autre soit écrit pareil (`comptage.est_nom_a_chiffres`)
-    declarer_noms_a_chiffres(forme_du_titre(t) for t in titres_fichier.read_text(encoding="utf-8").split("\n")
-                             if t and any(c.isdigit() for c in t))
+    # (le fichier des titres est lu UNE fois : trois lectures de 6,4 M lignes coûtaient 1,5 Go de chaînes en double sur Wikipédia)
+    lignes_titres = titres_fichier.read_text(encoding="utf-8").split("\n")
+    declarer_noms_a_chiffres(forme_du_titre(t) for t in lignes_titres if t and any(c.isdigit() for c in t))
     # la clé d'un article homonyme est son titre complet (« fame (1936 film) ») : les formes courtes partagées, sur TOUS les titres du corpus
     # (entites.cle_du_sujet) ; les clés à chiffres sont des notions comme les titres
-    tous_les_titres = [t for t in titres_fichier.read_text(encoding="utf-8").split("\n") if t]
+    tous_les_titres = [t for t in lignes_titres if t]
     cles_partagees = declarer_cles_partagees(tous_les_titres)
     declarer_noms_a_chiffres(cle_du_sujet(t) for t in tous_les_titres if any(c.isdigit() for c in t))
     print(f"│  clés       {cles_partagees:,} formes courtes partagées par plusieurs titres"
           + ("" if correction_active("cle_article") else " (clé d'article coupée : CORTEX_SANS_CORRECTION=cle_article)"))
     parts_max, parts_debut = args.parts_max, args.parts_debut
-    processus_ingestion = processus_pour_ingestion(args.processus_ingestion)
+    processus_ingestion = processus_pour_ingestion(args.processus_ingestion,
+                                                   principal_go=memoire_principal_estimee_go(parts_a_lire(dossier_parts, parts_max, parts_debut)))
     # les titres commencent à la ligne d_K = n_0 + … + n_{K−1} : les comptes de documents par part, en cache (comptes.json)
     comptes = comptes_par_part(dossier_parts, processus_ingestion) if parts_debut else []
     decalage_titres = sum(comptes[:parts_debut])
+    tailles: list = []   # le nombre de mots de chaque document, par part : la passe 2 coupe ses tâches à ~200 000 mots
     if processus_ingestion > 1:
         groupes_connus, documents_par_part, memoire_groupes = compter_groupes_parallele(dossier_parts, seuil_groupe, processus_ingestion,
-                                                                                        parts_max, parts_debut)
+                                                                                        parts_max, parts_debut, tailles)
         if comptes and documents_par_part != comptes[parts_debut:parts_debut + len(documents_par_part)]:
             raise RuntimeError(f"les comptes de {dossier_parts / FICHIER_COMPTES} ne correspondent pas aux parts lues : supprimer le cache")
     else:
@@ -1183,15 +1344,18 @@ def main(argv: list[str] | None = None) -> None:
           f"({processus_ingestion} processus ; {len(parts_a_lire(dossier_parts, parts_max, parts_debut))} parts"
           + (f" à partir de la {parts_debut}, titres à partir de la ligne {decalage_titres:,}" if parts_debut else "")
           + (f", {sum(documents_par_part):,} documents" if documents_par_part else "") + ")")
-    titres = titres_fichier.read_text(encoding="utf-8").split("\n")[decalage_titres:]
+    titres = lignes_titres[decalage_titres:]
+    del lignes_titres
     t0 = time.time()
     base = takalaya.Takalaya(LANGUE_TEXTES, **FAMILLES)
     if processus_ingestion > 1:
         # le texte brut de chaque document, pour la ponctuation que l'analyse a perdue (la parenthèse « (– Saronno, 1355) », PLAN §8.15)
-        decalages = decalages_des_parts(corpus_texte, documents_par_part, decalage_titres) \
+        taches = taches_d_ingestion(documents_par_part, tailles)
+        decalages = decalages_des_parts(corpus_texte, tailles_des_tranches(taches), decalage_titres) \
             if corpus_texte.exists() and correction_active("parenthese_brute") else None
         rapport = ingerer_parallele(base, dossier_parts, titres, groupes_connus, documents_par_part, processus_ingestion, parts_max,
-                                    parts_debut, corpus_texte if decalages is not None else None, decalages)
+                                    parts_debut, corpus_texte if decalages is not None else None, decalages, tailles)
+        rapport["taches_ingestion"] = len(taches)
     else:
         rapport = ingerer(base, documents_analyses(dossier_parts, parts_max, parts_debut), titres, groupes_connus)
     duree_ingestion = time.time() - t0
