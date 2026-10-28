@@ -4,7 +4,7 @@ Plan : `docs/PLAN-REFLEXION.md` §5 (le plan 2 et son test de fin) ; conception 
 Code : `poc/intellect/requetes.py`, `poc/intellect/conversation.py`, `poc/intellect/interaction_*.py`, `poc/mesures/interaction_mesurer.py`.
 Ce fichier est tenu au fil du travail (règle de `docs/rapports-agents/README.md`).
 
-État : en cours.
+État : en cours (jeux fabriqués ; entraînement et mesures à venir).
 
 ## Chiffres bruts
 
@@ -96,6 +96,47 @@ Exemple : `parent{enfant: king louis xiii france, mere: marie de medici}` cité 
 l'autre, pour le même verdict. **La V3 ne change aucun verdict** ; l'écart au banc du 27 octobre (1 et 22 verdicts) vient du code de
 l'ingestion modifié depuis.
 
+## 2. Ce qui est construit (conception : `docs/PLAN-REFLEXION.md` §12)
+
+- **La conversation rangée dans takalaya** (`poc/intellect/conversation.py`) : `schéma:conversation` en données ; un calque
+  `conversation:N` par conversation sous la racine `conversations`, un sous-calque `tour:k` par tour, une version par conversation (un tour =
+  une étape) ; trois types de fait (`affirmation`, `résultat`, `calcul`) avec leur règle de rendu ; `recall`, `note`, `facts` ; `rembobiner`
+  (`rewind_to`), `fermer`, `verser`.
+- **L'exécuteur** (`requetes.py`) : options `chemins` (chaque nœud rendu porte son chemin de calque, `#367 [2wiki] Polish-Russian War`) et
+  `generiques` (les requêtes génériques et celles de la conversation) ; chaque `follow`, `compare`, `same`, `duration` est écrit comme fait du
+  tour en cours quand la session a une conversation. **Sans les options, les sorties d'avant** (le pilote lit `Executeur` : rien ne change
+  pour lui).
+- **Le lecteur générique** (`requetes.Lecteur`) : `exits`, `follow` d'une sortie quelconque, `members`, `parts`, `path`, `type_of`,
+  `rules_of`, `callers`, `readers`, `resolve … in`, `resolve <chemin>`, `facts … in`, la portée par repère ou par chemin de calque.
+- **La base à deux calques** (`poc/intellect/deux_calques.py`, `poc/data/calques/code-et-tests.rkyv`) : le code de `poc/` à l'instantané
+  `ae2d2a5` + le calque `résultats pytest` (484 faits `résultat_de_test` : 449 réussis, 10 échoués, 25 sautés). Construite avec
+  `code_python` tel qu'il était dans l'arbre de travail à 07 h 30 (un autre agent y avait des modifications non commitées dans
+  `analyseur.py`, `schema.py`, `vers_v3.py`) : 491 044 ids, contre 490 042 pour la base de la réflexion au même instantané.
+- **La fenêtre** : un tour plus long que la fenêtre perd ses échanges les plus anciens, jamais sa question (inférence et entraînement).
+
+## 3. Les jeux du plan 2 (`poc/data/jeux/calques/`, fabriqués par `fabriquer.sh`)
+
+| jeu | contenu | vérification |
+|---|---|---|
+| `dev.oracle.plan2` (12 576) | la politique écrite, chemins de calque en plus | **0 issue, 0 phrase, 0 texte différents** de `dev.oracle.mondeB` une fois les ` [2wiki]` retirés ; juste 8 635, manque 2 195, faux 881, égalité 797 |
+| `train.plan2` (167 454) | idem sur le train | mêmes issues que `train.mondeB` (127 173 justes, 12 963 faux, 18 766 manques, 8 176 égalités, 376 hors politique) |
+| `dev.dialogues.plan2`, `train.dialogues.plan2` | les dialogues à deux tours, le second relit le premier par `recall` (chaque tour une suite) | dev : 2 532 seconds tours justes contre 2 543 au monde B (le rappel rend d'abord la valeur la plus comptée, pas la valeur départagée par la nature : 11 dialogues) |
+| `dev.conversations.plan2` (500), `train.conversations.plan2` (6 000) | 20 tours : une affirmation au tour 1, 3 dialogues, une autre affirmation, une correction une fois sur deux pour un fait personnel, des questions de 2Wiki, la question finale sur le tour 1 | dev, tour final de la politique : 492 justes, 3 manques, 3 faux, 2 égalités (les faux et manques : le réalisateur du film préféré) |
+| `code.{train,dev,test}` (544 / 68 / 32) | les questions à deux calques | la politique les réussit toutes ; le juge (`mesurer_code`) les compte toutes justes |
+
+Une conversation réelle du dev (n° 1 du premier essai, tours 1, 7 et 20) :
+
+    tour 1  <user> My brother is called Maelle. </user> <q> note my brother = Maelle </q>
+            <r> @1 [conversation › tour 1 · user] my brother = Maelle </r> <say> Noted: your brother is called Maelle. </say>
+    tour 7  <user> And where was the performer born? </user> <q> recall performer </q>
+            <r> @25 [conversation › tour 6 · follow] #444124 [2wiki] Long Legged Girl · performer · #45235 [2wiki] Elvis Presley ;
+                @2 [conversation › tour 2 · follow] #907811 [2wiki] B Boy · performer · #543964 [2wiki] Meek Mill </r>
+            <q> follow #45235 place of birth </q> <r> #436286 [2wiki] Tupelo, Mississippi (5) </r>
+            <say> Elvis Presley was born in Tupelo, Mississippi. </say>
+    tour 20 <user> What is my brother called? </user> <q> recall my brother </q>
+            <r> @1 [conversation › tour 1 · user] my brother = Maelle </r> <say> Your brother is called Maelle (you told me at turn 1). </say>
+
 ## Commits
 
-(au fil du travail)
+- `78bb8be` — les correctifs (graphies, plongements, musique-dev et wikidata-test en V3) et ce rapport.
+- `1ba0ef6` — conversation, lecteur générique, deux calques, trajectoires et mesures du plan 2, fenêtre, 8 tests.

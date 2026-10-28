@@ -926,3 +926,105 @@ manque est dans les démonstrations (aucune ne montre comment corriger une recop
 4. **Le coût d'un pas** : 32 ms au lieu de < 5 ms ; le réseau en prend 70 %.
 5. **Sur V3** : `exits` (D116) pour `Disponibles` (2Wiki) quand le module du `.venv` l'aura ; les démonstrations du monde A
    (`data/jeux/pilote/v2/`) sont d'avant la bascule.
+
+# 12. Plan 2, réalisation (28 octobre 2026) `🔸` en cours
+
+`✅` fait · `🔸` proposé · `⬜` ouvert. Codé par un sous-agent de l'assistant. Code : `poc/intellect/conversation.py` (neuf),
+`poc/intellect/requetes.py` (`Lecteur`, options `chemins` / `generiques` de `Executeur`), `poc/intellect/deux_calques.py` (neuf),
+`poc/intellect/interaction_trajectoires.py`, `interaction_modele.py`, `interaction_entrainer.py`, `poc/mesures/interaction_mesurer.py` ;
+tests `poc/tests/test_conversation.py` (8). Données : `poc/data/calques/` (bases), `poc/data/jeux/calques/` (jeux). Rapport tenu au fil du
+travail : `docs/rapports-agents/2026-10-28-plan2-calques.md`.
+
+## 12.1 — De quoi on parle, sur un cas `✅`
+
+Une conversation de 20 tours. Au tour 1, l'utilisateur écrit « My sister is called Paule. » ; aux tours 2 à 19, il pose des questions de
+2Wiki (« Who directed Nanon (1938 Film)? », « And where did the director die? »…) ; au tour 20 : « What is my sister called? ». Le texte des
+20 tours fait ≈ 3 000 jetons ; la fenêtre du modèle en lit 440 (640 moins la place de ce qu'il écrit). Avant le plan 2, le tour 1 était
+perdu. Au plan 2 :
+- la conversation est un **calque** de takalaya, `conversation:N`, rangé sous la racine `conversations` ; chaque tour est un **sous-calque**
+  `tour:k` ; une **version** est ouverte sur le calque de la conversation, et tout ce que la conversation établit y est écrit — la base n'en
+  voit rien tant que la version n'est pas versée ;
+- au tour 1, le modèle écrit `<q> note my sister = Paule </q>` ; takalaya écrit le fait `affirmation{clé: my sister, valeur: Paule, tour: 1,
+  exécuteur: user}` dans `tour:1` et rend `@1 [conversation › tour 1 · user] my sister = Paule` (la ligne est écrite par la règle de rendu du
+  type de fait, D87) ;
+- à chaque tour, chaque `follow`, `compare`, `same`, `duration` exécuté est écrit comme fait du tour, avec sa provenance (le tour, l'exécuteur,
+  la requête, la base) ;
+- au tour 20, la fenêtre ne contient que `<user> What is my sister called? </user>` ; le modèle écrit `<q> recall my sister </q>` ; takalaya
+  rend le fait du tour 1 ; la phrase dit « Your sister is called Paule (you told me at turn 1). ».
+
+## 12.2 — La conversation rangée dans takalaya `✅` (`conversation.py`)
+
+**Le schéma** `schéma:conversation`, en données (aucune ligne de Rust ; une conversation est un conteneur de faits et de tours, pas une
+structuration de phrases, PLAN-AGENT §8.4 point 3) : types de calque `conversations`, `conversation`, `tour` ; trois types de fait, chacun avec
+sa règle de rendu :
+
+| type de fait | qui l'écrit | parties | ligne rendue (exemple réel) |
+|---|---|---|---|
+| `affirmation` | `note clé = valeur` (l'utilisateur) | clé, valeur, tour, exécuteur, rang | `my sister = Paule` |
+| `résultat` | l'exécuteur, après un `follow` (une par valeur) | sujet, nœud_sujet, relation, valeur, nœud, base, requête, tour, exécuteur, rang | `#367 [2wiki] Polish-Russian War · director · #108 [2wiki] Xawery Żuławski` |
+| `calcul` | l'exécuteur, après `compare`, `same`, `duration` | requête, résultat, tour, exécuteur, rang | `compare #2790 #3028 → #2790 28 August 1921 > #3028 8 April 1904` |
+
+**Un tour = une étape de la version** : `nouveau_tour` garde l'étape du tour précédent (`commit_version`) et crée `tour:k` dans la version
+(`version_create_calque`) ; `rembobiner(k)` revient à la fin du tour k (`rewind_to`, au nombre d'étapes noté à l'ouverture du tour k + 1) ;
+`fermer` jette la version (`drop_version`), `verser` la verse dans la base (`fold_into`). Un fait se désigne par `@k`, son rang dans la
+conversation, pas par son id (dix chiffres que le modèle recopierait pour rien) ; la liste des faits est relue dans les calques des tours à
+chaque lecture (`version_calque_members`, `version_parts`, `render_rules` à travers la version), pas gardée à côté.
+
+**`recall <mots>`** : les faits dont la clé (affirmation : la clé ; résultat : le sujet et la relation ; calcul : la requête) contient tous
+les mots, du tour le plus récent au plus ancien et, dans un tour, dans l'ordre d'écriture (la valeur la plus comptée d'abord), 3 au plus ;
+les nœuds des faits relus deviennent citables (`follow #108 mother` après `recall director`). Exemple réel (dev, tour 14 d'une
+conversation) : `recall director` rend les réalisateurs lus aux tours 13, 9 et 3, celui du tour 13 en premier. **La fenêtre ne garde que le
+tour en cours** : à chaque tour, les repères lus aux tours précédents sont oubliés (`Session.nouveau_tour`) ; un id n'est citable que s'il
+a été relu dans le calque.
+
+## 12.3 — Le chemin de calque et les requêtes génériques `✅` (`requetes.py`)
+
+**Chaque nœud rendu porte son chemin de calque** : les calques qui le contiennent, du plus haut au plus proche (le nœud lui-même s'il est un
+calque à membres), sans la racine du projet. Exemples réels : `#99934 [poc › ingestion › dates.py › est_date] fonction` ; `#98903 [poc ›
+ingestion › dates.py] variable FORME_DATE` ; `#490302 [résultats pytest] tests/test_dates.py::test_est_date_… : réussi (pytest, version 0)` ;
+`#367 [2wiki] Polish-Russian War` (la prose de 2Wiki n'a pas de calque : le chemin est le nom de la base) ; `@1 [conversation › tour 1 ·
+user]` (un fait de la conversation : son chemin relatif à la conversation, puis son exécuteur).
+
+**Les requêtes génériques** (`Lecteur`, toute base, tout schéma ; la table des 28 relations de 2Wiki reste un raccourci de `follow`) :
+
+| requête | ce qu'elle rend | exemple réel |
+|---|---|---|
+| `exits #n` | les sorties réelles : rôles de lien (rangs regroupés) et `tête/rôle/autre` des composés où n tient un rôle, comptées | `exits #367` → `pays 2 (4) ; direct/patient/agent 1 (3) ; patient 1 (3) ; publication 1 (3) ; …` |
+| `follow #n <sortie> [in …]` | les valeurs d'une sortie quelconque | `follow #367 direct/patient/agent` → `#108 [2wiki] Xawery Żuławski (3)` ; `follow #99934 paramètre` → `#99938 [poc › ingestion › dates.py › est_date] paramètre base (1)` |
+| `members #c [type]`, `parts #n`, `path #n`, `type_of #n` | membres d'un calque, parties d'un composé, calques au-dessus, type | `members #98873 fonction` → les fonctions de `dates.py` |
+| `rules_of #t` | les règles-nœuds d'un type (D79–D86) | `rules_of #74` → `#1649 contient affectation ; … (+66)` |
+| `callers #f [in …]`, `readers #s [in …]` | les fonctions qui appellent f, qui lisent le nom s (4 au plus) | `callers #99934 in poc/tests` → `#441685 [poc › tests › test_dates.py › test_est_date_refuse_un_nom_au_prefixe_de_date] fonction` |
+| `resolve <nom> in #c`, `resolve <a/b/c.py>` | un nom par la portée d'un calque ; un calque par son chemin | `resolve FORME_DATE in #98873` |
+| `facts #n in …` | les faits d'un calque où n tient une partie, rendus par takalaya | `facts #441685 in résultats pytest` → `#490302 [résultats pytest] tests/test_dates.py::test_… : réussi (pytest, version 0)` |
+| `recall <mots>`, `note <clé> = <valeur>`, `facts` | la conversation (§12.2) | `recall my sister` |
+
+**La portée** `in …` prend un repère lu (`in #3255`) ou un chemin de calque (`in poc/tests`, `in résultats pytest`) : un calque connu par son
+nom n'a pas à être résolu d'abord. **Compatibilité** : sans les options `chemins` et `generiques` (le défaut), `Executeur` rend exactement
+les sorties d'avant ; le pilote (`poc/pilote/etat.py`, `demonstrations.py`, `mesurer.py`) l'emploie ainsi et n'est pas touché.
+
+**Pour le pilote (plan 4)** : chaque requête générique est un appel de `requetes.Lecteur` (`Lecteur(base, nom_de_base,
+racines_muettes=…).executer(texte, Session())`) qui rend un `Resultat` avec ses `valeurs` (des `Valeur` : repère, nœud, texte, chemin, compte)
+— la même forme que `resolve` et `follow` aujourd'hui ; les sorties d'un nœud (`Lecteur.sorties(n)` : `[(nom, cibles, compte)]`) sont la
+liste que le pilote peut présenter comme éléments pointables (une sortie = un élément, la leçon du §9.5). `exits` de takalaya (D116) fait le
+même calcul en Rust, mais le module du `.venv` est à 6d9d00b, qui ne l'a pas : `Lecteur.sorties` le refait en Python.
+
+## 12.4 — La base à deux calques `✅` (`deux_calques.py`)
+
+`poc/data/calques/code-et-tests.rkyv` (491 044 ids, 22 s) : `poc/` à l'instantané `ae2d2a5` (celui de la réflexion), analysé par
+`code_python` et écrit par le module du `.venv` ; plus un calque racine `résultats pytest` (type `tâche` de `schéma:exécution`) qui contient
+un fait `résultat_de_test{test: <la fonction de test>, nom_du_test, verdict, exécuteur: pytest, version: 0, empreinte}` par test de `pytest
+tests` lancé sur une copie de l'instantané (449 réussis, 10 échoués, 25 sautés, 74 s : l'instantané est d'avant la bascule V3, des tests
+de l'ingestion y échouent sous le module V3). Les faits sont versés dans la base.
+
+**Le jeu** : 644 questions de deux familles, chacune lit les deux calques — `couvre` (206) : « Which test covers the function that reads
+`FORME_DATE` (defined in `poc/ingestion/dates.py`), and did it pass? » ; `verdicts` (438) : « Did the tests that call `commits` (defined in
+`poc/code_python/historique.py`) pass? ». Partage par le fichier de la cible (sha256 : train 544, dev 68, test 32). La politique écrite :
+`resolve` du fichier, `resolve <nom> in #fichier`, (`readers`), `callers … in poc/tests`, `facts #test in résultats pytest` pour les 2
+premiers tests, la phrase par gabarit (« est_date reads FORME_DATE. It is covered by test_est_date_… (passed). ») ; elle réussit les 644.
+
+## 12.5 — La fenêtre `✅` (`interaction_modele.fenetre_du_texte`, `interaction_entrainer.exemples_d_un_texte`)
+
+Quand le tour en cours dépasse la fenêtre (440 jetons), les échanges les plus anciens du tour (`<q> … </q> <r> … </r>`, chacun en entier)
+sortent ; la question reste. Avant, un texte trop long était coupé par la gauche (la question sortait la première). Un tour qui tient est lu
+tel quel, comme avant. À l'entraînement, un tour trop long devient plusieurs exemples, chacun avec la fenêtre que le modèle aurait à ce pas,
+la perte ne comptant que les cibles de ce pas (test `test_la_fenetre_garde_la_question`).
