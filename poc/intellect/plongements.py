@@ -68,8 +68,22 @@ def notions_de_la_base(base, liens_min: int = 3) -> list[int]:
             if base.name_in(i, langue) is not None and not base.is_compound(i) and len(base.links_all(i)) >= liens_min]
 
 
-def calculer(base, dimension: int = 128, iterations: int = 6, graine: int = 0) -> tuple[np.ndarray, np.ndarray, dict]:
-    """Les plongements : (ids, matrice float32 N × dimension, infos)."""
+# Le nombre de fils du calcul sur le processeur. Le résultat dépend de ce nombre (le découpage des produits de matrices entre fils change
+# l'ordre des additions : mesuré le 28 octobre 2026 sur 2wiki-contextes, 1, 4 et 8 fils donnent trois fichiers différents) mais pas du
+# processus : à nombre de fils égal, deux calculs dans deux processus rendent les mêmes octets. Il est donc fixé ici, pas pris de la machine.
+FILS_DU_CALCUL = 8
+
+
+def calculer(base, dimension: int = 128, iterations: int = 6, graine: int = 0, appareil: str = "cpu") -> tuple[np.ndarray, np.ndarray, dict]:
+    """Les plongements : (ids, matrice float32 N × dimension, infos).
+
+    Déterministe par défaut (`appareil="cpu"`, depuis le 28 octobre 2026) : la matrice en CSR, `torch.svd_lowrank` sur le processeur avec
+    `FILS_DU_CALCUL` fils ; deux calculs rendent les mêmes octets. Sur la carte (`appareil="cuda"`, l'ancien défaut), le produit d'une
+    matrice creuse par une matrice pleine fait ses additions par des opérations atomiques dans un ordre qui change d'un lancement à
+    l'autre, même graine posée, même sous `torch.use_deterministic_algorithms(True)` (qui ne le refuse pas) : recoupement des 10 plus
+    proches voisins entre deux calculs 0,95 (rapport de la bascule V3 §3). Le coût, sur 2wiki-contextes (132 912 notions, 2,3 M de
+    valeurs) : la matrice 2,5 s dans les deux cas ; la décomposition 0,4 à 1,2 s sur la carte, 7,7 à 8,8 s sur le processeur à 8 fils
+    (18 à 22 s à 1 fil)."""
     import torch
 
     t0 = time.time()
@@ -77,15 +91,24 @@ def calculer(base, dimension: int = 128, iterations: int = 6, graine: int = 0) -
     lignes, colonnes, valeurs = matrice_lmi(base, ids)
     n = len(ids)
     infos = {"notions": n, "liens_pmi": int(len(valeurs)), "dimension": dimension}
-    appareil = "cuda" if torch.cuda.is_available() else "cpu"
-    torch.manual_seed(graine)
-    indices = torch.tensor(np.stack([lignes, colonnes]), dtype=torch.int64)
-    a = torch.sparse_coo_tensor(indices, torch.tensor(valeurs), (n, n), check_invariants=False).coalesce().to(appareil)
-    u, s, _ = torch.svd_lowrank(a, q=dimension, niter=iterations)
+    if appareil == "cuda" and not torch.cuda.is_available():
+        appareil = "cpu"
+    fils_avant = torch.get_num_threads()
+    if appareil == "cpu":
+        torch.set_num_threads(FILS_DU_CALCUL)
+    try:
+        torch.manual_seed(graine)
+        indices = torch.tensor(np.stack([lignes, colonnes]), dtype=torch.int64)
+        a = torch.sparse_coo_tensor(indices, torch.tensor(valeurs), (n, n), check_invariants=False).coalesce()
+        a = a.to_sparse_csr() if appareil == "cpu" else a.to(appareil)
+        u, s, _ = torch.svd_lowrank(a, q=dimension, niter=iterations)
+    finally:
+        torch.set_num_threads(fils_avant)
     plongements = (u * s.sqrt()).cpu().numpy().astype(np.float32)
     normes = np.linalg.norm(plongements, axis=1, keepdims=True)
     plongements = plongements / np.maximum(normes, 1e-9)
-    infos.update({"appareil": appareil, "duree_s": round(time.time() - t0, 1), "valeurs_singulieres": [round(float(x), 3) for x in s[:8]]})
+    infos.update({"appareil": appareil, "fils": FILS_DU_CALCUL if appareil == "cpu" else None, "duree_s": round(time.time() - t0, 1),
+                  "valeurs_singulieres": [round(float(x), 3) for x in s[:8]]})
     return np.array(ids, dtype=np.int64), plongements, infos
 
 
@@ -140,20 +163,23 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--iterations", type=int, default=6)
     p.add_argument("--voisins", nargs="*", default=None, help="des mots dont afficher les voisins vectoriels et le recoupement avec closests")
     p.add_argument("--recalculer", action="store_true", help="recalculer même si le fichier .plongements.npz existe")
+    p.add_argument("--appareil", choices=["cpu", "cuda"], default="cpu",
+                   help="cpu (défaut) : déterministe, 8 fils ; cuda : plus rapide, pas déterministe (voir `calculer`)")
+    p.add_argument("--sortie", type=Path, default=None, help="le fichier .plongements.npz (défaut : à côté de la base)")
     args = p.parse_args(argv)
     import takalaya
 
     # `Archive.open` (second audit d'optimisation §1.6) : lecture seule, par mmap, sans copier la base en mémoire.
     base = takalaya.Archive.open(str(args.base))
-    chemin = args.base.with_suffix(".plongements.npz")
+    chemin = args.sortie or args.base.with_suffix(".plongements.npz")
     if chemin.exists() and not args.recalculer:
         pl = Plongements.charger(chemin)
         print(f"plongements chargés : {len(pl.ids):,} notions × {pl.vecteurs.shape[1]} ← {chemin}")
     else:
-        ids, vecteurs, infos = calculer(base, args.dimension, args.iterations)
+        ids, vecteurs, infos = calculer(base, args.dimension, args.iterations, appareil=args.appareil)
         pl = Plongements(ids, vecteurs)
         pl.sauver(chemin)
-        args.base.with_suffix(".plongements.json").write_text(json.dumps(infos, indent=2), encoding="utf-8")
+        chemin.with_suffix(".json").write_text(json.dumps(infos, indent=2), encoding="utf-8")
         print(f"{infos['notions']:,} notions, {infos['liens_pmi']:,} liens PMI, {infos['dimension']} dimensions, "
               f"{infos['duree_s']} s sur {infos['appareil']} → {chemin}")
     for mot in args.voisins or ["water", "cat", "paris", "guitar", "einstein"]:

@@ -126,10 +126,16 @@ class Graphies:
         """Ajoute la forme la plus fréquente du texte pour les noms de la base qui n'ont pas de titre. Rend le nombre de noms ajoutés.
 
         Exemple : la ligne « … born 22 December 1971 in Warsaw … son of actress Małgorzata Braunek … » donne `małgorzata braunek` →
-        « Małgorzata Braunek » et `warsaw` → « Warsaw »."""
+        « Małgorzata Braunek » et `warsaw` → « Warsaw ».
+
+        Déterministe : les noms sont parcourus triés. Avant (jusqu'au 28 octobre 2026), l'ordre était celui du `set` de chaînes, qui
+        change d'un processus à l'autre (le hachage des chaînes est tiré au lancement de Python) ; quand deux noms de la base ont la même
+        clé sans particules (`maria of molina` et `maria molina`), le premier rencontré était gardé, et la graphie de l'un des deux
+        changeait d'une construction à l'autre (1 026 clés sur 267 150 pour 2wiki-contextes, rapport de la bascule V3 §3). Trié, le
+        premier dans l'ordre des chaînes est gardé : `maria molina` avant `maria of molina`."""
         vus: dict[str, Counter] = {}
         sans: dict[str, str] = {}
-        for n in noms_de_la_base:
+        for n in sorted(noms_de_la_base):
             if n not in self.formes:
                 sans.setdefault(sans_particules(n), n)
         motif = re.compile(r"[\w][\w'’.\-]*|[,&]")
