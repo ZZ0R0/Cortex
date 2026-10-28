@@ -175,6 +175,33 @@ def episode(env, pilote: "Pilote", pas_max: int | None = None, prefixe: list[str
             "exception": exception, "secondes": round(time.perf_counter() - debut, 2), "trajectoire": pas, "coûts": couts_pas}
 
 
+def critere(famille: str, issue: dict) -> bool:
+    """Ce qu'une tâche de recherche devait faire au code (`reflexion.jeu.issue_de`) : une faute — la fonction corrigée est la fautive ET
+    le texte redevient l'original ; un ordre — le texte redevient l'original ; un nom mort — la DÉCISION est juste (retiré s'il est mort,
+    gardé s'il est vivant : « retiré » faux est alors la bonne issue). Vrai pour les autres familles (pas d'issue)."""
+    if not issue:
+        return True
+    if famille == "nom_mort":
+        return bool(issue.get("décision juste"))
+    return all(issue.values())
+
+
+def rejuger(chemin: Path) -> dict:
+    """Le résumé d'une boucle fermée refait depuis ses bilans gardés (`<nom>.trajectoires.pkl`), la réussite recalculée par `critere` ;
+    réécrit `<nom>.json`. (Le premier résumé v2 demandait toutes les valeurs de l'issue vraies : faux pour un nom vivant gardé.)"""
+    bilans = pickle.load(open(chemin, "rb"))
+    for b in bilans:
+        juge = bool(b["juge"]) and all(ok for _, ok, _ in b["juge"])
+        b["réussie"] = juge and critere(b["famille"], b.get("issue") or {})
+    with open(chemin, "wb") as f:
+        pickle.dump(bilans, f)
+    sortie = Path(str(chemin).removesuffix(".trajectoires.pkl") + ".json")
+    ancien = json.loads(sortie.read_text(encoding="utf-8"))
+    resume = {k: ancien[k] for k in ("modèle", "paramètres", "secondes", "exclues") if k in ancien} | resumer(bilans)
+    sortie.write_text(json.dumps(resume, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
+    return resume
+
+
 def jouer(tache: dict) -> bytes:
     """Une tâche jouée par le pilote dans un ouvrier ; rend son bilan (pickle compressé)."""
     import torch
@@ -192,8 +219,7 @@ def jouer(tache: dict) -> bytes:
     try:
         bilan = episode(env, pilote, prefixe=_ETAT.get("préfixes", {}).get(tache["id"]))
         bilan["issue"] = issue(env, tache)
-        if bilan["issue"]:                   # une tâche de recherche : réussie = vérifications vertes ET ce qu'elle devait faire au code
-            bilan["réussie"] = bilan["réussie"] and all(bilan["issue"].values())
+        bilan["réussie"] = bilan["réussie"] and critere(tache["famille"], bilan["issue"])
     finally:
         env.fermer()
     bilan.update({"id": tache["id"], "famille": tache["famille"], "split": tache["split"], "N": tache.get("N"), "erreur": tache.get("erreur")})

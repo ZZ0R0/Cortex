@@ -55,6 +55,10 @@ toutes, 224 / 224) — pilote 2,2 M avec provenance (`data/modeles/pilote-code-2
 recopie longue d'un `import_depuis`, la décision d'importer, les erreurs jamais vues en démonstration). Comme sur 2Wiki (§9.5), plus de
 la moitié des paramètres des petits modèles sont les plongements des 4 000 jetons.
 
+**Le jeu v2** (tâches de recherche ; 367 tâches de dev et de test ; pilote 2,2 M réentraîné sur v2) : **308 / 367** (solveur 330) —
+paramètre 110/110, renommage 87/87, remplacement 29/33 (v1 : 25/33, grâce à `copier`), nom mort 40/40, faute 38/82 (solveur 45), ordre
+4/15 (solveur 15) ; 0 action hors du masque (§2.17).
+
 **2Wiki** (dev entier, 12 576 questions, avant la bascule V3 : ancien module, `2wiki-contextes.rkyv` d'avant, oracles d'avant) :
 - **possessif** (règle de rendu) : à requêtes égales, phrases différentes de la référence **422 → 103** ; exact inchangé (8 365) ;
 - **monde B des égalités**, pilote 1,9 M : **8 499 exacts (67,6 %)** contre 8 414 (66,9 %) pour le modèle d'interaction du monde B à 33,4 M
@@ -470,12 +474,93 @@ Au deuxième rejeu : 107 583 pas, **4 trajectoires sur 1 797 différentes du jeu
 « 6 sur 6 » au lieu de « 10 sur 10 » : des tests de l'instantané dont le résultat varie) ; exclus : 919 erreurs injectées, 4 318 copies
 (corrigé, troisième rejeu en cours).
 
+### 2.17 — Le pilote sur le jeu v2 (12 h 30 – 12 h 50)
+
+Imitation : 72 231 pas d'entraînement, 18 200 de dev (familles paramètre, renommage, remplacement, faute, nom mort, ordre ; commits
+exclus), 2,2 M, 10 époques de 23 à 40 s sur la carte ; dev forcé : **99,68 % d'actions justes** (v1 : 99,95 %). Boucle fermée sur les 367
+tâches de dev et de test (gel `43544ba`, module de la réflexion `8792818`, pytest de l'environnement refondu avec son module figé), le
+juge : contrôle, compilation, pytest à la racine ET, pour une tâche de recherche, ce qu'elle devait faire au code (`issue_de`) :
+
+| famille | pilote 2,2 M | solveur (même tâche, même critère) |
+|---|---|---|
+| paramètre | **110 / 110** | 110 |
+| renommage | **87 / 87** | 87 |
+| remplacement | 29 / 33 | 33 |
+| faute injectée à trouver | 38 / 82 | 45 |
+| nom mort (garder ou retirer) | **40 / 40** | 40 |
+| arguments échangés | 4 / 15 | 15 |
+| **ensemble** | **308 / 367 (83,9 %)** | 330 (89,9 %) |
+
+0 action hors du masque, 1 refusée par takalaya ; ses propres erreurs (un `lancer_tests` en échec) : 100 tâches, 41 réussies quand même
+(la recherche essaie une correction, la voit échouer, rembobine et en essaie une autre : c'est le chemin normal d'une faute) ; état au
+plus 31 éléments ; profondeur 2 atteinte dans 128 tâches. Pas (médiane) : faute 141 (dev) et 277 (test), ordre 33, nom mort 8 à 10.
+
+**Le remplacement passe de 25 / 33 (v1) à 29 / 33** : `copier` fait d'un `import_depuis` de 7 noms un seul choix (« la copie avec une
+partie de plus ») au lieu de 7 recopies ordonnées. **Les échecs de recherche** (lus contre le solveur) : sur la faute, 30 des 44 échecs du
+pilote sont des tâches que le solveur rate aussi ; les 14 autres : une copie corrigée autrement (6), une recherche arrêtée trop tôt
+(`rendre` au lieu d'un `membres` de plus). Sur l'ordre (42 tâches au jeu, ~30 à l'imitation) : le pilote rétablit les mauvais rangs
+(`argument#2` au lieu de `argument#3`) ou rend avant d'avoir corrigé tous les appels.
+
+**Critère corrigé après coup** : le premier résumé demandait toutes les valeurs de `issue_de` vraies ; pour un nom VIVANT, la bonne issue
+est de le garder (« retiré » faux, « décision juste » vrai). `code_boucle.critere` ne regarde plus que « décision juste » pour le nom mort ;
+le résumé est refait depuis les bilans gardés (`code_boucle.rejuger`) : nom mort 9 / 40 → 40 / 40.
+
+**Une trajectoire de recherche du pilote** — `faute:poc/mesures/audit_banc.py:lire_jugements:132` (dev) : un test échoue ; le pilote lit
+les fonctions appelées, examine la première par ses comparaisons et ses opérations, essaie de changer une comparaison (`in`), voit
+l'échec, rembobine, rend « échec », essaie de changer un `-` en `+`, et le test passe ; le juge : la fonction corrigée est la fautive et
+le texte redevient l'original.
+
+       1 [0] lancer_tests
+               → échec : contrôle : échec — 1 sur 1 échouent encore (tests.test_audit_banc::test_jugements_et_parts) ; compilation : ok — 0 fichier
+       2 [0] appelés #425474
+               → ok : 2 fonctions appelées écrites comme faits à_faire ; 1 appels sans cible connue
+       3 [0] ouvrir_sous_tâche examiner_fonction #348727
+               → ok : sous-tâche:1 ouverte (profondeur 1)
+       4 [1] membres #348727 comparaison
+               → ok : 1 comparaison écrits comme faits à_faire
+       5 [1] membres #348727 opération_binaire opérateur=+
+               → ok : 0 opération_binaire écrits comme faits à_faire (opérateur=+)
+       6 [1] membres #348727 opération_binaire opérateur=-
+               → ok : 1 opération_binaire écrits comme faits à_faire (opérateur=-)
+       7 [1] membres #348727 opération_booléenne
+               → ok : 1 opération_booléenne écrits comme faits à_faire
+       8 [1] membres #348727 littéral sorte=bool
+               → ok : 0 littéral écrits comme faits à_faire (sorte=bool)
+       9 [1] ouvrir_sous_tâche essayer_correction #348803
+               → ok : sous-tâche:2 ouverte (profondeur 2)
+      10 [2] <op> copier $1 #348803 opérateurs#1=in </op>
+               → ok : $1 = #2164260865
+      11 [2] <op> remplacer #348803 $1 </op>
+               → ok
+      12 [2] lancer_tests
+               → échec : contrôle : échec — 1 sur 1 échouent encore (tests.test_audit_banc::test_jugements_et_parts) ; compilation : ok — 1 fichier
+      13 [2] rembobiner
+               → ok : essai jeté (2 écritures)
+      14 [2] rendre échec
+               → ok : sous-tâche:2 rendue : échec
+      15 [1] ouvrir_sous_tâche essayer_correction #348794
+               → ok : sous-tâche:3 ouverte (profondeur 2)
+      16 [2] <op> copier $1 #348794 opérateur=+ </op>
+               → ok : $1 = #2164260869
+      17 [2] <op> remplacer #348794 $1 </op>
+               → ok
+      18 [2] lancer_tests
+               → ok : contrôle : ok — les 1 tests qui échouaient passent ; aucun autre cassé ; compilation : ok — 1 fichiers
+      19 [2] essayer
+               → ok : essai gardé (2 écritures) : étape 1
+      20 [2] rendre fait
+               → ok : sous-tâche:3 rendue : fait
+      21 [1] rendre fait
+               → ok : sous-tâche:1 rendue : fait
+      22 [0] lancer_tests
+               → ok : contrôle : ok — les 1 tests qui échouaient passent ; aucun autre cassé ; compilation : ok — 1 fichiers ; pytest : ok — réussi
+      23 [0] rendre fait
+               → ok : tâche rendue : fait
+
 ## 3. Ce qui reste
 
-1. **Le jeu v2** des tâches de recherche n'existait pas pendant ce travail (`data/jeux/reflexion-v2/` absent à 07 h) : imitation et boucle
-   fermée à faire dessus. Le constructeur sait écrire `copier`, `appelés`, `membres`, `lu` / `non_lu` ; mais l'environnement vivant est
-   refondu (plus de `Neuf`, `neuf_par_id`, `Monde.figer`) : l'état du pilote lit ces structures — l'adaptateur est à réécrire pour lui
-   (le gel reste valable pour le jeu v1).
+1. **Le jeu v2** : fait (§2.17, 308 / 367). Reste : la famille « ordre » (4 / 15, trop peu d'exemples), la faute (38 contre 45 pour le
+   solveur), le jeu v2.1 (un commit de plus, hors de l'imitation) ; la courbe de taille n'a été faite que sur v1.
 2. **Corriger ses propres erreurs** : 6 / 15 (2,2 M) ; les erreurs non corrigées sont d'une sorte qu'aucune démonstration ne corrige (une
    recopie qui casse la syntaxe). Proposé : une imitation corrective (rejouer le solveur depuis les états où le pilote s'est trompé, après
    `rembobiner`), puis le renforcement avec le juge pour récompense.

@@ -831,7 +831,8 @@ dans le masque. Un échantillon de 240 tâches des autres familles rejouées ave
 complet : `docs/rapports-agents/2026-10-28-plan4-pilote-code.md`. `poc/reflexion/`, `poc/code_python/`, `takalaya/` non modifiés.
 
 **Résultat** : en boucle fermée (le pilote agit seul, le juge relance contrôle, compilation et pytest), le pilote de 2,2 M réussit **215 des
-224 tâches** de dev et de test (96,0 % ; le solveur écrit à la main : 224), avec **0 action hors du masque** par construction ; paramètre
+224 tâches** de dev et de test du jeu v1 (96,0 % ; le solveur écrit à la main : 224) et **308 des 367** du jeu v2 avec les tâches de
+recherche (solveur : 330), avec **0 action hors du masque** par construction ; paramètre
 109 / 110 (N de 1 à 30), renommage 81 / 81, remplacement 25 / 33. Repris après une erreur injectée qu'il voit échouer, il la corrige
 103 fois sur 104. La courbe de taille est **plate de 0,4 M à 27 M** (213 à 215 réussies). Sur 2Wiki, le monde B des égalités : 1,9 M,
 8 499 exacts (67,6 %) contre 8 414 pour le modèle d'interaction du monde B (33,4 M).
@@ -987,11 +988,26 @@ manque est dans les démonstrations (aucune ne montre comment corriger une recop
   **8 499 (67,6 %), mêmes chiffres** ; 11,6 ms par question. Référence V3 du modèle d'interaction réentraîné : 67,0 %.
 
 
+**Le jeu v2** (tâches de recherche, `data/jeux/reflexion-v2/`, gel `43544ba`, module de la réflexion `8792818`) : démonstrations
+107 583 pas (4 trajectoires sur 1 797 différentes du jeu : des comptes de pytest qui varient), 1 060 exclus (920 erreurs injectées) ;
+imitation 2,2 M, dev forcé 99,68 % ; boucle fermée sur 367 tâches (juge : vérifications de la racine ET `issue_de` pour la recherche —
+pour un nom mort, la décision juste) :
+
+| famille | pilote 2,2 M | solveur |
+|---|---|---|
+| paramètre / renommage | 110 / 110, 87 / 87 | 110, 87 |
+| remplacement | 29 / 33 (v1 : 25) | 33 |
+| faute injectée à trouver | 38 / 82 | 45 |
+| nom mort | 40 / 40 | 40 |
+| arguments échangés | 4 / 15 | 15 |
+| ensemble | **308 / 367 (83,9 %)** | 330 |
+
+0 action hors du masque. `copier` règle la recopie longue (remplacement 25 → 29). Sur la faute, 30 des 44 échecs sont des tâches que le
+solveur rate aussi ; l'ordre (~30 tâches à l'imitation) reste mal appris (mauvais rangs rétablis).
+
 ## 12.7 — Ce qui reste `⬜`
 
-1. **Le jeu v2** (tâches de recherche, `data/jeux/reflexion-v2/`) n'existait pas pendant ce travail : imitation et boucle fermée à faire
-   dessus ; le constructeur sait déjà écrire `copier`, `appelés`, `membres` et les verdicts `lu` / `non_lu`, mais pas encore sur
-   l'environnement refondu (plus de `Neuf` ni de `neuf_par_id` : l'état du pilote lit ces structures — un adaptateur à réécrire).
+1. **Le jeu v2** : fait (308 / 367) ; restent l'ordre (4 / 15), la faute (38 contre 45), la courbe de taille sur v2, le jeu v2.1.
 2. **Corriger ses propres erreurs** : 6 / 15. Des démonstrations de correction depuis les états où le pilote s'est trompé (le solveur
    reprenant après `rembobiner`, une imitation corrective), ou le renforcement avec le juge pour récompense.
 3. **La grammaire** : les attributs ordonnés (`opérateurs#1`, 7 refus), le texte libre d'un nom neuf (aucune tâche fabriquée n'en
