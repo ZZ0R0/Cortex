@@ -575,6 +575,14 @@ le texte redevient l'original.
 
 ## 4. Commits (dépôt Cortex)
 
-c4b74d6 (pas 1 : gel, état, grammaire, démonstrations, réseau, imitation, boucle, 6 tests) · 2e14368 (pas 2 : copier / appelés / membres,
-borne de parties, lien .venv, provenance ; possessif ; trait genre) · c96f235 (pas 3 : tests sur le gel, reprise, décisions forcées ;
-égalités) · et les commits du rapport, de PLAN-REFLEXION §12 et de ce rapport final.
+c4b74d6 (pas 1 : gel, état, grammaire, démonstrations, réseau, imitation, boucle, 6 tests) · 2e14368 (copier / appelés / membres, borne
+de parties, lien .venv, provenance ; possessif ; trait genre) · c96f235 (tests sur le gel, reprise, décisions forcées ; égalités) ·
+e0530cb, a043214, 8ecd737, cd0e57a, c93fb82 (rapport, PLAN-REFLEXION §12) · 077b370 (neufs dans les deux environnements) · eaf11cd,
+dab920f (chemin v2) · ccac955 (attributs ordonnés) · 531ac99, f9d3b59, 3ebf1ce, c0fe62b, 76d7636 (commits en boucle fermée, valeurs à
+blanc, borne de temps, processus par tâche) · 17be926, fe7b7af (pytest isolé du .venv) · 3021f56, d17e506, ebdd2ab (rapport, §12.6) ·
+0b78c45, 07142bb, 159ff5a, f686072, f792d51 (jeu v2 : copies, cibles du jeu, solveurs de recherche, rangs d'attribut) · 19ef38b (v2 en
+boucle fermée, critère du nom mort, §12.6) · et le commit de ce rapport final.
+
+**Note pour le coordinateur** : `docs/PLAN-REFLEXION.md` a deux sections « # 12 » — la mienne (« Plan 4, le pilote sur le code »,
+commitée à 06 h 58, c93fb82) et, après elle, « Plan 2, réalisation » de l'agent du plan 2 ; je n'ai pas touché à la sienne. L'une des deux
+est à renuméroter (13).
