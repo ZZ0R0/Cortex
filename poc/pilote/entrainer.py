@@ -110,7 +110,9 @@ def cibles_et_masques(r: dict, s, nq: int) -> tuple[list, dict]:
             ix["m_src"] += [(k, s.idx_slot[x]) for x in m_src]
         if sorte == S_NOTE and 0 <= debut2 and 0 <= fin2 < nq:
             c[7], c[8] = s.idx_q[debut2], s.idx_q[fin2]
-            ix["m_fin2"] += [(k, s.idx_q[j]) for j in range(debut2, min(nq, debut2 + ETENDUE_MAX))]
+            # §16 : les fins permises de la valeur notée (une limite de phrase ou de syntagme), quand la démonstration les porte
+            fins2 = set(r["fins2"]) if "fins2" in r else None
+            ix["m_fin2"] += [(k, s.idx_q[j]) for j in range(debut2, min(nq, debut2 + ETENDUE_MAX)) if fins2 is None or j in fins2]
         if portee != -1:
             c[9] = position_de_portee(s, portee)
             ix["m_portee"] += [(k, position_de_portee(s, x)) for x in m_portee]
@@ -352,7 +354,8 @@ def collationner_temoin(recs: list[dict], enc: Encodeur):
             if sorte == S_NOTE and debut2 >= 0 and fin2 in q_de:
                 lot["debut2"][i, k] = q_de[debut2]
                 lot["fin2"][i, k] = q_de[fin2]
-                lot["m_fin2"][i, k, [q_de[j] for j in range(debut2, min(len(s.idx_q), debut2 + ETENDUE_MAX))]] = True
+                lot["m_fin2"][i, k, [q_de[j] for j in range(debut2, min(len(s.idx_q), debut2 + ETENDUE_MAX))
+                                     if "fins2" not in r or j in r["fins2"]]] = True
             if portee != -1:
                 lot["portee"][i, k] = position_de_portee(s, portee)
                 lot["m_portee"][i, k, [position_de_portee(s, x) for x in m_portee]] = True
@@ -451,11 +454,14 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--fraction", type=float, default=0.3, help="la part de la carte que ce processus peut prendre")
     p.add_argument("--appareil", default="cuda")
     p.add_argument("--ouvriers", type=int, default=6)
+    p.add_argument("--sans-table", action="store_true", help="§16 : aucune relation de la table de 2Wiki présentée (les démonstrations "
+                   "de la prose sont celles de `demonstrations.py --generique`) ; le modèle se sauve avec une liste de relations vide")
     p.add_argument("--accumulation", type=int, default=1, help="chaque lot coupé en k morceaux, gradients additionnés (même lot effectif, "
                    "moins de mémoire : la part de carte de 0,3 ne suffit pas aux 15 M et 33 M en lots de 128)")
     args = p.parse_args(argv)
     tok = charger(TOKENISEUR)
-    enc = Encodeur(descriptifs(tok, RELATIONS))
+    relations = () if args.sans_table else RELATIONS
+    enc = Encodeur(descriptifs(tok, relations))
     t0 = time.time()
     recs, repetes = [], []
     for motif in args.demonstrations:
@@ -473,7 +479,7 @@ def main(argv: list[str] | None = None) -> None:
         torch.cuda.set_per_process_memory_fraction(args.fraction)
     torch.manual_seed(0)
     config = TAILLES[args.taille]
-    reseau = construire_reseau(vocabulaire=tok.get_vocab_size(), relations=len(RELATIONS), **config).to(args.appareil)
+    reseau = construire_reseau(vocabulaire=tok.get_vocab_size(), relations=len(relations), **config).to(args.appareil)
     n_param = nombre_de_parametres(reseau)
     print(f"taille {args.taille} : {n_param:,} paramètres ({config})", flush=True)
     lr = args.lr or (2e-3 if config["d"] <= 256 else 1e-3 if config["d"] <= 384 else 6e-4)
@@ -492,7 +498,7 @@ def main(argv: list[str] | None = None) -> None:
     desc = collationner(train[:1], enc)["descriptifs"]
     print(f"démonstrations compactées en {time.time() - t_c:.0f} s", flush=True)
     echantillons = Echantillons(len(lots_train.epoque(0)))
-    chargeur_train = torch.utils.data.DataLoader(JeuDeLots(lots_train, compacts, len(RELATIONS), desc), batch_size=None, sampler=echantillons,
+    chargeur_train = torch.utils.data.DataLoader(JeuDeLots(lots_train, compacts, len(relations), desc), batch_size=None, sampler=echantillons,
                                                  num_workers=args.ouvriers, persistent_workers=args.ouvriers > 0,
                                                  prefetch_factor=4 if args.ouvriers else None, pin_memory=args.appareil == "cuda")
     meilleure, journal = float("inf"), []
@@ -542,7 +548,7 @@ def main(argv: list[str] | None = None) -> None:
             meilleure = val_perte
             args.sortie.parent.mkdir(parents=True, exist_ok=True)
             torch.save({"etat": reseau.state_dict(), "config": reseau.config, "taille": args.taille, "parametres": n_param,
-                        "relations": list(RELATIONS), "tokeniseur": str(TOKENISEUR), "journal": journal, "epoque": e + 1,
+                        "relations": list(relations), "tokeniseur": str(TOKENISEUR), "journal": journal, "epoque": e + 1,
                         "demonstrations": args.demonstrations}, args.sortie)
     resume = {"taille": args.taille, "parametres": n_param, "config": config, "journal": journal, "duree_s": round(time.time() - t0),
               "demonstrations": len(train), "validation": len(val), "meilleure_validation": meilleure}

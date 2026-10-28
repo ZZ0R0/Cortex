@@ -102,7 +102,7 @@ def mesurer(args) -> None:
     questions = json.load(open(DOSSIER_2WIKI / "dev.json", encoding="utf-8"))
     if args.limite:
         questions = questions[:args.limite]
-    ex = executeur_sur_archive(args.base, CORPUS, natures=args.natures)
+    ex = executeur_sur_archive(args.base, CORPUS, natures=args.natures, generique=args.generique)
     if args.appareil == "cuda":
         torch.cuda.set_per_process_memory_fraction(args.fraction)
     pilote = Pilote.charger(args.modele, args.appareil)
@@ -143,6 +143,15 @@ def mesurer_editabilite(args) -> None:
     lignes = [json.loads(x) for x in open(DOSSIER_MESURES / f"pilote.{args.nom}.jsonl", encoding="utf-8")]
     # une copie en mémoire, modifiée ; `--natures` : le monde B (le genre de chaque valeur, que le pilote du monde B lit)
     _, ex = charger_executeur(args.base, CORPUS, graphies=args.base.with_suffix(".graphies.json"), natures=args.natures)
+    if args.generique:
+        # §16 : la prose sans la table ; le dernier fait lu est une sortie générique, changée par `changer_valeur_generique`
+        import mesures.interaction_mesurer as im
+        from pilote.sorties import ExecuteurGenerique
+        titres = Path(f"{CORPUS}.titres.txt").read_text(encoding="utf-8").splitlines()
+        ex = ExecuteurGenerique(ex.base, ex.graphies, titres=titres, natures=args.natures)
+        changer_table = im.changer_valeur
+        im.changer_valeur = lambda e, sujet, relation, a, b: (changer_table if relation in im_relations() else changer_valeur_generique)(
+            e, sujet, relation, a, b)
     if args.appareil == "cuda":
         torch.cuda.set_per_process_memory_fraction(args.fraction)
     pilote = Pilote.charger(args.modele, args.appareil)
@@ -153,6 +162,46 @@ def mesurer_editabilite(args) -> None:
     resume = {k: v for k, v in resultat.items() if k != "exemples"}
     ecrire(f"éditabilité · pilote:{args.nom}", resume)
     print(json.dumps(resume, indent=1, ensure_ascii=False))
+
+
+def im_relations():
+    from intellect.requetes import RELATIONS_TAKALAYA
+    return RELATIONS_TAKALAYA
+
+
+def changer_valeur_generique(ex, sujet: int, sortie: str, ancienne: int, nouvelle: int) -> int:
+    """§16 : `interaction_mesurer.changer_valeur` pour une sortie générique de la prose — le lien `sortie` du sujet (un rôle de lien), ou
+    chaque composé `tête{rôle du sujet: sujet, autre: ancienne}` (`tête/rôle/autre`), qui porte `ancienne` (ou une graphie regroupée avec
+    elle) est remis à 0 et réécrit vers `nouvelle` avec le même compte. Seul le sujet est touché : sans la table, le pilote ne lit que lui.
+    Exemple : (Xawery Żuławski, « parent/enfant/mere », małgorzata braunek, maria strzelecka) → `parent{enfant: xawery żuławski, mere:
+    małgorzata braunek}` à 0, `parent{enfant: xawery żuławski, mere: maria strzelecka}` au même compte."""
+    b, so = ex.base, ex.sorties
+    vieilles = {c for c in so.valeurs_brutes(sujet).get(sortie, {}) if c == ancienne or ex.meme_valeur(c, ancienne)}
+    morceaux = sortie.split("/")
+    changes = 0
+    if len(morceaux) == 1:
+        for r, cible, n in list(b.links_typed(sujet)):
+            if n > 0 and cible in vieilles and so.nom_du_role(r) == sortie:
+                b.replace(sujet, r, cible, 0)
+                b.accumulate(sujet, r, nouvelle, n)
+                changes += 1
+    else:
+        tete, mien, autre = morceaux
+        for ev in list(b.occurrences_all(sujet)):
+            compte = b.compound_count(ev) or 0
+            if not b.is_compound(ev) or compte <= 0 or (b.name(b.head(ev)) or "") != tete:
+                continue
+            parties = list(b.parts(ev))
+            if not any(p == sujet and so.nom_du_role(r) == mien for r, p in parties):
+                continue
+            if not any(p in vieilles and so.nom_du_role(r) == autre for r, p in parties):
+                continue
+            nouvelles = [(r, nouvelle if (p in vieilles and so.nom_du_role(r) == autre) else p) for r, p in parties]
+            b.set_compound_count(ev, 0)
+            b.compound(b.head(ev), nouvelles, compte)
+            changes += 1
+    ex.oublier()
+    return changes
 
 
 def mesurer_temoin(args) -> None:
@@ -186,11 +235,11 @@ def mesurer_politique(args) -> None:
     from pilote.etat import Action, Disponibles, Etat
     from pilote.jetons import charger
     from pilote.pilote import rendre_phrase
-    ex = executeur_sur_archive(args.base, CORPUS)
+    ex = executeur_sur_archive(args.base, CORPUS, natures=args.natures, generique=args.generique)
     tok = charger(RACINE_POC / "data" / "modeles" / "pilote.tokeniseur.json")
-    dispo = Disponibles(ex)
+    dispo = ex.sorties if args.generique else Disponibles(ex)
     recs = []
-    for chemin in sorted(glob.glob(str(RACINE_POC / "data" / "jeux" / "pilote" / "v2" / "dev.*.pkl"))):
+    for chemin in sorted(glob.glob(str(args.demonstrations))):
         recs += pickle.load(open(chemin, "rb"))
     par_question = {r["question"]: r for r in recs}
     questions = json.load(open(DOSSIER_2WIKI / "dev.json", encoding="utf-8"))
@@ -199,16 +248,16 @@ def mesurer_politique(args) -> None:
         r = par_question.get(q["question"])
         phrase = ""
         if r is not None:
-            e = Etat(r["question"], ex, tok, dispo)
+            e = Etat(r["question"], ex, tok, dispo, ()) if args.generique else Etat(r["question"], ex, tok, dispo)
             for (s, a, b, rel, debut, fin, *_r) in r["decisions"][:-1]:
                 e.jouer(Action(s, a, b, rel, (debut, fin) if debut >= 0 else None))
             phrase = rendre_phrase(e, r["say"], tok)
         lignes.append({"question": q["question"], "type": q["type"], "attendu": q["answer"], "phrase": phrase})
     for l in lignes:
         l.update(juger(l["question"], l["type"], l["attendu"], l["phrase"]))
-    valeurs = resumer("politique pointée", lignes, charger_oracle(ORACLE))
+    valeurs = resumer("politique pointée", lignes, charger_oracle(args.oracle))
     valeurs = {k: v for k, v in valeurs.items() if k in ("dev entier", "dev.sachable")}
-    ecrire("politique écrite rejouée en actions pointées (plafond)", valeurs)
+    ecrire(args.cle or "politique écrite rejouée en actions pointées (plafond)", valeurs)
     print(json.dumps(valeurs["dev entier"], indent=1, ensure_ascii=False))
 
 
@@ -260,7 +309,7 @@ def mesurer_conversations_du_pilote(args) -> None:
     from mesures.interaction_mesurer import mesurer_conversations
     from pilote.demonstrations import executeur_sur_archive
     pilote = _pilote(args)
-    ex = executeur_sur_archive(args.base, CORPUS, natures=True, plan2=True)
+    ex = executeur_sur_archive(args.base, CORPUS, natures=True, plan2=True, generique=args.generique)
     t0 = time.time()
     lignes, resume = mesurer_conversations(pilote, ex, args.jeu or JEUX_DU_PLAN2 / "dev.conversations.plan2.jsonl.gz", args.limite, lot=args.lot)
     resume["durée (s)"] = round(time.time() - t0)
@@ -293,7 +342,7 @@ def mesurer_dialogues_du_pilote(args) -> None:
     from mesures.interaction_mesurer import mesurer_dialogues
     from pilote.demonstrations import executeur_sur_archive
     pilote = _pilote(args)
-    ex = executeur_sur_archive(args.base, CORPUS, natures=True, plan2=True)
+    ex = executeur_sur_archive(args.base, CORPUS, natures=True, plan2=True, generique=args.generique)
     lignes, resume = mesurer_dialogues(pilote, ex, args.jeu or JEUX_DU_PLAN2 / "dev.dialogues.plan2.jsonl.gz", args.limite, lot=args.lot)
     _ecrire_lignes(DOSSIER_MESURES / f"pilote.{args.nom}.dialogues.jsonl", lignes)
     ecrire(f"dialogues · pilote:{args.nom}", resume)
@@ -357,17 +406,24 @@ def main(argv: list[str] | None = None) -> None:
         m.add_argument("--limite", type=int, default=None)
         m.add_argument("--nombre", type=int, default=100)
         m.add_argument("--natures", action="store_true", help="monde B des égalités : la nature des valeurs de follow")
+        m.add_argument("--generique", action="store_true", help="§16 : la prose sans la table (un pilote entraîné `--sans-table`)")
         m.add_argument("--oracle", type=Path, default=ORACLE, help="monde B : data/jeux/interaction/dev.oracle.mondeB.jsonl.gz")
     t = sous.add_parser("temoin")
     t.add_argument("--nom-temoin", default="v3")
     po = sous.add_parser("politique")
     po.add_argument("--base", type=Path, default=BASE_CANONIQUE)
+    po.add_argument("--demonstrations", default=str(RACINE_POC / "data" / "jeux" / "pilote" / "v2" / "dev.*.pkl"))
+    po.add_argument("--generique", action="store_true")
+    po.add_argument("--natures", action="store_true")
+    po.add_argument("--oracle", type=Path, default=ORACLE)
+    po.add_argument("--cle", default=None)
     for nom in ("conversations", "code", "dialogues"):
         m = sous.add_parser(nom)
         m.add_argument("--modele", type=Path, required=True)
         m.add_argument("--nom", required=True)
         m.add_argument("--base", type=Path, default=BASE_CANONIQUE)
         m.add_argument("--base-code", type=Path, default=BASE_A_CALQUES)
+        m.add_argument("--generique", action="store_true", help="§16 : la prose sans la table (un pilote entraîné `--sans-table`)")
         m.add_argument("--jeu", type=Path, default=None)
         m.add_argument("--appareil", default="cuda")
         m.add_argument("--fraction", type=float, default=0.4)

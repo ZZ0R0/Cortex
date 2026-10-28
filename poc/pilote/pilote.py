@@ -276,13 +276,20 @@ class Pilote:
                 if c is not None:
                     actions[i].etendue = (seqs[i].idx_q.index(pos_d[i]), seqs[i].idx_q.index(c))
             h_f = h_de(pos_f)
-            deb2_l = [list(seqs[i].idx_q) if sortes[i] == S_NOTE and pos_f[i] is not None else None for i in range(B)]
+            # la valeur de `note` : un début qui a au moins une fin permise à moins de `ETENDUE_MAX` jetons, et une fin à une limite de
+            # phrase ou de syntagme (`Etat.fins_de_valeur`, §16)
+            deb2_l, fins2 = [None] * B, [None] * B
+            for i in range(B):
+                if sortes[i] == S_NOTE and pos_f[i] is not None:
+                    q = seqs[i]
+                    fins2[i] = [f for f in permis[i].fins2 if f < len(q.idx_q)]
+                    deb2_l[i] = [q.idx_q[k] for k in range(len(q.idx_q)) if any(k <= f < k + ETENDUE_MAX for f in fins2[i])]
             pos_d2 = choisir(lambda mk: r.scores_debut2(H, h_act, h_f, mk), deb2_l)
             fin2_l = [None] * B
             for i, c in enumerate(pos_d2):
                 if c is not None:
                     k = seqs[i].idx_q.index(c)
-                    fin2_l[i] = seqs[i].idx_q[k:k + ETENDUE_MAX]
+                    fin2_l[i] = [seqs[i].idx_q[f] for f in fins2[i] if k <= f < k + ETENDUE_MAX]
             for i, c in enumerate(choisir(lambda mk: r.scores_fin(H, h_act, h_de(pos_d2), mk), fin2_l)):
                 if c is not None:
                     actions[i].etendue2 = (seqs[i].idx_q.index(pos_d2[i]), seqs[i].idx_q.index(c))
@@ -406,8 +413,16 @@ class Pilote:
         ne lit pas de texte, il relit le calque."""
         if prefixes:
             raise NotImplementedError("le pilote relit le calque de la conversation (sessions), pas le texte des tours précédents")
-        # recalculé à chaque appel : la base a pu changer (éditabilité)
-        dispo = SortiesGeneriques(executeur) if getattr(executeur, "prose", 0) is None else Disponibles(executeur, self.relations)
+        # recalculé à chaque appel : la base a pu changer (éditabilité) ; un pilote sans table (§16, `relations` vide) lit les sorties
+        # génériques de la prose (`sorties.ExecuteurGenerique`, dont le cache est vidé par `oublier`)
+        if getattr(executeur, "prose", 0) is None:
+            dispo = SortiesGeneriques(executeur)
+        elif not self.relations:
+            if not hasattr(executeur, "sorties"):
+                raise ValueError("un pilote sans table lit la prose par `pilote.sorties.ExecuteurGenerique`")
+            dispo = executeur.sorties
+        else:
+            dispo = Disponibles(executeur, self.relations)
         sortie = []
         for k in range(0, len(questions), lot):
             sortie += self._repondre_lot(questions[k:k + lot], executeur, dispo, sessions[k:k + lot] if sessions else None)

@@ -45,6 +45,7 @@ from pilote.etat import (A_DEUX_NOEUDS, A_UN_NOEUD, AVEC_PORTEE, CALQUE_0, ETEND
                          PAS_MAX, S_ANSWER, S_FOLLOW, S_NOTE, S_RECALL, S_REFUSE, S_RESOLVE, SANS, SORTES, Action, Disponibles, Etat,
                          SortiesGeneriques)
 from pilote.jetons import FIN  # noqa: E402
+from pilote.sorties import CARTES, GRAPHIES, STRICTES  # noqa: E402
 
 REFUS = re.compile(r"\bi don'?t know\b", re.I)
 DANS_LE_CALQUE = re.compile(r"^(.*?)\s+in\s+(\S.*?)\s*$", re.S)
@@ -118,7 +119,14 @@ def action_de_requete(etat: Etat, requete: str) -> tuple[Action | None, str]:
     if appel == "recall":
         if etat.conversation is None:
             return None, "recall sans conversation"
-        trouves = etat.conversation.rappeler(reste)
+        if etat.prose_generique and reste.strip() in CARTES:
+            # §16 : la politique relit par le nom d'une relation de la table (« recall director ») ; sans la table, les faits du tour
+            # portent le nom de la sortie suivie (`direct/patient/agent`) : le fait relu est le plus récent dont la sortie porte cette relation
+            carte = CARTES[reste.strip()]
+            trouves = sorted((f for f in etat.conversation.faits() if f.sorte == "résultat" and str(f.parties.get("relation")) in carte),
+                             key=lambda f: (-f.tour, f.rang))
+        else:
+            trouves = etat.conversation.rappeler(reste)
         if not trouves:
             return None, "recall vide"
         j = next((f.index for f in etat.faits if f.fait.rang == trouves[0].rang), None)
@@ -282,18 +290,122 @@ def decision_enregistree(etat: Etat, permis, action: Action) -> tuple:
     return base if plan2 == (-1, [], -1, -1, []) else base + plan2
 
 
-def convertir(ex, dispo, tok, t: dict, session=None) -> tuple[dict | None, Counter]:
+TETE = re.compile(r"#(\d+)")
+COMPTES = re.compile(r"\((\d+)\)(?: [a-z]+)?(?: ; |$)")
+
+
+def sorties_de_la_carte(etat: Etat, x, relation: str) -> list[str]:
+    """Les sorties présentées du nœud x qui portent la relation de la table, pas déjà suivies : les strictes d'abord (`sorties.STRICTES` :
+    `parent/enfant/pere` avant `parent/enfant/parent` pour father), puis dans l'ordre présenté."""
+    carte, strictes = CARTES[relation], STRICTES[relation]
+    return sorted((g for g in x.generiques if g in carte and (S_FOLLOW, x.repere, g) not in etat.faites), key=lambda g: g not in strictes)
+
+
+def pourquoi_non_exprimable(etat: Etat, noeud: int, relation: str, tete: int) -> str:
+    """Pourquoi la valeur en tête de la table n'est en tête d'aucune sortie générique de la carte (une, ou une graphie puis une) :
+    rangée au-delà des sorties présentées ; présente mais pas en tête ; atteinte seulement par une graphie entrante ou à deux pas (la table
+    étend le nœud par `Banc.etendre` : les alias dans les deux sens et l'englobant) ; autre."""
+    dispo = etat.dispo
+    toutes = dispo.toutes(noeud)
+    carte = CARTES[relation]
+    for g in toutes[dispo.maximum:]:
+        v = dispo.suivre(noeud, g)
+        if g in carte and v and v[0][0] == tete:
+            return "la sortie de la carte est au-delà des sorties présentées"
+    if any(g in carte and any(x == tete for x, _ in dispo.suivre(noeud, g)) for g in toutes):
+        return "la valeur est dans une sortie de la carte, pas en tête (les comptes de la table mêlent plusieurs sorties)"
+    sujets = etat.ex.banc.etendre([noeud], etat.ex.base.name(noeud))
+    for s2 in sorted(sujets - {noeud}):
+        if any(g in carte and dispo.suivre(s2, g)[:1] and dispo.suivre(s2, g)[0][0] == tete for g in dispo.toutes(s2)):
+            return "la valeur vient d'une graphie que le nœud n'a pas en sortie (alias entrant, ou deux pas)"
+    return "autre (la table mêle plusieurs sorties ou plusieurs graphies)"
+
+
+def follows_generiques(etat: Etat, requete: str, attendu: str, c: Counter, decisions: list) -> bool:
+    """§16 : un `follow #n <relation de la table>` de la politique rejoué en sorties génériques — une sortie de la carte de la relation
+    (`sorties.CARTES`) dont la valeur en tête est celle que la table rend ; sinon une graphie (`alias`, `generalise`, `precise`, `dans`)
+    puis une sortie de la carte depuis la graphie. Les actions sont jouées et enregistrées ; rend faux (et compte la raison) si aucune ne
+    convient. Exemple : `follow #367 director` (→ #108) → `follow #367 direct/patient/agent` (→ #108)."""
+    m = re.fullmatch(r"follow\s+([#$]\d+)\s+(.+)", requete.strip())
+    relation = m.group(2).strip() if m else ""
+    a = slot_du_repere(etat, m.group(1)) if m else None
+    if a is None or relation not in CARTES:
+        c["non exprimable : repère absent ou relation hors de la table"] += 1
+        return False
+    tete = int(TETE.match(attendu).group(1))
+    x = etat.noeuds[a]
+    dispo = etat.dispo
+
+    def jouer(action: Action) -> object:
+        permis = etat.permis()
+        if not permis.contient(action):
+            return None
+        c["dans le masque"] += 1
+        c["dans le masque : follow"] += 1
+        decisions.append(decision_enregistree(etat, permis, action))
+        return etat.jouer(action)
+    for g in sorties_de_la_carte(etat, x, relation):
+        v = dispo.suivre(x.valeur.noeud, g)
+        if v and v[0][0] == tete:
+            r = jouer(Action(S_FOLLOW, a=a, relation=g))
+            if r is None:
+                break
+            c["follow : une sortie générique"] += 1
+            c[f"sortie utilisée : {relation} → {g}"] += 1
+            ids = [int(i) for i in re.findall(r"(?:^| ; )#(\d+)", attendu)]
+            c["follow : même liste de valeurs que la table" if [w.noeud for w in r.valeurs] == ids else
+              "follow : même valeur en tête, autre liste"] += 1
+            comptes = [int(k) for k in COMPTES.findall(attendu)]
+            egal_table = len(comptes) > 1 and comptes[0] == comptes[1]
+            egal_gen = len(r.valeurs) > 1 and r.valeurs[0].compte == r.valeurs[1].compte
+            if egal_table != egal_gen:
+                c["follow : égalité en tête différente de la table"] += 1
+            return True
+    for g in GRAPHIES:
+        if g not in x.generiques or (S_FOLLOW, x.repere, g) in etat.faites:
+            continue
+        for s2, _ in dispo.suivre(x.valeur.noeud, g)[:5]:
+            for g2 in dispo(s2):
+                if g2 not in CARTES[relation]:
+                    continue
+                v = dispo.suivre(s2, g2)
+                if v and v[0][0] == tete:
+                    if jouer(Action(S_FOLLOW, a=a, relation=g)) is None:
+                        return False
+                    b = slot_du_repere(etat, f"#{s2}")
+                    if b is None or jouer(Action(S_FOLLOW, a=b, relation=g2)) is None:
+                        c["non exprimable : graphie rendue hors de l'état"] += 1
+                        return False
+                    c[f"follow : deux sorties ({g} puis une de la carte)"] += 1
+                    return True
+    c[f"non exprimable : {pourquoi_non_exprimable(etat, x.valeur.noeud, relation, tete)}"] += 1
+    c[f"non exprimable ({relation})"] += 1
+    return False
+
+
+def convertir(ex, dispo, tok, t: dict, session=None, relations=None) -> tuple[dict | None, Counter]:
     """Une trajectoire de référence → un enregistrement (voir le docstring du module) et ses comptes de couverture. Plan 2 : `session`
     porte la conversation (son tour déjà ouvert) ; `ex` peut être un `requetes.Lecteur` (une base à calques, `dispo` un
-    `SortiesGeneriques`)."""
+    `SortiesGeneriques`). §16 : `dispo` peut être un `sorties.SortiesDeLaProse` (la prose de 2Wiki sans la table : `relations` vide) ;
+    chaque `follow` de la politique est alors rejoué en sorties génériques (`follows_generiques`)."""
     c = Counter()
     if not t.get("texte"):
         c["sans trajectoire (hors politique)"] += 1
         return None, c
-    etat = Etat(t["question"], ex, tok, dispo, session=session)
+    etat = Etat(t["question"], ex, tok, dispo, session=session) if relations is None else \
+        Etat(t["question"], ex, tok, dispo, relations, session=session)
     decisions = []
     for requete, attendu in t["appels"]:
         c["pas de la référence"] += 1
+        if etat.prose_generique and requete.startswith("follow "):
+            c["pas follow de la référence"] += 1
+            if attendu == "none" or attendu.startswith("error"):
+                c["sautés (résultat vide ou erreur)"] += 1
+                continue
+            c["pas follow non vides"] += 1
+            if not follows_generiques(etat, requete, attendu, c, decisions):
+                return None, c
+            continue
         action, raison = action_de_requete(etat, requete)
         permis = etat.permis()
         if action is None or not permis.contient(action):
@@ -328,12 +440,13 @@ def convertir(ex, dispo, tok, t: dict, session=None) -> tuple[dict | None, Count
            "blocs": etat.blocs(), "decisions": decisions, "say": say}
     if etat.conversation is not None:
         rec["faits"] = etat.faits_blocs()
+        rec["fins2"] = etat.fins_de_valeur()          # §16 : les fins permises d'une valeur notée (le masque de l'entraînement)
     if etat.generique:
         rec["calques"] = etat.calques_blocs()
     return rec, c
 
 
-def convertir_tours(ex, dispo, tok, tours: list[dict], memoire) -> tuple[list[dict], Counter]:
+def convertir_tours(ex, dispo, tok, tours: list[dict], memoire, relations=None) -> tuple[list[dict], Counter]:
     """Les tours d'une conversation (ou d'un dialogue) rejoués dans une conversation neuve rangée dans takalaya : un tour ouvert à chaque
     fois (`Session.nouveau_tour`), ses requêtes traduites en actions pointées et jouées — les faits écrits par l'exécuteur sont ceux que
     le pilote relira au tour suivant. La conversation est jetée à la fin. Rend (un enregistrement par tour converti, comptes)."""
@@ -346,7 +459,7 @@ def convertir_tours(ex, dispo, tok, tours: list[dict], memoire) -> tuple[list[di
             s.nouveau_tour()
             t = {"question": tour["question"], "texte": tour.get("texte"), "appels": tour.get("appels", []), "say": tour.get("say") or "",
                  "type": f"conversation:{tour['sorte']}", "issue": tour.get("issue"), "attendu": tour.get("attendu")}
-            rec, c = convertir(ex, dispo, tok, t, session=s)
+            rec, c = convertir(ex, dispo, tok, t, session=s, relations=relations)
             total.update(c)
             total[f"tours {tour['sorte']}"] += 1
             if rec is not None:
@@ -361,20 +474,23 @@ def convertir_tours(ex, dispo, tok, tours: list[dict], memoire) -> tuple[list[di
 _TRAVAIL: dict = {}
 
 
-def executeur_sur_archive(chemin_base: Path, corpus: Path, natures: bool = False, plan2: bool = False):
+def executeur_sur_archive(chemin_base: Path, corpus: Path, natures: bool = False, plan2: bool = False, generique: bool = False):
     """L'exécuteur des requêtes sur la base ouverte par `takalaya.Archive.open` (mmap, sans copie en mémoire) et ses graphies ; avec
     `natures`, chaque valeur de `follow` porte sa nature (le monde B des égalités, PLAN-AGENT §9.10) ; avec `plan2`, les requêtes de la
     conversation (`note`) et le chemin de calque des valeurs rendues (« #367 [2wiki] Polish-Russian War ») — les résultats écrits comme
-    faits de la conversation (les trajectoires du plan 2 ont été faites ainsi)."""
+    faits de la conversation (les trajectoires du plan 2 ont été faites ainsi) ; avec `generique` (§16), un `sorties.ExecuteurGenerique` :
+    `follow` d'une sortie générique de la prose, sans la table."""
     import takalaya
     from intellect.requetes import Executeur, Graphies
+    from pilote.sorties import ExecuteurGenerique
     base = takalaya.Archive.open(str(chemin_base))
     titres = Path(f"{corpus}.titres.txt").read_text(encoding="utf-8").splitlines()
-    return Executeur(base, Graphies.depuis_fichier(Path(chemin_base).with_suffix(".graphies.json")), titres=titres, natures=natures,
+    return (ExecuteurGenerique if generique else Executeur)(base, Graphies.depuis_fichier(Path(chemin_base).with_suffix(".graphies.json")), titres=titres, natures=natures,
                      chemins=plan2, generiques=plan2)
 
 
-def _initialiser(chemin_base: str, corpus: str, chemin_tok: str, natures: bool = False, mode: str = "questions") -> None:
+def _initialiser(chemin_base: str, corpus: str, chemin_tok: str, natures: bool = False, mode: str = "questions",
+                 generique: bool = False) -> None:
     from pilote.jetons import charger
     tok = charger(Path(chemin_tok))
     if mode == "code":
@@ -382,8 +498,8 @@ def _initialiser(chemin_base: str, corpus: str, chemin_tok: str, natures: bool =
         _, lec = charger_code(Path(chemin_base))
         _TRAVAIL.update(ex=lec, dispo=SortiesGeneriques(lec), tok=tok, mode=mode)
         return
-    ex = executeur_sur_archive(Path(chemin_base), Path(corpus), natures, plan2=mode == "tours")
-    _TRAVAIL.update(ex=ex, dispo=Disponibles(ex), tok=tok, mode=mode)
+    ex = executeur_sur_archive(Path(chemin_base), Path(corpus), natures, plan2=mode == "tours", generique=generique)
+    _TRAVAIL.update(ex=ex, dispo=ex.sorties if generique else Disponibles(ex), tok=tok, mode=mode, relations=() if generique else None)
     if mode == "tours":
         from intellect.conversation import Memoire
         _TRAVAIL["memoire"] = Memoire()
@@ -394,8 +510,9 @@ def _convertir(t: dict):
         if _TRAVAIL["mode"] == "tours":
             if not t.get("tours"):
                 return [], Counter({"sans tours (hors politique)": 1})
-            return convertir_tours(_TRAVAIL["ex"], _TRAVAIL["dispo"], _TRAVAIL["tok"], t["tours"], _TRAVAIL["memoire"])
-        rec, c = convertir(_TRAVAIL["ex"], _TRAVAIL["dispo"], _TRAVAIL["tok"], t)
+            return convertir_tours(_TRAVAIL["ex"], _TRAVAIL["dispo"], _TRAVAIL["tok"], t["tours"], _TRAVAIL["memoire"],
+                                   _TRAVAIL.get("relations"))
+        rec, c = convertir(_TRAVAIL["ex"], _TRAVAIL["dispo"], _TRAVAIL["tok"], t, relations=_TRAVAIL.get("relations"))
         return ([rec] if rec is not None else []), c
     except Exception as erreur:          # compté, pas fatal
         return [], Counter({f"erreur : {type(erreur).__name__}": 1})
@@ -412,6 +529,8 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--limite", type=int, default=None)
     p.add_argument("--par-fichier", type=int, default=20000)
     p.add_argument("--natures", action="store_true", help="monde B des égalités : la nature de chaque valeur de follow (trajectoires *.mondeB)")
+    p.add_argument("--generique", action="store_true", help="§16 : la prose de 2Wiki sans la table des 28 relations (chaque follow de la "
+                   "politique rejoué en sorties génériques, `sorties.py`)")
     p.add_argument("--mode", choices=["questions", "tours", "code"], default="questions",
                    help="questions : une trajectoire par question (2Wiki) ; tours : les dialogues et les conversations du plan 2 (un "
                         "enregistrement par tour, la conversation rangée dans takalaya) ; code : les questions de `deux_calques.py` sur la "
@@ -426,7 +545,7 @@ def main(argv: list[str] | None = None) -> None:
     ctx = mp.get_context("fork")
     # les ouvriers sont créés AVANT de lire les trajectoires : ils n'en héritent pas (la mémoire reste celle d'un exécuteur par ouvrier)
     with ctx.Pool(args.processus, initializer=_initialiser, initargs=(str(args.base), str(args.corpus), str(args.tokeniseur), args.natures,
-                                                                       args.mode)) as pool, \
+                                                                       args.mode, args.generique)) as pool, \
             gzip.open(args.trajectoires, "rt", encoding="utf-8") as f:
         trajectoires = (json.loads(x) for x in itertools.islice(f, args.limite))
         n = -1
@@ -446,7 +565,12 @@ def main(argv: list[str] | None = None) -> None:
               "couverture des pas (dans le masque / pas de la référence) %": round(100 * total["dans le masque"] / max(1, pas), 3),
               "couverture hors pas sautés %": round(100 * total["dans le masque"] / max(1, pas - total["sautés (résultat vide ou erreur)"]), 3),
               "part recopiée de la phrase %": round(100 * total["caractères recopiés d'un nœud"] / max(1, total["caractères de phrase"]), 1),
-              "duree_s": round(time.time() - t0), "base": str(args.base), "natures (monde B)": args.natures, "mode": args.mode}
+              "duree_s": round(time.time() - t0), "base": str(args.base), "natures (monde B)": args.natures, "mode": args.mode,
+              "générique (sans la table)": args.generique}
+    if args.generique:
+        f = total["pas follow non vides"]
+        resume["follow non vides exprimés en sorties génériques %"] = round(
+            100 * (total["follow : une sortie générique"] + sum(v for k, v in total.items() if k.startswith("follow : deux sorties"))) / max(1, f), 3)
     Path(f"{args.sortie}.resume.json").write_text(json.dumps(resume, indent=1, ensure_ascii=False), encoding="utf-8")
     print(json.dumps(resume, indent=1, ensure_ascii=False))
 

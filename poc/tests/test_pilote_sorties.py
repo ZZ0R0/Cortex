@@ -1,0 +1,117 @@
+"""Vérifie la prose de 2Wiki sans la table des 28 relations (PLAN-REFLEXION §16 ; `pilote/sorties.py`, `etat.py`, `demonstrations.py`) :
+les sorties d'un nœud sont celles que la base a (liens et couples verbe / rôle), suivre une sortie rend ses valeurs ; les démonstrations de
+la politique (qui suit la table) se rejouent en sorties génériques, la phrase de la référence rendue depuis les pointeurs ; aucune relation
+de la table n'est présentée ; un réseau au hasard sans table ne produit que des actions permises ; la valeur notée finit à une limite de
+phrase ou de syntagme."""
+from __future__ import annotations
+
+import torch
+from base_interaction import base_et_executeur
+from test_interaction_trajectoires import QUESTIONS
+from test_pilote_etat import tokeniseur
+
+from intellect.conversation import Memoire
+from intellect.requetes import Session
+from pilote.demonstrations import convertir, convertir_tours, etendue_de_texte
+from pilote.etat import S_ANSWER, S_FOLLOW, S_NOTE, Action, Etat
+from pilote.sorties import CARTES, ExecuteurGenerique
+
+
+def _executeur(plan2: bool = False):
+    """L'exécuteur générique de la base minuscule (avec, au plan 2, la conversation et les chemins de calque)."""
+    base, ex0 = base_et_executeur()
+    return ExecuteurGenerique(base, ex0.graphies, titres=[], chemins=plan2, generiques=plan2)
+
+
+def test_les_sorties_sont_celles_de_la_base_et_la_table_n_y_est_pas():
+    """« Polish-Russian War » a la sortie `direct/patient/agent` (le patient d'un `direct`), dont la valeur est Xawery Żuławski ; aucun nom
+    de la table (« director ») n'est une sortie ; une date n'a pas de sortie."""
+    ex = _executeur()
+    s = Session()
+    film = ex.executer("resolve Polish-Russian War (Film)", s).valeurs[0].noeud
+    sorties = ex.sorties(film)
+    assert "direct/patient/agent" in sorties and "director" not in sorties
+    assert not set(sorties) & set(CARTES)
+    r = ex.executer(f"follow #{film} direct/patient/agent", s)
+    assert r.valeurs and r.valeurs[0].texte == ex.executer(f"follow #{film} director", s).valeurs[0].texte
+    for v in r.valeurs:
+        assert ex.sorties(v.noeud) == ex.sorties(v.noeud)                # déterministe (l'ordre : compte, valeurs, nom)
+    assert ex.executer(f"follow #{film} pas/une/sortie", s).texte == "none"
+
+
+def test_une_question_se_convertit_en_sorties_generiques():
+    """La trajectoire de la politique (`follow … director`, `follow … mother`) devient deux `follow` de sorties génériques, la phrase de la
+    référence rendue depuis les pointeurs ; l'état n'a aucune relation de la table (ni élément de relation, ni sac)."""
+    from intellect.interaction_trajectoires import construire
+    from pilote.entrainer import collationner
+    from pilote.modele import G_REL, Encodeur
+    base, ex0 = base_et_executeur()
+    t = construire(ex0, QUESTIONS[0])
+    ex = _executeur()
+    rec, c = convertir(ex, ex.sorties, tokeniseur(), t, relations=())
+    assert rec is not None, c
+    follows = [d for d in rec["decisions"] if d[0] == S_FOLLOW]
+    assert follows and all(isinstance(d[3], str) for d in follows)                 # une sortie générique, jamais un indice de la table
+    assert c["follow : une sortie générique"] == len(follows)
+    assert c["phrase rendue depuis les pointeurs = phrase de référence"] == 1
+    assert rec["decisions"][-1][0] == S_ANSWER
+    lot = collationner([rec], Encodeur([]))
+    assert not (lot["genre"] == G_REL).any() and lot["sac"].shape[-1] == 0
+
+
+def test_une_conversation_se_convertit_et_recall_relit_la_sortie():
+    """Les quatre tours de la conversation de `test_pilote_calques` rejoués sans la table : « recall director » de la politique pointe le
+    fait du tour précédent, dont la relation est la sortie suivie (`direct/patient/agent`) ; la clé du fait présenté commence par ce nom."""
+    from test_pilote_calques import _tours
+    _, tours = _tours()
+    ex = _executeur(plan2=True)
+    recs, c = convertir_tours(ex, ex.sorties, tokeniseur(), tours, Memoire(), relations=())
+    assert len(recs) == 4, c
+    assert c["phrase rendue depuis les pointeurs = phrase de référence"] == 4
+    tok = tokeniseur()
+    second = recs[2]
+    fait = second["decisions"][0][1]
+    assert tok.decode(second["faits"][fait][4]).startswith("direct patient agent")
+
+
+def test_un_reseau_au_hasard_sans_table_ne_produit_que_des_actions_permises():
+    """Un pilote sans table (aucune relation présentée), au hasard, sur des questions de 2Wiki : chaque action est permise (vérifié par la
+    boucle), aucune requête mal formée ; la phrase avec cache = la phrase sans cache."""
+    from pilote.modele import construire_reseau
+    from pilote.pilote import Pilote
+    torch.manual_seed(0)
+    tok = tokeniseur()
+    r = construire_reseau(vocabulaire=tok.get_vocab_size(), d=32, couches=2, tetes=2, relations=0).eval()
+    p = Pilote(r, tok, (), appareil="cpu")
+    ex = _executeur()
+    questions = [q["question"] for q in QUESTIONS]
+    for c in p.repondre(questions, ex, lot=4):
+        for (_, texte), res in zip(c.requetes, c.resultats):
+            assert res.erreur not in ("malformed", "appel inconnu", "repère inconnu", "relation inconnue"), texte
+    etats = [Etat(q, ex, tok, ex.sorties, ()) for q in questions[:3]]
+    for e in etats:
+        while e.fin is None:
+            seqs = [p.sequence(e)]
+            e.jouer(p._decider(p._passage(seqs), seqs, [e])[0])
+    assert p._phrases(etats) == p._phrases_sans_cache(etats)
+
+
+def test_la_valeur_notee_finit_a_une_limite_de_phrase():
+    """« My favourite film is Talk It Or You'Ll Lose That Beat. » (la fin du titre de la conversation 1000351, que le petit tokeniseur des
+    tests découpe en moins de 48 jetons) : la valeur ne peut finir que devant « . » (ou une virgule, un point-virgule…) ; « … Or You »
+    (devant « ' ») n'est pas permise, le titre entier l'est."""
+    ex = _executeur(plan2=True)
+    tok = tokeniseur()
+    s = Session(conversation=Memoire().ouvrir())
+    s.nouveau_tour()
+    q = "My favourite film is Talk It Or You'Ll Lose That Beat."
+    e = Etat(q, ex, tok, ex.sorties, (), session=s)
+    cle = etendue_de_texte(e, "My favourite film")
+    entiere = etendue_de_texte(e, "Talk It Or You'Ll Lose That Beat")
+    coupee = etendue_de_texte(e, "Talk It Or You")
+    p = e.permis()
+    assert entiere[1] in p.fins2 and coupee[1] not in p.fins2
+    assert p.contient(Action(S_NOTE, etendue=cle, etendue2=entiere))
+    assert not p.contient(Action(S_NOTE, etendue=cle, etendue2=coupee))
+    assert e.fins_de_valeur()[-1] == len(e.jetons) - 1                  # le dernier jeton (le « . ») est une fin
+    s.conversation.fermer()

@@ -41,7 +41,7 @@ G_FAIT, G_CALQUE, G_SANS = 10, 11, 12
 GENRES = 13
 GENRES_D_AVANT = 10
 S_NOTE_VALEUR = len(SORTES)      # la requête du second intervalle de `note` (la valeur) : une ligne de plus dans la table des sortes
-QUESTION_MAX = 96
+QUESTION_MAX = 128           # les jetons de la question lus (la plus longue question de code en a 95 ; relevé de 96 le 28 octobre, §16)
 SAY_MAX = 120
 POSITIONS = 160
 # les traits catégoriels d'un élément (0 = sans) et la taille de leur table
@@ -266,7 +266,8 @@ def construire_reseau(vocabulaire: int = 6000, d: int = 256, couches: int = 5, t
             sac = lot["sac"].to(x.dtype)                                         # [B, S, R]
             x = x + self.vers_sac(sac @ descriptifs / sac.sum(-1, keepdim=True).clamp(min=1))
             rel = lot["rel"]
-            x = x + self.vers_rel(descriptifs[rel.clamp(min=0)]) * (rel >= 0).unsqueeze(-1)
+            if descriptifs.shape[0]:            # un pilote sans table (§16) n'a aucune relation présentée : rien à lire
+                x = x + self.vers_rel(descriptifs[rel.clamp(min=0)]) * (rel >= 0).unsqueeze(-1)
             return x
 
         @staticmethod

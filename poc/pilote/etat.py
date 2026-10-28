@@ -69,7 +69,8 @@ A_UN_NOEUD = (S_CALLERS, S_READERS, S_FACTS, S_MEMBERS, S_PARTS, S_PATH)     # u
 AVEC_PORTEE = (S_CALLERS, S_READERS, S_FACTS)
 PAS_MAX = 12                 # le budget d'actions exécutées (PLAN-REFLEXION §4.4) ; au-delà, seuls answer et refuse
 SLOTS_MAX = 64               # les nœuds présentés au plus (12 actions × 5 valeurs au plus)
-ETENDUE_MAX = 48             # un `resolve` désigne au plus 48 jetons consécutifs de la question (les plus longs titres du dev en font 30)
+ETENDUE_MAX = 64             # un `resolve` désigne au plus 64 jetons consécutifs de la question (les plus longs titres du dev en font 30, le plus
+                             # long nom de la base de code 44 ; relevé de 48 le 28 octobre, §16 : aucun coût mesuré)
 NOM_MAX = 16                 # jetons d'un nom présentés au réseau
 FAITS_MAX = 96               # les faits de la conversation présentés au plus (les plus récents ; 44 en moyenne au tour 20, 62 au plus)
 CALQUES_MAX = 32             # les calques présentés d'avance comme portées (racines et dossiers)
@@ -98,6 +99,9 @@ PARTIE_DITE = {"résultat_de_test": "verdict"}
 EN_ANGLAIS = {"réussi": "passed", "échoué": "failed", "sauté": "skipped", "erreur": "error"}
 PLUS = re.compile(r" ; \(\+(\d+)\)$")
 AUCUN_FAIT = "no result"     # ce que la phrase dit d'un nœud dont `facts` ne rend aucun fait
+# la valeur notée par l'utilisateur (`note`) finit à une limite de phrase ou de syntagme : le jeton suivant est l'une de ces ponctuations,
+# ou la question est finie (PLAN-REFLEXION §16 ; avant, « You'Ve Got To Walk It Like You Talk It Or You » coupé devant « 'Ll Lose That Beat »)
+LIMITES_DE_SYNTAGME = frozenset(".,;:!?")
 
 
 def tranche_de_compte(compte: int | None) -> int:
@@ -435,6 +439,7 @@ class Permis:
     portees_resolve: list[int] = field(default_factory=list)         # resolve dans une base à calques : les portées permises
     sources: list[int] = field(default_factory=list)                 # resolve : les slots de texte permis à la place d'un intervalle
     resolubles: object = None        # base à calques : (début, fin) → portées sous lesquelles takalaya résout ce texte (`Etat.resolubles`)
+    fins2: list[int] = field(default_factory=list)                   # note : les fins permises de la valeur (`Etat.fins_de_valeur`)
 
     def contient(self, action: Action) -> bool:
         s = action.sorte
@@ -459,7 +464,7 @@ class Permis:
                 return action.portee in self.resolubles.get(action.etendue, ())
             return not self.portees_resolve or action.portee in self.portees_resolve
         if s == S_NOTE:
-            return action.etendue is not None and action.etendue2 is not None
+            return action.etendue is not None and action.etendue2 is not None and action.etendue2[1] in self.fins2
         return True
 
 
@@ -505,6 +510,10 @@ class Etat:
                 self.racines_calques.append(dispo.racine_de(c))
         self.note_faite = False
         self.cache_resolubles: dict[tuple[str, int | None], bool] = {}
+        # §16 : la prose de 2Wiki sans la table des 28 relations — les sorties d'un nœud sont celles que takalaya a pour lui
+        from pilote.sorties import SortiesDeLaProse
+        self.prose_generique = isinstance(dispo, SortiesDeLaProse)
+        self._fins_de_valeur: list[int] | None = None
 
     # ── la conversation (plan 2) ──
     def _faits_presentes(self) -> list[FaitPresente]:
@@ -520,6 +529,9 @@ class Etat:
             elif f.sorte == "résultat":
                 cle, valeur = str(p.get("sujet", "")), str(p.get("valeur", ""))
                 relation = self.index_relation.get(str(p.get("relation", "")), -1)
+                if relation < 0 and p.get("relation"):
+                    # une sortie générique (§16 : `direct/patient/agent`) n'a pas de ligne dans la table : son nom en jetons ouvre la clé
+                    cle = f"{descriptif_de_sortie(str(p['relation']))} : {cle}"
             else:
                 cle, valeur, relation = str(p.get("requête", "")), str(p.get("résultat", "")), -1
             rang = rangs.get(f.tour, 0)
@@ -532,6 +544,16 @@ class Etat:
     def texte_d_etendue(self, debut: int, fin: int) -> str:
         """Le texte de la question que désigne un intervalle de jetons : « Polish-Russian War (Film) »."""
         return self.tok.decode(self.jetons[debut:fin + 1]).strip()
+
+    def fins_de_valeur(self) -> list[int]:
+        """Les jetons où une valeur notée (`note`, second intervalle) peut finir : ceux que suit une limite de phrase ou de syntagme
+        (`LIMITES_DE_SYNTAGME`), et le dernier. Exemple : « My favourite film is You'Ve Got To Walk It Like You Talk It Or You'Ll Lose That
+        Beat. » → la fin permise est « Beat » (devant « . ») ; « You » (devant « ' ») ne l'est pas."""
+        if self._fins_de_valeur is None:
+            n = len(self.jetons)
+            suivants = [self.tok.decode([t]).strip() for t in self.jetons]
+            self._fins_de_valeur = [j for j in range(n) if j == n - 1 or (suivants[j + 1][:1] in LIMITES_DE_SYNTAGME and suivants[j + 1])]
+        return self._fins_de_valeur
 
     def portees_possibles(self, sauf: int | None = None, sans: bool = True) -> list[int]:
         """Les portées d'une action dans une base à calques : SANS, les calques présentés, les slots qui sont des calques."""
@@ -588,6 +610,7 @@ class Etat:
             p.faits = [f.index for f in self.faits if (S_RECALL, f.index) not in self.faites]
             sortes[S_RECALL] = bool(p.faits)
             sortes[S_NOTE] = bool(self.jetons) and not self.note_faite
+            p.fins2 = self.fins_de_valeur()
         if self.generique:
             for sorte in A_UN_NOEUD:
                 premiers = []
@@ -796,7 +819,8 @@ class Etat:
                 nature = N_DUREE if v.annees is not None else N_DATE if v.iso is not None else N_ENTITE
                 egal = v.compte is not None and len(valeurs) > 1 and \
                     sum(1 for w in valeurs if w.compte == tete) > 1 and v.compte == tete
-                self._ajouter(v, nature, s, relation, k, v.compte, egal, parent, ne)
+                self._ajouter(v, nature, s, relation, k, v.compte, egal, parent, ne,
+                              arrivee=action.relation if s == S_FOLLOW and isinstance(action.relation, str) else None)
             plus = PLUS.search(r.texte) if self.generique else None
             if plus:
                 self._ajouter(Valeur(f"+{ne}", None, plus.group(1)), N_NOMBRE, s, -1, len(valeurs), None, False, parent, ne)
@@ -817,15 +841,19 @@ class Etat:
         return r
 
     def _ajouter(self, v, nature: int, origine: int, relation: int, rang: int, compte, egal: bool, parent: int, ne: int,
-                 tour: int = 0, copie: str | None = None) -> None:
-        """Un nœud rendu ajouté à l'état (au plus `SLOTS_MAX`), avec ce que la base en dit."""
+                 tour: int = 0, copie: str | None = None, arrivee: str | None = None) -> None:
+        """Un nœud rendu ajouté à l'état (au plus `SLOTS_MAX`), avec ce que la base en dit. `arrivee` : la sortie générique suivie pour
+        l'atteindre (§16, la prose sans table : son nom en jetons est le second nom du nœud, comme la relation d'arrivée l'est par la table)."""
         if len(self.noeuds) >= SLOTS_MAX:
             return
         x = Noeud(slot=len(self.noeuds), valeur=v, nature=nature, origine=origine, relation=relation, rang=rang, compte=compte,
                   egalite=egal, parent=parent, ne=ne, disponibles=(), nom=self.tok.encode(v.texte).ids[:NOM_MAX],
                   genre=GENRES_DE_VALEUR.index(v.nature) if getattr(v, "nature", None) in GENRES_DE_VALEUR else 0, tour=tour)
         if nature == N_ENTITE and v.noeud is not None:
-            if self.generique:
+            if self.prose_generique:
+                x.generiques = self.dispo(v.noeud)
+                x.noms_generiques = [self.tok.encode(descriptif_de_sortie(g)).ids[:NOM_MAX] for g in x.generiques]
+            elif self.generique:
                 b = self.ex.b
                 x.generiques, x.drapeaux, x.est_calque = self.dispo(v.noeud)
                 x.noms_generiques = [self.tok.encode(descriptif_de_sortie(g)).ids[:NOM_MAX] for g in x.generiques]
@@ -834,6 +862,8 @@ class Etat:
                 x.racine = self.dispo.racine_de(v.noeud)
             else:
                 x.disponibles = self.dispo(v.noeud)
+        if arrivee is not None and self.prose_generique:
+            x.chemin = self.tok.encode(descriptif_de_sortie(arrivee)).ids[:NOM_MAX]
         if origine == S_RECALL:
             x.racine = R_CONVERSATION
         if nature == N_FAIT:

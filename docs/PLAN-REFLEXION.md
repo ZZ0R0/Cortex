@@ -1427,3 +1427,51 @@ température 1,5 en donnent 124 épisodes) ; la trajectoire est rejouée jusqu'a
 solveur ferait de là (rembobiner et refaire la sous-tâche ; la rendre « échec » et la rouvrir si elle a gardé des écritures ou a été
 ouverte sans ses arguments ; à la racine, ouvrir la sous-tâche que le contrôle nomme). 161 corrections sur 328 états, 2 241 pas. Le pilote
 réentraîné avec : 322 / 367 (ordre 12 / 15) ; **ses erreurs hors faute rattrapées 1 / 8 → 8 / 13**.
+
+# 16. Plan 4 × plan 2 : le pilote de 2Wiki sans la table figée (28 octobre 2026) `🟡` en cours
+
+`✅` fait · `🔸` proposé · `⬜` ouvert. Codé par un sous-agent de l'assistant. Suite du §14. Code : `poc/pilote/sorties.py` (neuf),
+`etat.py`, `demonstrations.py`, `modele.py`, `entrainer.py`, `pilote.py`, `mesurer.py` ; tests `poc/tests/test_pilote_sorties.py` (5).
+`poc/intellect/` n'est pas modifié (importé). Démonstrations `poc/data/jeux/pilote/generique/` (`fabriquer.sh`). Journal complet :
+`docs/rapports-agents/2026-10-28-plan4-pilote-sorties-generiques.md`.
+
+## 16.1 — De quoi on parle, sur un cas `✅`
+
+Sur 2Wiki, le pilote v2 suit une relation en choisissant l'un de 28 noms (`director`, `mother`…) que la table du banc
+(`RELATIONS_TAKALAYA`) traduit en rôles, avec des règles cachées : le nœud étendu à ses graphies (alias dans les deux sens, englobant
+`dans`), le repli `precise` / `generalise`, les rôles stricts (`mother` = `mere`, jamais `parent`), l'union de plusieurs têtes (`educated
+at` = `study`, `graduate`, `attend`…). Sans la table, les sorties d'un nœud sont celles que la base a (`sorties.SortiesDeLaProse`) : ses
+rôles de lien (`naissance`, `nationalite`, `alias`…) et chaque couple (verbe, rôle) d'un composé où il tient un rôle, écrit `tête/rôle du
+nœud/autre rôle`. Le film « Polish-Russian War » (#367) a la sortie `direct/patient/agent` (il est le patient d'un `direct`) ; la suivre
+rend Xawery Żuławski (3), comme `follow #367 director`. Xawery Żuławski a 27 sorties, dont `parent/enfant/mere` (Małgorzata Braunek, 2) et
+`parent/enfant/pere`.
+
+## 16.2 — Les sorties et la conversion des démonstrations `✅`
+
+- **Présentées** : les 48 plus comptées (la sortie voulue par la politique est au rang < 32 dans 99,4 % des pas du dev, < 40 dans 99,8 %) ;
+  seuls les faits de compte positif comptent ; ordre déterministe (compte, nombre de valeurs, nom). **Suivre** une sortie : ses valeurs,
+  la plus comptée d'abord, graphies d'une même valeur regroupées (`Executeur.regrouper`), 5 au plus. Rien d'autre : suivre `alias`,
+  `generalise`, `precise`, `dans` est une action du pilote.
+- **Le réseau ne voit aucune relation de la table** (ni les 28 éléments de relation, ni le sac de relations d'un nœud) ; un nœud porte ses
+  sorties (un élément chacune, son nom en jetons) et, en second nom, la sortie qui l'a atteint ; un fait de conversation `résultat` a pour
+  clé le nom de sa sortie puis son sujet.
+- **La conversion** : chaque `follow #n R` de la politique devient une sortie de la « carte » de R (ses rôles de lien et ses (tête, rôle du
+  sujet, rôle de l'objet)) dont la valeur en tête est celle de la table, les sorties strictes de la table d'abord ; sinon une graphie puis
+  une sortie de la carte ; sinon la trajectoire est perdue. La carte ne sert qu'à convertir et à mesurer.
+- **La couverture** (dev, 27 903 pas `follow` non vides) : 97,9 % en une sortie, 1,3 % en deux (alias 118, generalise 153, precise 101,
+  dans 3), **99,27 %** au total ; 204 non exprimables (0,7 %) : la table additionne plusieurs sorties ou graphies (85), un alias entrant
+  (71 : la table suit les alias dans les deux sens, un alias entrant n'est pas une sortie du nœud), sortie au-delà des 48 (34), valeur pas
+  en tête (14). Même liste de valeurs que la table 26 888 / 27 324 ; égalité en tête différente 232. Démonstrations du dev : 12 304 (table
+  12 508) ; conversations du dev : 9 851 tours (table 9 972).
+
+## 16.3 — La valeur notée et les bornes de longueur `✅`
+
+- **La valeur de `note` finit à une limite de phrase ou de syntagme** (`Etat.fins_de_valeur` : le jeton suivant est « . », « , », « ; »,
+  « : », « ! », « ? », ou la question est finie) ; masque du pilote et de l'entraînement. « My favourite film is You'Ve Got To Walk It Like
+  You Talk It Or You'Ll Lose That Beat. » : seule fin permise « Beat » ; la coupure du v2 (« … Or You ») n'est plus exprimable. Mesure
+  avec le v2 inchangé : 2 phrases changées sur 10 000 tours (conversation 1000351), affirmations 1 000 / 1 000, tour final 491 / 500,
+  provenance citée juste **500 / 500** (avant 499).
+- **Les bornes** : `ETENDUE_MAX` 48 → 64, `QUESTION_MAX` 96 → 128. Le plus long nom de la base de code fait 44 jetons, la plus longue
+  question 95 : les bornes ne bloquaient encore rien. Coût mesuré nul (21 044 intervalles résolubles dans les deux cas, `permis` 6,1 contre
+  6,5 ms) ; questions de code refaites avec le v2 : identiques, 716 / 719 et 100 / 100. L'échec restant (95 jetons, « resolve texte ») ne
+  vient pas des bornes : la question est plus longue que toutes celles de l'entraînement (82).
