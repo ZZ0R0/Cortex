@@ -165,3 +165,82 @@ par construction ; sur les tâches de code du plan 3, mieux que le modèle texte
 3. Plans 3 et 4 construits ensemble : l'architecture du plan 4 est faite pour la boucle du plan 3 ; le chantier du code en monde B en est la
    première application, et ses étapes 1 à 4 (rendu par type, commits en opérations, vue des nœuds et `<op>`, exécuteurs en faits) leur
    servent directement.
+
+# 9. Plan 4, prototype : le pilote sur 2Wiki (28 octobre 2026) `✅` fait · mesures en §9.5
+
+Réalisé par l'assistant (sous-agent), sur la tâche déjà mesurée (le dev de 2Wiki), pour comparer au modèle d'interaction actuel (v3,
+PLAN-AGENT §9). Code neuf seulement : `poc/pilote/` (`etat.py`, `jetons.py`, `demonstrations.py`, `modele.py`, `entrainer.py`,
+`pilote.py`, `mesurer.py`) ; tests `poc/tests/test_pilote_etat.py`, `test_pilote_demonstrations.py`, `test_pilote_modele.py` (10 tests).
+Modèles `poc/data/modeles/pilote-<taille>.pt` ; démonstrations `poc/data/jeux/pilote/v2/` ; mesures `poc/data/mesures/pilote.*`. Le
+journal complet du travail : `docs/rapports-agents/2026-10-28-plan4-prototype-pilote.md`.
+
+## 9.1 — De quoi on parle `✅`
+
+**Le pilote** est un réseau qui répond à une question en CHOISISSANT des actions dans une liste que takalaya calcule, au lieu d'écrire des
+requêtes en texte. Comparaison sur une question réelle du dev (« Who is the mother of the director of film Polish-Russian War (Film)? ») :
+
+- le modèle actuel écrit, jeton par jeton, `follow #57 mother` — six jetons pour l'id (`#`, `5`, `7`…), un nom de relation recopié ; il
+  peut écrire `#58` (un id jamais lu, rejeté par l'exécuteur) ou `mothr` ;
+- le pilote voit trois nœuds présentés par takalaya — slot 0 « Polish-Russian War » (venu de `resolve`), slot 1 « Xawery Żuławski » (venu de
+  `follow director` depuis le slot 0, compte 3), et pour le slot 1 une liste de SORTIES, une par relation qu'il a réellement dans la base
+  (mother, father, date of birth, place of birth…) ; il choisit « follow », puis « slot 1 », puis la sortie « mother ». Il n'existe aucun
+  moyen d'exprimer `#58` ou une relation que le nœud n'a pas.
+
+Les mêmes cinq appels que le modèle actuel (`resolve`, `follow`, `compare`, `same`, `duration`, exécutés par `requetes.Executeur` : mêmes
+valeurs, mêmes comptes, mêmes graphies), plus `answer` et `refuse`.
+
+## 9.2 — Ce que takalaya présente et permet `✅` (`etat.py`)
+
+**L'état présenté au réseau** est une suite d'ÉLÉMENTS, pas un texte :
+1. les jetons de la question (BPE de 6 000 entrées, la ponctuation isolée pour qu'un intervalle de jetons se relise exactement) ;
+2. les 28 relations que l'exécuteur sait suivre, chacune par son descriptif en jetons (« date of birth : naissance bear moment » — le nom et
+   les rôles de takalaya qui la portent) ; aucune relation n'a de paramètre propre : une relation nouvelle est un élément de plus ;
+3. pour chaque action faite : un élément d'historique (sa sorte, la relation, ses arguments, la décision rendue : « < », « yes », « vide »)
+   et les nœuds rendus — chacun un vecteur calculé depuis takalaya : nature (entité, date, durée), nom (moyenne des jetons), relation et
+   action d'arrivée, rang dans le résultat, compte (8 tranches), égalité avec le premier, son slot, le slot de son parent ;
+4. pour chaque nœud, **une SORTIE par relation qu'il a dans la base** ;
+5. un élément de décision par pas, puis la phrase en cours.
+
+**Les actions permises** (`Etat.permis`), calculées à chaque pas : `follow` d'un nœud présent vers l'une de ses sorties (pas déjà suivie) ;
+`compare` de deux dates ou de deux durées ; `same` de deux entités (deux slots du même nœud compris : deux chaînes qui finissent sur
+« Germany ») ; `duration` de deux dates ; `resolve` d'un intervalle d'au plus 48 jetons de la question ; `answer` après au moins une action ;
+`refuse` toujours ; au-delà de 12 actions (le budget du §4.4), seulement `answer` et `refuse`.
+
+**Les relations disponibles d'un nœud** = celles pour lesquelles `Executeur.suivre` rend au moins une valeur (mêmes règles : graphies
+`alias` / `dans`, repli `precise` / `generalise`, rôles stricts). Par 28 appels de `suivre`, 80 ms par nœud sur `2wiki-tout` (18 h pour le
+train) ; `Disponibles.calculer` rend la même chose en un passage sur les liens et les occurrences du nœud, 4 ms (identique sur 405 nœuds du
+train et sur tous les nœuds de la base des tests). Un nœud du train a typiquement 6 à 18 relations disponibles sur 28.
+
+**Ce que le masque n'est pas encore** : la liste des 28 relations reste la table de 2Wiki (`RELATIONS_TAKALAYA`) ; seule leur présence
+est lue dans la base. Les requêtes génériques du plan 2 (`members`, `parts`, `rules_of`…) et les règles-nœuds D79–D86 n'entrent pas dans ce
+prototype (base sans calques : la bascule V3 n'est pas faite).
+
+## 9.3 — Le réseau `✅` (`modele.py`)
+
+Un transformeur (normalisation avant chaque bloc, positions apprises pour la question et la phrase), **trois sorties** lues sur l'élément de
+décision du pas : (1) la sorte, parmi 7, masquée ; (2) le pointeur — le premier nœud, puis le second sachant le premier, puis la sortie du
+nœud choisi, ou l'intervalle de la question (début puis fin) — chaque fois masqué ; (3) la phrase : à chaque position, un jeton du
+vocabulaire OU un nœud présent (recopier « Xawery Żuławski » = un choix ; ses lettres viennent de takalaya au rendu).
+
+**L'attention par pas** : chaque élément porte le pas où il est né et ne voit que les éléments nés au plus tard au même pas ; une trajectoire
+entière s'entraîne en un passage sans qu'une décision voie l'avenir (test `test_pas_d_avenir`). La phrase est causale, avec cache des clés et
+valeurs à l'inférence (même sortie que sans cache, test).
+
+## 9.4 — Les démonstrations et la couverture du masque `✅` (`demonstrations.py`)
+
+Les trajectoires de référence du modèle actuel (la politique écrite, `interaction_trajectoires.py` : train sur `2wiki-tout`, aucune question
+du dev) rejouées sur la base et traduites en actions pointées. **Couverture** (une action de la référence est-elle dans ce que takalaya
+permet à ce pas ?) :
+
+| | pas de référence | dans le masque | hors du masque : résultat vide ou erreur (sautés) | hors du masque, autre (trou) |
+|---|---|---|---|---|
+| train (167 078 trajectoires) | 722 251 | 703 6xx (97,4 %) | 18 598 | 5 trajectoires (99,999 %) |
+| dev (12 508) | 53 754 | 51 553 (95,9 %) | 2 201 | 0 (100,0 %) |
+
+Les pas sautés sont, par construction, ceux que le masque interdit d'avance : la référence essaie `follow` d'une relation sur le premier
+candidat et reçoit `none` (17 173 au train), ou une relation que l'exécuteur ne porte pas (« presenter », 106) ; le pilote apprend à pointer
+directement le candidat qui a la relation, ou à refuser. Le seul trou trouvé était le mien : un `resolve` limité à 24 jetons (99 titres plus
+longs : « Una Prostituta Al Servizio Del Pubblico E In Regola Con Le Leggi Dello Stato ») — limite portée à 48.
+
+**Le plafond de l'imitation** (la politique rejouée en actions pointées, sa phrase rendue depuis les pointeurs, même juge) : dev exact
+8 386 (66,7 %), exact sur chemin 98,2 %, refus 3 173 / 0 — la politique écrite en texte fait 8 398 (66,8 %).
