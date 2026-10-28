@@ -113,3 +113,14 @@ def test_une_methode_sortie_de_sa_classe_change_de_parent():
     assert t.m.version_resolve_name(version, "m", fichier) == methode
     t.m.fold_into(version)
     assert t.m.calque_parent(methode) == fichier and t.m.resolve_name("m", fichier) == methode
+
+
+def test_deux_fonctions_internes_de_meme_nom_sorties_au_fichier():
+    """Deux fonctions internes `compare` (dans deux fonctions) sorties au premier niveau sous d'autres noms : la seconde ne prend pas le
+    nom que la première vient de prendre dans le fichier (le cas de CommitPackFT n° 41472)."""
+    avant = ("def test_a():\n    def compare(x):\n        return x\n    yield compare, 1\n\n\n"
+             "def test_b():\n    def compare(x):\n        return x\n    yield compare, 2\n")
+    apres = ("def compare_a(x):\n    return x\n\n\ndef test_a():\n    yield compare_a, 1\n\n\n"
+             "def compare_b(x):\n    return x\n\n\ndef test_b():\n    yield compare_b, 2\n")
+    m = rejouer(TK, Modification("poc/m.py", avant, apres))
+    assert m.niveau in ("règles", "textes des nœuds neufs", "mise en forme"), m.niveau

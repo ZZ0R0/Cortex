@@ -1137,16 +1137,95 @@ et retire les 9 résultats ; `fold_into` garde 20 873 faits dans la base.
 
 ## 11.6 — Ce qui reste avant d'entraîner le modèle `⬜`
 
-1. `🔸` **Le style des gabarits** (à trancher par l'utilisateur) : `ast.unparse` (aujourd'hui) ou PEP 8 (`strict: bool = False`, deux
-   lignes vides avant un `def` de premier niveau) — une donnée de `schema.py`.
-2. `⬜` **Les commentaires et les lignes vides** : aucun gabarit ne les écrit ; c'est l'essentiel de l'écart entre 41,6 % de fichiers de
-   CommitPackFT rejoués par les seules règles et 99,0 % avec les textes, et des 4,3 + 7,9 Mo de fichiers entiers donnés. Piste : des
-   commentaires rangés parmi les instructions (`corps`) par l'analyseur, que le gabarit du bloc écrirait.
-3. `⬜` **La cible d'entraînement** : les opérations sans texte (niveau 1) ; le jeu les a pour 34 731 + 331 fichiers ; il manque l'entrée
-   du modèle (le message du commit, la vue des nœuds concernés) mise en forme, et la mesure (la part des modifications dont les tests
-   passent, §4 objection 2 de la préparation).
-4. `⬜` Les 363 erreurs de CommitPackFT (analyseur et traducteur sur du code rare) ; les calques déplacés (le `dans→` d'une fonction
-   déplacée n'est pas réécrit) ; la portée des nœuds neufs (les dénotations ne sont écrites qu'à `fold_into` pour les calques, pas pour
-   les variables neuves).
-5. `⬜` Les faits d'exécuteur sur un site d'un nœud né dans la version (aujourd'hui l'invalidation suit le calque du site, pas ses
-   dépendances : une fonction appelée qui change n'invalide pas les types relevés chez ses appelants).
+1. `🔸` **Le style des gabarits** (à trancher par l'utilisateur) : les deux jeux existent et sont mesurés (§11.8).
+2. `✅` **Les commentaires et les lignes vides** : des nœuds du bloc (§11.7).
+3. `⬜` **La cible d'entraînement** : les opérations sans texte (niveau 1) ; le jeu les a pour 22 213 fichiers de CommitPackFT et 67 de git
+   (par les seules règles) ; il manque l'entrée du modèle (le message du commit, la vue des nœuds concernés) mise en forme, et la mesure
+   (la part des modifications dont les tests passent).
+4. `✅` Les 363 erreurs de CommitPackFT, le `dans→` d'une fonction déplacée, la portée des nœuds neufs (§11.9).
+5. `✅` L'invalidation par dépendance (§11.9).
+6. `⬜` Ce que les règles ne redonnent pas encore d'un texte : une instruction écrite sur plusieurs lignes (6 031 lignes de poc/ sur
+   66 284) ; un élément ajouté à une liste écrite sur plusieurs lignes reçoit le séparateur du gabarit (`, `), pas celui de la source
+   (`,\n            `).
+
+## 11.7 — Les commentaires et les lignes vides, nœuds du bloc `✅` (28 octobre 2026)
+
+**Ce que c'est.** Trois types de `schéma:python` (famille `mise_en_forme`), éléments des blocs (`corps`, `sinon`, `finalement`) à leur
+rang, avec leur gabarit en données : `commentaire` (une ligne qui ne porte qu'un commentaire ; `colonne` s'il n'est pas à
+l'indentation du bloc), `commentaire_de_fin` (le commentaire d'une fin de ligne : après l'instruction de la ligne, ou premier élément du
+bloc dont c'est l'en-tête), `ligne_vide{lignes: n}` (une suite de lignes vides ; son étendue est son texte, takalaya D107). Exemple : une
+fonction neuve `def g(a):  # neuve` / `    # le calcul` / `    b = a + 1  # un de plus` / *(vide)* / `    return b` / `    # fin`
+s'écrit par les seules opérations, octet pour octet. Un commentaire après la dernière instruction d'une fonction va au corps de la
+fonction s'il est à son indentation (la fonction s'étend jusqu'à lui), sinon au bloc qui l'englobe. Les commentaires d'une expression sur
+plusieurs lignes restent des parties `commentaire#k` qu'aucun gabarit n'écrit (103 lignes de poc/).
+
+**Chiffres** (`jeu_operations.py`, `rendu_regles.py`, style `unparse`) :
+- CommitPackFT (35 094 fichiers analysables) : par les seules règles **14 609 (41,6 %) → 22 213 (63,3 %)** ; textes des nœuds neufs
+  6 052 → 5 053 ; mise en forme 14 070 → 7 828 ; erreurs **363 → 0** ; fichiers à texte entier donné **8 502 (7,9 Mo) →
+  1 853 (1,8 Mo)** ; octets de texte donnés 17,4 → 9,5 Mo sur 32,5 ; nœuds créés par les opérations : 17 966 `ligne_vide`, 10 008
+  `commentaire`, 886 `commentaire_de_fin`.
+- git (331 fichiers des 100 commits de Cortex) : par les seules règles **23 → 67** ; textes 114 → 57 ; mise en forme 194 → 207 ;
+  fichiers entiers **111 (4,3 Mo) → 9 (0,34 Mo)** ; octets de texte 6,0 → 2,4 Mo sur 10,9.
+- poc/ écrit par les seules règles (224 fichiers) : même arbre `ast` 224 / 224 ; identiques à l'original 17 ; lignes perdues 9 232 /
+  66 284 (13,9 %, contre 14 361 / 55 950 = 25,7 % avant) : vides **3 475 → 0**, commentaires seuls **1 866 → 103**, instructions
+  coupées sur plusieurs lignes 6 031, autres 3 098.
+- `vers_v3.py` : aller-retour 224 / 224, portée 0 désaccord sur 145 410 occurrences, 300 / 300 questions.
+
+**Défauts trouvés et corrigés en chemin** : l'appariement prenait la première de deux lignes vides identiques (maintenant : celle dont
+les voisins sont appariés) ; un `for` décalé dont un appel intérieur change était écrit deux fois (les `remplacer` viennent maintenant
+après les liens des calques, un `délier` vise le nœud lié dans la base) ; takalaya D107 (blancs, saut de tête, `version_set` exact).
+
+## 11.8 — Le style d'écriture : deux jeux de données `🔸` (à trancher par l'utilisateur)
+
+**De quoi on parle.** Le style dit comment takalaya écrit un nœud NEUF (un nœud existant garde son texte) : (1) l'espace autour du `=`
+d'un défaut annoté, (2) les lignes vides qu'une définition (`def`, `class`) met devant elle quand l'élément qui la précède n'est ni une
+ligne vide ni un commentaire. L'analyseur ne range une `ligne_vide` devant une définition que si elle diffère du style : le style change
+donc aussi ce que le modèle doit écrire. `schema.STYLES`, sélection par `--style` ou `CORTEX_STYLE_PYTHON` ; le défaut reste `unparse`.
+
+**Les deux mondes, sur ce qu'on aurait.**
+- **`unparse`** (aujourd'hui) : `def est_date(base: str, strict: bool=False)` ; une ligne vide avant chaque définition. Deux fonctions de
+  premier niveau séparées par deux lignes vides portent un nœud `ligne_vide{lignes: 2}` entre elles.
+- **`pep8`** : `def est_date(base: str, strict: bool = False)` ; deux lignes vides avant une définition de premier niveau, une dans une
+  classe : entre deux fonctions de premier niveau, aucun nœud.
+
+| mesure (même instantané, mêmes commits) | `unparse` | `pep8` |
+|---|---|---|
+| poc/ (224 fichiers, 66 284 lignes) : lignes que les règles ne redonnent pas | 9 232 | **8 806** (−426, des `x: int = 0`) |
+| poc/ : nœuds `ligne_vide` rangés | 3 901 | **1 846** |
+| CommitPackFT (35 564 fichiers d'après) : identiques à l'original par les règles | 11 284 | 11 300 |
+| CommitPackFT : lignes perdues / 1 129 615 | 265 906 | 265 872 |
+| CommitPackFT : nœuds `ligne_vide` rangés | 147 679 | **129 644** |
+| jeu git : fichiers par les seules règles / 331 | 67 | 70 |
+| jeu git : textes des nœuds neufs / mise en forme | 57 / 207 | 137 / **124** |
+| jeu git : `ligne_vide` créés par les opérations | 558 | **154** |
+| jeu git : octets de texte donnés | 2,38 Mo | **1,88 Mo** |
+| jeu CommitPackFT : fichiers par les seules règles / 35 094 | 22 213 | 22 295 |
+| jeu CommitPackFT : `ligne_vide` créés par les opérations | 17 966 | 16 243 |
+| jeu CommitPackFT : octets de texte donnés / fichiers à texte entier | 9,53 Mo / 1 853 | 9,11 Mo / 1 691 |
+
+**La question** : quel style takalaya écrit-il pour le code neuf du modèle ? Le code de Cortex suit PEP 8 (le style `pep8` y retire
+2 055 nœuds de lignes vides et 426 lignes réécrites) ; sur CommitPackFT les deux sont presque égaux (peu d'annotations de type dans ce
+code de 2012 à 2020).
+
+## 11.9 — Les cas non traités `✅` (28 octobre 2026)
+
+- **Les 363 erreurs de CommitPackFT** (toutes corrigées, un test chacune, `tests/test_code_python_erreurs.py`) : 308 « le nom désigne
+  déjà » (deux `def number` d'une propriété et de son setter, ou un import de secours et une définition du même nom : le calque prend son
+  nom suivi de son octet) ; 24 « nom de notion vide » (`from .. import api` au-delà de la racine : le nom relatif garde ses points) ; 19
+  « lien réflexif » (`from subprocess import *` dans `…/subprocess.py` : sauté) ; 7 `IndexError` (la marque U+FEFF : 3 octets sur la ligne
+  1) ; 4 `RecursionError` (`json.py` qui importe `json` : la profondeur suit la chaîne) ; 1 `TokenError` (des `\r` seuls : non
+  analysable).
+- **Le `dans→` d'une fonction déplacée** : l'opération `déplacer` (takalaya D108, `version_move_calque`) ; 24 dans le jeu git, 332 dans
+  CommitPackFT ; test : une méthode sortie de sa classe a, après `fold_into`, le fichier pour parent et s'y résout.
+- **La portée des nœuds neufs** (`portee_neuve.py`, takalaya D108 `version_denote_in_calque`, `version_resolve_name`) : chaque nom neuf
+  liant reçoit son symbole (le paramètre, le nom importé, sinon une variable) dénoté dans son calque ; chaque nom neuf, son renvoi
+  `référence→` ; une lecture existante qu'une liaison neuve ombre est résolue de nouveau. Mesure : les modifications rejouées par les
+  seules règles, consolidées, comparées à l'analyse du texte d'après (même étendue, même symbole décrit par type, nom, chemin) :
+  **git 825 / 836 occurrences neuves justes (témoin sans portée : 0 / 836), existantes 60 350 / 60 437 ; CommitPackFT 53 698 / 56 774
+  neuves (94,6 %), 548 836 / 556 102 existantes (98,7 %), 316 lectures existantes ombrées réécrites.** Tous les natifs du langage sont
+  dans `python:natifs` (un `isinstance` neuf trouve le sien).
+- **L'invalidation par dépendance** (`executeurs.py`, `invalider_par_dependance`) : quand une version change `f`, les types relevés chez
+  ses appelants, de proche en proche (le renvoi `appelle→`), sont retirés. Sur poc/, la modification d'`est_date` : 1 type retiré sur
+  son site, puis **1 975 par dépendance** dans 179 fonctions (distance 1 : 516, 2 : 995, 3 : 325, 4 : 121, 5 : 10, 6 : 8). Test : la
+  chaîne `nettoyer` ← `lire` ← `main`. Ouvert : la profondeur à garder (tout le graphe d'appel retire 10 % des 19 492 types relevés pour
+  un paramètre ajouté) ; une distance 1 en retirerait 516.

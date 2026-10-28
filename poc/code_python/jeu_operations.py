@@ -195,6 +195,9 @@ def resumer(resultats: list[dict]) -> dict:
     sortes = Counter()
     for r in rejoues:
         sortes.update(r["sortes"])
+    entiers = [r for r in rejoues if any(o["op"] == "texte" and len(o["texte"].encode("utf-8")) == r["octets_apres"] for o in r["operations"])]
+    mise_en_forme = Counter(o["type"] for r in rejoues for o in r["operations"]
+                            if o["op"] == "créer" and o["type"] in ("ligne_vide", "commentaire", "commentaire_de_fin"))
     exacts_commit = sum(1 for rs in par_commit.values() if all(r["niveau"] in ("règles", "textes des nœuds neufs", "mise en forme") for r in rs))
     regles_commit = sum(1 for rs in par_commit.values() if all(r["niveau"] == "règles" for r in rs))
     return {
@@ -206,6 +209,8 @@ def resumer(resultats: list[dict]) -> dict:
                                                           round(statistics.mean(ops_par_commit), 1) if ops_par_commit else 0,
                                                           max(ops_par_commit, default=0)],
         "opérations par sorte": dict(sortes.most_common()),
+        "nœuds de mise en forme créés (PLAN-AGENT §11.7)": dict(mise_en_forme.most_common()),
+        "fichiers à texte entier donné, octets": [len(entiers), sum(r["octets_apres"] for r in entiers)],
         "octets de texte donnés / octets des fichiers d'après": [sum(r["octets_de_texte"] for r in rejoues),
                                                                  sum(r["octets_apres"] for r in rejoues)],
         "secondes de rejeu (somme)": round(sum(r.get("secondes", 0) for r in rejoues), 1),

@@ -59,3 +59,13 @@ def test_un_parametre_neuf_est_le_symbole_de_ses_lectures():
     lecture_b = [n for n, type_ in e.types_neufs.items() if type_ == "nom" and t.attribut(n, "nom") == "b"
                  and t.attribut(n, "contexte") == "lecture"]
     assert lecture_b and all([s for s, c in m.links_in_family(n, t.stats, t.role("référence")) if c > 0] == [parametre] for n in lecture_b)
+
+
+def test_deux_imports_neufs_du_meme_nom():
+    """`import logging` puis `import logging.handlers` (neufs tous deux) lient le même nom : le second voit le premier, lié dans le même
+    calque à travers la version (le cas qui levait « le nom « logging » désigne déjà … » sur CommitPackFT)."""
+    avant = "import log\nimport log.handlers\n\n\ndef f():\n    return log.getLogger('x')\n"
+    apres = "import logging\nimport logging.handlers\n\n\ndef f():\n    return logging.getLogger('x')\n"
+    t, fichier, v, e = appliquer(avant, apres)
+    bilan = PorteeNeuve(t, v).lier(e.types_neufs, e.parents_neufs)
+    assert bilan["liaisons neuves"] == 1 and bilan.get("noms neufs non résolus", 0) == 0, bilan

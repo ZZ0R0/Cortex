@@ -40,6 +40,7 @@ class PorteeNeuve:
         self.attribut_nom, self.attribut_contexte = t.role("attribut:nom"), t.role("attribut:contexte")
         self.reference = t.role("référence")
         self.types_neufs: dict[int, str] = {}
+        self.parents_neufs: dict[int, int] = {}
         self.bilan = Counter()
 
     def parties(self, noeud: int) -> list[tuple[int, int]]:
@@ -58,16 +59,20 @@ class PorteeNeuve:
         return self.t.type_de(noeud)
 
     def local(self, symbole: int, calque: int) -> bool:
-        """Le symbole est-il lié dans ce calque même (une variable, un paramètre, un nom importé de ce calque ; un calque enfant) ?"""
-        if self.m.is_compound(symbole):
+        """Le symbole est-il lié dans ce calque même (une variable, un paramètre, un nom importé de ce calque ; un calque enfant) ? Un
+        nœud neuf se lit à travers la version (la base ne le connaît pas)."""
+        if symbole in self.parents_neufs:
+            return self.parents_neufs[symbole] == calque
+        if symbole in self.types_neufs or self.m.is_compound(symbole):
             return self.calque_de(symbole) == calque
         return self.m.calque_parent(symbole) == calque
 
-    def lier(self, types_neufs: dict[int, str]) -> dict:
+    def lier(self, types_neufs: dict[int, str], parents_neufs: dict[int, int] | None = None) -> dict:
         """Les trois étapes de l'en-tête sur les nœuds neufs (nœud → type, `Executeur.types_neufs` : la base ne connaît pas encore leur
-        type) ; rend le bilan."""
+        type ; calque neuf → parent, `Executeur.parents_neufs`) ; rend le bilan."""
         m, v = self.m, self.v
         self.types_neufs = dict(types_neufs)
+        self.parents_neufs = dict(parents_neufs or {})
         neufs = list(types_neufs)
         noms = [n for n in neufs if self.type_de(n) == "nom"]
         porteur: dict[int, int] = {}                     # nom neuf → le paramètre (ou le nom importé) neuf qui l'a pour partie `nom`
@@ -184,7 +189,7 @@ def comparer_une(paquet: dict) -> dict:
     executeur.appliquer(modification.ops)
     sans_portee = dict(executeur.types_neufs)
     if not paquet.get("sans_portee"):
-        bilan.update(PorteeNeuve(t, version).lier(executeur.types_neufs))
+        bilan.update(PorteeNeuve(t, version).lier(executeur.types_neufs, executeur.parents_neufs))
     neufs = set(sans_portee)
     m.fold_into(version)
     if m.source(fichier) != paquet["apres"]:

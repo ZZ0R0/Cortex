@@ -403,6 +403,7 @@ class Executeur:
         self.t, self.m, self.v = t, t.m, version
         self.neufs: dict[str, int] = {}
         self.types_neufs: dict[int, str] = {}           # nœud neuf → son type (la base ne le connaît pas avant `fold_into`)
+        self.parents_neufs: dict[int, int] = {}         # calque neuf → son parent
 
     def noeud(self, x):
         return self.neufs[x] if isinstance(x, str) else x
@@ -438,6 +439,7 @@ class Executeur:
                 m.version_set_text(v, calque, o["texte"])
             self.neufs[o["id"]] = calque
             self.types_neufs[calque] = o["type"]
+            self.parents_neufs[calque] = parent
             return calque
         if sorte == "créer":
             parties = [(t.role(r), self.noeud(x)) for r, x in o["parties"]] + t.parties_d_attributs(o.get("attributs") or {})
@@ -465,11 +467,14 @@ class Executeur:
         elif sorte == "déplacer":                            # le `dans→` et le nom d'un calque déplacé (takalaya D108)
             calque, parent = self.noeud(o["calque"]), self.noeud(o["parent"])
             nom = m.name(calque) or ""
+            libre = f"{nom.split('@', 1)[0]}@{calque}"      # une compréhension déplacée près d'une autre, un nom déjà pris : un nom libre
             if nom.startswith("<") or self.nom_pris(nom, parent):
-                nom = f"{nom.split('@', 1)[0]}@{calque}"     # une compréhension déplacée près d'une autre : un nom libre
-                m.version_move_calque(v, calque, parent, nom)
+                m.version_move_calque(v, calque, parent, libre)
             else:
-                m.version_move_calque(v, calque, parent)
+                try:
+                    m.version_move_calque(v, calque, parent)
+                except Exception:  # noqa: BLE001 — le nom pris par un calque déplacé plus tôt dans la même version
+                    m.version_move_calque(v, calque, parent, libre)
         elif sorte == "lier":
             m.version_accumulate(v, self.noeud(o["de"]), t.role(o["rôle"]), self.noeud(o["vers"]), 1)
         elif sorte == "délier":
