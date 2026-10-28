@@ -218,7 +218,7 @@ Wikipédia demanderaient ~9 Go de carte : non essayé, la carte étant partagée
 - **§1.8 fils d'OpenBLAS** — FAIT, commit a88af78 : les ouvriers de l'ingestion sont créés par `fork` et n'avaient déjà qu'un fil
   (compté : 1 fil par ouvrier pendant la passe 2) ; ils passent par `cortex.execution.pool_fork` (le module commun écrit par l'agent des
   correctifs du second audit : ramasse-miettes gelé avant le `fork`, un fil de calcul par ouvrier). Base identique.
-- **§1.3 NUMA** — FAIT (commit a88af78), gain NON MESURÉ : pendant la passe 2, l'écrivain est fixé sur le nœud 0
+- **§1.3 NUMA** — FAIT (commit a88af78), gain mesuré −7 % sur l'écrivain seul, rien sur la passe 2 à 4 parts : pendant la passe 2, l'écrivain est fixé sur le nœud 0
   (`cortex.execution.fixer_noeud`, mémoire préférée sur ce nœud), rendu à la fin ; les ouvriers reprennent les fils d'avant (un `taskset` de
   l'utilisateur reste respecté) ; `CORTEX_SANS_NUMA=1` coupe. Base identique (`cmp`, parts 1 à 4 de Wikipédia et 2wiki-contextes). La
   mesure en alternance (avec / sans, deux fois) n'a pas pu se faire : la charge est montée à 160 (trois `pytest` de 2 000 % chacun d'un
@@ -232,8 +232,11 @@ Wikipédia demanderaient ~9 Go de carte : non essayé, la carte étant partagée
   | sans | 30 → 73 | 153 s | 79,9 s |
   | avec | 73 → 33 | 104 s | 52,0 s |
 
-  Moyennes : écriture 72,3 → 55,2 s (−24 %), passe 2 135 → 110 s. Le sens est celui de l'audit (−10 à −15 % estimé) ; l'écart mesuré est
-  plus grand que le bruit des deux paires mais la machine n'était pas libre : à remesurer machine libre.
+  Moyennes : écriture 72,3 → 55,2 s (−24 %), passe 2 135 → 110 s, mais la machine n'était pas libre. **Troisième série, machine plus calme
+  (charge 10 à 19)** : écriture sans NUMA 41,2 et 37,1 s, avec 38,4 et 34,2 s (moyennes 39,2 → 36,3 s, −7 %) ; passe 2 sans 73 et 68 s, avec
+  79 et 69 s : aucun gain sur la passe, car l'écrivain attend les ouvriers 44 à 56 s sur ~70 (ce sont eux la limite à 40 ouvriers sur 4
+  parts). Les 4 bases identiques. Conclusion : le NUMA fait gagner ~7 % à l'écrivain seul ; il ne compte que quand l'écrivain devient la
+  limite (une base de Wikipédia de 24 parts, où les tâches sont nombreuses et les ouvriers moins en attente) — non mesuré à cette taille.
 
 ## Point 15 de l'audit (ajouté par le coordinateur)
 
@@ -303,7 +306,7 @@ passes A et C seraient plus courtes.
 
 ## Ce qui reste
 
-- **Remesurer le NUMA sur une machine libre** (la série en alternance de ce rapport : −24 % sur l'écriture, sous une charge de 20 à 73).
+- **Le NUMA à la taille d'une base de Wikipédia** (24 parts) : sur 4 parts, −7 % sur l'écriture et rien sur la passe 2 (charge 10 à 19).
 - **`passe_lecteur.py --processus`** : le défaut est 7 ; sur Wikipédia, 24 ouvriers suffiraient à nourrir la carte (2 450 candidats/s par
   ouvrier mesurés, la carte en prédit 64 000/s) ; la mémoire des ouvriers à 24 n'est pas mesurée (à 36 : 47 Go en somme des RSS, mémoire
   partagée comptée plusieurs fois) — le défaut n'a pas été changé.
