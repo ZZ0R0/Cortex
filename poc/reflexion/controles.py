@@ -391,6 +391,11 @@ def verifier(env, cadre, racine: bool) -> list[dict]:
 # ═══════════════════════════════ pytest ═══════════════════════════════
 
 CACHE_PYTEST = DOSSIER / "cache_pytest"
+# Le module takalaya que les tests de l'instantané importent (`import takalaya`), figé : celui du `.venv` change quand un autre chantier
+# l'installe (la bascule V3, le 28 octobre à 05 h 10, a cassé `tests/test_ingestion.py` sur le code de `ae2d2a5`), et un verdict gardé
+# en cache ne vaut que pour le module qui l'a produit. Copié une fois depuis `.venv/…/takalaya.so.avant-v3` (le module 64 bits du
+# 26 octobre, celui de l'instantané) ; son dossier est mis en tête de `PYTHONPATH` et son empreinte entre dans la clé du cache.
+MODULE_DES_TESTS = DOSSIER / "env" / "4fafc2f49b3a"
 # (pas de variable OMP_NUM_THREADS… imposée : tests/test_execution.py vérifie justement celles que poc/cortex/execution.py pose)
 
 
@@ -402,7 +407,7 @@ def lancer_pytest(copie: Path, textes: dict[str, str], cibles: list[str], delai:
     # une copie hors de `data/reflexion/` (le petit projet d'un test) entre dans l'empreinte : deux projets aux mêmes noms de fichiers
     # n'ont pas les mêmes tests ; les instantanés et les commits gardent l'empreinte du jeu v1 (son cache sert encore)
     hors = {} if Path(copie).resolve().is_relative_to(DOSSIER.resolve()) else {"\0copie": str(Path(copie).resolve())}
-    marque = empreinte({**textes, "\0cibles": " ".join(cibles), **hors})
+    marque = empreinte({**textes, "\0cibles": " ".join(cibles), **hors, "\0module des tests": MODULE_DES_TESTS.name})
     cache = CACHE_PYTEST / f"{marque}.json"
     if cache.exists():
         return {**json.loads(cache.read_text(encoding="utf-8")), "en_cache": True}
@@ -418,7 +423,8 @@ def lancer_pytest(copie: Path, textes: dict[str, str], cibles: list[str], delai:
         try:
             processus = subprocess.run([str(RACINE_POC.parent / ".venv" / "bin" / "python"), "-m", "pytest", "-q", "-p", "no:cacheprovider",
                                         f"--junitxml={junit}", *cibles], cwd=cible, capture_output=True, text=True, timeout=delai,
-                                       env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
+                                       env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1",
+                                            "PYTHONPATH": os.pathsep.join([str(MODULE_DES_TESTS), *filter(None, [os.environ.get("PYTHONPATH")])])})
             lignes = processus.stdout.strip().splitlines()
             fin = lignes[-1] if lignes else processus.stderr[-200:]
         except subprocess.TimeoutExpired:

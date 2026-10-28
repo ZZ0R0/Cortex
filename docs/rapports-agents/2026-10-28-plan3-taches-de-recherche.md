@@ -170,3 +170,19 @@ Deux défauts que le nouveau module a montrés (il vérifie les règles sur un l
 2. **le rejeu des commits par `code_python/differences.py`** (ligne 437, `créer_calque` écrit chaque attribut du calque neuf) est refusé
    de même pour 6 des 18 commits de l'échantillon (« le type #62 n'accepte pas le rôle #2334 ») : ces commits sont écartés de la tâche
    (`exclues` du résumé). Pas corrigé ici : `poc/code_python/` est à un autre agent.
+
+### 2.8 — Le premier jeu v2 complet, et pourquoi il est refait (08 h 40)
+
+Lancé à 06 h 52 (arbre propre au commit `6e83eb7` : analyseur de `975c194`, base de 490 048 ids ; module `b27fd17`), fini en 107 min :
+1 915 trajectoires, 129 662 pas, **129 660 dans le masque** (les 2 pas légitimes du §2.3), fautes 203 / 300. Mais 14 paramètres, 14
+renommages et 2 remplacements échouaient, tous sur le même petit groupe de tests (`test_ingestion::test_evenements_negation_et_liens`,
+`test_ecriture::test_refus_comptes_par_motif`, `test_execution::test_lanceur_garde_les_choix_de_l_appelant`,
+`test_sans_modele::test_generer_puis_repondre`), même quand la tâche ne renomme qu'une variable locale d'un test. **Cause** : le
+`takalaya.so` du `.venv` a été remplacé à 05 h 10 par un autre chantier ; sur le code d'origine de l'instantané, ces 4 tests échouent
+désormais (`TypeError` dans `ingestion/vers_takalaya.py`), alors que les lignes de base gardées en cache (empreinte des seuls textes)
+dataient d'avant. Un test cassé par l'environnement comptait comme cassé par la tâche — et le tri des fautes pouvait garder une « faute »
+que seul l'environnement faisait voir. Vérifié : avec l'ancien module (`takalaya.so.avant-v3`), les 4 tests passent sur l'instantané.
+
+**Corrigé** (`controles.MODULE_DES_TESTS`) : pytest importe un module takalaya figé, copié une fois dans
+`poc/data/reflexion/env/4fafc2f49b3a/takalaya.so` (le module 64 bits du 26 octobre, celui de l'instantané), mis en tête de `PYTHONPATH` ;
+son empreinte entre dans la clé du cache. Le jeu v2 est refait avec ce correctif (tous les verdicts de pytest recalculés).
