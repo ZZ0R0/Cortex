@@ -68,6 +68,13 @@ Le pilote 5 M remplit le critère du plan (≥ 66,2 % avec moins de paramètres 
   739 s ; époques 120–164 s → 79–102 s. Le modèle gardé pour les mesures reste `pilote-5m.pt` (avant) ; `pilote-5m-b.pt` (après) sert de
   témoin de la perte.
 
+- **Le lanceur `poc/lancer.sh` (correctifs de l'audit n° 2, c1f71d5), avant / après, sur la mesure du dev du 5 M** : sous `lancer.sh
+  --noeud carte` (jemalloc, un fil de calcul, nœud NUMA 1), les 12 576 phrases et requêtes sont identiques ; l'inférence passe de 146 s à
+  228 s (11,4 → 17,9 ms par question), la carte étant à 0 % pour l'autre agent pendant la seconde mesure : le lanceur RALENTIT la boucle du
+  pilote (sa préparation des états et des tenseurs se fait sur le processeur, en torch, et un seul fil la limite). Non retenu pour les
+  mesures ; les entraînements de la courbe passent par `lancer.sh --noeud carte --fils-libres` (torch garde ses fils) ; témoin : le 1 M
+  refait sous le lanceur en fin de chaîne.
+
 **La courbe de taille** (même recette : 8 époques, lots de 128, mêmes démonstrations v2 ; dev entier ; carte partagée) :
 
 | taille | paramètres | exact | exact sur chemin | refus j. / inj. | précision | mot hors des faits | validation | entraînement | ms / question | mêmes requêtes |
@@ -76,7 +83,8 @@ Le pilote 5 M remplit le critère du plan (≥ 66,2 % avec moins de paramètres 
 | 5m | 6 739 975 | 8 365 (66,5 %) | 8 318 (97,7 %) | 3 147 / 107 | 89,7 % | 0,10 % | 0,00463 | 1 145 s | 11,4 | 12 341 |
 
 À 1,9 M la courbe est déjà plate : le pilote atteint le plafond de l'imitation (66,7 %) dès 1,9 M. Points ajoutés plus bas (0,5 M, 0,2 M)
-pour trouver où elle casse ; 15 M et 33 M en cours.
+pour trouver où elle casse ; 15 M (17,5 M de paramètres, lots coupés en 2) et 33 M (lots coupés en 4) en cours. Premier essai des 15 M
+et 33 M : manque de mémoire sous la part de 0,3 de la carte (4,67 Go) en lots de 128 — d'où `--accumulation`.
 
 ## Détail
 
