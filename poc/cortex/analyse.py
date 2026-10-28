@@ -278,10 +278,9 @@ def _decoder(ligne: str) -> list[Mot]:
             continue
         base, categorie, relation, gouverneur, prefixe, traits = champs[:6]
         forme = champs[6] if len(champs) == 7 and champs[6] else base   # les parts d'avant le septième champ : la forme est la base
-        mots.append(Mot(
-            forme=forme, base=base, categorie=categorie, relation=relation,
-            gouverneur=int(gouverneur), prefixe=prefixe, traits=traits,
-        ))
+        # positionnel, dans l'ordre des champs de `Mot` (forme, base, categorie, relation, gouverneur, traits, prefixe) : 280 ns
+        # au lieu de 560 par mots-clés ; la relecture d'une part est faite de ces constructions (second audit §1.2).
+        mots.append(Mot(forme, base, categorie, relation, int(gouverneur), traits, prefixe))
     return mots
 
 

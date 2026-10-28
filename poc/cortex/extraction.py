@@ -22,7 +22,12 @@ CATEGORIES_NOTION: frozenset[str] = frozenset({"NOUN", "PROPN", "VERB", "ADJ", "
 # par l'extraction des rôles, c'est « in » qui dit que « kitchen » est un lieu.
 
 
-@dataclass(frozen=True, slots=True)
+# Pas `frozen=True` (28 octobre 2026, second audit d'optimisation §1.2) : une dataclass gelée passe par `object.__setattr__` pour
+# chaque champ ; construire un `Mot` coûtait 1 230 ns, 92 % de la relecture d'une part d'analyse. Non gelée, 280 ns en positionnel.
+# `unsafe_hash=True` garde le hachage par valeur de la version gelée (même fonction : le hachage du tuple des sept champs), donc les
+# ensembles et les clés de dictionnaire se comportent pareil. Ce qui est perdu : l'erreur si on assigne un champ. Aucun code ne le
+# fait (il lèverait aujourd'hui) : un `Mot` ne se modifie pas, on en construit un nouveau.
+@dataclass(slots=True, unsafe_hash=True)
 class Mot:
     """Un mot analysé. C'est le contrat entre `analyse.py` et ce module."""
 
