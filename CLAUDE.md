@@ -267,6 +267,16 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    inutile). Décisions en attente de l'utilisateur : style des gabarits (ast.unparse ou PEP 8), lots du lecteur V2, dépendances et
    réglages système (`docs/rapports-agents/2026-10-28-reglages-systeme-a-faire.md`).
 
+10. **BASCULE V3 FAITE le 28 octobre 2026 à 06 h 36** (`docs/rapports-agents/2026-10-28-plan1-bascule-v3.md`) : le `.venv` charge
+   takalaya V3 (`--profile dist`, allocateur système ; l'ancien gardé en `site-packages/takalaya.so.avant-v3` et
+   `poc/data/v3/module-ancien/`) ; `2wiki-contextes.rkyv` / `2wiki-tout.rkyv` sont V3 (anciennes en `*.avant-v3.*`, 36 renommages dans
+   `poc/data/v3/echange.journal`) ; banc 28 559 identique fait par fait, `compose` et trajectoires identiques au renommage d'ids près
+   (+49 à +51) ; `interaction.pt` réentraîné sur V3 : dev exact 67,0 %, éditabilité 99/100 (ancien : `interaction.avant-v3.pt`) ;
+   `poc/cortex/transition_v3.py` (closests(n, k), sources_all(n, limite), prose()) ; écriture par lots plus lente (événements à
+   ~6,5 µs dans takalaya), donc derrière `CORTEX_ECRITURE_PAR_LOTS=1`. Illisibles par V3 : les autres `.rkyv` (variantes, wikipedia-p*,
+   simple ; `musique-dev` et `wikidata-test` à reconstruire). Ensuite lancés : plan 2 (calques de conversation et de tâche, requêtes
+   génériques), coût d'écriture d'un événement dans takalaya.
+
 ## Reprise — état au 25 octobre 2026
 
 **Où est le code.** takalaya vit DANS Cortex : `/home/zyx/Documents/Cortex/takalaya/` (dépôt git séparé, ignoré par le `.gitignore`
