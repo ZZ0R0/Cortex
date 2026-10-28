@@ -4,7 +4,7 @@ Plan : `docs/PLAN-REFLEXION.md` §5 (le plan 2 et son test de fin), §9 (le pilo
 conception et mesures en §14 du même document. Code : `poc/pilote/etat.py`, `demonstrations.py`, `modele.py`, `entrainer.py`, `pilote.py`,
 `mesurer.py` ; tests `poc/tests/test_pilote_calques.py`. Ce fichier est tenu au fil du travail (règle de `docs/rapports-agents/README.md`).
 
-État : **en cours** (pas 1 fait : le code et ses tests).
+État : **en cours** (pas 1 et 2 faits : le code, ses tests, les démonstrations ; pas 3 : l'entraînement du 1m en cours).
 
 ## Chiffres bruts (état courant)
 
@@ -14,6 +14,9 @@ conception et mesures en §14 du même document. Code : `poc/pilote/etat.py`, `d
 | témoin : un modèle d'avant le plan 2 (`pilote-1m-mondeB.pt`) avec le nouveau code, 3 000 questions du dev | requêtes et phrases **identiques 3 000 / 3 000** à l'ancien code corrigé d'un seul défaut (ci-dessous) ; 2 961 / 3 000 identiques à l'ancien code tel quel |
 | conversion des 20 premières conversations du dev (399 tours) | couverture du masque hors pas vides **100 %** ; phrase de la référence rendue depuis les pointeurs **399 / 399** |
 | conversion des 547 questions de code du dev | couverture **100 %** (1 766 pas, 0 hors masque, 0 résultat différent) ; phrase rendue depuis les pointeurs **547 / 547** |
+| démonstrations du plan 2 (`data/jeux/pilote/calques/`) | conversations du train 119 849 tours, dialogues du train 69 162 tours, conversations du dev 9 972, code 3 885 / 547 / 272 ; couverture hors pas vides 100 % (dialogues 99,999 %) ; phrase de la référence rendue depuis les pointeurs : **tous** |
+| référence remesurée avec la correction du genre (`pilote-1m-mondeB.pt`, dev entier, oracle du monde B) | exact **8 502 (67,6 %)** (avant la correction : 8 499) ; sur chemin 97,7 % ; refus justifiés / injustifiés 2 944 / 80 (2 941 / 82) ; défauts d'écriture 15,47 % (15,78 %) ; éditabilité (monde B, natures données à l'exécuteur) **99 / 100** |
+| entraînement `pilote-calques-1m` (1 990 799 paramètres, d 128, 4 couches) | 375 930 démonstrations (2Wiki monde B 167 073, conversations 119 849, dialogues 69 162, code 3 885 × 6), 3 274 de validation ; époques de 150 à 170 s (carte partagée) ; en cours |
 
 ## 1. De quoi on parle
 
@@ -30,7 +33,9 @@ modèle texte, sous forme d'éléments pointables :
 3. **`resolve` d'un nom de code** : un intervalle de la question, plus la portée (un slot qui est un calque, ou un calque présenté : les
    racines `root_calques` et les dossiers sous elles).
 
-## 2. Le détail (au fil du travail)
+## 2. Le détail - `6c2d6a8` — pas 1 : l'état, le masque, le réseau, la conversion, 7 tests.
+- `dafeaf0` — entraînement sur plusieurs jeux, mesures du plan 2.
+- `cf7ad3c` — PLAN-REFLEXION §14 (conception, démonstrations).
 
 ### 2.1 Pas 1 — l'état, le masque, le réseau, la conversion (fait)
 
@@ -57,12 +62,31 @@ origines 8 → 16, sortes 7 → 15) gardent leurs lignes, les lignes neuves sont
 neuves (traits « tour », « racine », « drapeaux », « portee », second nom, têtes de portée et du second intervalle) sont à zéro. Sur la prose
 hors conversation, l'état n'a aucun élément neuf et ces traits valent 0 : les sorties sont celles d'avant (témoin ci-dessus).
 
+### 2.2 Pas 2 — les démonstrations (fait)
+
+`data/jeux/pilote/calques/fabriquer.sh` : chaque conversation (ou dialogue) du plan 2 est rejouée dans une conversation neuve rangée dans
+takalaya, un tour après l'autre ; les faits relus par le pilote au tour k sont ceux que ses propres actions ont écrits aux tours 1 à k − 1.
+`recall <mots>` de la politique devient le pointeur vers le fait qu'elle relit en premier (le plus récent qui contient les mots). Le
+contrôle le plus fort : la phrase de la référence rendue depuis les pointeurs, identique pour chaque enregistrement (le tour cité recopié
+du fait relu, le verdict du fait lu, le « 3 » d'un « (+3) »). Durées : conversations du train 171 s (8 processus), dialogues 31 s, code
+6 s.
+
+Deux choix faits en chemin :
+- la valeur d'une affirmation notée devient un slot de texte : sans lui, « Noted: your favourite film is The Fj Holden. » aurait été écrit
+  jeton par jeton (le défaut de recopie que le pilote doit retirer) ;
+- la clé du partage entraînement / validation d'un tour de conversation est la question plus le nombre de faits et le tour : par la question
+  seule, les 6 000 « What is my sister called? » seraient toutes du même côté.
+
+Défaut trouvé dans `pilote/mesurer.py editabilite` : l'exécuteur de la base copiée était construit sans `natures`, donc un pilote du monde
+B y voyait le genre de chaque valeur à 0. Corrigé (`--natures` transmis).
+
 ## 3. Ce qui reste
 
-- Pas 2 : les démonstrations (2Wiki monde B déjà faites ; dialogues, conversations, code du plan 2), leur couverture.
 - Pas 3 : l'entraînement (taille petite d'abord : 05m puis 1m).
 - Pas 4 : les trois tests de fin du §5 (a, b, c), la non-régression sur le dev de 2Wiki et l'éditabilité.
 
 ## 4. Les commits
 
-(au fil du travail)
+- `6c2d6a8` — pas 1 : l'état, le masque, le réseau, la conversion, 7 tests.
+- `dafeaf0` — entraînement sur plusieurs jeux, mesures du plan 2.
+- `cf7ad3c` — PLAN-REFLEXION §14 (conception, démonstrations).

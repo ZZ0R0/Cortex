@@ -141,7 +141,8 @@ def mesurer_editabilite(args) -> None:
     from intellect.requetes import charger_executeur
     from pilote.pilote import Pilote
     lignes = [json.loads(x) for x in open(DOSSIER_MESURES / f"pilote.{args.nom}.jsonl", encoding="utf-8")]
-    _, ex = charger_executeur(args.base, CORPUS, graphies=args.base.with_suffix(".graphies.json"))   # une copie en mémoire, modifiée
+    # une copie en mémoire, modifiée ; `--natures` : le monde B (le genre de chaque valeur, que le pilote du monde B lit)
+    _, ex = charger_executeur(args.base, CORPUS, graphies=args.base.with_suffix(".graphies.json"), natures=args.natures)
     if args.appareil == "cuda":
         torch.cuda.set_per_process_memory_fraction(args.fraction)
     pilote = Pilote.charger(args.modele, args.appareil)
