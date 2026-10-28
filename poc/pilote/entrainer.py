@@ -101,8 +101,8 @@ def collationner(recs: list[dict], enc: Encodeur):
                 lot["b"][i, k] = s.idx_slot[b]
                 lot["m_b"][i, k, [s.idx_slot[x] for x in m_b]] = True
             if sorte == S_FOLLOW:
-                lot["rel_cible"][i, k] = s.idx_rel[rel]
-                lot["m_rel"][i, k, [s.idx_rel[x] for x in m_rel]] = True
+                lot["rel_cible"][i, k] = s.idx_sortie[(a, rel)]
+                lot["m_rel"][i, k, [s.idx_sortie[(a, x)] for x in m_rel]] = True
             if sorte == S_RESOLVE and fin in q_de:
                 lot["debut"][i, k] = q_de[debut]
                 lot["fin"][i, k] = q_de[fin]
@@ -153,7 +153,7 @@ def main(argv: list[str] | None = None) -> None:
     from intellect.requetes import RELATIONS
     from pilote.jetons import charger
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    p.add_argument("--demonstrations", default=str(RACINE_POC / "data" / "jeux" / "pilote" / "train.*.pkl"))
+    p.add_argument("--demonstrations", default=str(RACINE_POC / "data" / "jeux" / "pilote" / "v2" / "train.*.pkl"))
     p.add_argument("--taille", choices=sorted(TAILLES), default="5m")
     p.add_argument("--epoques", type=int, default=6)
     p.add_argument("--par-lot", type=int, default=128)

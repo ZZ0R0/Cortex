@@ -18,8 +18,19 @@ Plan : `docs/PLAN-REFLEXION.md` §7 (plan 4) ; conception et mesures reprises en
   3 173 / 0 ; précision 89,2 %. (La politique écrite en texte : 8 398, 66,8 % — les 12 d'écart sont les 13 intervalles trop longs.)
 - **Témoin v3 (coût, relu dans ses sorties)** : 201,1 jetons lus par question, 90,9 jetons écrits (= pas du réseau), 4,29 requêtes,
   48 requêtes mal formées.
-- **Pilote 5 M** (6 739 719 paramètres, d 256, 5 couches) : entraîné en 680 s (8 époques, carte partagée, pic 1,79 Go) ; perte de
-  validation 0,0071. Mesure du dev : en cours.
+- **Pilote 5 M, version 1** (`pilote-5m.v1.pt`, 6 739 719 paramètres, d 256, 5 couches ; les relations disponibles d'un nœud données
+  seulement en « sac » moyenné dans le vecteur du nœud) : entraîné en 680 s (8 époques, carte partagée avec l'autre entraînement, pic
+  1,79 Go) ; perte de validation 0,0071. **Dev entier : exact 8 360 (66,5 %)** ; exact sur chemin 8 268 / 8 510 (97,2 %) ; refus
+  justifiés / injustifiés 2 773 / 131 ; précision quand il répond 86,4 % ; mot hors des faits 0,16 % ; 4,16 requêtes par question ;
+  **0 action mal formée** ; 5,16 décisions + 24,4 sorties de phrase = 29,5 pas du réseau par question (v3 : 90,9 jetons écrits) ; 84,9
+  éléments lus (v3 : 201,1 jetons) ; 35 ms par question (444 s pour le dev, carte partagée à 100 %). Mêmes requêtes que la politique
+  écrite : 11 770 / 12 508 (v3 : 12 251).
+  - Le défaut de la version 1, lu sur les 738 conversations aux autres requêtes : 342 sont des « manque » de la référence (la relation
+    demandée n'existe pas pour ce nœud dans la base, la référence refuse) où le pilote suit une AUTRE relation et répond faux (« Where does
+    the director of film Man At Bath work at? » → `follow #11238 country of citizenship`). Cause : le masque l'empêche de demander
+    `employer`, et le seul signe que `employer` manque est la moyenne des descriptifs dans le vecteur du nœud — trop flou pour qu'un
+    réseau de 5 M y lise l'absence d'UNE relation. Correction (version 2) : chaque relation disponible d'un nœud devient un élément à part
+    (`SORTIE`), et la relation d'un `follow` se choisit en pointant une sortie du nœud — l'absence se lit comme l'absence d'un élément.
 
 ## Détail
 
@@ -35,7 +46,8 @@ Plan : `docs/PLAN-REFLEXION.md` §7 (plan 4) ; conception et mesures reprises en
 3. La phrase de référence : 51,3 % de ses caractères (train) sont des noms de nœuds présents — recopiés par pointeur, jamais épelés.
 
 ## Ce qui reste
-- mesures du dev (5 M), éditabilité, courbe 1 / 5 / 15 / 33 M, 3 trajectoires réelles, section §9 de PLAN-REFLEXION.
+- version 2 (sorties) : mesures du dev, éditabilité, courbe 1 / 5 / 15 / 33 M, 3 trajectoires réelles, section §9 de PLAN-REFLEXION.
 
 ## Commits
 - 9287d9e — le code du pilote et ses 9 tests.
+- e255d4b — ce rapport ; intervalle de resolve jusqu’à 48 jetons.

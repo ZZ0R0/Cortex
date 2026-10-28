@@ -185,7 +185,7 @@ def mesurer_politique(args) -> None:
     tok = charger(RACINE_POC / "data" / "modeles" / "pilote.tokeniseur.json")
     dispo = Disponibles(ex)
     recs = []
-    for chemin in sorted(glob.glob(str(RACINE_POC / "data" / "jeux" / "pilote" / "dev.*.pkl"))):
+    for chemin in sorted(glob.glob(str(RACINE_POC / "data" / "jeux" / "pilote" / "v2" / "dev.*.pkl"))):
         recs += pickle.load(open(chemin, "rb"))
     par_question = {r["question"]: r for r in recs}
     questions = json.load(open(DOSSIER_2WIKI / "dev.json", encoding="utf-8"))

@@ -7,6 +7,8 @@
   « director : direct agent ») — aucune relation n'a de paramètre propre ;
 - pour chaque action déjà faite, un élément d'historique (`HIST` : sa sorte, la relation, ses arguments, la décision rendue) et les nœuds
   rendus (`NOEUD` : nature, nom en jetons moyennés, relation d'arrivée, rang, compte, égalité, slot, slot parent, relations disponibles) ;
+- pour chaque nœud, une SORTIE par relation qu'il a dans la base (`SORTIE` : le descriptif de la relation, le slot du nœud) — ce que
+  takalaya permet, présenté au réseau ; la relation d'un `follow` se choisit en pointant une sortie du nœud choisi ;
 - un élément de décision par pas (`ACT`) : c'est là que le réseau lit sa décision ;
 - la phrase en cours (`SAY_*`) : un jeton, ou un nœud recopié (le vecteur du nœud, jamais ses lettres).
 
@@ -33,8 +35,8 @@ from pilote.etat import (A_DEUX_NOEUDS, DECISIONS, ETENDUE_MAX, NOM_MAX, PAS_MAX
                          SORTES)
 from pilote.jetons import PAD
 
-G_PAD, G_QTOK, G_REL, G_ACT, G_HIST, G_NOEUD, G_SAY_DEBUT, G_SAY_JETON, G_SAY_COPIE = range(9)
-GENRES = 9
+G_PAD, G_QTOK, G_REL, G_ACT, G_HIST, G_NOEUD, G_SAY_DEBUT, G_SAY_JETON, G_SAY_COPIE, G_SORTIE = range(10)
+GENRES = 10
 QUESTION_MAX = 96
 SAY_MAX = 120
 POSITIONS = 160
@@ -62,6 +64,7 @@ class Sequence:
     idx_act: list          # décision k → indice
     idx_slot: list         # slot k → indice
     idx_say: list          # entrée de phrase p → indice
+    idx_sortie: dict = None   # (slot, relation) → indice de la sortie : une relation que ce nœud a dans la base
 
 
 class Encodeur:
@@ -76,7 +79,7 @@ class Encodeur:
 
     def sequence(self, q: list[int], blocs: list, decisions: int, fin: int | None = None,
                  say_entrees: list | None = None, noms_des_slots: list | None = None) -> Sequence:
-        s = Sequence(*[[] for _ in range(14)])
+        s = Sequence(*[[] for _ in range(14)], idx_sortie={})
         vide = [0] * len(TRAITS)
 
         def ajouter(genre, ne, jeton=PAD, pos=0, say=False, traits=None, nom=(), sac=(), rel=-1):
@@ -119,8 +122,16 @@ class Encodeur:
                     t[T["slot"]] = len(s.idx_slot) + 1
                     t[T["parent"]] = parent + 1 if parent >= 0 else 0
                     t[T["pas"]] = k + 2
+                    slot = len(s.idx_slot)
                     s.idx_slot.append(ajouter(G_NOEUD, k + 1, traits=t, nom=nom, sac=dispo, rel=rel))
                     noms.append((nature, nom))
+                    # chaque relation que ce nœud a dans la base est un élément à part (une « sortie ») : le réseau voit ce qui est
+                    # permis, et la relation de `follow` se choisit en pointant l'une d'elles
+                    for r in dispo:
+                        t = list(vide)
+                        t[T["parent"]] = slot + 1
+                        t[T["pas"]] = k + 2
+                        s.idx_sortie[(slot, r)] = ajouter(G_SORTIE, k + 1, traits=t, rel=r)
         if fin is not None:
             ne = decisions - 1
             t = list(vide)

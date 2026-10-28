@@ -154,14 +154,15 @@ class Pilote:
                     if s == S_FOLLOW or s in A_DEUX_NOEUDS:
                         actions[i].a = q.idx_slot.index(choix_a[i])
                     if s == S_FOLLOW:
-                        mr[i, 0, [q.idx_rel[x] for x in p.relations[actions[i].a]]] = True
+                        mr[i, 0, [q.idx_sortie[(actions[i].a, x)] for x in p.relations[actions[i].a]]] = True
                     elif s in A_DEUX_NOEUDS:
                         mb[i, 0, [q.idx_slot[x] for x in p.seconds[(s, actions[i].a)]]] = True
                 if mr.any():
                     choix_r = r.scores_rel(H, h_act, h_a, mr)[:, 0].argmax(-1).tolist()
                     for i, s in enumerate(sortes):
                         if s == S_FOLLOW:
-                            actions[i].relation = seqs[i].idx_rel.index(choix_r[i])
+                            actions[i].relation = next(r_ for (sl, r_), j in seqs[i].idx_sortie.items()
+                                                       if j == choix_r[i] and sl == actions[i].a)
                 if mb.any():
                     choix_b = r.scores_b(H, h_act, st, h_a, mb)[:, 0].argmax(-1).tolist()
                     for i, s in enumerate(sortes):
