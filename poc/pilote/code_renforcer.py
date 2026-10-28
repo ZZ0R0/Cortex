@@ -1,4 +1,4 @@
-"""Le renforcement du pilote sur le code (PLAN-REFLEXION §7 point 5, §14) : le pilote joue seul, en tirant ses choix, dans l'environnement
+"""Le renforcement du pilote sur le code (PLAN-REFLEXION §7 point 5, §15) : le pilote joue seul, en tirant ses choix, dans l'environnement
 gelé ; le juge (contrôle, compilation, pytest à la racine, et ce que la tâche de recherche devait faire au code) donne la récompense.
 
 À quoi ça sert : l'imitation (et l'imitation corrective, `code_correcteur.py`) apprend au pilote à refaire ce que le solveur fait dans les

@@ -16,7 +16,7 @@ décision mesurées le 28 octobre), et recalcule le vecteur de chaque candidat. 
 
 Les nombres sont ceux de `PiloteCode` aux arrondis près (mêmes poids, même ordre des additions ; seules la forme des produits et leur
 découpage changent) : le test `test_l_inference_rapide_rend_les_scores_du_modele` le vérifie à 1e-4, et la boucle fermée le vérifie sur
-les trajectoires (§14 de PLAN-REFLEXION : mêmes trajectoires au glouton).
+les trajectoires (§15 de PLAN-REFLEXION : mêmes trajectoires au glouton).
 
 Exemple : `rapide = Rapide(reseau)` ; `pas = rapide.pas(lignes)` ; `pas.ajouter(K["sorte"], 0, None)` ;
 `scores, V = pas.scorer(candidats)` ; `pas.ajouter(K["calque"], contexte, V[i])` ; …
@@ -181,7 +181,7 @@ class Pas:
 # moins d'une microseconde : le coût d'un pas est celui des appels. numpy appelle moins cher (1 à 2 µs). Mêmes poids, même ordre des
 # opérations ; les produits passent par OpenBLAS au lieu de MKL et la norme est écrite à la main : les nombres diffèrent de ceux de torch
 # au dernier chiffre (≈ 1e-6), ce qui ne change un choix que si deux candidats sont à égalité à 1e-6 près — vérifié sur les boucles
-# fermées (PLAN-REFLEXION §14). GELU reste celle de torch (la fonction d'erreur exacte), appelée sur la mémoire du tableau.
+# fermées (PLAN-REFLEXION §15). GELU reste celle de torch (la fonction d'erreur exacte), appelée sur la mémoire du tableau.
 
 _SOMME = np.add.reduce
 

@@ -1285,3 +1285,11 @@ référence rendue depuis les pointeurs.
 | code train / dev / test | 3 885 / 547 / 272 | 100,0 % (0 résultat différent de la référence) | 3 885 / 547 / 272 |
 
 Les pas vides sautés sont, comme au §9.4, des `follow` vers une relation que le nœud n'a pas (le masque l'interdit d'avance).
+
+# 15. Plan 4, le pilote sur le code : vitesse, correction de ses erreurs, renforcement (28 octobre 2026) `🟡` en cours
+
+`✅` fait · `🔸` proposé · `⬜` ouvert. Codé par un sous-agent de l'assistant. Suite du §12. Journal complet :
+`docs/rapports-agents/2026-10-28-plan4-pilote-code-renforcement.md`. Code : `poc/pilote/code_rapide.py` (inférence pas à pas),
+`code_vitesse.py` (banc du réseau), `code_correcteur.py` (imitation corrective), `code_renforcer.py` (renforcement) ; `code_etat.py`,
+`code_boucle.py`, `code_demonstrations.py`, `code_entrainer.py` modifiés. Jeu : v2 (le v2.1 ne diffère que par un commit, hors de
+l'imitation). Les sous-sections sont écrites au fil du travail (§15.1 et suivantes).

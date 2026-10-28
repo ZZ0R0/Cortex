@@ -1,4 +1,4 @@
-"""Le correcteur : le solveur repris depuis un état d'erreur RÉEL du pilote (imitation corrective, DAgger ; PLAN-REFLEXION §14).
+"""Le correcteur : le solveur repris depuis un état d'erreur RÉEL du pilote (imitation corrective, DAgger ; PLAN-REFLEXION §15).
 
 À quoi ça sert : les démonstrations du jeu ne montrent que des états où le solveur ne s'est pas trompé, sauf les erreurs injectées (une
 faute de frappe, un appelant oublié). Le pilote fait d'autres erreurs (rapport du 28 octobre §2.10 : un `import` oublié dans un fichier

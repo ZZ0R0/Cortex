@@ -59,7 +59,7 @@ class Pilote:
     """Le réseau et ce qu'il lui faut pour décider dans un environnement : le vocabulaire, les jetons. `rapide` : l'inférence pas à pas
     de `code_rapide.py` (décodeur à clés gardées, plongements des lignes gardés) au lieu de `PiloteCode.scorer` — « numpy » (par défaut :
     les mêmes poids en numpy, moins cher par appel), « torch » (les mêmes opérations que le modèle), ou rien (l'ancienne voie) ; mêmes
-    choix aux arrondis près (PLAN-REFLEXION §14)."""
+    choix aux arrondis près (PLAN-REFLEXION §15)."""
 
     def __init__(self, reseau, vocabulaire, jetons, rapide: str | bool | None = "numpy"):
         self.r, self.v, self.j = reseau, vocabulaire, jetons

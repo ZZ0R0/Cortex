@@ -503,7 +503,7 @@ TRAITS = ("nom_du_but",)       # les traits que l'état peut ajouter (choisis à
 
 
 def nom_du_but(nom: str | None, valeurs: list[str]) -> int:
-    """Le trait « nom du but » d'un nœud (catégorie 10 de sa ligne, PLAN-REFLEXION §14) : son nom est-il une valeur du but du cadre
+    """Le trait « nom du but » d'un nœud (catégorie 10 de sa ligne, PLAN-REFLEXION §15) : son nom est-il une valeur du but du cadre
     courant ? 0 : non ; 1 + 2k : le nom EST la k-ième valeur (« debut » et `premier=debut`) ; 2 + 2k : le nom la porte comme mot de tête
     ou de fin séparé par « _ » (« texte_source » et `premier=texte`, la règle de `recherche.va_avec`). Ce que l'ordre des arguments
     demande de lire (« l'argument au rang 1 porte-t-il le nom du second paramètre ? »), sans comparer des jetons entre deux éléments."""
