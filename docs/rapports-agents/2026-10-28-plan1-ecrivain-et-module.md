@@ -124,7 +124,7 @@ chacun, l'un après l'autre (charge 15 et 21) :
 paragraphe ne lit rien (« pas de part d'analyse en cours : la règle n'écrit rien » : `part_en_cours` n'est posé que par l'ouvrier) : une
 base séquentielle n'est pas la canonique, avec n'importe quel écrivain (un défaut d'avant ce travail). La preuve séquentielle est donc :
 séquentiel nommé = séquentiel un à un. **Fait** : 2wiki-contextes, `ecrivain-ctx-wb1.rkyv` = `ecrivain-ctx-un1.rkyv` (`cmp`), 161 s et
-200 s ; 2wiki-tout séquentiel : voir « Ce qui reste » si la ligne manque ci-dessous.
+200 s ; 2wiki-tout, `ecrivain-tout-wb1.rkyv` = `ecrivain-tout-un1.rkyv` (`cmp`), 1 320 s et 1 342 s.
 
 **2wiki-contextes, trois tours alternés** (module installé après l'échange, fil écrivain, 40 ouvriers, charge 26 à 37 ; chaque base
 `cmp` = la canonique, puis supprimée) :
@@ -192,6 +192,25 @@ du `.venv`, aucune base `poc/data/takalaya/2wiki-*.rkyv` projetée, ouverte ou e
   le fichier de référence (3 champs de relecture sur 2 lignes : « lieu non donné : South Korea… », un `fait_relu`) existent aussi dans le
   témoin de l'ancien module : le relecteur a changé depuis (la bascule l'avait déjà noté).
 
+## 4. Ce qui reste
+
+- **Une seconde mise à jour du module** quand le commit de l'agent des lectures du plan 2 (`render_rules` sur l'`Archive`, calques racines)
+  sera sur `origin/main` : même procédure (`echanger.sh` du dossier de la session ; les bases n'ont plus à être resauvées : elles sont déjà
+  dans l'ordre de D132, sauf si un nouveau commit change le format).
+- Le coût de D132 sur `save` (+5 à +20 %, ~+50 ms sur 205 Mo) n'est pas compensé.
+- La passe 2 reste limitée par les ouvriers à 40 processus : le gain de l'écrivain devient du temps de passe quand les ouvriers vont
+  plus vite (rapport d'écriture §9).
+- L'ingestion séquentielle ne lit pas le lecteur appris au niveau du paragraphe (`part_en_cours` n'est posé que par l'ouvrier) : une base
+  séquentielle n'est pas la canonique (défaut d'avant ce travail, pas corrigé ici).
+- Un dossier `poc/data/scratch-session-27-28oct/` contient une copie de fichiers de dossiers de session (dont un arbre `moy2/avant`) :
+  pas écrit par moi, pas touché.
+- Mes sorties d'essai sont supprimées (`poc/data/takalaya/ecrivain-*`, `interaction.ecrivain-*.jsonl` et leurs deux entrées du résumé
+  `interaction.mesures.{json,txt}`) ; les rapports d'ingestion des essais sont gardés dans le dossier de la session (`ecrivain/rapports/`).
+  Arbres `takalaya-moy2` et `moy2/avant` retirés.
+
 ## Commits
 
 takalaya : `8792818` (D132, MOY.2).
+
+Cortex : `4f62a9c` (rapport, MOY.2), `cdbfb33` (l'écrivain par lots nommés, en option), `f0252f4` (rapport, 2wiki-tout), `5675d7e` (lots
+nommés par défaut, D101 retiré, module mis à jour), et le commit de cette mise à jour.
