@@ -284,14 +284,17 @@ tout, plongements compris) :
 
 | configuration | paramètres | exact | exact sur chemin | refus j. / inj. | précision | perte de validation |
 |---|---|---|---|---|---|---|
+| 02m (d 32, 2 couches) | 245 671 | 6 768 (53,8 %) | 6 632 (77,9 %) | 2 494 / 494 | 70,6 % | 0,02507 |
+| 05m (d 64, 3 couches) | 627 079 | 8 333 (66,3 %) | 8 279 (97,3 %) | 3 138 / 119 | 89,4 % | 0,00552 |
 | 1m (d 128, 4 couches) | 1 894 279 | 8 368 (66,5 %) | 8 318 (97,7 %) | 3 156 / 93 | 89,7 % | 0,00391 |
 | 5m (d 256, 5 couches) | 6 739 975 | 8 365 (66,5 %) | 8 318 (97,7 %) | 3 147 / 107 | 89,7 % | 0,00463 |
 | 15m (d 384, 7 couches) | 17 489 671 | 8 365 (66,5 %) | 8 318 (97,7 %) | 3 146 / 104 | 89,7 % | 0,00497 |
 | 33m (d 512, 10 couches) | 39 455 239 | 8 380 (66,6 %) | 8 335 (97,9 %) | 3 158 / 98 | 89,9 % | 0,00499 |
 
-**Ce que dit la courbe** : elle est plate dès 1,9 M — sur cette tâche, le choix d'action est assez simple pour qu'un réseau de 1,9 M imite
-la politique écrite à 21 questions près. La taille n'achète rien ici ; la limite est la politique imitée (66,7 %). Les points plus petits
-(0,5 M, 0,2 M) et le 33 M : §9.7.
+**Ce que dit la courbe** : elle casse entre 0,25 M (53,8 %) et 0,63 M (66,3 %, déjà au-dessus des 66,2 % de v3) et elle est plate de
+0,63 M à 39,5 M (66,3 → 66,6 %) — sur cette tâche, le choix d'action est assez simple pour qu'un réseau de moins d'un million de paramètres
+imite la politique écrite à quelques dizaines de questions près. La taille n'achète rien au-delà ; la limite est la politique imitée
+(66,7 %). Plus de la moitié des 0,63 M sont les plongements des jetons (6 000 × 64) : le réseau proprement dit pèse ~0,2 M.
 
 **Les erreurs qui restent (5 M)** : 167 conversations aux requêtes différentes de la politique (12 341 / 12 508 identiques ; v3 : 12 251).
 422 conversations aux mêmes requêtes et à une autre phrase, presque toutes le possessif : « Antiochus X Eusebes's » où la référence écrit

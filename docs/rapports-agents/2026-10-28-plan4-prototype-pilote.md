@@ -79,6 +79,8 @@ Le pilote 5 M remplit le critère du plan (≥ 66,2 % avec moins de paramètres 
 
 | taille | paramètres | exact | exact sur chemin | refus j. / inj. | précision | mot hors des faits | validation | entraînement | ms / question | mêmes requêtes |
 |---|---|---|---|---|---|---|---|---|---|---|
+| 02m | 245 671 | 6 768 (53,8 %) | 6 632 (77,9 %) | 2 494 / 494 | 70,6 % | 0,41 % | 0,02507 | 379 s | 9,3 | 10 015 |
+| 05m | 627 079 | 8 333 (66,3 %) | 8 279 (97,3 %) | 3 138 / 119 | 89,4 % | 0,09 % | 0,00552 | 358 s | 12,2 | 12 271 |
 | 1m | 1 894 279 | 8 368 (66,5 %) | 8 318 (97,7 %) | 3 156 / 93 | 89,7 % | 0,11 % | 0,00391 | 517 s | 8,3 | 12 365 |
 | 5m | 6 739 975 | 8 365 (66,5 %) | 8 318 (97,7 %) | 3 147 / 107 | 89,7 % | 0,10 % | 0,00463 | 1 145 s | 11,4 | 12 341 |
 | 15m | 17 489 671 | 8 365 (66,5 %) | 8 318 (97,7 %) | 3 146 / 104 | 89,7 % | 0,15 % | 0,00497 | 1 242 s (lots coupés en 2) | 25,0 (lots de 128, carte partagée avec l'entraînement du 33 M) | 12 355 |
@@ -87,8 +89,9 @@ Le pilote 5 M remplit le critère du plan (≥ 66,2 % avec moins de paramètres 
 Éditabilité du 1,9 M : 99 / 100 (le 100e suit aussi la nouvelle valeur ; même artefact du juge : l'ancienne valeur « Louis, Count of
 Évreux » partage ses mots avec le sujet « Louis I, Count of Étampes »).
 
-À 1,9 M la courbe est déjà plate : le pilote atteint le plafond de l'imitation (66,7 %) dès 1,9 M. Points ajoutés plus bas (0,5 M, 0,2 M)
-pour trouver où elle casse ; 15 M (17,5 M de paramètres, lots coupés en 2) et 33 M (lots coupés en 4) en cours. Premier essai des 15 M
+**La courbe casse entre 0,25 M (53,8 %) et 0,63 M (66,3 %) et est plate de 0,63 M à 39,5 M (66,3 → 66,6 %)** : le pilote atteint le
+plafond de l'imitation (66,7 %) dès moins d'un million de paramètres. Les 15 M et « 33m » (39,5 M) en lots
+coupés en 2 et en 4. Premier essai des 15 M
 et 33 M : manque de mémoire sous la part de 0,3 de la carte (4,67 Go) en lots de 128 — d'où `--accumulation`.
 
 ## Détail
