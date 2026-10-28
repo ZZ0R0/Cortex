@@ -50,6 +50,7 @@ seulement, refus sinon. Le modèle du monde B (`interaction.pt` désormais ; v3 
 | éditabilité (100 faits changés dans une copie de la base) | 98 suivent | **98 suivent**, 0 reste, 2 autres |
 | dialogues, second tour exact | 2 426 / 4 672 (51,9 %) | 2 472 / 4 740 (52,2 %) ; sur chemin 96,5 % (A 97,1 %) ; 100 % sans `resolve` |
 | politique écrite imitée (plafond) : exact dev entier | 8 398 (66,8 %) | 8 521 (67,8 %) |
+| durée de l'évaluation du dev (nouvelle boucle) | 39,2 s, carte libre | 71 s, carte partagée avec un autre entraînement |
 
 **Les 1 008 égalités du monde A** (questions du dev dont la trajectoire de référence A finit sur une égalité) :
 - la politique du monde B en départage 216 : 125 justes, 66 fausses, 20 finissent sur un fait absent au bond suivant, 5 sur une nouvelle
@@ -272,5 +273,5 @@ propres données) ; v3 = `interaction.v3.pt`. Mesures : `poc/data/mesures/intera
 - c97d198 — l'entraînement accéléré (D7, D8, D5 table, compilation, chargeur en fil, `--patience`), `natures` dans le modèle sauvé ;
 - 23f3a9d — monde B : la nature des valeurs, la règle de la politique, les mesures `--oracle` et `egalites`, les tests ;
 - 6d60038 — PLAN-AGENT §9.9 ;
-- (ce commit) — la classe `Moteur` et l'alternance de deux groupes, `OMP_NUM_THREADS=1`, `fixer_pres_de_la_carte`, les 100 égalités lues,
+- 1f5853c — la classe `Moteur` et l'alternance de deux groupes, `OMP_NUM_THREADS=1`, `fixer_pres_de_la_carte`, les 100 égalités lues,
   ce rapport, PLAN-AGENT §9.10.
