@@ -23,6 +23,14 @@ Le cas qui sert d'exemple : la tâche « ajouter à `double` un paramètre `stri
   au commit HEAD (`git archive`, greffon pytest qui charge mon `.so`) : 81 verts avec mon `.so`, 82 avec l'original — les deux échecs sont
   `test_pytest_sur_les_textes_rendus` (échoue aussi avec l'original dans la copie extraite) et `test_le_module_v3_ne_remplace_pas_l_ancien`
   (il vérifie le chemin du `.so` : artefact du greffon).
+- Pas 3 (D112, D113, D116, takalaya `ede3324`) : `cargo test` 184 verts, 16 ignorés ; clippy 0 / 0 ; `test_takalaya.py` 14/14 ; Cortex
+  `-k "code_python or reflexion or pilote"` sur `poc/` au commit HEAD : 91 verts, les deux mêmes échecs qu'avec l'original.
+- **D112 sur l'environnement réel** (60 tâches paramètre et renommage, instantané `ae2d2a56aee0`, 490 042 ids) : ids propres sans
+  rechargement, **60 / 60 trajectoires identiques** à celles des tâches jouées seules ; ids de la base sans rechargement, 1 / 60. Temps,
+  les deux modes en alternance tâche par tâche dans le même processus : **36,9 s → 14,5 s pour les 60 tâches (÷ 2,5)** ; médianes :
+  rechargement 0,356 s, tâche avec rechargement 0,213 s, tâche sans rechargement 0,192 s (charge de la machine 12 à 37).
+- **D116** : `exits` 4,3 µs par nœud contre 15,1 µs pour le même calcul en Python (×3,5), 0,17 ms contre 0,65 ms pour un nœud de 2 048
+  occurrences.
 
 ## 2. Ce qui est fait, API par API (le nom exact côté Python)
 
@@ -68,11 +76,42 @@ Usage : `k = m.version_step_count(v)` à l'ouverture d'une sous-tâche, `m.rewin
 
 ### 2.4 Les ids d'une version jetée (D112) — demande 4
 
-(en cours)
+Le défaut, mesuré : sans rechargement de la base, la même tâche jouée après une autre crée `$1 = #490406` au lieu de `$1 = #490159` (la
+fenêtre change). Rendre les ids d'une version jetée casserait un invariant : pendant la tâche, la base reçoit aussi des ids (chaque mot
+neuf que l'environnement interne pour un fait, chaque nombre d'octet de naissance d'une occurrence neuve) ; remettre le compteur en
+arrière donnerait leurs ids à d'autres nœuds. Décidé : **un espace d'ids propre à la version**, renuméroté à `fold_into`.
+
+- `m.open_version(calque, own_ids=True)` : les nœuds neufs de la version prennent leurs ids dans une plage à elle (2³¹ + place·2²⁴, 127
+  places, 16 777 216 ids par version) ; la base n'en prête aucun. Sans `own_ids`, rien ne change (les nœuds gardent leur id après
+  `fold_into` : `rendu_regles.py` et `vers_v3.py` relisent `m.span(parametre)` après le versement).
+- Le numéro d'une version est désormais le plus petit libre : après `m.drop_version(1)`, l'ouverture suivante rend 1 (les fenêtres
+  montrent « version du code 1 »). Toutes les versions sont concernées.
+- `m.fold_into_ids(v)` → `(réunions, [(id de version, id de la base)])` : la table de renumérotation ; `m.fold_into(v)` rend les réunions
+  comme avant. L'octet de naissance d'une occurrence neuve est renuméroté aussi (une occurrence versée reste distincte de toute autre).
+- `m.version_has_own_ids(v)`. Dans une version, un id n'est jamais redonné (un nœud d'une étape jetée par `rewind_to` n'existe plus,
+  `version_exists` rend faux) ; une version jetée rend sa place et ses ids à la suivante.
+
+**Mesuré sur l'environnement réel** (copie de `poc/` au commit HEAD de Cortex, instantané `ae2d2a56aee0`, 490 042 ids, 60 tâches
+paramètre et renommage sans pytest, script `mesure_ids.py` du dossier temporaire de la session) : (B) ids propres, les 60 tâches à la
+suite sans rechargement : **60 / 60 trajectoires identiques** (action, retour, fenêtre, éléments, caractère pour caractère) à celles des
+mêmes tâches jouées seules après un rechargement ; (C) témoin, versions ordinaires sans rechargement : 1 / 60. Le rechargement que B
+supprime : en alternance tâche par tâche (script `mesure_temps.py`), 36,9 s → 14,5 s pour les 60 tâches, ÷ 2,5 (médianes : rechargement
+0,356 s, tâche 0,213 s avec rechargement, 0,192 s sans).
+Verdicts égaux dans les trois modes (52 / 60 « fait » ; les 8 autres demandent pytest, que ces passes ne lancent pas).
+
+Ce que l'environnement de Cortex doit changer pour en profiter : `Journal` et `Environnement` ouvrent leurs versions avec
+`own_ids=True`, et `Monde.recharger` n'est plus appelé avant chaque tâche.
 
 ### 2.5 Une version posée sur une version (D113) — demande 5
 
-(en cours)
+Décidé : **pas nécessaire**. La raison, sur le cas : la racine et ses sous-tâches modifient le même code l'une après l'autre (la tâche
+parente attend sa sous-tâche) ; verser une version fille dans sa mère revient à garder les étapes écrites au-dessus du repère pris à
+l'ouverture, et la jeter revient à `m.rewind_to(v, repère)` (D111). Le même résultat sans pli à deux étages, sans double point d'attache,
+sans recopie au versement. Posée sur deux calques : non plus — la version de la tâche n'est jamais rembobinée (le fait « le contrôle a
+échoué sur #446043 » doit survivre au retour arrière de l'essai fautif). Ce que ça retire à l'environnement : la discipline « essai vide
+pour ouvrir ou rendre » ; à l'ouverture d'une sous-tâche : `m.commit_version(v)` puis `k = m.version_step_count(v)`, à son échec
+`m.rewind_to(v, k)`. Vérifié (T11.56) : racine (étape 1), sous-tâche 1 (étape 2), sous-tâche 2 (étapes 3 et 4) en échec :
+`rewind_to(v, 2)` rend exactement le texte d'après la sous-tâche 1.
 
 ### 2.6 Les règles vérifiées sur un lien (D114) — demande 6
 
@@ -105,11 +144,46 @@ avant l'import, `résultat_de_test{nom_du_test, verdict}` dans `tâche:1` lève 
 `TYPES_DE_FAITS["résultat_de_test"]` et les rôles redéclarés dans `SchemaReflexion` peuvent être remplacés par
 `m.import_schema(self.schema, schéma_exécution)`.
 
+### 2.8 Les sorties d'un nœud en un appel (D116) — demande ajoutée (le pilote du plan 4, découverte 1)
+
+Le besoin : à chaque pas, le pilote présente au réseau les relations qu'un nœud peut vraiment suivre (`Disponibles.calculer`,
+`poc/pilote/etat.py` : ~4 ms par nœud en Python sur `2wiki-tout`). Ajouté : **`m.exits(n, version=None, limit=None)`** (la base, ou à
+travers la version `version`) et **`Archive.exits(n, limit=None)`** (l'archive mappée, sans charger) → `(liens, événements)` :
+- `liens = [(rôle, cibles, compte)]` : chaque rôle de lien compté du nœud, le nombre de cibles vivantes et la somme des comptes (la
+  projection des événements, D44, y figure : `army →agent→ build 4`) ;
+- `événements = [(tête, rôle, autre_rôle, composés, compte)]` : les composés vivants de cette tête où le nœud tient `rôle` et une autre
+  partie `autre_rôle` (`(build, agent, patient, 2, 4)` : army est l'agent de deux `build` qui ont un patient, comptes 3 + 1) ; l'ancrage
+  `dans` et l'`octet` ne sont pas des sorties ;
+- `limit` : au plus les `limit` premiers composés par id (la borne `OCCURRENCES_MAX` du pilote).
+takalaya rend la matière ; quelle sortie est quelle relation (`(direct, patient, agent)` = `director` vu depuis le film) reste la table de
+Cortex. Ce que `Disponibles._faits` ferait avec : un appel `exits(s, limit=OCCURRENCES_MAX)` par sujet étendu, puis sa table
+`liens` / `tetes` appliquée aux clés rendues (au lieu de `links` par rôle, `occurrences_all`, `head`, `parts`, `compound_count`).
+
+Vérifié : T11.57, égalité nœud par nœud avec le calcul naïf qui lit chaque composé de la base un par un (sans le miroir), sur la base, à
+travers une version (faits ajoutés et retirés, liens ajoutés et retirés) et dans l'archive ; Python `test_reflexion`. **Le coût**
+(script `mesure_exits.py`, base de prose de la forme de 2Wiki : 20 000 personnes, 110 000 événements, liens `assoc`, `alias`, `dans` ;
+égalité vérifiée sur 2 500 nœuds tirés) : le même calcul écrit en Python avec les lectures une par une du pont **15,1 µs par nœud,
+`exits` 4,3 µs** (×3,5) ; un lieu chargé de 2 048 occurrences (bornées à 400) : 0,65 ms contre 0,17 ms. Non mesurable sur `2wiki-tout` :
+la base est au format d'avant la V3, que ce module ne lit pas (bascule non faite) ; les ~4 ms de Cortex comprennent aussi
+l'extension aux graphies (`alias`) et la table des 28 relations, qui restent côté Cortex.
+
 ## 3. Ce qui reste
 
-(en cours)
+1. **Côté Cortex (pas fait ici : ce chantier ne touche que takalaya)** — l'environnement (`poc/reflexion/`) peut retirer ses
+   contournements : `Etape.liens` et `Neuf` (→ `version_links_typed`, `version_calque_type`, `version_calque_path`, `version_name`) ;
+   `Monde.parent` et `indexer_les_parents` (→ `structure_parent(n, v)`) ; la discipline « essai vide » (→ `version_step_count` +
+   `rewind_to`) ; `Monde.recharger` avant chaque tâche (→ `open_version(…, own_ids=True)` pour les deux versions) ; les rôles et le gabarit
+   de `résultat_de_test` redéclarés (→ `import_schema(schéma:réflexion, schéma:exécution)`). Le pilote (`poc/pilote/etat.py`) peut
+   calculer `Disponibles` sur `exits`. Ces changements demandent le `.so` de la branche dans `poc/data/code_python/v3/` (non remplacé ici :
+   un autre agent s'en sert) ; `exits` côté pilote demande en plus la bascule V3 des bases de prose.
+2. **Les défauts de rendu** (parenthèse d'un générateur ; un lien d'un rôle de structure accepté posé sur un composé, que D114 laisse
+   passer et que le rendu n'écrit pas) : confiés à l'autre agent.
+3. **D114 sur la base** : non vérifié par choix (coût sur l'ingestion) ; à reprendre si le modèle écrit un jour directement dans la base.
+4. **Les règles d'attributs de `schéma:python` viennent du code analysé** (constat de l'agent du plan 3) : D114 refuse désormais aussi, dans
+   une version, un lien d'attribut qu'aucun nœud de ce type ne portait dans le code analysé (comme la création le refusait déjà).
 
 ## 4. Commits
 
 - takalaya `c189030` — D109 à D111, T11.50 à T11.52, `test_reflexion` (Python).
 - takalaya `6d9d00b` — D114, D115, T11.54, T11.55, T11.27b adapté.
+- takalaya `ede3324` — D112, D113, D116, T11.53, T11.56, T11.57.
