@@ -325,7 +325,18 @@ def part_valide(chemin: Path) -> bool:
 
 
 def lire_analyse(chemin: Path) -> Iterator[list[Mot]]:
-    """Relit un corpus analysé. 21x plus rapide que ré-analyser."""
+    """Relit un corpus analysé. 21x plus rapide que ré-analyser. Lit la forme binaire de la part (`cortex.parts_binaires`, à côté dans
+    `binaire/`) si elle existe et vient de cette part telle qu'elle est ; sinon le texte gzip. Les documents sont les mêmes."""
+    from cortex.parts_binaires import chemin_binaire_valide, lire_binaire
+    binaire = chemin_binaire_valide(Path(chemin))
+    if binaire is not None:
+        yield from lire_binaire(binaire)
+        return
+    yield from lire_analyse_texte(chemin)
+
+
+def lire_analyse_texte(chemin: Path) -> Iterator[list[Mot]]:
+    """Relit une part d'analyse dans sa forme texte (gzip), la forme d'origine."""
     with gzip.open(chemin, "rt", encoding="utf-8") as f:
         for ligne in f:
             yield _decoder(ligne)

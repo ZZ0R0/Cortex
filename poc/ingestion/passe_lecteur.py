@@ -159,6 +159,13 @@ def documents_de_la_part(part: Path, a_lire: list[int] | None):
         return
     voulus = set(a_lire)
     n = 0
+    from cortex.parts_binaires import chemin_binaire_valide
+    if chemin_binaire_valide(part) is not None:   # la forme binaire (cortex.parts_binaires) : les documents voulus, puis le nombre
+        for n, mots in enumerate(analyse.lire_analyse(part), 1):
+            if n - 1 in voulus:
+                yield n - 1, mots
+        yield n, None
+        return
     with gzip.open(part, "rt", encoding="utf-8") as f:
         for n, ligne in enumerate(f, 1):
             if n - 1 in voulus:

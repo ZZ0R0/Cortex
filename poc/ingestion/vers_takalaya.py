@@ -1001,9 +1001,52 @@ def compter_groupes_parallele(dossier_parts: Path, seuil: int, processus: int,
     return {forme for forme, n in compteur.items() if n >= seuil and forme_utile(forme)}, documents_par_part, pic
 
 
+def fixer_l_ecrivain_numa():
+    """Fixe le processus courant (l'écrivain unique de la passe 2) et ses nouvelles allocations sur le nœud NUMA 0
+    (`cortex.execution.fixer_noeud`) ; rend son affinité d'avant (pour `liberer_numa`), ou None si rien n'est fait (une machine à un nœud,
+    ou `CORTEX_SANS_NUMA=1`).
+
+    À quoi ça sert : le noyau déplace l'écrivain d'un nœud à l'autre ; ses pages (la base en mémoire) finissent pour une part sur l'autre
+    nœud, où une lecture coûte +27 à +34 % (second audit d'optimisation §1.3, mesuré sur `load` et `links_typed`). La base produite ne
+    change pas : seul l'endroit où le processus tourne et où vont ses pages change. Les ouvriers, eux, reprennent les fils d'avant
+    (`liberer_numa` dans `_init_operations`)."""
+    import os
+    from cortex import execution
+    if len(execution.noeuds()) < 2 or os.environ.get("CORTEX_SANS_NUMA") == "1":
+        return None
+    avant = os.sched_getaffinity(0)
+    try:
+        execution.fixer_noeud(0, "preferer")
+    except (OSError, ValueError):
+        os.sched_setaffinity(0, avant)
+        return None
+    _AFFINITE_AVANT_ECRIVAIN["fils"] = avant
+    return avant
+
+
+_AFFINITE_AVANT_ECRIVAIN: dict = {}   # les fils de l'écrivain avant `fixer_l_ecrivain_numa` ; hérités par fork, les ouvriers les reprennent
+
+
+def liberer_numa(affinite=None) -> None:
+    """Rend au processus courant les fils qu'avait l'écrivain avant d'être fixé (`affinite`, sinon ceux notés par `fixer_l_ecrivain_numa`)
+    et la politique mémoire par défaut. Ne fait rien si l'écrivain n'a pas été fixé (un `taskset` de l'utilisateur reste respecté)."""
+    import os
+    affinite = affinite or _AFFINITE_AVANT_ECRIVAIN.get("fils")
+    if affinite is None:
+        return
+    from cortex import execution
+    try:
+        os.sched_setaffinity(0, affinite)
+        execution.poser_politique_memoire(None, "defaut")
+    except OSError:
+        pass
+
+
 def _init_operations(groupes_connus: set[str], noms_a_chiffres: set[str] | None = None, cles_partagees: set[str] | None = None) -> None:
     """Prépare un ouvrier de la passe 2 : les règles inscrites, l'index des groupes connus, les titres à chiffres (`comptage.NOMS_A_CHIFFRES`,
-    pour `forme_utile`), les formes courtes partagées (`entites.CLES_PARTAGEES`, pour la clé d'article) — une fois par processus, pas par part."""
+    pour `forme_utile`), les formes courtes partagées (`entites.CLES_PARTAGEES`, pour la clé d'article) — une fois par processus, pas par part.
+    L'ouvrier hérite par `fork` de l'écrivain fixé sur le nœud 0 (`fixer_l_ecrivain_numa`) : il reprend toute la machine (`liberer_numa`)."""
+    liberer_numa()
     if noms_a_chiffres:
         declarer_noms_a_chiffres(noms_a_chiffres)
     if cles_partagees and cles_partagees is not CLES_PARTAGEES:   # par fork, c'est le même objet : le vider le perdrait
@@ -1038,6 +1081,11 @@ def documents_de_la_tranche(part: Path, debut: int, fin: int | None) -> Iterator
     """Les documents `debut` … `fin − 1` d'une part (tous à partir de `debut` si `fin` est None) ; les lignes d'avant sont sautées sans être
     décodées, la lecture s'arrête à `fin`. Exemple : `documents_de_la_tranche(part0003.gz, 1000, 2000)` → les documents 1000 à 1999."""
     import gzip
+    from cortex.parts_binaires import chemin_binaire_valide, lire_binaire
+    binaire = chemin_binaire_valide(Path(part))
+    if binaire is not None:   # la forme binaire de la part (cortex.parts_binaires) : seuls les blocs de la tranche sont lus
+        yield from lire_binaire(binaire, debut, fin)
+        return
     with gzip.open(part, "rt", encoding="utf-8") as f:
         for n, ligne in enumerate(f):
             if fin is not None and n >= fin:
@@ -1153,7 +1201,6 @@ def ingerer_parallele(base, dossier_parts: Path, titres: list[str] | None, group
         raise ValueError(f"{len(documents_par_part)} comptes de documents pour {len(parts)} parts")
     if processus <= 1:
         return ingerer(base, documents_analyses(dossier_parts, parts_max, parts_debut), titres, groupes_connus)
-    import pickle
     ing = Ingestion(base, groupes_connus)
     bornes = taches_d_ingestion(documents_par_part, tailles, documents_max, mots_max)
     if corpus is not None and decalages is not None and len(decalages) != len(bornes):
@@ -1164,9 +1211,31 @@ def ingerer_parallele(base, dossier_parts: Path, titres: list[str] | None, group
         titres_tranche = titres[debut_part[k] + a:debut_part[k] + b] if titres else []
         texte = (str(corpus), decalages[i]) if corpus is not None and decalages is not None else (None, None)   # le texte brut (la ponctuation)
         taches.append((str(parts[k]), titres_tranche, *texte, a, b))
+    affinite = fixer_l_ecrivain_numa()   # l'écrivain et la base sur le nœud 0 pendant la passe ; rendu à la fin
+    try:
+        resultat = _ecrire_en_parallele(ing, taches, processus, groupes_connus)
+    finally:
+        if affinite is not None:
+            liberer_numa(affinite)
+            _AFFINITE_AVANT_ECRIVAIN.clear()
+    ecrits, pic = resultat
+    rapport = ing.rapport()
+    rapport["documents"] = ecrits
+    rapport["memoire_ouvrier_mo"] = round(pic)
+    return rapport
+
+
+def _ecrire_en_parallele(ing: "Ingestion", taches: list, processus: int, groupes_connus: set[str]) -> tuple[int, float]:
+    """Le cœur de `ingerer_parallele` : les ouvriers calculent les tâches, l'écrivain (ce processus) écrit chaque document dans l'ordre.
+    Rend (documents écrits, pic mémoire d'un ouvrier en Mo)."""
+    import multiprocessing as mp
+    import pickle
     pic = 0.0
     ecrits = 0
-    with mp.Pool(processus, initializer=_init_operations, initargs=(groupes_connus, NOMS_A_CHIFFRES, CLES_PARTAGEES)) as pool:
+    from cortex import execution
+    # `pool_fork` : ramasse-miettes gelé avant le fork (les ouvriers ne recopient pas les pages du principal qu'ils ne font que lire) et
+    # un fil de calcul par ouvrier (second audit §1.8) ; les opérations ne changent pas
+    with execution.pool_fork(processus, initializer=_init_operations, initargs=(groupes_connus, NOMS_A_CHIFFRES, CLES_PARTAGEES)) as pool:
         for (paquet, memoire), (_, titres_part, *_) in zip(
                 _resultats_en_ordre(pool, _travail_operations, taches, TACHES_EN_VOL_PAR_PROCESSUS * processus), taches):
             pic = max(pic, memoire)
@@ -1177,10 +1246,7 @@ def ingerer_parallele(base, dossier_parts: Path, titres: list[str] | None, group
                 ecrits += 1
                 if ecrits % 20_000 == 0:
                     print(f"      {ecrits:,} documents, {ing.compteurs['evenements']:,} événements", file=sys.stderr)
-    rapport = ing.rapport()
-    rapport["documents"] = ecrits
-    rapport["memoire_ouvrier_mo"] = round(pic)
-    return rapport
+    return ecrits, pic
 
 
 def taches_d_ingestion(documents_par_part: list[int], tailles: list | None = None, documents_max: int | None = None,
