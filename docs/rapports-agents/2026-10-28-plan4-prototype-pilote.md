@@ -82,6 +82,7 @@ Le pilote 5 M remplit le critère du plan (≥ 66,2 % avec moins de paramètres 
 | 1m | 1 894 279 | 8 368 (66,5 %) | 8 318 (97,7 %) | 3 156 / 93 | 89,7 % | 0,11 % | 0,00391 | 517 s | 8,3 | 12 365 |
 | 5m | 6 739 975 | 8 365 (66,5 %) | 8 318 (97,7 %) | 3 147 / 107 | 89,7 % | 0,10 % | 0,00463 | 1 145 s | 11,4 | 12 341 |
 | 15m | 17 489 671 | 8 365 (66,5 %) | 8 318 (97,7 %) | 3 146 / 104 | 89,7 % | 0,15 % | 0,00497 | 1 242 s (lots coupés en 2) | 25,0 (lots de 128, carte partagée avec l'entraînement du 33 M) | 12 355 |
+| 33m | 39 455 239 | 8 380 (66,6 %) | 8 335 (97,9 %) | 3 158 / 98 | 89,9 % | 0,06 % | 0,00499 | 2 486 s (lots coupés en 4) | 10,6 | 12 362 |
 
 À 1,9 M la courbe est déjà plate : le pilote atteint le plafond de l'imitation (66,7 %) dès 1,9 M. Points ajoutés plus bas (0,5 M, 0,2 M)
 pour trouver où elle casse ; 15 M (17,5 M de paramètres, lots coupés en 2) et 33 M (lots coupés en 4) en cours. Premier essai des 15 M

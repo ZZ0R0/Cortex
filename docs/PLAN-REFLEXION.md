@@ -287,6 +287,7 @@ tout, plongements compris) :
 | 1m (d 128, 4 couches) | 1 894 279 | 8 368 (66,5 %) | 8 318 (97,7 %) | 3 156 / 93 | 89,7 % | 0,00391 |
 | 5m (d 256, 5 couches) | 6 739 975 | 8 365 (66,5 %) | 8 318 (97,7 %) | 3 147 / 107 | 89,7 % | 0,00463 |
 | 15m (d 384, 7 couches) | 17 489 671 | 8 365 (66,5 %) | 8 318 (97,7 %) | 3 146 / 104 | 89,7 % | 0,00497 |
+| 33m (d 512, 10 couches) | 39 455 239 | 8 380 (66,6 %) | 8 335 (97,9 %) | 3 158 / 98 | 89,9 % | 0,00499 |
 
 **Ce que dit la courbe** : elle est plate dès 1,9 M — sur cette tâche, le choix d'action est assez simple pour qu'un réseau de 1,9 M imite
 la politique écrite à 21 questions près. La taille n'achète rien ici ; la limite est la politique imitée (66,7 %). Les points plus petits
