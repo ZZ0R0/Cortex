@@ -102,7 +102,7 @@ def masque_de_perte(ids: list[int], tok) -> list[int]:
     return sortie
 
 
-# ── la fenêtre (plan 2, PLAN-REFLEXION §12) ──
+# ── la fenêtre (plan 2, PLAN-REFLEXION §13) ──
 # Le modèle lit au plus `LONGUEUR_MAX - 200` jetons de contexte (200 : la place de ce qu'il écrit). Avant le plan 2, un texte plus long
 # était coupé par la gauche : la question sortait la première. Désormais, quand le tour en cours dépasse la fenêtre, ce sont les échanges
 # les plus anciens du tour (`<q> … </q> <r> … </r>`, chacun en entier) qui sortent ; la question (`<user> … </user>`) reste toujours. Un
@@ -443,7 +443,7 @@ class Interacteur:
         # le monde des égalités appris (PLAN-AGENT §9.10) : vrai, le modèle a appris sur des `follow` qui affichent la nature des valeurs
         # (« #42499 Julian Richards (1) person ») ; l'exécuteur doit lui rendre la même forme
         inter.natures = bool(sauve.get("natures", False))
-        # le plan 2 (PLAN-REFLEXION §12) : le modèle a appris sur des résultats qui portent le chemin de calque des nœuds, avec les requêtes
+        # le plan 2 (PLAN-REFLEXION §13) : le modèle a appris sur des résultats qui portent le chemin de calque des nœuds, avec les requêtes
         # génériques et la conversation rangée dans takalaya ; l'exécuteur doit lui rendre la même forme (`configurer`)
         inter.plan2 = bool(sauve.get("plan2", False))
         return inter

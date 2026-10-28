@@ -377,7 +377,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--garder-tokeniseur", action="store_true", help="--preparer : reprend le tokeniseur existant")
     p.add_argument("--depuis", type=Path, default=None, help="un modèle sauvé dont l'entraînement repart (mêmes dimensions)")
     p.add_argument("--compiler", action="store_true", help="torch.compile du corps du réseau")
-    p.add_argument("--plan2", action="store_true", help="les trajectoires du plan 2 (PLAN-REFLEXION §12) : chemins de calque, requêtes "
+    p.add_argument("--plan2", action="store_true", help="les trajectoires du plan 2 (PLAN-REFLEXION §13) : chemins de calque, requêtes "
                    "génériques, conversation rangée dans takalaya ; l'exécuteur du modèle sauvé doit les rendre")
     p.add_argument("--natures", action="store_true", help="les trajectoires affichent la nature des valeurs (monde B, PLAN-AGENT §9.10) : "
                    "noté dans le modèle sauvé, l'exécuteur des mesures fait de même")

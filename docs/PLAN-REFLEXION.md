@@ -119,9 +119,9 @@ de run du modèle et de takalaya, et donc d'entraînement »)
 du code + calque des résultats de tests) ; (b) après 20 tours de conversation (bien au-delà de 640 jetons), un fait dit au tour 1 est
 retrouvé en le relisant dans le calque ; (c) provenance juste à 100 % sur 100 réponses lues.
 
-**État (28 octobre 2026)** : réalisé, conception et mesures au §12. Points 2, 4, 5 faits (conversation rangée dans takalaya, chemin de
+**État (28 octobre 2026)** : réalisé, conception et mesures au §13. Points 2, 4, 5 faits (conversation rangée dans takalaya, chemin de
 calque sur chaque nœud rendu, requêtes génériques à côté de la table de 2Wiki) ; point 3 (un calque par tâche, une version par hypothèse)
-fait pour le code par l'environnement du plan 3 (§10.2), pas refait pour la prose (§12.8). Le test de fin : §12.6.
+fait pour le code par l'environnement du plan 3 (§10.2), pas refait pour la prose (§13.8). Le test de fin : §13.6.
 
 # 6. Plan 3 — la réflexion récursive avec takalaya `✅`
 
@@ -931,7 +931,7 @@ manque est dans les démonstrations (aucune ne montre comment corriger une recop
 5. **Sur V3** : `exits` (D116) pour `Disponibles` (2Wiki) quand le module du `.venv` l'aura ; les démonstrations du monde A
    (`data/jeux/pilote/v2/`) sont d'avant la bascule.
 
-# 12. Plan 2, réalisation (28 octobre 2026) `🔸` en cours
+# 13. Plan 2, réalisation (28 octobre 2026) `✅` fait · mesures en §13.6
 
 `✅` fait · `🔸` proposé · `⬜` ouvert. Codé par un sous-agent de l'assistant. Code : `poc/intellect/conversation.py` (neuf),
 `poc/intellect/requetes.py` (`Lecteur`, options `chemins` / `generiques` de `Executeur`), `poc/intellect/deux_calques.py` (neuf),
@@ -939,7 +939,7 @@ manque est dans les démonstrations (aucune ne montre comment corriger une recop
 tests `poc/tests/test_conversation.py` (8). Données : `poc/data/calques/` (bases), `poc/data/jeux/calques/` (jeux). Rapport tenu au fil du
 travail : `docs/rapports-agents/2026-10-28-plan2-calques.md`.
 
-## 12.1 — De quoi on parle, sur un cas `✅`
+## 13.1 — De quoi on parle, sur un cas `✅`
 
 Une conversation de 20 tours. Au tour 1, l'utilisateur écrit « My sister is called Paule. » ; aux tours 2 à 19, il pose des questions de
 2Wiki (« Who directed Nanon (1938 Film)? », « And where did the director die? »…) ; au tour 20 : « What is my sister called? ». Le texte des
@@ -956,7 +956,7 @@ perdu. Au plan 2 :
 - au tour 20, la fenêtre ne contient que `<user> What is my sister called? </user>` ; le modèle écrit `<q> recall my sister </q>` ; takalaya
   rend le fait du tour 1 ; la phrase dit « Your sister is called Paule (you told me at turn 1). ».
 
-## 12.2 — La conversation rangée dans takalaya `✅` (`conversation.py`)
+## 13.2 — La conversation rangée dans takalaya `✅` (`conversation.py`)
 
 **Le schéma** `schéma:conversation`, en données (aucune ligne de Rust ; une conversation est un conteneur de faits et de tours, pas une
 structuration de phrases, PLAN-AGENT §8.4 point 3) : types de calque `conversations`, `conversation`, `tour` ; trois types de fait, chacun avec
@@ -981,7 +981,7 @@ conversation) : `recall director` rend les réalisateurs lus aux tours 13, 9 et 
 tour en cours** : à chaque tour, les repères lus aux tours précédents sont oubliés (`Session.nouveau_tour`) ; un id n'est citable que s'il
 a été relu dans le calque.
 
-## 12.3 — Le chemin de calque et les requêtes génériques `✅` (`requetes.py`)
+## 13.3 — Le chemin de calque et les requêtes génériques `✅` (`requetes.py`)
 
 **Chaque nœud rendu porte son chemin de calque** : les calques qui le contiennent, du plus haut au plus proche (le nœud lui-même s'il est un
 calque à membres), sans la racine du projet. Exemples réels : `#99934 [poc › ingestion › dates.py › est_date] fonction` ; `#98903 [poc ›
@@ -1000,7 +1000,7 @@ user]` (un fait de la conversation : son chemin relatif à la conversation, puis
 | `callers #f [in …]`, `readers #s [in …]` | les fonctions qui appellent f, qui lisent le nom s (4 au plus) | `callers #99934 in poc/tests` → `#441685 [poc › tests › test_dates.py › test_est_date_refuse_un_nom_au_prefixe_de_date] fonction` |
 | `resolve <nom> in #c`, `resolve <a/b/c.py>` | un nom par la portée d'un calque ; un calque par son chemin | `resolve FORME_DATE in #98873` |
 | `facts #n in …` | les faits d'un calque où n tient une partie, rendus par takalaya | `facts #441685 in résultats pytest` → `#490302 [résultats pytest] tests/test_dates.py::test_… : réussi (pytest, version 0)` |
-| `recall <mots>`, `note <clé> = <valeur>`, `facts` | la conversation (§12.2) | `recall my sister` |
+| `recall <mots>`, `note <clé> = <valeur>`, `facts` | la conversation (§13.2) | `recall my sister` |
 
 **La portée** `in …` prend un repère lu (`in #3255`) ou un chemin de calque (`in poc/tests`, `in résultats pytest`) : un calque connu par son
 nom n'a pas à être résolu d'abord. **Compatibilité** : sans les options `chemins` et `generiques` (le défaut), `Executeur` rend exactement
@@ -1012,7 +1012,7 @@ racines_muettes=…).executer(texte, Session())`) qui rend un `Resultat` avec se
 liste que le pilote peut présenter comme éléments pointables (une sortie = un élément, la leçon du §9.5). `exits` de takalaya (D116) fait le
 même calcul en Rust, mais le module du `.venv` est à 6d9d00b, qui ne l'a pas : `Lecteur.sorties` le refait en Python.
 
-## 12.4 — La base à deux calques `✅` (`deux_calques.py`)
+## 13.4 — La base à deux calques `✅` (`deux_calques.py`)
 
 `poc/data/calques/code-et-tests.rkyv` (491 044 ids, 22 s) : `poc/` à l'instantané `ae2d2a5` (celui de la réflexion), analysé par
 `code_python` et écrit par le module du `.venv` ; plus un calque racine `résultats pytest` (type `tâche` de `schéma:exécution`) qui contient
@@ -1026,14 +1026,58 @@ de l'ingestion y échouent sous le module V3). Les faits sont versés dans la ba
 `resolve` du fichier, `resolve <nom> in #fichier`, (`readers`), `callers … in poc/tests`, `facts #test in résultats pytest` pour les 2
 premiers tests, la phrase par gabarit (« est_date reads FORME_DATE. It is covered by test_est_date_… (passed). ») ; elle réussit les 644.
 
-## 12.5 — La fenêtre `✅` (`interaction_modele.fenetre_du_texte`, `interaction_entrainer.exemples_d_un_texte`)
+## 13.5 — La fenêtre `✅` (`interaction_modele.fenetre_du_texte`, `interaction_entrainer.exemples_d_un_texte`)
 
 Quand le tour en cours dépasse la fenêtre (440 jetons), les échanges les plus anciens du tour (`<q> … </q> <r> … </r>`, chacun en entier)
 sortent ; la question reste. Avant, un texte trop long était coupé par la gauche (la question sortait la première). Un tour qui tient est lu
 tel quel, comme avant. À l'entraînement, un tour trop long devient plusieurs exemples, chacun avec la fenêtre que le modèle aurait à ce pas,
 la perte ne comptant que les cibles de ce pas (test `test_la_fenetre_garde_la_question`).
 
-## 12.7 — Ce qui manque à takalaya `⬜` (consigné ; `takalaya/` n'est pas touché par ce chantier)
+## 13.6 — Les mesures `✅`
+
+**Le modèle du plan 2** : `poc/data/modeles/interaction.plan2-e12.pt` (tokeniseur `interaction.plan2.tokeniseur.json`), la recette de la V3
+(33,4 M de paramètres) de zéro, 12 époques (2 700 s, carte partagée), sur 387 445 suites (64,1 M de jetons) : les trajectoires de 2Wiki
+avec chemins de calque, les tours des dialogues et des conversations de 20 tours (chacun une suite), le jeu de code répété 6 fois. Un
+premier modèle à 8 époques sans les familles de code à un calque (`interaction.plan2.pt`) est décrit dans le rapport. **Le modèle en
+service (`interaction.pt`, V3) n'est pas remplacé** : le plan 2 reste 0,25 point sous lui sur le dev à une question (ligne 1).
+
+| mesure (dev de 2Wiki, base canonique, juge et oracle de la V3) | V3 (`interaction.pt`) | plan 2 |
+|---|---|---|
+| dev entier (12 576) : exact | 8 427 (67,0 %) | 8 395 (66,8 %) |
+| exact sur chemin / précision quand il répond | 96,9 % / 89,0 % | 96,6 % / 88,7 % |
+| refus justifiés / injustifiés | 2 941 / 164 | 2 951 / **159** |
+| mot hors des faits / requêtes mal formées | 0,49 % / 35 | 0,72 % / 35 |
+| éditabilité (100 faits changés) | 99 / 100 | **99 / 100** |
+| dialogues (4 740), second tour : exact / sur chemin | 2 470 (52,1 %) / 96,6 % — le premier tour **dans la fenêtre** | 2 451 (51,7 %) / 96,4 % — le premier tour **relu dans le calque** (`recall` : 100 %) |
+
+**Le témoin** : l'ancien modèle avec tout le code du plan 2 (options éteintes) redonne ses 12 576 conversations du dev à l'identique.
+**L'écart de 32 questions** : 85 perdues, 53 gagnées ; 63 des perdues ont des requêtes que la politique n'écrit pas (une recopie abîmée
+en fin de comparaison, « resolve The Rewal » pour « The Rewrite » ; une autre relation au second bond) ; mêmes requêtes que la politique :
+12 176 contre 12 231.
+
+**Le test de fin du §5** :
+- **(a) les questions qui croisent deux calques** (code + résultats de tests, fichiers jamais vus à l'entraînement) : **dev 48 / 68, test
+  31 / 32 (79 / 100)** ; la politique : 100 / 100. Exemple réel (dev) : « Which test covers the function that reads `TITRES_CIVILS` (defined
+  in `poc/ingestion/identite.py`), and did it pass? » → `resolve poc/ingestion/identite.py`, `resolve TITRES_CIVILS in #138377`, `readers
+  #138388` (→ `variantes_de_la_mention`), `callers #140842 in poc/tests`, `facts #449049 in résultats pytest`, `facts #449158 in résultats
+  pytest` → « variantes_de_la_mention reads TITRES_CIVILS. It is covered by test_formes_du_titre (passed) and test_index_et_rattachement
+  (passed). » Les 21 échecs : la recopie d'un nom de code jamais vu (14 à la deuxième requête : « resolve PRONOMS_OSSESSIFS », « resolve
+  poc/ingestion/ingestionpedia_par_etapes.py ») ; 8 des 21 viennent du seul fichier `entites.py`. Les familles à un calque (appelants,
+  lecteurs, paramètres) : dev 390 / 479, test 206 / 240. La recopie par pointeur du pilote (plan 4, §9.3) retirerait ce défaut par
+  construction.
+- **(b) les conversations de 20 tours** (500 du dev ; 2 652 à 4 582 jetons par conversation, moyenne 3 457, contre 440 de fenêtre ; un tour
+  au plus 490) : **tour final exact 491 / 500 (la politique : 492), relu dans le calque 500 / 500, provenance citée juste 500 / 500**. Les
+  affirmations écrites justes 999 / 1 000, les corrections 112 / 112 (le rappel rend la plus récente : « Actually, my brother is called
+  Hortense » au tour 17 → « Your brother is called Hortense (you told me at turn 17). ») ; les questions de 2Wiki posées au milieu : 66,8 %
+  (le dev entier : 66,8 %) ; les seconds tours des dialogues au milieu : 51,6 %.
+- **(c) la provenance sur 100 réponses lues** (`poc/mesures/plan2.provenance.jugements.tsv` : 30 tours finals, 20 autres tours des
+  conversations, 25 seconds tours de dialogue, 25 questions à deux calques ; graine 5) : **94 provenances justes, 1 fausse, 5 réponses
+  sans valeur** (phrases cassées par une recopie ratée : rien n'y est affirmé). La fausse (question à deux calques, `ENTRE_MOTS`) : la phrase
+  présente `fusionner_groupes_contigus`, la fonction lue par `readers` dans le calque du code, comme un test « no result », et cite un test
+  sans le verdict lu dans le calque des résultats. 75 / 75 justes sur la conversation et les dialogues ; 19 / 20 sur les questions de code
+  qui affirment une valeur. La cible de 100 % n'est pas tenue sur le code.
+
+## 13.7 — Ce qui manque à takalaya `⬜` (consigné ; `takalaya/` n'est pas touché par ce chantier)
 
 1. **`exits` dans le module du `.venv`** : D116 (`exits`, `Archive.exits`) est au commit ede3324 ; le `.venv` porte 6d9d00b, qui ne l'a pas.
    `Lecteur.sorties` refait le calcul en Python (liens par `links_typed`, composés par `occurrences_all`, `head`, `parts`, `compound_count`).
@@ -1047,9 +1091,9 @@ la perte ne comptant que les cibles de ce pas (test `test_la_fenetre_garde_la_qu
    base des conversations ; sans effet sur les sorties (un fait se désigne par `@k`), mais la base grandit (un processus de fabrication du
    train ouvre ≈ 10 000 conversations).
 
-## 12.8 — Ce qui reste `⬜`
+## 13.8 — Ce qui reste `⬜`
 
-1. Le pilote (plan 4, `poc/pilote/`, un autre agent) : prendre `Lecteur.sorties` et les requêtes génériques comme éléments pointables (§12.3) ;
+1. Le pilote (plan 4, `poc/pilote/`, un autre agent) : prendre `Lecteur.sorties` et les requêtes génériques comme éléments pointables (§13.3) ;
    une conversation de plusieurs tours = un état qui relit le calque, pas qui continue l'état du tour précédent.
 2. Le rappel par sens, pas par mots : `recall director` cherche le mot « director » ; « And who is the mother of the filmmaker? » demanderait
    que le modèle traduise lui-même « filmmaker » en relation (appris seulement sur les gabarits de 2Wiki).

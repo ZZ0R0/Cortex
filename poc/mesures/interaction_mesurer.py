@@ -419,7 +419,7 @@ def mesurer_dialogues(interacteur, ex, chemin: Path, limite: int | None = None, 
     for k in range(0, len(dialogues), 4096):
         morceau = dialogues[k:k + 4096]
         if plan2:
-            # plan 2 (PLAN-REFLEXION §12) : le second tour ne reçoit PAS le texte du premier ; il le relit dans le calque de la conversation
+            # plan 2 (PLAN-REFLEXION §13) : le second tour ne reçoit PAS le texte du premier ; il le relit dans le calque de la conversation
             mem, sessions = sessions_de_conversation(len(morceau))
             for s in sessions:
                 s.nouveau_tour()
@@ -455,7 +455,7 @@ def mesurer_dialogues(interacteur, ex, chemin: Path, limite: int | None = None, 
     return lignes, resume
 
 
-# ═══════════════════ plan 2 (PLAN-REFLEXION §12) : les conversations longues, les questions à deux calques ═══════════════════
+# ═══════════════════ plan 2 (PLAN-REFLEXION §13) : les conversations longues, les questions à deux calques ═══════════════════
 
 def sessions_de_conversation(n: int):
     """Une base de conversations neuve et n sessions, chacune avec sa conversation (son calque et sa version, `intellect/conversation.py`)."""

@@ -1,4 +1,4 @@
-"""Vérifie le plan 2 (PLAN-REFLEXION §12) : la conversation rangée dans takalaya (`intellect/conversation.py`), les options de l'exécuteur
+"""Vérifie le plan 2 (PLAN-REFLEXION §13) : la conversation rangée dans takalaya (`intellect/conversation.py`), les options de l'exécuteur
 de 2Wiki (chemins de calque, requêtes génériques, faits écrits), le lecteur générique sur une petite base de code faite à la main, et la
 fenêtre qui garde la question (`interaction_modele.fenetre_du_texte`, `interaction_entrainer.exemples_d_un_texte`)."""
 from __future__ import annotations

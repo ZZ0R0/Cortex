@@ -4,9 +4,21 @@ Plan : `docs/PLAN-REFLEXION.md` §5 (le plan 2 et son test de fin) ; conception 
 Code : `poc/intellect/requetes.py`, `poc/intellect/conversation.py`, `poc/intellect/interaction_*.py`, `poc/mesures/interaction_mesurer.py`.
 Ce fichier est tenu au fil du travail (règle de `docs/rapports-agents/README.md`).
 
-État : en cours (jeux fabriqués ; entraînement et mesures à venir).
+État : **fini** (28 octobre 2026, ≈ 10 h 30). Modèle du plan 2 : `poc/data/modeles/interaction.plan2-e12.pt` (le modèle en service `interaction.pt` n'est pas remplacé).
 
 ## Chiffres bruts
+
+| vérification | résultat |
+|---|---|
+| **(a) questions à deux calques** (code + résultats de tests, fichiers jamais vus) | **79 / 100** (dev 48 / 68, test 31 / 32) ; politique 100 / 100 ; les échecs : recopie d'un nom de code |
+| **(b) conversations de 20 tours** (500, 2 652 à 4 582 jetons chacune, fenêtre 440) | tour final **exact 491 / 500**, **relu dans le calque 500 / 500**, **provenance citée juste 500 / 500** ; corrections 112 / 112 |
+| **(c) provenance, 100 réponses lues** (`poc/mesures/plan2.provenance.jugements.tsv`) | **94 justes, 1 fausse, 5 sans valeur** (phrases cassées) ; 75 / 75 sur conversation et dialogues, 19 / 20 sur le code qui affirme |
+| dev de 2Wiki (non-régression) | exact 8 395 (66,8 %) contre 8 427 (67,0 %) ; refus injustifiés **159** contre 164 ; éditabilité **99 / 100** (= V3) |
+| dialogues, second tour relu dans le calque (fenêtre = le tour seul) | 2 451 (51,7 %) contre 2 470 (52,1 %) avec le premier tour dans la fenêtre ; `recall` 100 % |
+| témoin : ancien modèle avec le code du plan 2 | 12 576 / 12 576 conversations identiques |
+| tests | `tests/test_conversation.py` 8 / 8 ; pytest entier 576 passés, 1 échec hors de ce chantier (`test_code_python_differences.py`, fichiers de `code_python/` en cours de modification par un autre agent) |
+
+**Les correctifs** :
 
 | vérification | résultat |
 |---|---|
@@ -96,7 +108,7 @@ Exemple : `parent{enfant: king louis xiii france, mere: marie de medici}` cité 
 l'autre, pour le même verdict. **La V3 ne change aucun verdict** ; l'écart au banc du 27 octobre (1 et 22 verdicts) vient du code de
 l'ingestion modifié depuis.
 
-## 2. Ce qui est construit (conception : `docs/PLAN-REFLEXION.md` §12)
+## 2. Ce qui est construit (conception : `docs/PLAN-REFLEXION.md` §13)
 
 - **La conversation rangée dans takalaya** (`poc/intellect/conversation.py`) : `schéma:conversation` en données ; un calque
   `conversation:N` par conversation sous la racine `conversations`, un sous-calque `tour:k` par tour, une version par conversation (un tour =
@@ -174,7 +186,89 @@ suffisent pas pour apprendre à recopier un identifiant de code.
 fonction et variable de `poc/` : 3 875 questions au train, 547 au dev, 272 au test ; elles ne comptent pas dans le test (a)), le jeu de
 code répété 6 fois ; (2) 12 époques au lieu de 8 (64,1 M de jetons). Modèle `interaction.plan2-e12.pt`, de zéro.
 
+## 5. Le modèle final (12 époques) — les mesures (détail : `docs/PLAN-REFLEXION.md` §13.6)
+
+Entraînement : 387 445 suites, 64,1 M de jetons, 12 époques, 2 700 s (carte partagée avec un autre agent), perte de validation 0,0031.
+Mesures dans `poc/data/mesures/interaction.plan2-e12.*` et `interaction.mesures.json` (clés `interaction:plan2-e12`, `dialogues ·`,
+`conversations ·`, `deux calques ·`, `éditabilité ·`).
+
+| | V3 | plan 2, 8 époques | **plan 2, 12 époques** |
+|---|---|---|---|
+| dev entier exact | 8 427 (67,0 %) | 8 384 (66,7 %) | **8 395 (66,8 %)** |
+| refus injustifiés | 164 | 179 | **159** |
+| mot hors des faits / mal formées | 0,49 % / 35 | 0,77 % / 43 | 0,72 % / 35 |
+| éditabilité | 99 | 97 | **99** |
+| dialogues, second tour exact | 52,1 % (fenêtre) | 51,8 % (calque) | 51,7 % (calque) |
+| conversations, tour final exact / relu / provenance | — | 490 / 500 / 500 | **491 / 500 / 500** |
+| deux calques, dev / test | — | 16 / 68 · 21 / 32 | **48 / 68 · 31 / 32** |
+
+### Une conversation réelle de 20 tours (dev, conversation n° 1000005, le modèle du plan 2 ; chaque tour est TOUT ce que la fenêtre contenait)
+
+    tour  1 (affirmation, exact)  <user> My brother is called Baptiste. </user> <q> note my brother = Baptiste </q> <r> @1 [conversation › tour 1 · user] my brother = Baptiste </r> <say> Noted: your brother is called Baptiste. </say>
+    tour  2 (simple, exact)  <user> Are Cherry Creek (Colorado) and Jucurucu River both located in the same country? </user> <q> resolve Cherry Creek (Colorado) </q> <r> #748935 [2wiki] Cherry Creek, Colorado </r> <q> follow #748935 country </q> <r> #343 [2wiki] United States (3) country </r> <q> resolve Jucurucu River </q> <r> #748937 [2wiki] Jucurucu River </r> <q> follow #748937 country </q> <r> #589 [2wiki] Brazil (3) country </r> <q> same #343 #589 </q> <r> no </r> <say> No: Cherry Creek, Colorado is in the United States, and Jucurucu River is in Brazil. </say>
+    tour  3 (simple, exact)  <user> Which country Claude Nelson Warren's wife is from? </user> <q> resolve Claude Nelson Warren </q> <r> #493590 [2wiki] Claude Nelson Warren </r> <q> follow #493590 spouse </q> <r> #493595 [2wiki] Elizabeth von Till Warren (3) person </r> <q> follow #493595 country of citizenship </q> <r> #343 [2wiki] United States (2) country </r> <say> Claude Nelson Warren's spouse is Elizabeth von Till Warren, who is a citizen of the United States. </say>
+    tour  4 (simple, exact)  <user> Are Paul Curtin and Robert Mcfarlane (Photographer) of the same nationality? </user> <q> resolve Paul Curtin </q> <r> #551756 [2wiki] Paul Curtin </r> <q> follow #551756 country of citizenship </q> <r> #1207 [2wiki] Australia (3) country </r> <q> resolve Robert Mcfarlane (Photographer) </q> <r> #551742 [2wiki] Robert McFarlane (photographer) </r> <q> follow #551742 country of citizenship </q> <r> #1207 [2wiki] Australia (2) country </r> <q> same #1207 #1207 </q> <r> yes </r> <say> Yes: Paul Curtin is a citizen of Australia and Robert McFarlane (photographer) is a citizen of Australia. </say>
+    tour  5 (simple, non exact)  <user> Who is the mother of Agnes Of Hohenstaufen? </user> <q> resolve Agnes Of Hohenstaufen </q> <r> #473254 [2wiki] Agnes of Hohenstaufen ; #473248 [2wiki] agnes of hohenstaufen daughter conrad count palatine rhine </r> <q> follow #473254 mother </q> <r> #473280 [2wiki] palatine conrad (1) person </r> <say> Agnes of Hohenstaufen's mother is palatine conrad. </say>
+    tour  6 (affirmation, exact)  <user> My dog is called Honorine. </user> <q> note my dog = Honorine </q> <r> @11 [conversation › tour 6 · user] my dog = Honorine </r> <say> Noted: your dog is called Honorine. </say>
+    tour  7 (dialogue1, non exact)  <user> Who is the mother of Prince Gustav Of Thurn And Taxis (1848–1914)? </user> <q> resolve Prince Gustav Of Thurn And Taxis (1848–1914) </q> <r> #14404 [2wiki] Prince Gustav of Thurn and Taxis (1848–1914) </r> <q> follow #14404 mother </q> <r> #14411 [2wiki] Princess Mathilde Sophie of Oettingen-Oettingen (2) person </r> <say> Prince Gustav of Thurn and Taxis (1848–1914)'s mother is Princess Mathilde Sophie of Oettingen-Oettingen. </say>
+    tour  8 (dialogue2, non exact)  <user> And where did the mother die? </user> <q> recall mother </q> <r> @12 [conversation › tour 7 · follow] #14404 [2wiki] Prince Gustav of Thurn and Taxis (1848–1914) · mother · #14411 [2wiki] Princess Mathilde Sophie of Oettingen-Oettingen ; @10 [conversation › tour 5 · follow] #473254 [2wiki] Agnes of Hohenstaufen · mother · #473280 [2wiki] palatine conrad </r> <q> follow #14411 place of death </q> <r> none </r> <say> I don't know where Princess Mathilde Sophie of Oettingen-Oettingen died. </say>
+    tour  9 (simple, exact)  <user> Who was born earlier, Anthony Scott Burns or Oskar Drobne? </user> <q> resolve Anthony Scott Burns </q> <r> #688288 [2wiki] Anthony Scott Burns </r> <q> follow #688288 date of birth </q> <r> #688290 [2wiki] 9 May 1977 (3) </r> <q> resolve Oskar Drobne </q> <r> #688260 [2wiki] Oskar Drobne </r> <q> follow #688260 date of birth </q> <r> #688262 [2wiki] 6 February 1975 (4) </r> <q> compare #688290 #688262 </q> <r> #688290 9 May 1977 > #688262 6 February 1975 </r> <say> Oskar Drobne was born earlier: Anthony Scott Burns was born on 9 May 1977 and Oskar Drobne was born on 6 February 1975. </say>
+    tour 10 (dialogue1, exact)  <user> Who directed Sunshine Dad? </user> <q> resolve Sunshine Dad </q> <r> #704883 [2wiki] Sunshine Dad </r> <q> follow #704883 director </q> <r> #210427 [2wiki] Edward Dillon (3) person </r> <say> The director of Sunshine Dad is Edward Dillon. </say>
+    tour 11 (dialogue2, exact)  <user> And where was the director born? </user> <q> recall director </q> <r> @16 [conversation › tour 10 · follow] #704883 [2wiki] Sunshine Dad · director · #210427 [2wiki] Edward Dillon </r> <q> follow #210427 place of birth </q> <r> #13521 [2wiki] New York, New York (4) </r> <say> Edward Dillon was born in New York, New York. </say>
+    tour 12 (simple, exact)  <user> Who is Fernando Rodríguez De Castro's paternal grandfather? </user> <q> resolve Fernando Rodríguez De Castro </q> <r> #93406 [2wiki] Fernando Rodríguez de Castro ; #93626 [2wiki] Fernando Rodríguez de Castro (died 1304) </r> <q> follow #93406 father </q> <r> #93383 [2wiki] Rodrigo Fernández de Castro (3) person ; #34477 [2wiki] Ferdinand (1) person </r> <q> follow #93383 father </q> <r> #93388 [2wiki] Fernando García de Hita (2) person </r> <say> Fernando Rodríguez de Castro's paternal grandfather is Fernando García de Hita: Fernando Rodríguez de Castro's father is Rodrigo Fernández de Castro, whose father is Fernando García de Hita. </say>
+    tour 13 (simple, exact)  <user> Who is younger, Mohamed Essam or Augusta Hall, Baroness Llanover? </user> <q> resolve Mohamed Essam </q> <r> #793904 [2wiki] Mohamed Essam ; #793922 [2wiki] Mohamed Essam (fencer) </r> <q> follow #793904 date of birth </q> <r> #75236 [2wiki] 1 January 1994 (3) </r> <q> resolve Augusta Hall, Baroness Llanover </q> <r> #793928 [2wiki] Augusta Hall, Baroness Llanover </r> <q> follow #793928 date of birth </q> <r> #793930 [2wiki] 21 March 1802 (3) </r> <q> compare #75236 #793930 </q> <r> #75236 1 January 1994 > #793930 21 March 1802 </r> <say> Mohamed Essam is younger: Mohamed Essam was born on 1 January 1994 and Augusta Hall, Baroness Llanover was born on 21 March 1802. </say>
+    tour 14 (simple, exact)  <user> Where was the place of death of Elisabeth Of Moravia's husband? </user> <q> resolve Elisabeth Of Moravia </q> <r> #94577 [2wiki] Elisabeth of Moravia </r> <q> follow #94577 spouse </q> <r> #94569 [2wiki] William I, Margrave of Meissen (3) person ; #94575 [2wiki] Margaret of Opava (1) person </r> <q> follow #94569 place of death </q> <r> #339523 [2wiki] Schloss Grimma (2) person </r> <say> Elisabeth of Moravia's spouse is William I, Margrave of Meissen, who died in Schloss Grimma. </say>
+    tour 15 (simple, exact)  <user> Which film has the director who was born earlier, Apne Dam Par or Cela S'Appelle L'Aurore? </user> <q> resolve Apne Dam Par </q> <r> #535077 [2wiki] Apne Dam Par </r> <q> follow #535077 director </q> <r> #12287 [2wiki] Arshad Khan (3) person </r> <q> follow #12287 date of birth </q> <r> #12309 [2wiki] 22 March 1971 (3) </r> <q> resolve Cela S'Appelle L'Aurore </q> <r> #535091 [2wiki] Cela s'appelle l'aurore </r> <q> follow #535091 director </q> <r> #14638 [2wiki] Luis Buñuel (3) person </r> <q> follow #14638 date of birth </q> <r> #399346 [2wiki] 22 February 1900 (3) </r> <q> compare #12309 #399346 </q> <r> #12309 22 March 1971 > #399346 22 February 1900 </r> <say> Cela s'appelle l'aurore has the director who was born earlier: The director of Apne Dam Par is Arshad Khan, who was born on 22 March 1971, and the director of Cela s'appelle l'aurore is Luis Buñuel, who was born on 22 February 1900. </say>
+    tour 16 (simple, exact)  <user> Which film came out earlier, Nattukku Oru Nallavan or Jack The Bear? </user> <q> resolve Nattukku Oru Nallavan </q> <r> #368085 [2wiki] Nattukku Oru Nallavan </r> <q> follow #368085 publication date </q> <r> #1229 [2wiki] 1991 (3) </r> <q> resolve Jack The Bear </q> <r> #368061 [2wiki] Jack the Bear </r> <q> follow #368061 publication date </q> <r> #5673 [2wiki] 1993 (3) </r> <q> compare #1229 #5673 </q> <r> #1229 1991 < #5673 1993 </r> <say> Nattukku Oru Nallavan came out earlier: Nattukku Oru Nallavan was released in 1991 and Jack the Bear was released in 1993. </say>
+    tour 17 (correction, exact)  <user> Actually, my brother is called Hortense. </user> <q> note my brother = Hortense </q> <r> @35 [conversation › tour 17 · user] my brother = Hortense </r> <say> Noted: your brother is called Hortense. </say>
+    tour 18 (dialogue1, exact)  <user> Who directed Rare Birds? </user> <q> resolve Rare Birds </q> <r> #712377 [2wiki] Rare Birds </r> <q> follow #712377 director </q> <r> #290938 [2wiki] Sturla Gunnarsson (3) person </r> <say> The director of Rare Birds is Sturla Gunnarsson. </say>
+    tour 19 (dialogue2, exact)  <user> And where did the director work? </user> <q> recall director </q> <r> @36 [conversation › tour 18 · follow] #712377 [2wiki] Rare Birds · director · #290938 [2wiki] Sturla Gunnarsson ; @27 [conversation › tour 15 · follow] #535077 [2wiki] Apne Dam Par · director · #12287 [2wiki] Arshad Khan ; @29 [conversation › tour 15 · follow] #535091 [2wiki] Cela s'appelle l'aurore · director · #14638 [2wiki] Luis Buñuel </r> <q> follow #290938 employer </q> <r> #291007 [2wiki] National Film Board (NFB (2) </r> <say> Sturla Gunnarsson worked for National Film Board (NFB. </say>
+    tour 20 (final, exact)  <user> What is my brother called? </user> <q> recall my brother </q> <r> @35 [conversation › tour 17 · user] my brother = Hortense ; @1 [conversation › tour 1 · user] my brother = Baptiste </r> <say> Your brother is called Hortense (you told me at turn 17). </say>
+
+Ce que montre ce texte : au tour 20, la fenêtre ne contient que la question ; le modèle relit le calque (`recall my brother`), takalaya rend
+les deux faits, le plus récent d'abord (tour 17, la correction), et la phrase cite le tour. Les tours 8 et 19 relisent le tour précédent
+(`recall mother`, `recall director`) au lieu de l'avoir dans la fenêtre. Les trois tours non exacts le sont aussi pour la politique écrite : tour 5 « palatine conrad » (la mère mal lue par l'ingestion ; référence
+« faux »), tour 7 (la base écrit « …of Oettingen-Oettingen » sans « and Oettingen-Spielberg » ; le juge refuse le nom coupé ; référence
+« faux »), tour 8 (le lieu de mort n'est pas en base : refus justifié, référence « manque »).
+
+### Une question réelle qui croise deux calques (dev ; fichier jamais vu à l'entraînement)
+
+    <user> Which test covers the function that reads `TITRES_CIVILS` (defined in `poc/ingestion/identite.py`), and did it pass? </user>
+    <q> resolve poc/ingestion/identite.py </q> <r> #138377 [poc › ingestion › identite.py] fichier </r>
+    <q> resolve TITRES_CIVILS in #138377 </q> <r> #138388 [poc › ingestion › identite.py] variable TITRES_CIVILS </r>
+    <q> readers #138388 </q> <r> #140842 [poc › ingestion › identite.py › variantes_de_la_mention] fonction </r>
+    <q> callers #140842 in poc/tests </q> <r> #449049 [poc › tests › test_identite.py › test_formes_du_titre] fonction ;
+        #449158 [poc › tests › test_identite.py › test_index_et_rattachement] fonction </r>
+    <q> facts #449049 in résultats pytest </q> <r> #490463 [résultats pytest] tests/test_identite.py::test_formes_du_titre : réussi (pytest, version 0) </r>
+    <q> facts #449158 in résultats pytest </q> <r> #490465 [résultats pytest] tests/test_identite.py::test_index_et_rattachement : réussi (pytest, version 0) </r>
+    <say> variantes_de_la_mention reads TITRES_CIVILS. It is covered by test_formes_du_titre (passed) and test_index_et_rattachement (passed). </say>
+
+Les trois premières requêtes lisent le calque du code, `callers … in poc/tests` reste dans le code (portée par chemin), les deux `facts …
+in résultats pytest` lisent le calque des résultats ; la phrase dit des deux. La question du plan (« FORME_DATE ») tombe dans le partage
+train ; posée au modèle : `readers` → `est_date`, `callers … in poc/tests` → `test_est_date_refuse_un_nom_au_prefixe_de_date`, `facts` →
+réussi ; « est_date reads FORME_DATE. It is covered by test_est_date_refuse_un_nom_au_prefixe_de_date (passed). »
+
+### La provenance lue (100 fiches)
+
+94 justes : chaque valeur de la phrase est dans une ligne lue dont le chemin est le bon (le fait du bon tour, y compris les corrections
+aux tours 2, 3, 10, 17 ; la valeur d'un `follow` dans `[2wiki]` ; le verdict dans `[résultats pytest]`, et « no result » quand `facts`
+rend `none`). Parmi elles, 6 réponses que le juge automatique compte fausses (« MMani C. Kappan », « Mülheim », « China ») : la valeur est
+fausse ou plus courte que la réponse du jeu, mais elle vient bien de la base. 1 fausse (fiche 87, `ENTRE_MOTS`) : la fonction lue par
+`readers` présentée comme un test sans résultat. 5 sans valeur : des phrases cassées par une recopie de nom ratée (« callcanonique_connue:
+unknown in résultats pytest ») ou une répétition sans fin.
+
+## 6. Ce qui reste
+
+- Le dev à une question : 32 exactes de moins que la V3 (−0,25 point) ; le modèle en service n'est pas remplacé.
+- La recopie des noms de code jamais vus (21 échecs sur 100 au test (a)) : le pointeur du pilote (plan 4) la remplacerait.
+- Les APIs (PLAN-REFLEXION §13.7) : `exits` absent du module du `.venv` (6d9d00b), `render_rules` absent d'`Archive`, une liste des
+  calques racines, `own_ids`.
+- `docs/PLAN-REFLEXION.md` : un autre agent avait écrit son §12 (le pilote sur le code) pendant ce travail ; la réalisation du plan 2 est
+  le §13.
+
 ## Commits
 
 - `78bb8be` — les correctifs (graphies, plongements, musique-dev et wikidata-test en V3) et ce rapport.
 - `1ba0ef6` — conversation, lecteur générique, deux calques, trajectoires et mesures du plan 2, fenêtre, 8 tests.
+- `81740d3`, `83e6fcf` — PLAN-REFLEXION (conception, état du §5) ; outil des fiches ; le jeu de code élargi ; mesures du premier modèle.
+- le commit final — PLAN-REFLEXION §13 (renuméroté : un autre agent a écrit le §12 entre-temps) et §13.6, les 100 fiches jugées, ce rapport.

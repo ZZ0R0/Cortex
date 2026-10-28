@@ -408,7 +408,7 @@ def dialogue(ex: Executeur, q: dict) -> dict | None:
             "departages": t.departages}
 
 
-# ═══════════ plan 2 : la conversation rangée dans takalaya (PLAN-REFLEXION §12 ; `intellect/conversation.py`) ═══════════
+# ═══════════ plan 2 : la conversation rangée dans takalaya (PLAN-REFLEXION §13 ; `intellect/conversation.py`) ═══════════
 # La fenêtre du modèle ne garde que le tour en cours : `<user> … </user>` et ce que le modèle écrit et lit pendant ce tour. Ce que les tours
 # précédents ont établi est dans le calque de la conversation : les résultats de `follow`, `compare`, `same`, `duration` y sont écrits
 # comme faits par l'exécuteur, ce que l'utilisateur affirme y est écrit par `note`. Le modèle le relit par `recall`.
@@ -697,7 +697,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--dialogues", action="store_true", help="les dialogues à deux tours (questions composées) au lieu des trajectoires")
     p.add_argument("--egalites", choices=["refus", "strict", "souple"], default="strict",
                    help="refus : monde A ; strict (défaut, monde B décidé le 28 octobre 2026) / souple : départage par la nature, §9.10")
-    p.add_argument("--plan2", action="store_true", help="plan 2 (PLAN-REFLEXION §12) : chemins de calque, requêtes génériques, conversation "
+    p.add_argument("--plan2", action="store_true", help="plan 2 (PLAN-REFLEXION §13) : chemins de calque, requêtes génériques, conversation "
                    "rangée dans takalaya (les dialogues relisent le premier tour par `recall`)")
     p.add_argument("--conversations", type=int, default=0, help="plan 2 : N conversations de 20 tours au lieu des trajectoires")
     p.add_argument("--premiere", type=int, default=0, help="le numéro de la première conversation (graine)")

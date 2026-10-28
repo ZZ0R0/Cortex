@@ -319,7 +319,7 @@ class Executeur:
                  natures: bool = False, chemins: bool = False, generiques: bool = False, nom_de_base: str = "2wiki") -> None:
         self.base = base
         self.natures = natures              # vrai : chaque valeur de `follow` porte sa nature (monde B des égalités, `nature`)
-        # plan 2 (PLAN-REFLEXION §12) : `chemins` — chaque nœud rendu porte son chemin de calque (« #317 [2wiki] Polish-Russian War ») ;
+        # plan 2 (PLAN-REFLEXION §13) : `chemins` — chaque nœud rendu porte son chemin de calque (« #317 [2wiki] Polish-Russian War ») ;
         # `generiques` — les requêtes génériques (`exits`, `members`, `parts`…, `follow` d'une sortie quelconque) et celles de la
         # conversation (`recall`, `note`, `facts`) ; faux tous les deux : les sorties d'avant, caractère pour caractère (le pilote les lit)
         self.chemins, self.generiques, self.nom_de_base = chemins, generiques, nom_de_base
@@ -675,7 +675,7 @@ class Executeur:
         return bool(meme_pays(a.texte, b.texte))
 
 
-# ═══════════════════════ plan 2 : les requêtes génériques et la conversation (PLAN-REFLEXION §12) ═══════════════════════
+# ═══════════════════════ plan 2 : les requêtes génériques et la conversation (PLAN-REFLEXION §13) ═══════════════════════
 # Les requêtes de 2Wiki (`follow #317 director`) passent par une table figée de relations (`RELATIONS_TAKALAYA`). Celles-ci lisent
 # takalaya tel qu'il est, pour tout schéma : la prose de 2Wiki, le code de `poc/` (`schéma:python`), les résultats de tests
 # (`schéma:exécution`), la conversation (`schéma:conversation`). La table de 2Wiki reste un raccourci, pas une limite.
