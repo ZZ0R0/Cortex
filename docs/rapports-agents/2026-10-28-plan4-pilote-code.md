@@ -7,7 +7,60 @@ mesures reprises en §11 de ce document. Code : `poc/pilote/code_*.py` ; tests :
 
 ## 1. Les chiffres bruts
 
-(en cours)
+**Boucle fermée sur le code** (le pilote agit seul dans l'environnement gelé du jeu v1 ; le juge relance contrôle, compilation et pytest
+à la racine sur le code que la version rend ; 224 tâches = dev 107 + test 117, tâches de base sans variante ; le solveur les réussit
+toutes, 224 / 224) — pilote 2,2 M avec provenance (`data/modeles/pilote-code-2m.pt`) :
+
+| | dev | test | ensemble |
+|---|---|---|---|
+| réussies | 103 / 107 | 112 / 117 | **215 / 224 (96,0 %)** |
+| paramètre (N de 1 à 30) | 58 / 58 | 51 / 52 | 109 / 110 |
+| renommage | 37 / 37 | 44 / 44 | 81 / 81 |
+| remplacement (profondeur 2) | 8 / 12 | 17 / 21 | 25 / 33 |
+| actions hors du masque de l'environnement | 0 | 0 | **0** |
+| actions refusées par takalaya | 0 | 7 | 7 (toutes : un attribut ordonné, `opérateurs`, écrit sans rang) |
+| rendues « fait » mais fausses au juge | 3 | 2 | 5 |
+| ses propres erreurs (une tâche où un de ses `lancer_tests` échoue) / réussies quand même | 7 / 3 | 8 / 3 | **15 / 6** |
+| profondeur atteinte | 0 : 14, 1 : 81, 2 : 12 | 0 : 21, 1 : 75, 2 : 21 | |
+| éléments de l'état (au plus) / jetons de la fenêtre (médiane, max) | 32 / 1 149, 1 817 | 31 / 1 085, 1 802 | ne grandit pas avec N |
+| décisions par action (médiane, p95, max) | 3, 12, 48 | 3, 12, 36 | |
+
+- **Par N** (paramètre, dev + test) : toutes réussies de N = 1 à N = 30 sauf une à N = 11 (2 / 3) ; **sur les tâches du train** (vues à
+  l'imitation, 656 tâches de base) : 631 / 656, paramètre 316 / 320 avec N de 1 à 29 (1 : 44/45, 4 : 52/53, 6 : 25/27, toutes les autres
+  justes : 2, 3, 5, 7 à 19, 22, 24, 25, 29), renommage 219 / 219, remplacement 96 / 117 ; ses propres erreurs : 44 tâches, 19 réussies
+  quand même.
+- **Reprise après une erreur injectée** (le solveur joue la variante à erreur jusqu'à l'échec de `lancer_tests` qui la révèle — la faute
+  de frappe dans une sous-tâche, ou l'appelant oublié à la racine — puis le pilote reprend seul) : **103 / 104 corrigées** (dev 50 / 51,
+  test 53 / 53) : appelant oublié 37 / 37, faute de frappe paramètre 33 / 33, renommage 18 / 18, remplacement 15 / 16 ; 0 hors masque.
+- **Pas par tâche** (médiane, max) : paramètre 50, 278 (dev) ; renommage 16, 32 ; remplacement 61, 1 502 (le solveur : 44, 16, 43) — les
+  remplacements ratés errent jusqu'à la borne de 1 500 pas (sous-tâches rouvertes, essais rembobinés) : 0 impasse au sens strict (le
+  pilote finit toujours par rendre), mais 4 tâches touchent la borne.
+- **Coût d'un pas** (dev, hors `lancer_tests`, processeur, un fil par ouvrier, machine chargée) : médiane 32,4 ms (p95 71 ms) ; **réseau
+  70 %** (médiane 19,0 ms), état du pilote 18 % (5,4 ms), fenêtre et masque de l'environnement 10 % (2,4 ms), exécution takalaya 2 %
+  (0,56 ms). Profil du réseau seul : encodeur 4,5 ms par pas, décodeur 2,9 ms par décision (4,9 décisions par pas) ; sur la carte, plus
+  lent (10,4 et 3,7 ms : de petits appels, le lancement domine). La cible de 5 ms par pas n'est pas tenue : le levier est le nombre
+  d'appels (un décodeur à cache, des pas de plusieurs tâches en lot), pas la taille.
+
+**La courbe de taille** (même recette : 10 époques, lots de 128, mêmes démonstrations ; la boucle fermée sur les 224 tâches) :
+
+| configuration | paramètres | imitation, dev forcé (actions justes) | boucle fermée réussies | paramètre / renommage / remplacement | ses erreurs / réussies quand même | réseau par pas (médiane) |
+|---|---|---|---|---|---|---|
+| 02m (d 48, 2+1 couches) | 406 416 | 99,88 % | 213 | 107 / 81 / 25 | 12 / 1 | 8,8 ms |
+| 05m (d 64, 3+2) | 706 752 | 99,96 % | **215** | 110 / 81 / 24 | 9 / 0 | 15,2 ms |
+| 2m (d 128, 4+2) | 2 226 176 | 99,95 % | **215** | 109 / 81 / 25 | 15 / 6 | 19,0 ms |
+| 7m (d 256, 5+3) | 9 146 368 | 99,97 % | 214 | 109 / 81 / 24 | 10 / 0 | 46,4 ms |
+| 17m (d 384, 8+4) | 27 062 016 | 99,97 % | 212 | 108 / 81 / 23 | 12 / 0 | 116,9 ms |
+
+**La courbe est plate dès 0,4 M** (213 → 215 → 215 → 214 → 212) : la taille n'achète rien sur ces tâches ; la limite est ailleurs (la
+recopie longue d'un `import_depuis`, la décision d'importer, les erreurs jamais vues en démonstration). Comme sur 2Wiki (§9.5), plus de
+la moitié des paramètres des petits modèles sont les plongements des 4 000 jetons.
+
+**2Wiki** (dev entier, 12 576 questions, avant la bascule V3 : ancien module, `2wiki-contextes.rkyv` d'avant, oracles d'avant) :
+- **possessif** (règle de rendu) : à requêtes égales, phrases différentes de la référence **422 → 103** ; exact inchangé (8 365) ;
+- **monde B des égalités**, pilote 1,9 M : **8 499 exacts (67,6 %)** contre 8 414 (66,9 %) pour le modèle d'interaction du monde B à 33,4 M
+  et 8 521 pour la politique imitée ; refus injustifiés 82 (contre 176) ; égalités du monde A : 198 répondues, 122 justes.
+- Après la bascule V3 (06 h 36) : les 12 508 démonstrations du dev du monde B reconverties sur la base V3 sont identiques une à une à
+  celles d'avant (aucun id dedans) ; mesure sur V3 : §2.11.
 
 ## 2. Le journal du travail
 
@@ -311,5 +364,13 @@ Une autre correction, du pilote 0,4 M (`remplacement:poc/jeux/supervision_paragr
 d'import dans `entrainer_lecteur_paragraphe.py`), même correction après le retour de la racine « import manquant dans … » (pas 506 :
 rouvrir la sous-tâche du fichier, `chercher`, l'import) — mais après 500 pas d'errance (sous-tâches rouvertes et rembobinées en boucle) ;
 réussie au juge en 528 pas.
+
+### 2.11 — La bascule V3 (06 h 36, par l'agent du plan 1)
+
+Le `.venv` charge le V3 ; `2wiki-contextes.rkyv` et `2wiki-tout.rkyv` sont les bases V3 (ids décalés de +49 à +51), les anciennes
+`*.avant-v3.rkyv`. Mes mesures 2Wiki du §2.7–2.8 ont tourné de bout en bout avant l'échange (ancien module, ancienne base, ancien oracle :
+cohérentes entre elles). Démonstrations du monde B reconverties sur V3 (`data/jeux/pilote/mondeB/` ; les anciennes en
+`mondeB.avant-v3/`) : dev **12 508 / 12 508 enregistrements identiques**, mêmes comptes de couverture. Le module V3 du `.venv` n'a pas
+`exits` (compilé avant D116). Le modèle d'interaction réentraîné sur V3 : 67,0 % (la référence à jour).
 
 (suite au fil du travail)
