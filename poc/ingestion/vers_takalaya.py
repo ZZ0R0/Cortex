@@ -906,10 +906,11 @@ def ingerer(base, documents: Iterable[list[Mot]], titres: list[str] | None, grou
 #
 # L'ingestion séquentielle tient sur UN cœur Python : 10 min pour Wikipédia simplifié, ~5 h estimées pour Wikipédia anglais, alors que
 # la machine en a 80. Le coût est dans le calcul des opérations (`operations_du_document`), pas dans l'écriture takalaya (en Rust).
-# Donc : N processus ouvriers lisent chacun des parts d'analyse ENTIÈRES (une part = un lot : les titres `titres[n]` restent alignés,
-# le nombre de documents de chaque part étant compté à la passe 1) et rendent, par document, la liste de ses opérations ; le
-# processus principal, seul, les écrit dans l'ordre des parts et des documents — exactement l'ordre de la version séquentielle,
-# donc les mêmes ids. Les tâches sont soumises par fenêtre (`TACHES_EN_VOL_PAR_PROCESSUS` par ouvrier) : sans fenêtre, `Pool.imap`
+# Donc : N processus ouvriers lisent chacun une tranche de documents consécutifs d'une part (au plus 1 000 documents et 200 000 mots,
+# `taches_d_ingestion` ; jusqu'au 28 octobre 2026, une part entière : les titres `titres[n]` restent alignés, le nombre de documents et
+# de mots de chaque part étant compté à la passe 1) et rendent, par document, la liste de ses opérations ; le processus principal,
+# seul, les écrit dans l'ordre des tranches, donc des parts et des documents — exactement l'ordre de la version séquentielle, donc les
+# mêmes ids. Les tâches sont soumises par fenêtre (`TACHES_EN_VOL_PAR_PROCESSUS` par ouvrier) : sans fenêtre, `Pool.imap`
 # laisse les ouvriers prendre de l'avance sans limite et les opérations de toutes les parts s'empilent dans la mémoire du principal
 # quand l'écrivain est plus lent qu'eux.
 
