@@ -753,3 +753,176 @@ attributs de `créer_calque` ; et `code_python/differences.py` (`créer_calque`,
 ## 11.7 — Les mesures
 
 (en cours)
+
+# 12. Plan 4, le pilote sur le code (28 octobre 2026) `✅` fait · mesures en §12.6
+
+`✅` fait · `🔸` proposé · `⬜` ouvert. Codé par un sous-agent de l'assistant. Code : `poc/pilote/code_gel.py`, `code_etat.py`,
+`code_demonstrations.py`, `code_modele.py`, `code_entrainer.py`, `code_boucle.py` ; tests `poc/tests/test_pilote_code.py` (6) ; données
+`poc/data/jeux/pilote/code/` ; modèles `poc/data/modeles/pilote-code-<taille>.pt` ; mesures `poc/data/mesures/pilote.code-*` ; journal
+complet : `docs/rapports-agents/2026-10-28-plan4-pilote-code.md`. `poc/reflexion/`, `poc/code_python/`, `takalaya/` non modifiés.
+
+**Résultat** : en boucle fermée (le pilote agit seul, le juge relance contrôle, compilation et pytest), le pilote de 2,2 M réussit **215 des
+224 tâches** de dev et de test (96,0 % ; le solveur écrit à la main : 224), avec **0 action hors du masque** par construction ; paramètre
+109 / 110 (N de 1 à 30), renommage 81 / 81, remplacement 25 / 33. Repris après une erreur injectée qu'il voit échouer, il la corrige
+103 fois sur 104. La courbe de taille est **plate de 0,4 M à 27 M** (213 à 215 réussies). Sur 2Wiki, le monde B des égalités : 1,9 M,
+8 499 exacts (67,6 %) contre 8 414 pour le modèle d'interaction du monde B (33,4 M).
+
+## 12.1 — De quoi on parle, sur un cas `✅`
+
+La tâche (train, N = 5) : « ajouter le paramètre `strict` (mot-clé seul, sans défaut) à `nouvelle_portee` (poc/code_python/analyseur.py)
+et passer `strict=False` à chacun de ses 5 appelants ». Le solveur du plan 3 (§10.7) la résout par des actions écrites en texte. Le
+**pilote** la résout seul : à chaque pas, l'environnement (§10) lui présente l'état et la liste de ce qui est permis ; le pilote ne fait
+que CHOISIR, et l'action est écrite à partir de ses choix. Exemple : dans la sous-tâche du 1ᵉʳ appelant, l'action « créer l'appel neuf »
+(un appel de 4 arguments qui reçoit le mot-clé) est faite de 18 choix :
+
+    sorte      op:créer        parmi les sortes que le masque permet à ce pas
+    calque     #6347 __init__  parmi les éléments où `créer` est permis (les calques visibles)
+    type       appel           parmi les 70 types que la règle `contient` du type `fonction` accepte (schéma:python)
+    partie     rôle fonction   parmi les rôles que la règle `accepte` du type `appel` donne, ses attributs, FIN
+    nœud       #6690           parmi les éléments visibles dont le type est dans la règle `vers` du rôle `fonction`
+    partie     rôle argument   (le rang `argument#1` n'est pas choisi : c'est le suivant)
+    nœud       #6693           …
+    …          (3 arguments de plus, le mot-clé neuf $4)
+    partie     attribut résolution
+    valeur     interne         parmi les valeurs du but, les noms et attributs des nœuds visibles, les valeurs connues de la clé
+    partie     FIN
+
+L'action écrite : `<op> créer $5 appel dans=#6347 fonction:#6690 argument#1:#6693 … mot_clé#1:$4 résolution=interne </op>` — la même
+que celle du solveur. Un id jamais montré, un rôle que le type n'accepte pas, une partie d'un type que le rôle refuse, une sorte que le
+masque interdit : aucun n'est exprimable.
+
+## 12.2 — L'environnement gelé `✅` (`code_gel.py`, adaptateur)
+
+Le jeu v1 (`data/jeux/reflexion/`) a été écrit par `poc/reflexion/` au commit `9f51f22` ; depuis, ce dossier et `poc/code_python/` ont
+changé (nouvelles actions, analyseur modifié : d'autres ids). L'adaptateur dépaquette ces deux paquets au commit `9f51f22` dans
+`data/jeux/pilote/code/gel-9f51f22/poc/`, copie le module takalaya V3 du jeu, lie `data` et `.venv` ; les démonstrations et la boucle
+fermée tournent sur ce gel. Vérifié : 490 042 ids (comme le jeu), les 1 332 tâches fabriquées identiques, et **les 1 332 trajectoires des
+solveurs rejouées redonnent le jeu action et retour identiques sur 56 919 pas**. Les tests tournent sur l'environnement vivant (pour ne pas
+changer ce que voient les tests de `poc/reflexion/` dans la même session pytest) ; le constructeur sait aussi écrire ses actions neuves
+(`copier`, `appelés`, `membres`, verdicts `lu` / `non_lu`).
+
+## 12.3 — L'état et la grammaire des actions `✅` (`code_etat.py`)
+
+**L'état** est une suite d'éléments, pas un texte : les nœuds de la fenêtre (`observer()["éléments"]`, dans leur ordre) et les nœuds
+neufs qu'elle ne montre plus ; le but de chaque cadre de la pile et chacune de ses valeurs (« nom = strict ») ; l'état de la tâche
+(profondeur, pas, étape, écritures de l'essai, testé ou non) ; le compte des sites à faire et des sous-tâches rendues ; les 4 derniers
+retours (sorte de l'action, verdict, verdict de chaque vérification pour `lancer_tests`, mots de l'erreur) ; les 3 derniers résultats
+rendus (une sous-tâche finie = un élément). Un nœud porte : son type, son nom et son texte court en jetons (BPE de 4 000 appris sur les
+sources), son rôle et son rang dans la vue du nœud en cours, s'il est la cible d'un cadre, un site à faire, nommé par un retour en échec,
+vu récemment, et sa **provenance** (dans le fichier de la cible du cadre ? de la cible racine ?) — ajoutée après la première boucle
+fermée (§12.6).
+
+**La grammaire** (`Constructeur`) : une machine qui, pour la sorte choisie, propose à chaque décision la liste des candidats permis,
+lus dans l'environnement (le masque `permis`, les règles-nœuds de `schéma:python` : `contient`, `accepte` / `ordonné` avec `au_plus`,
+`vers` ; les sous-buts de `schéma:réflexion` ; les parties des nœuds à travers la version), et finit toujours sur une action complète.
+Les sortes : `lire` (cible, puis une partie ou FIN), `appelants` / `lecteurs` (cible, mode SEUL / in / fichiers|portées, calque),
+`chercher` (nom, calque), `ouvrir_sous_tâche` (sous-but, cible, puis des clés et leurs valeurs), `rendre` (verdict), `essayer`,
+`rembobiner`, `lancer_tests`, et les opérations `créer`, `créer_calque`, `lier` (source, rôle, rang : avant une partie présente ou après
+la dernière, nœud), `délier` (source, lien présent), `remplacer` (ancien, nouveau de la même famille), `renommer` (nœud, nom), plus
+`copier`, `appelés`, `membres` pour l'environnement vivant. Pas de texte libre : un nom neuf d'une tâche fabriquée est une valeur du but,
+pointée ; une valeur d'attribut est une valeur du but, un nom ou un attribut d'un nœud visible, ou une valeur connue de la clé (vue au
+moins 2 fois dans le train : `sorte=bool`, `contexte=lecture`, `nom=args`…). Au plus 24 parties par action.
+
+**La lecture des démonstrations** (`code_demonstrations.py`) : chaque action du solveur est lue en clés (`("noeud", 6690)`,
+`("type", "appel")`…) et rejouée dans le constructeur ; la cible d'une décision est l'ensemble des candidats qui portent la clé
+(« False » du but et « False » connu sont deux candidats de même clé). Exclus de l'imitation (comptés) : l'erreur injectée elle-même (la
+faute de frappe, ou, pour un appelant oublié, les pas de la racine qui passent outre) — ses suites restent ; les pas qu'aucun candidat
+n'exprime.
+
+## 12.4 — Le réseau `✅` (`code_modele.py`)
+
+Un encodeur (transformeur) sur les éléments de l'état ; un décodeur causal sur les décisions de l'action, qui lit l'encodeur ; UNE tête :
+le score d'un candidat est le produit scalaire de la requête de la décision et du vecteur du candidat (l'élément encodé, le symbole, le
+rang, ou la ligne d'un nœud hors de l'état). La décision d'avant entre dans la suivante par le vecteur du candidat choisi. Aucune sortie
+n'a la taille d'un vocabulaire : un type, un rôle ou un sous-but nouveau est un candidat de plus. Chaque pas est lu seul : la fenêtre de
+l'environnement est bornée, l'état du pilote aussi (au plus 32 nœuds de la fenêtre mesurés). Perte : −log de la probabilité totale des candidats
+cibles, par décision. Inférence gloutonne, déterministe. Une décision à un seul candidat ne passe pas par le décodeur.
+
+## 12.5 — Les deux restes du prototype sur 2Wiki `✅`
+
+1. **Le possessif** (`pilote/pilote.py`, `possessifs`) : une règle de rendu ; la marque collée à un nom recopié par pointeur est
+   réécrite d'après sa dernière lettre (« Antiochus X Eusebes » + « 's » → « Antiochus X Eusebes' »).
+2. **Le monde B des égalités** : la nature de chaque valeur de `follow` (`requetes.Executeur.nature` : person, country, place,
+   organization, award, work) est un trait du nœud (`etat.GENRES_DE_VALEUR`, trait `genre` du réseau) — l'information est là où le pilote
+   décide, comme pour le modèle d'interaction (PLAN-AGENT §9.10) ; démonstrations : les trajectoires du monde B ; un modèle d'avant ce
+   trait se charge avec sa table à zéro (mêmes sorties).
+
+## 12.6 — Les mesures `✅`
+
+Les tâches : celles du jeu v1 (§10.7) sans les commits — la fenêtre d'un commit ne dit pas le texte d'après (le but : « appliquer à X le
+commit « message » »), aucun pilote ne peut en déduire les opérations : ce sont des démonstrations d'un oracle, gardées hors de
+l'entraînement et de la mesure. Les variantes à erreur injectée ne sont pas jouées en boucle fermée telles quelles (même but, même base :
+le pilote, qui ne fait pas l'erreur exprès, ferait la même chose que sur la tâche de base) ; elles servent à la reprise (ci-dessous).
+
+**Les démonstrations** : 56 919 pas rejoués ; 1 111 exclus (≈ 1 080 erreurs injectées, ≈ 30 trous de la grammaire : un appel de plus de
+9 arguments que la vue ne montre pas en entier, 3 `lancer_tests` du solveur hors du masque). Train 41 827 pas, dev 7 768 (paramètre,
+renommage, remplacement).
+
+**L'imitation** (dev forcé par l'enseignant) : actions entièrement justes 99,88 à 99,97 % selon la taille.
+
+**La boucle fermée** (224 tâches ; le solveur : 224) — pilote 2,2 M :
+
+| | dev | test | ensemble |
+|---|---|---|---|
+| réussies | 103 / 107 | 112 / 117 | **215 / 224** |
+| paramètre / renommage / remplacement | 58/58, 37/37, 8/12 | 51/52, 44/44, 17/21 | 109/110, 81/81, 25/33 |
+| actions hors du masque / refusées par takalaya | 0 / 0 | 0 / 7 | **0** / 7 |
+| ses propres erreurs (un `lancer_tests` en échec) / réussies quand même | 7 / 3 | 8 / 3 | 15 / 6 |
+| profondeur atteinte (0 / 1 / 2) | 14 / 81 / 12 | 21 / 75 / 21 | |
+| état : éléments au plus ; fenêtre : jetons médiane, max | 32 ; 1 149, 1 817 | 31 ; 1 085, 1 802 | |
+
+- **Par N** : paramètre réussi pour chaque N de 1 à 30 présent au dev et au test, sauf une tâche à N = 11 ; sur le train (tâches vues),
+  316 / 320 de N = 1 à 29. La récursion tient : la fenêtre et l'état ne grandissent pas avec N.
+- **Les échecs** (lus pas à pas contre le solveur) : 5 recopies d'un `import_depuis` de 7 noms ou plus (une partie sautée, doublée, ou un
+  `commentaire#1` oublié : le fichier ne s'analyse plus) ; 4 fichiers appelants où le pilote ne fait pas `chercher` (l'import de
+  l'enveloppe) — la provenance de fichier ajoutée à l'état ne l'a pas réglé ; 1 appel de 11 arguments recopié incomplet.
+- **Les corrections** : une erreur que le pilote a faite lui-même est corrigée dans 6 tâches sur 15 ; le cas lu (rapport §2.10) : un
+  import oublié dans un fichier, que le contrôle de la racine nomme (« import manquant dans poc/code_python/modification.py ») — le pilote
+  rouvre la sous-tâche de ce fichier, fait `chercher`, écrit l'import, et la racine passe. C'est la conduite apprise sur l'appelant oublié
+  (ouvrir la sous-tâche que la racine nomme), appliquée à une autre erreur. Les autres erreurs (une syntaxe cassée par une recopie) ne
+  sont pas corrigées : aucune démonstration ne corrige une erreur de cette sorte (le pilote rembobine, refait la même recopie, ou rend
+  « échec »).
+- **La reprise après une erreur injectée** (le solveur fait l'erreur et `lancer_tests` la révèle ; le pilote reprend) : **103 / 104**.
+- **Les pas** (médiane) : paramètre 50, renommage 16, remplacement 61 (le solveur : 44, 16, 43) ; 4 remplacements ratés errent jusqu'à la
+  borne de 1 500 pas.
+- **Le coût d'un pas** (hors `lancer_tests`, processeur, un fil) : médiane 32 ms ; réseau 70 % (19 ms : 4,5 ms d'encodeur et 2,9 ms par
+  décision de décodeur, 4,9 décisions par pas), état du pilote 18 %, fenêtre et masque 10 %, exécution takalaya 2 % (0,56 ms). La carte
+  n'aide pas (de petits appels : le lancement domine). Le levier est le nombre d'appels (décodeur à cache, pas de plusieurs tâches en
+  lot), pas la taille.
+
+**La courbe de taille** (même recette ; boucle fermée sur les 224 tâches) :
+
+| configuration | paramètres | réussies | paramètre / renommage / remplacement | ses erreurs / réussies quand même | réseau par pas |
+|---|---|---|---|---|---|
+| 02m (d 48) | 0,41 M | 213 | 107 / 81 / 25 | 12 / 1 | 8,8 ms |
+| 05m (d 64) | 0,71 M | **215** | 110 / 81 / 24 | 9 / 0 | 15,2 ms |
+| 2m (d 128) | 2,23 M | **215** | 109 / 81 / 25 | 15 / 6 | 19,0 ms |
+| 7m (d 256) | 9,15 M | 214 | 109 / 81 / 24 | 10 / 0 | 46,4 ms |
+| 17m (d 384) | 27,1 M | 212 | 108 / 81 / 23 | 12 / 0 | 116,9 ms |
+
+Plate dès 0,4 M : sur ces tâches comme sur 2Wiki (§9.5), la taille dépend des choix, pas du savoir, et les choix sont simples ; ce qui
+manque est dans les démonstrations (aucune ne montre comment corriger une recopie cassée) et dans l'environnement gelé (pas de `copier`).
+
+**2Wiki** (dev entier, 12 576 questions ; avant la bascule V3) :
+- le possessif : à requêtes égales, phrases différentes de la référence 422 → 103 ; exact inchangé (8 365, pilote 5 M) ;
+- le monde B des égalités, pilote 1,9 M : exact **8 499 (67,6 %)** (modèle d'interaction monde B, 33,4 M : 8 414, 66,9 % ; politique
+  imitée : 8 521) ; exact sur chemin 97,7 % ; refus justifiés / injustifiés 2 941 / **82** (176) ; précision 89,0 % ; 0 action mal formée ;
+  mêmes requêtes que la politique 12 341 / 12 508 ; sur les 1 008 égalités du monde A : 198 répondues, 122 justes, 76 fausses (modèle
+  d'interaction : 182, 117, 65).
+- **Après la bascule V3** (06 h 36) : les démonstrations du monde B reconverties sur les bases V3 sont identiques une à une à celles
+  d'avant (dev 12 508 / 12 508, train 167 073 / 167 073 : elles ne portent aucun id) ; le même modèle remesuré sur la base V3 et l'oracle V3 :
+  **8 499 (67,6 %), mêmes chiffres** ; 11,6 ms par question. Référence V3 du modèle d'interaction réentraîné : 67,0 %.
+
+
+## 12.7 — Ce qui reste `⬜`
+
+1. **Le jeu v2** (tâches de recherche, `data/jeux/reflexion-v2/`) n'existait pas pendant ce travail : imitation et boucle fermée à faire
+   dessus ; le constructeur sait déjà écrire `copier`, `appelés`, `membres` et les verdicts `lu` / `non_lu`, mais pas encore sur
+   l'environnement refondu (plus de `Neuf` ni de `neuf_par_id` : l'état du pilote lit ces structures — un adaptateur à réécrire).
+2. **Corriger ses propres erreurs** : 6 / 15. Des démonstrations de correction depuis les états où le pilote s'est trompé (le solveur
+   reprenant après `rembobiner`, une imitation corrective), ou le renforcement avec le juge pour récompense.
+3. **La grammaire** : les attributs ordonnés (`opérateurs#1`, 7 refus), le texte libre d'un nom neuf (aucune tâche fabriquée n'en
+   demande : le nom est dans le but ; il en faudra pour les commits et la recherche).
+4. **Le coût d'un pas** : 32 ms au lieu de < 5 ms ; le réseau en prend 70 %.
+5. **Sur V3** : `exits` (D116) pour `Disponibles` (2Wiki) quand le module du `.venv` l'aura ; les démonstrations du monde A
+   (`data/jeux/pilote/v2/`) sont d'avant la bascule.

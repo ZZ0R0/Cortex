@@ -19,7 +19,7 @@ toutes, 224 / 224) — pilote 2,2 M avec provenance (`data/modeles/pilote-code-2
 | remplacement (profondeur 2) | 8 / 12 | 17 / 21 | 25 / 33 |
 | actions hors du masque de l'environnement | 0 | 0 | **0** |
 | actions refusées par takalaya | 0 | 7 | 7 (toutes : un attribut ordonné, `opérateurs`, écrit sans rang) |
-| rendues « fait » mais fausses au juge | 3 | 2 | 5 |
+| rendues « fait » mais fausses au juge | 2 | 0 | 2 |
 | ses propres erreurs (une tâche où un de ses `lancer_tests` échoue) / réussies quand même | 7 / 3 | 8 / 3 | **15 / 6** |
 | profondeur atteinte | 0 : 14, 1 : 81, 2 : 12 | 0 : 21, 1 : 75, 2 : 21 | |
 | éléments de l'état (au plus) / jetons de la fenêtre (médiane, max) | 32 / 1 149, 1 817 | 31 / 1 085, 1 802 | ne grandit pas avec N |
@@ -373,4 +373,30 @@ cohérentes entre elles). Démonstrations du monde B reconverties sur V3 (`data/
 `mondeB.avant-v3/`) : dev **12 508 / 12 508 enregistrements identiques**, mêmes comptes de couverture. Le module V3 du `.venv` n'a pas
 `exits` (compilé avant D116). Le modèle d'interaction réentraîné sur V3 : 67,0 % (la référence à jour).
 
-(suite au fil du travail)
+Train reconverti : **167 073 / 167 073 enregistrements identiques**, mêmes comptes. Le modèle 1,9 M du monde B est donc exactement celui
+qu'on aurait entraîné sur V3 ; remesuré sur la base V3 avec l'oracle V3 : **8 499 exacts (67,6 %)**, exact sur chemin 97,7 %, refus
+2 941 / 82, précision 89,0 %, 0 action mal formée, mêmes requêtes 12 341 — les mêmes chiffres qu'avant la bascule ; 11,6 ms par question.
+
+## 3. Ce qui reste
+
+1. **Le jeu v2** des tâches de recherche n'existait pas pendant ce travail (`data/jeux/reflexion-v2/` absent à 07 h) : imitation et boucle
+   fermée à faire dessus. Le constructeur sait écrire `copier`, `appelés`, `membres`, `lu` / `non_lu` ; mais l'environnement vivant est
+   refondu (plus de `Neuf`, `neuf_par_id`, `Monde.figer`) : l'état du pilote lit ces structures — l'adaptateur est à réécrire pour lui
+   (le gel reste valable pour le jeu v1).
+2. **Corriger ses propres erreurs** : 6 / 15 (2,2 M) ; les erreurs non corrigées sont d'une sorte qu'aucune démonstration ne corrige (une
+   recopie qui casse la syntaxe). Proposé : une imitation corrective (rejouer le solveur depuis les états où le pilote s'est trompé, après
+   `rembobiner`), puis le renforcement avec le juge pour récompense.
+3. **La recopie longue** (`import_depuis` de 7 noms et plus) : `copier` de l'environnement vivant en fait un choix ; à mesurer sur v2.
+4. **La grammaire** : les attributs ordonnés (`opérateurs#1` : 7 refus de takalaya) ; le texte libre d'un nom neuf (aucune tâche fabriquée
+   n'en demande ; les commits et la recherche en demanderont).
+5. **Le coût d'un pas** : 32 ms (réseau 70 %) au lieu de < 5 ms ; un décodeur à cache, ou des pas de plusieurs tâches en lot.
+6. **Les commits** : hors de l'imitation et de la mesure (la fenêtre ne dit pas le texte d'après).
+7. **2Wiki** : `exits` (D116) pour `Disponibles` quand le module du `.venv` l'aura ; les démonstrations du monde A (`data/jeux/pilote/v2/`)
+   sont d'avant la bascule (non refaites : le monde B les remplace ; à refaire si le monde A sert encore).
+8. **Défaut de l'environnement vivant** (§2.6) : consigné pour l'agent des tâches de recherche.
+
+## 4. Commits (dépôt Cortex)
+
+c4b74d6 (pas 1 : gel, état, grammaire, démonstrations, réseau, imitation, boucle, 6 tests) · 2e14368 (pas 2 : copier / appelés / membres,
+borne de parties, lien .venv, provenance ; possessif ; trait genre) · c96f235 (pas 3 : tests sur le gel, reprise, décisions forcées ;
+égalités) · et les commits du rapport, de PLAN-REFLEXION §12 et de ce rapport final.
