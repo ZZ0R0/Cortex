@@ -402,7 +402,7 @@ def solveur_remplacement(rec: Enregistreur, tache: dict) -> None:
     faute = tache.get("erreur_site") if tache.get("erreur") == "faute_de_frappe" else None
     rec.faire(f"lire #{f}")
     rec.faire(f"appelants #{f} fichiers")
-    fichier_def = env.calque_de(f)                      # la ligne « calque » de la vue de f
+    fichier_def = env.calque_de(f)                      # la ligne « calque » de la vue de f (une fonction de premier niveau)
     rec.faire(f"ouvrir_sous_tâche créer_enveloppe #{f} ancien={ancien} nouveau={nouveau}")
     rec.faire(f"lire #{fichier_def}")
     ok = faire_toutes(rec, ops_d_enveloppe(env, fichier_def, ancien, nouveau, f)) and rec.faire("lancer_tests").startswith("ok")
@@ -489,13 +489,13 @@ def morceaux_bornes(morceaux: list, taille: int = 15) -> list:
 
 
 def solveur_commit(rec: Enregistreur, tache: dict) -> None:
-    """Les opérations du commit, une sous-tâche par portée (au plus 15 opérations) ; avant chaque opération, chaque nœud qu'elle désigne
+    """Les opérations du commit, une sous-tâche par portée (au plus 8 opérations : avec la navigation, la borne de 80 pas tient) ; avant chaque opération, chaque nœud qu'elle désigne
     et que la fenêtre ne montre pas est rendu visible par navigation (`aller_a`)."""
     from code_python.convention import ecrire_op
     env = rec.env
     fichier = tache["but"]["cible"]
     rec.faire(f"lire #{fichier}")
-    for portee, ops in morceaux_bornes(tache["morceaux"]):
+    for portee, ops in morceaux_bornes(tache["morceaux"], 8):
         cible = portee if isinstance(portee, int) else fichier
         partie = env.m.name(cible) if isinstance(portee, int) else f"{portee} neuve"
         if cible != fichier:

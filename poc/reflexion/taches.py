@@ -280,6 +280,8 @@ def taches_remplacement(index: Index, n_max: int = 12) -> list[dict]:
     taches = []
     for f, sites in fonctions_eligibles(index, 1, n_max, appel_par_nom_seulement=True):
         nom = m.name(f)
+        if t.type_de(m.calque_parent(f)) != "fichier":      # l'enveloppe, au niveau du module, doit voir f : une fonction de premier niveau
+            continue
         nouveau = f"{nom}_enveloppe"
         if index.compte[nouveau]:
             continue

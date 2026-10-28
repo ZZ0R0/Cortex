@@ -295,7 +295,7 @@ def verifier(env, cadre, racine: bool) -> list[dict]:
 # ═══════════════════════════════ pytest ═══════════════════════════════
 
 CACHE_PYTEST = DOSSIER / "cache_pytest"
-FILS = {nom: "2" for nom in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS", "NUMEXPR_NUM_THREADS")}   # 2 fils par pytest
+# (pas de variable OMP_NUM_THREADS… imposée : tests/test_execution.py vérifie justement celles que poc/cortex/execution.py pose)
 
 
 def lancer_pytest(copie: Path, textes: dict[str, str], cibles: list[str], delai: int = 600) -> dict:
@@ -319,7 +319,7 @@ def lancer_pytest(copie: Path, textes: dict[str, str], cibles: list[str], delai:
         try:
             processus = subprocess.run([str(RACINE_POC.parent / ".venv" / "bin" / "python"), "-m", "pytest", "-q", "-p", "no:cacheprovider",
                                         f"--junitxml={junit}", *cibles], cwd=cible, capture_output=True, text=True, timeout=delai,
-                                       env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1", **FILS})
+                                       env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
             lignes = processus.stdout.strip().splitlines()
             fin = lignes[-1] if lignes else processus.stderr[-200:]
         except subprocess.TimeoutExpired:
