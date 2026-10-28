@@ -623,8 +623,19 @@ class Etat:
         sortie: dict[tuple[int, int], list[int]] = {}
         cache = self.cache_resolubles
         n = len(self.jetons)
+        # un nom n'est jamais un morceau de mot : l'intervalle commence après une limite de mot et finit avant une limite (« p » de
+        # « p|ar|ame|ters » n'est pas permis, même si un nom `p` est visible dans le calque)
+        morceaux = [self.tok.decode([t]) for t in self.jetons]
+        limite = [not m or not m[0].isalnum() for m in morceaux]          # le jeton commence par un blanc ou une ponctuation
+        fin_nette = [not m or not m[-1].isalnum() for m in morceaux]       # le jeton finit par une ponctuation
+        debuts = [k == 0 or limite[k] or fin_nette[k - 1] for k in range(n)]
+        fins = [k == n - 1 or limite[k + 1] or fin_nette[k] for k in range(n)]
         for i in range(n):
+            if not debuts[i]:
+                continue
             for j in range(i, min(n, i + ETENDUE_MAX)):
+                if not fins[j]:
+                    continue
                 texte = self.texte_d_etendue(i, j)
                 if not texte or texte[0] in "`(" or texte[-1] in "`)?,":
                     continue

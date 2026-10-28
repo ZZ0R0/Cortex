@@ -254,6 +254,9 @@ def test_seuls_les_intervalles_que_takalaya_resout_sont_permis_et_le_verdict_res
     textes = {e.texte_d_etendue(*k): v for k, v in p.resolubles.items()}
     assert textes["pkg/a.py"] == [SANS] and SANS in textes["pkg"]          # « pkg » est aussi visible depuis les calques présentés
     assert "pkg/a" not in textes and "f" not in textes
+    import re
+    for texte in textes:                    # jamais un morceau de mot de la question
+        assert re.search(r"(?<!\w)" + re.escape(texte) + r"(?!\w)", t["question"]), texte
     assert not p.contient(Action(S_RESOLVE, etendue=etendue_de_texte(e, "pkg/a"), portee=SANS))
     e.jouer(Action(S_RESOLVE, etendue=etendue_de_texte(e, "pkg/a.py"), portee=SANS))
     textes = {e.texte_d_etendue(*k): v for k, v in e.permis().resolubles.items()}
