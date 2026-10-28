@@ -88,12 +88,25 @@ def construire_reseau(vocabulaire: int = TAILLE_VOCABULAIRE, d: int = 512, couch
 
     dt = d // tetes
 
-    def rope(x, positions):
-        """Les positions rotatives (Su et al., 2021) : x [B, H, T, dt], positions [B, T]."""
+    tables_rope: dict = {}
+
+    def angles_rope(positions):
+        """Les cosinus et sinus des positions rotatives (Su et al., 2021) pour positions [B, T] : [B, 1, T, dt/2] chacun, en float32.
+        Lus dans une table calculée une fois par appareil (positions 0…1 023) et partagés par les couches (D5 de l'audit : avant, recalculés
+        16 fois par passage ; 4,7 % du temps de la carte à l'entraînement). La table est calculée par les mêmes opérations que l'ancien
+        calcul (position × fréquence, puis cos / sin en float32) : mêmes valeurs au bit près."""
         moitie = dt // 2
-        freq = 1.0 / (10000 ** (torch.arange(0, moitie, device=x.device, dtype=torch.float32) / moitie))
-        angles = positions[:, None, :, None].float() * freq[None, None, None, :]
-        cos, sin = angles.cos().to(x.dtype), angles.sin().to(x.dtype)
+        if positions.device not in tables_rope:
+            freq = 1.0 / (10000 ** (torch.arange(0, moitie, device=positions.device, dtype=torch.float32) / moitie))
+            angles = torch.arange(1024, device=positions.device).float()[:, None] * freq[None, :]
+            tables_rope[positions.device] = (angles.cos(), angles.sin())
+        cos, sin = tables_rope[positions.device]
+        return cos[positions][:, None], sin[positions][:, None]
+
+    def rope(x, cos_sin):
+        """La rotation de x [B, H, T, dt] par les angles de `angles_rope`."""
+        moitie = dt // 2
+        cos, sin = cos_sin[0].to(x.dtype), cos_sin[1].to(x.dtype)
         x1, x2 = x[..., :moitie], x[..., moitie:]
         return torch.cat([x1 * cos - x2 * sin, x1 * sin + x2 * cos], dim=-1)
 
@@ -107,16 +120,21 @@ def construire_reseau(vocabulaire: int = TAILLE_VOCABULAIRE, d: int = 512, couch
             self.ffn = nn.Sequential(nn.Linear(d, cachee), nn.GELU(), nn.Linear(cachee, d))
             self.abandon = nn.Dropout(abandon)
 
-        def forward(self, x, positions, masque, cache=None):
+        def forward(self, x, cos_sin, masque, cache=None):
+            """`masque` None : attention causale pure (`is_causal`, le noyau « flash » : l'entraînement, D8 de l'audit)."""
             B, T, _ = x.shape
             q, k, v = self.qkv(self.n1(x)).view(B, T, 3, tetes, dt).permute(2, 0, 3, 1, 4)
-            q, k = rope(q, positions), rope(k, positions)
+            q, k = rope(q, cos_sin), rope(k, cos_sin)
             if cache is not None:
                 if "k" in cache:
                     k = torch.cat([cache["k"], k], dim=2)
                     v = torch.cat([cache["v"], v], dim=2)
                 cache["k"], cache["v"] = k, v
-            y = F.scaled_dot_product_attention(q, k, v, attn_mask=masque, dropout_p=abandon if self.training else 0.0)
+            p = abandon if self.training else 0.0
+            if masque is None:
+                y = F.scaled_dot_product_attention(q, k, v, is_causal=True, dropout_p=p)
+            else:
+                y = F.scaled_dot_product_attention(q, k, v, attn_mask=masque, dropout_p=p)
             x = x + self.abandon(self.proj(y.transpose(1, 2).reshape(B, T, d)))
             return x + self.abandon(self.ffn(self.n2(x)))
 
@@ -130,27 +148,45 @@ def construire_reseau(vocabulaire: int = TAILLE_VOCABULAIRE, d: int = 512, couch
             self.abandon = nn.Dropout(abandon)
             nn.init.normal_(self.plongement.weight, std=0.02)
 
-        def forward(self, ids, positions=None, masque_cles=None, caches=None, dernier_seulement: bool = False):
-            """ids [B, T] ; positions [B, T] (défaut 0…T−1) ; masque_cles [B, Tk] vrai = jeton réel (défaut : pas de remplissage) ;
-            sans cache : attention causale sur la suite ; avec cache : les T jetons voient le cache et sont causaux entre eux."""
+        def corps(self, ids, positions=None, masque_cles=None, caches=None):
+            """Les états cachés après la dernière couche, avant la normalisation finale : [B, T, d]. Sans positions, sans masque et sans
+            cache (l'entraînement) : attention causale pure."""
             B, T = ids.shape
             if positions is None:
                 positions = torch.arange(T, device=ids.device)[None].expand(B, T)
-            passe = 0 if caches is None or "k" not in caches[0] else caches[0]["k"].shape[2]
-            causal = torch.ones(T, passe + T, dtype=torch.bool, device=ids.device).tril(diagonal=passe)
-            masque = causal[None, None]
-            if masque_cles is not None:
-                # un jeton de remplissage (à gauche, à l'inférence) ne voit que lui-même : sinon sa ligne d'attention est vide, sa sortie
-                # vaut NaN, et ce NaN passe dans le cache des couches suivantes (0 × NaN = NaN)
-                soi = torch.zeros(T, passe + T, dtype=torch.bool, device=ids.device)
-                soi[torch.arange(T, device=ids.device), passe + torch.arange(T, device=ids.device)] = True
-                masque = (masque & masque_cles[:, None, None, :]) | soi[None, None]
+            if caches is None and masque_cles is None:
+                masque = None
+            else:
+                passe = 0 if caches is None or "k" not in caches[0] else caches[0]["k"].shape[2]
+                causal = torch.ones(T, passe + T, dtype=torch.bool, device=ids.device).tril(diagonal=passe)
+                masque = causal[None, None]
+                if masque_cles is not None:
+                    # un jeton de remplissage (à gauche, à l'inférence) ne voit que lui-même : sinon sa ligne d'attention est vide, sa
+                    # sortie vaut NaN, et ce NaN passe dans le cache des couches suivantes (0 × NaN = NaN)
+                    soi = torch.zeros(T, passe + T, dtype=torch.bool, device=ids.device)
+                    soi[torch.arange(T, device=ids.device), passe + torch.arange(T, device=ids.device)] = True
+                    masque = (masque & masque_cles[:, None, None, :]) | soi[None, None]
+            cos_sin = angles_rope(positions)
             x = self.abandon(self.plongement(ids))
             for k, bloc in enumerate(self.blocs):
-                x = bloc(x, positions, masque, None if caches is None else caches[k])
+                x = bloc(x, cos_sin, masque, None if caches is None else caches[k])
+            return x
+
+        def tete(self, x):
+            """La projection de sortie (plongements partagés) : x [..., d] → logits [..., V]."""
+            return self.n_fin(x) @ self.plongement.weight.T
+
+        def forward(self, ids, positions=None, masque_cles=None, caches=None, dernier_seulement: bool = False, sorties=None):
+            """ids [B, T] ; positions [B, T] (défaut 0…T−1) ; masque_cles [B, Tk] vrai = jeton réel (défaut : pas de remplissage) ;
+            sans cache : attention causale sur la suite ; avec cache : les T jetons voient le cache et sont causaux entre eux.
+            `dernier_seulement` : les logits du dernier jeton seulement, [B, 1, V] ; `sorties` [B, T] booléen : les logits des seuls jetons
+            marqués, [N, V] (l'entraînement : les jetons comptés par la perte, D7 de l'audit)."""
+            x = self.corps(ids, positions, masque_cles, caches)
             if dernier_seulement:          # à l'inférence, seul le dernier jeton prédit : [B, 1, V] au lieu de [B, T, V]
                 x = x[:, -1:]
-            return self.n_fin(x) @ self.plongement.weight.T
+            if sorties is not None:
+                x = x[sorties]
+            return self.tete(x)
 
     return Reseau()
 
@@ -184,6 +220,7 @@ class Interacteur:
         self.appareil = appareil
         self.id = {t: tok.token_to_id(t) for t in SPECIAUX}
         self.interdits = [self.id[t] for t in ("<pad>", "<r>", "</r>", "<user>", "</user>")]
+        self.natures = False             # les `follow` affichent-ils la nature des valeurs (monde B) : lu dans le modèle sauvé
         self.avec_graphe = True          # le décodage par graphe CUDA (`_capturer`) ; faux : les mêmes pas lancés un à un
 
     @classmethod
@@ -193,7 +230,11 @@ class Interacteur:
         sauve = torch.load(chemin, map_location=appareil, weights_only=False)
         reseau = construire_reseau(**sauve["config"]).to(appareil)
         reseau.load_state_dict(sauve["etat"])
-        return cls(reseau, charger_tokeniseur(chemin_tok), appareil)
+        inter = cls(reseau, charger_tokeniseur(chemin_tok), appareil)
+        # le monde des égalités appris (PLAN-AGENT §9.10) : vrai, le modèle a appris sur des `follow` qui affichent la nature des valeurs
+        # (« #42499 Julian Richards (1) person ») ; l'exécuteur doit lui rendre la même forme
+        inter.natures = bool(sauve.get("natures", False))
+        return inter
 
     # ── la boucle d'inférence (28 octobre 2026, PLAN-AGENT §9.9) ──
     # Les mêmes conversations que `repondre_par_segments`, caractère pour caractère, en 5 à 6 fois moins de temps :

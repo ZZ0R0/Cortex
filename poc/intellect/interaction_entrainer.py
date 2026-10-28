@@ -124,7 +124,7 @@ class Donnees:
             random.Random(graine).shuffle(lots)
         return lots
 
-    def tenseurs(self, lot: list[int], appareil: str):
+    def tenseurs(self, lot: list[int], appareil: str, avec_comptes: bool = False):
         import torch
         L = int(max(self.longueurs[i] for i in lot))
         ids = np.full((len(lot), L), PAD, dtype=np.int64)
@@ -133,9 +133,44 @@ class Donnees:
             d, n = self.debuts[i], self.longueurs[i]
             ids[b, :n] = self.ids[d:d + n]
             masque[b, :n] = self.masque[d:d + n]
+        # les positions (à plat, dans [B, L − 1]) des jetons comptés par la perte, calculées ici sur le processeur : le réseau ne calcule
+        # la couche de sortie que pour elles (D7) sans que la carte ait à les chercher (un `nonzero` sur la carte attend la carte)
+        comptes = torch.from_numpy(np.flatnonzero(masque[:, 1:] > 0)).to(appareil, non_blocking=True)
         ids = torch.from_numpy(ids).to(appareil, non_blocking=True)
         masque = torch.from_numpy(masque).to(appareil, non_blocking=True)
+        if avec_comptes:
+            return ids[:, :-1], ids[:, 1:], masque[:, 1:], comptes
         return ids[:, :-1], ids[:, 1:], masque[:, 1:]
+
+    def preparer_sur_le_processeur(self, lot: list[int]):
+        """Les tableaux d'un lot, en mémoire épinglée (la copie vers la carte peut alors se faire sans attendre) : (ids [B, L],
+        masque [B, L], positions à plat des jetons comptés)."""
+        import torch
+        L = int(max(self.longueurs[i] for i in lot))
+        ids = np.full((len(lot), L), PAD, dtype=np.int64)
+        masque = np.zeros((len(lot), L), dtype=np.float32)
+        for b, i in enumerate(lot):
+            d, n = self.debuts[i], self.longueurs[i]
+            ids[b, :n] = self.ids[d:d + n]
+            masque[b, :n] = self.masque[d:d + n]
+        comptes = np.flatnonzero(masque[:, 1:] > 0)
+        return tuple(torch.from_numpy(a).pin_memory() for a in (ids, masque, comptes))
+
+    def iterer(self, lots: list[list[int]], appareil: str, avance: int = 3):
+        """Les lots comme `tenseurs(…, avec_comptes=True)`, préparés par un fil en avance de `avance` lots : la carte n'attend plus le
+        processeur entre deux pas (mesuré le 28 octobre sur la recette v3 : 198 900 → 225 300 jetons/s sans compilation)."""
+        import queue
+        import threading
+        file: queue.Queue = queue.Queue(maxsize=avance)
+
+        def produire() -> None:
+            for lot in lots:
+                file.put(self.preparer_sur_le_processeur(lot))
+            file.put(None)
+        threading.Thread(target=produire, daemon=True).start()
+        while (pret := file.get()) is not None:
+            ids, masque, comptes = (a.to(appareil, non_blocking=True) for a in pret)
+            yield ids[:, :-1], ids[:, 1:], masque[:, 1:], comptes
 
 
 def perte_masquee(logits, cibles, masque):
@@ -149,22 +184,23 @@ def perte_masquee(logits, cibles, masque):
 
 def evaluer(reseau, donnees: Donnees, appareil: str, jetons_par_lot: int) -> dict:
     import torch
+    import torch.nn.functional as F
     reseau.eval()
     total, n_total, justes = 0.0, 0.0, 0.0
     with torch.no_grad(), torch.autocast(device_type="cuda", dtype=torch.bfloat16, enabled=appareil == "cuda"):
-        for lot in donnees.lots(jetons_par_lot, False):
-            x, y, m = donnees.tenseurs(lot, appareil)
-            logits = reseau(x)
-            perte, n = perte_masquee(logits, y, m)
-            total += float(perte) * float(n)
-            n_total += float(n)
-            justes += float(((logits.argmax(-1) == y).float() * m).sum())
+        for x, y, m, comptes in donnees.iterer(donnees.lots(jetons_par_lot, False), appareil):
+            logits = reseau.tete(reseau.corps(x).flatten(0, 1)[comptes])   # les logits des seuls jetons comptés (D7) : la même perte
+            cibles = y.flatten()[comptes]
+            total += float(F.cross_entropy(logits.float(), cibles, reduction="sum"))
+            n_total += float(cibles.numel())
+            justes += float((logits.argmax(-1) == cibles).sum())
     reseau.train()
     return {"perte": total / max(1, n_total), "jetons_justes": justes / max(1, n_total)}
 
 
 def entrainer(args) -> dict:
     import torch
+    import torch.nn.functional as F
     from torch.utils.tensorboard import SummaryWriter
     torch.manual_seed(args.graine)
     appareil = "cuda" if torch.cuda.is_available() else "cpu"
@@ -175,6 +211,8 @@ def entrainer(args) -> dict:
     if args.depuis is not None:
         reseau.load_state_dict(torch.load(args.depuis, map_location=appareil, weights_only=False)["etat"])
     n_params = nombre_de_parametres(reseau)
+    # `--compiler` : le corps du réseau compilé (`torch.compile`, formes dynamiques : les lots n'ont pas tous la même longueur)
+    corps = torch.compile(reseau.corps, dynamic=True) if args.compiler else reseau.corps
     lots_par_epoque = len(train.lots(args.jetons_par_lot, True))
     pas_total = lots_par_epoque * args.epoques
     decroissance = [p for n, p in reseau.named_parameters() if p.dim() >= 2]
@@ -193,18 +231,20 @@ def entrainer(args) -> dict:
           f"{len(validation.longueurs):,} de validation", flush=True)
     journal = []
     meilleur = math.inf
+    meilleure_epoque = 0
     pas = 0
     t0 = time.time()
     for epoque in range(1, args.epoques + 1):
         t_e = time.time()
         jetons = 0
-        for k, lot in enumerate(train.lots(args.jetons_par_lot, True, graine=epoque)):
+        for k, (x, y, m, comptes) in enumerate(train.iterer(train.lots(args.jetons_par_lot, True, graine=epoque), appareil)):
             for g in opt.param_groups:
                 g["lr"] = taux(pas)
-            x, y, m = train.tenseurs(lot, appareil)
             with torch.autocast(device_type="cuda", dtype=torch.bfloat16, enabled=appareil == "cuda"):
-                logits = reseau(x)
-            perte, _ = perte_masquee(logits, y, m)
+                # la couche de sortie sur les seuls jetons comptés (D7 de l'audit) : la même entropie croisée moyenne que
+                # `perte_masquee` sur les logits de tous les jetons, sans calculer les 55 % de logits que le masque annule
+                logits = reseau.tete(corps(x).flatten(0, 1)[comptes])
+            perte = F.cross_entropy(logits.float(), y.flatten()[comptes])
             opt.zero_grad(set_to_none=True)
             perte.backward()
             torch.nn.utils.clip_grad_norm_(reseau.parameters(), 1.0)
@@ -226,10 +266,16 @@ def entrainer(args) -> dict:
         print(f"époque {epoque} : validation perte {ev['perte']:.4f} · jetons justes {ev['jetons_justes']:.2%} · {duree:.0f} s", flush=True)
         if ev["perte"] < meilleur:
             meilleur = ev["perte"]
+            meilleure_epoque = epoque
             args.sortie.parent.mkdir(parents=True, exist_ok=True)
-            torch.save({"etat": reseau.state_dict(), "config": reseau.config, "epoque": epoque, "validation": ev}, args.sortie)
+            torch.save({"etat": reseau.state_dict(), "config": reseau.config, "epoque": epoque, "validation": ev,
+                        "natures": args.natures}, args.sortie)
+        elif args.patience and epoque - meilleure_epoque >= args.patience:
+            # l'arrêt anticipé (D9 de l'audit) : la perte de validation n'a pas baissé depuis `patience` époques
+            print(f"arrêt : pas de progrès depuis l'époque {meilleure_epoque}", flush=True)
+            break
     tb.close()
-    rapport = {"parametres": n_params, "epoques": args.epoques, "meilleure_validation_perte": round(meilleur, 5), "journal": journal,
+    rapport = {"parametres": n_params, "epoques": args.epoques, "meilleure_epoque": meilleure_epoque, "meilleure_validation_perte": round(meilleur, 5), "journal": journal,
                "duree_s": round(time.time() - t0), "reglages": {k: str(v) for k, v in vars(args).items()},
                "carte": torch.cuda.get_device_name(0) if appareil == "cuda" else "cpu",
                "memoire_carte_go": round(torch.cuda.max_memory_allocated() / 1e9, 2) if appareil == "cuda" else 0}
@@ -256,6 +302,10 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--graine", type=int, default=0)
     p.add_argument("--garder-tokeniseur", action="store_true", help="--preparer : reprend le tokeniseur existant")
     p.add_argument("--depuis", type=Path, default=None, help="un modèle sauvé dont l'entraînement repart (mêmes dimensions)")
+    p.add_argument("--compiler", action="store_true", help="torch.compile du corps du réseau")
+    p.add_argument("--natures", action="store_true", help="les trajectoires affichent la nature des valeurs (monde B, PLAN-AGENT §9.10) : "
+                   "noté dans le modèle sauvé, l'exécuteur des mesures fait de même")
+    p.add_argument("--patience", type=int, default=0, help="arrêt quand la perte de validation n'a pas baissé depuis N époques (0 : jamais)")
     args = p.parse_args(argv)
     if args.preparer:
         print(json.dumps(preparer(args.trajectoires, args.dossier, args.tokeniseur, garder_tokeniseur=args.garder_tokeniseur), indent=1))
