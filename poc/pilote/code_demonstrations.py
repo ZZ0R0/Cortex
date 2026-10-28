@@ -61,7 +61,11 @@ def valeurs_du_jeu(jeu: Path = JEU_V1) -> tuple[Counter, dict]:
             for p in t["pas"]:
                 a = p["action"]
                 mots = a.split()
-                if a.startswith("<op>"):
+                if a.startswith("<op> copier"):           # jeu v2 : les attributs changés par une copie
+                    from reflexion.environnement import lire_copie
+                    for k, v in lire_copie(a)["attributs"].items():
+                        comptes[(k, valeur_en_texte(v))] += 1
+                elif a.startswith("<op>"):
                     o = lire_op(a)
                     if o["op"] in ("créer", "créer_calque"):
                         for k, v in o.get("attributs", {}).items():
@@ -331,7 +335,14 @@ def preparer(version: str = "v1"):
         monde.indexer_les_parents()
     if version == "v2":
         jeu._ETAT.update(tk=tk, monde=monde, index=index, dossier=dossier, sha=sha, fautes=None)
-        taches += jeu.taches_de_recherche(index, 8, None)
+        garde = DOSSIER.with_name("code-v2") / "taches_de_recherche.pkl"      # la fabrique des fautes : 26 min (pytest par candidate)
+        if garde.exists():
+            recherche = pickle.loads(garde.read_bytes())
+        else:
+            recherche = jeu.taches_de_recherche(index, 8, None)
+            garde.parent.mkdir(parents=True, exist_ok=True)
+            garde.write_bytes(pickle.dumps(recherche))
+        taches += recherche
     env = Environnement(monde, taches[0])
     vocabulaire = vocabulaire_du_jeu(env, jeu_dir)
     env.fermer()
