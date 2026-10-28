@@ -69,7 +69,7 @@ Source : `docs/recherche/audit-optimisation.md`. Le pont Python ↔ Rust n'est p
   ingestion sur 80 fils par tâches d'environ 1 000 documents, lecteur V2 par lots.
 - Modèle : la boucle de décodage (fait, 78c0f78 : cache alloué une fois).
 
-## 4.2 — takalaya, après le chantier du code (mêmes fichiers Rust) `🟡`
+## 4.2 — takalaya `✅` lancé le 28 octobre dans un arbre de travail git séparé (`/home/zyx/Documents/takalaya-opti`, branche `opti`, rebasée sur `main` avant chaque push), pour ne pas attendre le chantier du code ; `lib.rs` et `python.rs` en dernier, après le push du chantier du code
 1. Geler les tables Large avant la sauvegarde (`memory/adj.rs:187` ; la tranche `origine` de `direct` : 394 µs → 0,5 µs ; fichier −8,5 %).
 2. `save` qui écrit directement sur le disque, `load` sans copie (~9 Go de plus au pic sur une part de Wikipédia).
 3. La nuit avec les k meilleurs candidats (aujourd'hui 14 555 par notion, 48 Go sur 2Wiki).
@@ -85,6 +85,15 @@ Installer le module V3 dans le `.venv`, reconstruire `2wiki-contextes` et `2wiki
 ## 4.4 — Nouveau, imposé par les plans 3 et 4 `🟡`
 Un **budget par pas de réflexion** (une action du modèle + son exécution dans takalaya + les vérifications), parce que la réflexion
 récursive multiplie les pas.
+
+## 4.4 bis — L'entraînement et l'exécution du modèle `✅` (priorité rappelée par l'utilisateur le 28 octobre : « diviser par deux le temps
+de run du modèle et de takalaya, et donc d'entraînement »)
+- Avant tout réentraînement : D7 (couche de sortie sur les seuls jetons comptés, ~13 % du calcul), D8 (`is_causal` pour le noyau flash,
+  `torch.compile`, ×1,2 à ×1,4 estimé), D5 (graphe de décodage enregistré, ×2 à ×3 sur le pas estimé), D9 (arrêt anticipé), emballage
+  des séquences si le remplissage gaspille. Cible : débit d'entraînement ×2, évaluation du dev ÷ 4 ou mieux, perte et sorties inchangées.
+  Point de départ mesuré : 158 000 à 176 000 jetons/s, rendement de la carte 40 à 50 % ; dev en 272 s.
+- Le gain le plus gros attendu est dans le nombre de jetons, pas dans les noyaux : un id coûte 6 jetons, un nom de relation plusieurs ;
+  le plan 4 (nœud = pointeur, action choisie dans une liste) raccourcit chaque trajectoire. À mesurer par le prototype : jetons par question.
 
 ## 4.5 — Fini quand
 - base identique octet pour octet (`cmp`), banc 28 559, mêmes réponses sur le dev ;
