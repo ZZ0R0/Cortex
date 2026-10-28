@@ -5,14 +5,39 @@ Plan : `docs/PLAN-REFLEXION.md` §7 (plan 4) ; conception et mesures reprises en
 
 ## Chiffres bruts (état courant)
 
+**Côte à côte, dev entier de 2Wiki (12 576 questions, base `2wiki-contextes.rkyv`, même juge `interaction_mesurer`, même oracle
+`dev.oracle.jsonl.gz`)** — pilote 5 M version 2 (`data/modeles/pilote-5m.pt`) contre le modèle actuel v3 (`interaction.pt`) :
+
+| | modèle actuel v3 | pilote 5 M (v2) |
+|---|---|---|
+| paramètres | 33,4 M | **6,74 M** |
+| exact | 8 330 (66,2 %) | **8 365 (66,5 %)** |
+| exact sur chemin (8 510) | 8 274 (97,2 %) | **8 318 (97,7 %)** |
+| refus justifiés / injustifiés | 3 152 / 129 | 3 147 / **107** |
+| précision quand il répond | 89,6 % | 89,7 % |
+| mot hors des faits | 0,44 % | **0,10 %** |
+| requêtes par question | 4,29 | 4,12 |
+| requêtes / actions mal formées | 48 | **0 (par construction)** |
+| dev.sachable (8 947) exact | 7 975 (89,1 %) | **8 017 (89,6 %)** |
+| test du marcheur (2 474) exact | 1 637 (66,2 %) | **1 646 (66,5 %)** |
+| éditabilité (100 faits changés) | 98 / 100 | **99 / 100** (le 100e suit aussi : artefact du juge, « Louis IV » lu comme « Louis III ») |
+| lus par question | 201,1 jetons | **108,0 éléments** |
+| pas du réseau par question | 90,9 jetons écrits | **29,6** (5,1 décisions + 24,5 sorties de phrase) |
+| temps par question | 22,8 ms (287 s, v3 avant l'optimisation du décodage) ; 3,1 ms (39,2 s, après) | 11,4 ms (146 s, carte partagée à 100 % avec l'autre entraînement) |
+| mêmes requêtes que la politique écrite (12 508) | 12 251 | **12 341** |
+
+Le pilote 5 M remplit le critère du plan (≥ 66,2 % avec moins de paramètres et moins de jetons, 0 action mal formée).
+
 - **Couverture du masque** (les pas des trajectoires de référence que les actions permises par takalaya contiennent) :
   - train (2wiki-tout, 167 454 questions, 722 251 pas de référence) : 97,41 % des pas dans le masque ; les 2,59 % restants sont des pas
     dont le résultat est vide ou une erreur (18 598 : `follow` vers une relation que le nœud n'a pas dans la base, 17 172 ; relation que
     l'exécuteur ne porte pas, « presenter », 106 ; follow sans aucun nœud qui ait une relation, 1 316) ; hors de ces pas : **99,986 %**.
-    Trou restant : 99 `resolve` dont le texte n'était pas un intervalle de ≤ 24 jetons de la question (des titres de 25 à 30 jetons :
-    « Una Prostituta Al Servizio Del Pubblico E In Regola Con Le Leggi Dello Stato ») — limite portée à 48 jetons, démonstrations refaites.
-  - dev (2wiki-contextes, 12 576 questions, 53 754 pas) : 95,88 % ; hors pas vides / en erreur (2 200) : 99,975 % ; 13 intervalles trop
-    longs (même cause).
+    Trou de la première conversion : 99 `resolve` dont le texte n'était pas un intervalle de ≤ 24 jetons de la question (des titres de 25 à
+    30 jetons : « Una Prostituta Al Servizio Del Pubblico E In Regola Con Le Leggi Dello Stato ») — limite portée à 48 jetons ; **après
+    (`data/jeux/pilote/v2/`) : 99,999 % hors pas vides / en erreur** ; 5 trajectoires du train sur 167 078 perdues (4 intervalles, 1
+    compare entre deux nœuds non compatibles).
+  - dev (2wiki-contextes, 12 576 questions, 53 754 pas) : 95,91 % ; hors pas vides / en erreur (2 201) : **100,0 %** (12 508 trajectoires
+    sur 12 508 ; avant la limite à 48 jetons : 99,975 %, 13 intervalles trop longs).
 - **Le plafond de l'imitation dans le monde du pilote** (la politique écrite rejouée en actions pointées, sa phrase rendue depuis les
   pointeurs, même juge) : dev entier exact 8 386 (66,7 %) ; exact sur chemin 8 358 / 8 510 (98,2 %) ; refus justifiés / injustifiés
   3 173 / 0 ; précision 89,2 %. (La politique écrite en texte : 8 398, 66,8 % — les 12 d'écart sont les 13 intervalles trop longs.)
@@ -31,6 +56,14 @@ Plan : `docs/PLAN-REFLEXION.md` §7 (plan 4) ; conception et mesures reprises en
     `employer`, et le seul signe que `employer` manque est la moyenne des descriptifs dans le vecteur du nœud — trop flou pour qu'un
     réseau de 5 M y lise l'absence d'UNE relation. Correction (version 2) : chaque relation disponible d'un nœud devient un élément à part
     (`SORTIE`), et la relation d'un `follow` se choisit en pointant une sortie du nœud — l'absence se lit comme l'absence d'un élément.
+
+- **L'entraînement, avant / après l'optimisation demandée par l'audit n° 2 §1.1** (même 5 M, mêmes démonstrations v2, carte partagée) :
+  préparation d'un lot de 128 : 446 ms (première version, un petit tenseur par champ et par élément) → 200 ms (tableaux numpy) → **12,7 ms**
+  (démonstrations compactées une fois en int16 au début, 8,5 Ko chacune, 19 s pour 165 399 ; tenseurs identiques, test) ; plus chargeur
+  persistant, perte lue tous les 200 pas, AdamW `fused`. Époque : 120 à 164 s avant → 81 s après. Les ouvriers de préparation tombent à
+  ~7 % d'un cœur : le goulot n'est plus le chargeur mais le pas lui-même (le processus principal à 110 % d'un cœur, la carte à 60 % pour
+  ce processus, partagée avec l'entraînement du modèle actuel) ; la cible de 10 à 15 s par époque n'est pas atteinte sous partage.
+  Perte : voir la ligne « 5 M après » ci-dessous quand elle sera finie (avant : validation 0,00463 à l'époque 8).
 
 ## Détail
 
