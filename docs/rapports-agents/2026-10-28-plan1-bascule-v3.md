@@ -5,7 +5,7 @@ ni aux bases canoniques (module V3 dans un dossier à part, code de `poc/` qui m
 nouveaux, fichiers d'ids recalculés, modèle réentraîné). **Temps 2** : l'échange des fichiers, seulement quand plus aucun processus ne
 charge l'ancien module ni ne lit les bases `2wiki-*.rkyv`. Ce fichier est tenu au fil du travail.
 
-État : **temps 1 en cours**.
+État : **temps 1 fait, temps 2 (l'échange) fait le 28 octobre à 06 h 36** ; mesures du modèle en cours (§7).
 
 ## Chiffres bruts
 
@@ -225,11 +225,66 @@ pas le coût : c'est le travail de takalaya dans `event` (~6 µs). **Décision p
 code, prouvée identique, mais n'est employée que sur demande (`CORTEX_ECRITURE_PAR_LOTS=1`) ; le défaut est l'écriture un à un, plus
 rapide (commit 9fa3a47).
 
-## 6. Ce qui reste
+## 6. Le temps 2 : l'échange — FAIT le 28 octobre 2026 à 06 h 36 min 52 s
 
-- Temps 1 : bases V3, fichiers d'ids, modèle, mesures.
-- Temps 2 : l'échange.
+**La condition.** `poc/data/v3/condition_echange.sh` parcourt `/proc/*/maps` (le module de site-packages chargé ? une base
+`poc/data/takalaya/2wiki-*.rkyv` projetée ?), `/proc/*/fd` (une base ouverte ?) et la ligne de commande des processus Python (une base
+`2wiki-*` en argument ?). Elle était vraie dès 05 h 59 (le pilote tourne sur son propre module gelé,
+`poc/data/jeux/pilote/code/gel-9f51f22/takalaya.so`, et la réflexion sur `poc/data/reflexion/takalaya-4a0d05f/takalaya.so`) et l'est
+restée ; l'échange a été fait dès la fin du réentraînement, sans attendre les mesures du modèle, pour ne pas perdre la fenêtre (les mesures
+attendaient la carte, occupée à 12 Go par trois entraînements du pilote).
 
-## 7. Commits
+**Comment.** `poc/data/v3/echanger.py --faire` (à blanc sans `--faire`) : rien n'est supprimé ; journal :
+`poc/data/v3/echange.journal`. Le module : lien dur `takalaya.so.avant-v3` sur l'ancien, copie du V3 à côté (même système de fichiers),
+`rename` de la copie sur `takalaya.so` (atomique). Une copie de l'ancien module reste aussi dans `poc/data/v3/module-ancien/takalaya.so`
+(pour les témoins, chargée par `PYTHONPATH`) ; le V3 dans `poc/data/v3/module/takalaya.so`.
+
+**Ce qui a été renommé** (chemins sous `poc/data/`, chaque ancien devient `….avant-v3.…`, chaque `….v3base.…` prend le nom canonique) :
+- `.venv/lib/python3.13/site-packages/takalaya.so` (sha256 `4fafc2f4…bc357e`) → `takalaya.so.avant-v3` ; le V3 (`fcd49367…d38458`) à sa place ;
+- `takalaya/2wiki-contextes.{rkyv, rapport.json, txt, plongements.npz, plongements.json, graphies.json}` et les six mêmes de
+  `takalaya/2wiki-tout` ;
+- `jeux/interaction/` : `train`, `train.dialogues`, `dev.oracle`, `dev.dialogues` (monde A) et `train.mondeB`, `train.dialogues.mondeB`,
+  `dev.oracle.mondeB`, `dev.dialogues.mondeB`, chacun `.jsonl.gz` et `.resume.json` ; les dossiers `jetons`, `jetons-v2`, `jetons-mondeB` ;
+- `modeles/interaction.pt` et `.json` (le modèle monde B d'avant) → `interaction.avant-v3.*` ; `interaction.v3base.*` → `interaction.*`
+  (`interaction.mondeB.pt`, copie identique de l'ancien, reste à son nom) ;
+- `jeux/2wiki/dev.json.compose.2wiki-contextes.jsonl` → `….avant-v3.jsonl` ; la sortie V3 de `compose` (copiée depuis
+  `v3/mesures/`) à sa place ;
+- `jeux/2wiki/dev.json.marcheur.demos.2wiki-contextes.relations.guidees.alias.d2.jsonl` → `….jsonl.avant-v3` (un cache à ids
+  d'`entrainer_marcheur` : il se refait de lui-même contre la base V3).
+
+**Vérifications après l'échange :**
+- `import takalaya` du `.venv` → le V3 (`event_batch` présent) ; `2wiki-contextes.rkyv` et `2wiki-tout.rkyv` = les constructions V3 (`cmp`) ;
+- **pytest sous le `.venv` normal : 542 passés, 6 sautés, 1 échec attendu** (`test_code_python_v3.py::test_le_module_v3_ne_remplace_pas_l_ancien`,
+  qui exige l'ancien module dans le `.venv` : **à mettre à jour par le chantier du code**, `poc/code_python/` n'est pas touché ici) ;
+- **banc sur la base canonique : écrit juste 28 559, juste et lu 26 966**, les 31 120 verdicts identiques à ceux de la V3 avant l'échange
+  (`cmp`), 8,1 s ;
+- le modèle : §7.
+
+**Les autres `.rkyv` de `poc/data/takalaya/` restent tels quels, illisibles par le module installé** (76 fichiers, aucun supprimé) :
+`2wiki-contextes.avant-v3`, `2wiki-tout.avant-v3`, `2wiki-contextes.{avant-v2, cle, cle-temoin, consol, consol-temoin, coref0e, coref2,
+fin3, fint3, g2t, g2v, homonymes, identite, identite2, id-n4P, id-nT, ingestion95, lecteur, lecteur2, lecteur3, lecture, lecture1, lecture2,
+lecture3, lecture-diag, lecture-temoin, lp-arbitrage, lp-paragraphe, lp-phrase, lp-priorite, lp-union, metiers, non-ecrit,
+non-ecrit-temoin, p4 … p11 et leurs -temoin, precisions, precisions-temoin, temoin, temoin2, temoin3, v2, v2-paragraphe}`,
+`2wiki-marcheur2`, `2wiki-marcheur4`, `musique-dev{, .avant-v2, .ingestion95, .metiers, .temoin, .v2, .v2-paragraphe}`, `simple_2000`,
+`wikidata-test{, .avant-v2, .ingestion95, .metiers, .temoin, .v2, .v2-paragraphe}`. **`musique-dev.rkyv` et `wikidata-test.rkyv` sont des
+bases en service** (bancs de MuSiQue et de Wikidata) : à reconstruire en V3 avant leur prochaine mesure (même commande `vers_takalaya.py
+--source …`). Les bases du code Python (`poc/data/code_python/v3/`) et leur module ne sont pas touchés.
+
+**À l'agent du pilote** : ses démonstrations (`poc/data/jeux/pilote/dev.0.pkl`, `train.*.pkl`, `mondeB/`) gardent des ids de l'ancienne
+base `2wiki-contextes` / `2wiki-tout` ; elles sont fausses contre les bases canoniques d'aujourd'hui et sont à refaire
+(`pilote/demonstrations.py`) — ou à lire contre `2wiki-*.avant-v3.rkyv` avec le module `poc/data/v3/module-ancien/`.
+
+## 7. Le modèle réentraîné sur les bases V3
+
+(mesures en cours : elles attendent 6 Go libres sur la carte)
+
+## 8. Ce qui reste
+
+- `test_code_python_v3.py::test_le_module_v3_ne_remplace_pas_l_ancien` (chantier du code) ;
+- `musique-dev` et `wikidata-test` à reconstruire en V3 ; les démonstrations du pilote à refaire ;
+- les graphies (`requetes.Graphies.indexer_texte`) et les plongements ne sont pas déterministes (§3) : à corriger si l'identité d'une
+  reconstruction doit couvrir ces fichiers (un `sorted(noms_de_la_base)` pour les graphies changerait les graphies actuelles).
+
+## 9. Commits
 
 (au fil du travail)
