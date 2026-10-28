@@ -23,7 +23,7 @@ import time
 
 from code_python.convention import lire_op, valeur_en_texte
 from reflexion import fenetre as F
-from reflexion.environnement import Environnement
+from reflexion.environnement import VERDICTS_DE_RENDU, Environnement, lire_copie
 
 ID = re.compile(r"(?<![\w#$])#(\d+)")
 
@@ -35,7 +35,7 @@ def pointer(env: Environnement, action: str, elements: list[dict]) -> dict:
     tel quel (c'est un nom neuf, pas un pointeur) ; un repère absent de la fenêtre devient ⟨?⟩ et est compté."""
     index = {e["repère"]: k for k, e in enumerate(elements)}
     neuf = None
-    trouve = re.match(r"<op>\s+(créer|créer_calque|renommer)\s+(\$\d+)", action)
+    trouve = re.match(r"<op>\s+(créer|créer_calque|renommer|copier)\s+(\$\d+)", action)
     if trouve:
         neuf = trouve.group(2)
     pointeurs, absents = [], []
@@ -47,11 +47,14 @@ def pointer(env: Environnement, action: str, elements: list[dict]) -> dict:
         n = env.noeud_du_repere(rep)
         k = index.get(f"#{n}") if n is not None else None
         morceaux.append(action[fin:m.start()])
-        morceaux.append(f"⟨{k}⟩" if k is not None else "⟨?⟩")
-        fin = m.end()
-        if k is None:
-            absents.append(rep)
+        if k is None and rep.startswith("$") and rep in env.neufs:
+            morceaux.append(rep)               # un nœud neuf désigné par son nom (`lire $22`, la liste `lire_neuf` du masque)
         else:
+            morceaux.append(f"⟨{k}⟩" if k is not None else "⟨?⟩")
+        fin = m.end()
+        if k is None and not (rep.startswith("$") and rep in env.neufs):
+            absents.append(rep)
+        elif k is not None:
             pointeurs.append(k)
     morceaux.append(action[fin:])
     return {"gabarit": "".join(morceaux), "pointeurs": pointeurs, "absents": absents}
@@ -68,7 +71,10 @@ def dans_le_masque(env: Environnement, action: str, permis: dict, elements: list
     if sorte not in permis.get("sortes", []):
         return False, f"sorte {sorte} non permise"
     mots = action.split()
-    if sorte in ("essayer", "rembobiner", "lancer_tests", "rendre"):
+    if sorte == "rendre":
+        verdict = mots[1] if len(mots) > 1 else "fait"
+        return (verdict in VERDICTS_DE_RENDU), f"rendre : verdict {verdict}"
+    if sorte in ("essayer", "rembobiner", "lancer_tests"):
         return True, ""
     if sorte == "lire" and len(mots) > 2:
         k = k_de(mots[1])
@@ -77,7 +83,12 @@ def dans_le_masque(env: Environnement, action: str, permis: dict, elements: list
         return (k in permis.get("lire_partie_de", [])), "lire : partie hors du masque"
     if sorte == "lire" and mots[1].startswith("$") and mots[1] in permis.get("lire_neuf", []):
         return True, ""
-    if sorte in ("lire", "appelants", "lecteurs"):
+    if sorte == "membres":
+        k = k_de(mots[1])
+        if k not in permis["membres"]:
+            return False, "membres : calque hors du masque"
+        return (mots[2] in permis["membres"][k]), f"membres : {elements[k]['type']} ne contient pas {mots[2]}"
+    if sorte in ("lire", "appelants", "lecteurs", "appelés"):
         if k_de(mots[1]) not in permis[sorte]:
             return False, f"{sorte} : {mots[1]} hors du masque"
         if "in" in mots and k_de(mots[mots.index("in") + 1]) is None:
@@ -96,8 +107,31 @@ def dans_le_masque(env: Environnement, action: str, permis: dict, elements: list
             if valeur.startswith(("#", "$")) and k_de(valeur) is None:
                 return False, f"{cle} absent de la fenêtre"
         return True, ""
-    o = lire_op(action)
     g = env.grammaire
+    ref = lambda x: x if isinstance(x, str) else f"#{x}"      # noqa: E731
+    if mots[1] == "copier":
+        o = lire_copie(action)
+        k = k_de(ref(o["source"]))
+        if k not in permis["copier"]:
+            return False, "copier : source hors du masque"
+        type_ = elements[k]["type"]
+        roles = g.roles.get(type_, {})
+        for mode, role, x in o["changements"]:
+            base = role.partition("#")[0]
+            if base not in roles:
+                return False, f"copier : {type_} n'accepte pas {base}"
+            if mode == "-":
+                continue
+            kx = k_de(ref(x))
+            if kx is None:
+                return False, f"copier : {x} absent de la fenêtre"
+            if base in g.vers and elements[kx]["type"] not in g.vers[base]:
+                return False, f"copier : {base} ne vise pas {elements[kx]['type']}"
+        for cle in o["attributs"]:
+            if f"attribut:{cle.partition('#')[0]}" not in roles:
+                return False, f"copier : {type_} n'accepte pas l'attribut {cle}"
+        return True, ""
+    o = lire_op(action)
     verbe = o["op"]
     if verbe == "créer":
         k = k_de(str(o["calque"]) if isinstance(o["calque"], str) else f"#{o['calque']}")
@@ -121,7 +155,6 @@ def dans_le_masque(env: Environnement, action: str, permis: dict, elements: list
         return True, ""
     if verbe == "créer_calque":
         return (k_de(o["parent"] if isinstance(o["parent"], str) else f"#{o['parent']}") in permis["créer_calque"]), "créer_calque hors du masque"
-    ref = lambda x: x if isinstance(x, str) else f"#{x}"      # noqa: E731
     if verbe == "lier":
         k = k_de(ref(o["de"]))
         if k not in permis["lier"]:
@@ -184,23 +217,20 @@ class Enregistreur:
 
 # ═══════════════════════════════ les briques communes ═══════════════════════════════
 
-def ops_d_un_appel_neuf(env: Environnement, appel: int, k: int, mot_cle: tuple[str, str] | None = None,
-                        fonction: int | str | None = None) -> tuple[list[str], int]:
-    """Les opérations qui remplacent un appel par un appel neuf : ses parties recopiées (lues dans la vue : rôle → nœud), ses attributs,
-    et en plus un mot-clé `nom=valeur` (un littéral, un argument nommé) ; `$k`… numérotés à partir de k. Rend (opérations, prochain k)."""
+def ops_d_un_appel_neuf(env: Environnement, appel: int, k: int, mot_cle: tuple[str, str] | None = None) -> tuple[list[str], int]:
+    """Les opérations qui remplacent un appel par un appel neuf : la copie de l'appel (`copier`, ses parties et ses attributs gardés)
+    avec en plus un mot-clé `nom=valeur` (un littéral, un argument nommé) au rang qui suit le dernier (lu dans la vue : la ligne
+    « rangs ») ; `$k`… numérotés à partir de k. Rend (opérations, prochain k)."""
     calque = env.calque_de(appel)
-    ops = []
-    parties = [(r, x) for r, x in env.parties(appel)]
+    ops, changement = [], ""
     if mot_cle is not None:
         nom, valeur = mot_cle
         ops.append(f"<op> créer ${k} littéral dans=#{calque} texte={valeur} sorte=bool </op>")
         ops.append(f"<op> créer ${k + 1} argument_nommé dans=#{calque} valeur:${k} nom={valeur_en_texte(nom)} </op>")
-        rang = 1 + max([int(r.partition("#")[2]) for r, _ in parties if r.startswith("mot_clé#")] or [0])
-        parties.append((f"mot_clé#{rang}", f"${k + 1}"))
+        rang = 1 + max([int(r.partition("#")[2]) for r, _ in env.parties(appel) if r.startswith("mot_clé#")] or [0])
+        changement = f" mot_clé#{rang}:${k + 1}"
         k += 2
-    morceaux = " ".join(f"{r}:{x if isinstance(x, str) else '#' + str(x)}" for r, x in parties)
-    attributs = " ".join(f"{c}={valeur_en_texte(v)}" for c, v in env.attributs(appel))
-    ops.append(f"<op> créer ${k} appel dans=#{calque} {morceaux} {attributs} </op>".replace("  ", " "))
+    ops.append(f"<op> copier ${k} #{appel}{changement} </op>")
     ops.append(f"<op> remplacer #{appel} ${k} </op>")
     return ops, k + 1
 
@@ -306,7 +336,8 @@ def solveur_parametre(rec: Enregistreur, tache: dict) -> None:
             if str(a) in tache["contrôle"]["sites"]:
                 rec.faire(f"lire #{a}")
                 mettre_a_jour(a)
-        ok = rec.faire("lancer_tests").startswith("ok")
+        if env.non_teste:                                  # rien n'a changé depuis l'échec : le relancer ne dirait rien de neuf
+            ok = rec.faire("lancer_tests").startswith("ok")
     rec.faire("rendre fait" if ok else "rendre échec")
 
 
@@ -383,18 +414,12 @@ def ops_d_enveloppe(env: Environnement, fichier: int, ancien: str, nouveau: str,
 
 def ops_d_import(env: Environnement, importe: int, ancien_lie: int, nouveau: str, k: int) -> tuple[list[str], int]:
     """`from m import …, ancien` → `from m import …, ancien, nouveau` : un `nom`, un `nom_importé` (les attributs de celui d'`ancien`, le
-    nom changé), un `import_depuis` neuf (les parties recopiées, la neuve en dernier), qui remplace l'ancien."""
+    nom changé : sa copie), la copie de l'`import_depuis` avec le nom neuf en dernier, qui remplace l'ancien."""
     fichier = env.calque_de(importe)
-    attributs = dict(env.attributs(ancien_lie))
-    attributs["lie"] = nouveau
-    texte_attributs = " ".join(f"{c}={valeur_en_texte(v)}" for c, v in attributs.items())
-    parties = [(r, x) for r, x in env.parties(importe)]
-    rang = 1 + max([int(r.partition("#")[2]) for r, _ in parties if r.startswith("importé#")] or [0])
-    morceaux = " ".join(f"{r}:#{x}" for r, x in parties) + f" importé#{rang}:${k + 1}"
-    attributs_import = " ".join(f"{c}={valeur_en_texte(v)}" for c, v in env.attributs(importe))
+    rang = 1 + max([int(r.partition("#")[2]) for r, _ in env.parties(importe) if r.startswith("importé#")] or [0])
     return [f"<op> créer ${k} nom dans=#{fichier} nom={nouveau} contexte=importation </op>",
-            f"<op> créer ${k + 1} nom_importé dans=#{fichier} nom:${k} nom={nouveau} {texte_attributs} </op>",
-            f"<op> créer ${k + 2} import_depuis dans=#{fichier} {morceaux} {attributs_import} </op>",
+            f"<op> copier ${k + 1} #{ancien_lie} nom:${k} nom={nouveau} lie={nouveau} </op>",
+            f"<op> copier ${k + 2} #{importe} importé#{rang}:${k + 1} </op>",
             f"<op> remplacer #{importe} ${k + 2} </op>"], k + 3
 
 
@@ -452,17 +477,22 @@ def solveur_remplacement(rec: Enregistreur, tache: dict) -> None:
 
 # ═══════════════════════════════ commit ═══════════════════════════════
 
+def presents(env: Environnement) -> set[str]:
+    return {e["repère"] for e in env.observer()["éléments"]}
+
+
 def aller_a(rec: Enregistreur, cible: int, rep: str | None = None) -> None:
     """Rendre un nœud visible en naviguant depuis la fenêtre : un nœud neuf par son nom (`lire $k`) ; un nœud de la base en remontant ses
     parents (l'index de structure) jusqu'au premier présent dans la fenêtre, puis en redescendant partie par partie
-    (`lire #courant corps#3`, …) — jamais par un id que la fenêtre ne montre pas."""
+    (`lire #courant corps#3`, …) — jamais par un id que la fenêtre ne montre pas. Un nœud que la version a délié de son parent est
+    montré par la ligne « déliés » de la vue du parent : on lit le parent, et il devient pointable."""
     env = rec.env
     if rep is not None and rep.startswith("$"):
         rec.faire(f"lire {rep}")
         return
-    presents = {e["repère"] for e in env.observer()["éléments"]}
+    vus = presents(env)
     chaine = [(cible, None)]
-    while f"#{chaine[-1][0]}" not in presents:
+    while f"#{chaine[-1][0]}" not in vus:
         haut = env.monde.parent(chaine[-1][0])
         if haut is None:
             rec.faire(f"lire #{cible}")                     # aucun chemin connu : la lecture directe (hors du masque, comptée)
@@ -471,12 +501,113 @@ def aller_a(rec: Enregistreur, cible: int, rep: str | None = None) -> None:
         chaine.append((haut[0], None))
     chaine.reverse()                                        # du nœud présent vers la cible : (nœud, rôle de l'enfant suivant)
     for k in range(len(chaine) - 1):
-        noeud = chaine[k][0]
-        role = next((r for r, x in env.parties(noeud) if x == chaine[k + 1][0]), None)
-        if role is None:
-            rec.faire(f"lire #{cible}")
+        noeud, enfant = chaine[k][0], chaine[k + 1][0]
+        role = next((r for r, x in env.parties(noeud) if x == enfant), None)
+        if role is not None:
+            rec.faire(f"lire #{noeud} {role}")
+            continue
+        if any(x == enfant for _, x in env.delies(noeud)):
+            if env.courant != noeud:
+                rec.faire(f"lire #{noeud}")
+            if f"#{enfant}" in presents(env):
+                if enfant == cible:
+                    return
+                rec.faire(f"lire #{enfant}")
+                continue
+        rec.faire(f"lire #{cible}")
+        return
+
+
+def rendre_visibles(rec: Enregistreur, texte: str) -> None:
+    """Chaque nœud qu'une opération désigne et que la fenêtre ne montre pas est rendu visible par navigation (`aller_a`) ; une navigation
+    peut faire sortir un nœud déjà visible des VUS : on recommence, trois tours au plus (le calque en dernier, il est le plus souvent
+    sorti)."""
+    env = rec.env
+    neuf = re.match(r"<op>\s+(créer|créer_calque|renommer|copier)\s+(\$\d+)", texte)
+    reps = [r for r in dict.fromkeys(F.POINTEUR.findall(texte)) if not (neuf and r == neuf.group(2))]
+    dans = re.search(r"\bdans=([#$]\d+)", texte)
+    # les nœuds de la base d'abord (leur navigation passe par plusieurs nœuds, qui entrent dans les VUS), puis les neufs (`lire $k`, un
+    # pas chacun), le calque d'un `créer` en dernier
+    reps = sorted(reps, key=lambda r: (dans is not None and r == dans.group(1), r.startswith("$")))
+    for _ in range(3):
+        vus = presents(env)
+        absents = [r for r in reps if (n := env.noeud_du_repere(r)) is not None and f"#{n}" not in vus]
+        if not absents:
             return
-        rec.faire(f"lire #{noeud} {role}")
+        for r in absents:
+            aller_a(rec, env.noeud_du_repere(r), r)
+
+
+def texte_de_copie(env: Environnement, o: dict, ancien: int) -> str | None:
+    """Un `créer` de commit suivi de `remplacer #ancien $k` (même type, même calque) écrit en `copier $k #ancien` + les changements : par
+    rôle de rang, la différence des deux listes (`difflib`, de la fin vers le début : un retrait ou une insertion ne décale pas ce qui est
+    avant) ; un rôle simple changé, retiré, ajouté ; les attributs qui diffèrent. Rien si la copie ne redonne pas exactement les mêmes
+    parties et attributs (vérifié sur l'extension que l'environnement en ferait) ou si un attribut de l'ancien disparaît."""
+    import difflib
+    from code_python.operations import base_du_role
+    t = env.t
+    noeud = env.executeur.executeur.noeud
+    if env.type_de(ancien) != o["type"] or env.calque_de(ancien) != noeud(o["calque"]) or env.est_calque(ancien) or ancien in env.neuf_par_id:
+        return None
+    avant_simples, avant_rangs = {}, {}
+    for r, x in env.parties(ancien):
+        b, k = base_du_role(r)
+        if k is None:
+            avant_simples[r] = x
+        else:
+            avant_rangs.setdefault(b, []).append((k, x))
+    apres_simples, apres_rangs = {}, {}
+    for r, x in o["parties"]:
+        b, k = base_du_role(r)
+        if k is None:
+            apres_simples[r] = x
+        else:
+            apres_rangs.setdefault(b, []).append((k, x))
+    ref = lambda x: x if isinstance(x, str) else f"#{x}"      # noqa: E731
+    changements = []
+    for r in sorted(set(avant_simples) | set(apres_simples)):
+        if r not in apres_simples:
+            changements.append(f"-{r}")
+        elif avant_simples.get(r) != apres_simples[r]:
+            changements.append(f"{r}:{ref(apres_simples[r])}")
+    for b in sorted(set(avant_rangs) | set(apres_rangs)):
+        vieux = [x for _, x in sorted(avant_rangs.get(b, []))]
+        neuf = [x for _, x in sorted(apres_rangs.get(b, []))]
+        cles_v = [noeud(x) for x in vieux]
+        cles_n = [x if isinstance(x, str) else x for x in neuf]
+        for op, i1, i2, j1, j2 in reversed(difflib.SequenceMatcher(None, cles_v, cles_n, autojunk=False).get_opcodes()):
+            if op == "equal":
+                continue
+            if op == "replace" and i2 - i1 == j2 - j1:
+                changements += [f"{b}#{i1 + 1 + d}:{ref(neuf[j1 + d])}" for d in range(i2 - i1)]
+                continue
+            changements += [f"-{b}#{i}" for i in range(i2, i1, -1)]
+            changements += [f"+{b}#{i1 + 1 + d}:{ref(neuf[j1 + d])}" for d in range(j2 - j1)]
+    attributs_avant = {r: c for r, c in env.attributs_bruts(ancien)}
+    attributs_apres = dict(t.parties_d_attributs(o.get("attributs") or {}))
+    noms = {v: k for k, v in t.roles.items()}
+    voulus = {noms.get(r, "?"): c for r, c in attributs_apres.items()}
+    if set(attributs_avant) - set(voulus):
+        return None
+    texte_attributs = []
+    for cle, valeur in (o.get("attributs") or {}).items():
+        morceaux = t.parties_d_attributs({cle: valeur})
+        if any(attributs_avant.get(noms.get(r)) != c for r, c in morceaux):
+            texte_attributs.append(f"{cle}={valeur_en_texte(valeur)}")
+    texte = " ".join([f"<op> copier {o['id']} #{ancien}", *changements, *texte_attributs]).rstrip()
+    if o.get("texte") is not None:
+        import json
+        texte += f" texte⁼{json.dumps(o['texte'], ensure_ascii=False)}"
+    texte += " </op>"
+    # la vérification : l'extension de la copie redonne exactement les parties et les attributs du `créer`
+    try:
+        creation, bruts = env.etendre_copie(lire_copie(texte), ancien)
+    except (ValueError, IndexError, KeyError):
+        return None
+    obtenu = sorted([(t.role(r), noeud(x)) for r, x in creation["parties"]] + [(t.role(r), c) for r, c in bruts]
+                    + t.parties_d_attributs(creation["attributs"]))
+    attendu = sorted([(t.role(r), noeud(x)) for r, x in o["parties"]] + t.parties_d_attributs(o.get("attributs") or {}))
+    return texte if obtenu == attendu else None
 
 
 def morceaux_bornes(morceaux: list, taille: int = 15) -> list:
@@ -496,23 +627,21 @@ def solveur_commit(rec: Enregistreur, tache: dict) -> None:
     env = rec.env
     fichier = tache["but"]["cible"]
     rec.faire(f"lire #{fichier}")
+    remplaces = {o["nouveau"]: o["ancien"] for _, ops in tache["morceaux"] for o in ops
+                 if o["op"] == "remplacer" and isinstance(o["nouveau"], str) and isinstance(o["ancien"], int)}
     for portee, ops in morceaux_bornes(tache["morceaux"], 8):
         cible = portee if isinstance(portee, int) else fichier
-        partie = env.m.name(cible) if isinstance(portee, int) else f"{portee} neuve"
+        partie = env.m.name(cible) if isinstance(portee, int) else f"calque neuf {portee[1:]}"
         if cible != fichier:
             aller_a(rec, cible)
         rec.faire(f"ouvrir_sous_tâche modifier_portée #{cible} partie={valeur_en_texte(partie or '?')}")
         ok = True
         for o in ops:
-            texte = ecrire_op(o)
-            neuf = re.match(r"<op>\s+(créer|créer_calque|renommer)\s+(\$\d+)", texte)
-            for rep in dict.fromkeys(F.POINTEUR.findall(texte)):
-                if neuf and rep == neuf.group(2):
-                    continue
-                n = env.noeud_du_repere(rep)
-                presents = {e["repère"] for e in env.observer()["éléments"]}
-                if n is not None and f"#{n}" not in presents:
-                    aller_a(rec, n, rep)
+            texte = None
+            if o["op"] == "créer" and o["id"] in remplaces:   # un nœud de la base réécrit : sa copie avec les changements
+                texte = texte_de_copie(env, o, remplaces[o["id"]])
+            texte = texte or ecrire_op(o)
+            rendre_visibles(rec, texte)
             if not rec.faire(texte).startswith("ok"):
                 ok = False
                 break

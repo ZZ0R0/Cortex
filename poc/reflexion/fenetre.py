@@ -46,6 +46,7 @@ RESUMES_MONTRES = 3         # les trois derniers faits-résumés des sous-tâche
 A_FAIRE_MONTRES = 3
 VUS_MONTRES = 12            # les nœuds vus récemment, une ligne courte chacun : ce qu'on peut encore pointer
 LARGEUR_VU = 70
+LIGNES_DE_DELIES = 3        # la ligne « déliés » d'une vue : au plus 3 lignes
 POINTEUR = re.compile(r"(?<![\w#$])([#$]\d+)")
 TOKENISEUR = RACINE_POC / "data" / "modeles" / "interaction.tokeniseur.json"
 
@@ -96,6 +97,20 @@ def vue(env, n: int, lignes_max: int = LIGNES_DE_VUE) -> list[str]:
     parent = env.parent(n)
     if parent is not None:
         lignes.append(couper(f"  dans : #{parent[0]} {env.type_de(parent[0])} ({parent[1]})"))
+    delies = env.delies(n)
+    if delies:                                                # les parties que la version a déliées : encore pointables (§11.6)
+        morceaux, ligne = [], "  déliés :"
+        for k, (r, x) in enumerate(delies):
+            mot = f" #{x} ({r})"
+            if len(ligne) + len(mot) > LARGEUR:
+                morceaux.append(ligne)
+                ligne = "   "
+                if len(morceaux) == LIGNES_DE_DELIES:
+                    ligne = ""
+                    morceaux[-1] = couper(morceaux[-1] + f" … {len(delies) - k} de plus", LARGEUR)
+                    break
+            ligne += mot
+        lignes += morceaux + ([ligne] if ligne.strip() else [])
     parties = env.parties(n)
     rangs: dict[str, int] = {}
     for role, _ in parties:

@@ -226,6 +226,7 @@ def main() -> None:
     parser.add_argument("--processus", type=int, default=8)
     parser.add_argument("--limite", type=int, default=None, help="au plus ce nombre de tâches (essai)")
     parser.add_argument("--sans-commits", action="store_true")
+    parser.add_argument("--familles", default=None, help="seulement ces familles, séparées par des virgules (essai)")
     parser.add_argument("--sortie", type=Path, default=SORTIE)
     arguments = parser.parse_args()
     debut = time.perf_counter()
@@ -254,6 +255,8 @@ def main() -> None:
             p["cibles_pytest"] = [c for c in p["cibles_pytest"] if c.split("::")[0] not in lents]     # les fichiers lents : jamais
             taches.append({"id": f"commit:{p['sha'][:7]}:{p['chemin']}", "famille": "commit", "split": partage(p["chemin"]), "paquet": p,
                            "erreur": None, "N": 0, "fichier": p["chemin"]})
+    if arguments.familles:
+        taches = [t for t in taches if t["famille"] in arguments.familles.split(",")]
     if arguments.limite:
         taches = taches[:: max(1, len(taches) // arguments.limite)][:arguments.limite]
     arguments.sortie.mkdir(parents=True, exist_ok=True)

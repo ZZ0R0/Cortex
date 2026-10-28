@@ -47,8 +47,14 @@ SCHEMA_REFLEXION = "schéma:réflexion"
 PROFONDEUR_MAX = 3
 PAS_MAX = 1500
 PAS_MAX_PAR_TACHE = 80
-SORTES = ("lire", "appelants", "lecteurs", "chercher", "op", "ouvrir_sous_tâche", "rendre", "essayer", "rembobiner", "lancer_tests")
-VERBES = ("créer", "créer_calque", "lier", "délier", "remplacer", "renommer", "attribut", "texte")
+# (les sortes et les verbes ajoutés pour les tâches de recherche — `appelés`, `membres`, `copier` — sont en dernier : les indices des
+# sortes du jeu v1 ne bougent pas)
+SORTES = ("lire", "appelants", "lecteurs", "chercher", "op", "ouvrir_sous_tâche", "rendre", "essayer", "rembobiner", "lancer_tests",
+          "appelés", "membres")
+VERBES = ("créer", "créer_calque", "lier", "délier", "remplacer", "renommer", "attribut", "texte", "copier")
+# les verdicts de `rendre` : « fait » / « échec » (le but est atteint ou non) ; « lu » / « non_lu » (une vérification de lecteur : ce
+# site fait-il vivre le nom ?)
+VERDICTS_DE_RENDU = ("fait", "échec", "lu", "non_lu")
 FEUILLES = {"nom", "littéral", "natif", "variable", "module_externe", "membre_externe", "commentaire", "ligne_vide"}
 SYMBOLES = {"variable", "paramètre", "fonction", "classe", "nom_importé", "natif"}
 
@@ -67,6 +73,14 @@ BUTS = {
     "remplacer_appel": "remplacer « {ancien} » par « {nouveau} » dans l'appel {repère}",
     "appliquer_commit": "appliquer à {repère} le commit « {message} »",
     "modifier_portée": "modifier {repère} selon le commit (partie {partie})",
+    # les tâches de recherche (PLAN-REFLEXION §11) : le but ne dit ni où agir ni quoi écrire
+    "corriger_test": "le test « {nom} » échoue : trouver la fonction fautive (hors de tests/) et la corriger ; le test : {repère}",
+    "examiner_fonction": "chercher la faute dans {repère} : inverser ses opérateurs l'un après l'autre et relancer le test",
+    "essayer_correction": "inverser {repère} et relancer le test",
+    "retirer_si_mort": "« {nom} » ne serait lu nulle part : vérifier ses lecteurs ; s'il est mort, le retirer avec ses imports ; {repère}",
+    "vérifier_lecteur": "ce site fait-il vivre « {nom} » ? {repère}",
+    "corriger_ordre": "deux appelants de {repère} passent « {premier} » et « {second} » dans le mauvais ordre : les trouver et les corriger",
+    "vérifier_appel": "remettre « {premier} » et « {second} » dans l'ordre de la définition s'ils sont inversés dans {repère}",
 }
 SOUS_BUTS = {
     "ajouter_paramètre": ["mettre_à_jour_appel"],
@@ -74,9 +88,18 @@ SOUS_BUTS = {
     "remplacer_appels": ["créer_enveloppe", "remplacer_dans_fichier"],
     "remplacer_dans_fichier": ["remplacer_appel"],
     "appliquer_commit": ["modifier_portée"],
+    "corriger_test": ["examiner_fonction"],
+    "examiner_fonction": ["essayer_correction"],
+    "retirer_si_mort": ["vérifier_lecteur"],
+    "vérifier_lecteur": ["vérifier_lecteur"],          # un import : ses propres lecteurs, un cran plus bas
+    "corriger_ordre": ["vérifier_appel"],
 }
+# les nœuds qu'une correction peut inverser (le tableau INVERSES de `taches.py`)
+TYPES_INVERSABLES = {"comparaison", "opération_binaire", "opération_booléenne", "littéral"}
 CIBLE_DE_BUT = {"mettre_à_jour_appel": {"appel"}, "renommer_dans": TYPES_CALQUES, "créer_enveloppe": {"fonction"},
-                "remplacer_dans_fichier": {"fichier"}, "remplacer_appel": {"appel"}, "modifier_portée": None}
+                "remplacer_dans_fichier": {"fichier"}, "remplacer_appel": {"appel"}, "modifier_portée": None,
+                "examiner_fonction": {"fonction"}, "essayer_correction": TYPES_INVERSABLES, "vérifier_lecteur": {"nom", "nom_importé"},
+                "vérifier_appel": {"appel"}}
 TYPES_DE_FAITS = {
     "retour": "{action} → {verdict}[ : {détail}] (pas {pas})",
     "résultat": "{sous_tâche} : {verdict}[ — {détail}]",
@@ -89,7 +112,7 @@ TYPES_DE_FAITS = {
     **{f"but:{sorte}": gabarit for sorte, gabarit in BUTS.items()},
 }
 ROLES = ["action", "verdict", "détail", "pas", "étape", "version", "empreinte", "sous_tâche", "repère", "cible", "site", "nom", "valeur",
-         "ancien", "nouveau", "message", "partie", "sorte", "symbole", "exécuteur",
+         "ancien", "nouveau", "message", "partie", "sorte", "symbole", "exécuteur", "premier", "second",
          *[r for r in ROLES_D_EXECUTION if r not in ("verdict", "exécuteur", "version", "empreinte", "site")]]
 NOEUDS = {"cible", "site", "symbole"}            # les parties qui visent un nœud du code (les autres sont des valeurs)
 
@@ -263,6 +286,7 @@ class Neuf:
     attributs: dict
     est_calque: bool = False
     nom: str | None = None
+    bruts: list[tuple[str, int]] = field(default_factory=list)   # les attributs recopiés tels quels par `copier` : (attribut:clé, nœud valeur)
 
 
 @dataclass
@@ -354,7 +378,7 @@ class Environnement:
         """Le nom d'un nœud qui en a un : un calque (fonction, fichier…), un `nom`, un `paramètre`, une `variable`, un `nom_importé`."""
         if n in self.neuf_par_id:
             x = self.neuf_par_id[n]
-            return x.nom or x.attributs.get("nom")
+            return x.nom or x.attributs.get("nom") or next((self.m.name(c) for r, c in x.bruts if r == "attribut:nom"), None)
         if self.est_calque(n):
             return self.m.name(n)
         if self.t.type_de(n) in ("nom", "paramètre", "variable", "nom_importé", "natif", "attribut", "argument_nommé"):
@@ -422,7 +446,9 @@ class Environnement:
 
     def attributs(self, n: int) -> list[tuple[str, str]]:
         if n in self.neuf_par_id:
-            return [(k, str(v)) for k, v in self.neuf_par_id[n].attributs.items() if k != "nom"]
+            x = self.neuf_par_id[n]
+            return ([(r.removeprefix("attribut:"), self.m.name(c) or "?") for r, c in x.bruts if r != "attribut:nom"]
+                    + [(k, str(v)) for k, v in x.attributs.items() if k != "nom"])
         sortie = []
         brutes = self.m.parts(n) if self.m.is_compound(n) else [(r, c) for r, c, k in self.m.links_typed(n) if k > 0]
         for r, c in brutes:
@@ -465,6 +491,25 @@ class Environnement:
             role, _, rang = paire[0].partition("#")
             return (ordre.get(paire, 10 ** 6), role, int(rang) if rang.isdigit() else 0)
         return sorted([p for p, k in presentes.items() if k > 0], key=place)
+
+    def delies(self, n: int) -> list[tuple[str, int]]:
+        """Les parties de la base qu'une étape de la version a déliées de n et qui ne sont plus, dans la vue de n, liées sous aucun rôle :
+        (le rôle d'origine, le nœud). Un commit qui décale une instruction la délie de `corps#26` avant de la relier à `corps#27` ; entre
+        les deux, seule cette ligne la rend pointable (PLAN-REFLEXION §11.6)."""
+        if n in self.neuf_par_id:
+            return []
+        if not any(de == n for etape in self.etapes() for de, _, _ in etape.liens):
+            return []
+        presents = {x for _, x in self.parties(n)}
+        return [(r, x) for r, x in parties_de(self.t, n) if x not in presents]
+
+    def attributs_bruts(self, n: int) -> list[tuple[str, int]]:
+        """Les attributs d'un nœud tels qu'ils sont rangés (le nom du rôle `attribut:clé`, le nœud valeur), pour les recopier sans les
+        relire en texte (un entier reste un nombre, une notion une notion)."""
+        if n in self.neuf_par_id:
+            return list(self.neuf_par_id[n].bruts)
+        brutes = self.m.parts(n) if self.m.is_compound(n) else [(r, c) for r, c, k in self.m.links_typed(n) if k > 0]
+        return [(nom, c) for r, c in brutes if (nom := self.noms_de_role.get(r)) and nom.startswith("attribut:")]
 
     def nombre_d_appelants(self, f: int) -> int:
         if f not in self._appelants:
@@ -530,7 +575,7 @@ class Environnement:
                   "lire_partie_de": [k for k, e in enumerate(elements) if e["type"] not in FEUILLES and e["type"] is not None],
                   "lire_neuf": sorted(self.neufs, key=lambda x: int(x[1:])), "appelants": [], "lecteurs": [], "chercher": [], "créer": [], "créer_calque": [],
                   "lier": [], "délier": {}, "remplacer": {}, "renommer": [], "attribut": [], "lancer_tests": self.non_teste,
-                  "texte": [], "ouvrir_sous_tâche": {}})
+                  "texte": [], "ouvrir_sous_tâche": {}, "copier": [], "appelés": [], "membres": {}})
         avec_texte = self.tache.get("textes_permis", False)
         types_calques = {t for t, s in self.t.sortes_de_type.items() if s == "calque"}
         for k, e in enumerate(elements):
@@ -541,10 +586,17 @@ class Environnement:
             if not e["neuf"]:
                 if type_ in ("fonction", "classe"):
                     p["appelants"].append(k)
+                if type_ == "fonction":
+                    p["appelés"].append(k)
                 if type_ in SYMBOLES:
                     p["lecteurs"].append(k)
             if e["calque"]:
                 p["chercher"].append(k)
+                if g.contient.get(type_):
+                    p["membres"][k] = g.contient[type_]
+            elif g.roles.get(type_):
+                p["copier"].append(k)             # un nœud qui n'est pas un calque se recopie avec des changements
+            if e["calque"]:
                 if g.contient.get(type_):
                     p["créer"].append(k)
                     if any(c in types_calques for c in g.contient[type_]):
@@ -708,6 +760,10 @@ class Environnement:
         dans = self._dans(mots)
         t0 = time.perf_counter()
         occurrences = sorted(self.m.sources_in_family(s, self.t.stats, self.t.role("référence")), key=lambda o: (self.m.span(o) or (0, 0, 0))[1])
+        # les imports qui le nomment (`from x import s` : un `nom_importé` relié à s par `importe`), après les occurrences, par fichier
+        importateurs = sorted(self.m.sources_in_family(s, self.t.stats, self.t.role("importe")),
+                              key=lambda i: (self.monde.chemin_du_fichier(self.t.calque_fichier(i) or 0), i))
+        occurrences += [i for i in importateurs if i not in occurrences]
         cout["takalaya"] += round((time.perf_counter() - t0) * 1e6)
         if dans is None and "portées" in mots:
             portees = list(dict.fromkeys(portee_de(self, o) for o in occurrences))
@@ -729,8 +785,42 @@ class Environnement:
         self._vu(trouve)
         return "ok", f"#{trouve} {self.type_de(trouve)} [{' › '.join(self.chemin(trouve))}]"
 
+    def action_appelés(self, texte: str, cout: dict):
+        """`appelés #f` : les fonctions que les appels de f désignent (liens `appelle` des appels rangés dans f, ou dans une lambda ou une
+        compréhension de f), une par fonction, dans l'ordre de leur premier appel ; une classe appelée compte par son `__init__`. Écrites
+        comme faits `à_faire` ; le retour dit combien d'appels de f n'ont pas de cible (une méthode sur une valeur de type inconnu)."""
+        mots = texte.split()
+        f = self._pointeur(mots[1])
+        if self.type_de(f) != "fonction" or self.est_neuf(f):
+            return "erreur", f"#{f} n'est pas une fonction de la base"
+        t0 = time.perf_counter()
+        cibles, sans_cible = appeles(self, f)
+        cout["takalaya"] += round((time.perf_counter() - t0) * 1e6)
+        n = self._ecrire_a_faire(cibles, None, "fonction")
+        return "ok", f"{n} fonctions appelées écrites comme faits à_faire ; {sans_cible} appels sans cible connue"
+
+    def action_membres(self, texte: str, cout: dict):
+        """`membres #c type [clé=valeur]` : les nœuds de ce type rangés dans le calque c (`version_calque_members`, à travers la version),
+        filtrés par un attribut s'il est donné, dans l'ordre du texte ; écrits comme faits `à_faire`.
+
+        Exemple : `membres #2229 opération_binaire opérateur=+` → les additions de la fonction #2229."""
+        mots = texte.split()
+        c, type_ = self._pointeur(mots[1]), mots[2]
+        if type_ not in self.t.types:
+            return "erreur", f"type inconnu : {type_}"
+        filtre = dict(x.split("=", 1) for x in mots[3:])
+        t0 = time.perf_counter()
+        noeuds = self.m.version_calque_members(self.v_code, c, self.t.types[type_])
+        cout["takalaya"] += round((time.perf_counter() - t0) * 1e6)
+        noeuds = [n for n in noeuds if all(self.t.attribut(n, k) == v for k, v in filtre.items())]
+        noeuds = sorted(noeuds, key=lambda n: ((self.m.span(n) or (0, 10 ** 9, 0))[1], n))
+        n = self._ecrire_a_faire(noeuds, None, "membre")
+        return "ok", f"{n} {type_} écrits comme faits à_faire" + (f" ({' '.join(mots[3:])})" if filtre else "")
+
     def action_op(self, texte: str, cout: dict):
         t0 = time.perf_counter()
+        if texte.split()[1:2] == ["copier"]:
+            return self.copier(texte, cout)
         try:
             o = lire_op(texte)
         except (ValueError, IndexError, KeyError) as erreur:
@@ -786,6 +876,96 @@ class Environnement:
         elif o["op"] == "texte":
             e.fichiers.add(self.fichier_de(noeud(o["nœud"])))
 
+    def copier(self, texte: str, cout: dict):
+        """`<op> copier $k #n [rôle:nœud] [+rôle#r:nœud] [-rôle] [clé=valeur] [texte⁼"…"] </op>` : un nœud neuf du type de n, rangé dans
+        le même calque, fait des parties et des attributs de n avec ces changements — `rôle:nœud` remplace (ou ajoute à la suite) la partie
+        de ce rôle, `+rôle#r:nœud` l'insère au rang r (les rangs suivants montent d'un cran), `-rôle#r` la retire (ils descendent),
+        `clé=valeur` change un attribut. L'opération est écrite en `créer` complet pour l'exécuteur (`code_python/differences.py`) : la
+        fenêtre n'a pas à montrer chaque partie recopiée, seulement n et ce qui change (PLAN-REFLEXION §11.6).
+
+        Exemple : `<op> copier $5 #446043 mot_clé#1:$4 </op>` — l'appel #446043 avec un mot-clé de plus ; `<op> copier $1 #2242
+        opérateurs#1="<=" </op>` — la comparaison `x < LIMITE` écrite `x <= LIMITE`."""
+        t0 = time.perf_counter()
+        try:
+            o = lire_copie(texte)
+            ex = self.executeur.executeur
+            for _, _, x in o["changements"]:
+                if isinstance(x, str) and x not in ex.neufs:
+                    return "erreur", f"{x} inconnu"
+            if isinstance(o["source"], str) and o["source"] not in ex.neufs:
+                return "erreur", f"{o['source']} inconnu"
+            source = ex.noeud(o["source"])
+            creation, bruts = self.etendre_copie(o, source)
+        except (ValueError, IndexError, KeyError) as erreur:
+            return "erreur", f"copie illisible ({erreur})"
+        t1 = time.perf_counter()
+        try:
+            cree = ex.appliquer_une({**creation, "parties": creation["parties"] + [list(b) for b in bruts]})
+        except Exception as erreur:  # noqa: BLE001 — un refus du schéma est un résultat
+            return "erreur", self.lisible(str(erreur)[:200])
+        t2 = time.perf_counter()
+        cout["lecture"] += round((t1 - t0) * 1e6)
+        cout["takalaya"] += round((t2 - t1) * 1e6)
+        x = Neuf(cree, o["id"], creation["type"], creation["calque"], [(r, ex.noeud(c)) for r, c in creation["parties"]],
+                 dict(creation["attributs"]), bruts=bruts)
+        self.neufs[o["id"]] = x
+        self.neuf_par_id[cree] = x
+        self.ouvert.neufs.append(o["id"])
+        self.ouvert.fichiers.add(self.fichier_de(x.calque))
+        self._vu(cree)
+        self._oublier_les_courts()
+        self.ouvert.ecritures += 1
+        self.modifications += 1
+        return "ok", f"{o['id']} = #{cree}"
+
+    def etendre_copie(self, o: dict, source: int) -> tuple[dict, list[tuple[str, int]]]:
+        """La copie en `créer` : (l'opération, les attributs recopiés tels quels). Les parties de rang d'un même rôle sont tenues en liste
+        (le rang = la place) ; les changements s'appliquent dans l'ordre écrit."""
+        if self.est_calque(source):
+            raise ValueError(f"#{source} est un calque (un calque se crée par créer_calque)")
+        simples: dict[str, object] = {}
+        rangs: dict[str, list] = {}
+        for role, x in self.parties(source):
+            base, _, rang = role.partition("#")
+            if rang.isdigit():
+                rangs.setdefault(base, []).append((int(rang), x))
+            else:
+                simples[role] = x
+        rangs = {b: [x for _, x in sorted(l)] for b, l in rangs.items()}
+        for mode, role, x in o["changements"]:
+            base, _, rang = role.partition("#")
+            if not rang.isdigit():
+                if mode == "-":
+                    del simples[role]
+                else:
+                    simples[role] = x
+                continue
+            liste, k = rangs.setdefault(base, []), int(rang) - 1
+            if mode == "-":
+                del liste[k]
+            elif mode == "+":
+                if k > len(liste):
+                    raise IndexError(f"{role} : rang au-delà de {len(liste) + 1}")
+                liste.insert(k, x)
+            elif k < len(liste):
+                liste[k] = x
+            elif k == len(liste):
+                liste.append(x)
+            else:
+                raise IndexError(f"{role} : rang au-delà de {len(liste) + 1}")
+        parties = [[r, x] for r, x in simples.items()] + [[f"{b}#{k}", x] for b, l in rangs.items() for k, x in enumerate(l, 1)]
+        changes = {f"attribut:{c}" for c in o["attributs"]}
+        bruts = [(r, c) for r, c in self.attributs_bruts(source) if r not in changes]
+        if source in self.neuf_par_id:                       # les attributs écrits en texte d'un nœud neuf
+            attributs = {**{k: v for k, v in self.neuf_par_id[source].attributs.items() if f"attribut:{k}" not in changes}, **o["attributs"]}
+        else:
+            attributs = dict(o["attributs"])
+        creation = {"op": "créer", "id": o["id"], "type": self.type_de(source), "calque": self.calque_de(source), "parties": parties,
+                    "attributs": attributs}
+        if o.get("texte") is not None:
+            creation["texte"] = o["texte"]
+        return creation, bruts
+
     def fichier_de(self, n: int) -> int | None:
         if n in self.neuf_par_id:
             x = self.neuf_par_id[n]
@@ -828,7 +1008,7 @@ class Environnement:
     def action_rendre(self, texte: str, cout: dict):
         mots = texte.split(None, 2)
         verdict = mots[1] if len(mots) > 1 else "fait"
-        if verdict not in ("fait", "échec"):
+        if verdict not in VERDICTS_DE_RENDU:
             return "erreur", f"verdict inconnu : {verdict}"
         if self.ouvert.ecritures:
             return "erreur", "l'essai en cours n'est pas vide : essayer ou rembobiner d'abord"
@@ -905,6 +1085,64 @@ class Environnement:
         """Jette la version du code et celle de la tâche : la base revient à son état d'avant la tâche."""
         self.m.drop_version(self.v_code)
         self.journal.fermer()
+
+
+def lire_copie(texte: str) -> dict:
+    """Le texte d'une copie (`<op> copier $k #n … </op>`, voir `Environnement.copier`) en dict : id, source, changements (mode « = »,
+    « + » ou « - », rôle, nœud), attributs, texte. Une forme illisible lève `ValueError`.
+
+    Exemple : `<op> copier $3 #12 +argument#1:$2 -mot_clé#2 niveau=1 </op>` → {"id": "$3", "source": 12, "changements": [("+",
+    "argument#1", "$2"), ("-", "mot_clé#2", None)], "attributs": {"niveau": 1}, "texte": None}."""
+    import json
+    from code_python.convention import ROLE_PARTIE, jetons, lire_reference, texte_en_valeur
+    corps = texte.strip().removeprefix("<op>").removesuffix("</op>")
+    j = jetons(corps)
+    if len(j) < 3 or j[0] != "copier":
+        raise ValueError("copie : copier $k #n …")
+    o = {"op": "copier", "id": j[1], "source": lire_reference(j[2]), "changements": [], "attributs": {}, "texte": None}
+    if not (o["id"].startswith("$") and o["id"][1:].isdigit()):
+        raise ValueError(f"nom neuf illisible : {o['id']}")
+    for x in j[3:]:
+        if x.startswith("texte⁼"):
+            o["texte"] = json.loads(x[len("texte⁼"):])
+        elif x.startswith("-") and ":" not in x and "=" not in x:
+            o["changements"].append(("-", x[1:], None))
+        elif x.startswith("+") and ROLE_PARTIE.match(x[1:]):
+            r, n = ROLE_PARTIE.match(x[1:]).groups()
+            o["changements"].append(("+", r, lire_reference(n)))
+        elif ROLE_PARTIE.match(x):
+            r, n = ROLE_PARTIE.match(x).groups()
+            o["changements"].append(("=", r, lire_reference(n)))
+        elif "=" in x:
+            k, v = x.split("=", 1)
+            o["attributs"][k] = texte_en_valeur(v)
+        else:
+            raise ValueError(f"argument illisible : {x}")
+    return o
+
+
+def appeles(env: "Environnement", f: int) -> tuple[list[int], int]:
+    """Les fonctions que les appels de f désignent (voir `Environnement.action_appelés`) et le nombre d'appels sans cible. Un appel est
+    « de f » quand le premier calque fonction ou classe au-dessus de lui est f (une lambda, une compréhension de f en font partie)."""
+    t, m = env.t, env.m
+    fichier = t.calque_fichier(f)
+    appelle = t.role("appelle")
+    cibles, sans_cible = [], 0
+    appels = [a for a in t.noeuds_du_fichier.get(fichier, ()) if t.type_de(a) == "appel"]
+    for a in sorted(appels, key=lambda a: ((m.span(a) or (0, 0, 0))[1], a)):
+        proprietaire = next((c for c in m.calque_path(a)[1:] if t.type_de(c) in ("fonction", "classe") and not m.is_compound(c)), None)
+        if proprietaire != f:
+            continue
+        vers = [c for c, k in m.links_in_family(a, t.stats, appelle) if k > 0]
+        if not vers:
+            sans_cible += 1
+        for c in vers:
+            if t.type_de(c) == "classe":
+                init = m.resolve_name("__init__", c)
+                c = init if init is not None and m.calque_parent(init) == c else None
+            if c is not None and c != f and t.type_de(c) == "fonction" and c not in cibles:
+                cibles.append(c)
+    return cibles, sans_cible
 
 
 def portee_de(env: Environnement, occurrence: int) -> int:
