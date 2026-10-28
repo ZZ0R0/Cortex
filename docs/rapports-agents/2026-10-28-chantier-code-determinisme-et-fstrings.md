@@ -235,8 +235,38 @@ Aujourd'hui : l'analyseur fait (a) pour lui-même, la version fait (b) ; la ques
   coupés (seuls l'appel, la liste, les paramètres, l'import) ; un commentaire de fin de ligne n'entre pas dans la largeur mesurée.
 - Les trois questions du §4.
 
-## 4. Commits
+## 4. Les questions pour l'utilisateur
 
-- Cortex : `097bc42` (pas 1) ; pas 2 (ce commit).
-- takalaya (branche `code2`, poussée sur `main`) : `47b7d3b`, `b9cd2a6`, `1bf761f` (D125, D126, T11.61, T11.62). Le module de ce chantier
-  `poc/data/code_python/v3/takalaya.so` = `1bf761f` ; l'ancien gardé en `takalaya.b27fd17.so`.
+1. **Couper les nœuds neufs trop larges ?** (`🔸`, §2.3) Codé et posé par défaut comme demandé (`unparse` : la largeur des lignes
+   voisines, au moins 79 ; `pep8` : 79 ; forme alignée). La mesure dit que garder une ligne redonne plus souvent le texte d'après :
+   CommitPackFT 26 621 identiques sans coupure contre 26 447 coupés (`unparse`), 26 628 contre 26 281 (`pep8`) ; git 95 contre 96
+   (`unparse`), 103 contre 78 (`pep8`). `largeur: None` dans `schema.STYLES` remet la ligne unique.
+2. **Un nom lié deux fois** (§2.4) : (a) la version crée la `variable` comme l'analyseur, ou (b) l'analyseur garde le premier symbole
+   comme la version.
+3. **Le style** (`unparse` / `pep8`) et **la profondeur de l'invalidation** : inchangés (rapports précédents).
+
+## 5. Les chiffres finaux du jeu de modifications (régénéré avec les défauts, module `5a54164`)
+
+| | avant ce travail (rapport précédent) | après |
+|---|---|---|
+| CommitPackFT `unparse` : seules opérations / textes des nœuds neufs / mise en forme (sur 35 094) | 25 879 / 3 400 / 5 815 | **26 449** / 3 555 / 5 090 |
+| CommitPackFT `unparse` : octets de texte donnés / fichiers à texte entier | 6,74 Mo / 1 000 | **5,65 Mo / 238** |
+| CommitPackFT `pep8` : seules opérations | 25 971 | 26 281 |
+| git `unparse` : seules opérations / textes / mise en forme (sur 331) | 92 / 56 / 183 | **96** / 55 / 180 |
+| git `pep8` : seules opérations | 99 | 78 (la coupure à 79 colonnes) |
+| convention en texte : rejeu exact | 35 094 / 35 094 ; 331 / 331 | **35 094 / 35 094 ; 331 / 331** |
+| rendu par les seules opérations : erreurs de syntaxe / autre sens (CommitPackFT) | 258 / 110 (mesuré au départ) | **58 / 38** |
+| `vers_v3.py` : aller-retour, portée, questions | 238 / 238, 157 541 / 157 541, 300 / 300 | **242 / 242, 162 960 / 162 960, 300 / 300** |
+| poc/ par les seules règles : même arbre `ast` ; lignes perdues | 241 / 241 ; 8 870 | **242 / 242 ; 8 594** (dont coupées 5 847) |
+| déterminisme de l'analyse (4 lancements, CommitPackFT) | 38 à 1 125 fichiers différents | **0** |
+| takalaya `cargo test` / Cortex `pytest -k "code_python or reflexion or pilote"` | 188 / — | **194** / 148 verts, 6 sautés |
+
+## 6. Commits
+
+- Cortex : `097bc42` (pas 1, déterminisme), `d6b3fb9` (pas 2, rendus faux et f-strings), `28cf6cd` (pas 3, coupure ; PLAN-AGENT §11.11,
+  §11.12), puis ce rapport final.
+- takalaya (branche `code2`, poussée sur `main`, arbre retiré à la fin) : `47b7d3b`, `b9cd2a6`, `1bf761f` (D125, D126, T11.61, T11.62) ;
+  `ecf6865`, `d4e5764`, `5a54164` (D131, T11.63 ; le numéro D127 de ses deux premiers messages est devenu D131 : D127 à D130 sont ceux de
+  l'écriture). Le module `poc/data/code_python/v3/takalaya.so` = `5a54164` ; gardés : `takalaya.b27fd17.so`, `takalaya.1bf761f.so`.
+- Note pour l'agent de la réflexion : son module figé (`02e3c8d`) n'a ni D125, D126 ni D131 ; `code_python` lui écrit les gabarits sans
+  coupure (repli), mais les rendus de D125 et D126 ne sont que dans `1bf761f` et après.
