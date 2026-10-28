@@ -90,6 +90,12 @@ def assembler(pas: list[dict], appareil) -> dict:
             "choisi": t(choisi), "sortes": t(sortes), "contextes": t(contextes), "masque_d": t(masque_d, torch.bool)}
 
 
+def traits_des(dossier: Path) -> list[str]:
+    """Les traits de l'état avec lesquels les démonstrations ont été faites (`traits.json`, vide avant le 28 octobre)."""
+    f = Path(dossier) / "traits.json"
+    return json.loads(f.read_text(encoding="utf-8")) if f.exists() else []
+
+
 def evaluer(reseau, pas: list[dict], appareil, lot: int = 256) -> dict:
     reseau.eval()
     total = {"décisions": 0, "décisions justes": 0, "actions": 0, "actions justes": 0}
@@ -171,7 +177,8 @@ def main() -> None:
             meilleur = mesure["actions justes %"]
             MODELES.mkdir(parents=True, exist_ok=True)
             torch.save({"config": reseau.config, "état": reseau.state_dict(), "époque": epoque + 1, "taille": arguments.taille,
-                        "démonstrations": str(arguments.demonstrations)}, MODELES / f"{nom}.pt")
+                        "démonstrations": str(arguments.demonstrations), "traits": traits_des(arguments.demonstrations)},
+                       MODELES / f"{nom}.pt")
     journal["secondes"] = round(time.perf_counter() - debut)
     journal["meilleur dev actions justes %"] = meilleur
     MESURES.mkdir(parents=True, exist_ok=True)

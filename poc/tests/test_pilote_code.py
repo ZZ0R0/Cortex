@@ -243,6 +243,52 @@ def test_le_reseau_rend_en_boucle_les_scores_du_lot(monde, outils):
 
 
 @sur_le_gel
+def test_l_inference_rapide_rend_les_scores_du_modele(monde, outils):
+    """`code_rapide` (décodeur à clés gardées, plongements des lignes gardés, décisions forcées entrées avec la suivante) rend, décision
+    par décision, les scores que `PiloteCode` rend en lot, à 1e-4 ; et les mêmes deux fois de suite (le cache des lignes ne change rien)."""
+    import numpy as np
+    import torch
+    from pilote.code_entrainer import assembler
+    from pilote.code_modele import PiloteCode
+    from pilote.code_rapide import Rapide
+    pas = demonstrations_d_une_tache(monde, outils)
+    torch.manual_seed(0)
+    r = PiloteCode(len(outils["vocabulaire"].symboles), outils["jetons"].tok.get_vocab_size(), d=32, couches=2, couches_decodeur=2, tetes=2)
+    r.eval()
+    rapide = Rapide(r)
+    for p in sorted(pas, key=lambda x: -len(x["decisions"]))[:6]:
+        lot = assembler([p], "cpu")
+        with torch.no_grad():
+            scores, _ = r.scores_du_lot(lot)
+        for _ in range(2):
+            etape = rapide.pas(np.asarray(p["lignes"], dtype=np.int64))
+            etape.hors(np.asarray(p["hors"], dtype=np.int64))
+            debut, precedent = 0, None
+            for j, (sorte, contexte, cands, cibles) in enumerate(p["decisions"]):
+                etape.ajouter(sorte, contexte, precedent)
+                if len(cands) == 1 and j > 0:
+                    V = etape.vecteurs(np.asarray(cands, dtype=np.int64))
+                else:
+                    s, V = etape.scorer(np.asarray(cands, dtype=np.int64))
+                    assert torch.allclose(s, scores[debut:debut + len(cands)], atol=1e-4), j
+                precedent = V[cibles[0]]
+                debut += len(cands)
+
+
+def test_les_premiers_jetons_d_un_texte_long():
+    """`Jetons.premiers` (un préfixe découpé, ses deux derniers pré-jetons écartés) rend les n premiers jetons du texte entier."""
+    from pilote.code_etat import Jetons
+    from pilote.jetons import apprendre
+    textes = ["échec : contrôle : échec — 3 sur 4 : #325666 l. 366, #326300 l. 449 ; compilation : ok — 2 fichiers ; pytest : "
+              + "réussi 29, sauté 11 " * 40, "def f(x):\n    return x  " * 60, "a" * 900 + " b c", "x   y " * 300, "(" * 500]
+    tok = apprendre(textes, None, taille=300)
+    j = Jetons(tok)
+    for t in textes:
+        for n in (1, 6, 16):
+            assert j.premiers(t, n) == tok.encode(t).ids[:n], (t[:40], n)
+
+
+@sur_le_gel
 def test_un_reseau_entraine_sur_une_tache_la_resout_seul(outils, tmp_path):
     import torch
     from reflexion.environnement import Environnement

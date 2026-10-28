@@ -196,13 +196,35 @@ class Jetons:
         self.tok = tokeniseur
         self.cache: dict[str, list[int]] = {}
 
+    COUPE = 160                # caractères lus d'abord d'un texte long (un retour de pytest : plusieurs milliers de caractères)
+
     def __call__(self, texte: str | None, n: int) -> list[int]:
         if not texte:
             return [0] * n
-        if texte not in self.cache:
-            self.cache[texte] = self.tok.encode(texte).ids
-        ids = self.cache[texte][:n]
+        cle = (texte, n)
+        if cle not in self.cache:
+            self.cache[cle] = self.premiers(texte, n)
+        ids = self.cache[cle]
         return ids + [0] * (n - len(ids))
+
+    def premiers(self, texte: str, n: int) -> list[int]:
+        """Les n premiers jetons de `texte`, sans découper tout le texte (0,7 µs par caractère : 2 ms pour un retour de 3 000 caractères,
+        mesuré le 28 octobre). Le BPE ne fusionne jamais à travers deux pré-jetons (ponctuation isolée, puis l'expression de ByteLevel,
+        dont seul le dernier ou l'avant-dernier pré-jeton d'un préfixe peut différer de celui du texte entier : `\\s+(?!\\S)` regarde un
+        caractère plus loin) : les jetons d'un préfixe qui finissent avant le début de son avant-dernier pré-jeton sont ceux du texte
+        entier. S'il y en a au moins n, ce sont les n premiers ; sinon le préfixe double, jusqu'au texte entier."""
+        coupe = self.COUPE
+        while coupe < len(texte):
+            prefixe = texte[:coupe]
+            pre = self.tok.pre_tokenizer.pre_tokenize_str(prefixe)
+            if len(pre) >= 3:
+                sur = pre[-2][1][0]
+                e = self.tok.encode(prefixe)
+                ids = [i for i, (_, fin) in zip(e.ids, e.offsets) if fin <= sur]
+                if len(ids) >= n:
+                    return ids[:n]
+            coupe *= 2
+        return self.tok.encode(texte).ids[:n]
 
 
 # ═══════════════════════════════ l'état ═══════════════════════════════
@@ -219,6 +241,19 @@ def mots_d_un_retour(texte: str) -> str:
     return re.sub(r"[#$]\d+", " ", texte)
 
 
+def caches_du_pilote(env) -> dict:
+    """Les lectures gardées par le pilote sur un environnement (voir `Etat.lu`) : posées sur l'objet de l'environnement, elles vivent
+    autant que la tâche. `seuil` : le plus petit id neuf vu — les ids de la base sont en dessous (2³¹ dans l'environnement refondu,
+    D112 ; dans le gel v1, les ids neufs viennent après ceux de la base)."""
+    caches = getattr(env, "_caches_du_pilote", None)
+    if caches is None:
+        import sys
+        premier = getattr(sys.modules.get(type(env).__module__), "PREMIER_ID_DE_VERSION", None)
+        caches = {"base": {}, "version": {}, "modifications": None, "seuil": premier if premier is not None else float("inf")}
+        env._caches_du_pilote = caches
+    return caches
+
+
 @dataclass
 class Element:
     ligne: list[int]
@@ -231,8 +266,12 @@ class Etat:
     """L'état présenté au réseau à un pas (voir l'en-tête du module) : `elements` (lignes d'entiers de largeur `LARGEUR_LIGNE`),
     `index_du_noeud` (nœud → élément), `valeurs` (les éléments qui sont des valeurs du but : (clé, texte, élément))."""
 
-    def __init__(self, env, obs: dict, vocabulaire: Vocabulaire, jetons: Jetons):
+    def __init__(self, env, obs: dict, vocabulaire: Vocabulaire, jetons: Jetons, traits: frozenset = frozenset()):
         self.env, self.obs, self.v, self.j = env, obs, vocabulaire, jetons
+        self.traits = traits
+        self._lus: dict[int, tuple] = {}
+        # les nœuds de la base dont une étape de la version a lié ou délié une partie (`env.parties` diffère alors de la base)
+        self._sources_des_liens = {de for etape in env.etapes() for de, _, _ in etape.liens}
         self.elements: list[Element] = []
         self.index_du_noeud: dict[int, int] = {}
         self.valeurs: list[tuple[str, str, int]] = []
@@ -253,12 +292,13 @@ class Etat:
         résultats montrés, 6 rang parmi les vus, 7 profondeur du cadre dont il est la cible, 8 nombre de parties, 9 nombre d'appelants."""
         env, c = self.env, self._contexte
         base, rang = role_et_rang(role)
+        neuf, calque, remplace, type_, appelants, nombre_de_parties, nom, court, fichier = lu = self.lu(n)
         d = drapeaux
-        if env.est_neuf(n):
+        if neuf:
             d |= D_NEUF
-        if env.est_calque(n):
+        if calque:
             d |= D_CALQUE
-        if env.remplacant(n) is not None:
+        if remplace:
             d |= D_REMPLACE
         if n == env.courant:
             d |= D_COURANT
@@ -276,28 +316,66 @@ class Etat:
             d |= D_DANS_UN_ECHEC
         if n == env.cadre.site:
             d |= D_SITE_DU_CADRE
-        fichier = self._fichier(n)
         if fichier is not None and fichier == c["fichier_du_cadre"]:
             d |= D_FICHIER_DU_CADRE
         if fichier is not None and fichier == c["fichier_de_la_racine"]:
             d |= D_FICHIER_DE_LA_RACINE
         age, verdict = c["retours"].get(n, (0, None))
-        type_ = env.type_de(n)
-        appelants = env.nombre_d_appelants(n) if type_ in ("fonction", "classe") and not env.est_neuf(n) else 0
-        try:
-            nombre_de_parties = len(env.parties(n)) if type_ not in (None,) else 0
-        except Exception:  # noqa: BLE001 — un nœud sans parties lisibles
-            nombre_de_parties = 0
         profondeur_vue = 3 if n == env.courant else (2 if "/" in role else 1 if role else 0)
         return self.ligne(genre, [f"type:{type_}" if type_ else None, f"rôle:{base}" if base else None,
                                   c["sorte_de_cible"].get(n), f"verdict:{verdict}" if verdict else None],
                           [position + 1, rang, profondeur_vue, age, c["a_faire"].get(n, 0), c["rendus"].get(n, 0), c["vus"].get(n, 0),
-                           c["cibles"].get(n, -1) + 1, seau(nombre_de_parties), seau(appelants)],
-                          d, env.nom_de(n), env.court(n))
+                           c["cibles"].get(n, -1) + 1, seau(nombre_de_parties), seau(appelants)]
+                          + ([nom_du_but(nom, c["valeurs_du_cadre"])] if "nom_du_but" in self.traits else []),
+                          d, nom, court)
+
+    def lu(self, n: int) -> tuple:
+        """Ce que l'environnement dit d'un nœud, hors du contexte du pas : (neuf, calque, remplacé, type, appelants, nombre de parties,
+        nom, texte court, fichier). Lu une fois par pas (`_lus`). Ce qui ne change jamais pour un nœud de la base (son type, s'il est un
+        calque, son fichier, ses appelants, son nom, ses parties dans la base) est gardé sur l'environnement (`caches_du_pilote`) pour toute
+        la tâche ; le nombre de parties n'est relu par `env.parties` que si une étape de la version a lié ou délié une partie de ce nœud
+        (c'est le seul cas où `parties` diffère de la base) ; le texte court vient de `env.court` (que l'environnement garde lui-même
+        jusqu'à l'écriture qui le touche)."""
+        x = self._lus.get(n)
+        if x is None:
+            x = self._lus[n] = self._lire(n)
+        return x
+
+    def _lire(self, n: int) -> tuple:
+        env = self.env
+        caches = caches_du_pilote(env)
+        neuf = env.est_neuf(n)
+        if neuf:
+            caches["seuil"] = min(caches["seuil"], n)
+        base = not neuf and n < caches["seuil"]
+        fixe = caches["base"].get(n) if base else None
+        if fixe is None:
+            calque = env.est_calque(n)
+            type_ = env.type_de(n)
+            appelants = env.nombre_d_appelants(n) if type_ in ("fonction", "classe") and not neuf else 0
+            fixe = (calque, type_, appelants, self._fichier_lu(n), env.nom_de(n), self._nombre_de_parties(n, type_))
+            if base:
+                caches["base"][n] = fixe
+        calque, type_, appelants, fichier, nom, parties = fixe
+        if base and n in self._sources_des_liens:
+            parties = self._nombre_de_parties(n, type_)
+        return (neuf, calque, env.remplacant(n) is not None, type_, appelants, parties, nom, env.court(n), fichier)
+
+    def _nombre_de_parties(self, n: int, type_: str | None) -> int:
+        try:
+            return len(self.env.parties(n)) if type_ not in (None,) else 0
+        except Exception:  # noqa: BLE001 — un nœud sans parties lisibles
+            return 0
+
+    def type_de(self, n: int) -> str | None:
+        return self.lu(n)[3]
 
     def _fichier(self, n: int | None) -> int | None:
         if n is None:
             return None
+        return self.lu(n)[8]
+
+    def _fichier_lu(self, n: int) -> int | None:
         try:
             return self.env.fichier_de(n)
         except Exception:  # noqa: BLE001 — une notion, un nœud sans fichier
@@ -344,7 +422,12 @@ class Etat:
                 if verdict == "échec" and rep in detail:
                     echecs.add(n)
         vus = {n: k + 1 for k, n in enumerate(reversed(env.vus[-12:]))}
-        return {"cibles": cibles, "sorte_de_cible": sorte_de_cible, "symboles": symboles,
+        valeurs_du_cadre = []
+        if "nom_du_but" in self.traits:
+            from code_python.convention import valeur_en_texte
+            valeurs_du_cadre = [valeur_en_texte(x) for k, x in cadre.args.items()
+                                if k != "sorte" and k not in NOEUDS_DU_BUT and isinstance(x, str) and x]
+        return {"valeurs_du_cadre": valeurs_du_cadre, "cibles": cibles, "sorte_de_cible": sorte_de_cible, "symboles": symboles,
                 "fichier_du_cadre": self._fichier(cadre.cible), "fichier_de_la_racine": self._fichier(env.pile[0].cible),
                 "calque_du_courant": env.calque_de(courant) if courant is not None else None,
                 "parent_du_courant": parent[0] if parent else None,
@@ -416,6 +499,25 @@ class Etat:
         return [e.ligne for e in self.elements]
 
 
+TRAITS = ("nom_du_but",)       # les traits que l'état peut ajouter (choisis à la fabrication des démonstrations, gardés avec le modèle)
+
+
+def nom_du_but(nom: str | None, valeurs: list[str]) -> int:
+    """Le trait « nom du but » d'un nœud (catégorie 10 de sa ligne, PLAN-REFLEXION §14) : son nom est-il une valeur du but du cadre
+    courant ? 0 : non ; 1 + 2k : le nom EST la k-ième valeur (« debut » et `premier=debut`) ; 2 + 2k : le nom la porte comme mot de tête
+    ou de fin séparé par « _ » (« texte_source » et `premier=texte`, la règle de `recherche.va_avec`). Ce que l'ordre des arguments
+    demande de lire (« l'argument au rang 1 porte-t-il le nom du second paramètre ? »), sans comparer des jetons entre deux éléments."""
+    if not nom:
+        return 0
+    for k, x in enumerate(valeurs[:8]):
+        if nom == x:
+            return 1 + 2 * k
+    for k, x in enumerate(valeurs[:8]):
+        if nom.endswith("_" + x) or nom.startswith(x + "_"):
+            return 2 + 2 * k
+    return 0
+
+
 def sorte_d_une_action(action: str) -> str:
     """« <op> créer … » → « op:créer » ; « lire #3 » → « lire »."""
     if action.startswith("<op>"):
@@ -464,6 +566,13 @@ class Constructeur:
         self.g = env.grammaire
         self.v = etat.v
         self._index = {e["repère"]: k for k, e in enumerate(etat.obs["éléments"])}
+        # gardés le temps du pas (l'état ne change pas entre les décisions) : la première décision de chaque sorte (calculée par
+        # `sortes_permises`, reprise par `commencer`), les cibles de chaque rôle, les valeurs proposées
+        self._premieres: dict[str, Decision | None] = {}
+        self._cibles: dict[str, list[Candidat]] = {}
+        self._valeurs_communes: list[Candidat] | None = None
+        self._decision_courante: Decision | None = None
+        self._decision_a_jour = False
 
     # ── les sortes ──
     def sortes_permises(self) -> list[str]:
@@ -476,6 +585,7 @@ class Constructeur:
             self.commencer(s)
             if self._premiere_decision_possible():
                 sortie.append(s)
+            self._premieres[s] = self._decision_courante
         return sortie
 
     def _premiere_decision_possible(self) -> bool:
@@ -487,6 +597,8 @@ class Constructeur:
         self.choix: list[Candidat] = []
         self.etat_machine: dict = {"phase": 0}
         self._decision = None
+        self._decision_a_jour = sorte in self._premieres
+        self._decision_courante = self._premieres.get(sorte)
 
     # ── les listes ──
     def element_du_permis(self, k: int) -> int:
@@ -507,20 +619,31 @@ class Constructeur:
         """Les valeurs qu'un attribut ou un argument peut prendre : les valeurs des buts de la pile, les noms des nœuds de la fenêtre,
         les valeurs connues de cette clé (le vocabulaire du train). Plusieurs candidats peuvent porter le même texte (« False » du but et
         « False » connu) : la démonstration les vise tous."""
-        from code_python.convention import valeur_en_texte
         sortie = [Candidat(("valeur", texte), element=k, texte=texte) for _, texte, k in self.etat.valeurs]
         for texte in self.v.constantes.get(cle, []):
             sortie.append(Candidat(("valeur", texte), symbole=f"val:{cle}={texte}", texte=texte))
-        for k, n in enumerate(self.etat.visibles):
-            nom = self.env.nom_de(n)
-            if nom:
-                texte = valeur_en_texte(nom)
-                sortie.append(Candidat(("valeur", texte), element=k, symbole="mot:nom", texte=texte))
-        for k, n in enumerate(self.etat.visibles):            # les attributs des nœuds visibles (recopier `module_résolu=…`)
-            for a, x in self.attributs(n):
-                texte = valeur_en_texte(x)
-                sortie.append(Candidat(("valeur", texte), element=k, symbole=f"attr:{a}", texte=texte))
+        sortie += self._valeurs_des_visibles()
         return sortie[:CANDIDATS_MAX]
+
+    def _valeurs_des_visibles(self) -> list[Candidat]:
+        """Les noms des nœuds de la fenêtre, puis leurs attributs (recopier `module_résolu=…`) : la partie de `valeurs` qui ne dépend
+        pas de la clé, calculée une fois par pas."""
+        if self._valeurs_communes is None:
+            from code_python.convention import valeur_en_texte
+            sortie = []
+            for k, n in enumerate(self.etat.visibles):
+                nom = self.etat.lu(n)[6]
+                if nom:
+                    texte = valeur_en_texte(nom)
+                    sortie.append(Candidat(("valeur", texte), element=k, symbole="mot:nom", texte=texte))
+            for k, n in enumerate(self.etat.visibles):
+                for a, x in self.attributs(n):
+                    texte = valeur_en_texte(x)
+                    sortie.append(Candidat(("valeur", texte), element=k, symbole=f"attr:{a}", texte=texte))
+                if len(sortie) >= CANDIDATS_MAX:
+                    break
+            self._valeurs_communes = sortie
+        return self._valeurs_communes
 
     def valeurs_d_un_mot(self, cle: str) -> list[Candidat]:
         """Les valeurs qu'une action séparée par des blancs peut porter (`chercher NOM in #c`, `ouvrir_sous_tâche … clé=valeur`, `membres
@@ -546,7 +669,14 @@ class Constructeur:
 
     # ── la décision suivante ──
     def decision(self) -> Decision | None:
-        """La décision à prendre maintenant, ou rien si l'action est complète."""
+        """La décision à prendre maintenant, ou rien si l'action est complète. Calculée une fois par position de l'action (`choisir`
+        la relit)."""
+        if not self._decision_a_jour:
+            self._decision_courante = self._calculer_decision()
+            self._decision_a_jour = True
+        return self._decision_courante
+
+    def _calculer_decision(self) -> Decision | None:
         m, s, env, p = self.etat_machine, self.sorte, self.env, self.permis
         ph = m["phase"]
         if s in ("essayer", "rembobiner", "lancer_tests"):
@@ -628,7 +758,7 @@ class Constructeur:
                 cle = m["cle"]
                 if cle in NOEUDS_DU_BUT:
                     return Decision("noeud", [self.candidat_noeud(n) for n in self.etat.visibles
-                                              if env.type_de(n) is not None and not env.est_neuf(n)], f"clé:{cle}")
+                                              if self.etat.type_de(n) is not None and not self.etat.lu(n)[0]], f"clé:{cle}")
                 return Decision("valeur", self.valeurs_d_un_mot(cle), f"clé:{cle}")
             return None
         if s.startswith("op:"):
@@ -810,20 +940,24 @@ class Constructeur:
 
     def _cibles_du_role(self, role: str) -> list[Candidat]:
         """Les éléments visibles qu'un rôle peut viser : ceux dont le type est dans sa règle `vers` (tout nœud typé s'il n'en a pas)."""
+        if role in self._cibles:
+            return self._cibles[role]
         vers = self.g.vers.get(role)
         sortie = []
         for n in self.etat.visibles:
-            t = self.env.type_de(n)
+            t = self.etat.type_de(n)
             if t is None or (vers is not None and t not in vers):
                 continue
             sortie.append(self.candidat_noeud(n))
-        return sortie[:CANDIDATS_MAX]
+        self._cibles[role] = sortie = sortie[:CANDIDATS_MAX]
+        return sortie
 
     # ── avancer ──
     def choisir(self, i: int) -> None:
         d = self._derniere = self.decision()
         c = d.candidats[i]
         self.choix.append(c)
+        self._decision_a_jour = False
         m = self.etat_machine
         s = self.sorte
         if s == "ouvrir_sous_tâche":

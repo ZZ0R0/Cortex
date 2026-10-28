@@ -171,8 +171,9 @@ class EnregistreurDuPilote:
     """L'enregistreur des solveurs (même interface que `reflexion.solveurs.Enregistreur` : `faire(action)`, `env`, `pas`) qui lit chaque
     pas en état et en choix du pilote avant de l'exécuter."""
 
-    def __init__(self, env, tache: dict, vocabulaire, jetons):
+    def __init__(self, env, tache: dict, vocabulaire, jetons, traits: frozenset = frozenset()):
         self.env, self.tache, self.v, self.j = env, tache, vocabulaire, jetons
+        self.traits = traits
         self.pas: list[dict] = []
         self.actions: list[tuple[str, str]] = []
         self.etat_tache: dict = {}
@@ -184,7 +185,7 @@ class EnregistreurDuPilote:
         obs = env.observer()
         exclu = None
         try:
-            etat = Etat(env, obs, self.v, self.j)
+            etat = Etat(env, obs, self.v, self.j, self.traits)
             c = Constructeur(env, etat)
             sortes = c.sortes_permises()
             sorte, cles = cles_de_l_action(env, action)
@@ -287,7 +288,7 @@ def jouer(tache: dict) -> bytes:
         return zlib.compress(pickle.dumps({"id": tache["id"], "split": tache["split"], "pas": [], "actions": [], "verdict": None,
                                            "exception": f"préparation : {type(e).__name__}: {str(e)[:200]}"}))
     env = Environnement(monde, tache, lanceur_de_tests=tests)
-    rec = EnregistreurDuPilote(env, tache, _ETAT["vocabulaire"], _ETAT["jetons"])
+    rec = EnregistreurDuPilote(env, tache, _ETAT["vocabulaire"], _ETAT["jetons"], _ETAT.get("traits", frozenset()))
     erreur = None
     try:
         # le jeu v2 répartit les familles de recherche par `solveurs.solveur` (`recherche.SOLVEURS_DE_RECHERCHE`)
@@ -302,6 +303,29 @@ def jouer(tache: dict) -> bytes:
 
 
 JEU_V2 = code_gel.RACINE_POC / "data" / "jeux" / "reflexion-v2"
+
+
+def variantes_d_ordre(index, taches: list[dict], par_tache: int) -> list[dict]:
+    """Plus de démonstrations pour l'ordre des arguments (42 tâches au jeu v2, 27 au train) : la même fonction, la même paire de
+    paramètres, mais deux AUTRES appels échangés. `recherche.candidats_ordre` tire les deux appels par `tirage(clé, …)` (sha256) ; la
+    k-ième variante est la même fabrique avec `tirage` lu sur « clé:variante<k> » (remplacé le temps de l'appel, dans ce processus
+    seulement : le fichier n'est pas touché). Seules les fonctions du train ; une variante qui échange les mêmes appels qu'une tâche déjà
+    là est écartée. L'id est celui de la tâche suivi de « #v<k> »."""
+    from reflexion import recherche as R
+    vues = {(t["id"], tuple(t["inversés"])) for t in taches if t["famille"] == "ordre"}
+    origine = R.tirage
+    sortie = []
+    try:
+        for k in range(1, par_tache + 1):
+            R.tirage = lambda cle, modulo, k=k: origine(f"{cle}:variante{k}", modulo)
+            for t in R.candidats_ordre(index):
+                if t["split"] != "train" or (t["id"], tuple(t["inversés"])) in vues:
+                    continue
+                vues.add((t["id"], tuple(t["inversés"])))
+                sortie.append({**t, "id": f"{t['id']}#v{k}"})
+    finally:
+        R.tirage = origine
+    return sorted(sortie, key=lambda t: t["id"])
 
 
 def preparer(version: str = "v1"):
@@ -330,7 +354,15 @@ def preparer(version: str = "v1"):
     if hasattr(monde, "figer"):
         monde.figer(DOSSIER / f"base-{sha[:7]}.rkyv")
     index = Index(monde)
-    index.durees = durees_des_tests(dossier, [c.removeprefix("poc/") for c in index.tests], processus=4)
+    # les durées des fichiers de test (2 min 30 de pytest) : mesurées une fois, gardées à côté des démonstrations (les cibles pytest des
+    # tâches viennent du jeu, ci-dessous ; les durées ne servent plus qu'à la sélection, qui ne doit pas varier avec la charge)
+    garde_durees = (DOSSIER if version == "v1" else DOSSIER.with_name("code-v2")) / "durees_des_tests.json"
+    if garde_durees.exists():
+        index.durees = json.loads(garde_durees.read_text(encoding="utf-8"))
+    else:
+        index.durees = durees_des_tests(dossier, [c.removeprefix("poc/") for c in index.tests], processus=4)
+        garde_durees.parent.mkdir(parents=True, exist_ok=True)
+        garde_durees.write_text(json.dumps(index.durees, ensure_ascii=False, indent=0), encoding="utf-8")
     taches = jeu.selection(index)
     if hasattr(monde, "indexer_les_parents"):
         monde.indexer_les_parents()
@@ -372,10 +404,18 @@ def main() -> None:
     parser.add_argument("--limite", type=int, default=None)
     parser.add_argument("--sortie", type=Path, default=None, help="data/jeux/pilote/code (v1) ou data/jeux/pilote/code-v2 (v2)")
     parser.add_argument("--jeu", choices=("v1", "v2"), default="v1")
+    parser.add_argument("--traits", default="", help="traits de l'état ajoutés (`code_etat.TRAITS`), séparés par des virgules")
+    parser.add_argument("--variantes-ordre", type=int, default=0,
+                        help="pour chaque tâche d'ordre du train, jusqu'à N variantes (deux autres appels échangés : `variantes_d_ordre`)")
     arguments = parser.parse_args()
     arguments.sortie = arguments.sortie or (DOSSIER if arguments.jeu == "v1" else DOSSIER.with_name("code-v2"))
     debut = time.perf_counter()
     taches = preparer(arguments.jeu)
+    _ETAT["traits"] = frozenset(x for x in arguments.traits.split(",") if x)
+    if arguments.variantes_ordre:
+        variantes = variantes_d_ordre(_ETAT["index"], taches, arguments.variantes_ordre)
+        print(f"{len(variantes)} variantes d'ordre (train)", flush=True)
+        taches += variantes
     if arguments.limite:
         taches = taches[:: max(1, len(taches) // arguments.limite)][:arguments.limite]
     print(f"{len(taches)} tâches ; préparation {time.perf_counter() - debut:.0f} s", flush=True)
@@ -415,7 +455,8 @@ def main() -> None:
     for split, pas in par_split.items():
         with open(arguments.sortie / f"{split}.pkl", "wb") as f:
             pickle.dump(pas, f, protocol=pickle.HIGHEST_PROTOCOL)
-    resume = {"tâches": len(taches), "bilan": dict(bilan), "pas par côté": {s: len(p) for s, p in par_split.items()},
+    (arguments.sortie / "traits.json").write_text(json.dumps(sorted(_ETAT["traits"])), encoding="utf-8")
+    resume = {"tâches": len(taches), "traits": sorted(_ETAT["traits"]), "variantes d'ordre": arguments.variantes_ordre, "bilan": dict(bilan), "pas par côté": {s: len(p) for s, p in par_split.items()},
               "exclus, raisons": dict(raisons.most_common(40)), "différences avec le jeu (20 premières)": differences[:20],
               "symboles": len(_ETAT["vocabulaire"].symboles), "secondes": round(time.perf_counter() - debut)}
     (arguments.sortie / "resume.json").write_text(json.dumps(resume, ensure_ascii=False, indent=1, default=str), encoding="utf-8")

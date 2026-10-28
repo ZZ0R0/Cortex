@@ -50,22 +50,33 @@ def charger_reseau(chemin: Path, appareil: str = "cpu"):
     r = PiloteCode(**d["config"])
     r.load_state_dict(d["état"])
     r.eval()
+    r.traits = frozenset(d.get("traits", []))          # les traits de l'état vus à l'imitation (`code_etat.TRAITS`)
+    r.demonstrations = d.get("démonstrations")
     return r.to(appareil)
 
 
 class Pilote:
-    """Le réseau et ce qu'il lui faut pour décider dans un environnement : le vocabulaire, les jetons."""
+    """Le réseau et ce qu'il lui faut pour décider dans un environnement : le vocabulaire, les jetons. `rapide` : l'inférence pas à pas
+    de `code_rapide.py` (décodeur à clés gardées, plongements des lignes gardés) au lieu de `PiloteCode.scorer` (mêmes poids, mêmes
+    choix aux arrondis près : PLAN-REFLEXION §14)."""
 
-    def __init__(self, reseau, vocabulaire, jetons):
+    def __init__(self, reseau, vocabulaire, jetons, rapide: bool = True):
         self.r, self.v, self.j = reseau, vocabulaire, jetons
+        self.traits = getattr(reseau, "traits", frozenset())
+        self.rapide = None
+        if rapide:
+            from pilote.code_rapide import Rapide
+            self.rapide = Rapide(reseau)
 
     def agir(self, env, obs: dict, couts: dict) -> tuple[str | None, dict]:
         """Une action choisie par le réseau dans l'état de `obs` ; rend (texte de l'action ou rien s'il n'y a aucune sorte permise,
         trace : sorte, décisions, nombre de candidats)."""
+        if self.rapide is not None:
+            return self.agir_rapide(env, obs, couts)
         import torch
         from pilote.code_etat import K, Constructeur, Etat
         t0 = time.perf_counter()
-        etat = Etat(env, obs, self.v, self.j)
+        etat = Etat(env, obs, self.v, self.j, self.traits)
         c = Constructeur(env, etat)
         sortes = c.sortes_permises()
         t1 = time.perf_counter()
@@ -112,11 +123,87 @@ class Pilote:
         texte = c.texte()
         return texte, trace
 
+    def agir_rapide(self, env, obs: dict, couts: dict, choisir=None) -> tuple[str | None, dict]:
+        """`agir` par l'inférence pas à pas (`code_rapide.Pas`). `choisir(scores) -> indice` remplace l'argmax (le renforcement tire
+        les choix) ; la trace garde alors, pour chaque décision à plusieurs candidats, ses candidats et l'indice choisi (de quoi refaire
+        la perte du pas en lot, `code_entrainer.assembler`)."""
+        import torch
+        from pilote.code_etat import K, Constructeur, Etat
+        t0 = time.perf_counter()
+        etat = Etat(env, obs, self.v, self.j, self.traits)
+        c = Constructeur(env, etat)
+        sortes = c.sortes_permises()
+        t1 = time.perf_counter()
+        couts["état"] += t1 - t0
+        if not sortes:
+            return None, {"sortes": []}
+        lignes = np.array(etat.lignes(), dtype=np.int32)
+        pas = self.rapide.pas(lignes)
+        pas.ajouter(K["sorte"], 0, None)
+        cands = np.array([[-1, self.v.id(f"sorte:{s}"), 0, -1] for s in sortes], dtype=np.int64)
+        scores, V = pas.scorer(cands)
+        i = int(torch.argmax(scores)) if choisir is None else choisir(scores)
+        sorte = sortes[i]
+        trace = {"sorte": sorte, "sortes": len(sortes), "décisions": []}
+        if choisir is not None:
+            trace["lignes"] = lignes
+            trace["choix"] = [(K["sorte"], 0, cands.astype(np.int32), i)]
+            trace["hors"] = []
+        precedent = V[i]
+        c.commencer(sorte)
+        while (d := c.decision()) is not None:
+            t2 = time.perf_counter()
+            lignes_hors = []
+            rangees = []
+            for x in d.candidats:
+                h = -1
+                if x.noeud_hors is not None:
+                    h = len(lignes_hors)
+                    lignes_hors.append(etat.ligne_de_noeud(x.noeud_hors, role=x.role_hors))
+                rangees.append((x.element, self.v.id(x.symbole), x.rang, h))
+            couts["état"] += time.perf_counter() - t2
+            rangees = np.array(rangees, dtype=np.int64)
+            lh = np.array(lignes_hors, dtype=np.int64) if lignes_hors else None
+            pas.hors(lh)
+            contexte = self.v.id(d.contexte)
+            pas.ajouter(K[d.sorte], contexte, precedent)
+            if len(rangees) == 1:                 # un seul candidat : le choix est forcé, seul son vecteur sert à la suite
+                V = pas.vecteurs(rangees)
+                i = 0
+                trace["forcées"] = trace.get("forcées", 0) + 1
+            else:
+                scores, V = pas.scorer(rangees)
+                i = int(torch.argmax(scores)) if choisir is None else choisir(scores)
+            if choisir is not None:
+                base = sum(len(x) for x in trace["hors"])
+                r_ = rangees.astype(np.int32)
+                r_[:, 3] = np.where(r_[:, 3] >= 0, r_[:, 3] + base, -1)
+                trace["choix"].append((K[d.sorte], contexte, r_, i))
+                if lh is not None:
+                    trace["hors"].append(lh.astype(np.int32))
+            precedent = V[i]
+            trace["décisions"].append((d.sorte, len(d.candidats)))
+            c.choisir(i)
+        texte = c.texte()
+        return texte, trace
+
+
+def dossier_du_vocabulaire(reseau, jeu: str) -> Path:
+    """Le dossier des démonstrations du modèle (gardé dans le fichier du modèle), dont le vocabulaire est le sien ; à défaut, celui du jeu."""
+    from pilote.code_demonstrations import DOSSIER
+    d = getattr(reseau, "demonstrations", None)
+    if d and (RACINE_POC / d / "vocabulaire.json").exists():
+        return RACINE_POC / d
+    if d and (Path(d) / "vocabulaire.json").exists():
+        return Path(d)
+    return DOSSIER if jeu == "v1" else DOSSIER.with_name("code-v2")
+
 
 TEMPS_MAX = 600.0           # secondes par tâche : au-delà, la tâche s'arrête (comptée comme impasse « temps »)
 
 
-def episode(env, pilote: "Pilote", pas_max: int | None = None, prefixe: list[str] | None = None, temps_max: float = TEMPS_MAX) -> dict:
+def episode(env, pilote: "Pilote", pas_max: int | None = None, prefixe: list[str] | None = None, temps_max: float = TEMPS_MAX,
+            choisir=None, mesurer_jetons: bool = True) -> dict:
     """Le pilote joue la tâche de `env` jusqu'à la rendre (ou jusqu'aux bornes) ; puis le juge relance les vérifications de la racine.
     Avec `prefixe` : ces actions (celles du solveur, jusqu'à l'échec de `lancer_tests` qui révèle son erreur injectée) sont jouées
     d'abord, le pilote reprend ensuite. Rend le bilan : réussie, verdict rendu, trajectoire, compteurs, coûts."""
@@ -142,7 +229,10 @@ def episode(env, pilote: "Pilote", pas_max: int | None = None, prefixe: list[str
             obs = env.observer()
             t1 = time.perf_counter()
             with torch.no_grad():
-                texte, trace = pilote.agir(env, obs, couts)
+                if choisir is None:
+                    texte, trace = pilote.agir(env, obs, couts)
+                else:                         # le renforcement : les choix tirés, la trace garde de quoi refaire la perte
+                    texte, trace = pilote.agir_rapide(env, obs, couts, choisir=choisir)
             t2 = time.perf_counter()
             if texte is None:
                 impasse = True
@@ -158,8 +248,11 @@ def episode(env, pilote: "Pilote", pas_max: int | None = None, prefixe: list[str
             sorte = trace.get("sorte")
             pas.append({"action": texte, "retour": retour[:300], "profondeur": profondeur, "dans_le_masque": dans, "raison": raison,
                         "secondes": round(t3 - t0, 3),
-                        "éléments": len(obs["éléments"]), "caractères": obs["caractères"], "jetons": F.jetons(obs["fenêtre"]),
+                        "éléments": len(obs["éléments"]), "caractères": obs["caractères"],
+                        "jetons": F.jetons(obs["fenêtre"]) if mesurer_jetons else 0,
                         "sorte": sorte, "décisions": len(trace.get("décisions", [])) + 1})
+            if choisir is not None:
+                pas[-1]["choix"] = (trace.get("lignes"), trace.get("choix"), trace.get("hors"))
             if sorte != "lancer_tests":
                 couts_pas.append({"fenêtre et masque": (t1 - t0) * 1e6, "état du pilote": couts["état"] * 1e6,
                                   "réseau": (t2 - t1 - couts["état"]) * 1e6, "exécution": (t3 - t2) * 1e6, "total": (t3 - t0) * 1e6})
@@ -226,10 +319,11 @@ def jouer(tache: dict) -> bytes:
     return zlib.compress(pickle.dumps(bilan))
 
 
-def executer_avec_delai(taches: list[dict], processus: int, delai: float):
+def executer_avec_delai(taches: list[dict], processus: int, delai: float, fonction=None):
     """Chaque tâche dans son propre processus (fork : il hérite du monde et du réseau), au plus `processus` à la fois ; un processus qui
     dépasse `delai` secondes est tué (un pas de l'environnement peut ne jamais rendre la main : `compile()` d'un fichier que le pilote a
-    rendu pathologique, trouvé sur un commit le 28 octobre à 09 h). Rend (tâche, résultat ou rien), dans l'ordre des tâches."""
+    rendu pathologique, trouvé sur un commit le 28 octobre à 09 h). Rend (tâche, résultat ou rien), dans l'ordre des tâches. `fonction` :
+    ce que l'ouvrier fait de la tâche (`jouer` par défaut ; rend des octets)."""
     ctx = multiprocessing.get_context("fork")
     resultats: dict[int, bytes | None] = {}
     en_cours: dict[int, tuple] = {}
@@ -237,7 +331,7 @@ def executer_avec_delai(taches: list[dict], processus: int, delai: float):
 
     def lancer(k):
         lecture, ecriture = ctx.Pipe(duplex=False)
-        p = ctx.Process(target=_ouvrier, args=(taches[k], ecriture), daemon=True)
+        p = ctx.Process(target=_ouvrier, args=(taches[k], ecriture, fonction or jouer), daemon=True)
         p.start()
         ecriture.close()
         en_cours[k] = (p, lecture, time.perf_counter())
@@ -266,8 +360,8 @@ def executer_avec_delai(taches: list[dict], processus: int, delai: float):
             rendue += 1
 
 
-def _ouvrier(tache: dict, ecriture) -> None:
-    ecriture.send_bytes(jouer(tache))
+def _ouvrier(tache: dict, ecriture, fonction) -> None:
+    ecriture.send_bytes(fonction(tache))
     ecriture.close()
 
 
@@ -334,6 +428,7 @@ def main() -> None:
     parser.add_argument("--jeu", choices=("v1", "v2"), default="v1")
     parser.add_argument("--delai", type=float, default=900.0, help="secondes au plus par tâche (le processus est tué au-delà)")
     parser.add_argument("--commits", action="store_true", help="seulement les tâches tirées des commits (jamais vues à l'imitation)")
+    parser.add_argument("--lent", action="store_true", help="l'inférence d'avant (`PiloteCode.scorer`), pour comparer")
     parser.add_argument("--reprendre-apres-erreur", action="store_true",
                         help="les variantes à erreur injectée : le solveur joue jusqu'à l'échec qui révèle l'erreur, le pilote reprend")
     arguments = parser.parse_args()
@@ -366,11 +461,11 @@ def main() -> None:
         taches = [t for t in taches if t["split"] in splits and (arguments.avec_variantes or t.get("erreur") is None)]
     if arguments.limite:
         taches = taches[:: max(1, len(taches) // arguments.limite)][:arguments.limite]
-    vocabulaire = Vocabulaire.lire((DOSSIER if arguments.jeu == "v1" else DOSSIER.with_name("code-v2")) / "vocabulaire.json")
     if arguments.jeu == "v2":
         taches = [t for t in taches if t["famille"] != "commit"]
     reseau = charger_reseau(arguments.modele)
-    _ETAT["pilote"] = Pilote(reseau, vocabulaire, _ETAT["jetons"])
+    vocabulaire = Vocabulaire.lire(dossier_du_vocabulaire(reseau, arguments.jeu) / "vocabulaire.json")
+    _ETAT["pilote"] = Pilote(reseau, vocabulaire, _ETAT["jetons"], rapide=not arguments.lent)
     print(f"{len(taches)} tâches ; préparation {time.perf_counter() - debut:.0f} s", flush=True)
     bilans, exclues = [], []
     for k, (tache, brut) in enumerate(executer_avec_delai(taches, arguments.processus, arguments.delai)):
