@@ -14,6 +14,11 @@ Deux tours : les paragraphes se lisent phrase par phrase et `entites.ramener_ref
 les phrases précédentes (« his father » → le père lu juste avant) ; un fait du lecteur peut donc changer les mots — et les candidats — de
 la phrase suivante. Le tour 1 collecte les candidats avec un lecteur qui ne dit rien ; le tour 2 refait le chemin avec les prédictions du
 tour 1 (seuils appliqués, comme à l'ingestion) et prédit les candidats nouveaux. Le nombre de candidats nouveaux du tour 2 est rapporté.
+Le tour 2 ne refait que les documents où une prédiction du tour 1 peut changer les mots (`documents_a_relire`, audit d'optimisation n° 3,
+28 octobre 2026) : un fait du lecteur n'atteint les mots que par `faits_avant` (`vers_takalaya._preparer` → `entites.ramener_parents`,
+« his father » → le père écrit avant), et seulement s'il est accepté (au-dessus de son seuil). Un document dont aucune entrée lue pendant
+`faits_avant` au tour 1 n'est acceptée se relit au tour 2 exactement comme au tour 1 : aucun candidat nouveau, il est sauté (ses candidats
+demandés au tour 1 sont recomptés au tour 2, le rapport ne change pas). Sur 2wiki-contextes : 1 006 documents relus sur 54 957.
 
 Exemple : `passe_lecteur.py --source 2wiki-contextes` → `data/analyse/2wiki-contextes/lecteur/part0000.jsonl.gz` … `part0511.jsonl.gz`, puis
 `vers_takalaya.py --source 2wiki-contextes …` ingère avec ces prédictions. Reprenable : une part dont les deux tours sont notés dans
@@ -39,7 +44,7 @@ from cortex import analyse  # noqa: E402
 from ingestion import vers_takalaya  # noqa: E402
 import numpy as np  # noqa: E402
 
-from ingestion.lecteur import CHEMIN_MODELE_DEFAUT, CLASSES, Lecteur, PetitLecteur, TablePlongements, masque_classes  # noqa: E402
+from ingestion.lecteur import CHEMIN_MODELE_DEFAUT, CLASSES, Lecteur, PetitLecteur, TablePlongements, cle_entree, masque_classes  # noqa: E402
 from ingestion.regles import lecteur_appris  # noqa: E402
 from ingestion.regles.lecteur_appris import DOSSIER_PREDICTIONS, FICHIER_SEUILS, PredictionsDuLecteur, chemin_predictions  # noqa: E402
 
@@ -83,11 +88,45 @@ def ecrire_etat(dossier: Path, etat: dict) -> None:
 
 # ── les ouvriers (processeur) ──
 
+class CollecteParDocument(PredictionsDuLecteur):
+    """`PredictionsDuLecteur` qui note en plus les empreintes des entrées lues pendant un appel à `faits_avant` (`dans_faits_avant` > 0).
+
+    À quoi ça sert : savoir, au tour 1, quels documents le tour 2 doit refaire (`documents_a_relire`). Exemple : « He was the oldest son of
+    Sackville Fox … His father died in 1760 » sous le titre « James Fox-Lane » : `ramener_parents` appelle `faits_avant` pour la seconde
+    phrase, le lecteur y lit la première ; ses empreintes vont dans `cles_faits_avant`."""
+
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self.dans_faits_avant = 0
+        self.cles_faits_avant: set[str] = set()
+
+    def lire(self, entrees: list) -> list[tuple[str, float]]:
+        if self.dans_faits_avant:
+            self.cles_faits_avant.update(cle_entree(e) for e in entrees)
+        return super().lire(entrees)
+
+
+def _observer_faits_avant(faits_avant):
+    """`faits_avant` enveloppé : pendant l'appel, la collecte de l'ouvrier sait qu'elle est lue par `faits_avant` (`CollecteParDocument`).
+    Posé dans `vers_takalaya._CONTEXTE_INGESTION["observer_faits_avant"]` par `_init_ouvrier` ; les résultats ne changent pas."""
+    def observe(fin):
+        collecte = _OUVRIER.get("collecte")
+        if collecte is None:
+            return faits_avant(fin)
+        collecte.dans_faits_avant += 1
+        try:
+            return faits_avant(fin)
+        finally:
+            collecte.dans_faits_avant -= 1
+    return observe
+
+
 def _init_ouvrier(groupes_connus: set[str], chemin_modele: str, lot: int) -> None:
     """Un ouvrier de la passe : les règles inscrites et l'index des groupes, comme un ouvrier d'ingestion (`vers_takalaya._init_operations`) ;
     pour le petit modèle, sa table des mots (lue dans le fichier du modèle, sur le processeur) : l'ouvrier construit lui-même les tableaux
     d'entrée du réseau, le processus de la carte n'a plus que le passage dans le réseau à faire."""
     vers_takalaya._init_operations(groupes_connus)
+    vers_takalaya._CONTEXTE_INGESTION["observer_faits_avant"] = _observer_faits_avant
     import torch
     torch.set_num_threads(1)
     sauve = torch.load(chemin_modele, map_location="cpu", weights_only=False, mmap=True)
@@ -108,45 +147,91 @@ def tableaux_par_lots(entrees: list, table: TablePlongements, lot: int) -> tuple
     return ordre, lots
 
 
-def candidats_de_la_part(tache: tuple[str, list[str | None], int]) -> tuple[str, int, list[tuple], int, int, tuple | None]:
+def documents_de_la_part(part: Path, a_lire: list[int] | None):
+    """Les documents d'une part, (rang, mots), tous ou seulement les rangs `a_lire` (triés) : les autres lignes sont sautées sans être
+    décodées. Exemple : `documents_de_la_part(part0003.gz, [4, 17])` → (4, mots du document 4), (17, …) ; rend aussi, à la fin, le nombre de
+    lignes lues (dernier élément : (nombre, None))."""
+    if a_lire is None:
+        n = 0
+        for n, mots in enumerate(analyse.lire_analyse(part), 1):
+            yield n - 1, mots
+        yield n, None
+        return
+    voulus = set(a_lire)
+    n = 0
+    with gzip.open(part, "rt", encoding="utf-8") as f:
+        for n, ligne in enumerate(f, 1):
+            if n - 1 in voulus:
+                yield n - 1, analyse._decoder(ligne)
+    yield n, None
+
+
+def candidats_de_la_part(tache: tuple) -> tuple[str, int, list[tuple], int, int, tuple | None, dict, list[int]]:
     """Les candidats nouveaux d'une part, dans un ouvrier.
 
     À quoi ça sert : rendre au processus de la carte ce qu'il doit prédire, sans rien oublier de ce que la règle demandera à l'ingestion.
     Exemple : (`…/part0003.gz`, ses 107 titres, tour 1) → (`…/part0003.gz`, 1, [(0, 0, "pervert", "jonathan yudis", "3f1c…", Entree), …],
     107 documents, 2 315 candidats demandés).
     Ce qu'elle fait : impose à la règle une source de prédictions qui note ce qui lui manque (`PredictionsDuLecteur(noter_manquantes=True)`) :
-    vide au tour 1, les prédictions du tour 1 (seuils appliqués) au tour 2 ; passe chaque document par `operations_du_document` ; rend les
-    candidats notés, dédoublonnés par empreinte dans la part, avec le rang du document ; pour le petit modèle, les tableaux par lots
-    (`tableaux_par_lots`) au lieu des entrées.
+    vide au tour 1, les prédictions du tour 1 (seuils appliqués) au tour 2 ; passe chaque document par `operations_du_document` (au tour 2,
+    seulement les rangs donnés par la tâche, `documents_a_relire` ; tous si la tâche n'en donne pas) ; rend les candidats notés, dédoublonnés
+    par empreinte dans la part, avec le rang du document ; pour le petit modèle, les tableaux par lots (`tableaux_par_lots`) au lieu des
+    entrées ; et, pour le tour suivant, les empreintes lues pendant `faits_avant` par document ({rang: [empreintes]}) et les candidats
+    demandés par document.
     """
-    part, titres_part, tour = tache
+    part, titres_part, tour = tache[:3]
+    a_lire = tache[3] if len(tache) > 3 else None
     connues = PredictionsDuLecteur.lire_fichier(chemin_predictions(part)) if tour > 1 else {}
     seuils = lecteur_appris.seuils_du_dossier(Path(part).parent) or {} if tour > 1 else {}
-    collecte = PredictionsDuLecteur(connues, seuils, noter_manquantes=True)
+    collecte = CollecteParDocument(connues, seuils, noter_manquantes=True)
     lecteur_appris.forcer_lecteur(collecte)
+    _OUVRIER["collecte"] = collecte
     c = vers_takalaya._CONTEXTE_INGESTION
     nouvelles: list[tuple] = []
-    n = -1
-    for n, mots in enumerate(analyse.lire_analyse(Path(part))):
+    cles_faits_avant: dict[int, list[str]] = {}
+    demandes_par_document: list[int] = []
+    n_docs = 0
+    for n, mots in documents_de_la_part(Path(part), a_lire):
+        if mots is None:
+            n_docs = n
+            break
         titre = titres_part[n] if n < len(titres_part) else None
+        avant = collecte.trouves + collecte.manquants
         vers_takalaya.operations_sures(mots, titre, c["groupes_connus"], c["lg_max"])   # un document qui plante ne fige plus la passe
+        demandes_par_document.append(collecte.trouves + collecte.manquants - avant)
+        if collecte.cles_faits_avant:
+            cles_faits_avant[n] = sorted(collecte.cles_faits_avant)
+            collecte.cles_faits_avant.clear()
         for cle, e in collecte.manquantes.items():
             nouvelles.append((n, e.infos["phrase"], e.infos["sujet"], e.infos["objet"], cle, e))
             collecte.par_cle[cle] = ("aucune", 0.0)   # vue : pas une seconde fois dans la part
         collecte.manquantes.clear()
+    _OUVRIER["collecte"] = None
     lots = None
     if _OUVRIER["table"] is not None and nouvelles:
         ordre, paquets = tableaux_par_lots([x[5] for x in nouvelles], _OUVRIER["table"], _OUVRIER["lot"])
         nouvelles = [nouvelles[i][:5] for i in ordre]
         lots = paquets
-    return part, tour, nouvelles, n + 1, collecte.trouves + collecte.manquants, lots
+    return part, tour, nouvelles, n_docs, collecte.trouves + collecte.manquants, lots, cles_faits_avant, demandes_par_document
+
+
+def documents_a_relire(cles_faits_avant: dict[int, list[str]], acceptees: set[str]) -> list[int]:
+    """Les documents que le tour suivant doit refaire : ceux dont une entrée lue pendant `faits_avant` a une prédiction acceptée.
+
+    À quoi ça sert : le reste se relirait mot pour mot comme au tour précédent — le lecteur ne touche les mots que par `faits_avant`, et une
+    prédiction refusée (« aucune », ou sous le seuil) rend à la règle la même chose qu'au tour 1 (rien) : ni ses mots ni ses candidats ne
+    changent. Exemple : ({3: ["a1"], 9: ["b2", "c3"]}, {"c3"}) → [9]."""
+    return sorted(n for n, cles in cles_faits_avant.items() if any(k in acceptees for k in cles))
 
 
 # ── le processus de la carte ──
 
-def predire_et_ecrire(lecteur: Lecteur, part: str, tour: int, nouvelles: list[tuple], lot: int, lots: list | None = None) -> tuple[int, float]:
+def predire_et_ecrire(lecteur: Lecteur, part: str, tour: int, nouvelles: list[tuple], lot: int, lots: list | None = None,
+                      seuils: dict[str, float] | None = None, acceptees: set[str] | None = None) -> tuple[int, float]:
     """Prédit les candidats d'une part et les écrit dans son fichier (créé au tour 1, complété au tour 2) ; rend (lignes, secondes de calcul).
-    `lots` : les tableaux déjà construits par l'ouvrier (petit modèle), dans l'ordre de `nouvelles` ; sinon les `Entree` (6ᵉ champ)."""
+    `lots` : les tableaux déjà construits par l'ouvrier (petit modèle), dans l'ordre de `nouvelles` ; sinon les `Entree` (6ᵉ champ).
+    `acceptees` (avec `seuils`) : y ajoute les empreintes dont la prédiction écrite passe son seuil — la même décision que
+    `PredictionsDuLecteur.lire` sur la valeur relue du fichier (la confiance arrondie comme elle est écrite)."""
     t0 = time.time()
     if not nouvelles:
         probabilites = None
@@ -162,8 +247,11 @@ def predire_et_ecrire(lecteur: Lecteur, part: str, tour: int, nouvelles: list[tu
             lignes.append(json.dumps({"document": document, "relation": "aucune", "confiance": round(float(probabilites[i, k]), 2),
                                       "cle": cle}))
             continue
+        confiance = round(float(probabilites[i, k]), 4)
         lignes.append(json.dumps({"document": document, "phrase": phrase, "sujet": sujet, "objet": objet, "relation": CLASSES[k],
-                                  "confiance": round(float(probabilites[i, k]), 4), "cle": cle}, ensure_ascii=False))
+                                  "confiance": confiance, "cle": cle}, ensure_ascii=False))
+        if acceptees is not None and confiance >= (seuils or {}).get(CLASSES[k], 2.0):
+            acceptees.add(cle)
     fichier = chemin_predictions(part)
     temporaire = fichier.with_name(fichier.name + ".tmp")
     anciennes = []
@@ -209,15 +297,30 @@ def passe(source: str, chemin_modele: Path, processus: int, parts_max: int | Non
         etat["seuils"] = {r: float(v) for r, v in lecteur.seuils.items()}
         etat["genre"] = lecteur.genre
         ecrire_etat(dossier, etat)
+        a_relire: dict[str, tuple[list[int], int]] = {}   # part → (documents à refaire au tour suivant, candidats demandés par les autres)
         for tour in range(1, tours + 1):
             a_faire = [str(p) for p in parts if etat["parts"].get(p.name.removesuffix(".gz"), 0) < tour]
             t0 = time.time()
             documents = demandes = lignes = 0
             calcul = 0.0
             phrases: set = set()
-            taches = [(p, titres_de[p], tour) for p in a_faire]
-            for part, _, nouvelles, n_docs, n_demandes, lots in pool.imap(candidats_de_la_part, taches):
-                n_lignes, duree = predire_et_ecrire(lecteur, part, tour, nouvelles, lot, lots)
+            relus = sautes = 0
+            taches = [(p, titres_de[p], tour, a_relire[p][0]) if p in a_relire else (p, titres_de[p], tour) for p in a_faire]
+            suivant: dict[str, tuple[list[int], int]] = {}
+            for part, _, nouvelles, n_docs, n_demandes, lots, cles_fa, demandes_doc in pool.imap(candidats_de_la_part, taches):
+                acceptees: set[str] | None = set() if tour < tours else None
+                n_lignes, duree = predire_et_ecrire(lecteur, part, tour, nouvelles, lot, lots, etat["seuils"], acceptees)
+                if part in a_relire:   # les documents sautés auraient demandé les mêmes candidats qu'au tour d'avant
+                    n_demandes += a_relire[part][1]
+                    relus += len(a_relire[part][0])
+                    sautes += n_docs - len(a_relire[part][0])
+                else:
+                    relus += n_docs
+                if acceptees is not None and tour == 1:
+                    # après le tour 1 seulement : à un tour 3, il faudrait toutes les prédictions acceptées des tours d'avant ; tout y est relu
+                    garder = documents_a_relire(cles_fa, acceptees)
+                    indices = set(garder)
+                    suivant[part] = (garder, sum(d for n, d in enumerate(demandes_doc) if n not in indices))
                 documents += n_docs
                 demandes += n_demandes
                 lignes += n_lignes
@@ -225,8 +328,11 @@ def passe(source: str, chemin_modele: Path, processus: int, parts_max: int | Non
                 phrases.update((part, x[0], x[1]) for x in nouvelles)
                 etat["parts"][Path(part).name.removesuffix(".gz")] = tour
                 ecrire_etat(dossier, etat)
+            a_relire = suivant
             duree_tour = time.time() - t0
-            ligne = {"tour": tour, "parts": len(a_faire), "documents": documents, "candidats_demandes": demandes,
+            print(f"  tour {tour} : {relus:,} documents passés par les règles, {sautes:,} sautés (aucune prédiction acceptée lue par faits_avant)",
+                  file=sys.stderr)
+            ligne = {"tour": tour, "parts": len(a_faire), "documents": documents, "documents_relus": relus, "candidats_demandes": demandes,
                      "candidats_nouveaux": lignes, "phrases_nouvelles": len(phrases), "duree_s": round(duree_tour, 1),
                      "calcul_carte_s": round(calcul, 1),
                      "parts_par_min": round(len(a_faire) / max(duree_tour, 1e-9) * 60, 1),

@@ -333,3 +333,18 @@ def test_phrase_coupee_au_tiret_recollee():
     mots = [Mot("film", "film", "NOUN", "ROOT", -1), Mot("black-", "black-", "ADJ", "amod", 0),
             Mot("white", "white", "ADJ", "ROOT", -1), Mot("directed", "direct", "VERB", "acl", 2)]
     assert phrases_recollees(mots) == [(0, 4)]
+
+
+def test_tour_2_ne_relit_que_les_documents_touches(tmp_path):
+    """`passe_lecteur.documents_a_relire` : seuls les documents dont une entrée lue par `faits_avant` est acceptée ; `documents_de_la_part`
+    rend les rangs demandés (les autres lignes ne sont pas décodées) et le nombre de lignes à la fin."""
+    from cortex.analyse import ecrire_analyse
+    from ingestion import passe_lecteur
+    assert passe_lecteur.documents_a_relire({3: ["a1"], 9: ["b2", "c3"]}, {"c3"}) == [9]
+    assert passe_lecteur.documents_a_relire({}, {"c3"}) == []
+    part = tmp_path / "part0000.gz"
+    ecrire_analyse(["Cats eat fish.", "Dogs bark.", "Birds sing loudly."], part)
+    tous = list(passe_lecteur.documents_de_la_part(part, None))
+    choisis = list(passe_lecteur.documents_de_la_part(part, [2]))
+    assert [n for n, _ in tous] == [0, 1, 2, 3] and tous[-1][1] is None
+    assert [n for n, _ in choisis] == [2, 3] and choisis[0][1] == tous[2][1]

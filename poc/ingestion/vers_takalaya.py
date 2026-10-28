@@ -371,7 +371,9 @@ def _preparer(mots: list[Mot], titre: str | None, groupes_connus: set[str], lg_m
     mots = propager_sujet_relatives(mots)                              # « X is a film directed by Y » : X est le patient de direct
     from ingestion.entites import cas_de_coreference, ramener_references
     cas = cas_de_coreference() if nouvelles and prenom else cas_de_coreference() - {"prenom"}
-    mots = ramener_references(mots, titre, faits_avant=lambda fin, m=mots: [e for regle in REGLES_RELATIONS if not getattr(regle, "sans_references", False) for e in regle(m[:fin], titre)[0]], cas=cas)  # « the band », « his father », « Hamasaki » → l'entité désignée (entites.py §8.2.2)
+    faits_avant = lambda fin, m=mots: [e for regle in REGLES_RELATIONS if not getattr(regle, "sans_references", False) for e in regle(m[:fin], titre)[0]]  # noqa: E731
+    observer = _CONTEXTE_INGESTION.get("observer_faits_avant")   # la passe de lecture note ce que le lecteur lit ici (passe_lecteur.py) ; l'ingestion n'en pose pas
+    mots = ramener_references(mots, titre, faits_avant=observer(faits_avant) if observer else faits_avant, cas=cas)  # « the band », « his father », « Hamasaki » → l'entité désignée (entites.py §8.2.2)
     return mots, alias, change
 
 
