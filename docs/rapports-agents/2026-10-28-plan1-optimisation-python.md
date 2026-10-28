@@ -207,7 +207,18 @@ Wikipédia demanderaient ~9 Go de carte : non essayé, la carte étant partagée
   (`cortex.execution.fixer_noeud`, mémoire préférée sur ce nœud), rendu à la fin ; les ouvriers reprennent les fils d'avant (un `taskset` de
   l'utilisateur reste respecté) ; `CORTEX_SANS_NUMA=1` coupe. Base identique (`cmp`, parts 1 à 4 de Wikipédia et 2wiki-contextes). La
   mesure en alternance (avec / sans, deux fois) n'a pas pu se faire : la charge est montée à 160 (trois `pytest` de 2 000 % chacun d'un
-  autre agent) et le garde-mémoire a arrêté deux des quatre essais ; le seul essai complet sans NUMA : passe 2 en 71 s, écrivain 33,7 s.
+  autre agent) et le garde-mémoire a arrêté deux des quatre essais. Seconde série, en alternance, parts 1 à 4 de Wikipédia en texte,
+  40 ouvriers, 4 `.rkyv` identiques à l'ancien code — mais la charge allait de 20 à 73 (la conversion binaire et un autre agent) :
+
+  | essai | charge avant → après | passe 2 | écriture (`appliquer`) |
+  |---|---|---|---|
+  | sans NUMA | 20 → 32 | 117 s | 64,6 s |
+  | avec | 32 → 30 | 115 s | 58,3 s |
+  | sans | 30 → 73 | 153 s | 79,9 s |
+  | avec | 73 → 33 | 104 s | 52,0 s |
+
+  Moyennes : écriture 72,3 → 55,2 s (−24 %), passe 2 135 → 110 s. Le sens est celui de l'audit (−10 à −15 % estimé) ; l'écart mesuré est
+  plus grand que le bruit des deux paires mais la machine n'était pas libre : à remesurer machine libre.
 
 ## Point 15 de l'audit (ajouté par le coordinateur)
 
@@ -234,7 +245,9 @@ compare les `Mot` document par document ; une binaire fausse est supprimée (la 
 - Identité : parts 1 à 4 de Wikipédia, 0 document différent sur 31 152 ; l'ingestion de ces 4 parts depuis la binaire donne un `.rkyv`
   identique à l'ancien code ; 2wiki-contextes depuis la binaire : identique à la canonique. Test `test_parts_binaires.py`.
 - Conversion des parts canoniques (à côté, rien supprimé ; `df -h` avant : 1,3 To libres) : 2wiki-contextes 512 parts, 54 957 documents,
-  0 différent, 37,7 Mo (texte 35,7) ; 2wiki-tout 512 parts, 384 857 documents, 0 différent, 244 Mo (texte 230) ; Wikipédia : en cours.
+  0 différent, 37,7 Mo (texte 35,7) ; 2wiki-tout 512 parts, 384 857 documents, 0 différent, 244 Mo (texte 230) ; **Wikipédia anglais 512
+  parts, 6 407 814 documents, 0 différent, 27,8 Go (texte 28,9 Go), 35 min à 12 processus** (`poc/data/analyse/wikipedia/binaire/`, 26 Go
+  de plus sur le disque ; 1,3 To libres après).
   **Supprimer les parts texte reste la décision de l'utilisateur** (je ne l'ai pas fait et ne le propose pas : la binaire n'est relue que
   par ce code, la texte par tout le reste).
 
@@ -261,5 +274,10 @@ identique à une passe neuve. Contraire à la règle d'or : laissé à la décis
 - 2c097aa — couverture : spaCy par lots et cache des lemmes sur le disque (point 1).
 - 491a8eb — carriere : le verbe d'études testé avant la recherche du sujet (point 2).
 - 7ff921d — passe_lecteur : le tour 2 ne relit que les documents où le lecteur peut changer les mots (point 3).
-- 5561af8 — ce rapport, première version.
+- 5561af8, 9439341, 366d1f2 — ce rapport.
 - b11a7e5 — ingestion parallèle : tâches par tranches, écrivain en ligne, ouvriers selon la mémoire mesurée (point 4).
+- 012c076 — lecteur V2 : fenêtres uniques copiées d'un coup, découpage en avance, lecteurs en parallèle, corpus part par part (point 5).
+- 50fdc88 — precisions --chaines en archive ; pertes du lecteur V2 additionnées sur la carte (second audit §1.6, §1.5).
+- 3745fbc — couverture : spaCy chargé seulement au premier nom absent du cache.
+- 0f95773 — préparation de l'ingestion : index des dépendants, `forme_du_titre` en cache (point 15).
+- a88af78 — parts d'analyse en binaire, écrivain sur un nœud NUMA, ouvriers par `pool_fork` (point 15, second audit §1.3, §1.8).
