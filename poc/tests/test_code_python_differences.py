@@ -1,0 +1,62 @@
+"""Vérifie la différence d'arbres en opérations (code_python/differences.py, PLAN-AGENT §11.3) et la convention en texte
+(code_python/convention.py, §11.4) sur des modifications types : renommer, ajouter un argument, insérer, retirer et déplacer une
+instruction, ajouter une fonction, changer un littéral, ajouter un `si`. Chaque modification est rejouée dans une version jusqu'au
+texte d'après octet pour octet ; les opérations s'écrivent en texte, se relisent à l'identique et se rejouent par l'exécuteur en texte.
+Le test se saute si le `.so` V3 manque.
+"""
+from __future__ import annotations
+
+import pytest
+
+from code_python import vers_v3
+from code_python.convention import ExecuteurTexte, ecrire_op, lire_op, texte_en_valeur, valeur_en_texte, vue
+from code_python.differences import Modification, rejouer
+from code_python.jeu_operations import rejouer_en_texte
+
+TK = vers_v3.charger_takalaya_v3()
+pytestmark = pytest.mark.skipif(TK is None, reason=f"{vers_v3.CHEMIN_DU_MODULE_V3} manque")
+
+CAS = {
+    "renommer": ("def f(a):\n    return a + 1\n", "def f(b):\n    return b + 1\n", "règles"),
+    "argument": ("x = f(a)\n", "x = f(a, b)\n", "règles"),
+    "instruction": ("def f():\n    a = 1\n    return a\n", "def f():\n    a = 1\n    print(a)\n    return a\n", "règles"),
+    "retirer": ("def f():\n    a = 1\n    print(a)\n    return a\n", "def f():\n    a = 1\n    return a\n", "règles"),
+    "déplacer": ("def f():\n    a = 1\n    b = 2\n    return a\n", "def f():\n    b = 2\n    a = 1\n    return a\n", "règles"),
+    "littéral": ("X = 'a'\n", "X = 'b'\n", "règles"),
+    "si": ("def f(x):\n    return x\n", "def f(x):\n    if x:\n        return -x\n    return x\n", "règles"),
+    "fonction": ("import os\n\n\ndef f():\n    return 1\n", "import os\n\n\ndef f():\n    return 1\n\n\ndef g(x):\n    return f() + x\n",
+                 "textes des nœuds neufs"),
+}
+
+
+@pytest.mark.parametrize("nom", sorted(CAS))
+def test_chaque_modification_se_rejoue_octet_pour_octet(nom):
+    avant, apres, niveau = CAS[nom]
+    m = rejouer(TK, Modification("poc/m.py", avant, apres))
+    assert m.niveau == niveau, (nom, m.niveau, m.ops)
+    ops = [{k: v for k, v in o.items() if not k.startswith("_")} for o in m.ops]
+    preuve = rejouer_en_texte(m, ops, apres)
+    assert preuve["texte : aller-retour"] and preuve["texte : rejeu exact"], preuve
+
+
+def test_le_renommage_s_ecrit_renommer():
+    m = rejouer(TK, Modification("poc/m.py", "def f(a):\n    return a\n", "def f(b):\n    return b\n"))
+    assert [o["op"] for o in m.ops].count("renommer") == 2
+
+
+def test_les_valeurs_se_relisent():
+    for valeur in ["strict", "a b", 1, "1", True, "True", "true", ["<", "<="], '"x"', "#c", "$1", None]:
+        assert texte_en_valeur(valeur_en_texte(valeur)) == valeur
+
+
+def test_une_operation_illisible_ou_un_neuf_inconnu_rend_une_erreur():
+    m = rejouer(TK, Modification("poc/m.py", "x = 1\n", "x = 2\n"))
+    t, fichier = m.base
+    version = t.m.open_version(fichier)
+    e = ExecuteurTexte(t, version)
+    assert e.executer("<op> lier #1 corps#1 $9 </op>") == "erreur : $9 inconnu"
+    assert e.executer("<op> voler #1 </op>").startswith("erreur : opération illisible")
+    texte = ecrire_op({"op": "créer", "id": "$1", "type": "littéral", "calque": fichier, "parties": [], "attributs": {"texte": "3", "sorte": "int"}})
+    assert lire_op(texte)["attributs"] == {"texte": "3", "sorte": "int"}
+    assert e.executer(texte).startswith("ok $1 = #")
+    assert vue(t, fichier).startswith(f"#{fichier} fichier")

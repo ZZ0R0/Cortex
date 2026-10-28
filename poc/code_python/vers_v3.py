@@ -326,6 +326,9 @@ class Traducteur:
                 differes.append(o)
         for o in differes:
             if o["op"] == "lier":
+                if ids[o["de"]] == ids[o["vers"]]:      # `from . import *` dans le fichier qu'il importe : un lien réflexif (D13)
+                    self.bilan["liens réflexifs sautés"] += 1
+                    continue
                 self.m.accumulate(ids[o["de"]], self.role(o["role"]), ids[o["vers"]], 1)
                 self.bilan["liens (accumulate)"] += 1
             elif o["op"] == "denoter":
@@ -338,7 +341,8 @@ class Traducteur:
         index_de_type = {o["id"]: o for o in operations if o["op"] == "creer_noeud" and o["type"] == "nom_importé"}
         for o in differes:
             if o["op"] == "lier" and o["role"] == "importe" and o["de"] in index_de_type \
-                    and index_de_type[o["de"]]["attributs"].get("nom") == "*" and self.m.calque_type(ids[o["vers"]]) is not None:
+                    and index_de_type[o["de"]]["attributs"].get("nom") == "*" and self.m.calque_type(ids[o["vers"]]) is not None \
+                    and not self.m.is_compound(ids[o["vers"]]):      # un module externe (un composé) n'est pas un calque à importer
                 fichier = self.calque_fichier(ids[index_de_type[o["de"]]["calque"]])
                 self.m.import_calque(fichier, ids[o["vers"]])
                 self.bilan["import *"] += 1
