@@ -38,6 +38,10 @@ from reflexion.monde import Monde
 NOMS_DE_PARAMETRE = ("strict", "verbeux", "mode_strict", "drapeau_reflexion")
 N_MAX = 30
 DUREE_MAX_D_UN_TEST = 15.0          # un fichier de test plus lent n'est pas lancé par `lancer_tests` (secondes, seul sur l'instantané)
+# les fichiers qui entraînent un réseau : jamais lancés, quelle que soit la durée mesurée (elle dépend de la charge de la machine et du
+# module takalaya : 98 s pour `test_marcheur.py` + `test_politique.py` sous charge, moins de 15 s mesurés machine plus libre)
+FICHIERS_LENTS = ("tests/test_interaction_modele.py", "tests/test_lecteur.py", "tests/test_marcheur.py", "tests/test_pilote_modele.py",
+                  "tests/test_politique.py")
 
 
 def partage(chemin: str) -> str:

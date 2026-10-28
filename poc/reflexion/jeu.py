@@ -373,8 +373,10 @@ def main() -> None:
     monde = monde_du_poc(tk, dossier, sha)
     index = Index(monde)
     from reflexion.controles import durees_des_tests
+    from reflexion.taches import DUREE_MAX_D_UN_TEST, FICHIERS_LENTS
     index.durees = durees_des_tests(dossier, [c.removeprefix("poc/") for c in index.tests], processus=4)
-    lents = sorted(c for c, d in index.durees.items() if d > 15)
+    index.durees.update({c: max(index.durees.get(c, 0), 10 * DUREE_MAX_D_UN_TEST) for c in FICHIERS_LENTS})
+    lents = sorted(c for c, d in index.durees.items() if d > DUREE_MAX_D_UN_TEST)
     print(f"durées des {len(index.durees)} fichiers de test mesurées ; lents (> 15 s, jamais lancés) : {lents}", flush=True)
     taches = selection(index)
     print(f"instantané {sha[:12]} : {monde.mesure['ids_alloues']} ids, {len(taches)} tâches fabriquées ({time.perf_counter() - debut:.0f} s)",
