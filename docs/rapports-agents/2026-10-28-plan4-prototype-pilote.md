@@ -68,6 +68,16 @@ Le pilote 5 M remplit le critère du plan (≥ 66,2 % avec moins de paramètres 
   739 s ; époques 120–164 s → 79–102 s. Le modèle gardé pour les mesures reste `pilote-5m.pt` (avant) ; `pilote-5m-b.pt` (après) sert de
   témoin de la perte.
 
+**La courbe de taille** (même recette : 8 époques, lots de 128, mêmes démonstrations v2 ; dev entier ; carte partagée) :
+
+| taille | paramètres | exact | exact sur chemin | refus j. / inj. | précision | mot hors des faits | validation | entraînement | ms / question | mêmes requêtes |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1m | 1 894 279 | 8 368 (66,5 %) | 8 318 (97,7 %) | 3 156 / 93 | 89,7 % | 0,11 % | 0,00391 | 517 s | 8,3 | 12 365 |
+| 5m | 6 739 975 | 8 365 (66,5 %) | 8 318 (97,7 %) | 3 147 / 107 | 89,7 % | 0,10 % | 0,00463 | 1 145 s | 11,4 | 12 341 |
+
+À 1,9 M la courbe est déjà plate : le pilote atteint le plafond de l'imitation (66,7 %) dès 1,9 M. Points ajoutés plus bas (0,5 M, 0,2 M)
+pour trouver où elle casse ; 15 M et 33 M en cours.
+
 ## Détail
 
 ### Conception

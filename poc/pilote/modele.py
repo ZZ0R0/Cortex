@@ -348,5 +348,5 @@ def nombre_de_parametres(reseau) -> int:
 
 
 # les tailles de la courbe (PLAN-REFLEXION §7 point 4) : d, couches, têtes ; les paramètres comptent tout (plongements compris)
-TAILLES = {"1m": dict(d=128, couches=4, tetes=4), "5m": dict(d=256, couches=5, tetes=4), "15m": dict(d=384, couches=7, tetes=6),
+TAILLES = {"02m": dict(d=32, couches=2, tetes=2), "05m": dict(d=64, couches=3, tetes=2), "1m": dict(d=128, couches=4, tetes=4), "5m": dict(d=256, couches=5, tetes=4), "15m": dict(d=384, couches=7, tetes=6),
            "33m": dict(d=512, couches=10, tetes=8)}
