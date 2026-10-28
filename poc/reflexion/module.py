@@ -4,11 +4,11 @@
 À quoi ça sert : l'environnement emploie les APIs de takalaya ajoutées pour lui (rapport `docs/rapports-agents/
 2026-10-28-takalaya-apis-reflexion.md` §2.9) — les versions à ids propres (`open_version(calque, own_ids=True)`, D112), `rewind_to`
 (D111), `structure_parent` (D110), les lectures d'un nœud à travers une version (D109), `import_schema` (D115). Celui de
-`data/code_python/v3/` change quand un autre chantier l'installe ; celui-ci est fixé au commit du jeu v2 (b27fd17, le même que
-`code_python/` au commit 975c194 emploie).
+`data/code_python/v3/` change quand un autre chantier l'installe ; celui-ci est fixé au commit du jeu v2 (02e3c8d, takalaya `main` quand le jeu a été fait ;
+`code_python/` à `d6b3fb9` demande D125 et D126).
 
-Ce qu'elle fait : `charger()` charge `takalaya-b27fd17/takalaya.so` par son chemin (`code_python.vers_v3.charger_takalaya_v3`) ; rien
-s'il manque. Le construire : cloner takalaya, `git checkout b27fd17`, `cd code && cargo build --release --features python`, copier
+Ce qu'elle fait : `charger()` charge `takalaya-02e3c8d/takalaya.so` par son chemin (`code_python.vers_v3.charger_takalaya_v3`) ; rien
+s'il manque. Le construire : cloner takalaya, `git checkout 02e3c8d`, `cd code && cargo build --release --features python`, copier
 `target/release/libtakalaya.so` à ce chemin.
 """
 
@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from code_python.analyseur import RACINE_POC
 
-COMMIT_DE_TAKALAYA = "b27fd17"
+COMMIT_DE_TAKALAYA = "02e3c8d"
 CHEMIN = RACINE_POC / "data" / "reflexion" / f"takalaya-{COMMIT_DE_TAKALAYA}" / "takalaya.so"
 
 

@@ -186,3 +186,9 @@ que seul l'environnement faisait voir. Vérifié : avec l'ancien module (`takala
 **Corrigé** (`controles.MODULE_DES_TESTS`) : pytest importe un module takalaya figé, copié une fois dans
 `poc/data/reflexion/env/4fafc2f49b3a/takalaya.so` (le module 64 bits du 26 octobre, celui de l'instantané), mis en tête de `PYTHONPATH` ;
 son empreinte entre dans la clé du cache. Le jeu v2 est refait avec ce correctif (tous les verdicts de pytest recalculés).
+
+Une seconde correction, vue au relancement : avec le module figé, la mesure de durée trouvait `test_marcheur.py`, `test_lecteur.py`,
+`test_pilote_modele.py` et `test_politique.py` sous 15 s (machine plus libre), alors que `test_marcheur.py` + `test_politique.py`
+prennent 98 s sous la charge du jeu ; lancés par une tâche de recherche (délai de 60 s), ils auraient donné de faux échecs. Ces 5 fichiers
+(ceux qui entraînent un réseau) ne sont jamais lancés, quelle que soit la durée mesurée (`taches.FICHIERS_LENTS`). Jeu v2 relancé à
+08 h 55 (commit `d9471c8`, voir §4).
