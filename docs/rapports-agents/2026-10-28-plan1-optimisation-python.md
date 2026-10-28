@@ -149,7 +149,7 @@ la mémoire préférée sur ce nœud (`set_mempolicy` par `ctypes`, sans droits)
 dans `_init_operations`) ; tout est rendu à la fin de la passe. `CORTEX_SANS_NUMA=1` coupe. Un `taskset` de l'utilisateur reste respecté
 (les fils d'avant sont gardés, pas « toute la machine »).
 
-## 5. Le lecteur V2, passe B (`ingestion/lecteur_paragraphe.py`, `passe_lecteur_paragraphe.py`) — codé et vérifié, commit à venir
+## 5. Le lecteur V2, passe B (`ingestion/lecteur_paragraphe.py`, `passe_lecteur_paragraphe.py`) — FAIT, commit 012c076
 
 **Ce qui coûtait (profil sur la carte, 40 parts de 2wiki-contextes, 4 415 paragraphes, 25,6 s).** `LecteurParagraphe.etats` : 10,5 s en
 Python. Pour CHAQUE paragraphe, la fusion des fenêtres faisait une dizaine de petits calculs sur la carte (`arange`, `full_like`,
@@ -185,42 +185,66 @@ l'entraînement de l'autre agent : seules les mesures en alternance se comparent
 parts, 1 et 2 lecteurs identiques entre eux et à la canonique ; sur 12 parts, sur le processeur, 1 et 3 lecteurs identiques. Tests
 `test_lecteur_paragraphe.py` et `test_audit_lecteur_v2.py` : 22 passés.
 
-**Wikipédia (part 1, 4 546 articles longs) : en cours.** Un premier essai avec 3,1 Go de carte par lecteur a manqué de mémoire sur la
-carte (les articles longs se lisent par plusieurs fenêtres) — l'ancien code après 235 s, le nouveau après 128 s, au même endroit.
-Relancé avec 5,4 Go.
+**Wikipédia (part 1, 4 546 articles longs, une source à moi faite de cette seule part).** Ancien code : 20,7 articles/s, 225 s ; nouveau,
+1 lecteur : 37,9 articles/s, 124 s ; pic de la carte 4,47 Go dans les deux cas ; fichiers identiques. Un premier essai avec 3,1 Go de carte
+par lecteur avait manqué de mémoire (les articles longs se lisent par plusieurs fenêtres) : relancé avec 5,4 Go. Deux lecteurs sur
+Wikipédia demanderaient ~9 Go de carte : non essayé, la carte étant partagée.
 
 ## Second audit (`2026-10-28-plan1-audit-optimisation-2.md`), points confiés à cet agent
 
-- **§1.6 `precisions.py` `mesurer_chaines`** : chaque ouvrier « spawn » chargeait la base (`Takalaya.load`, 8 copies) ; il l'ouvre
-  maintenant en archive (`Archive.open`, projetée en mémoire et partagée). `precisions.py --chaines` sur 2wiki-contextes : 12,5 s → 9,1 s,
-  fichier de sortie identique (`cmp`) : 8 947 questions, direct 8 272, alias 8 392, precise 8 541. Codé, commit à venir.
-- **§1.5 `entrainer_lecteur_paragraphe.py`** : les trois pertes s'additionnent sur la carte en float64 et ne sont lues que tous les 100 pas
+- **§1.6 `precisions.py` `mesurer_chaines`** — FAIT, commit 50fdc88 : chaque ouvrier « spawn » chargeait la base (`Takalaya.load`,
+  8 copies) ; il l'ouvre maintenant en archive (`Archive.open`, projetée en mémoire et partagée). `precisions.py --chaines` sur
+  2wiki-contextes : 12,5 s → 9,1 s, fichier de sortie identique (`cmp`) : 8 947 questions, direct 8 272, alias 8 392, precise 8 541.
+- **§1.5 `entrainer_lecteur_paragraphe.py`** — FAIT, commit 50fdc88 : les trois pertes s'additionnent sur la carte en float64 et ne sont lues que tous les 100 pas
   (avant : trois attentes de la carte par pas). La somme est la même que celle des `float(...)` d'avant (mêmes valeurs, même ordre, même
   précision double : vérifié égal sur 1 000 valeurs). Pas d'entraînement relancé (la carte est prise). **La taille des lots
   (`PARAGRAPHES_PAR_LOT = 96`) n'est pas touchée : proposé, décision de l'utilisateur** — lots de ~200 paragraphes (~16 000 jetons) au lieu
   de 96 (~7 000 jetons), ×1,3 à ×1,8 estimé par l'audit, F1 du lecteur à revalider (0,839 aujourd'hui).
-- **§1.8 fils d'OpenBLAS** : les ouvriers de l'ingestion sont créés par `fork` et n'ont qu'un fil (compté : 1 fil par ouvrier pendant la
-  passe 2) ; seul le principal porte les 64 fils d'OpenBLAS. Reste à traiter : les processus « spawn » (lecteurs de la passe B, ouvriers de
-  `precisions --chaines`).
-- **§1.3 NUMA** : voir le point 4.
+- **§1.8 fils d'OpenBLAS** — FAIT, commit a88af78 : les ouvriers de l'ingestion sont créés par `fork` et n'avaient déjà qu'un fil
+  (compté : 1 fil par ouvrier pendant la passe 2) ; ils passent par `cortex.execution.pool_fork` (le module commun écrit par l'agent des
+  correctifs du second audit : ramasse-miettes gelé avant le `fork`, un fil de calcul par ouvrier). Base identique.
+- **§1.3 NUMA** — FAIT (commit a88af78), gain NON MESURÉ : pendant la passe 2, l'écrivain est fixé sur le nœud 0
+  (`cortex.execution.fixer_noeud`, mémoire préférée sur ce nœud), rendu à la fin ; les ouvriers reprennent les fils d'avant (un `taskset` de
+  l'utilisateur reste respecté) ; `CORTEX_SANS_NUMA=1` coupe. Base identique (`cmp`, parts 1 à 4 de Wikipédia et 2wiki-contextes). La
+  mesure en alternance (avec / sans, deux fois) n'a pas pu se faire : la charge est montée à 160 (trois `pytest` de 2 000 % chacun d'un
+  autre agent) et le garde-mémoire a arrêté deux des quatre essais ; le seul essai complet sans NUMA : passe 2 en 71 s, écrivain 33,7 s.
 
-## Point 15 de l'audit (ajouté par le coordinateur) — EN COURS
+## Point 15 de l'audit (ajouté par le coordinateur)
 
-**La préparation de l'ingestion.** Profil des opérations sur 600 articles de la part 1 de Wikipédia (2 350 788 mots, 1,24 s par article,
-910 s sous profileur) : `lieux._dependants` 160 s (il parcourt tout le document à chaque appel, 331 610 appels) ; `forme_du_titre`
-8 872 086 appels, 75 s ; `oeuvres._enfants` 39 s ; `entites._refaire_indices` 66 s ; `parente._enfants` 14 s ; `re.sub` avec un motif
-écrit en chaîne, 27,9 M appels (le cache des regex coûte 22,8 s).
-- Fait (non commité) : un index des dépendants par phrase (`ingestion/index_mots.py`, calculé une fois par liste de mots, gardé tant que
-  c'est la même liste) pour `lieux._dependants`, `oeuvres._enfants`, `parente._enfants` ; `forme_du_titre` mis en cache (100 000 entrées au
-  plus ; un titre qui n'est qu'une parenthèse n'est pas gardé : il dépend de `CORTEX_SANS_CORRECTION`). 150 articles de la part 1 :
-  97,6 s → 60,6 s (×1,6), opérations égales (comparées par valeur ; les octets du pickle diffèrent seulement parce que des chaînes
-  identiques sont maintenant le même objet).
-- `_refaire_indices` reconstruit chaque `Mot` : la dataclass `Mot` (`cortex/extraction.py`) est confiée à un autre agent (second audit
-  §1.2) ; pas touché ici.
+**La préparation de l'ingestion — FAIT, commit 0f95773.** Profil des opérations sur 600 articles de la part 1 de Wikipédia (2 350 788 mots,
+1,24 s par article, 910 s sous profileur) : `lieux._dependants` 160 s (il parcourt tout le document à chaque appel, 331 610 appels) ;
+`forme_du_titre` 8 872 086 appels, 75 s ; `oeuvres._enfants` 39 s ; `entites._refaire_indices` 66 s ; `parente._enfants` 14 s ; `re.sub` avec
+un motif écrit en chaîne, 27,9 M appels (le cache des regex coûte 22,8 s).
+- Un index des dépendants par phrase (`ingestion/index_mots.py`, calculé une fois par liste de mots, gardé tant que c'est la même liste)
+  pour `lieux._dependants`, `oeuvres._enfants`, `parente._enfants` ; `forme_du_titre` en cache (100 000 entrées au plus ; un titre qui n'est
+  qu'une parenthèse n'est pas gardé : il dépend de `CORTEX_SANS_CORRECTION`) et ses regex compilées.
+- 150 articles de la part 1 : 97,6 s → 60,6 s (×1,6), opérations égales (comparées par valeur ; les octets du pickle diffèrent seulement
+  parce que des chaînes égales sont maintenant le même objet). 2wiki-contextes : `.rkyv` identique à la canonique ; parts 1 à 4 de
+  Wikipédia : identique à l'ancien code.
+- `_refaire_indices` reconstruit chaque `Mot` : la dataclass `Mot` est le chantier d'un autre agent (second audit §1.2, commit e74954a :
+  `Mot` non gelé, construit en positionnel ; relecture d'une part 13,9 → 7,2 s) ; pas touché ici.
 
-**Le format binaire des parts** : à faire. Mesures préparatoires sur la part 1 (4 546 articles, 6 068 727 mots) : décompression gzip et
-décodage UTF-8 1,5 s ; découpage des champs 3,1 s ; `_decoder` complet 19,9 s (3,3 µs par mot, surtout la construction des `Mot`) ;
-`groupes` 7,6 s. Le gain d'un format binaire est borné par la construction des `Mot`, qui reste (et qui est le chantier de l'autre agent).
+**Le format binaire des parts — FAIT, commit a88af78.** `cortex/parts_binaires.py` écrit `binaire/partNNNN.mots` À CÔTÉ de chaque
+`partNNNN.gz` : blocs de 64 documents, chacun zlib(pickle des sept champs de chaque mot), les chaînes égales d'un bloc écrites une fois ;
+l'en-tête porte la taille et la date de la part texte, et la binaire n'est lue que si elles correspondent (sinon le texte, comme avant ;
+`CORTEX_SANS_BINAIRE=1` force le texte). `python -m cortex.parts_binaires DOSSIER` convertit puis relit chaque part dans les deux formes et
+compare les `Mot` document par document ; une binaire fausse est supprimée (la texte fait foi). Les parts texte ne sont jamais modifiées.
+- Mesuré sur la part 1 de Wikipédia : 52,8 Mo au lieu de 57,7 Mo ; relecture 6,8 → 4,0 s de processeur (après le `Mot` non gelé de l'autre
+  agent ; 19,9 s avant lui) ; une tranche de 100 documents 0,05 s (le texte devait décompresser tout ce qui précède).
+- Identité : parts 1 à 4 de Wikipédia, 0 document différent sur 31 152 ; l'ingestion de ces 4 parts depuis la binaire donne un `.rkyv`
+  identique à l'ancien code ; 2wiki-contextes depuis la binaire : identique à la canonique. Test `test_parts_binaires.py`.
+- Conversion des parts canoniques (à côté, rien supprimé ; `df -h` avant : 1,3 To libres) : 2wiki-contextes 512 parts, 54 957 documents,
+  0 différent, 37,7 Mo (texte 35,7) ; 2wiki-tout 512 parts, 384 857 documents, 0 différent, 244 Mo (texte 230) ; Wikipédia : en cours.
+  **Supprimer les parts texte reste la décision de l'utilisateur** (je ne l'ai pas fait et ne le propose pas : la binaire n'est relue que
+  par ce code, la texte par tout le reste).
+
+**L'empreinte par candidat — analysé, NON FAIT.** Aujourd'hui toute modification d'un fichier de `poc/ingestion/` ou `poc/cortex/` fait
+refaire toute la passe A (`passe_lecteur.empreinte_du_code`). Garder les prédictions des candidats dont l'empreinte (`cle_entree` : titre,
+phrase, étendues) n'a pas changé n'économise que le passage sur la carte : la partie chère de la passe A est le chemin des règles sur le
+processeur, qu'il faut refaire pour savoir quels candidats existent. Et une prédiction gardée vient d'un autre lot que celle d'une passe
+neuve : en bf16 la confiance peut différer à la 4ᵉ décimale (mesuré : les fichiers canoniques et une passe refaite par le code actuel
+diffèrent de 0,02 au plus sur la confiance arrondie des lignes « aucune », 4 relations sur 1 083 595), donc le fichier ne serait plus
+identique à une passe neuve. Contraire à la règle d'or : laissé à la décision de l'utilisateur.
 
 ## Ce qui reste
 
