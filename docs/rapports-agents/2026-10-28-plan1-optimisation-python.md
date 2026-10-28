@@ -23,6 +23,12 @@ carte (15,6 Go de 16 Go occupés à partir de 01 h 18) et la génération de tra
 | 3 passe A | tour 2 avec la coréférence « parent » active (150 parts, processeur) | 10,3 s, 1 083 candidats nouveaux | 2,1 s, les mêmes 1 083 | 150 fichiers identiques, 349 012 candidats demandés des deux côtés |
 | 4 écrivain | `Ingestion.appliquer`, 1 506 105 opérations de Wikipédia | 2,76 µs par opération | 1,95 à 2,06 µs | base sauvée identique (`cmp`) |
 | 4 tâches | 2wiki-contextes en tâches de ≤ 7 documents (8 075 tâches) | — | — | `.rkyv` = canonique (`cmp`), rapport identique hors durées et mémoire |
+| 4 passe 2 | parts 1 à 4 de Wikipédia, 16 ouvriers | 733 s | 243 s (89 à 107 s à 40 ouvriers) | 4 `.rkyv` identiques (`cmp`) |
+| 4 passe C | 2wiki-tout entier | 174 s (rapport canonique) | 159 s | `.rkyv` = canonique (`cmp`) |
+| 5 passe B | 40 parts de 2wiki-contextes, en alternance | 157 à 188 documents/s | 293 à 317 (1 lecteur) | 40 fichiers identiques |
+| 5 passe B | 200 parts de 2wiki-contextes | — | 324 à 340 (1 lecteur), 493 à 510 (2 lecteurs) | 200 fichiers identiques à la canonique |
+| 15 préparation | opérations de 150 articles de la part 1 de Wikipédia | 97,6 s | 60,6 s | opérations égales (par valeur) |
+| audit 2 §1.6 | `precisions.py --chaines` sur 2wiki-contextes | 12,5 s | 9,1 s | sortie identique (`cmp`) |
 
 ## 1. spaCy appelé nom par nom (`poc/mesures/couverture.py`) — FAIT, commit 2c097aa
 
@@ -93,63 +99,143 @@ passe reprend après un arrêt entre les deux tours, tout est relu (pas d'état 
   identiques ; candidats demandés 349 012 des deux côtés ; 10,3 s → 2,1 s.
 - Tests : `test_lecteur.py` (15 passés, dont `test_tour_2_ne_relit_que_les_documents_touches`).
 
-## 4. L'ingestion parallèle (`ingestion/vers_takalaya.py`) — EN COURS (codé, vérifié sur 2Wiki, mesure Wikipédia en cours)
+## 4. L'ingestion parallèle (`ingestion/vers_takalaya.py`) — FAIT, commit b11a7e5
 
-**Ce qui a été codé.**
+**Ce qui a été fait.**
 - Tâches de la passe 2 : des tranches de documents consécutifs d'une part, au plus 1 000 documents et 200 000 mots
   (`tranches_d_une_part`, `taches_d_ingestion`), rendues dans l'ordre (`_resultats_en_ordre`). Le nombre de mots de chaque document vient
   de la passe 1 (`_travail_groupes` rend un `array("I")` par part). L'ouvrier saute les lignes d'avant sa tranche sans les décoder et
-  s'arrête à la fin de sa tranche. Exemple : la part 0 de Wikipédia (1 763 articles longs) faisait une tâche d'environ 20 minutes ; elle se
-  coupe maintenant tous les ~44 articles.
+  s'arrête à la fin de sa tranche. Exemple : la part 0 de Wikipédia (1 763 articles de 4 500 mots en moyenne) était une seule tâche
+  d'environ 20 minutes ; elle se coupe maintenant tous les ~44 articles. Avant, avec une tâche par part, 4 parts n'occupaient que 4
+  ouvriers sur 16.
 - Les opérations reviennent picklées (des octets) et ne sont décodées par le principal qu'au moment de les écrire.
 - `evenements_distincts` : un compteur (un événement compte quand `event` alloue un id) au lieu de l'ensemble des ids (862 Mo pour
-  10,4 M ids sur wikipedia-00). Même valeur : 461 141 sur 2wiki-contextes.
+  10,4 M ids sur wikipedia-00). Même valeur : 461 141 sur 2wiki-contextes, 1 809 277 sur les parts 1 à 4 de Wikipédia.
 - Le fichier des titres est lu une fois au lieu de trois.
 - L'écrivain (`Ingestion.appliquer`) : chemin rapide en ligne pour « lien » et « evenement », mêmes appels à la base dans le même ordre :
   2,76 → 1,95–2,06 µs par opération sur 1 506 105 opérations de Wikipédia, base identique.
-- `processus_pour_ingestion` : fils − 2, plafonnés par (mémoire disponible − 10 Go − pic estimé du principal) / coût d'un ouvrier. Pic du
-  principal estimé à 15 × la taille gzip des parts lues (mesuré : 2wiki-contextes ×15, 2wiki-tout ×11, wikipedia-00 ×15). Coût d'un
-  ouvrier : PSS mesurée 0,25 Go sur Wikipédia avec les tranches (16 ouvriers, 4 parts) — la valeur de la constante est à caler sur la
-  mesure à 40 ouvriers.
+- `processus_pour_ingestion` : au plus 40 (les cœurs physiques ; 64 ouvriers ne font pas mieux que 40, voir plus bas), et au plus
+  (mémoire disponible − 10 Go − pic estimé du principal) / 0,4 Go. Pic du principal estimé à 15 × la taille gzip des parts lues (mesuré :
+  2wiki-contextes ×15, 2wiki-tout ×11, wikipedia-00 ×15). 0,4 Go par ouvrier : PSS mesurée 0,21 à 0,26 Go (deux fois de marge).
+  L'ancien coût, 0,6 Go mesuré sur 2Wiki avec une tâche par part, aurait lancé 56 ouvriers à 2,8 Go sur Wikipédia (157 Go).
+  `wikipedia_par_etapes.py` passe à ce calcul (12 ouvriers fixés avant).
+
+**Mesures, parts 1 à 4 de Wikipédia (31 152 articles, seuil des groupes 20, sorties `opti-wp-*.rkyv`).** La charge allait de 9 à 90
+pendant ces mesures (les deux autres agents).
+
+| code | ouvriers | passe 2 | total | ouvrier au plus (VmHWM) | principal au pic |
+|---|---|---|---|---|---|
+| avant (491a8eb, une tâche par part) | 16 | 733 s | 895 s | 2 232 Mo | 4 978 Mo |
+| après | 16 | 243 s | 401 s | 1 636 Mo | 4 535 Mo |
+| après | 40 | 89 à 107 s | 235 s | 1 598 Mo | — |
+| après | 64 | 106 s | — | 1 579 Mo | — |
+
+Les quatre `.rkyv` sont identiques octet pour octet (`cmp`) ; les rapports ne diffèrent que par les durées. À 40 ouvriers, l'écrivain
+passe 39 à 42 s à écrire 8 852 185 opérations, 7,5 s à décoder les paquets, et attend les ouvriers le reste du temps (mesuré en enveloppant
+`appliquer`, `pickle.loads` et `AsyncResult.get`).
 
 **Vérifications.** 2wiki-contextes : `.rkyv` identique à la canonique avec les tâches par défaut (512 tâches) et avec des tâches de 7
-documents (8 075 tâches) ; rapport identique hors durées et mémoire. Test `test_ingestion_par_tranches_donne_la_meme_base` (tranches de
-2 documents ou 12 mots, avec le texte brut du corpus) ; `test_ingestion.py` 14 passés.
+documents (8 075 tâches). 2wiki-tout : identique à la canonique, 159 s au total (rapport canonique : 174 s à 20 ouvriers ; passe 2
+94 → 83 s). Test `test_ingestion_par_tranches_donne_la_meme_base` (tranches de 2 documents ou 12 mots, avec le texte brut du corpus) ;
+`test_ingestion.py` 14 passés. Suite complète : 481 passés, 3 échecs dans `test_code_python_*` (fichiers de `poc/code_python/` en cours de
+modification par l'agent du code, non commités ; aucun lien avec ces changements).
 
-**Incident.** Un premier essai à 40 ouvriers sur 8 parts de Wikipédia a été arrêté par moi (par pid) quand la mémoire disponible est tombée à
-3 Go : les 24 processus de trajectoires de l'autre agent (≈ 45 Go) tournaient en même temps. Depuis, chaque essai est gardé par un script
-qui l'arrête sous 10 Go disponibles.
+**Incident.** Un premier essai à 40 ouvriers sur 8 parts a été arrêté par moi (par pid) quand la mémoire disponible est tombée à 3 Go : les
+24 processus de trajectoires de l'autre agent (≈ 45 Go) tournaient en même temps. Depuis, chaque essai est gardé par un script qui
+l'arrête sous 10 Go disponibles ; il a arrêté deux autres essais pour la même raison.
 
-**Mesures Wikipédia (parts 1 à 4, 31 152 articles, seuil des groupes 20).** Nouveau code, 16 ouvriers : passe 1 73 s, passe 2 243 s, total
-401 s (charge de 9 à 80 pendant la mesure : l'autre agent). Ancien code (commit 491a8eb, une tâche par part) : en cours.
+**NUMA (second audit §1.3) — codé, pas encore commité ni mesuré.** Pendant la passe 2, l'écrivain est fixé sur le nœud 0 (ses 40 fils) avec
+la mémoire préférée sur ce nœud (`set_mempolicy` par `ctypes`, sans droits) ; les ouvriers reprennent les fils d'avant (`liberer_numa`
+dans `_init_operations`) ; tout est rendu à la fin de la passe. `CORTEX_SANS_NUMA=1` coupe. Un `taskset` de l'utilisateur reste respecté
+(les fils d'avant sont gardés, pas « toute la machine »).
 
-## 5. Le lecteur V2 (passe B) — À FAIRE (attend la carte)
+## 5. Le lecteur V2, passe B (`ingestion/lecteur_paragraphe.py`, `passe_lecteur_paragraphe.py`) — codé et vérifié, commit à venir
 
-Profil sur le processeur, 5 parts de 2wiki-contextes (624 documents) : le réseau domine (`_transformer_encoder_layer_fwd` 10,7 s, `cumsum`
-3,9 s, `linear` 3,1 s sur 24,5 s) ; la préparation Python (`paires_de_mentions` 0,43 s, `tableaux_du_lot` 0,56 s) est petite sur le
-processeur. Le profil sur la carte est nécessaire pour savoir ce que la préparation pèse quand le réseau va 10 à 50 fois plus vite ; la
-carte était pleine (15,6 Go occupés par l'entraînement de l'autre agent, règle : ≥ 6 Go libres avant de lancer).
-Contrainte d'identité : les lots doivent rester les mêmes (même tri, mêmes paquets de 64), sinon le calcul en bf16 change les dernières
-décimales et des confiances arrondies à 4 décimales changent.
+**Ce qui coûtait (profil sur la carte, 40 parts de 2wiki-contextes, 4 415 paragraphes, 25,6 s).** `LecteurParagraphe.etats` : 10,5 s en
+Python. Pour CHAQUE paragraphe, la fusion des fenêtres faisait une dizaine de petits calculs sur la carte (`arange`, `full_like`,
+`minimum`, comparaisons) et une indexation par masque, qui oblige le processeur à attendre la carte. Or presque tous les paragraphes
+tiennent dans une seule fenêtre : leur fusion est une simple copie.
 
-## Point 15 de l'audit (ajouté par le coordinateur) — À FAIRE après les points 1 à 5
+**Ce qui a été fait.**
+1. Les paragraphes d'une seule fenêtre sont copiés d'un coup pour tout le paquet (`torch.where` sur un masque de longueur) ; le chemin
+   général reste pour les paragraphes à plusieurs fenêtres. Mêmes valeurs : une copie, sans calcul.
+2. Le découpage en jetons du lot suivant (`encoder`) se fait dans un fil pendant que le lot courant attend la carte. Les lots, leur
+   contenu et leur ordre ne changent pas.
+3. `--processus N` : N lecteurs, chacun dans son processus avec sa copie du modèle (`--fraction-carte` de la mémoire de la carte au
+   plus), lisent chacun des parts entières, au plus 2 × N parts en avance ; le principal écrit les fichiers dans l'ordre. Une part est lue
+   par un seul lecteur avec les mêmes lots : mêmes faits.
+4. Le corpus est lu part par part (un itérateur) et seulement jusqu'à `--parts-max` : avant, `documents_par_part` mettait tout le corpus
+   en mémoire (19 Go pour Wikipédia anglais), même avec `--parts-max`. Une erreur de ma première version (l'itérateur lu deux fois : une part
+   sur deux sautée, 2 203 documents au lieu de 4 415) a été vue au contrôle et corrigée (`itertools.tee`).
 
-Mesures préparatoires sur la part 1 de Wikipédia (4 546 articles, 6 068 727 mots) : décompression gzip et décodage UTF-8 1,5 s ; découpage
-des champs 3,1 s ; `_decoder` complet 19,9 s (3,3 µs par mot, surtout la construction des `Mot`, une dataclass gelée : 1,35 µs par `Mot()`,
-0,74 µs par les descripteurs de champs) ; `groupes` 7,6 s.
+**Mesures (2wiki-contextes, la carte partagée avec l'entraînement de l'autre agent).** Une seule contrainte d'identité : les lots
+doivent rester les mêmes (même tri, mêmes paquets), sinon le calcul en bf16 change les dernières décimales et des confiances arrondies
+changent ; les lots n'ont pas été touchés.
+
+| mesure | avant | après, 1 lecteur | après, 2 lecteurs |
+|---|---|---|---|
+| 40 parts, en alternance avant / après | 156,6 et 187,6 documents/s | 293,1 et 317,3 | 273 et 314 (le chargement de 2 modèles pèse sur 40 parts) |
+| 200 parts, en alternance | — | 324,4 et 340,0 | 492,6 et 510,0 |
+| 512 parts (le dev entier) | rapport canonique : 336,9 documents/s, 163 s | 276,1 documents/s, 199 s, pendant une ingestion à 40 ouvriers | — |
+
+Le rapport canonique (336,9 documents/s) a été mesuré sur une machine libre ; mes mesures « avant » (156 à 188) partageaient la carte avec
+l'entraînement de l'autre agent : seules les mesures en alternance se comparent.
+
+**Vérifications.** Les 512 fichiers de prédictions du dev entier sont identiques (contenu décompressé) aux fichiers canoniques ; sur 200
+parts, 1 et 2 lecteurs identiques entre eux et à la canonique ; sur 12 parts, sur le processeur, 1 et 3 lecteurs identiques. Tests
+`test_lecteur_paragraphe.py` et `test_audit_lecteur_v2.py` : 22 passés.
+
+**Wikipédia (part 1, 4 546 articles longs) : en cours.** Un premier essai avec 3,1 Go de carte par lecteur a manqué de mémoire sur la
+carte (les articles longs se lisent par plusieurs fenêtres) — l'ancien code après 235 s, le nouveau après 128 s, au même endroit.
+Relancé avec 5,4 Go.
+
+## Second audit (`2026-10-28-plan1-audit-optimisation-2.md`), points confiés à cet agent
+
+- **§1.6 `precisions.py` `mesurer_chaines`** : chaque ouvrier « spawn » chargeait la base (`Takalaya.load`, 8 copies) ; il l'ouvre
+  maintenant en archive (`Archive.open`, projetée en mémoire et partagée). `precisions.py --chaines` sur 2wiki-contextes : 12,5 s → 9,1 s,
+  fichier de sortie identique (`cmp`) : 8 947 questions, direct 8 272, alias 8 392, precise 8 541. Codé, commit à venir.
+- **§1.5 `entrainer_lecteur_paragraphe.py`** : les trois pertes s'additionnent sur la carte en float64 et ne sont lues que tous les 100 pas
+  (avant : trois attentes de la carte par pas). La somme est la même que celle des `float(...)` d'avant (mêmes valeurs, même ordre, même
+  précision double : vérifié égal sur 1 000 valeurs). Pas d'entraînement relancé (la carte est prise). **La taille des lots
+  (`PARAGRAPHES_PAR_LOT = 96`) n'est pas touchée : proposé, décision de l'utilisateur** — lots de ~200 paragraphes (~16 000 jetons) au lieu
+  de 96 (~7 000 jetons), ×1,3 à ×1,8 estimé par l'audit, F1 du lecteur à revalider (0,839 aujourd'hui).
+- **§1.8 fils d'OpenBLAS** : les ouvriers de l'ingestion sont créés par `fork` et n'ont qu'un fil (compté : 1 fil par ouvrier pendant la
+  passe 2) ; seul le principal porte les 64 fils d'OpenBLAS. Reste à traiter : les processus « spawn » (lecteurs de la passe B, ouvriers de
+  `precisions --chaines`).
+- **§1.3 NUMA** : voir le point 4.
+
+## Point 15 de l'audit (ajouté par le coordinateur) — EN COURS
+
+**La préparation de l'ingestion.** Profil des opérations sur 600 articles de la part 1 de Wikipédia (2 350 788 mots, 1,24 s par article,
+910 s sous profileur) : `lieux._dependants` 160 s (il parcourt tout le document à chaque appel, 331 610 appels) ; `forme_du_titre`
+8 872 086 appels, 75 s ; `oeuvres._enfants` 39 s ; `entites._refaire_indices` 66 s ; `parente._enfants` 14 s ; `re.sub` avec un motif
+écrit en chaîne, 27,9 M appels (le cache des regex coûte 22,8 s).
+- Fait (non commité) : un index des dépendants par phrase (`ingestion/index_mots.py`, calculé une fois par liste de mots, gardé tant que
+  c'est la même liste) pour `lieux._dependants`, `oeuvres._enfants`, `parente._enfants` ; `forme_du_titre` mis en cache (100 000 entrées au
+  plus ; un titre qui n'est qu'une parenthèse n'est pas gardé : il dépend de `CORTEX_SANS_CORRECTION`). 150 articles de la part 1 :
+  97,6 s → 60,6 s (×1,6), opérations égales (comparées par valeur ; les octets du pickle diffèrent seulement parce que des chaînes
+  identiques sont maintenant le même objet).
+- `_refaire_indices` reconstruit chaque `Mot` : la dataclass `Mot` (`cortex/extraction.py`) est confiée à un autre agent (second audit
+  §1.2) ; pas touché ici.
+
+**Le format binaire des parts** : à faire. Mesures préparatoires sur la part 1 (4 546 articles, 6 068 727 mots) : décompression gzip et
+décodage UTF-8 1,5 s ; découpage des champs 3,1 s ; `_decoder` complet 19,9 s (3,3 µs par mot, surtout la construction des `Mot`) ;
+`groupes` 7,6 s. Le gain d'un format binaire est borné par la construction des `Mot`, qui reste (et qui est le chantier de l'autre agent).
 
 ## Ce qui reste
 
-- Point 4 : la mesure avant / après sur Wikipédia (en cours), caler `COUT_OUVRIER_GO`, `cmp` sur 2wiki-tout, commit.
-- Point 5 : profil et pipeline sur la carte dès qu'elle a ≥ 6 Go libres.
-- Point 15 : préparation de l'ingestion (regex, index), empreinte par candidat, format binaire des parts (à côté des parts d'origine,
-  jamais à leur place).
-- Hors périmètre, relevé : `forme_du_titre` dans le banc (14 s sur 38 s sous profileur) ; consolidation, homonymes et précisions tournent sur
-  un seul fil après la passe 2 (≈ 85 s pour 4 parts de Wikipédia).
-- Estimation du temps de Wikipédia anglais (512 parts) après corrections.
+- Point 5 : la mesure sur Wikipédia (en cours), puis commit.
+- NUMA : mesure en alternance, puis commit avec §1.6 et §1.5.
+- Point 15 : commit de la préparation après `cmp` des bases ; l'empreinte par candidat ; le format binaire des parts (à côté des parts
+  d'origine, jamais à leur place ; la suppression des anciennes est la décision de l'utilisateur).
+- Relevé hors périmètre : le `Resolveur` charge spaCy (1,2 Go, ~3 s) même quand tous les noms sont dans le cache des lemmes (les 8
+  ouvriers de `precisions --chaines` le chargent chacun) ; un chargement paresseux le retirerait.
+- Estimation du temps de Wikipédia anglais (512 parts).
 
 ## Commits
 
 - 2c097aa — couverture : spaCy par lots et cache des lemmes sur le disque (point 1).
 - 491a8eb — carriere : le verbe d'études testé avant la recherche du sujet (point 2).
 - 7ff921d — passe_lecteur : le tour 2 ne relit que les documents où le lecteur peut changer les mots (point 3).
+- 5561af8 — ce rapport, première version.
+- b11a7e5 — ingestion parallèle : tâches par tranches, écrivain en ligne, ouvriers selon la mémoire mesurée (point 4).
