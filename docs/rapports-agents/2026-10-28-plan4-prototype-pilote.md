@@ -72,8 +72,10 @@ Le pilote 5 M remplit le critère du plan (≥ 66,2 % avec moins de paramètres 
   --noeud carte` (jemalloc, un fil de calcul, nœud NUMA 1), les 12 576 phrases et requêtes sont identiques ; l'inférence passe de 146 s à
   228 s (11,4 → 17,9 ms par question), la carte étant à 0 % pour l'autre agent pendant la seconde mesure : le lanceur RALENTIT la boucle du
   pilote (sa préparation des états et des tenseurs se fait sur le processeur, en torch, et un seul fil la limite). Non retenu pour les
-  mesures ; les entraînements de la courbe passent par `lancer.sh --noeud carte --fils-libres` (torch garde ses fils) ; témoin : le 1 M
-  refait sous le lanceur en fin de chaîne.
+  mesures. Entraînement : les 15 M, 33 M, 0,5 M, 0,2 M passent par `lancer.sh --noeud carte --fils-libres` ; témoin, le 1 M refait sous
+  le lanceur : 517 s → 421 s (époques 56–70 s → 47–54 s), validation 0,00391 → 0,00380 (dans le bruit). Réserve : la première fois, la
+  carte était partagée avec l'autre entraînement, la seconde elle était libre (15,7 Go libres au lancement) ; le gain ne s'attribue pas au
+  seul lanceur.
 
 **La courbe de taille** (même recette : 8 époques, lots de 128, mêmes démonstrations v2 ; dev entier ; carte partagée) :
 
@@ -132,8 +134,19 @@ Le remède est une règle de rendu (le possessif d'un nœud rendu par takalaya, 
 plus gros. Une vraie faute aussi : « …Ziad Touma, who is Lebanon » (trois mots oubliés).
 
 ## Ce qui reste
-- version 2 (sorties) : mesures du dev, éditabilité, courbe 1 / 5 / 15 / 33 M, 3 trajectoires réelles, section §9 de PLAN-REFLEXION.
+1. Les dialogues à deux tours : `sessions` / `prefixes` non pris en charge (un second tour = un état qui continue celui du premier).
+2. Le monde B des égalités (la nature des valeurs, commit 23f3a9d) : le pilote imite le monde A ; la nature serait un trait de plus du nœud.
+3. Le renforcement : l'imitation atteint la politique (à 6–21 questions du plafond 66,7 %) ; la dépasser demande une autre politique ou la
+   récompense de takalaya.
+4. Le temps par question (11,4 ms contre 3,1 ms pour v3 optimisé) : la préparation des états en Python et `resolve` dominent (profil au
+   processeur sur 512 questions : réseau 16 s, `resolve` 9,3 s, tenseurs d'entrée 4 s, séquences 2,9 s, relations disponibles 1,1 s sur
+   39,5 s).
+5. Le possessif rendu par règle (« Eusebes' ») ; la liste des relations encore la table de 2Wiki ; les sorties à calculer dans takalaya
+   (Rust) et à tirer des règles-nœuds après la bascule V3 ; MuSiQue non mesuré.
+6. Les modèles 0,2 M à 39,5 M sont dans `poc/data/modeles/pilote-*.pt` ; `pilote-5m.v1.pt` (version 1, sans sorties) ne se charge plus
+   avec le code actuel (une sorte d'élément de plus).
 
-## Commits
-- 9287d9e — le code du pilote et ses 9 tests.
-- e255d4b — ce rapport ; intervalle de resolve jusqu’à 48 jetons.
+## Commits (dépôt Cortex)
+9287d9e (code et 9 tests) · e255d4b (rapport, intervalle 48) · 1c2458c (version 2 : sorties) · 19552a8 (entraînement optimisé, audit n° 2)
+· 62d7a0b · 54f53a6 · c619867 · f9481b0 (accumulation) · cd8e29b · d2d726f · d12d257 · 83d7a5f · 0f17e50 (rapport et courbe) · d969602 ·
+ae2d2a5 · 5b9cf1f · 22b653a (PLAN-REFLEXION §9) · et le commit de ce rapport final.

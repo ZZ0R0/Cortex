@@ -168,6 +168,10 @@ par construction ; sur les tâches de code du plan 3, mieux que le modèle texte
 
 # 9. Plan 4, prototype : le pilote sur 2Wiki (28 octobre 2026) `✅` fait · mesures en §9.5
 
+**Résultat** : un pilote de 0,63 M à 6,74 M de paramètres fait 66,3 à 66,5 % sur le dev entier (v3 : 66,2 % avec 33,4 M), 0 action mal
+formée par construction, 108 éléments lus et 29,6 pas par question (v3 : 201 jetons lus, 91 écrits) ; la courbe de taille est plate de
+0,63 M à 39,5 M et casse à 0,25 M (53,8 %).
+
 Réalisé par l'assistant (sous-agent), sur la tâche déjà mesurée (le dev de 2Wiki), pour comparer au modèle d'interaction actuel (v3,
 PLAN-AGENT §9). Code neuf seulement : `poc/pilote/` (`etat.py`, `jetons.py`, `demonstrations.py`, `modele.py`, `entrainer.py`,
 `pilote.py`, `mesurer.py`) ; tests `poc/tests/test_pilote_etat.py`, `test_pilote_demonstrations.py`, `test_pilote_modele.py` (10 tests).
