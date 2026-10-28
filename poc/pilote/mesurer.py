@@ -5,6 +5,10 @@
     cd poc && ../.venv/bin/python pilote/mesurer.py editabilite --modele data/modeles/pilote-5m.pt --nom 5m
     cd poc && ../.venv/bin/python pilote/mesurer.py temoin            # jetons et pas du modèle actuel v3, depuis ses sorties
     cd poc && ../.venv/bin/python pilote/mesurer.py politique         # la politique écrite rejouée en actions pointées (le plafond)
+    cd poc && ../.venv/bin/python pilote/mesurer.py conversations --modele data/modeles/pilote-calques-1m.pt --nom calques-1m
+    cd poc && ../.venv/bin/python pilote/mesurer.py code --modele data/modeles/pilote-calques-1m.pt --nom calques-1m
+    cd poc && ../.venv/bin/python pilote/mesurer.py dialogues --modele data/modeles/pilote-calques-1m.pt --nom calques-1m
+    cd poc && ../.venv/bin/python pilote/mesurer.py provenance --nom calques-1m      # les 100 fiches à lire (test de fin (c) du plan 2)
 
 À quoi ça sert : comparer le pilote au modèle actuel (v3) sur exactement les mêmes questions, avec exactement le même juge :
 `mesures.interaction_mesurer.mesurer_modele` (la boucle, le jugement `juger`, la relecture de fidélité) puis `resumer` (exact, exact sur
@@ -46,7 +50,7 @@ def ecrire(cle: str, valeurs: dict) -> None:
     for c, v in tout.items():
         lignes.append(f"== {c}")
         for sous, x in v.items():
-            if isinstance(x, dict) and "exact" in x:
+            if isinstance(x, dict) and "exact" in x and "base_a_le_chemin" in x:
                 lignes.append(f"  {sous} : exact {x['exact']} / {x['questions']} ({x['exact_%']} %) · chemin {x['base_a_le_chemin']}, exact "
                               f"{x['exact_sur_chemin']} ({x['exact_sur_chemin_%']} %) · refus {x['refus']} (justifiés {x['refus_justifies']}, "
                               f"injustifiés {x['refus_injustifies']}) · précision {x['precision_quand_il_repond_%']} % · mot hors des faits "
@@ -229,6 +233,115 @@ def mesurer_egalites_du_pilote(args) -> None:
     print(json.dumps(resume, indent=1, ensure_ascii=False))
 
 
+# ═══════════════ plan 2 (PLAN-REFLEXION §5, §14) : les conversations, les questions à deux calques, les dialogues, la provenance ═══════════════
+
+JEUX_DU_PLAN2 = RACINE_POC / "data" / "jeux" / "calques"
+BASE_A_CALQUES = RACINE_POC / "data" / "calques" / "code-et-tests.rkyv"
+
+
+def _pilote(args):
+    import torch
+    from pilote.pilote import Pilote
+    if args.appareil == "cuda":
+        torch.cuda.set_per_process_memory_fraction(args.fraction)
+    return Pilote.charger(args.modele, args.appareil)
+
+
+def _ecrire_lignes(chemin: Path, lignes: list[dict]) -> None:
+    with open(chemin, "w", encoding="utf-8") as f:
+        for l in lignes:
+            f.write(json.dumps(l, ensure_ascii=False, default=str) + "\n")
+
+
+def mesurer_conversations_du_pilote(args) -> None:
+    """Le test de fin (b) : les 500 conversations de 20 tours du dev, chaque tour posé au pilote dans son propre état (rien du texte des
+    tours précédents) ; la conversation rangée dans takalaya entre les tours ; le juge `interaction_mesurer.mesurer_conversations`."""
+    from mesures.interaction_mesurer import mesurer_conversations
+    from pilote.demonstrations import executeur_sur_archive
+    pilote = _pilote(args)
+    ex = executeur_sur_archive(args.base, CORPUS, natures=True, plan2=True)
+    t0 = time.time()
+    lignes, resume = mesurer_conversations(pilote, ex, args.jeu or JEUX_DU_PLAN2 / "dev.conversations.plan2.jsonl.gz", args.limite, lot=args.lot)
+    resume["durée (s)"] = round(time.time() - t0)
+    resume["tours où recall a pointé un fait"] = sum(any(q.startswith("recall") for q, _ in l["appels"]) for l in lignes)
+    _ecrire_lignes(DOSSIER_MESURES / f"pilote.{args.nom}.conversations.jsonl", lignes)
+    ecrire(f"conversations · pilote:{args.nom}", resume)
+    print(json.dumps(resume, indent=1, ensure_ascii=False))
+
+
+def mesurer_code_du_pilote(args) -> None:
+    """Le test de fin (a) : les questions à deux calques (et celles à un calque) du dev et du test, sur la base du code et des résultats ;
+    le juge `interaction_mesurer.mesurer_code`."""
+    from mesures.interaction_mesurer import mesurer_code
+    pilote = _pilote(args)
+    lignes, resume = [], {}
+    for jeu in (JEUX_DU_PLAN2 / f"code.{p}.jsonl.gz" for p in ("dev", "test")):
+        l, r = mesurer_code(pilote, jeu, args.base_code, lot=args.lot)
+        lignes += l
+        resume[jeu.name] = r
+    deux = [l for l in lignes if l["famille"] in ("couvre", "verdicts")]
+    resume["deux calques, dev + test"] = {"questions": len(deux), "exactes": sum(l["exact"] for l in deux)}
+    _ecrire_lignes(DOSSIER_MESURES / f"pilote.{args.nom}.code.jsonl", lignes)
+    ecrire(f"deux calques · pilote:{args.nom}", resume)
+    print(json.dumps(resume, indent=1, ensure_ascii=False))
+
+
+def mesurer_dialogues_du_pilote(args) -> None:
+    """Les dialogues à deux tours du dev : le second tour relit le premier dans le calque de la conversation (`interaction_mesurer.
+    mesurer_dialogues`, `plan2`)."""
+    from mesures.interaction_mesurer import mesurer_dialogues
+    from pilote.demonstrations import executeur_sur_archive
+    pilote = _pilote(args)
+    ex = executeur_sur_archive(args.base, CORPUS, natures=True, plan2=True)
+    lignes, resume = mesurer_dialogues(pilote, ex, args.jeu or JEUX_DU_PLAN2 / "dev.dialogues.plan2.jsonl.gz", args.limite, lot=args.lot)
+    _ecrire_lignes(DOSSIER_MESURES / f"pilote.{args.nom}.dialogues.jsonl", lignes)
+    ecrire(f"dialogues · pilote:{args.nom}", resume)
+    print(json.dumps(resume, indent=1, ensure_ascii=False))
+
+
+def fiches_de_provenance(args) -> None:
+    """Le test de fin (c) : 100 réponses tirées (graine 5) comme pour le modèle texte (`mesures/plan2_provenance.py`, même découpe : 30 tours
+    finals, 20 autres tours des conversations, 25 seconds tours de dialogue, 25 questions à deux calques), en .tsv à lire et juger à la
+    main : `poc/mesures/pilote-<nom>.provenance.jugements.tsv`."""
+    import random
+    from mesures.plan2_provenance import COLONNES, fiche_code, fiche_dialogue, fiche_finale, lignes_qui_portent, lire
+    h = random.Random(args.graine)
+    conv = lire(DOSSIER_MESURES / f"pilote.{args.nom}.conversations.jsonl")
+    dial = lire(DOSSIER_MESURES / f"pilote.{args.nom}.dialogues.jsonl")
+    code = lire(DOSSIER_MESURES / f"pilote.{args.nom}.code.jsonl")
+    finals = [l for l in conv if l["sorte"] == "final"]
+    autres = [l for l in conv if l["sorte"] in ("dialogue2", "simple") and not l.get("refus")]
+    choix = [("final", l) for l in h.sample(finals, min(30, len(finals)))]
+    choix += [("conversation:" + l["sorte"], l) for l in h.sample(autres, min(20, len(autres)))]
+    choix += [("dialogue2", l) for l in h.sample([l for l in dial if not l.get("refus")], min(25, len(dial)))]
+    code = [l for l in code if l["famille"] in ("couvre", "verdicts")]
+    choix += [("code", l) for l in h.sample(code, min(25, len(code)))]
+    lignes = ["\t".join(COLONNES)]
+    for n, (sorte, l) in enumerate(choix, 1):
+        if sorte == "final":
+            voulu, verdict = fiche_finale(l)
+            question = l["question"]
+        elif sorte == "dialogue2":
+            voulu, verdict = fiche_dialogue(l, 2)
+            question = l["question_tour2"]
+        elif sorte == "conversation:dialogue2":
+            voulu, verdict = fiche_dialogue(l, l["tour"])
+            question = l["question"]
+        elif sorte == "code":
+            voulu, verdict = fiche_code(l)
+            question = l["question"]
+        else:
+            voulu, verdict = "[2wiki] (les valeurs lues par follow dans la base)", "juste" if l.get("exact") else "à lire"
+            question = l["question"]
+        lus = " | ".join(f"{q} → {r}" for q, r in l["appels"]) if sorte == "code" else \
+            (" | ".join(lignes_qui_portent(l["phrase"], l["appels"])) or "(aucune ligne lue ne porte une valeur de la phrase)")
+        champs = [str(n), sorte, question, l["phrase"], lus, voulu, verdict, "", ""]
+        lignes.append("\t".join(c.replace("\t", " ").replace("\n", " ") for c in champs))
+    sortie = RACINE_POC / "mesures" / f"pilote-{args.nom}.provenance.jugements.tsv"
+    sortie.write_text("\n".join(lignes) + "\n", encoding="utf-8")
+    print(f"{len(choix)} fiches → {sortie}")
+
+
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sous = p.add_subparsers(dest="commande", required=True)
@@ -248,11 +361,27 @@ def main(argv: list[str] | None = None) -> None:
     t.add_argument("--nom-temoin", default="v3")
     po = sous.add_parser("politique")
     po.add_argument("--base", type=Path, default=BASE_CANONIQUE)
+    for nom in ("conversations", "code", "dialogues"):
+        m = sous.add_parser(nom)
+        m.add_argument("--modele", type=Path, required=True)
+        m.add_argument("--nom", required=True)
+        m.add_argument("--base", type=Path, default=BASE_CANONIQUE)
+        m.add_argument("--base-code", type=Path, default=BASE_A_CALQUES)
+        m.add_argument("--jeu", type=Path, default=None)
+        m.add_argument("--appareil", default="cuda")
+        m.add_argument("--fraction", type=float, default=0.4)
+        m.add_argument("--lot", type=int, default=128)
+        m.add_argument("--limite", type=int, default=None)
+    pv = sous.add_parser("provenance")
+    pv.add_argument("--nom", required=True)
+    pv.add_argument("--graine", type=int, default=5)
     eg = sous.add_parser("egalites")
     eg.add_argument("--nom", required=True)
     eg.add_argument("--oracle-b", type=Path, default=RACINE_POC / "data" / "jeux" / "interaction" / "dev.oracle.mondeB.jsonl.gz")
     args = p.parse_args(argv)
-    {"egalites": mesurer_egalites_du_pilote, "modele": mesurer, "editabilite": mesurer_editabilite, "temoin": mesurer_temoin, "politique": mesurer_politique}[args.commande](args)
+    {"egalites": mesurer_egalites_du_pilote, "modele": mesurer, "editabilite": mesurer_editabilite, "temoin": mesurer_temoin,
+     "politique": mesurer_politique, "conversations": mesurer_conversations_du_pilote, "code": mesurer_code_du_pilote,
+     "dialogues": mesurer_dialogues_du_pilote, "provenance": fiches_de_provenance}[args.commande](args)
 
 
 if __name__ == "__main__":

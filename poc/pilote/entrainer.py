@@ -19,6 +19,7 @@ import json
 import math
 import pickle
 import random
+import re
 import sys
 import time
 import zlib
@@ -41,6 +42,15 @@ def descriptifs(tok, relations) -> list[list[int]]:
 
 def en_validation(question: str) -> bool:
     return zlib.crc32(question.encode("utf-8")) % 100 == 0
+
+
+def cle_de_validation(r: dict) -> str:
+    """La clé du partage entraînement / validation d'une démonstration : sa question ; pour un tour de conversation, la question plus le
+    nombre de faits présentés et le tour (« What is my sister called? » revient dans des milliers de conversations : par la question seule,
+    toutes seraient d'un seul côté)."""
+    if "faits" in r:
+        return f"{r['question']}|{len(r['faits'])}|{r.get('tour')}"
+    return r["question"]
 
 
 def entrees_de_say(say: list) -> list:
@@ -430,7 +440,8 @@ def main(argv: list[str] | None = None) -> None:
     from intellect.requetes import RELATIONS
     from pilote.jetons import charger
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    p.add_argument("--demonstrations", default=str(RACINE_POC / "data" / "jeux" / "pilote" / "v2" / "train.*.pkl"))
+    p.add_argument("--demonstrations", nargs="+", default=[str(RACINE_POC / "data" / "jeux" / "pilote" / "v2" / "train.*.pkl")],
+                   help="un ou plusieurs motifs ; « motif:k » répète k fois ces démonstrations (le jeu de code, petit)")
     p.add_argument("--taille", choices=sorted(TAILLES), default="5m")
     p.add_argument("--epoques", type=int, default=6)
     p.add_argument("--par-lot", type=int, default=128)
@@ -446,11 +457,17 @@ def main(argv: list[str] | None = None) -> None:
     tok = charger(TOKENISEUR)
     enc = Encodeur(descriptifs(tok, RELATIONS))
     t0 = time.time()
-    recs = charger_demonstrations(args.demonstrations)
-    if args.limite:
-        recs = recs[:args.limite]
-    val = [r for r in recs if en_validation(r["question"])]
-    train = [r for r in recs if not en_validation(r["question"])]
+    recs, repetes = [], []
+    for motif in args.demonstrations:
+        motif, _, k = motif.rpartition(":") if re.search(r":\d+$", motif) else (motif, "", "1")
+        lus = charger_demonstrations(motif)
+        if args.limite:
+            lus = lus[:args.limite]
+        recs += lus
+        repetes += [int(k)] * len(lus)
+        print(f"  {motif} : {len(lus):,} démonstrations × {k}", flush=True)
+    val = [r for r in recs if en_validation(cle_de_validation(r))]
+    train = [r for r, k in zip(recs, repetes) if not en_validation(cle_de_validation(r)) for _ in range(k)]
     print(f"{len(train):,} démonstrations d'entraînement, {len(val):,} de validation ({time.time() - t0:.0f} s)", flush=True)
     if args.appareil == "cuda":
         torch.cuda.set_per_process_memory_fraction(args.fraction)
@@ -525,7 +542,8 @@ def main(argv: list[str] | None = None) -> None:
             meilleure = val_perte
             args.sortie.parent.mkdir(parents=True, exist_ok=True)
             torch.save({"etat": reseau.state_dict(), "config": reseau.config, "taille": args.taille, "parametres": n_param,
-                        "relations": list(RELATIONS), "tokeniseur": str(TOKENISEUR), "journal": journal, "epoque": e + 1}, args.sortie)
+                        "relations": list(RELATIONS), "tokeniseur": str(TOKENISEUR), "journal": journal, "epoque": e + 1,
+                        "demonstrations": args.demonstrations}, args.sortie)
     resume = {"taille": args.taille, "parametres": n_param, "config": config, "journal": journal, "duree_s": round(time.time() - t0),
               "demonstrations": len(train), "validation": len(val), "meilleure_validation": meilleure}
     if args.appareil == "cuda":
