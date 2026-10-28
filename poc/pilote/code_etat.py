@@ -521,6 +521,12 @@ class Constructeur:
                 sortie.append(Candidat(("valeur", texte), element=k, symbole=f"attr:{a}", texte=texte))
         return sortie[:CANDIDATS_MAX]
 
+    def valeurs_d_un_mot(self, cle: str) -> list[Candidat]:
+        """Les valeurs qu'une action séparée par des blancs peut porter (`chercher NOM in #c`, `ouvrir_sous_tâche … clé=valeur`, `membres
+        #c type clé=valeur`) : sans blanc. Une valeur à blanc y est illisible (6 actions mal formées sur les commits, le 28 octobre à 08 h :
+        `chercher "Entités : fusion des noms…" in #2` → « action illisible ») ; dans un `<op>`, une valeur entre guillemets est lue entière."""
+        return [c for c in self.valeurs(cle) if c.texte is not None and not any(x.isspace() for x in c.texte)]
+
     def attributs(self, n: int) -> list[tuple[str, str]]:
         if not hasattr(self, "_attributs"):
             self._attributs = {}
@@ -594,13 +600,14 @@ class Constructeur:
                 type_ = self.choix[1].cle[1]
                 cles = [r.removeprefix("attribut:") for r in self.g.roles.get(type_, {}) if r.startswith("attribut:")]
                 return Decision("clé", [Candidat(("fin",), symbole="mot:FIN")]
-                                + [Candidat(("attr", c), symbole=f"attr:{c}") for c in cles if c not in m.get("cles", [])])
+                                + [Candidat(("attr", c), symbole=f"attr:{c}") for c in cles if c not in m.get("cles", [])
+                                   and self.valeurs_d_un_mot(c)])
             if ph == 3:
-                return Decision("valeur", self.valeurs(m["cle"]), f"attr:{m['cle']}")
+                return Decision("valeur", self.valeurs_d_un_mot(m["cle"]), f"attr:{m['cle']}")
             return None
         if s == "chercher":
             if ph == 0:
-                return Decision("valeur", self.valeurs("nom_cherché"), "clé:nom_cherché")
+                return Decision("valeur", self.valeurs_d_un_mot("nom_cherché"), "clé:nom_cherché")
             if ph == 1:
                 return Decision("calque", self.calques_visibles())
             return None
@@ -612,7 +619,8 @@ class Constructeur:
                 return Decision("cible", self.noeuds_du_permis(buts[self.choix[0].cle[1]]))
             # puis les arguments : une clé (ou FIN), sa valeur
             if ph == 2:
-                restantes = [c for c in self._cles_du_sous_but(self.choix[0].cle[1]) if c not in m.get("cles", [])]
+                restantes = [c for c in self._cles_du_sous_but(self.choix[0].cle[1]) if c not in m.get("cles", [])
+                             and (c in NOEUDS_DU_BUT or self.valeurs_d_un_mot(c))]
                 return Decision("clé", [Candidat(("fin",), symbole="mot:FIN")]
                                 + [Candidat(("clé", c), symbole=f"clé:{c}") for c in restantes])
             if ph == 3:
@@ -620,7 +628,7 @@ class Constructeur:
                 if cle in NOEUDS_DU_BUT:
                     return Decision("noeud", [self.candidat_noeud(n) for n in self.etat.visibles
                                               if env.type_de(n) is not None and not env.est_neuf(n)], f"clé:{cle}")
-                return Decision("valeur", self.valeurs(cle), f"clé:{cle}")
+                return Decision("valeur", self.valeurs_d_un_mot(cle), f"clé:{cle}")
             return None
         if s.startswith("op:"):
             return self._decision_op(s[3:])
