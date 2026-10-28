@@ -17,6 +17,12 @@ Le cas qui sert d'exemple : la tâche « ajouter à `double` un paramètre `stri
 - Pas 1 (D109 à D111, takalaya `c189030`) : `cargo test` 179 verts, 0 échec, 16 ignorés (les tests de performance) ; clippy 0 avec et
   sans `--features python` ; `test_takalaya.py` 14/14 (dont `test_reflexion`). Aucun chemin existant modifié (fonctions ajoutées
   seulement) : pas de mesure de performance pour ce pas.
+- Pas 2 (D114, D115, takalaya `6d9d00b`) : `cargo test` 181 verts, 16 ignorés ; clippy 0 / 0 ; `test_takalaya.py` 14/14. Un test
+  existant adapté (T11.27b : il posait dans une version un lien `statut` sur une recette, que seules les étapes acceptent ; D114 le
+  refuse, le test le pose sur une étape et vérifie le refus sur la recette). Cortex `poc/tests -k "code_python or reflexion"` sur `poc/`
+  au commit HEAD (`git archive`, greffon pytest qui charge mon `.so`) : 81 verts avec mon `.so`, 82 avec l'original — les deux échecs sont
+  `test_pytest_sur_les_textes_rendus` (échoue aussi avec l'original dans la copie extraite) et `test_le_module_v3_ne_remplace_pas_l_ancien`
+  (il vérifie le chemin du `.so` : artefact du greffon).
 
 ## 2. Ce qui est fait, API par API (le nom exact côté Python)
 
@@ -70,11 +76,34 @@ Usage : `k = m.version_step_count(v)` à l'ouverture d'une sous-tâche, `m.rewin
 
 ### 2.6 Les règles vérifiées sur un lien (D114) — demande 6
 
-(en cours)
+Ce qui manquait : `lier #appel corps#1 #return` rendait `ok` ; seules les parties d'un composé neuf étaient vérifiées. Le point à régler :
+séparer un lien de structure (`corps#k`, `mot_clé#k`, `paramètre#k`) d'un renvoi (`référence`, `appelle`, `hérite`), sans que takalaya
+connaisse ces noms. Le critère retenu est dans les données : un rôle de structure est la cible d'au moins une règle `accepte` ou
+`ordonné` (« `appel` accepte `mot_clé` ») ; un renvoi n'est la cible d'aucune (l'analyseur ne déclare de règle que pour les rôles de
+sorte « structure », `code_python/schema.py`).
+
+Ce qui est vérifié, à travers la version, par `m.version_accumulate` et `m.version_set` (compte positif ; délier ne se vérifie pas) : la
+cible du bon type (`vers`) pour tout rôle ; pour un rôle de structure, comme pour une partie du type de la source : non accepté
+(`RoleNotAccepted`), ordonné sans rang (`RankRequired`), borne haute (`TooMany`), propre à un autre type. Un rôle hors du schéma de la
+source (un lien `assoc`) et un renvoi passent comme avant. Un refus lève `TakalayaError` et n'écrit rien. Exemple vérifié (T11.54) :
+`double →paramètre#2→ p` passe ; `double →paramètre→ p` : « le type … demande un rang » ; `double →paramètre#2→ return` : « la cible …
+n'a pas le type attendu » ; `appel →corps#1→ return` : « le type … n'accepte pas le rôle … » ; un second `appel →fonction→` : « … 1 fois au
+plus (2 écrites) » ; `lecture →référence→ paramètre` passe.
+
+Décidé : la base (`accumulate`) n'est pas vérifiée. Raison : elle est écrite par l'analyseur (aller-retour 181/181) à 150 000
+opérations par seconde ; c'est le modèle qui écrit dans une version. Laissé au rendu (l'autre agent) : un lien d'un rôle de structure
+ACCEPTÉ sur un composé (`appel →mot_clé#1→ argument_nommé`) passe les règles ; qu'il soit écrit dans le texte est l'affaire du rendu.
 
 ### 2.7 Un fait d'un autre schéma dans un calque (D115) — demande 7
 
-(en cours)
+Les deux voies : (a) adopter le rôle dans un second schéma — un nœud aurait deux `dans`, ce que l'arbre des calques interdit ; (b)
+importer un schéma — choisi. `m.import_schema(schéma_réflexion, schéma_exécution)` pose l'arête `importe→` de la portée (D65) : un
+calque de réflexion emploie alors les rôles d'exécution, les règles de ces rôles restent celles d'exécution, leurs noms se résolvent
+depuis réflexion. L'import a un sens (exécution n'emploie pas les rôles de réflexion) et n'est pas transitif. Exemple vérifié (T11.55) :
+avant l'import, `résultat_de_test{nom_du_test, verdict}` dans `tâche:1` lève « rôle … refusé dans le calque … » ; après, il passe et
+`render_rules` écrit « test_double : ok » par le gabarit d'exécution, dans la base comme dans une version. Côté Cortex :
+`TYPES_DE_FAITS["résultat_de_test"]` et les rôles redéclarés dans `SchemaReflexion` peuvent être remplacés par
+`m.import_schema(self.schema, schéma_exécution)`.
 
 ## 3. Ce qui reste
 
@@ -83,3 +112,4 @@ Usage : `k = m.version_step_count(v)` à l'ouverture d'une sous-tâche, `m.rewin
 ## 4. Commits
 
 - takalaya `c189030` — D109 à D111, T11.50 à T11.52, `test_reflexion` (Python).
+- takalaya `6d9d00b` — D114, D115, T11.54, T11.55, T11.27b adapté.
