@@ -63,7 +63,10 @@ Le pilote 5 M remplit le critère du plan (≥ 66,2 % avec moins de paramètres 
   persistant, perte lue tous les 200 pas, AdamW `fused`. Époque : 120 à 164 s avant → 81 s après. Les ouvriers de préparation tombent à
   ~7 % d'un cœur : le goulot n'est plus le chargeur mais le pas lui-même (le processus principal à 110 % d'un cœur, la carte à 60 % pour
   ce processus, partagée avec l'entraînement du modèle actuel) ; la cible de 10 à 15 s par époque n'est pas atteinte sous partage.
-  Perte : voir la ligne « 5 M après » ci-dessous quand elle sera finie (avant : validation 0,00463 à l'époque 8).
+  **Perte, avant / après (validation à l'époque 8) : 0,00463 / 0,00476** (le même ordre des lots ; l'écart vient des calculs d'AdamW
+  `fused` et de l'ordre des réductions : dans le bruit — d'une époque à l'autre la validation bouge de 5 à 30 %) ; durée totale 1 145 s →
+  739 s ; époques 120–164 s → 79–102 s. Le modèle gardé pour les mesures reste `pilote-5m.pt` (avant) ; `pilote-5m-b.pt` (après) sert de
+  témoin de la perte.
 
 ## Détail
 
@@ -77,6 +80,30 @@ Le pilote 5 M remplit le critère du plan (≥ 66,2 % avec moins de paramètres 
 2. Deux chaînes qui finissent sur le même nœud (`same #175 #175`) : le premier masque exigeait deux repères différents, 16 pas sur 300
    sortaient du masque ; corrigé (deux slots différents suffisent).
 3. La phrase de référence : 51,3 % de ses caractères (train) sont des noms de nœuds présents — recopiés par pointeur, jamais épelés.
+
+### Trois trajectoires réelles (pilote 5 M v2, dev, base canonique)
+
+Chaque action est écrite (sorte, slot a, slot b, indice de relation, intervalle de jetons) puis la requête que takalaya en tire.
+
+1. Composée, juste. « Who is the mother of the director of film Polish-Russian War (Film)? » — actions : resolve [9, 18] → `resolve
+   Polish-Russian War (Film)` → `#317 Polish-Russian War` ; follow (slot 0, director) → `#57 Xawery Żuławski (3)` ; follow (slot 1,
+   mother) → `#80 Małgorzata Braunek (2)` ; answer ; phrase : « The director of Polish-Russian War is [slot 1 ← pointeur], whose mother is
+   [slot 2] » rendue « The director of Polish-Russian War is Xawery Żuławski, whose mother is Małgorzata Braunek. »
+2. Comparaison à deux chaînes, juste. « Which film has the director who was born later, El Extraño Viaje or Love In Pawn? » — resolve
+   [10, 17] → `#2971 El extraño viaje` ; follow (0, director) → `#2787 Fernando Fernán Gómez (5) ; #2968 Carlos Saura (2)` ; follow (1,
+   date of birth) → `#2790 28 August 1921` ; resolve [19, 22] → `#3011 Love in Pawn` ; follow (4, director) → `#3015 Charles Saunders` ;
+   follow (5, date of birth) → `#3028 8 April 1904` ; compare (slot 3, slot 6) → `>` ; answer : « El extraño viaje has the director who
+   was born later: … »
+3. Refus sans le follow vide. « What is the award that the director of film Wearing Velvet Slippers Under A Golden Umbrella won? » — la
+   référence écrit `follow #1089 award received` → `none` puis refuse ; le pilote : resolve → follow (0, director) → `#1089 Maung Wunna
+   (3)` ; le slot 1 n'a pas de sortie « award received » ; refuse : « The director of Wearing Velvet Slippers under a Golden Umbrella is
+   Maung Wunna, but I don't know which award Maung Wunna received. » (3 actions au lieu de 4.)
+
+### Ce que la recopie par pointeur ne sait pas faire (trouvé en lisant les 422 phrases différentes à requêtes égales)
+La plupart sont le possessif : la référence écrit « Antiochus X Eusebes' maternal grandfather », le pilote « Antiochus X Eusebes's » — la
+forme dépend de la dernière lettre du nom pointé, que le vecteur du nœud (moyenne de ses jetons) ne porte pas. Le juge n'en est pas touché.
+Le remède est une règle de rendu (le possessif d'un nœud rendu par takalaya, comme le monde B du code rend le texte par type), pas un réseau
+plus gros. Une vraie faute aussi : « …Ziad Touma, who is Lebanon » (trois mots oubliés).
 
 ## Ce qui reste
 - version 2 (sorties) : mesures du dev, éditabilité, courbe 1 / 5 / 15 / 33 M, 3 trajectoires réelles, section §9 de PLAN-REFLEXION.
