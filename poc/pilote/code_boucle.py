@@ -200,6 +200,51 @@ def jouer(tache: dict) -> bytes:
     return zlib.compress(pickle.dumps(bilan))
 
 
+def executer_avec_delai(taches: list[dict], processus: int, delai: float):
+    """Chaque tâche dans son propre processus (fork : il hérite du monde et du réseau), au plus `processus` à la fois ; un processus qui
+    dépasse `delai` secondes est tué (un pas de l'environnement peut ne jamais rendre la main : `compile()` d'un fichier que le pilote a
+    rendu pathologique, trouvé sur un commit le 28 octobre à 09 h). Rend (tâche, résultat ou rien), dans l'ordre des tâches."""
+    ctx = multiprocessing.get_context("fork")
+    resultats: dict[int, bytes | None] = {}
+    en_cours: dict[int, tuple] = {}
+    prochaine, rendue = 0, 0
+
+    def lancer(k):
+        lecture, ecriture = ctx.Pipe(duplex=False)
+        p = ctx.Process(target=_ouvrier, args=(taches[k], ecriture), daemon=True)
+        p.start()
+        ecriture.close()
+        en_cours[k] = (p, lecture, time.perf_counter())
+    while rendue < len(taches):
+        while prochaine < len(taches) and len(en_cours) < processus:
+            lancer(prochaine)
+            prochaine += 1
+        for k, (p, lecture, debut) in list(en_cours.items()):
+            if lecture.poll(0.05):
+                try:
+                    resultats[k] = lecture.recv_bytes()
+                except EOFError:
+                    resultats[k] = None
+                p.join(5)
+                del en_cours[k]
+            elif not p.is_alive():
+                resultats[k] = None
+                del en_cours[k]
+            elif time.perf_counter() - debut > delai:
+                p.kill()
+                p.join(5)
+                resultats[k] = None
+                del en_cours[k]
+        while rendue in resultats:
+            yield taches[rendue], resultats.pop(rendue)
+            rendue += 1
+
+
+def _ouvrier(tache: dict, ecriture) -> None:
+    ecriture.send_bytes(jouer(tache))
+    ecriture.close()
+
+
 def quantiles(v: list[float]) -> dict:
     if not v:
         return {}
@@ -261,6 +306,7 @@ def main() -> None:
     parser.add_argument("--limite", type=int, default=None)
     parser.add_argument("--sortie", type=Path, default=None)
     parser.add_argument("--jeu", choices=("v1", "v2"), default="v1")
+    parser.add_argument("--delai", type=float, default=900.0, help="secondes au plus par tâche (le processus est tué au-delà)")
     parser.add_argument("--commits", action="store_true", help="seulement les tâches tirées des commits (jamais vues à l'imitation)")
     parser.add_argument("--reprendre-apres-erreur", action="store_true",
                         help="les variantes à erreur injectée : le solveur joue jusqu'à l'échec qui révèle l'erreur, le pilote reprend")
@@ -299,8 +345,14 @@ def main() -> None:
     _ETAT["pilote"] = Pilote(reseau, vocabulaire, _ETAT["jetons"])
     print(f"{len(taches)} tâches ; préparation {time.perf_counter() - debut:.0f} s", flush=True)
     bilans, exclues = [], []
-    with multiprocessing.get_context("fork").Pool(arguments.processus) as pool:
-        for k, brut in enumerate(pool.imap(jouer, taches, chunksize=1)):
+    for k, (tache, brut) in enumerate(executer_avec_delai(taches, arguments.processus, arguments.delai)):
+        if brut is None:                     # tuée au délai : un pas de l'environnement qui ne rend pas la main (compile d'un rendu)
+            bilans.append({"id": tache["id"], "famille": tache["famille"], "split": tache["split"], "N": tache.get("N"),
+                           "erreur": tache.get("erreur"), "réussie": False, "juge": [], "verdict rendu": None, "pas": 0, "profondeur max": 0,
+                           "hors du masque": 0, "refusées": 0, "lancer_tests en échec": 0, "impasse": "temps", "exception": "tuée au délai",
+                           "secondes": arguments.delai, "trajectoire": [], "coûts": []})
+            continue
+        if True:
             b = pickle.loads(zlib.decompress(brut))
             if b.get("exclue"):
                 exclues.append((b["id"], b["exclue"]))
