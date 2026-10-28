@@ -50,7 +50,24 @@ fichier de test ; « après » = l'arbre `opti`. Avant et après sont lancés EN
 | T1.21 relecture (fichier) | 0,50 à 0,52 s (122,4 Mo) | 0,19 à 0,23 s (91,9 Mo) |
 | T8.19 nuit, 100 000 événements | 2,1 à 2,6 s | 1,41 à 1,47 s |
 | T8.23 `load` | 0,39 à 0,41 s, +51 Mo | 0,22 s, +30 Mo |
-| T1.18, T1.19, T1.20, T2.19, T5.7, T5.21, T8.7, T10.9 | | dans le bruit |
+| T2.19 matching (D102) | 215 à 290 µs | 81 µs |
+| T1.18, T1.19, T1.20, T5.7, T5.21, T8.7, T10.9 | | dans le bruit |
+
+| `save` / `load` (D98, base à moyeux 600 000 événements, fichier 204,9 Mo, charge 22 à 28) | avant | après |
+|---|---|---|
+| pic de mémoire de `save` | +231 à +232 Mo | +24 à +25 Mo |
+| pic de mémoire de `load` | +665 à +666 Mo | +462 à +463 Mo |
+| `load` | 0,49 s | 0,42 s |
+| octets du fichier (base de 100 000 événements après la nuit, 103 789 152 octets) | | `cmp` égal |
+
+| le reste (D99 à D102) | avant | après |
+|---|---|---|
+| un fil Python pendant `save` / `load`, rapporté à ce qu'il ferait libre (D99) | 4 à 19 % | 72 à 104 % |
+| `occurrence_in`, par appel (D100, T11.34, selon la charge) | 3,8 / 4,4 / 9,3 µs | 3,4 / 4,2 / 8,2 µs |
+| un événement écrit par le pont (D101, un à un → `event_batch`) | 5,56 à 7,84 µs | 4,83 à 5,36 µs |
+| un lien écrit par le pont (D101, un à un → `accumulate_batch`) | 0,89 µs | 0,61 µs |
+| `matching(direct, agent: notion riche)` (D102), base chargée / archive | 2,5 ms / 3,1 ms | 0,27 à 0,29 ms / 0,09 ms |
+| la nuit, 200 000 événements (après D102, motifs) | 7,9 s | 6,6 s, empreinte `d939e9eae5fa40c0` |
 
 ## 1. Les tests de performance sur une base à moyeux (point 1)
 
@@ -185,16 +202,47 @@ arête dérivée) au-dessus d'une base à moyeu, pour chaque nœud : `merged_out
 `head`, `parts`, `occurrences`, `links_typed`, `derived`, `sources_of_family`, `closests` égalent l'ancien calcul (la table entière pliée,
 puis filtrée). **Remarque** : une base consolidée garde les arêtes de profil posées à 0, la vue les écarte ; c'était déjà le cas avant.
 
-## 8. Autres trouvailles (à traiter ou non)
+## 6. Les profils de compilation (point 6, D97)
 
-- `matching` (`memory/compound.rs`) construit, trie et dédoublonne la liste COMPLÈTE de chaque contrainte avant d'intersecter : sur la
-  contrainte `kind = direct`, 57 842 ids à chaque appel ; `motifs` l'appelle ~6 000 fois. Une intersection qui ne construit que la plus
-  courte liste et teste les autres arête par arête rendrait la même liste triée.
+**Mesuré.** Trois configurations compilées dans trois dossiers, deux passages en alternance de tous les tests de performance et de MOY.1
+(charge 9 à 15) : `release` par défaut ; `lto = "fat"` + `codegen-units = 1` ; les mêmes + `-C target-cpu=native`. Les écarts entre
+configurations sont du même ordre que ceux entre deux passages d'une même configuration (T1.18 : 2,08 puis 1,52 s par défaut ; 3,22 puis
+1,76 s en LTO ; 2,47 puis 1,79 s en natif). Le gain de 3 à 8 % du premier audit n'est pas visible sur la machine partagée ; le second audit
+mesure le prix (recompilation du module 14,3 → 45 s).
+
+**Décidé.** `release` inchangé ; `[profile.dist]` (LTO, une unité de code) pour le module installé avant une longue course :
+`cargo build --profile dist --features python` → `target/dist/libtakalaya.so` (1 min 01 s). Ni `panic = "abort"` (une panique tuerait le
+processus Python au lieu de lever une exception), ni `target-cpu=native` (aucun gain mesurable, binaire lié au processeur).
+
+## 7. `save`, `load`, le GIL, les écritures par lots (point 7, D98, D99, D101)
+
+- **D98.** `save` sérialise directement dans le fichier (`to_bytes_in` dans un `IoWriter` sur un `BufWriter` de 1 Mio) : rkyv écrit chaque
+  objet avant ceux qui le désignent, en un passage, aux mêmes positions : mêmes octets (`cmp` égal). `load` lit le fichier directement dans
+  le tampon aligné (`extend_from_reader`) : plus de copie. Chiffres au §0. `export_snapshot` passe encore par `to_bytes` (non traité).
+- **D99.** `load`, `save`, `night`, `sleep`, `compute_aliases`, `export_snapshot`, `import_snapshot` relâchent le GIL (`py.detach`, le nom de
+  `allow_threads` dans PyO3 0.29). Le test `test_gil_relache` échoue avec le module d'avant (6,7 % et 3,9 %) et passe avec le nouveau.
+  **Erreur corrigée en route** : la première version du test (« le fil avance de plus de 1 000 pas ») passait aussi avec l'ancien module
+  (70 000 pas dans les tranches de 5 ms autour de l'appel) ; le critère est maintenant rapporté au rythme du fil libre.
+- **D101.** Une ingestion réelle ne peut pas tourner sur le module V3 sans modifier Cortex (la bascule n'est pas faite) : le gain des lots
+  est mesuré sur un flux de la forme de l'écrivain (`vers_takalaya.py::appliquer` : `allocated`, `event`, `allocated`, `add_provenance`
+  par événement). `event_batch([(verbe, parties, document)])` et `accumulate_batch([(source, rôle, cible, compte)])` écrivent la même base
+  (octet pour octet) ; gains au §0. Sur la passe C entière le gain sera plus petit (78 % du temps de l'écrivain est dans la préparation
+  Python, premier audit §3.2). **Pour Cortex** : à brancher dans `appliquer` lors de la bascule (un appel par document).
+
+## 8. Autres trouvailles (pas 8 : D100, D102)
+
+- **D100 `occurrence_in`** (l'audit §2.7, vérifié après D79–D91) : les règles sont déjà en cache depuis D86 ; restait une double
+  vérification (`compound_in` revérifiait le calque et les règles sur les mêmes parties plus `octet`, un rôle du noyau que les règles
+  sautent). Une seule vérification : −5 à −12 % ; empreinte des arêtes et étendues égale (`a7bb5274cd9b039d`). Le reste du coût (3,4 µs)
+  est le travail lui-même (le nombre de l'octet interné, le hash-consing, la projection).
+- **D102 `matching`** : construisait, triait et dédoublonnait la liste complète de chaque contrainte (57 842 événements pour `kind =
+  direct`, plus la recherche des groupes de chacun). Désormais seule la contrainte aux tranches les plus courtes construit sa liste ; les
+  autres se testent sur chaque candidat (l'arête, ou une arête vers un groupe de tête le nœud). L'ancienne forme reste
+  (`matching_by_lists`) et chaque `matching` lui est comparé en debug : toute la suite de tests passe dessus. T8.25 : base = archive.
 
 ## 9. Ce qui reste (au moment d'écrire)
 
-`[profile.release]`, `save` direct dans le fichier et `load` sans copie, le GIL relâché, des lectures par lots au pont si une boucle le
-justifie, l'API d'écriture par lots (à mesurer d'abord sur une ingestion réelle) et `occurrence_in` (à vérifier après D79–D91).
+Voir la fin du rapport (mis à jour à la dernière étape).
 
 ## 10. Commits
 
@@ -202,5 +250,7 @@ takalaya (poussés sur `main`) :
 - `356abcd` — pas 1 à 3 (D92 à D94) : base à moyeux, gel des tables, la nuit aux k meilleurs et sans copie ; T1.18 corrigé.
 - `0fb67b1` — pas 4 (D95) : `closests_top`, `sources_all_top`, pont Python.
 - `9caa718` — pas 5 (D96) : le pli par plage et fusion.
+- `7988125` — pas 6 et 7 (D97 à D99) : profil `dist`, `save` dans le fichier, `load` sans copie, le GIL relâché.
+- `662de0b` — pas 8 (D100 à D102) : `occurrence_in`, écritures par lots, `matching`.
 
 Cortex : ce fichier seul.
