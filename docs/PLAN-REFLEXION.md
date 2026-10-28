@@ -853,9 +853,13 @@ cibles, par décision. Inférence gloutonne, déterministe. Une décision à un 
 
 ## 12.6 — Les mesures `✅`
 
-Les tâches : celles du jeu v1 (§10.7) sans les commits — la fenêtre d'un commit ne dit pas le texte d'après (le but : « appliquer à X le
-commit « message » »), aucun pilote ne peut en déduire les opérations : ce sont des démonstrations d'un oracle, gardées hors de
-l'entraînement et de la mesure. Les variantes à erreur injectée ne sont pas jouées en boucle fermée telles quelles (même but, même base :
+Les tâches : celles du jeu v1 (§10.7) ; les commits sont tenus hors de l'imitation — la fenêtre d'un commit ne dit pas le texte
+d'après (le but : « appliquer à X le commit « message » »), aucun pilote ne peut en déduire les opérations — et mesurés à part : **0 / 31**
+(dev et test), 0 action hors du masque. Ce que mesurent les boucles : l'environnement gelé `9f51f22`, la copie du module takalaya du jeu
+(sha256 `00470be1…`), pytest avec le module de l'instantané (`takalaya.so.avant-v3`) et un cache amorcé d'avant le changement du `.venv`
+(05 h 10 : 4 tests de l'instantané échouent avec le nouveau module) ; toutes les boucles ont été refaites ainsi, nombres identiques ;
+chaque tâche tourne dans son propre processus, tué après 900 s (un `compile()` de l'environnement sur un rendu pathologique d'un commit
+raté ne rendait pas la main). Les variantes à erreur injectée ne sont pas jouées en boucle fermée telles quelles (même but, même base :
 le pilote, qui ne fait pas l'erreur exprès, ferait la même chose que sur la tâche de base) ; elles servent à la reprise (ci-dessous).
 
 **Les démonstrations** : 56 919 pas rejoués ; 1 111 exclus (≈ 1 080 erreurs injectées, ≈ 30 trous de la grammaire : un appel de plus de
@@ -870,7 +874,7 @@ renommage, remplacement).
 |---|---|---|---|
 | réussies | 103 / 107 | 112 / 117 | **215 / 224** |
 | paramètre / renommage / remplacement | 58/58, 37/37, 8/12 | 51/52, 44/44, 17/21 | 109/110, 81/81, 25/33 |
-| actions hors du masque / refusées par takalaya | 0 / 0 | 0 / 7 | **0** / 7 |
+| actions hors du masque / refusées par takalaya | 0 / 0 | 0 / 0 | **0** / 0 (7 avant la correction des attributs ordonnés) |
 | ses propres erreurs (un `lancer_tests` en échec) / réussies quand même | 7 / 3 | 8 / 3 | 15 / 6 |
 | profondeur atteinte (0 / 1 / 2) | 14 / 81 / 12 | 21 / 75 / 21 | |
 | état : éléments au plus ; fenêtre : jetons médiane, max | 32 ; 1 149, 1 817 | 31 ; 1 085, 1 802 | |
