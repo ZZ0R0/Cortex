@@ -244,3 +244,55 @@ longs : « Una Prostituta Al Servizio Del Pubblico E In Regola Con Le Leggi Dell
 
 **Le plafond de l'imitation** (la politique rejouée en actions pointées, sa phrase rendue depuis les pointeurs, même juge) : dev exact
 8 386 (66,7 %), exact sur chemin 98,2 %, refus 3 173 / 0 — la politique écrite en texte fait 8 398 (66,8 %).
+
+## 9.5 — Les mesures `✅`
+
+Même dev entier (12 576 questions), même base canonique, même juge (`interaction_mesurer.juger` / `resumer`), même oracle
+(`dev.oracle.jsonl.gz`, monde A des égalités) que le modèle actuel v3 (PLAN-AGENT §9.6). Pilote = `pilote-5m.pt` (version 2, avec sorties).
+
+| dev entier (12 576) | modèle actuel v3 | pilote 5 M |
+|---|---|---|
+| paramètres | 33,4 M | **6,74 M** |
+| exact | 8 330 (66,2 %) | **8 365 (66,5 %)** |
+| exact sur chemin (8 510) | 8 274 (97,2 %) | **8 318 (97,7 %)** |
+| refus justifiés / injustifiés | 3 152 / 129 | 3 147 / **107** |
+| précision quand il répond | 89,6 % | 89,7 % |
+| mot hors des faits | 0,44 % | **0,10 %** |
+| requêtes par question | 4,29 | 4,12 |
+| requêtes ou actions mal formées | 48 | **0, par construction** |
+| `dev.sachable` (8 947) exact | 7 975 (89,1 %) | **8 017 (89,6 %)** |
+| test du marcheur (2 474) exact | 1 637 (66,2 %) | **1 646 (66,5 %)** |
+| éditabilité (100 faits changés, sans réentraînement) | 98 / 100 | **99 / 100** |
+| lu par question | 201,1 jetons | **108,0 éléments** |
+| pas du réseau par question | 90,9 jetons écrits | **29,6** (5,1 décisions + 24,5 positions de phrase) |
+| temps par question | 3,1 ms (après l'optimisation du décodage, 78c0f78) | 11,4 ms (carte partagée) |
+
+Le plafond de l'imitation est 66,7 % (§9.4) : le pilote 5 M est à 21 questions de la politique qu'il imite. Le « 100e » de l'éditabilité
+suit aussi la nouvelle valeur (« … whose father is Siemowit III, Duke of Masovia ») : le juge le compte « reste » parce que l'ancienne
+valeur « Louis III, Count of Chiny » partage ses mots porteurs avec le père affiché « Louis IV, Count of Chiny ».
+
+**La version 1 et pourquoi elle a été remplacée.** En version 1, les relations disponibles d'un nœud n'étaient données que par la moyenne
+de leurs descriptifs dans le vecteur du nœud : dev 8 360 (66,5 %) mais précision 86,4 %, refus justifiés 2 773 seulement. Sur ses 738
+conversations aux requêtes différentes de la politique, 342 étaient des « manque » où la relation demandée n'existe pas pour ce nœud (« Where
+does the director of film Man At Bath work at? » : pas d'`employer` en base) et où le pilote suivait une AUTRE relation permise (`country of
+citizenship`) puis répondait. La moyenne de 6 à 18 descriptifs ne laisse pas lire l'absence d'une relation précise. En version 2, chaque
+relation disponible est un élément (une sortie) : l'absence d'`employer` est l'absence d'un élément ; 167 conversations aux requêtes
+différentes au lieu de 738, précision 89,7 %.
+
+**La courbe de taille** (même recette, 8 époques, lots de 128 ; « 1m », « 5m »… sont des noms de configuration, les paramètres comptent
+tout, plongements compris) :
+
+| configuration | paramètres | exact | exact sur chemin | refus j. / inj. | précision | perte de validation |
+|---|---|---|---|---|---|---|
+| 1m (d 128, 4 couches) | 1 894 279 | 8 368 (66,5 %) | 8 318 (97,7 %) | 3 156 / 93 | 89,7 % | 0,00391 |
+| 5m (d 256, 5 couches) | 6 739 975 | 8 365 (66,5 %) | 8 318 (97,7 %) | 3 147 / 107 | 89,7 % | 0,00463 |
+| 15m (d 384, 7 couches) | 17 489 671 | 8 365 (66,5 %) | 8 318 (97,7 %) | 3 146 / 104 | 89,7 % | 0,00497 |
+
+**Ce que dit la courbe** : elle est plate dès 1,9 M — sur cette tâche, le choix d'action est assez simple pour qu'un réseau de 1,9 M imite
+la politique écrite à 21 questions près. La taille n'achète rien ici ; la limite est la politique imitée (66,7 %). Les points plus petits
+(0,5 M, 0,2 M) et le 33 M : §9.7.
+
+**Les erreurs qui restent (5 M)** : 167 conversations aux requêtes différentes de la politique (12 341 / 12 508 identiques ; v3 : 12 251).
+422 conversations aux mêmes requêtes et à une autre phrase, presque toutes le possessif : « Antiochus X Eusebes's » où la référence écrit
+« Antiochus X Eusebes' » — la forme dépend de la dernière lettre du nom pointé, que le vecteur du nœud ne porte pas ; le juge n'est pas
+touché. C'est une règle de rendu (takalaya rend le possessif d'un nœud), pas une affaire de taille.
