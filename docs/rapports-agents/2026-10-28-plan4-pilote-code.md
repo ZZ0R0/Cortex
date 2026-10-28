@@ -377,6 +377,21 @@ Train reconverti : **167 073 / 167 073 enregistrements identiques**, mêmes comp
 qu'on aurait entraîné sur V3 ; remesuré sur la base V3 avec l'oracle V3 : **8 499 exacts (67,6 %)**, exact sur chemin 97,7 %, refus
 2 941 / 82, précision 89,0 %, 0 action mal formée, mêmes requêtes 12 341 — les mêmes chiffres qu'avant la bascule ; 11,6 ms par question.
 
+### 2.12 — L'environnement refondu et le jeu v2 (07 h 00 – 07 h 20)
+
+L'environnement vivant est commité (`6e83eb7`, arbre propre) : il ne garde plus de table `Neuf` (les nœuds neufs sont lus dans la version,
+`env.neufs` : nom → id ; ids propres d'une version, D112 : `$1 = #2164260865`). Mon adaptateur touchait cette table à 4 endroits :
+`code_etat.neufs_par_nom` et `nom_du_neuf` rendent la même chose dans les deux environnements. Mode de test `PILOTE_GEL=vivant` (à la
+main) : sur l'environnement refondu, les solveurs se lisent en choix et se réécrivent à l'identique (avec `copier`), toute suite de choix
+est dans le masque, les scores en boucle sont ceux du lot ; les états du pilote sont identiques d'un monde neuf à l'autre (44 pas sur
+44) ; la partie en boucle fermée d'un petit réseau réussit quand je la lance directement (juge : contrôle 4 appels justes, compilation),
+mais échoue sous pytest dans ce mode — non élucidé ; les tests officiels restent ceux du gel.
+
+Le chemin v2 (`--jeu v2` de `code_demonstrations` et `code_boucle`) : gel au commit que le résumé du jeu v2 donne, module takalaya de la
+réflexion (`reflexion/module.py`), pour une faute ou un ordre la base modifiée et la tâche préparée par `recherche.py` (comme
+`reflexion.jeu.jouer_sans_garde`) ; une tâche de recherche est réussie quand les vérifications passent ET que `issue_de` est vrai partout
+(la fonction corrigée est la fautive, le texte redevient l'original, le nom mort retiré si et seulement s'il est mort).
+
 ## 3. Ce qui reste
 
 1. **Le jeu v2** des tâches de recherche n'existait pas pendant ce travail (`data/jeux/reflexion-v2/` absent à 07 h) : imitation et boucle
