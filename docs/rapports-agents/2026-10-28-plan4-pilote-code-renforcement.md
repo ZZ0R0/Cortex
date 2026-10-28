@@ -217,6 +217,67 @@ Essayé et retiré : garder les vecteurs des candidats d'une décision à l'autr
 normal de la recherche). Le pilote fait un peu plus d'erreurs hors faute (13 tâches au lieu de 8 : il tente plus souvent l'échange
 d'arguments, l'ordre passe de 9 à 12 réussies) et en rattrape bien plus.
 
+### 2.11 — Une erreur qu'il ratait avant, corrigée (dev, lue)
+
+`ordre:poc/code_python/modification.py:essayer` (dev, jamais vue à l'entraînement ; la définition `def essayer(…, index, …, tests, …)`,
+deux appels sur trois écrits avec `index` et `tests` échangés). Chaque ligne : le pas, la profondeur, l'action écrite par les choix du
+pilote, le retour. **Avant** (0,41 M avec trait et variantes, §2.6) — il recopie l'appel avec un mauvais nœud, voit le test échouer,
+rembobine, et RENONCE (`rendre échec`), puis s'égare jusqu'à 71 pas ; le juge : contrôle en échec.
+
+        4 [0] ouvrir_sous_tâche vérifier_appel #41077 premier=index second=tests
+        5 [1] <op> copier $1 #41077 argument#1:#41075 argument#2:#41066 </op>      → ok
+        6 [1] <op> remplacer #41077 $1 </op>                                         → ok
+        7 [1] lancer_tests        → échec : contrôle : échec — 1 sur 1 dans le mauvais ordre : #41077 l. 114
+        8 [1] rembobiner          → ok : essai jeté (2 écritures)
+        9 [1] rendre échec        → ok : sous-tâche:2 rendue : échec
+        …
+       19 [0] ouvrir_sous_tâche vérifier_appel #41088                     (sans premier= ni second=)
+       20 [1] <op> copier $1 #41088 argument#1:#41087 argument#2:#41087 </op>     (le même nœud aux deux rangs)
+
+**Après** (+ les corrections, §2.10) — la même erreur au même pas, mais après `rembobiner` il REFAIT la copie avec l'autre nœud, le test
+passe, il garde et rend ; même conduite sur le deuxième appel ; la racine passe en 25 pas ; le juge : contrôle, compilation, pytest justes.
+
+        4 [0] ouvrir_sous_tâche vérifier_appel #41077 premier=index second=tests
+                → ok : sous-tâche:2 ouverte (profondeur 1)
+        5 [1] <op> copier $1 #41077 argument#1:#41075 argument#3:#41067 </op>
+                → ok : $1 = #2164260865
+        6 [1] <op> remplacer #41077 $1 </op>
+                → ok
+        7 [1] lancer_tests
+                → échec : contrôle : échec — 1 sur 1 dans le mauvais ordre : #41077 l. 114 ; compilation : ok — 1 fichiers
+        8 [1] rembobiner
+                → ok : essai jeté (2 écritures)
+        9 [1] <op> copier $1 #41077 argument#1:#41075 argument#3:#41066 </op>
+                → ok : $1 = #2164260869
+       10 [1] <op> remplacer #41077 $1 </op>
+                → ok
+       11 [1] lancer_tests
+                → ok : contrôle : ok — 1 appels dans l'ordre de la définition ; compilation : ok — 1 fichiers
+       12 [1] essayer
+                → ok : essai gardé (2 écritures) : étape 1
+       13 [1] rendre fait
+                → ok : sous-tâche:2 rendue : fait
+       14 [0] ouvrir_sous_tâche vérifier_appel #41088 premier=index second=tests
+       15 [1] <op> copier $2 #41088 argument#1:#41086 argument#3:#41082 </op>
+       17 [1] lancer_tests        → échec : contrôle : échec — 1 sur 1 dans le mauvais ordre : #41088 l. 116
+       18 [1] rembobiner
+       19 [1] <op> copier $2 #41088 argument#1:#41086 argument#3:#41080 </op>
+       21 [1] lancer_tests        → ok : contrôle : ok — 1 appels dans l'ordre de la définition
+       22 [1] essayer
+       23 [1] rendre fait
+       24 [0] lancer_tests
+                → ok : contrôle : ok — 3 appels dans l'ordre de la définition ; compilation : ok — 1 fichiers ; pytest : ok — réussi 3
+       25 [0] rendre fait
+                → ok : tâche rendue : fait
+
+Un second cas (test, `remplacement:poc/ingestion/precisions.py:rangs_compatibles`) : avant, l'import oublié dans `homonymes.py` le fait
+errer jusqu'à la borne (1 503 pas, juge en échec) ; après, il rend la sous-tâche « échec », finit l'autre fichier, et quand la racine
+nomme les deux appels encore à faire il rouvre `remplacer_dans_fichier #137040`, fait `chercher`, l'import (`copier` de l'`import_depuis`
+avec le nom neuf), les appels : réussie en 78 pas.
+
+**Vérifié encore** (15 h 35) : le code d'état et d'inférence de cette heure (normes repliées, norme/GELU/softmax de torch, lectures des
+nœuds neufs et des attributs gardées) sur le 0,41 M avec trait : 0 trajectoire différente sur 367 (33 892 pas), 316 / 316.
+
 ## 3. Ce qui reste
 
 (en cours)

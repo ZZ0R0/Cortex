@@ -1387,3 +1387,43 @@ conversation de 20 tours ≈ 4 400 jetons de texte, dont aucun n'est relu : chaq
 `code_vitesse.py` (banc du réseau), `code_correcteur.py` (imitation corrective), `code_renforcer.py` (renforcement) ; `code_etat.py`,
 `code_boucle.py`, `code_demonstrations.py`, `code_entrainer.py` modifiés. Jeu : v2 (le v2.1 ne diffère que par un commit, hors de
 l'imitation). Les sous-sections sont écrites au fil du travail (§15.1 et suivantes).
+
+## 15.1 — Le coût d'un pas `✅` (`code_rapide.py`, `code_etat.py`)
+
+**De quoi on parle** : un pas = l'environnement rend la fenêtre et le masque, le pilote en fait son état, le réseau choisit l'action
+décision par décision, l'environnement l'exécute (hors `lancer_tests`). Avant : 18,1 ms médiane (2,2 M ; 60 tâches du dev v2, 4 ouvriers),
+dont 11,7 ms de réseau — `PiloteCode.scorer` refaisait tout le décodeur sur toutes les décisions déjà prises à chaque décision.
+
+Fait (mêmes poids, mêmes choix) :
+1. le décodeur garde ses clés et valeurs (l'attention est causale) ; les clés et valeurs de l'attention croisée sur l'état une fois par
+   pas ; le plongement d'une ligne de l'état gardé d'un pas à l'autre ; une décision forcée entre dans le décodeur avec la suivante ;
+2. la même inférence en numpy (`RapideNumpy`) : pour un réseau de d = 48, un appel torch coûte 5 à 30 µs, le calcul moins d'une ; les
+   produits en numpy (OpenBLAS), la norme, GELU et softmax par torch sur la mémoire du tableau, l'affine des normes replié dans la couche
+   linéaire qui suit ; deux candidats identiques calculés une fois (même score, l'argmax prend le premier) ;
+3. l'état : ce qui ne change pas pour un nœud de la base (type, fichier, appelants, nom, parties dans la base, attributs) lu une fois par
+   tâche ; un nœud neuf une fois par génération de la version (elle ne change qu'aux retours arrière, quand des ids sont rendus) ; le
+   constructeur garde ses décisions et ses listes le temps du pas ; les jetons d'un retour long lus sur un préfixe (vérifié : 0
+   différence sur 19 885 textes) ;
+4. le plus petit modèle qui tient le score (§15.2) : 0,41 M.
+
+**Vérifié** : 0 trajectoire différente sur v1 (224 tâches, 13 553 pas) et sur v2 (367 tâches, 32 316 pas) entre l'ancienne et la nouvelle
+voie à poids égaux. **Mesure** (mêmes 60 tâches, mêmes conditions) : 2,2 M 18,1 → 8,05 ms ; **0,41 M 5,56 ms** (p95 10,2) : réseau 2,1,
+état du pilote 1,4, fenêtre et masque 1,26 (l'environnement gelé), exécution 0,27. La cible de 5 ms (§4.5) n'est pas tenue de 0,6 ms ;
+banc du réseau seul (machine calme) : 0,41 M 1,43 ms par pas.
+
+## 15.2 — La courbe de taille sur v2 `✅`
+
+0,41 M 311, 0,71 M 316, 2,2 M 308, 9,2 M 314 réussies sur 367 (solveur 330) : plate. Retenu : 0,41 M (d 48, 2 + 1 couches).
+
+## 15.3 — Les arguments échangés `✅` (`code_etat.nom_du_but`, `code_demonstrations.variantes_d_ordre`)
+
+Un trait de nœud : son nom est-il une valeur du but du cadre (« debut » et `premier=debut`), ou la porte-t-il comme mot (« texte_source » et
+`premier=texte`) ; et 56 tâches d'ordre de plus au train (la même fabrique, deux autres appels échangés). Ordre 7 → 9 / 15.
+
+## 15.4 — Corriger ses propres erreurs : l'imitation corrective `✅` (`code_correcteur.py`)
+
+Les états d'erreur sont ceux du pilote sur le train (la boucle gloutonne en donne 4 hors faute : il connaît le train ; des tirages à
+température 1,5 en donnent 124 épisodes) ; la trajectoire est rejouée jusqu'au `lancer_tests` en échec, le correcteur joue ce que le
+solveur ferait de là (rembobiner et refaire la sous-tâche ; la rendre « échec » et la rouvrir si elle a gardé des écritures ou a été
+ouverte sans ses arguments ; à la racine, ouvrir la sous-tâche que le contrôle nomme). 161 corrections sur 328 états, 2 241 pas. Le pilote
+réentraîné avec : 322 / 367 (ordre 12 / 15) ; **ses erreurs hors faute rattrapées 1 / 8 → 8 / 13**.
