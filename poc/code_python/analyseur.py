@@ -22,7 +22,6 @@ from __future__ import annotations
 import argparse
 import ast
 import bisect
-import importlib.util
 import io
 import json
 import re
@@ -1576,17 +1575,94 @@ def texte_de_morceau(valeur: str, guillemet: str, brut: bool) -> str:
 
 
 def categorie_de_module(premier: str, projet: Projet) -> str:
-    """La catégorie d'un module externe : bibliothèque standard, paquet installé, ou introuvable.
+    """La catégorie d'un module externe : bibliothèque standard, compilé dans le dossier, installé, ou introuvable.
 
-    Exemple : « re » → « bibliothèque standard » ; « torch » → « installé » ; « takalaya » (le .so du dossier des tests) → « installé »
-    s'il est dans le .venv, sinon « compilé dans le dossier » s'il y a un .so de ce nom à la racine des modules.
+    Exemple : « re » → « bibliothèque standard » ; « distutils » (retiré en 3.12) → « bibliothèque standard » ; « torch » →
+    « installé » ; « takalaya » (le .so du dossier des tests) → « compilé dans le dossier » s'il y a un .so de ce nom à la racine des
+    modules du projet ; « utils » → « introuvable », même lancé depuis un dossier qui contient un paquet `utils/`.
+
+    Ce qu'elle fait : elle ne lit que la liste figée `modules_connus.json` (`MODULES_CONNUS`) et la racine des modules déclarée du
+    projet — jamais `sys.path`, le dossier courant ni `importlib.util.find_spec` (dont la réponse dépendait du dossier d'où l'analyse
+    tourne et, pour `distutils`, de ce que le processus avait déjà importé) : l'analyse est la même partout, octet pour octet.
     """
-    if premier in sys.stdlib_module_names:
+    connus = modules_connus()
+    if premier in connus["bibliothèque standard"]:
         return "bibliothèque standard"
     racine = projet.racine / projet.config["modules"]
     if list(racine.glob(premier + ".*.so")) or (racine / (premier + ".so")).exists():
         return "compilé dans le dossier"
-    return "installé" if module_installe(premier) else "introuvable"
+    return "installé" if premier in connus["installés"] else "introuvable"
+
+
+MODULES_CONNUS = Path(__file__).resolve().parent / "modules_connus.json"
+
+# Les modules que la bibliothèque standard de Python 3 a contenus puis retirés (PEP 632 : distutils en 3.12 ; PEP 594 : les « piles
+# mortes » en 3.13 ; imp, asynchat, asyncore, smtpd en 3.12). Le code de CommitPackFT (2012 à 2020) les importe comme la bibliothèque
+# standard de son temps ; `sys.stdlib_module_names` de 3.13 ne les a plus.
+RETIRES_DE_LA_BIBLIOTHEQUE = ["aifc", "asynchat", "asyncore", "audioop", "cgi", "cgitb", "chunk", "crypt", "distutils", "imghdr", "imp",
+                              "lib2to3", "mailcap", "msilib", "nis", "nntplib", "ossaudiodev", "pipes", "smtpd", "sndhdr", "spwd",
+                              "sunau", "telnetlib", "uu", "xdrlib"]
+
+_MODULES_CONNUS: dict[str, frozenset] = {}
+
+
+def modules_connus() -> dict[str, frozenset]:
+    """La liste figée des modules : « bibliothèque standard » et « installés » (`modules_connus.json`, écrit par `figer_modules_connus`).
+
+    Exemple : `"re" in modules_connus()["bibliothèque standard"]` vrai ; `"numpy" in modules_connus()["installés"]` vrai.
+    Lue une fois par processus ; rien n'y est ajouté pendant une analyse.
+    """
+    if not _MODULES_CONNUS:
+        donnees = json.loads(MODULES_CONNUS.read_text(encoding="utf-8"))
+        _MODULES_CONNUS.update({"bibliothèque standard": frozenset(donnees["bibliothèque standard"]),
+                                "installés": frozenset(donnees["installés"])})
+    return _MODULES_CONNUS
+
+
+def noms_de_premier_niveau(dossier: Path) -> set[str]:
+    """Les noms importables qu'un dossier de `sys.path` donne, lus sur le disque sans rien importer.
+
+    Exemple : `site-packages/` qui contient `numpy/`, `six.py`, `indexed_bzip2.cpython-313-x86_64-linux-gnu.so`, `numpy.libs/`,
+    `takalaya.so.avant-v3`, `__pycache__/` → {numpy, six, indexed_bzip2} (`numpy.libs` n'est pas un identifiant, `.so.avant-v3` pas un
+    suffixe de module, `__pycache__` n'est pas un paquet).
+    Ce qu'elle fait : un sous-dossier dont le nom est un identifiant (paquet, ou portion d'un paquet-espace comme `google/`) ; un fichier
+    dont la fin est un suffixe de module de cet interpréteur (`importlib.machinery.all_suffixes()` : `.py`, `.pyc`, `.so`…).
+    """
+    import importlib.machinery
+    suffixes = sorted(importlib.machinery.all_suffixes(), key=len, reverse=True)
+    noms = set()
+    for entree in dossier.iterdir():
+        if entree.is_dir():
+            if entree.name.isidentifier() and entree.name != "__pycache__":
+                noms.add(entree.name)
+            continue
+        for suffixe in suffixes:
+            if entree.name.endswith(suffixe) and entree.name[:-len(suffixe)].isidentifier():
+                noms.add(entree.name[:-len(suffixe)])
+                break
+    return noms
+
+
+def figer_modules_connus(sortie: Path = MODULES_CONNUS) -> dict:
+    """Écrit la liste figée des modules : la bibliothèque standard de cet interpréteur (`sys.stdlib_module_names`, plus les modules
+    retirés de Python 3, `RETIRES_DE_LA_BIBLIOTHEQUE`) et les noms de premier niveau des dossiers `site-packages` du `.venv`.
+
+    À quoi ça sert : `categorie_de_module` ne lit que ce fichier ; on le refait (`python -m code_python.analyseur --figer-modules`)
+    quand on veut que l'analyse voie un paquet installé depuis — c'est une décision visible (le fichier est versionné), pas un effet du
+    dossier courant. Seuls les dossiers `site-packages` / `dist-packages` comptent, jamais le dossier du code ni le dossier courant.
+    """
+    import site
+    installes: set[str] = set()
+    for dossier in site.getsitepackages():
+        if Path(dossier).is_dir():
+            installes |= noms_de_premier_niveau(Path(dossier))
+    bibliotheque = set(sys.stdlib_module_names) | set(RETIRES_DE_LA_BIBLIOTHEQUE)
+    donnees = {"python": f"{sys.version_info.major}.{sys.version_info.minor}",
+               "source des installés": "les dossiers site-packages du .venv de Cortex (site.getsitepackages)",
+               "bibliothèque standard": sorted(bibliotheque), "installés": sorted(installes - bibliotheque)}
+    sortie.write_text(json.dumps(donnees, ensure_ascii=False, indent=0) + "\n", encoding="utf-8")
+    _MODULES_CONNUS.clear()
+    return donnees
 
 
 _SCHEMAS: dict[str, Schema] = {}
@@ -1600,21 +1676,12 @@ def schema_du_style(style: str) -> Schema:
     return _SCHEMAS[style]
 
 
-_MODULES_INSTALLES: dict[str, bool] = {}
-
-
 def module_installe(premier: str) -> bool:
-    """`importlib.util.find_spec` trouve-t-il ce module ? Gardé pour le processus (le jeu de modifications de CommitPackFT le demande
-    7 810 fois sur 600 fichiers : 1,3 s ; les chemins de recherche ne changent pas pendant une analyse).
+    """Ce module est-il dans la liste figée des paquets installés (`modules_connus.json`) ? Sans import ni `find_spec`.
 
-    Exemple : `module_installe("numpy")` vrai dans le `.venv` ; `module_installe("model")` faux.
+    Exemple : `module_installe("numpy")` vrai ; `module_installe("model")` faux, quel que soit le dossier courant.
     """
-    if premier not in _MODULES_INSTALLES:
-        try:
-            _MODULES_INSTALLES[premier] = importlib.util.find_spec(premier) is not None
-        except (ImportError, ValueError):
-            _MODULES_INSTALLES[premier] = False
-    return _MODULES_INSTALLES[premier]
+    return premier in modules_connus()["installés"]
 
 
 def main() -> None:
@@ -1622,7 +1689,12 @@ def main() -> None:
     parser.add_argument("--projet", default="tous", choices=[*PROJETS, "tous"])
     parser.add_argument("--sortie", type=Path, default=SORTIE)
     parser.add_argument("--style", default=STYLE_PAR_DEFAUT, help="le style d'écriture (schema.STYLES : unparse, pep8)")
+    parser.add_argument("--figer-modules", action="store_true", help="refait modules_connus.json depuis le .venv, puis s'arrête")
     arguments = parser.parse_args()
+    if arguments.figer_modules:
+        donnees = figer_modules_connus()
+        print(f"{MODULES_CONNUS} : {len(donnees['bibliothèque standard'])} de la bibliothèque standard, {len(donnees['installés'])} installés")
+        return
     for nom in (PROJETS if arguments.projet == "tous" else [arguments.projet]):
         debut = time.time()
         projet = Projet(nom, style=arguments.style).analyser()

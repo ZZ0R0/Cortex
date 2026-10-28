@@ -101,9 +101,8 @@ def deplacer_les_globales(portees: list[Portee]) -> None:
     Exemple : `def init(): global CACHE; CACHE = {}` → la liaison de CACHE est rangée dans le fichier, pas dans `init`.
     """
     for p in portees:
-        for nom in p.globales:
-            if nom in p.liaisons:
-                p.fichier().liaisons.setdefault(nom, []).extend(p.liaisons.pop(nom))
+        for nom in [n for n in p.liaisons if n in p.globales]:     # l'ordre du texte, pas celui de l'ensemble (PYTHONHASHSEED)
+            p.fichier().liaisons.setdefault(nom, []).extend(p.liaisons.pop(nom))
         for nom in p.nonlocales:
             p.liaisons.pop(nom, None)       # rangées plus bas : la liaison est celle du symbole de la portée englobante
 
