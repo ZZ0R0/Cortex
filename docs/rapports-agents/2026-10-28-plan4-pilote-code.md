@@ -414,6 +414,23 @@ Deux défauts en chemin :
 **Le trou des attributs ordonnés** (les 7 refus de takalaya du test, §1) : `opérateurs` d'une comparaison ne reçoit plus qu'une valeur en
 liste (`["=="]`), et n'est proposé que s'il en existe une. Les mesures des §1 et §2.10 ont été faites avant ces deux corrections.
 
+### 2.14 — Le module et l'analyseur des mesures ; un pas de l'environnement sans fin (08 h 30 – 09 h 20)
+
+**Ce que mesurent toutes les boucles fermées du code** (consigne du coordinateur, 09 h 15) : l'environnement gelé au commit `9f51f22`
+(`poc/reflexion/` et `poc/code_python/`, donc l'analyseur de ce commit), la base de l'instantané `ae2d2a5` (490 042 ids), et la copie du
+module takalaya V3 faite dans le gel (`gel-9f51f22/takalaya.so`, sha256 `00470be109ae2b78…`, celui du jeu v1). Le module
+`data/code_python/v3/takalaya.so` (passé à takalaya 5a54164 à 09 h) et l'environnement vivant ne sont pas lus : les mesures ne changent
+pas sous elles. pytest tourne avec le Python du `.venv` (V3 depuis 06 h 36) ; ses verdicts viennent presque tous du cache de pytest
+(textes identiques à ceux du solveur, verdicts d'avant la bascule) — l'agent des tâches de recherche a trouvé que la bascule faussait 30
+verdicts de son premier jeu v2 ; pour mes mesures, seuls les textes nouveaux du pilote passent par un pytest neuf, base et version sous le
+même module.
+
+**Un pas sans fin** : sur un commit, un worker est resté 52 min dans un seul pas — `controles.compiler` → `compile()` du texte qu'un
+commit raté du pilote a rendu (vu par py-spy) ; un appel C qui ne rend pas la main n'est interruptible ni par la borne de pas ni par un
+signal. La boucle fermée tourne maintenant chaque tâche dans son propre processus, tué au délai (`--delai`, 900 s), comptée « temps ».
+Incident de mon côté en arrêtant ce worker : mon `kill` a visé mon propre shell (sa ligne contenait le motif) ; rien d'autre n'a été
+touché ; les arrêts se font désormais par pids listés à part.
+
 ## 3. Ce qui reste
 
 1. **Le jeu v2** des tâches de recherche n'existait pas pendant ce travail (`data/jeux/reflexion-v2/` absent à 07 h) : imitation et boucle
