@@ -97,6 +97,7 @@ ORIGINE_DE_L_EXECUTEUR = {"user": S_NOTE, "follow": S_FOLLOW, "compare": S_COMPA
 PARTIE_DITE = {"résultat_de_test": "verdict"}
 EN_ANGLAIS = {"réussi": "passed", "échoué": "failed", "sauté": "skipped", "erreur": "error"}
 PLUS = re.compile(r" ; \(\+(\d+)\)$")
+AUCUN_FAIT = "no result"     # ce que la phrase dit d'un nœud dont `facts` ne rend aucun fait
 
 
 def tranche_de_compte(compte: int | None) -> int:
@@ -433,6 +434,7 @@ class Permis:
     portees: dict[tuple[int, int], list[int]] = field(default_factory=dict)   # (sorte, slot a) → portées permises
     portees_resolve: list[int] = field(default_factory=list)         # resolve dans une base à calques : les portées permises
     sources: list[int] = field(default_factory=list)                 # resolve : les slots de texte permis à la place d'un intervalle
+    resolubles: object = None        # base à calques : (début, fin) → portées sous lesquelles takalaya résout ce texte (`Etat.resolubles`)
 
     def contient(self, action: Action) -> bool:
         s = action.sorte
@@ -453,6 +455,8 @@ class Permis:
                 return False
             if action.source < 0 and action.etendue is None:
                 return False
+            if self.resolubles is not None:
+                return action.portee in self.resolubles.get(action.etendue, ())
             return not self.portees_resolve or action.portee in self.portees_resolve
         if s == S_NOTE:
             return action.etendue is not None and action.etendue2 is not None
@@ -500,6 +504,7 @@ class Etat:
                 self.jetons_calques.append(tok.encode(chemin).ids[:NOM_MAX])
                 self.racines_calques.append(dispo.racine_de(c))
         self.note_faite = False
+        self.cache_resolubles: dict[tuple[str, int | None], bool] = {}
 
     # ── la conversation (plan 2) ──
     def _faits_presentes(self) -> list[FaitPresente]:
@@ -557,6 +562,8 @@ class Etat:
         sortes[S_RESOLVE] = bool(self.jetons) or bool(p.sources)
         if self.generique:
             p.portees_resolve = self.portees_possibles()
+            p.resolubles = self.resolubles(p.portees_resolve)
+            sortes[S_RESOLVE] = bool(p.resolubles)
         for x in self.noeuds:
             if x.nature != N_ENTITE:
                 continue
@@ -603,6 +610,41 @@ class Etat:
                 p.premiers[sorte] = premiers
                 sortes[sorte] = bool(premiers)
         return p
+
+    def resolubles(self, portees: list[int]) -> dict[tuple[int, int], list[int]]:
+        """Base à calques : les intervalles de la question (au plus `ETENDUE_MAX` jetons) que takalaya résout, chacun avec les portées sous
+        lesquelles il se résout — SANS : un chemin de calque depuis une racine (`Lecteur.par_chemin`, « poc/ingestion/identite.py ») ; un
+        calque (présenté ou slot) : un nom par la portée de ce calque (`resolve_name`, « TITRES_CIVILS » dans `identite.py`). Un intervalle
+        qui ne désigne rien n'est pas permis : « poc/tests/test_code_py » (un chemin coupé) n'est pas exprimable. Exemple : pour « Which
+        test covers … `TITRES_CIVILS` (defined in `poc/ingestion/identite.py`) … », avant toute action : {« poc/ingestion/identite.py » :
+        [SANS], « poc/ingestion » : [SANS], « poc » : [SANS], …} ; après le `resolve` du fichier, « TITRES_CIVILS » : [le slot du fichier]."""
+        lec, b = self.ex, self.ex.b
+        cles = [(c, self._noeud_de_portee(c)) for c in portees]
+        sortie: dict[tuple[int, int], list[int]] = {}
+        cache = self.cache_resolubles
+        n = len(self.jetons)
+        for i in range(n):
+            for j in range(i, min(n, i + ETENDUE_MAX)):
+                texte = self.texte_d_etendue(i, j)
+                if not texte or texte[0] in "`(" or texte[-1] in "`)?,":
+                    continue
+                trouves = []
+                for c, noeud in cles:
+                    k = (texte, noeud)
+                    if k not in cache:
+                        cache[k] = (lec.par_chemin(texte) if noeud is None else b.resolve_name(texte, noeud)) is not None
+                    if cache[k]:
+                        trouves.append(c)
+                if trouves:
+                    sortie[(i, j)] = trouves
+        return sortie
+
+    def _noeud_de_portee(self, portee: int) -> int | None:
+        if portee == SANS or portee < 0:
+            return None
+        if portee >= CALQUE_0:
+            return self.calques[portee - CALQUE_0][0]
+        return self.noeuds[portee].valeur.noeud
 
     def _cle_de_portee(self, portee: int):
         """La portée comme clé de « déjà fait » : le repère du calque désigné (un slot et un calque présenté qui désignent le même calque
@@ -753,6 +795,10 @@ class Etat:
         elif s == S_FACTS:
             for k, (v, dite) in enumerate(lus):
                 self._ajouter(v, N_FAIT, s, -1, k, None, False, action.a, ne, copie=dite)
+            if not lus:
+                # l'absence lue dans le calque est aussi ce que la lecture rend : un slot « no result », rattaché au nœud lu, que la phrase
+                # recopie à la place d'un verdict (« _preparer (no result) ») — le verdict d'un autre test n'y est pas recopiable
+                self._ajouter(Valeur(f"+vide{ne}", None, AUCUN_FAIT), N_FAIT, s, -1, 0, None, False, action.a, ne, copie=AUCUN_FAIT)
         elif s == S_NOTE:
             # la valeur notée devient un slot de texte : la phrase la recopie (« Noted: your sister is called [Paule]. »)
             self._ajouter(Valeur(f"@note:{ne}", None, self.texte_d_etendue(*action.etendue2)), N_TEXTE, s, -1, 0, None, False, -1, ne)

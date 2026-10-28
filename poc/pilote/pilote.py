@@ -68,6 +68,23 @@ def rendre_phrase(etat: Etat, morceaux: list, tok) -> str:
     return possessifs(sortie)
 
 
+def copiables(etat: Etat, morceaux: list) -> list[int]:
+    """Les slots que la phrase peut recopier à la position suivante (le masque de la phrase, plan 2) : tous, sauf un fait lu par `facts`
+    (nature « fait ») hors de sa place — il ne se recopie que si le dernier slot recopié est le nœud pour lequel il a été lu (son parent)
+    et qu'au plus deux jetons ont suivi (« test_a ( »). Ainsi le verdict d'un test qui n'a aucun fait (« _preparer (no result) ») ne peut
+    pas être pris à un autre test. Sans fait présent (la prose de 2Wiki), tous les slots."""
+    from pilote.etat import N_FAIT
+    if not any(x.nature == N_FAIT for x in etat.noeuds):
+        return [x.slot for x in etat.noeuds]
+    dernier, depuis = None, 0
+    for genre, valeur in reversed(morceaux):
+        if genre == 1:
+            dernier = valeur[0] if isinstance(valeur, list) else valeur
+            break
+        depuis += 1
+    return [x.slot for x in etat.noeuds if x.nature != N_FAIT or (x.parent == dernier and depuis <= 2)]
+
+
 COPIE = "\x00"          # marque, le temps du rendu, un morceau recopié d'un nœud
 POSSESSIF = re.compile(r"^(?:'s|’s|'|’)(?=$|[\s,.;:!?)])")
 
@@ -235,7 +252,9 @@ class Pilote:
             # les intervalles de la question (resolve, note) et les slots de texte (resolve)
             deb_l = [None] * B
             for i, (s, p, q) in enumerate(zip(sortes, permis, seqs)):
-                if s == S_RESOLVE:
+                if s == S_RESOLVE and p.resolubles is not None:          # base à calques : seulement un début d'intervalle résoluble
+                    deb_l[i] = [q.idx_q[k] for k in sorted({d for d, _ in p.resolubles}) if k < len(q.idx_q)]
+                elif s == S_RESOLVE:
                     deb_l[i] = list(q.idx_q) + [q.idx_slot[x] for x in p.sources]
                 elif s == S_NOTE:
                     deb_l[i] = list(q.idx_q)
@@ -248,6 +267,8 @@ class Pilote:
                 if c in q.idx_q:
                     k = q.idx_q.index(c)
                     fin_l[i] = q.idx_q[k:k + ETENDUE_MAX]
+                    if sortes[i] == S_RESOLVE and permis[i].resolubles is not None:
+                        fin_l[i] = [q.idx_q[f] for d, f in sorted(permis[i].resolubles) if d == k and f < len(q.idx_q)]
                 else:
                     actions[i].source = q.idx_slot.index(c)
             pos_f = choisir(lambda mk: r.scores_fin(H, h_act, h_de(pos_d), mk), fin_l)
@@ -266,11 +287,14 @@ class Pilote:
                 if c is not None:
                     actions[i].etendue2 = (seqs[i].idx_q.index(pos_d2[i]), seqs[i].idx_q.index(c))
             # la portée de `resolve` (une base à calques)
-            por_r = [[position_de_portee(seqs[i], x) for x in permis[i].portees_resolve] if sortes[i] == S_RESOLVE and permis[i].portees_resolve
+            def portees_de_resolve(i):
+                p = permis[i]
+                return p.resolubles.get(actions[i].etendue, []) if p.resolubles is not None else p.portees_resolve
+            por_r = [[position_de_portee(seqs[i], x) for x in portees_de_resolve(i)] if sortes[i] == S_RESOLVE and portees_de_resolve(i)
                      else None for i in range(B)]
             for i, c in enumerate(choisir(lambda mk: r.scores_portee(H, h_act, st, h_f, mk), por_r)):
                 if c is not None:
-                    actions[i].portee = next(x for x in permis[i].portees_resolve if position_de_portee(seqs[i], x) == c)
+                    actions[i].portee = next(x for x in portees_de_resolve(i) if position_de_portee(seqs[i], x) == c)
         for a, p in zip(actions, permis):
             assert p.contient(a), a           # par construction ; vérifié quand même
         return actions
@@ -295,13 +319,13 @@ class Pilote:
             visibles = lot["genre"] != G_PAD
             idx = torch.tensor([q.idx_say[0] for q in seqs], device=dev)
             h = H[torch.arange(B, device=dev), idx].unsqueeze(1)
-            mc = torch.zeros(B, 1, S, dtype=torch.bool, device=dev)
-            for i, q in enumerate(seqs):
-                if q.idx_slot:
-                    mc[i, 0, q.idx_slot] = True
             morceaux = [[] for _ in etats]
             fini = [False] * B
             for p in range(SAY_MAX):
+                mc = torch.zeros(B, 1, S, dtype=torch.bool, device=dev)
+                for i, q in enumerate(seqs):
+                    if q.idx_slot:
+                        mc[i, 0, [q.idx_slot[k] for k in copiables(etats[i], morceaux[i])]] = True
                 choix = self.reseau.scores_phrase(H, h, mc)[:, 0].float().argmax(-1).tolist()
                 nouveau = {k: torch.zeros(B, 1, dtype=torch.long) for k in ("genre", "jeton", "pos", "ne")}
                 nouveau["traits"] = torch.zeros(B, 1, len(TRAITS), dtype=torch.long)
@@ -354,9 +378,9 @@ class Pilote:
             idx = torch.tensor([s.idx_say[-1] for s in seqs], device=dev)
             h = H[torch.arange(B, device=dev), idx].unsqueeze(1)
             mc = torch.zeros(B, 1, S, dtype=torch.bool, device=dev)
-            for i, s in enumerate(seqs):
+            for i, s in zip(actifs, seqs):
                 if s.idx_slot:
-                    mc[i, 0, s.idx_slot] = True
+                    mc[actifs.index(i), 0, [s.idx_slot[k] for k in copiables(etats[i], morceaux[i])]] = True
             with torch.no_grad():
                 choix = self.reseau.scores_phrase(H, h, mc)[:, 0].argmax(-1).tolist()
             suivants = []

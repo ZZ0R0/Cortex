@@ -239,3 +239,31 @@ def test_la_prose_hors_conversation_est_presentee_comme_avant_et_un_modele_d_ava
     r.load_state_dict(etat, strict=True)
     assert torch.equal(r.sorte.weight[:7], ancien["sorte.weight"]) and not r.sorte.weight[7:].any()
     assert (r.sorte.bias[7:] == -1e4).all() and not r.traits[10].weight.any() and not r.vers_nom2.weight.any()
+
+
+def test_seuls_les_intervalles_que_takalaya_resout_sont_permis_et_le_verdict_reste_a_sa_place():
+    """Base à calques : `resolve` n'est permis que sur un intervalle que takalaya résout (« pkg/a.py », « pkg » sous SANS ; pas « pkg/a »,
+    un chemin coupé) ; après le fichier, « f » se résout dans sa portée. La phrase ne recopie le verdict d'un fait qu'après le test pour
+    lequel il a été lu ; un `facts` qui ne rend rien donne le slot « no result »."""
+    from pilote.demonstrations import etendue_de_texte
+    from pilote.pilote import copiables
+    _, lec, t = _question_de_code()
+    tok, gen = tokeniseur(), SortiesGeneriques(lec)
+    e = Etat(t["question"], lec, tok, gen)
+    p = e.permis()
+    textes = {e.texte_d_etendue(*k): v for k, v in p.resolubles.items()}
+    assert textes["pkg/a.py"] == [SANS] and SANS in textes["pkg"]          # « pkg » est aussi visible depuis les calques présentés
+    assert "pkg/a" not in textes and "f" not in textes
+    assert not p.contient(Action(S_RESOLVE, etendue=etendue_de_texte(e, "pkg/a"), portee=SANS))
+    e.jouer(Action(S_RESOLVE, etendue=etendue_de_texte(e, "pkg/a.py"), portee=SANS))
+    textes = {e.texte_d_etendue(*k): v for k, v in e.permis().resolubles.items()}
+    assert textes["f"] == [0]                                           # « f » dans la portée du slot du fichier
+    e.jouer(Action(S_RESOLVE, etendue=etendue_de_texte(e, "f"), portee=0))
+    e.jouer(Action(S_CALLERS, a=1, portee=CALQUE_0 + 2))
+    e.jouer(Action(S_FACTS, a=2, portee=CALQUE_0 + 0))                  # le test : un fait (« passed »)
+    e.jouer(Action(S_FACTS, a=1, portee=CALQUE_0 + 0))                  # la fonction : aucun fait
+    verdict, vide = e.noeuds[3], e.noeuds[4]
+    assert (verdict.texte_recopie, verdict.parent) == ("passed", 2) and (vide.texte_recopie, vide.parent) == ("no result", 1)
+    assert 3 not in copiables(e, [(1, 1), (0, 5)]) and 4 in copiables(e, [(1, 1), (0, 5)])
+    assert 3 in copiables(e, [(1, 2), (0, 5)]) and 4 not in copiables(e, [(1, 2), (0, 5)])
+    assert 3 not in copiables(e, [(1, 2), (0, 5), (0, 6), (0, 7)])     # trop loin du test

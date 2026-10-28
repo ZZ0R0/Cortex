@@ -270,6 +270,8 @@ def decision_enregistree(etat: Etat, permis, action: Action) -> tuple:
             m_portee = list(permis.portees[(s, action.a)])
     elif s == S_RESOLVE:
         m_portee, m_src = list(permis.portees_resolve), list(permis.sources)
+        if permis.resolubles is not None:          # base à calques : les portées sous lesquelles l'intervalle choisi se résout
+            m_portee = list(permis.resolubles.get(action.etendue, []))
     debut, fin = action.etendue if action.etendue else (-1, -1)
     if s == S_RESOLVE and action.source >= 0:
         debut, fin = -2 - action.source, -1
