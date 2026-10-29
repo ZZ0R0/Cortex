@@ -368,19 +368,23 @@ def collationner_temoin(recs: list[dict], enc: Encodeur):
     return lot
 
 
+def longueur(r: dict) -> int:
+    """La longueur d'une démonstration qui range les lots (des démonstrations de longueurs voisines vont ensemble)."""
+    return len(r["q"]) + 6 * len(r["decisions"]) + len(r["say"]) + len(r.get("faits") or ()) + len(r.get("calques") or ())
+
+
 class Lots:
     """Les démonstrations en lots de longueurs voisines (moins de remplissage), mélangés à chaque époque."""
 
-    def __init__(self, recs: list[dict], par_lot: int, graine: int = 0) -> None:
+    def __init__(self, recs: list[dict] | None, par_lot: int, graine: int = 0, longueurs: list[int] | None = None) -> None:
         self.recs = recs
         self.par_lot = par_lot
         self.graine = graine
-        self.longueurs = [len(r["q"]) + 6 * len(r["decisions"]) + len(r["say"]) + len(r.get("faits") or ()) +
-                          len(r.get("calques") or ()) for r in recs]
+        self.longueurs = longueurs if longueurs is not None else [longueur(r) for r in recs]
 
     def epoque(self, e: int) -> list[list[int]]:
         rng = random.Random(self.graine + e)
-        ordre = sorted(range(len(self.recs)), key=lambda i: (self.longueurs[i], rng.random()))
+        ordre = sorted(range(len(self.longueurs)), key=lambda i: (self.longueurs[i], rng.random()))
         lots = [ordre[k:k + self.par_lot] for k in range(0, len(ordre), self.par_lot)]
         rng.shuffle(lots)
         return lots
@@ -463,18 +467,28 @@ def main(argv: list[str] | None = None) -> None:
     relations = () if args.sans_table else RELATIONS
     enc = Encodeur(descriptifs(tok, relations))
     t0 = time.time()
-    recs, repetes = [], []
+    # les démonstrations sont compactées fichier par fichier (`compacter`), et seules celles de validation restent entières : toutes
+    # chargées d'un coup, les 367 445 démonstrations sans table prenaient 13,7 Go, copiés page par page dans chaque ouvrier du compactage
+    # (le 28 octobre, la mémoire et l'échange saturés). Même ordre, mêmes longueurs, donc mêmes lots qu'en les chargeant toutes.
+    compacts, longueurs, val = [], [], []
     for motif in args.demonstrations:
         motif, _, k = motif.rpartition(":") if re.search(r":\d+$", motif) else (motif, "", "1")
-        lus = charger_demonstrations(motif)
-        if args.limite:
-            lus = lus[:args.limite]
-        recs += lus
-        repetes += [int(k)] * len(lus)
-        print(f"  {motif} : {len(lus):,} démonstrations × {k}", flush=True)
-    val = [r for r in recs if en_validation(cle_de_validation(r))]
-    train = [r for r, k in zip(recs, repetes) if not en_validation(cle_de_validation(r)) for _ in range(k)]
-    print(f"{len(train):,} démonstrations d'entraînement, {len(val):,} de validation ({time.time() - t0:.0f} s)", flush=True)
+        n_lus = 0
+        for chemin in sorted(glob.glob(motif)):
+            if args.limite and n_lus >= args.limite:
+                break
+            lus = pickle.load(open(chemin, "rb"))
+            if args.limite:
+                lus = lus[:args.limite - n_lus]
+            n_lus += len(lus)
+            val += [r for r in lus if en_validation(cle_de_validation(r))]
+            train_ = [r for r in lus if not en_validation(cle_de_validation(r))]
+            for c, l in zip(compacter_tout(train_, enc, args.ouvriers + 2), map(longueur, train_)):
+                compacts += [c] * int(k)
+                longueurs += [l] * int(k)
+            del lus, train_
+        print(f"  {motif} : {n_lus:,} démonstrations × {k} ({time.time() - t0:.0f} s)", flush=True)
+    print(f"{len(compacts):,} démonstrations d'entraînement (compactées), {len(val):,} de validation ({time.time() - t0:.0f} s)", flush=True)
     if args.appareil == "cuda":
         torch.cuda.set_per_process_memory_fraction(args.fraction)
     torch.manual_seed(0)
@@ -484,19 +498,16 @@ def main(argv: list[str] | None = None) -> None:
     print(f"taille {args.taille} : {n_param:,} paramètres ({config})", flush=True)
     lr = args.lr or (2e-3 if config["d"] <= 256 else 1e-3 if config["d"] <= 384 else 6e-4)
     opt = torch.optim.AdamW(reseau.parameters(), lr=lr, weight_decay=0.01, betas=(0.9, 0.98), fused=args.appareil == "cuda")
-    lots_train = Lots(train, args.par_lot)
+    lots_train = Lots(None, args.par_lot, longueurs=longueurs)
     lots_val = Lots(val, args.par_lot).epoque(0)
-    pas_total = args.epoques * math.ceil(len(train) / args.par_lot)
+    pas_total = args.epoques * math.ceil(len(compacts) / args.par_lot)
     echauffement = max(1, min(1000, pas_total // 20))
     sched = torch.optim.lr_scheduler.LambdaLR(opt, lambda s: min(1, (s + 1) / echauffement) *
                                               (0.1 + 0.9 * 0.5 * (1 + math.cos(math.pi * min(1, s / pas_total)))))
     def chargeur(ensemble, lots):
         return torch.utils.data.DataLoader(lots, batch_size=1, num_workers=args.ouvriers,
                                            collate_fn=_Collation(ensemble, enc), prefetch_factor=4 if args.ouvriers else None)
-    t_c = time.time()
-    compacts = compacter_tout(train, enc, args.ouvriers + 2)
-    desc = collationner(train[:1], enc)["descriptifs"]
-    print(f"démonstrations compactées en {time.time() - t_c:.0f} s", flush=True)
+    desc = collationner(val[:1], enc)["descriptifs"]
     echantillons = Echantillons(len(lots_train.epoque(0)))
     chargeur_train = torch.utils.data.DataLoader(JeuDeLots(lots_train, compacts, len(relations), desc), batch_size=None, sampler=echantillons,
                                                  num_workers=args.ouvriers, persistent_workers=args.ouvriers > 0,
@@ -551,7 +562,7 @@ def main(argv: list[str] | None = None) -> None:
                         "relations": list(relations), "tokeniseur": str(TOKENISEUR), "journal": journal, "epoque": e + 1,
                         "demonstrations": args.demonstrations}, args.sortie)
     resume = {"taille": args.taille, "parametres": n_param, "config": config, "journal": journal, "duree_s": round(time.time() - t0),
-              "demonstrations": len(train), "validation": len(val), "meilleure_validation": meilleure}
+              "demonstrations": len(compacts), "validation": len(val), "meilleure_validation": meilleure}
     if args.appareil == "cuda":
         resume["pic_carte_go"] = round(torch.cuda.max_memory_allocated() / 2**30, 2)
     args.sortie.with_suffix(".json").write_text(json.dumps(resume, indent=1, ensure_ascii=False), encoding="utf-8")
