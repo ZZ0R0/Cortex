@@ -84,6 +84,7 @@ class Correcteur:
         gardees = repere is not None and env.m.version_step_count(env.v_code) > repere
         if manquants or gardees:
             sorte, cible, args = cadre.sorte, cadre.cible, self.arguments(cadre)
+            self.rembobiner()                   # le gel v1 refuse de rendre un cadre dont l'essai n'est pas vide
             self.faire("rendre échec")
             if not self._ouvrir(self.ouverture(sorte, cible, args)):
                 return "réouverture refusée"
