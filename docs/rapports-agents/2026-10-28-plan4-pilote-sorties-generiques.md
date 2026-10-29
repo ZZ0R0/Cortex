@@ -6,7 +6,7 @@ la place de la table), §9, §14 ; conception et mesures en §16 du même docume
 tenu au fil du travail (règle de `docs/rapports-agents/README.md`).
 
 État : **en cours** — pas 1 (les sorties génériques, la conversion, sa couverture), pas 2 (la valeur notée) et pas 3 (les bornes de
-longueur) faits ; l'entraînement sans table et ses mesures en cours.
+longueur) faits ; un premier pilote sans table entraîné et mesuré (62,6 %, défaut de présentation trouvé et corrigé) ; le second en cours.
 
 ## Chiffres bruts
 
@@ -159,6 +159,30 @@ Conclusion de la mesure : sur cette base, les sorties hors table répondent à a
 proposition était choisie), et 58 des 75 propositions sont fausses : les prendre sans autre signal ferait plus de fausses réponses que de
 justes. Elles faisaient gagner le marcheur quand il les choisissait lui-même par apprentissage ; ici la
 politique imitée ne les emploie pas au-delà de la table (les graphies servent seulement là où la table les suivait déjà : 375 pas du dev).
+
+### 2.6 Le premier pilote sans table (v1) et son défaut : deux sorties, un seul vecteur (fait, remplacé)
+
+**L'entraînement** (`pilote-generique-1m.v1.pt`, 1 990 799 paramètres, d 128, 4 couches — la taille et la recette du v2) : 367 445
+démonstrations (2Wiki sans table 162 242, tours de conversations 117 381, tours de dialogues 67 856, code 3 885 × 6), 3 154 de
+validation, 8 époques de ≈ 195 s, meilleure validation à l'époque 7 (0,00925). Un premier lancement a saturé la mémoire (les 367 445
+démonstrations chargées d'un coup : 13,7 Go dans le processus principal, recopiés page par page dans chacun des 8 ouvriers du
+compactage ; échange plein, 62 / 63 Go) ; il a été arrêté, et `entrainer.py` compacte maintenant fichier par fichier (mêmes lots).
+
+**La mesure du dev** (12 576 questions, monde B) : exact 7 878 (62,6 %) contre 8 493 (67,5 %) pour le v2 ; exact sur chemin 89,9 %
+(97,6 %) ; refus injustifiés 605 (108) ; défauts d'écriture 72,8 % (15,7 %). Code : deux calques 99 / 100, dev 545 / 547, test 270 / 272.
+
+**La cause, lue sur les réponses perdues** (707 questions justes pour le v2 et fausses pour le v1) : « When did John V, Prince Of
+Anhalt-Zerbst's father die? » → `follow #845 parent/pere/enfant` (les ENFANTS de John V) au lieu de `parent/enfant/pere` (son père),
+puis « I don't know » ; « Who is Edward De Vere, 17Th Earl Of Oxford's paternal grandfather? » → même erreur. Le réseau lit le nom d'un
+élément comme la MOYENNE des vecteurs de ses jetons : « parent enfant pere » et « parent pere enfant » ont les mêmes jetons, donc le même
+vecteur ; de même `direct/patient/agent` (le réalisateur d'un film) et `direct/agent/patient` (les films d'un réalisateur). Le réseau ne
+pouvait pas les distinguer ; le défaut était dans ma présentation, pas dans les démonstrations.
+
+**La correction** (`etat.jetons_de_sortie`) : une sortie `tête/rôle/autre` est présentée en deux noms, chacun sa projection — le nom
+« tête rôle du nœud » et le second nom « autre rôle » : `parent/enfant/pere` → (« parent enfant », « pere »), `parent/pere/enfant` →
+(« parent pere », « enfant ») ; de même dans l'élément d'historique d'un `follow`. Le second nom d'un nœud atteint est « tête rôle qu'il y
+tient » (« parent pere » : atteint comme père) ; la clé d'un fait de conversation commence par « tête rôle du sujet » (« direct patient :
+Polish-Russian War »). Démonstrations refaites, pilote réentraîné (v2 sans table, §2.7).
 
 ## 3. Ce qui reste
 
