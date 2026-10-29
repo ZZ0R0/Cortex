@@ -131,6 +131,27 @@ def descriptif_de_sortie(sortie: str) -> str:
     return re.sub(r"[/_:]+", " ", sortie).strip()
 
 
+def jetons_de_sortie(tok, sortie: str) -> tuple[list[int], list[int]]:
+    """Les deux noms d'une sortie générique de la prose (§16), en jetons : (la tête et le rôle du nœud, l'autre rôle) ; un rôle de lien n'a
+    que le premier. Le réseau lit un nom comme la moyenne de ses jetons, donc sans leur ordre : en un seul nom, `parent/enfant/pere` (le
+    père du nœud) et `parent/pere/enfant` (ses enfants) auraient le même vecteur — c'était le défaut du premier pilote sans table, qui
+    suivait l'un pour l'autre. Exemple : « parent/enfant/pere » → (« parent enfant », « pere ») ; « lieu_naissance » → (« lieu
+    naissance », [])."""
+    morceaux = sortie.split("/")
+    if len(morceaux) == 3:
+        return (tok.encode(descriptif_de_sortie(f"{morceaux[0]} {morceaux[1]}")).ids[:NOM_MAX],
+                tok.encode(descriptif_de_sortie(morceaux[2])).ids[:NOM_MAX])
+    return tok.encode(descriptif_de_sortie(sortie)).ids[:NOM_MAX], []
+
+
+def jetons_d_arrivee(tok, sortie: str) -> list[int]:
+    """Le second nom d'un nœud atteint par une sortie générique de la prose : la tête et le rôle que le nœud y tient (« parent/enfant/pere »
+    → « parent pere » : atteint comme père) ; pour un rôle de lien, son nom."""
+    morceaux = sortie.split("/")
+    texte = f"{morceaux[0]} {morceaux[2]}" if len(morceaux) == 3 else sortie
+    return tok.encode(descriptif_de_sortie(texte)).ids[:NOM_MAX]
+
+
 class Disponibles:
     """Les relations qu'un nœud a réellement dans la base : celles pour lesquelles `Executeur.suivre` rend au moins une valeur. C'est
     takalaya qui le dit (les mêmes règles que l'exécution : graphies `alias` / `dans`, repli `precise` / `generalise`, rôles stricts),
@@ -531,7 +552,8 @@ class Etat:
                 relation = self.index_relation.get(str(p.get("relation", "")), -1)
                 if relation < 0 and p.get("relation"):
                     # une sortie générique (§16 : `direct/patient/agent`) n'a pas de ligne dans la table : son nom en jetons ouvre la clé
-                    cle = f"{descriptif_de_sortie(str(p['relation']))} : {cle}"
+                    rel = str(p["relation"]).split("/")
+                    cle = f"{descriptif_de_sortie(' '.join(rel[:2]))} : {cle}"     # « parent enfant : X » (X y tient le rôle enfant)
             else:
                 cle, valeur, relation = str(p.get("requête", "")), str(p.get("résultat", "")), -1
             rang = rangs.get(f.tour, 0)
@@ -806,7 +828,8 @@ class Etat:
         elif s in (S_RESOLVE, S_FOLLOW, S_DURATION, S_RECALL, S_FACTS) + A_UN_NOEUD and not nombre:
             decision = DECISIONS.index("vide")
         relation = action.relation if isinstance(action.relation, int) and s == S_FOLLOW else -1
-        nom_h = self.tok.encode(descriptif_de_sortie(action.relation)).ids[:NOM_MAX] if isinstance(action.relation, str) else []
+        nom_h = [] if not isinstance(action.relation, str) else list(jetons_de_sortie(self.tok, action.relation)) if self.prose_generique \
+            else self.tok.encode(descriptif_de_sortie(action.relation)).ids[:NOM_MAX]
         self.historique.append(Historique(s, relation, action.a if s != S_RESOLVE else action.source, action.b, decision, nombre, ne,
                                           action.etendue, action.portee, nom_h))
         if r.erreur:
@@ -852,7 +875,7 @@ class Etat:
         if nature == N_ENTITE and v.noeud is not None:
             if self.prose_generique:
                 x.generiques = self.dispo(v.noeud)
-                x.noms_generiques = [self.tok.encode(descriptif_de_sortie(g)).ids[:NOM_MAX] for g in x.generiques]
+                x.noms_generiques = [list(jetons_de_sortie(self.tok, g)) for g in x.generiques]       # [nom, second nom]
             elif self.generique:
                 b = self.ex.b
                 x.generiques, x.drapeaux, x.est_calque = self.dispo(v.noeud)
@@ -863,7 +886,7 @@ class Etat:
             else:
                 x.disponibles = self.dispo(v.noeud)
         if arrivee is not None and self.prose_generique:
-            x.chemin = self.tok.encode(descriptif_de_sortie(arrivee)).ids[:NOM_MAX]
+            x.chemin = jetons_d_arrivee(self.tok, arrivee)
         if origine == S_RECALL:
             x.racine = R_CONVERSATION
         if nature == N_FAIT:
@@ -889,7 +912,8 @@ class Etat:
                 t = (x.nature, x.origine, x.relation, x.rang, tranche_de_compte(x.compte), int(x.egalite), x.parent,
                      tuple(x.disponibles), list(x.nom), x.genre)
                 if x.chemin or x.racine or x.generiques or x.drapeaux or x.est_calque or x.tour:
-                    t += (list(x.chemin), x.racine, [(g, list(j)) for g, j in zip(x.generiques, x.noms_generiques)], x.drapeaux,
+                    t += (list(x.chemin), x.racine, [(g, [list(k) for k in j] if j and isinstance(j[0], list) else list(j))
+                                                     for g, j in zip(x.generiques, x.noms_generiques)], x.drapeaux,
                           int(x.est_calque), x.tour)
                 noeuds.append(t)
             hist = (h.sorte, h.relation, h.a, h.b, h.decision, h.valeurs)

@@ -61,7 +61,8 @@ def test_une_question_se_convertit_en_sorties_generiques():
 
 def test_une_conversation_se_convertit_et_recall_relit_la_sortie():
     """Les quatre tours de la conversation de `test_pilote_calques` rejoués sans la table : « recall director » de la politique pointe le
-    fait du tour précédent, dont la relation est la sortie suivie (`direct/patient/agent`) ; la clé du fait présenté commence par ce nom."""
+    fait du tour précédent, dont la relation est la sortie suivie (`direct/patient/agent`) ; la clé du fait présenté commence par la tête
+    et le rôle du sujet (« direct patient : »)."""
     from test_pilote_calques import _tours
     _, tours = _tours()
     ex = _executeur(plan2=True)
@@ -71,7 +72,7 @@ def test_une_conversation_se_convertit_et_recall_relit_la_sortie():
     tok = tokeniseur()
     second = recs[2]
     fait = second["decisions"][0][1]
-    assert tok.decode(second["faits"][fait][4]).startswith("direct patient agent")
+    assert tok.decode(second["faits"][fait][4]).startswith("direct patient :")
 
 
 def test_un_reseau_au_hasard_sans_table_ne_produit_que_des_actions_permises():
@@ -115,3 +116,15 @@ def test_la_valeur_notee_finit_a_une_limite_de_phrase():
     assert not p.contient(Action(S_NOTE, etendue=cle, etendue2=coupee))
     assert e.fins_de_valeur()[-1] == len(e.jetons) - 1                  # le dernier jeton (le « . ») est une fin
     s.conversation.fermer()
+
+
+def test_deux_sorties_aux_memes_mots_ont_deux_vecteurs():
+    """`parent/enfant/pere` (le père du nœud) et `parent/pere/enfant` (ses enfants) ont les mêmes jetons : présentées en un seul nom (une
+    moyenne), elles avaient le même vecteur. En deux noms, (« parent enfant », « pere ») et (« parent pere », « enfant ») diffèrent."""
+    from pilote.etat import jetons_de_sortie
+    from pilote.modele import deux_noms
+    tok = tokeniseur()
+    a, b = jetons_de_sortie(tok, "parent/enfant/pere"), jetons_de_sortie(tok, "parent/pere/enfant")
+    assert [tok.decode(x).strip() for x in a] == ["parent enfant", "pere"] and [tok.decode(x).strip() for x in b] == ["parent pere", "enfant"]
+    assert (a[0], a[1]) != (b[0], b[1])
+    assert deux_noms([a[0], a[1]]) == (a[0], a[1]) and deux_noms(a[0]) == (a[0], ())

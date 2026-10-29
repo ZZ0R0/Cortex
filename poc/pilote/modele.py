@@ -79,6 +79,13 @@ class Sequence:
     idx_sans: int = -1        # plan 2 : l'élément « sans portée »
 
 
+def deux_noms(jetons) -> tuple:
+    """Un nom en jetons, ou deux (§16 : une sortie de la prose, [nom, second nom]) : rend (nom, second nom)."""
+    if jetons and isinstance(jetons[0], (list, tuple)):
+        return jetons[0], jetons[1]
+    return jetons, ()
+
+
 class Encodeur:
     """Construit la séquence d'éléments d'un enregistrement (une démonstration, `demonstrations.convertir`) ou d'un état vivant.
 
@@ -142,7 +149,8 @@ class Encodeur:
                 t[T["second"]] = b + 1 if b >= 0 else portee + 1 if 0 <= portee < CALQUE_0 else 0
                 t[T["portee"]] = 1 if portee == SANS else 2 + portee - CALQUE_0 if portee >= CALQUE_0 else 0
                 t[T["pas"]] = k + 2
-                ajouter(G_HIST, k + 1, traits=t, rel=relation, nom=nom_h)
+                n1, n2 = deux_noms(nom_h)
+                ajouter(G_HIST, k + 1, traits=t, rel=relation, nom=n1, nom2=n2)
                 for (nature, origine, rel, rang, compte, egal, parent, dispo, nom, *reste) in noeuds:
                     genre = reste[0] if reste else 0
                     chemin, racine, generiques, drapeaux, est_calque, tour = reste[1:7] if len(reste) > 1 else ((), 0, (), 0, 0, 0)
@@ -174,7 +182,8 @@ class Encodeur:
                         t = list(vide)
                         t[T["parent"]] = slot + 1
                         t[T["pas"]] = k + 2
-                        s.idx_sortie[(slot, g)] = ajouter(G_SORTIE, k + 1, traits=t, nom=jetons)
+                        n1, n2 = deux_noms(jetons)
+                        s.idx_sortie[(slot, g)] = ajouter(G_SORTIE, k + 1, traits=t, nom=n1, nom2=n2)
         if fin is not None:
             ne = decisions - 1
             t = list(vide)
