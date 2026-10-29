@@ -14,7 +14,41 @@ gel (le commit `a730881`, le module `b25387d`) pour un résultat identique.
 
 ## 1. Les chiffres bruts
 
-(en cours)
+Les mesures de réussite sont des boucles fermées : le pilote agit seul dans l'environnement gelé (jeu v2, gel `43544ba`) sur les 367
+tâches de dev et de test ; le juge relance contrôle, compilation et pytest à la racine, et pour une tâche de recherche vérifie ce qu'elle
+devait faire au code. « Ses erreurs » = tâches où un `lancer_tests` du PILOTE échoue ; « rattrapées » = parmi elles, celles que le juge
+déclare réussies quand même. La famille faute est comptée à part : y voir un test échouer est le chemin normal de la recherche.
+
+**1. La vitesse d'un pas** (hors `lancer_tests` ; mêmes 60 tâches du dev, 4 ouvriers) :
+
+| | total médiane / p95 | réseau | état du pilote | fenêtre et masque (environnement) | exécution |
+|---|---|---|---|---|---|
+| avant (2,2 M, commit `19ef38b`) | 18,1 / 36,1 ms | 11,7 | 3,78 | 1,44 | 0,31 |
+| après, mêmes poids 2,2 M | 8,05 / 13,1 ms | 4,71 | 1,41 | 1,26 | 0,27 |
+| **après, pilote final 0,41 M** (30 oct., charge 7 à 14) | **5,01 / 8,3 ms** | 2,02 | 1,25 | 1,21 | 0,24 |
+
+Les mêmes poids donnent les mêmes trajectoires au glouton : **0 trajectoire différente** sur v1 (224 tâches, 13 553 pas, 215 / 215) et
+sur v2 (367 tâches, 32 316 puis 33 892 pas). Cible de 5 ms : atteinte en médiane de justesse (5,01), pas au p95 ; 1,45 ms viennent de
+l'environnement gelé (fenêtre, masque, exécution), que ce travail ne modifie pas.
+
+**2. La réussite sur v2** (dev + test, 367 tâches ; solveur écrit à la main : 330) :
+
+| pilote | paramètres | réussies | paramètre | renommage | remplacement | faute | nom mort | ordre | ses erreurs hors faute / rattrapées |
+|---|---|---|---|---|---|---|---|---|---|
+| départ (rapport précédent) | 2,2 M | 308 | 110 | 87 | 29 / 33 | 38 / 82 | 40 | 4 / 15 | 18 / 3 |
+| plus petit qui tient (§2.4) | 0,41 M | 311 | 110 | 87 | 31 | 36 | 40 | 7 | 15 / 5 |
+| + trait « nom du but » et variantes d'ordre (§2.6) | 0,41 M | 316 | 110 | 87 | 31 | 39 | 40 | 9 | 8 / 1 |
+| + imitation corrective (§2.10) | 0,41 M | 322 | 110 | 87 | 31 | 42 | 40 | 12 | 13 / 8 |
+| **+ renforcement (§2.13), pilote final** | **0,41 M** | **325** | 110 | 87 | **33 / 33** | 43 | 40 | 12 | 11 / 8 |
+
+Avec une seconde graine d'entraînement (§2.14) : sans corrections 307, avec 319 (+12 ; graine 0 : +6) ; rattrapées hors faute 2 / 14 →
+4 / 11. **Ses erreurs corrigées, toutes familles** : 41 / 100 (départ) → 51 / 93 (final). Sur le train (973 tâches) : 904 → 915 par le
+renforcement (13 gagnées, 2 perdues). 0 action hors du masque dans toutes les boucles.
+
+**3. v1** (224 tâches, gel `9f51f22`) : le 2,2 M du départ, sur la nouvelle inférence, 215 / 224 et ses erreurs 15 / 6, à l'identique.
+L'imitation corrective refaite sur v1 (§2.15) DÉGRADE : 207 / 224 (paramètre 109 → 99 / 110), ses erreurs 25 / 8.
+
+**4. La courbe de taille sur v2** (§2.4) : 0,41 M 311, 0,71 M 316, 2,2 M 308, 9,2 M 314 — plate.
 
 ## 2. Le journal du travail
 
@@ -297,10 +331,108 @@ au hasard. Arrêté pendant l'itération 2 ; le modèle de cet essai est gardé 
 que les autres — un épisode raté ne pousse plus rien vers le bas), une passe, taux 3e-5, et le dev forcé mesuré après chaque itération
 (la non-régression de l'imitation).
 
+### 2.13 — Le renforcement repris : il ajoute 3 tâches sans rien casser (28 oct. 15 h 52 – 16 h 46 ; évalué le 30 à 0 h)
+
+Même dispositif qu'au §2.12, mais : seulement les épisodes d'avantage positif (un tirage qui a fait mieux que la moyenne des 5 autres de sa
+tâche est imité, pondéré par son avantage ; un tirage raté ne pousse rien vers le bas), une passe, taux 3e-5, ancre d'imitation (poids 1)
+sur les démonstrations et les corrections ; 175 tâches du train (75 ratées ou à erreur hors faute, 100 réussies tirées), 6 tirages chacune
+à température 1,5. Le modèle : `data/modeles/pilote-code-v2ocr-02m.pt` ; le journal : `data/mesures/pilote.code-v2ocr-02m.renforcement.json`.
+
+| itération | épisodes réussis / 1 050 | tâches qui apprennent | pas gardés | récompense moyenne | dev forcé de l'imitation |
+|---|---|---|---|---|---|
+| départ (modèle corrigé §2.10) | | | | | 99,71 % |
+| 1 | 631 | 101 | 21 402 | 0,498 | 99,60 % |
+| 2 | 657 | 100 | 27 419 | 0,523 | 99,58 % |
+| 3 | 660 | 111 | 26 931 | 0,529 | 99,55 % |
+
+Les tirages réussissent un peu plus souvent d'une itération à l'autre (60,1 → 62,9 %), le dev forcé ne perd que 0,16 point. En glouton :
+**train 904 → 915 / 973** (13 gagnées, dont 5 remplacements et 3 fautes ; 2 fautes perdues ; remplacement 112 → 117 / 117) ; **dev + test
+322 → 325 / 367** (3 gagnées : 2 remplacements, 1 faute ; 0 perdue).
+
+Une erreur que le pilote renforcé rattrape et que le pilote d'avant ratait (test, `remplacement:poc/code_python/rendu.py:plages_permises`,
+remplacer les 5 appels de `plages_permises` par son enveloppe). Les deux pilotes oublient d'abord l'import dans `modification.py`, rendent
+la sous-tâche « échec » et finissent les autres fichiers ; la racine nomme alors les deux appels encore à faire. **Avant** : il rouvre le
+mauvais fichier (`#434289`, le fichier de test déjà fait), y refait un import, et rend la tâche « échec » :
+
+       84 [0] ouvrir_sous_tâche remplacer_dans_fichier #434289 ancien=plages_permises nouveau=plages_permises_enveloppe
+       …
+       95 [0] lancer_tests  → échec : contrôle : échec — 2 sur 5 : #40397 l. 56, #42275 l. 243 ; …
+       96 [0] rendre échec  → ok : tâche rendue : échec
+
+**Après** : il rouvre le fichier des deux appels nommés (`#40109`, `modification.py`), cherche l'ancien nom, recopie l'`import_depuis`
+avec le nom neuf, refait les deux appels ; la racine passe (juge : contrôle, compilation, pytest justes ; 110 pas) :
+
+       84 [0] lancer_tests
+               → échec : contrôle : échec — 2 sur 5 : #40397 l. 56, #42275 l. 243 ; compilation : ok — 3 fichiers ; pytest : ok
+       85 [0] ouvrir_sous_tâche remplacer_dans_fichier #40109 ancien=plages_permises nouveau=plages_permises_enveloppe
+               → ok : sous-tâche:10 ouverte (profondeur 1)
+       86 [1] chercher plages_permises in #40109
+               → ok : #40207 nom_importé [poc › code_python › modification.py]
+       87 [1] lire #40207                → ok : nom_importé plages_permises
+       88 [1] lire #40211                → ok : import_depuis
+       89 [1] <op> créer $23 nom dans=#40109 nom=plages_permises_enveloppe contexte=importation </op>
+       90 [1] <op> copier $24 #40207 nom:$23 nom=plages_permises_enveloppe lie=plages_permises_enveloppe </op>
+       91 [1] <op> copier $25 #40211 importé#5:$24 module=plages_permises </op>
+       92 [1] <op> remplacer #40211 $25 </op>
+       93 [1] essayer                    → ok : essai gardé (4 écritures) : étape 7
+       94 [1] appelants #49768 in #40109 → ok : 2 appelants écrits comme faits à_faire (dans #40109)
+       95 [1] ouvrir_sous_tâche remplacer_appel #40397 ancien=plages_permises nouveau=plages_permises_enveloppe
+       96 [2] lire #40397
+       97 [2] <op> renommer $26 #40393 plages_permises_enveloppe </op>
+       98 [2] lancer_tests               → ok : contrôle : ok — 1 appels justes ; compilation : ok — 4 fichiers
+      …   (le second appel, #42275, de même)
+      107 [1] lancer_tests  → ok : contrôle : ok — 2 appels justes ; « plages_permises_enveloppe » importé ; compilation : ok — 4 fichiers
+      108 [1] rendre fait
+      109 [0] lancer_tests  → ok : contrôle : ok — 5 appels justes ; compilation : ok — 4 fichiers ; pytest : ok
+      110 [0] rendre fait
+
+(Au pas 91, la copie de l'`import_depuis` reçoit `module=plages_permises` au lieu de garder le module d'origine ; le contrôle et pytest
+passent quand même — à relire avant d'en faire un exemple de code juste.)
+
+### 2.14 — Ce que vaut un écart : une seconde graine
+
+Deux entraînements de la même recette ne donnent pas le même pilote (la courbe de taille variait de ± 4 tâches). Refaits avec la graine 1 :
+le 0,41 M avec trait et variantes **307** (graine 0 : 316 ; remplacement 23 / 33 au lieu de 31) ; avec les corrections **319** (graine 0 :
+322). L'imitation corrective ajoute donc +6 (graine 0) et +12 (graine 1) ; ses erreurs hors faute rattrapées 1 / 8 → 8 / 13 (graine 0),
+2 / 14 → 4 / 11 (graine 1). Le gain du renforcement (+3, 0 perdue) est de l'ordre de cet écart : il est mesuré sur une seule graine.
+
+La deuxième itération de l'imitation corrective (corrections tirées du modèle corrigé, 97 de plus, 1 373 pas ; `pilote-code-v2oc2-02m`) :
+316, moins que la première (322) — dans l'écart d'une graine, rien n'en est gardé.
+
+### 2.15 — L'imitation corrective sur v1 : elle dégrade
+
+Même chaîne sur le jeu v1 (gel `9f51f22`, le 2,2 M du départ, sans `copier` : un appel est recopié partie par partie par `<op> créer
+appel …`) : tirages à 1,5 sur les 656 tâches du train (1 152 / 1 312 réussis, 383 épisodes à erreur), 892 états d'erreur, 545 corrections,
+6 208 pas (15 hors de la grammaire) ; réentraîné (`pilote-code-2mc.pt`) : **207 / 224** au lieu de 215, paramètre 99 / 110 au lieu de 109.
+Les 11 paramètres ratés de plus : l'appel recopié reçoit le mot-clé plusieurs fois (`mot_clé#1:$4 mot_clé#2:$4 …` → « keyword argument
+repeated: strict »). Ce qui est mesuré dans les données : 21 % des appels créés par les corrections ont plusieurs mots-clés (100 / 476),
+contre 5 % dans les démonstrations (148 / 3 052). Le lien entre les deux n'est pas établi. Sur v2, `copier` fait de la recopie un seul choix
+et ce défaut n'apparaît pas.
+
 ## 3. Ce qui reste
 
-(en cours)
+1. **La vitesse** : 5,01 ms en médiane, 8,3 au p95. Le reste se partage entre le réseau (2,0 ms : ~90 appels numpy ou torch par pas pour
+   un réseau de d = 48 ; le levier serait moins d'appels — un encodeur d'une couche, ou un noyau compilé), l'état du pilote (1,25 ms,
+   Python) et l'environnement gelé (1,45 ms : fenêtre, masque, exécution — à optimiser dans `poc/reflexion/`, hors de ce chantier).
+2. **Le renforcement** : un seul essai qui marche, sur une graine ; à refaire sur la graine 1 et avec plus d'itérations ; la faute (43 / 82,
+   solveur 45) reste la famille où il y a le plus à gagner, et ses épisodes sont les plus longs (jusqu'à 400 pas tirés).
+3. **L'imitation corrective sur v1** (§2.15) : la dégradation n'est pas expliquée ; v1 n'est plus le jeu de référence (v2 en contient les
+   trois familles, sur l'environnement avec `copier`).
+4. **Le correcteur** : 167 des 328 états d'erreur ne sont pas corrigés — l'erreur est hors du cadre où le test échoue (la racine qui a
+   écrit le paramètre deux fois, une sous-tâche sœur gardée cassée) ; il faudrait remonter au cadre fautif.
+5. **Le jeu v2.1** n'est pas employé : il ne diffère du v2 que par un commit, hors de l'imitation.
+6. **L'ordre** : 12 / 15 (solveur 15) ; il recopie encore des appels avec un mauvais nœud au rang échangé (`argument#3:#41067` puis
+   `#41066`), et ne s'en sort qu'en essayant le suivant.
 
-## 4. Commits
+## 4. Commits (dépôt Cortex)
 
-(en cours)
+1799768 (inférence pas à pas, lectures de l'état gardées, jetons par préfixe) · b3c64a7 (numpy, courbe de taille v2, correcteur et
+renforcement écrits, variantes d'ordre) · 0b93b76 (trait, variantes, normes repliées, tirages, test du correcteur) · de286ae
+(PLAN-REFLEXION §15) · 168e7e9 (correcteur : réouverture, arguments du but) · 3d84360 (imitation corrective, mesure avant / après) ·
+fa9646c (trajectoire corrigée, vérification, §15.1–15.4) · 280e65d (renforcement, premier essai) · 829c816 (correcteur v1) · et le commit
+de ce rapport final.
+
+Données (non suivies par git) : démonstrations `poc/data/jeux/pilote/code-v2-ordre/`, corrections `code-v2o-corrections-1/`, `-2/`,
+`code-v1-corrections-1/` ; modèles `poc/data/modeles/pilote-code-v2-{02m,05m,7m}.pt`, `pilote-code-v2o-02m{,-g1}.pt`,
+`pilote-code-v2oc-02m{,-g1}.pt`, `pilote-code-v2oc2-02m.pt`, **`pilote-code-v2ocr-02m.pt` (le pilote final)**,
+`pilote-code-v2ocr-02m.essai1-negatifs.pt`, `pilote-code-2mc.pt` ; mesures `poc/data/mesures/pilote.code-*`.

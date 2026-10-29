@@ -1380,7 +1380,7 @@ conversation de 20 tours ≈ 4 400 jetons de texte, dont aucun n'est relu : chaq
 3. `QUESTION_MAX` (96 jetons) et `ETENDUE_MAX` (48) bornent les noms de code les plus longs (le nom de 44 jetons).
 4. La taille : deux points ; la courbe complète n'est pas refaite.
 
-# 15. Plan 4, le pilote sur le code : vitesse, correction de ses erreurs, renforcement (28 octobre 2026) `🟡` en cours
+# 15. Plan 4, le pilote sur le code : vitesse, correction de ses erreurs, renforcement (28–30 octobre 2026) `✅` fait · mesures en §15.5
 
 `✅` fait · `🔸` proposé · `⬜` ouvert. Codé par un sous-agent de l'assistant. Suite du §12. Journal complet :
 `docs/rapports-agents/2026-10-28-plan4-pilote-code-renforcement.md`. Code : `poc/pilote/code_rapide.py` (inférence pas à pas),
@@ -1426,7 +1426,29 @@ Les états d'erreur sont ceux du pilote sur le train (la boucle gloutonne en don
 température 1,5 en donnent 124 épisodes) ; la trajectoire est rejouée jusqu'au `lancer_tests` en échec, le correcteur joue ce que le
 solveur ferait de là (rembobiner et refaire la sous-tâche ; la rendre « échec » et la rouvrir si elle a gardé des écritures ou a été
 ouverte sans ses arguments ; à la racine, ouvrir la sous-tâche que le contrôle nomme). 161 corrections sur 328 états, 2 241 pas. Le pilote
-réentraîné avec : 322 / 367 (ordre 12 / 15) ; **ses erreurs hors faute rattrapées 1 / 8 → 8 / 13**.
+réentraîné avec : 322 / 367 (ordre 12 / 15) ; **ses erreurs hors faute rattrapées 1 / 8 → 8 / 13** (graine 1 : 307 → 319, 2 / 14 →
+4 / 11). Une deuxième itération (corrections tirées du modèle corrigé) : 316, rien n'en est gardé. Sur v1 (sans `copier`), la même
+chaîne dégrade : 215 → 207 / 224 (l'appel recopié reçoit le mot-clé plusieurs fois) — `⬜` non expliqué.
+
+## 15.5 — Le renforcement `✅` (`code_renforcer.py`)
+
+Récompense : 1 si le juge déclare la tâche réussie, moins 0,001 par pas. 175 tâches du train (ratées ou à erreur hors faute, et 100
+réussies), 6 tirages chacune (température 1,5, graine sha256 par tâche, itération et tirage : rejouable) ; avantage = récompense moins la
+moyenne des autres tirages de la tâche ; mise à jour sur le processeur (rejouable), ancrée par la perte d'imitation. **Premier essai, avec
+les avantages négatifs : le dev forcé de l'imitation tombe de 99,71 à 91,56 % en une itération — arrêté.** Retenu : seulement les tirages
+d'avantage positif (le pilote s'imite là où un de ses tirages a fait mieux), une passe, taux 3e-5. Trois itérations : tirages réussis
+60,1 → 62,9 %, dev forcé 99,55 % ; **en glouton, train 904 → 915 / 973, dev + test 322 → 325 / 367 (0 perdue), remplacement 33 / 33** —
+de l'ordre de l'écart entre deux graines, mesuré sur une seule. Modèle final : `data/modeles/pilote-code-v2ocr-02m.pt`.
+
+**Bilan du pilote final** (0,41 M, v2) : 325 / 367 (solveur 330 ; départ 2,2 M : 308) ; ses erreurs rattrapées 51 / 93 (départ 41 / 100),
+hors faute 8 / 11 (départ 3 / 18) ; pas 5,01 ms médiane (départ 18,1) ; 0 action hors du masque.
+
+## 15.6 — Ce qui reste `⬜`
+
+1. Le pas : 5,01 ms médiane, 8,3 p95 ; réseau 2,0 ms (le nombre d'appels), état 1,25, environnement gelé 1,45 (hors de ce chantier).
+2. Le renforcement sur une seconde graine et plus d'itérations ; la faute (43 / 82, solveur 45).
+3. Le correcteur ne sait pas remonter au cadre fautif quand l'erreur est hors du cadre où le test échoue (167 états sur 328).
+4. L'imitation corrective sur v1 (§15.4).
 
 # 16. Plan 4 × plan 2 : le pilote de 2Wiki sans la table figée (28 octobre 2026) `🟡` en cours
 
