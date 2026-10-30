@@ -204,6 +204,41 @@ def changer_valeur_generique(ex, sujet: int, sortie: str, ancienne: int, nouvell
     return changes
 
 
+def relation_de_la_table(sortie: str) -> str:
+    """Pour MESURER seulement (§16) : le nom de la relation de la table qu'une sortie générique porte — la première relation dont elle est
+    une sortie stricte, sinon une sortie de la carte ; une sortie hors de toute carte garde son nom. Exemple : « direct/patient/agent » →
+    « director » ; « parent/enfant/pere » → « father ». La relecture des phrases (`interaction_verifier`) compte les mots de relation de la
+    phrase (« director ») contre les relations des faits lus : avec les noms des sorties, chaque « director » d'une phrase juste était compté
+    « relation répétée »."""
+    from intellect.requetes import RELATIONS
+    from pilote.sorties import CARTES, STRICTES
+    return next((r for r in RELATIONS if sortie in STRICTES[r]), None) or next((r for r in RELATIONS if sortie in CARTES[r]), sortie)
+
+
+def relire_avec_les_relations_de_la_table(args) -> None:
+    """La relecture de fidélité (mots hors des faits, défauts d'écriture) d'un pilote sans table refaite avec, pour chaque fait lu, le nom
+    de la relation de la table que sa sortie porte (`relation_de_la_table`) ; l'exactitude n'est pas touchée. Réécrit
+    `pilote.<nom>.jsonl` et la clé `pilote:<nom>` (les chiffres d'avant gardés sous « relecture avec les noms des sorties »)."""
+    from mesures.interaction_mesurer import relire
+    chemin = DOSSIER_MESURES / f"pilote.{args.nom}.jsonl"
+    lignes = [json.loads(x) for x in open(chemin, encoding="utf-8")]
+    for l in lignes:
+        l["faits"] = [[a, relation_de_la_table(r), b] for a, r, b in l.get("faits") or []]
+    relire(lignes)
+    with open(chemin, "w", encoding="utf-8") as f:
+        for l in lignes:
+            f.write(json.dumps(l, ensure_ascii=False) + "\n")
+    tout = json.loads(RESUME.read_text(encoding="utf-8"))
+    avant = tout[f"pilote:{args.nom}"]
+    valeurs = resumer(f"pilote:{args.nom}", lignes, charger_oracle(args.oracle))
+    garde = {k: avant[k] for k in avant if k not in valeurs}
+    garde["relecture avec les noms des sorties (artefact, avant)"] = {k: avant["dev entier"].get(k) for k in
+                                                                      ("mots_hors_des_faits_%", "defaut_ecriture_%", "invention_%")}
+    ecrire(f"pilote:{args.nom}", {**valeurs, **garde})
+    print(json.dumps({k: valeurs["dev entier"].get(k) for k in ("exact", "mots_hors_des_faits_%", "defaut_ecriture_%", "invention_%")},
+                     ensure_ascii=False))
+
+
 def mesurer_temoin(args) -> None:
     """Les jetons et les pas du modèle actuel v3, relus dans ses sorties (`interaction.v3.jsonl`) avec son tokeniseur : jetons lus (le
     flux entier), jetons écrits (requêtes et phrase : un pas du réseau chacun), requêtes."""
@@ -432,13 +467,17 @@ def main(argv: list[str] | None = None) -> None:
     pv = sous.add_parser("provenance")
     pv.add_argument("--nom", required=True)
     pv.add_argument("--graine", type=int, default=5)
+    rl = sous.add_parser("relire")
+    rl.add_argument("--nom", required=True)
+    rl.add_argument("--oracle", type=Path, default=RACINE_POC / "data" / "jeux" / "interaction" / "dev.oracle.mondeB.jsonl.gz")
     eg = sous.add_parser("egalites")
     eg.add_argument("--nom", required=True)
     eg.add_argument("--oracle-b", type=Path, default=RACINE_POC / "data" / "jeux" / "interaction" / "dev.oracle.mondeB.jsonl.gz")
     args = p.parse_args(argv)
     {"egalites": mesurer_egalites_du_pilote, "modele": mesurer, "editabilite": mesurer_editabilite, "temoin": mesurer_temoin,
      "politique": mesurer_politique, "conversations": mesurer_conversations_du_pilote, "code": mesurer_code_du_pilote,
-     "dialogues": mesurer_dialogues_du_pilote, "provenance": fiches_de_provenance}[args.commande](args)
+     "dialogues": mesurer_dialogues_du_pilote, "provenance": fiches_de_provenance,
+     "relire": relire_avec_les_relations_de_la_table}[args.commande](args)
 
 
 if __name__ == "__main__":

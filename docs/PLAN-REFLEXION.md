@@ -1450,7 +1450,7 @@ hors faute 8 / 11 (départ 3 / 18) ; pas 5,01 ms médiane (départ 18,1) ; 0 act
 3. Le correcteur ne sait pas remonter au cadre fautif quand l'erreur est hors du cadre où le test échoue (167 états sur 328).
 4. L'imitation corrective sur v1 (§15.4).
 
-# 16. Plan 4 × plan 2 : le pilote de 2Wiki sans la table figée (28 octobre 2026) `🟡` en cours
+# 16. Plan 4 × plan 2 : le pilote de 2Wiki sans la table figée (28–30 octobre 2026) `✅` fait · mesures en §16.5
 
 `✅` fait · `🔸` proposé · `⬜` ouvert. Codé par un sous-agent de l'assistant. Suite du §14. Code : `poc/pilote/sorties.py` (neuf),
 `etat.py`, `demonstrations.py`, `modele.py`, `entrainer.py`, `pilote.py`, `mesurer.py` ; tests `poc/tests/test_pilote_sorties.py` (5).
@@ -1497,3 +1497,47 @@ rend Xawery Żuławski (3), comme `follow #367 director`. Xawery Żuławski a 27
   question 95 : les bornes ne bloquaient encore rien. Coût mesuré nul (21 044 intervalles résolubles dans les deux cas, `permis` 6,1 contre
   6,5 ms) ; questions de code refaites avec le v2 : identiques, 716 / 719 et 100 / 100. L'échec restant (95 jetons, « resolve texte ») ne
   vient pas des bornes : la question est plus longue que toutes celles de l'entraînement (82).
+
+## 16.4 — Un défaut de présentation : deux sorties aux mêmes mots, un seul vecteur `✅` corrigé
+
+Le réseau lit le nom d'un élément comme la moyenne des vecteurs de ses jetons, donc sans leur ordre. En un seul nom, `parent/enfant/pere`
+(le père du nœud) et `parent/pere/enfant` (ses enfants) avaient le même vecteur, comme `direct/patient/agent` (le réalisateur d'un film) et
+`direct/agent/patient` (les films d'un réalisateur). Le premier pilote sans table (`pilote-generique-1m.v1.pt`) a suivi `parent/pere/enfant`
+717 fois sur le dev (« When did John V, Prince Of Anhalt-Zerbst's father die? » → les enfants de John V, puis « I don't know ») : 62,6 %.
+Correction (`etat.jetons_de_sortie`, `modele.deux_noms`) : une sortie `tête/rôle/autre` est présentée en deux noms à deux projections,
+« tête rôle du nœud » et « autre rôle » ; le nœud atteint porte « tête rôle qu'il y tient » ; l'élément d'historique d'un `follow` aussi.
+
+## 16.5 — Les mesures `✅`
+
+`pilote-generique-1m.pt` (1 990 799 paramètres, la recette du v2 : 367 445 démonstrations, 8 époques, gardé à l'époque 7), contre le v2
+qui suit la table (`pilote-calques-1m.pt`), mêmes jeux, même juge :
+
+| | v2, avec la table | **sans la table** |
+|---|---|---|
+| dev de 2Wiki (12 576, monde B) : exact | 8 493 (67,5 %) | **8 367 (66,5 %)** |
+| plafond de l'imitation (la politique rejouée en actions pointées) | 8 521 (67,8 %) | 8 411 (66,9 %) |
+| exact sur chemin / précision | 97,6 % / 89,1 % | 95,5 % / 88,2 % |
+| refus justifiés / injustifiés | 2 941 / 108 | 2 768 / 324 |
+| mots hors des faits / défauts d'écriture (relus avec les noms de la table) | 0,11 % / 15,71 % | 0,16 % / 16,12 % |
+| éditabilité | 99 / 100 | **100 / 100** |
+| dialogues : second tour exact / sur chemin | 52,3 % / 97,6 % | 50,4 % / 93,0 % |
+| 500 conversations : tour final / relu / provenance citée juste | 491 / 500 / 500 | 492 / 500 / 500 |
+| code : deux calques / à un calque | 100 / 100 · 716 / 719 | 100 / 100 · 716 / 719 |
+| actions mal formées | 0 | 0 |
+
+Lecture : sans la table, le pilote perd 1 point sur le dev (126 questions) ; 102 des 221 questions perdues sont des trajectoires que les
+sorties du nœud ne peuvent pas exprimer (la table trouvait la valeur par un alias entrant ou en additionnant plusieurs sorties), 119 des
+erreurs du réseau, surtout des refus. Il en gagne 95. La conversation, le code et l'éditabilité ne bougent pas. Les défauts d'écriture
+mesurés d'abord à 73 % étaient un artefact du juge (il compte « director » contre des faits nommés `direct/patient/agent`).
+
+**Les sorties hors table** (parent sans sexe, graphies, rôles hors de toute carte) : sur la base seule, là où la politique bute au dernier
+pas (1 696 questions), elles proposent 75 valeurs dont 17 justes ; dans les réponses du pilote, elles apportent une vingtaine de réponses
+justes que le v2 n'avait pas et en perdent 62 que le v2 avait. Elles ne sont pas le levier sur cette base.
+
+## 16.6 — Ce qui reste `⬜`
+
+1. Présenter les liens entrants d'un rôle comme sorties (`alias←`) : les 71 trajectoires du dev que la table résout par un alias entrant.
+2. Une politique écrite sur les sorties génériques (ses égalités et ses refus calculés sur les comptes que le pilote voit, et non sur ceux
+   de la table) : les refus injustifiés (324) viennent de décisions imitées sur d'autres comptes.
+3. La relecture des dialogues avec les noms de la table ; les 100 fiches de provenance pour ce modèle.
+

@@ -5,10 +5,30 @@ la place de la table), §9, §14 ; conception et mesures en §16 du même docume
 `demonstrations.py`, `modele.py`, `entrainer.py`, `pilote.py`, `mesurer.py` ; tests `poc/tests/test_pilote_sorties.py` (5). Ce fichier est
 tenu au fil du travail (règle de `docs/rapports-agents/README.md`).
 
-État : **en cours** — pas 1 (les sorties génériques, la conversion, sa couverture), pas 2 (la valeur notée) et pas 3 (les bornes de
-longueur) faits ; un premier pilote sans table entraîné et mesuré (62,6 %, défaut de présentation trouvé et corrigé) ; le second en cours.
+État : **fini** (29–30 octobre 2026 ; travail commencé le 28, interrompu par la coupure de session vers 16 h, repris le 29 au soir).
+Modèle : `poc/data/modeles/pilote-generique-1m.pt` (le pilote sans table, 1 990 799 paramètres) ; `pilote-generique-1m.v1.pt` (le premier,
+au défaut de présentation, §2.6).
 
 ## Chiffres bruts
+
+**Le pilote sans table** (`pilote-generique-1m.pt`) contre le pilote v2 qui suit la table (`pilote-calques-1m.pt`), mêmes jeux, même juge :
+
+| mesure | v2, avec la table | **sans la table** | v1 sans table (défaut, §2.6) |
+|---|---|---|---|
+| dev de 2Wiki entier (12 576, monde B) : exact | 8 493 (67,5 %) | **8 367 (66,5 %)** | 7 878 (62,6 %) |
+| plafond de l'imitation (la politique rejouée en actions pointées) | 8 521 (67,8 %) | 8 411 (66,9 %) | — |
+| exact sur chemin (8 635) / précision quand il répond | 97,6 % / 89,1 % | 95,5 % / 88,2 % | 89,9 % / 84,9 % |
+| refus justifiés / injustifiés | 2 941 / 108 | 2 768 / 324 | 2 688 / 605 |
+| `dev.sachable` (8 947) exact | 8 033 (89,8 %) | 7 910 (88,4 %) | 7 461 |
+| mots hors des faits / défauts d'écriture (relecture avec les noms de la table, §2.7) | 0,11 % / 15,71 % | 0,16 % / 16,12 % | — |
+| éditabilité (100 faits changés, sans réentraînement) | 99 / 100 | **100 / 100** | — |
+| dialogues (4 740) : second tour exact / sur chemin / refus injustifiés | 2 481 (52,3 %) / 97,6 % / 8 | 2 389 (50,4 %) / 93,0 % / 149 | — |
+| 500 conversations de 20 tours : tour final / relu dans le calque / provenance citée juste | 491 / 500 / 500 (masque de la valeur notée) | **492 / 500 / 500** | — |
+| questions de code : deux calques / familles à un calque | 100 / 100 · 716 / 719 | 100 / 100 · 716 / 719 | 99 / 100 · 715 / 719 |
+| éléments lus par question / temps par question (carte partagée) | 108,0 / 30,4 ms | 122,7 / 16,8 ms | 123,1 / 36,9 ms |
+| actions mal formées | 0 | 0 | 0 |
+
+Les autres chiffres :
 
 | mesure | résultat |
 |---|---|
@@ -184,11 +204,63 @@ pouvait pas les distinguer ; le défaut était dans ma présentation, pas dans l
 tient » (« parent pere » : atteint comme père) ; la clé d'un fait de conversation commence par « tête rôle du sujet » (« direct patient :
 Polish-Russian War »). Démonstrations refaites, pilote réentraîné (v2 sans table, §2.7).
 
+### 2.7 Le pilote sans table corrigé : les mesures (fait)
+
+**L'entraînement** (`pilote-generique-1m.pt`) : la recette du v2 sur les démonstrations refaites (2Wiki 162 246, tours de conversations
+117 381, tours de dialogues 67 856, code 3 885 × 6 ; 3 154 de validation), 8 époques de ≈ 173 s, meilleure validation à l'époque 7
+(0,00752 ; le v1 : 0,00925).
+
+**Le dev de 2Wiki** : 8 367 exactes (66,5 %), à 44 du plafond de sa propre politique (8 411) ; le v2 est à 28 du sien (8 493 contre
+8 521). Les questions perdues sur le v2 : 221, dont 102 dont la trajectoire n'est pas exprimable sans la table (§2.1 : la table trouvait la
+valeur par un alias entrant ou en additionnant plusieurs sorties ; exemple réel « Where was the husband of Christiane Kubrick born? » — le
+pilote suit `conjoint/epoux/epoux` jusqu'à Stanley Kubrick, qui n'a pas de lieu de naissance à lui, et refuse) et 119 erreurs du réseau
+(87 refus, 32 réponses fausses ; exemple : « Who is the child of the director of film Deadlines (Film)? » → `parent/pere/enfant` de Ludi
+Boeken → « Boeken »). Gagnées : 95 (73 que le v2 refusait, 22 où il se trompait). Les refus injustifiés montent de 108 à 324 : le réseau
+refuse quand la sortie voulue est absente du nœud alors que la politique, avec la table, la trouvait sur une graphie.
+
+**L'artefact des défauts d'écriture** : la relecture de fidélité (`interface_verifier`) compte les mots de relation de la phrase
+(« director ») contre les relations des faits lus ; sans la table, ces relations s'appellent `direct/patient/agent`, et chaque « director »
+d'une phrase juste était compté « relation répétée » (4 469 fois) : 72,96 % de défauts. Relue avec, pour chaque fait, le nom de la relation
+de la table que sa sortie porte (`mesurer.py relire`, la carte ne sert qu'à mesurer) : 16,12 % (v2 : 15,71 %), mots hors des faits 0,16 %
+(0,11 %). L'exactitude n'est pas touchée. Le même artefact gonfle « fait relu » dans la mesure des dialogues (54 %) ; non relue.
+
+**Les sorties hors table dans les réponses du pilote** (dev, par question ; une question peut tomber dans deux classes) :
+- passe par une graphie (`alias`, `generalise`, `precise`, `dans`) : 511 questions, 183 exactes, 152 refus ; 15 exactes que le v2 ratait,
+  45 que le v2 réussissait et lui non. Exemple juste : « Who is Henriette Of France (1727–1752)'s maternal grandfather? » → `parent/enfant/
+  mere`, `alias`, `parent/enfant/pere` → « King Stanisław Leszczyński » ;
+- passe par `parent/enfant/parent` (un parent sans sexe) : 23 questions, 5 exactes (3 que le v2 ratait). Exemple faux : « Who is Elizabeth Of
+  Pomerania's father-in-law? » → « Elizabeth of Bohemia » (la mère) ;
+- passe par une sortie hors de toute carte (`possession`, `swim/patient/lieu`, `pere` comme lien…) : 97 questions, 4 exactes, 52 refus.
+  Exemple juste par hasard : « Where does Chris Warren (Rugby League)'s father work at? » → `swim/patient/lieu` → « Nine Network ».
+Au total, les sorties hors table apportent une vingtaine de réponses justes que le v2 n'avait pas, et le pilote en perd davantage sur les
+mêmes chemins (62). La mesure sur la base seule (§2.5 : 17 justes sur 75 propositions) disait déjà que ces rôles, sans autre signal,
+mènent plus souvent à une valeur fausse qu'à la bonne.
+
+**Les autres mesures** : éditabilité 100 / 100 (chaque fait changé est suivi ; la valeur changée par `changer_valeur_generique` : le lien
+ou le composé de la sortie lue, sur le sujet seul) ; dialogues : second tour 2 389 (50,4 %), sur chemin 93,0 %, refus injustifiés 149
+(v2 : 2 481, 97,6 %, 8) ; 500 conversations : tour final 492 / 500 (la politique : 492), relu 500 / 500, provenance citée juste 500 / 500,
+affirmations 1 000 / 1 000 ; code : 100 / 100 à deux calques, 716 / 719 à un calque (les mêmes 3 échecs). Le temps par question (16,8 ms
+contre 30,4 ms) ne se compare pas : la carte et le processeur étaient partagés différemment.
+
 ## 3. Ce qui reste
 
-- L'entraînement sans table et les mesures du dev entier, des refus, de l'éditabilité, des dialogues, des conversations (en cours).
-- Les sorties hors table (parent sans sexe, generalise, alias) : apportent-elles des réponses justes ? (à mesurer).
+- **Les trajectoires que la table résout et les sorties non** (204 au dev, 0,7 % des `follow`) : un alias ENTRANT (« X est l'alias de
+  Y ») n'est pas une sortie de X ; takalaya pourrait présenter les liens entrants d'un rôle comme sorties (`alias←`) — non fait, il faudrait
+  aussi une politique qui les emploie.
+- **Les refus injustifiés** (324 contre 108) : le pilote imite une politique dont les comptes viennent de la table (sommes de sorties et
+  de graphies) ; les démonstrations gardent sa décision même quand les comptes génériques diffèrent (égalité en tête différente dans 232
+  pas du dev). Une politique réécrite sur les sorties génériques (ses égalités et ses refus calculés sur ce que le pilote voit) est la
+  suite logique ; le renforcement en est une autre.
+- La mesure des dialogues relue avec les noms de la table (l'artefact « fait relu ») ; les 100 fiches de provenance du test (c) non refaites
+  pour ce modèle (la provenance citée des conversations est 500 / 500).
+- La présentation en deux noms n'est appliquée qu'à la prose ; les sorties de la base de code (`résultat_de_test/test/verdict`) gardent un
+  seul nom (aucune paire de sorties de même mots n'y a été vue en défaut).
 
 ## 4. Les commits
 
-- (ce commit) — `sorties.py`, conversion générique, masque de la valeur notée, bornes 64 / 128, tests (5), ce rapport.
+- `3e90be0` — `sorties.py`, conversion générique, masque de la valeur notée, bornes 64 / 128, tests (5), PLAN-REFLEXION §16.1–16.3.
+- `d76b344` — plafond sans table, démonstrations du train, sorties hors table mesurées sur la base.
+- `c9c54e3` — entraînement compacté fichier par fichier.
+- (commit suivant) — rapport §2.6 (le v1 et son défaut).
+- le commit de la présentation en deux noms (`etat.jetons_de_sortie`, `modele.deux_noms`, test 6).
+- le commit final — `mesurer.py relire`, rapport §2.7, PLAN-REFLEXION §16.4–16.6.
