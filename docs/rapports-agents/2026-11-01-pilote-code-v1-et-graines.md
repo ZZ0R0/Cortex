@@ -160,6 +160,14 @@ renforcement 0,098 à l'itération 1 (0,026 le 28 octobre), dev forcé de l'imit
 (`code_renforcer.cibles_des_pas`) : la trace garde tous les candidats de la clé tirée, la perte compte la probabilité de la clé (comme
 l'imitation), et le premier est celui dont le vecteur entre dans la décision suivante. Les trois graines sont faites avec cette version.
 
+**Arrêt pour la mémoire (13 h 39, demande du coordinateur).** Les deux renforcements (graines 0 et 1, 16 ouvriers chacun, ~1,9 Go
+résidents par ouvrier) et les deux boucles de départ de la graine 2 tournaient en même temps que trois entraînements d'autres agents :
+62 / 64 Go employés, 49 Go d'échange, 1 Go disponible. Arrêtés tous les quatre (par pid) ; relancés en série, 8 ouvriers au plus
+(`serie.sh` : renforcement de la graine 1, sa boucle, renforcement de la graine 0, sa boucle, boucles de départ de la graine 2, son
+renforcement, sa boucle). Coût : ~27 min de la première itération de chaque renforcement (aucune itération n'était finie) et ~27 min des
+boucles de la graine 2 ; la série dure plus longtemps (moitié moins d'ouvriers, une étape à la fois). Les graines des tirages ne
+dépendent pas du nombre d'ouvriers : les épisodes sont les mêmes.
+
 (résultats ci-dessous, au fil du travail)
 
 ## 4. La famille faute : les 39 échecs du pilote final
