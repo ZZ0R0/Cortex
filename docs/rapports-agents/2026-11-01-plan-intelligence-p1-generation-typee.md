@@ -195,6 +195,12 @@ vert sur 84, 0 arbre identique sur 100 commits de Cortex, 1 commit réel non tri
 2 410). Les noms écrits dans les `créer` acceptés qui existent dans le texte d'après : **24,8 %** (3 651 / 14 740 sur les 1 928 fichiers ;
 0,45 M d'avant 20,8 %, 2,2 M d'avant 34,8 %).
 
+**Pilote 2,2 M typé** (`pilote-commits-typee-2m.pt`, imitation 59,9 %) — Cortex (75 s à 8 ouvriers) : **pytest 0 / 42 et 0 / 42, 0 arbre
+identique sur 100 commits** ; faible 153 / 172 (89,0 %) et 144 / 159 (90,6 %) (2,2 M d'avant : 88,2 / 88,4 %) ; bon endroit 161 (93,6 %) et
+150 (94,3 %) (90,5 / 92,9 %) ; bonne fonction 116 (67,4 %) et 99 (62,3 %) (61,5 / 68,4 %) ; bon fichier 45 / 50 et 48 / 50 (44 / 45) ;
+0 action hors du masque, 0 refusée ; pas médiane 23 et 31 (53 / 49) ; coût d'un pas 10,3 ms (15,9), réseau 60 %. CommitPackFT : §1.4 bis
+ci-dessous.
+
 ### 1.5 — Trois trajectoires réelles, lues
 
 **(a) La réussite non triviale** — `commit:8f34840:poc/server.py` (CommitPackFT test), « Change default port to 8080 », 12 pas : `lire
@@ -241,7 +247,31 @@ sous-tâche… Les valeurs sont justes une à une (24,8 % des noms écrits exist
 
 ## 3. Ce qui reste
 
-(au fil du travail)
+1. **Le format d'actions de P3** : la cible typée nœud par nœud avec l'origine de chaque feuille (`poc/trous/`) est exactement ce que
+   `suivre_typee` lit ; brancher le `JeuDeTrous` sur `ConstructeurTypee` pour entraîner à 2 / 8 / 30 M sur 1 M de trous.
+2. **L'ordre des opérations de référence** (`code_python.differences.operations`) : une référence est souvent créée avant la définition qui
+   la rend visible (`readme` lu avant `readme = …`) ; créer les définitions d'abord rendrait `origine:neuf` effective pour les (a2) de M1
+   (15 points sur le dev).
+3. **Le type des objets** : `log.info`, `bill.user.userprofile` restent du texte libre parce que le type de la variable n'est pas connu ;
+   une inférence légère (la variable liée à l'appel d'un module : `log = logging.getLogger()`) ou les valeurs d'exécution de P4.
+4. **Apprendre le pointage parmi 382 candidats** : la valeur `nom` d'un nœud créé est juste à 41 % (60,6 % avant sur ~100 candidats) ;
+   un ordre fixe des origines, ou un trait « le candidat est un mot du message / existe dans le fichier » sur la ligne du candidat.
+5. **La chaîne corrections + renforcement** sur `code-v2-typee` (≈ 1 h : boucle sur le train, `code_correcteur`, réentraînement) pour
+   comparer à 325 et non à 311 ; non refaite ici.
+6. Les `lier … corps#k` des commentaires déplacés en fin de portée dépassent le rang suivant (≈ 100 pas exclus sur 212 368) : proposer les
+   rangs jusqu'au plus haut rang de la base plus les déliés.
+7. La mesure du pas 1 doit être lue avec le compte des candidats : « pointée typée » ne compte que les valeurs qu'aucun candidat du but,
+   visible ou constant ne portait déjà ; les deux chiffres (42,8 % puis 36,4 %) viennent du même dev, avant et après le passage des
+   constantes devant les typés — voir §1.1.
+
+## 5. Commits (dépôt Cortex)
+
+- `91430ab` — `code_typee.py`, les retouches de `code_etat.py`, `code_texte.py`, `code_boucle.py`, `code_commits_*.py`,
+  `code_demonstrations.py`, 6 tests.
+- `ac1e6c7` — ordre des candidats, natifs courants, rapport §0–§1.
+- `0a6b587` — constantes avant les typés avec une réserve, `CANDIDATS_MAX` 384, juge « non trivial », `--par-decision`, test des correctifs.
+- `84472b8` — origine corpus derrière le trait `corpus`, remesure, décomposition de l'écart.
+- puis les commits du rapport (§1.2–§1.5), de PLAN-INTELLIGENCE §4 P1 et de PLAN-REFLEXION §19.
 
 ## 4. Ce qu'il faut à takalaya
 
@@ -251,8 +281,3 @@ sous-tâche… Les valeurs sont justes une à une (24,8 % des noms écrits exist
 - La résolution d'un nom neuf : `version_resolve_name(v, "logging", calque)` ne trouve pas un `nom_importé` créé dans la version (rendu
   `None`) ; `module_d_un_objet` se rabat sur « le nom est un module de la bibliothèque standard ». Une dénotation des symboles neufs dans
   la version rendrait la portée exacte.
-
-## 5. Commits (dépôt Cortex)
-
-- `91430ab` — `code_typee.py`, les retouches de `code_etat.py`, `code_texte.py`, `code_boucle.py`, `code_commits_*.py`,
-  `code_demonstrations.py`, 6 tests.

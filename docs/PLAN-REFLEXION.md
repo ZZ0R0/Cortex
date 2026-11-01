@@ -1828,3 +1828,73 @@ témoin) — de l'ordre du bruit.
 changer sans rien casser, oui, nettement : à taille égale (0,41 M), 325 contre 31 (les 31 de « ne rien changer ») ; contre un témoin cinq
 fois plus gros et entraîné plus longtemps (2,1 M, 40 époques), 325 contre 51. Sur les commits réels, où
 il faut deviner du code neuf depuis un message, ni l'un ni l'autre ne réussit encore : la question reste ouverte là.
+
+# 19. Plan 4, le pilote sur le code : la génération typée (PLAN-INTELLIGENCE P1, 1ᵉʳ novembre 2026) `✅` fait · mesures en §19.4
+
+`✅` fait · `🔸` proposé · `⬜` ouvert. Codé par un sous-agent de l'assistant. Rapport complet :
+`docs/rapports-agents/2026-11-01-plan-intelligence-p1-generation-typee.md`. Code : `poc/pilote/code_typee.py` (neuf) ; `code_etat.py`,
+`code_texte.py`, `code_boucle.py`, `code_demonstrations.py`, `code_commits_demonstrations.py`, `code_commits_boucle.py`, `code_commits.py`,
+`code_entrainer.py` modifiés ; tests `poc/tests/test_pilote_code_typee.py` (6). Démonstrations : `poc/data/jeux/pilote/code-v2-typee/`,
+`commits-typee/` ; modèles `pilote-code-v2typee-02m.pt`, `pilote-commits-typee-02m.pt`, `pilote-commits-typee-2m.pt`.
+
+## 19.1 — De quoi on parle, sur un cas `✅`
+
+Le commit CommitPackFT 8f34840 (« Change default port to 8080 », `server.py`) change `port=8000` en `port=8080`. Avant P1, le pilote descendait
+jusqu'au littéral puis l'écrivait par morceaux (« " », « 80 », « 80 », « " », FIN : quatre décisions de texte libre, chacune apprise à un sur
+cinq). Avec P1, à la décision « valeur », le mot du message `8080` est proposé entre guillemets comme littéral (`origine:message`) : un seul
+choix, `<op> copier $1 #2523 texte="8080" </op>`. Le même principe pour un `nom` : les symboles visibles depuis le calque (`origine:portée` :
+variables, paramètres, fonctions, imports, natifs employés), les noms que la tâche vient de créer (`origine:neuf`), les noms que les nœuds
+du même type du fichier d'avant portent (`origine:fichier`), `dir(module)` pour l'attribut d'un module standard importé
+(`origine:bibliothèque` : `logging.getLogger`), et avec le trait `corpus` les membres d'un module tiers ou du dépôt dans les bases de P2.
+Un littéral peut aussi être ÉDITÉ (⟨éditer⟩ : une source de même sorte, une coupe après k jetons, la fin par morceaux : `'0.2.0.dev0'` →
+`'0.2.0.dev` + `1'`). Le texte libre (⟨texte⟩) reste le dernier candidat ; un commentaire n'a que ⟨prose⟩, et les commentaires passent en
+fin de portée dans les démonstrations.
+
+## 19.2 — Ce qui change dans le pilote `✅`
+
+Un candidat typé hors de la fenêtre porte sa propre ligne pour le réseau (`Candidat.ligne_hors` : genre valeur, symboles `origine:…` et
+`type:…`, jetons du nom). L'ordre des candidats de valeur fixe ce qui survit à la borne (`CANDIDATS_MAX` 256 → 384) : but, visibles,
+constantes, typés (≥ 96 places). Deux traits reportés dans l'état (§15.8) : `sous_tests` (le fichier du nœud est sous tests/, catégorie 2
++ 32), `valeur_actuelle` (dans un `copier`, le candidat égal à la valeur déjà portée par la source a le rang 1). Les deux correctifs du
+§15.7 sont dans le code : `code_etat._cibles_du_role` exclut les nœuds déjà placés, `code_boucle.agir_rapide` transmet le vecteur du
+premier candidat de même clé.
+
+## 19.3 — Ce que les démonstrations deviennent `✅`
+
+CommitPackFT dev (544 fichiers, 6 312 valeurs d'attribut texte) : pointée comme avant 4 795, pointée typée 358, éditée 134, texte libre
+780, prose 78 → **36,4 % des anciens pas de texte deviennent un pointage ou une édition** (37,9 % hors prose ; +0,5 point avec le corpus).
+Décisions de morceaux −27 à −31 %. Tâches fabriquées v2 : 1 060 pas exclus, le compte exact d'avant. L'écart avec les 80,4 % de M1 : la
+copie depuis tout le corpus (18 points : il faut un nœud déjà écrit pour en chercher la forme), le nom nouveau (10 points : du texte libre
+par définition), les références créées avant leur définition dans l'ordre des opérations (`readme` lu avant `readme = …`), et la fenêtre.
+
+## 19.4 — Les mesures `✅`
+
+- **Imitation** : tâches fabriquées 0,41 M dev forcé 99,659 % (identique à `v2o`) ; CommitPackFT 0,45 M actions justes 54,2 → 55,0 %,
+  morceau de texte libre **19,1 → 26,4 %** ; 2,2 M 60,3 → 59,9 %, morceau **28,0 → 34,7 %** ; la valeur `nom` d'un nœud créé 60,6 → 41,0 %
+  (la liste a jusqu'à 382 candidats au lieu de ~100) ; source d'une édition 37–48 %, coupe 27–29 %. Cible > 80 % non atteinte.
+- **Boucle fermée, tâches fabriquées** : 0,41 M typé, imitation seule, **320 / 367** (imitation seule d'avant 311 ; corrections + renforcement
+  325, chaîne non refaite) ; 0 hors masque ; `code_correcteur boucle --correctifs precedent,masque` = chemin direct (320, 0 trajectoire
+  différente sur 367).
+- **Boucle fermée, vrais commits, 0,45 M typé** : Cortex **0 pytest vert sur 84, 0 arbre identique sur 100 commits** ; faible 54 → 85 %,
+  bon endroit 60 → 88 %, bonne fonction 33 → 52 %, pas 182 → 69, **coût d'un pas 28 → 4,9 ms** ; CommitPackFT dev + test **1 réussite
+  réelle non triviale sur 1 928 fichiers** (3 sur 2 410 avant), faible 80 %, bon endroit 88 %, 0 à 1 hors masque. Noms écrits présents
+  dans le texte d'après : 24,8 % (20,8 % avant à 0,45 M). 2,2 M typé : voir le rapport §1.4 (ajouté à la fin de la boucle).
+
+**Lecture.** La génération typée fait ce qu'elle promet là où la valeur existe quelque part de visible (portée, fichier, message) : le pilote
+de 0,45 M se conduit comme le 2,2 M d'avant pour 6 fois moins de temps par pas, et un tiers des anciens pas de texte disparaissent. Elle
+ne change pas l'issue : le code d'un commit n'est pas une suite de valeurs justes une à une mais une composition, et ce qui manque est
+(a) l'ordre des opérations de référence (la référence avant la définition), (b) le type des objets (`log.info` : le type de `log` inconnu),
+(c) les noms nouveaux et les chaînes neuves (irréductibles sans le message), (d) la copie de forme, qui demande P3 (remplissage de trous :
+la forme cible est connue) plutôt qu'une génération partie par partie.
+
+## 19.5 — Ce qui reste `⬜`
+
+1. Le format d'actions de P3 : une cible typée nœud par nœud avec l'origine de chaque feuille — c'est exactement `suivre_typee` ; brancher le
+   `JeuDeTrous` sur `ConstructeurTypee` (les origines sont les mêmes : portée, import, copie, littéral, nom nouveau).
+2. L'ordre des opérations de référence : créer les définitions avant les références qui les lisent (`differences.operations`), pour que
+   `origine:neuf` couvre les (a2) de M1 (15 points).
+3. Le type des objets (variables liées à un appel de module) : une inférence légère dans l'analyseur, ou les faits d'exécution de P4.
+4. La chaîne corrections + renforcement sur `code-v2-typee` (≈ 1 h) pour comparer à 325 et non à 311.
+5. Les `lier … corps#k` des commentaires déplacés en fin de portée dépassent le rang suivant (≈ 100 pas exclus) : proposer les rangs
+   jusqu'au plus haut rang de la base + les déliés.
+6. takalaya : `visible_names(version, calque)` en une requête ; `version_resolve_name` sur un nom importé créé dans la version.

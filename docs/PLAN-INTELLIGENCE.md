@@ -173,11 +173,15 @@ Chaque pas donne un chiffre avant tout code lourd. Les deux premiers ne dépende
   message et du fichier, suffit à écrire le résultat.
   **Résultat** : sur 2 000 commits, 12 sortes dominantes couvrent 80 % (ensembles exacts de sortes : 262 familles pour 80 %) ; les
   familles `paramètre` / `renommage` / `remplacement` du plan 3 couvrent 2,0 % ; 767 / 2 000 commits ont toutes leurs valeurs en (a)–(e).
-- **P1 — la génération typée** `🔸` validé le 1ᵉʳ novembre, lancé : remplacer la tête texte par « créer un nœud de type accepté » + pointage des trous + copie de
-  forme + **édition d'un littéral existant** (M1 : +4,3 points) ; la prose (commentaires, docstrings, chaînes neuves) reste à une tête
-  texte séparée, jouée en dernier et jamais sur le chemin du test ; mesure : imitation du morceau sur tâches fabriquées et CommitPackFT
-  (cible > 80 %) ; boucle fermée sur les 100 commits de Cortex (cible : > 0 pytest vert, premier chiffre non nul) ; la part des 12 sortes
-  dominantes de M2 que la génération typée sait écrire.
+- **P1 — la génération typée** `✅` fait le 1ᵉʳ novembre (`docs/rapports-agents/2026-11-01-plan-intelligence-p1-generation-typee.md`,
+  PLAN-REFLEXION §19, `poc/pilote/code_typee.py`) : la valeur d'un attribut texte est pointée par origine (portée, neuf, fichier,
+  bibliothèque `dir(module)`, message ; corpus de P2 derrière un trait), éditée depuis un littéral du fichier (source, coupe, fin), ou
+  écrite en dernier recours ; prose à part et en fin de portée. **Chiffres** : sur le dev de CommitPackFT, 36,4 % des anciens pas de texte
+  deviennent un pointage ou une édition (cible 80 % non atteinte : le corpus de M1 compte 18 points, le nom nouveau 10, l'ordre des
+  opérations crée la référence avant la définition) ; imitation du morceau de texte libre 19 → 26 % (0,45 M), 28 → 35 % (2,2 M) ;
+  tâches fabriquées 320 / 367 en imitation seule (311 avant) ; **Cortex 0 pytest vert sur 84 et 0 arbre identique, inchangé**, mais
+  faible 54 → 85 %, bon endroit 60 → 88 %, pas à 4,9 ms au lieu de 28 ; CommitPackFT 1 commit réel non trivial sur 1 928 fichiers.
+  Correctifs « precedent » et « masque » reportés dans le code (équivalence vérifiée : 0 trajectoire différente sur 367).
 - **P2 — la base de connaissance de code** `🔸` validé le 1ᵉʳ novembre, lancé : ingérer la bibliothèque standard, **les paquets tiers et les modules du dépôt** (M1 :
   192 valeurs irréductibles du dev sont des noms importés tiers ou du dépôt, 52 des attributs tiers comme `models.CharField`), les
   modules importés par Cortex et CommitPackFT, et les fichiers de CommitPackFT en calques ; `chercher … in corpus` ; mesure : (b)+(c) de
