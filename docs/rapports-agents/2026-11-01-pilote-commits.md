@@ -296,6 +296,16 @@ chacune). Détails §1.4.
 - Un modèle de 2,2 M sur les mêmes démonstrations (`pilote-commits-2m.pt`) : dev forcé 51,2 → 55,0 → 57,6 % aux époques 1 à 3 (le 0,45 M :
   47,7 → 54,2 % en 6) ; la boucle avec lui suit.
 
+### 2.7 — Incident : les boucles sans borne de fils (13 h 50 – 14 h 15)
+
+Les boucles fermées du 2,2 M (`code_commits_boucle`, 12 + 8 ouvriers) ont été lancées sans `poc/lancer.sh` : `torch.set_num_threads(1)`
+dans l'ouvrier ne borne ni OpenBLAS ni les fils des sous-processus ; 23 processus, 1 361 fils, charge 325 pendant 25 minutes, les
+renforcements d'un autre agent 3 fois plus lents (signalé par le coordinateur). Les boucles du 0,45 M (§1.6, §1.7) avaient tourné de la
+même façon (10 + 10 ouvriers, charge 35 à 90) : leurs chiffres sont justes (chaque pas est déterministe), seul le temps est faux. Arrêt par
+pid (parent, puis enfants par `pgrep -P`) : perdu 26 minutes, 200 fichiers de CommitPackFT et 100 de Cortex à refaire (aucun résultat
+partiel n'est écrit avant la fin). Relancées à 14 h 16 à travers `poc/lancer.sh` (OMP / OPENBLAS / MKL_NUM_THREADS = 1, jemalloc), 8 + 4
+ouvriers.
+
 ## 3. Ce qui reste
 
 1. **Un désaccord à écrire avec le témoin** : le critère « arbre identique » compte comme réussi tout commit de commentaires ou de mise en
