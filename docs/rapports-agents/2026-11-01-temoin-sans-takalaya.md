@@ -131,3 +131,21 @@ pas).
 - **Copier le diff le plus proche** : pytest 0 / 42 et 0 / 42 ; il ne change que 13 + 12 fichiers de Cortex (les anciens de son voisin
   ne s'y trouvent presque jamais), dont 5 + 7 dans une bonne unité ; CommitPackFT : 56 / 1 723 à arbre identique (3 de plus que « rien »),
   4 textes identiques, 151 fichiers changés dont 106 dans une bonne unité.
+
+### 2.4 — Les témoins entraînés (12 h 05)
+
+- `temoin-04m` (0,41 M) : 40 époques (cosinus complet), 14 min, perte dev 1,269, jetons justes au dev 75,1 % (forcé par l'enseignant).
+- `temoin-2m` (2,11 M) : arrêt à l'époque 15 (patience 3), meilleur à l'époque 12 : perte dev 1,098, jetons justes 77,7 %.
+- `temoin-33m` (33,6 M) : en cours (8 époques au plus, 58 min au plus, lots de 12 288 jetons), journal
+  `poc/data/mesures/temoin.entrainement-33m.log`.
+- Mesures en cours (12 h 05, deux passes + pytest) : `temoin.mesurer --systemes temoin-2m` et `temoin-04m`, journaux
+  `poc/data/mesures/temoin.mesure-2m.log` et `temoin.mesure-04m.log` ; résultats fusionnés dans `poc/data/mesures/temoin.resultats.json`,
+  tableau par `cd poc && ../.venv/bin/python -m temoin.tableau`.
+
+## 3. Ce qui reste (au moment où l'agent a été arrêté)
+
+1. Relever les chiffres de `temoin-04m` et `temoin-2m` (Cortex dev / test, CommitPackFT test, deux passes) quand leurs mesures finissent.
+2. Mesurer `temoin-33m` quand son entraînement finit : `cd poc && ./lancer.sh --fils-libres ../.venv/bin/python -W ignore -m
+   temoin.mesurer --systemes temoin-33m --pytest --deux-passes --lot 32`.
+3. Recopier le tableau (`temoin.tableau`) en §1 et lire trois sorties réelles (une qui compile, une au bon endroit, une fausse) dans
+   `poc/data/mesures/temoin.sorties-temoin-<taille>.jsonl`.
