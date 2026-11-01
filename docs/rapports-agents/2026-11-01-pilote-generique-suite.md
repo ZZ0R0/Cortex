@@ -104,6 +104,25 @@ faux → manque 40, faux → égalité 17, juste → égalité 11…).
 chaque `follow` exprimé, 100 %), exact **8 502 (67,6 %)** (table 8 521, 67,8 %), exact sur chemin 97,7 %, précision 89,0 %, refus 3 021
 dont 102 « injustifiés » au sens de l'oracle de la table (la table avait une réponse, la sortie seule a une égalité ou rien).
 
+**Les démonstrations régénérées** (`data/jeux/pilote/generique-politique/`, `fabriquer.sh` ; trajectoires 10 min, conversions 14 min sur la
+machine partagée), à côté de celles du 28 octobre (politique de la table convertie) :
+
+| jeu | trajectoires de la politique : juste / manque / égalité / faux | démonstrations converties, avant → après | `follow` exprimés |
+|---|---|---|---|
+| dev (12 576) | table 8 635 / 2 195 / 797 / 881 → 8 616 / 2 266 / 764 / 862 | 12 304 → **12 508** | 99,27 → 100 % |
+| conversations du dev (500 × 20 tours) | tour final 492 / 3 / 2 / 3 (inchangé) | 9 851 → **9 972** tours | 99,18 → 100 % |
+| train (167 454) | 127 173 / 18 766 / 8 176 / 12 963 → 126 846 / 20 308 / 7 161 / 12 763 | 162 246 → **167 073** | 98,71 → 99,999 % |
+| conversations du train (6 000) | inchangé | 117 381 → **119 848** tours | 98,65 → 99,999 % |
+| dialogues du train (80 000 premiers) | — | 67 856 → **69 110** tours | 98,10 → 100 % |
+
+Les `follow` du train (`train.politique.json`) : 367 375 en une sortie, 6 598 en deux, 608 en repli, 1 692 « none » (la table trouvait une
+valeur par des graphies que deux sorties n'atteignent pas) ; égalité en tête de la table seule 1 426, des sorties seules 544. Plus aucune
+démonstration n'a une décision prise sur d'autres comptes que ceux de la sortie suivie (« égalité en tête différente de la table » : 809
+au train avant, 0 après).
+
+**Le réentraînement** : `pilote-generique-politique-1m.pt`, la même recette (taille 1m, 8 époques, `--sans-table`, code × 6, part de carte
+0,25), en cours.
+
 ## 3. Pas 3 — la relecture des dialogues avec les noms de la table (fait)
 
 `mesurer.py relire-dialogues --nom <nom>` : les faits lus des deux tours renommés par la relation de la table que leur sortie porte

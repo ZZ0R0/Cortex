@@ -145,8 +145,10 @@ class Encodeur:
                 t[T["origine"]] = sorte + 1
                 t[T["decision"]] = decision + 1
                 t[T["valeurs"]] = min(valeurs, 6) + 1
-                t[T["parent"]] = a + 1 if a >= 0 else 0
-                t[T["second"]] = b + 1 if b >= 0 else portee + 1 if 0 <= portee < CALQUE_0 else 0
+                # `a` est un slot, ou pour `recall` l'indice d'un fait présenté (une conversation en a plus de 64 : borné à la table du trait,
+                # la valeur exacte reste lue par le pointeur ; avant le §16.8, aucune démonstration n'avait dépassé 64)
+                t[T["parent"]] = min(a + 1, SLOTS_MAX + 1) if a >= 0 else 0
+                t[T["second"]] = min(b + 1, SLOTS_MAX + 1) if b >= 0 else portee + 1 if 0 <= portee < CALQUE_0 else 0
                 t[T["portee"]] = 1 if portee == SANS else 2 + portee - CALQUE_0 if portee >= CALQUE_0 else 0
                 t[T["pas"]] = k + 2
                 n1, n2 = deux_noms(nom_h)
