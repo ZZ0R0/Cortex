@@ -130,11 +130,12 @@ dev (les éditions de référence des 173 tâches de dev), patience 4.
 - le **témoin texte 0,41 M**, **31** (dev 11, test 20) : exactement les mêmes 31 noms vivants, et rien d'autre ;
 - le **témoin texte 2,1 M**, **32** (dev 12, test 20) : les 31 noms vivants et **un** paramètre (`annees_anciennes_apres_le_sujet`, 1 appel) ;
 - avec des calendriers plus longs (§1.2) : 0,41 M à 60 époques **31** ; 2,1 M à 40 époques **51** (dev 16, test 35 : paramètre 13,
-  renommage 3, remplacement 4, plus les 31 noms vivants) ;
+  renommage 3, remplacement 4, plus les 31 noms vivants) ; 2,1 M à 100 époques **41** (dev 16, test 25 : paramètre 6, renommage 1,
+  remplacement 2, faute 1) ;
 - le **texte d'après posé** et le **plafond de la forme** : 367 (le juge accepte la cible, et la forme de sortie du témoin peut l'écrire).
 
-Hors des noms vivants, **le pilote réussit 294 tâches sur 336, le témoin 0 (0,41 M, 30 ou 60 époques), 1 (2,1 M, 20 époques) et 20
-(2,1 M, 40 époques)**. Les témoins « 0,41 M » et « 2,1 M » sans précision sont ceux du calendrier court (30 et 20 époques). Le témoin n'est pas limité par sa
+Hors des noms vivants, **le pilote réussit 294 tâches sur 336, le témoin 0 (0,41 M, 30 ou 60 époques), 1 (2,1 M, 20 époques), 20
+(2,1 M, 40 époques) et 10 (2,1 M, 100 époques)**. Les témoins « 0,41 M » et « 2,1 M » sans précision sont ceux du calendrier court (30 et 20 époques). Le témoin n'est pas limité par sa
 forme de sortie (plafond 367) ni par la place (aucune édition de référence ne dépasse la fenêtre) : il écrit des éditions, mais pas les
 bonnes, ou pas toutes. Deux générations complètes donnent des sorties identiques tâche par tâche (367 / 367 pour chaque taille).
 
@@ -151,6 +152,7 @@ bonnes, ou pas toutes. Deux générations complètes donnent des sorties identiq
 | témoin 2,1 M | 1 / 58 | 0 / 41 | 0 / 12 | 0 / 41 | 11 / 12 | 0 / 9 | **12 / 173** |
 | témoin 0,41 M, 60 époques | 0 / 58 | 0 / 41 | 0 / 12 | 0 / 41 | 11 / 12 | 0 / 9 | 11 / 173 |
 | témoin 2,1 M, 40 époques | 3 / 58 | 1 / 41 | 1 / 12 | 0 / 41 | 11 / 12 | 0 / 9 | **16 / 173** |
+| témoin 2,1 M, 100 époques | 3 / 58 | 0 / 41 | 1 / 12 | 1 / 41 | 11 / 12 | 0 / 9 | 16 / 173 |
 | texte d'après posé | 58 / 58 | 41 / 41 | 12 / 12 | 41 / 41 | 12 / 12 | 9 / 9 | 173 / 173 |
 
 **test**
@@ -164,6 +166,7 @@ bonnes, ou pas toutes. Deux générations complètes donnent des sorties identiq
 | témoin 2,1 M | 0 / 52 | 0 / 46 | 0 / 21 | 0 / 41 | 20 / 28 | 0 / 6 | **20 / 194** |
 | témoin 0,41 M, 60 époques | 0 / 52 | 0 / 46 | 0 / 21 | 0 / 41 | 20 / 28 | 0 / 6 | 20 / 194 |
 | témoin 2,1 M, 40 époques | 10 / 52 | 2 / 46 | 3 / 21 | 0 / 41 | 20 / 28 | 0 / 6 | **35 / 194** |
+| témoin 2,1 M, 100 époques | 3 / 52 | 1 / 46 | 1 / 21 | 0 / 41 | 20 / 28 | 0 / 6 | 25 / 194 |
 | texte d'après posé | 52 / 52 | 46 / 46 | 21 / 21 | 41 / 41 | 28 / 28 | 6 / 6 | 194 / 194 |
 
 (Le plafond de la forme donne les mêmes chiffres que le texte d'après posé : 173 / 173 et 194 / 194.)
@@ -180,12 +183,14 @@ compilent ; « compile » = tous compilent ; « changé » = au moins un fichier
 | témoin 2,1 M | dev | 13 | 98 | 12 | 12 | 41 | 168 | 46 |
 | témoin 0,41 M, 60 ép. | dev | 12 | 93 | 11 | 11 | 17 | 146 | 44 |
 | témoin 2,1 M, 40 ép. | dev | 20 | 56 | 14 | 14 | 67 | 148 | 92 |
+| témoin 2,1 M, 100 ép. | dev | 18 | 62 | 15 | 15 | 65 | 143 | 95 |
 | pilote 0,41 M | test | 175 | 175 | — | — | — | — | — |
 | rien | test | 28 | 151 | 20 | 20 | 0 | 194 | 0 |
 | témoin 0,41 M | test | 28 | 116 | 20 | 20 | 41 | 183 | 52 |
 | témoin 2,1 M | test | 28 | 133 | 20 | 20 | 51 | 187 | 58 |
 | témoin 0,41 M, 60 ép. | test | 28 | 124 | 19 | 19 | 33 | 175 | 52 |
 | témoin 2,1 M, 40 ép. | test | 45 | 91 | 34 | 34 | 77 | 172 | 99 |
+| témoin 2,1 M, 100 ép. | test | 34 | 92 | 25 | 25 | 60 | 163 | 91 |
 
 « pytest » est vert pour « rien » sur 126 + 151 tâches parce que les tests visés ne voient pas qu'un paramètre manque : un test qui
 passait avant passe encore quand rien ne change ; seuls les tests des fautes et des ordres échouent sur le texte d'avant. Le témoin fait
@@ -222,11 +227,17 @@ même recette, cosinus sur toute la durée) :
 - **0,41 M, 60 époques** (`temoin-taches-04m-long60`, 28 min) : perte du dev 0,412 → **0,357**, jetons justes 92,6 → 93,0 % ; **31 / 367**
   (dev 11, test 20), toujours les seuls noms vivants ; site par site : 5 appels justes sur 594, 2 définitions sur 110, 8 enveloppes sur 33.
   (Un essai à 80 époques avec patience 8 s'est arrêté à l'époque 33, perte 0,64 : non mesuré.)
-- **2,1 M, 40 époques** (`temoin-taches-2m-long`, 35 min) : perte du dev 0,281 → **0,189**, jetons justes 94,8 → **96,8 %** ; **51 / 367**
+- **2,1 M, 40 époques** (`temoin-taches-2m-long`, 35 min, le meilleur témoin) : perte du dev 0,281 → **0,189**, jetons justes 94,8 → **96,8 %** ; **51 / 367**
   (dev 16, test 35) : paramètre **13 / 110** (dev 3, test 10), renommage **3 / 87**, remplacement **4 / 33**, faute 0 / 82, ordre 0 / 15,
   nom mort 31 / 40 (toujours les vivants). Site par site : **189 appels justes sur 594**, **80 définitions sur 110**, 59 occurrences
   renommées sur 321, 33 appels remplacés sur 88, 7 enveloppes sur 33. En contrepartie, il casse plus : pytest vert 56 / 173 au dev
   (« rien » : 126).
+- **2,1 M, 100 époques** (`temoin-taches-2m-long100`, 60 min, sans arrêt anticipé, meilleur dev à l'époque 91) : perte du dev **0,202**
+  (moins bien qu'à 40 époques : la perte du train descend à 0,087, celle du dev remonte) ; **41 / 367** (dev 16, test 25) : paramètre 6,
+  renommage 1, remplacement 2, **faute 1** (`faute:poc/ingestion/entites.py:nettoyer_alias:718` : le témoin remet `morceaux[0] in
+  abreviations` à la place de `not in`, le texte d'origine exact ; les 4 tests cassés repassent), nom mort 31. Site par site : 111 appels
+  sur 594, 72 définitions sur 110, 38 occurrences sur 321, 13 appels remplacés sur 88, 11 enveloppes sur 33. Plus long n'est pas mieux :
+  le témoin texte plafonne vers 50 réussites sur 367.
 
 **La réussite du témoin chute avec le nombre de sites ; celle du pilote non.** Témoin 2,1 M (40 époques), paramètre, par nombre d'appels
 N : N = 1, **4 / 15** ; N = 2 ou 3, **8 / 34** ; N = 4 à 7, **1 / 38** ; N ≥ 8, **0 / 23**. Remplacement : N = 1, 4 / 15 ; N ≥ 2, 0 / 18.
@@ -362,14 +373,27 @@ gabarit de demande, plus bavard, dépassait 64 jetons pour 702 tâches (tous les
 les 591 demandes encore coupées ne perdent que leur fin (« Defined in <chemin> » pour 226 paramètres, « everywhere, imported alongside »
 pour les remplacements).
 
+### 4.4 — Les entraînements et les mesures (16 h 50 → 19 h 45)
+
+- 16 h 50 : 0,41 M (30 époques, arrêt à l'époque 29, meilleure 25 : perte du dev 0,412, 13,5 min) et 2,1 M (20 époques, 17 min : perte
+  0,281, jetons justes 94,8 %) en parallèle sur la carte (fraction 0,35 chacun). Mesures : génération 291 s et 301 s (17 720 morceaux par
+  passe), jugement avec pytest ~ 80 s (8 pytest à la fois) ; deux passes identiques.
+- 17 h 16 : deux calendriers plus longs avec arrêt anticipé (patience 8) : le 0,41 M à 80 époques s'arrête à l'époque 33 (perte 0,64 :
+  le taux reste haut trop longtemps), non mesuré ; le 2,1 M à 60 époques est arrêté à la main à l'époque 20 (en retard sur le calendrier
+  court). Relancés SANS arrêt anticipé : 0,41 M à 60 époques, 2,1 M à 40 époques (35 min) ; puis 2,1 M à 100 époques (60 min, seul sur la
+  carte).
+- Une boucle d'attente `while pgrep -f "temoin.taches entrainer"` lancée en arrière-plan se reconnaissait elle-même (le motif est dans sa
+  propre ligne de commande) et ne finissait pas : arrêtée par son pid ; les attentes suivantes suivent le pid du processus attendu.
+- Sur 120 tâches du train (contrôle seulement) : 0,41 M 0 et 0 ; 2,1 M court 3, 40 époques 40.
+
 ## 5. Ce qui reste
 
 1. **Un témoin qui a les tests** : ici le témoin écrit en un coup, sans exécuter quoi que ce soit ; le pilote lance les tests pendant la
    tâche, lit la trace et rembobine. Un témoin texte qui pourrait relancer pytest et réécrire (une boucle « écrire, tester, corriger » en
    texte) serait la comparaison suivante, surtout pour la faute (43 / 82 pour le pilote, 0 ici).
-2. **Plus gros ou plus longtemps** : le 33,6 M du rapport du témoin n'est pas entraîné sur ces tâches (la demande ne le demandait pas) ;
-   la perte du dev baisse encore à la fin des calendriers courts (0,41 M : meilleure époque 25 / 29) — deux calendriers longs sont mesurés
-   au §1.2.
+2. **Plus gros** : le 33,6 M du rapport du témoin n'est pas entraîné sur ces tâches (la demande ne le demandait pas). Plus longtemps ne
+   suffit pas (§1.2 : 2,1 M, 20 → 40 → 100 époques : 32 → 51 → 41) ; un modèle plus gros recopierait mieux les lignes, mais la chute avec
+   le nombre de sites (§1.2) et la faute demandent autre chose que de la recopie.
 3. **Le témoin ne voit qu'un morceau à la fois** : la définition et les appels d'une fonction sont dans des morceaux différents (souvent
    des fichiers différents) ; un témoin qui lirait le fichier entier, ou une liste de sites donnée par un outil (`grep`), serait plus
    juste pour lui — mais cet outil est précisément ce que takalaya donne au pilote (`appelants`, `lecteurs`).
@@ -378,5 +402,5 @@ pour les remplacements).
 
 ## 6. Commits (dépôt Cortex)
 
-21d046d (pas 1 : extraction, juge, commits simples) · 0aeb129 (pas 2 : témoins 0,41 M et 2,1 M mesurés) · et les commits de la suite
-(calendriers longs, rapport final).
+21d046d (pas 1 : extraction, juge, commits simples) · 0aeb129 (pas 2 : témoins 0,41 M et 2,1 M mesurés) · fa68d33 (PLAN §18, site par
+site) · d0ffb7c (`--sites`) · eb9e6f0 (tâches du train) · bba9323, 46f19b3, et le commit de ce rapport final (calendriers longs).

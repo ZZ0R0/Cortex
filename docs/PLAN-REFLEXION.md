@@ -1797,20 +1797,20 @@ favorise : le pilote doit trouver les fichiers et les sites) ; il écrit des éd
 512 jetons, fenêtre 2 048 (la forme du témoin des commits). Entraîné de zéro sur les 973 tâches de train du jeu plus 3 759 tâches des mêmes
 fabriques sur les fichiers du train ; textes d'après rendus par le solveur rejoué (998 / 998 suites d'actions identiques au jeu).
 
-**La comparaison, par famille** (réussies / tâches, dev + test ; témoins : calendrier court 20–30 époques, et calendrier long 40 époques
-pour le 2,1 M, 60 pour le 0,41 M) :
+**La comparaison, par famille** (réussies / tâches, dev + test ; témoins : calendrier court 20–30 époques, calendriers longs 40 et 100
+époques pour le 2,1 M, 60 pour le 0,41 M) :
 
-| famille | pilote 0,41 M | témoin 0,41 M (30 / 60 ép.) | témoin 2,1 M (20 ép.) | témoin 2,1 M (40 ép.) | ne rien changer | solveur (plafond) |
-|---|---|---|---|---|---|---|
-| paramètre | 110 / 110 | 0 ; 0 | 1 | 13 | 0 | 110 |
-| renommage | 87 / 87 | 0 ; 0 | 0 | 3 | 0 | 87 |
-| remplacement | 33 / 33 | 0 ; 0 | 0 | 4 | 0 | 33 |
-| faute | 43 / 82 | 0 ; 0 | 0 | 0 | 0 | 45 |
-| nom mort | 40 / 40 | 31 ; 31 | 31 | 31 | 31 | 40 |
-| ordre | 12 / 15 | 0 ; 0 | 0 | 0 | 0 | 15 |
-| **toutes** | **325 / 367** | **31 ; 31** | **32** | **51** | **31** | **330** |
+| famille | pilote 0,41 M | témoin 0,41 M (30 ; 60 ép.) | témoin 2,1 M (20 ; 40 ; 100 ép.) | ne rien changer | solveur (plafond) |
+|---|---|---|---|---|---|
+| paramètre | 110 / 110 | 0 ; 0 | 1 ; 13 ; 6 | 0 | 110 |
+| renommage | 87 / 87 | 0 ; 0 | 0 ; 3 ; 1 | 0 | 87 |
+| remplacement | 33 / 33 | 0 ; 0 | 0 ; 4 ; 2 | 0 | 33 |
+| faute | 43 / 82 | 0 ; 0 | 0 ; 0 ; 1 | 0 | 45 |
+| nom mort | 40 / 40 | 31 ; 31 | 31 ; 31 ; 31 | 31 | 40 |
+| ordre | 12 / 15 | 0 ; 0 | 0 ; 0 ; 0 | 0 | 15 |
+| **toutes** | **325 / 367** | **31 ; 31** | **32 ; 51 ; 41** | **31** | **330** |
 
-Par côté : pilote dev 154 / 173, test 171 / 194 ; témoin 2,1 M (40 ép.) 16 et 35 ; « ne rien changer » 11 et 20. Les 31 noms morts
+Par côté : pilote dev 154 / 173, test 171 / 194 ; témoin 2,1 M (40 ép., le meilleur) 16 et 35 ; (100 ép.) 16 et 25 ; « ne rien changer » 11 et 20. Les 31 noms morts
 « réussis » par chaque témoin sont les 31 noms vivants (garder est la bonne décision, comme pour « ne rien changer ») ; hors d'eux,
 **pilote 294 / 336, meilleur témoin 20 / 336**. Le texte d'après posé et le plafond de la forme du témoin font 367 / 367 : le témoin
 n'est limité ni par sa forme de sortie ni par la fenêtre. **La réussite du témoin chute avec le nombre de sites** (paramètre, 2,1 M à 40
