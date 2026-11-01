@@ -89,8 +89,79 @@ plus, chacune avec sa navigation). Les relever demanderait de couper la tâche (
 
 ## 7. Interface pour le pilote (ce que P1 doit brancher)
 
+Tout est dans l'environnement vivant (`poc/reflexion/`, module takalaya `b25387d` inchangé). Le gel `43544ba` n'a rien de cela : un pilote
+qui veut ces actions joue sur l'environnement vivant (ou sur un gel au commit de ce chantier).
+
+**Les sortes d'action.** `environnement.SORTES` gagne `noter` (13ᵉ, en dernier) ; `VERBES` gagne `déplacer` (11ᵉ, en dernier).
+`lecture.SORTES_DU_PILOTE` est GELÉE à ses 21 sortes du v2 (le vocabulaire du pilote ne bouge pas) ; `lecture.SORTES_DU_PILOTE_V3` =
+les 21 + `noter` + `op:déplacer` ; `masque_des_sortes(permis, liste)` prend la liste voulue (V3 par défaut ; ses 21 premières entrées sont
+celles du v2). `code_etat.SORTES_CONNUES` les filtre aujourd'hui : rien ne casse tant qu'elles n'y sont pas ajoutées.
+
+**`noter <sorte> <cible> <valeur>`**
+- sorte : une de `SORTES_DE_NOTE` = (`hypothèse`, `étape`, `valeur_retenue`, `à_vérifier`) ;
+- cible : un élément de la fenêtre (`#id` ou `$k`), ou `-` ;
+- valeur : 80 caractères au plus ; les solveurs n'écrivent que des paires `clé=valeur` séparées par des blancs, avec des clés d'une petite
+  liste (`nom`, `valeur`, `ancien`, `nouveau`, `appelants`, `enveloppe`, `fichiers`, `fonction_fautive`, `décision`, `premier`, `second`,
+  `rang`, `opérateur`, `texte`, `argument#k`, `négation`) et des valeurs qui sont des valeurs du but, des noms d'éléments visibles ou des
+  nombres : exprimables par le constructeur sans texte libre (la clé : un symbole ; la valeur : un pointage ou une valeur connue) ;
+- masque : `permis["noter"] = {"sortes": [4 sortes], "cibles": [indices des éléments typés]}` ; absent au-delà de 64 notes par tâche ;
+- retour : « ok : note #<id> : <sorte> » ; effet : un fait `note{sorte, valeur, cible, repère}` dans le calque du cadre courant, dans la
+  version de la tâche (jamais rembobinée).
+
+**Les faits visibles** (ce que la fenêtre montre comme des nœuds, `environnement.TYPES_VISIBLES`) : un élément de type `note`,
+`erreur_de_test`, `cadre_d_erreur` ou `valeur_locale` est un fait du calque de la tâche ; son repère est son id dans la version de la tâche
+(≥ 2³¹, plage distincte de celle de la version du code). Permis pour lui : `lire` (sa vue : ses valeurs en « attributs », ses parties :
+`cible`, `site`, `cadre#k`, `locale#k`), `lire #fait rôle`, et comme cible de `noter`. Aucune opération ne le vise (le masque l'exclut de
+`remplacer`, `copier`, `ouvrir_sous_tâche`…). Ses attributs : `ATTRIBUTS_VISIBLES[type]`.
+
+**Les sections neuves de la fenêtre** (présentes seulement si non vides : une fenêtre sans note ni erreur est celle du v2) :
+- `NOTES` : les 4 dernières notes des cadres de la pile, une ligne « #id note <rendu> » ;
+- `ERREURS n tests rouges` : les 2 premiers faits `erreur_de_test` du dernier `lancer_tests` du cadre, une ligne « #id erreur_de_test
+  <rendu> », puis « locales : nom=valeur, … ».
+
+**Les traits que l'état du pilote peut lire** sans passer par le texte : `env.notes` (ids), `env.notes_visibles()`,
+`env.erreurs_du_cadre[cadre.calque]` (ids), `env.visibles[id] = (type, calque)`, `env.sous_faits(erreur, "valeur_locale" |
+"cadre_d_erreur")`, `env.journal.valeur(fait, rôle)` et `env.journal.partie(fait, "cible" | "site")`.
+
+**Le but `réparer`** (famille `réparation`) : « après une modification de {repère}, le test « {nom} » échoue : lire l'erreur et corriger la
+fonction » ; cible : la fonction mutée ; contrôle : celui de la faute (les tests cassés repassent, aucun autre ne casse) ; pas de
+sous-but. Le juge du pilote (`code_boucle.critere`) : vérifications de la racine ET `issue["texte d'origine"]`.
+
+**`essais(env, joueurs, arreter_au_premier=True)`** (`environnement.py`) : K joueurs, chacun une fonction `joueur(essai)` qui joue dans
+l'environnement qu'on lui donne (le pilote échantillonné à une autre graine ou température, par exemple) ; rend {"retenu", "essais"}.
+Après l'appel, `env` porte la version de l'essai retenu : `lancer_tests` puis `rendre fait`. Exemple de joueur :
+`solveurs.joueur_de_correction(tache, juste)`.
+
+**Les bornes** : `env.borne(cadre)` (80 pour une sous-tâche, 1 500 pour la racine) remplace `env.pas_max_par_tache` partout où il faut la
+borne du cadre ; le trait « près de la borne » de `code_etat` (ligne 483) devrait lire `env.borne(cadre)`.
+
+**Le jeu** : `data/jeux/reflexion-v3/` a le format du v2 (une ligne = une trajectoire) ; en plus : les pas `noter`, les éléments de type
+`note` / `erreur_de_test` / …, `permis["noter"]`, `permis["déplacer"]` dans les tâches de commit, et pour la réparation `mutation`
+(sorte, ligne, début, type, ancien, nouveau, rang, nom), `trace` (les erreurs du greffon à la fabrique), `ligne fautive dans la trace`.
+
 ## 8. Ce qu'il faut à takalaya
 
+Rien ne bloque ; consigné (`takalaya/` n'est pas touché) :
+1. **Une version posée sur plusieurs calques, ou une version qui en suit une autre** : `essais` ouvre K versions sur le calque du code,
+   chacune vide ; un essai ne peut pas partir de ce que la tâche a déjà écrit (D69 : deux versions sont deux piles qui ne se voient pas).
+   Pour essayer K corrections après un début commun, il faudrait « ouvrir une version sur la tête d'une autre » (une copie à écriture
+   différée de sa pile) — l'équivalent du `fork` d'un processus.
+2. **Rendre les ids d'une version jetée** : déjà noté au §10.10 (6) ; `essais` n'en dépend pas (les versions s'ouvrent et se jettent dans
+   l'ordre des joueurs, deux passes donnent les mêmes ids), mais un pilote qui ouvrirait des versions dans un ordre variable en dépendrait.
+3. **Un fait qui vise un fait d'une autre version** : la note vise un nœud du code par sa partie `cible` ; une note qui vise un nœud neuf
+   d'un essai (id de la version du code) est écrite dans la version de la tâche et lue tant que la version du code vit ; après `rembobiner`,
+   la cible n'existe plus et rien ne le dit. Une règle « la partie d'un fait suit la vie de sa cible » serait plus sûre.
+
 ## 9. Ce qui reste
+
+1. **Le pilote** (P1) : brancher `noter`, les faits d'erreur, la réparation et `essais` (§7) ; entraîner sur le v3 ; mesurer la justesse des
+   notes du pilote (PLAN-INTELLIGENCE §6.1) et le gain sur les familles longues (faute, ordre).
+2. **Localiser une valeur fausse** : quand le test échoue par une assertion (pas d'exception), la trace ne passe pas par la fonction
+   fautive ; la ligne mutée n'est dans les faits que pour une exception (§4). Ce qui la mettrait dans les faits : les valeurs rendues par
+   les fonctions du projet que le test appelle (« somme_suite(10, 3, 2) → 24 », par `sys.setprofile` dans le greffon), ou les lignes
+   exécutées par le test rouge comparées à celles d'un test vert (localisation par spectre).
+3. **Les commits longs** : 45 fichiers de Cortex dépassent la borne totale de 1 500 pas ; couper un commit en plusieurs tâches.
+4. **Le renforcement sur « tests verts »** (P4, suite) : avec `essais`, K trajectoires tirées du pilote par tâche, la récompense = la
+   réussite de l'essai ; sur les familles où l'imitation est loin du solveur (faute 43 / 82) et sur la réparation.
 
 ## 10. Commits

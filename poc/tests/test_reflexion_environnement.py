@@ -238,7 +238,7 @@ def test_decoupage_des_commits():
 def test_lecture_pour_le_pilote(monde, index, tmp_path):
     import gzip
     import json
-    from reflexion.lecture import SORTES_DU_PILOTE, exemples
+    from reflexion.lecture import SORTES_DU_PILOTE_V3 as SORTES_DU_PILOTE, exemples
     from reflexion.taches import taches_parametre
     tache = une(taches_parametre(index), fonction="double", erreur=None)
     env, r = jouer(monde, tache)

@@ -21,8 +21,11 @@ from reflexion.environnement import SORTES, VERBES
 
 JEU = RACINE_POC / "data" / "jeux" / "reflexion"            # le jeu v1 (PLAN-REFLEXION §10.9)
 JEU_V2 = RACINE_POC / "data" / "jeux" / "reflexion-v2"      # le jeu v2 : les familles du §10 et les tâches de recherche (§11)
-# une sorte par action, l'opération éclatée par verbe (le pilote choisit d'abord la sorte, puis ses pointeurs)
-SORTES_DU_PILOTE = tuple([s for s in SORTES if s != "op"] + [f"op:{v}" for v in VERBES])
+# une sorte par action, l'opération éclatée par verbe (le pilote choisit d'abord la sorte, puis ses pointeurs) ; GELÉE aux 21 sortes du
+# jeu v2 (12 sortes, 10 verbes) : le vocabulaire et les masques du pilote ne bougent pas quand l'environnement gagne des actions
+SORTES_DU_PILOTE = tuple([s for s in SORTES[:12] if s != "op"] + [f"op:{v}" for v in VERBES[:10]])
+# le jeu v3 (P4, 1ᵉʳ novembre 2026) : les mêmes, puis les sortes et les verbes ajoutés depuis (`noter`, `op:déplacer`), en dernier
+SORTES_DU_PILOTE_V3 = SORTES_DU_PILOTE + tuple([s for s in SORTES[12:]] + [f"op:{v}" for v in VERBES[10:]])
 
 
 def trajectoires(split: str, dossier: Path = JEU):
@@ -39,11 +42,12 @@ def sorte_du_pas(pas: dict) -> str:
     return "op:" + pas["action"].split()[1]
 
 
-def masque_des_sortes(permis: dict) -> list[bool]:
-    """Le masque au niveau des sortes : une sorte d'opération est permise quand son verbe a au moins un élément permis."""
+def masque_des_sortes(permis: dict, liste: tuple = SORTES_DU_PILOTE_V3) -> list[bool]:
+    """Le masque au niveau des sortes (dans l'ordre de `liste` ; ses 21 premières sont celles du v2) : une sorte d'opération est permise
+    quand son verbe a au moins un élément permis."""
     sortes = set(permis.get("sortes", []))
     sortie = []
-    for s in SORTES_DU_PILOTE:
+    for s in liste:
         if s.startswith("op:"):
             verbe = s[3:]
             sortie.append("op" in sortes and bool(permis.get(verbe)))

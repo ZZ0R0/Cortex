@@ -160,7 +160,7 @@ def test_la_faute_trouvee_apres_deux_impasses(projet):
 def test_la_recherche_se_lit_pour_le_pilote(projet, tmp_path):
     import gzip
     import json
-    from reflexion.lecture import SORTES_DU_PILOTE, exemples
+    from reflexion.lecture import SORTES_DU_PILOTE_V3 as SORTES_DU_PILOTE, exemples
     fautif, tache, tests = tache_de_faute(projet)
     env, r = jouer(fautif, tache, tests)
     env.fermer()
