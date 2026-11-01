@@ -176,7 +176,7 @@ class Corpus:
         `resolve_name` trouverait en remontant vers les natifs ou le dossier ne compte pas). Un sous-module d'un paquet est essayé aussi."""
         b, c = self.bases[gid >> 40], gid & ((1 << 40) - 1)
         x = b.a.resolve_name(nom, c)
-        if x is not None and b.a.calque_parent(x) == c:
+        if x is not None and self.defini_dans(b, x, c):
             return self.suivre(compose(b.numero, x), profondeur + 1)
         if b.type_de(c) == "dossier":
             for essai in (nom + ".py", nom):
@@ -187,6 +187,19 @@ class Corpus:
                         return compose(b.numero, init if init is not None and b.a.calque_parent(init) == y else y)
                     return compose(b.numero, y)
         return None
+
+    @staticmethod
+    def defini_dans(b: Base, x: int, c: int) -> bool:
+        """`x`, trouvé par `resolve_name(nom, c)`, est-il un nom du calque `c` ? Oui s'il y est rangé, ou s'il vient d'un module que `c`
+        importe en entier (`from django.db.models.fields import *` : `resolve_name` le trouve par `import_calque`, son parent est le
+        module importé). Non s'il a été trouvé en remontant : un natif (rangé dans `python:natifs`), ou un nom d'un calque englobant
+        (le dossier, le projet)."""
+        parent = b.a.calque_parent(x)
+        if parent == c:
+            return True
+        if parent is None or b.type_de(parent) == "natifs":
+            return False
+        return parent not in b.a.calque_path(c)
 
     def suivre(self, gid: int, profondeur: int = 0) -> int:
         """Un nom importé ou une variable liée par un import → ce qu'il désigne (`os.path` → le fichier `posixpath.py`) ; à travers les
@@ -485,3 +498,76 @@ def chronometrer(fonction, *args, repetitions: int = 200, **kwargs) -> float:
     for _ in range(repetitions):
         fonction(*args, **kwargs)
     return (time.perf_counter() - debut) * 1000 / repetitions
+
+
+# ═══════════════════════════════ la mesure des temps ═══════════════════════════════
+
+IMPORTS_ESSAYES = [("logging", "getLogger"), ("os.path", "join"), ("collections", "OrderedDict"), ("json", "dumps"), ("math", "sqrt"),
+                   ("django.db.models", "CharField"), ("django.conf", "settings"), ("flask", "Flask"), ("requests", "get"),
+                   ("numpy", "zeros"), ("torch.nn", "Linear"), ("sqlalchemy", "Column"), ("rest_framework.serializers", "ModelSerializer"),
+                   ("setuptools", "setup"), ("pytest", "fixture"), ("click", "command"), ("yaml", "safe_load"), ("pandas", "DataFrame"),
+                   ("twisted.internet", "reactor"), ("mock", "patch"), ("six", "string_types"), ("bs4", "BeautifulSoup"),
+                   ("logging", "pas_un_nom"), ("module_qui_n_existe_pas", "f")]
+MOTS_ESSAYES = [("logging", "corpus"), ("logging", "stdlib"), ("serializer", "tiers"), ("parse", "corpus"), ("field", "django"),
+                ("getlogger", "corpus"), ("config", "commitpackft")]
+
+
+def mesurer_les_temps(c: Corpus, echantillon: int = 300, graine: int = 20261101) -> dict:
+    """Le temps par appel des trois recherches sur les vraies bases (mmap, caches chauds après un premier appel) ; pour `formes_proches`,
+    `echantillon` nœuds composés tirés au hasard dans l'index des formes de chaque base, avec la part qui trouve au moins une forme proche."""
+    import random
+    sortie: dict = {"bases": [b.nom for b in c.bases], "ouverture (ms)": None}
+    debut = time.perf_counter()
+    Corpus([b.nom if not b.nom.startswith("tiers") else "tiers" for b in c.bases[:1]])
+    sortie["ouverture d'une base (ms)"] = round((time.perf_counter() - debut) * 1000, 2)
+    imports = []
+    for module, nom in IMPORTS_ESSAYES:
+        g = c.resoudre_import(module, nom)
+        imports.append({"import": f"{module}.{nom}", "trouvé": c.decrire(g) if g is not None else None,
+                        "ms": round(chronometrer(c.resoudre_import, module, nom, repetitions=50), 3)})
+    sortie["resoudre_import"] = {"ms moyen": round(sum(x["ms"] for x in imports) / len(imports), 3),
+                                 "ms max": max(x["ms"] for x in imports), "trouvés": sum(1 for x in imports if x["trouvé"]),
+                                 "essais": imports}
+    mots = []
+    for mot, portee in MOTS_ESSAYES:
+        r = c.chercher(mot, portee)
+        mots.append({"mot": mot, "portée": portee, "premiers": [x["nom"] for x in r[:5]], "trouvés": len(r),
+                     "ms": round(chronometrer(c.chercher, mot, portee, repetitions=20), 3)})
+    sortie["chercher"] = {"ms moyen": round(sum(x["ms"] for x in mots) / len(mots), 3), "ms max": max(x["ms"] for x in mots),
+                          "essais": mots}
+    hasard = random.Random(graine)
+    for ancree in (False, True):
+        temps, trouves = [], 0
+        for b in c.bases:
+            nf = b.index.get("noeuds_formes")
+            if nf is None:
+                continue
+            for i in sorted(hasard.sample(range(len(nf)), min(echantillon // len(c.bases) + 1, len(nf)))):
+                gid = compose(b.numero, int(nf[i]))
+                t0 = time.perf_counter()
+                r = c.formes_proches(gid, ancree=ancree)
+                temps.append((time.perf_counter() - t0) * 1000)
+                trouves += bool(r)
+        temps.sort()
+        sortie[f"formes_proches{' (ancrée)' if ancree else ''}"] = {
+            "nœuds": len(temps), "avec au moins une forme proche": trouves, "ms médiane": round(temps[len(temps) // 2], 3),
+            "ms 90e centile": round(temps[int(len(temps) * 0.9)], 3), "ms max": round(temps[-1], 3),
+            "ms moyen": round(sum(temps) / len(temps), 3)}
+    return sortie
+
+
+def main() -> None:
+    import argparse
+    parser = argparse.ArgumentParser(description="les temps des trois recherches sur les bases de code")
+    parser.add_argument("--echantillon", type=int, default=300)
+    arguments = parser.parse_args()
+    c = Corpus()
+    sortie = mesurer_les_temps(c, arguments.echantillon)
+    from connaissance.sources import DONNEES
+    (DONNEES / "temps_recherche.json").write_text(json.dumps(sortie, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(json.dumps({k: (v if not isinstance(v, dict) else {x: y for x, y in v.items() if x != "essais"}) for k, v in sortie.items()},
+                     ensure_ascii=False, indent=1))
+
+
+if __name__ == "__main__":
+    main()

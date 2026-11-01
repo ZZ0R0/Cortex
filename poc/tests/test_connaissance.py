@@ -94,3 +94,17 @@ def test_formes_relues_dans_la_base_egales_a_l_index(corpus):
         if requetes and cles <= set(formes_[noeuds == n].tolist()):
             accord += 1
     assert accord >= 0.97 * len(echantillon)
+
+
+def test_categorie_apres_p2():
+    """L'ordre des catégories de M1 après P2 : (b+) juste après (b), (c4) juste après (c3) ; la base Cortex ne compte que dans la
+    variante « + cortex »."""
+    from mesures.couverture_corpus import categorie
+    base = {"cat": None, "c": None, "c_ancrée": None, "repli": "f", "b+": None, "lib": False, "lib_ancrée": False, "cortex": False,
+            "cortex_ancrée": False}
+    assert categorie(base) == "f"
+    assert categorie({**base, "b+": "bibliothèque", "c": 3}) == "b+"
+    assert categorie({**base, "b+": "bibliothèque", "c": 3}, "M1") == "c3"
+    assert categorie({**base, "lib": True}) == "c4" and categorie({**base, "lib": True}, ancree=True) == "f"
+    assert categorie({**base, "b+": "cortex"}) == "f" and categorie({**base, "b+": "cortex"}, "+ cortex") == "b+"
+    assert categorie({**base, "cat": "a1", "b+": "bibliothèque"}) == "a1"

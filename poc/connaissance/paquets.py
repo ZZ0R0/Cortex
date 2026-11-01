@@ -83,8 +83,13 @@ LICENCES_LUES = {"Dual License": "python-dateutil : Apache-2.0 ou BSD-3-Clause (
 PERMISES = re.compile(r"\b(MIT|BSD|Apache|PSF|Python Software Foundation|ISC|ZPL|Zope Public|Unlicense|CC0|Public Domain|HPND|"
                       r"Historical Permission|BSD-3-Clause|BSD-2-Clause|0BSD|Python-2\.0|MIT-CMU)\b", re.I)
 INTERDITES = re.compile(r"\b(GPL|LGPL|AGPL|MPL|Mozilla Public|EPL|Eclipse Public|GNU)\b", re.I)
-# un dossier qui n'est pas l'API d'un paquet : tests, exemples, sous-paquets privés (`torch/_inductor`), code tiers embarqué
-DOSSIERS_EXCLUS = re.compile(r"(^|/)(tests?|testing|_?vendor(ed)?|_vendored|externals?|benchmarks?|examples?|docs?|_[A-Za-z0-9_]+)/")
+# un dossier qui n'est pas l'API d'un paquet : tests, exemples, code tiers embarqué
+DOSSIERS_EXCLUS = re.compile(r"(^|/)(tests?|testing|_?vendor(ed)?|_vendored|externals?|benchmarks?|examples?|docs?)/")
+# un sous-paquet privé de premier niveau (`torch/_inductor`) est écarté au-delà de ce nombre de lignes : c'est la machinerie interne
+# d'un gros paquet (torch : `_inductor` 215 514 lignes, `_dynamo` 99 727, `_functorch` 32 376), pas son API ; `numpy/_core` (41 147
+# lignes) et `torch/_C` (les talons officiels `.pyi` du module écrit en C) portent l'API publique et restent
+PRIVE_MAX = 20_000
+PRIVES_GARDES = ("_core", "_C")
 
 
 def verdict_de_licence(texte: str) -> str | None:
@@ -267,12 +272,20 @@ def fichiers_du_paquet(nom: str) -> tuple[dict[str, Path], str]:
             origine, racine = "téléchargé", dossier
             fichiers = sorted(p for p in (dossier / n).rglob("*.py*")) if (dossier / n).is_dir() else \
                 ([dossier / f"{n}.py"] if (dossier / f"{n}.py").is_file() else [])
+        lignes_prive: dict[str, int] = {}
+        for p in fichiers:
+            parts = p.relative_to(racine).parts
+            if len(parts) > 2 and parts[1].startswith("_") and p.suffix in (".py", ".pyi") and p.is_file():
+                lignes_prive[parts[1]] = lignes_prive.get(parts[1], 0) + p.read_bytes().count(b"\n")
+        ecartes = {d for d, n in lignes_prive.items() if n > PRIVE_MAX and d not in PRIVES_GARDES}
         for p in fichiers:
             if p.suffix not in (".py", ".pyi") or "__pycache__" in p.parts or not p.is_file():
                 continue
             relatif = p.relative_to(racine).as_posix()
             interieur = relatif.split("/", 1)[1] if "/" in relatif else ""
             if DOSSIERS_EXCLUS.search("/" + interieur.rsplit("/", 1)[0] + "/") if "/" in interieur else False:
+                continue
+            if "/" in interieur and interieur.split("/", 1)[0] in ecartes:
                 continue
             if p.suffix == ".pyi" and p.with_suffix(".py").is_file():
                 continue                                   # le .py fait foi ; le .pyi seul décrit un module écrit en C
