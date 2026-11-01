@@ -189,6 +189,7 @@ Chaque pas donne un chiffre avant tout code lourd. Les deux premiers ne dépende
   Cortex 78,8 → 79,2 % ; des 192 noms tiers ou du dépôt, 18 couverts (le reste : modules du dépôt absents de CommitPackFT).
 - **P3 — le remplissage de trous à grande échelle** `🔸` validé le 1ᵉʳ novembre, attend P2 (le corpus) : générateur de tâches depuis le corpus (cible 1 M de tâches), entraînement à
   2 / 8 / 30 M, mesure du plateau (§3).
+  **Données faites le 1ᵉʳ novembre** (`2026-11-01-plan-intelligence-p3-donnees.md`, `poc/trous/`, 6 tests) : 1 023 500 trous (444 700 à ≤ 3 par fonction, 148 540 fonctions) en 268 s, 236 Mo, contrôle octet pour octet 10 000 / 10 000 ; borne **94,8 %** des trous reconstructibles sans lettre libre (ancrée 89,9 %, sans copie 62,1 %, CommitPackFT 85,8 %) ; dev 4 466 / test 4 988 sans fuite ; lecteur 10 200 trous/s ; l'entraînement (P3-b) attend P1.
 - **P4 — hypothèse, tests, retour** `🔸` validé le 1ᵉʳ novembre, lancé : K versions par tâche, tests comme faits, rembobinage ; démonstrations de mutation et de
   réparation ; puis renforcement sur « tests verts ». Mesure : pytest vert sur les 84 commits de Cortex avec tests (plafond 54).
 - **P5 — la demande et les tests comme spécification** `🔸` validé le 1ᵉʳ novembre, attend P1 et P4 : tête de famille (M2), clés de recherche, conversation qui produit le
