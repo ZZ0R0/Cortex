@@ -27,6 +27,27 @@ répare pas (le pilote place alors un AUTRE nœud du bon type) ; avec le précé
 précédent change 38 trajectoires (le pilote écrit maintenant `sorte=bool` après `texte=False`, comme le solveur), aucune issue ; le
 masque retire les 45 actions à nœud répété (5 tâches d'ordre), aucune issue.
 
+**2. Le renforcement sur trois graines (§3)** — dev + test, 367 tâches, avec les correctifs et la perte sur la clé tirée :
+
+| graine | 0 | 1 | 2 | moyenne ± écart-type |
+|---|---|---|---|---|
+| imitation corrective | 322 | 320 | 312 | 318,0 ± 5,3 |
+| + renforcement (3 itérations) | 322 | 321 | 317 | 320,0 ± 2,6 |
+| gain | 0 | +1 | +5 | **+2,0 ± 2,6** (12 tâches gagnées, 6 perdues ; test des signes p = 0,24) |
+
+Le renforcement n'apporte pas de gain démontrable au-delà du bruit entre graines ; il resserre les graines (relève la plus faible) et ses
+gains sont dans la faute (9 des 12).
+
+**3. La famille faute (§4)** : des 39 échecs du pilote final, 34 sont aussi des échecs du solveur (28 fautes hors des 8 fonctions
+examinées, 6 corrections « équivalentes ») ; 5 sont au pilote seul : 3 mauvais inverses écrits (sur toutes les inversions, 214 / 2 649 =
+8 % fausses, le plus souvent la valeur actuelle recopiée), 2 fonctions hors de `tests/` abandonnées. Les démonstrations ne manquent pas ;
+deux traits manquent dans l'état (proposés pour `code_etat.py`).
+
+**4. Le p95 du pas (§6)** : il vient de l'état du pilote (Python) aux pas `lire` / `ouvrir_sous_tâche` (4,7 ms contre 1,3), pas des
+appels du réseau. La fusion des appels du réseau à nombres identiques : 0 décision différente au bit près (6 873), 0 trajectoire
+différente (60 tâches × 4 passes) ; réseau −6 % en médiane, −8,6 % au p95 (machine calme), soit 2 à 4 % du pas. Proposée pour
+`code_rapide.py`, non appliquée.
+
 ## 2. La dégradation sur v1 : la cause
 
 ### 2.1 — Ce qu'on observe
@@ -170,15 +191,25 @@ dépendent pas du nombre d'ouvriers : les épisodes sont les mêmes (sauf ceux q
 la charge). À 14 h 52, machine calme (charge 10, 41 Go disponibles) : les boucles de départ de la graine 2 (8 ouvriers) tournent à côté
 du renforcement en cours (8 ouvriers) ; jamais deux renforcements à la fois.
 
-**Résultats, au fil du travail** (dev + test, 367 tâches ; pilote d'imitation corrective → renforcé) :
+**Résultats** (dev + test, 367 tâches, boucles fermées avec les deux correctifs) :
 
-- graine 1 : 320 → **321** (2 gagnées, 1 perdue : trois fautes) ; tirages réussis 601 → 611 → 586 / 996, dev forcé 99,44 → 99,38 →
-  99,27 → 99,34 %, 106 à 112 tâches qui apprennent par itération ;
-- graine 0 : 322 → **322** (4 gagnées — 2 fautes, 1 remplacement, `regles_actives` et `encoder` parmi les fautes du §4 — et 4 perdues :
-  2 remplacements, 1 nom mort, 1 ordre) ; tirages réussis 643 → 656 → 662 / 1 050, dev forcé 99,71 → 99,59 → 99,57 → 99,52 % ; le
-  renforcement du 28 octobre (même graine, sans les correctifs) donnait 325 ;
-- graine 2 : départ 312 — renforcement après celui de la graine 0.
+| graine | imitation corrective (dev / test) | renforcé (dev / test) | gain | tâches gagnées / perdues | tirages réussis par itération | dev forcé de l'imitation, départ → it. 3 |
+|---|---|---|---|---|---|---|
+| 0 | 322 (154 / 168) | 322 (154 / 168) | 0 | 4 / 4 | 643, 656, 662 sur 1 050 | 99,71 → 99,52 % |
+| 1 | 320 (153 / 167) | 321 (154 / 167) | +1 | 2 / 1 | 601, 611, 586 sur 996 | 99,44 → 99,34 % |
+| 2 | 312 (153 / 159) | 317 (155 / 162) | +5 | 6 / 1 | 631, 659, 619 sur 1 038 | 99,29 → 99,15 % |
+| **moyenne ± écart-type** | **318,0 ± 5,3** | **320,0 ± 2,6** | **+2,0 ± 2,6** | 12 / 6 | | |
 
+Par côté : dev 153,3 ± 0,6 → 154,3 ± 0,6 ; test 164,7 ± 4,9 → 165,7 ± 3,2. Les tâches gagnées sont surtout des fautes (9 des 12), les
+perdues sont de toutes les familles. Sur les 18 tâches dont l'issue change, 12 gagnées et 6 perdues : test des signes, p = 0,24 (bilatéral).
+
+**Conclusion.** Le renforcement apporte en moyenne +2 tâches sur 367 (+0,5 point), avec un écart de 2,6 entre graines ; il ne dépasse pas
+le bruit de façon démontrable (p = 0,24, trois graines). Ce qu'il fait de façon visible : il resserre les graines (écart 5,3 → 2,6) en
+relevant la plus faible (312 → 317), et ses gains sont dans la faute, la famille où l'imitation est la plus loin du solveur. Le +3 du 28
+octobre (322 → 325, graine 0, sans les correctifs) est dans ce bruit : la même graine, refaite avec les correctifs et la perte sur la clé,
+donne 0. Les tirages réussis ne montent pas régulièrement d'une itération à l'autre (graines 1 et 2 : la troisième redescend) et le dev
+forcé de l'imitation baisse de 0,1 à 0,2 point : trois itérations à taux 3e-5 restent un petit pas. Pour conclure dans un sens ou l'autre il
+faudrait plus de graines ou plus d'itérations, sur un ensemble de tâches plus grand que les 82 fautes du dev et du test.
 
 ## 4. La famille faute : les 39 échecs du pilote final
 
@@ -279,3 +310,31 @@ ou le modèle, donc des trajectoires : hors de la consigne.
 **Propositions pour le p95** (dans `code_etat.py`, non appliquées) : garder la ligne entière d'un nœud tant que ni la version (ses
 parties) ni la vue (son rôle et son rang dans le nœud en cours) n'ont changé, au lieu de la refaire chaque pas (19 lignes, 8 lectures
 `env.parties` par pas) ; calculer la première décision d'une sorte seulement quand le masque la permet et qu'elle n'est pas triviale.
+
+## 7. Ce qui reste
+
+1. **Reporter les correctifs** dans `code_boucle.py` (vecteur du choix précédent, et la trace du tirage avec tous les candidats de la clé),
+   `code_etat.py` (masque : un nœud déjà placé n'est plus une cible) — puis retirer `code_correcteur.appliquer_correctifs` ; d'ici là,
+   toute boucle fermée du pilote sur le code doit passer par `python -m pilote.code_correcteur boucle --correctifs precedent,masque --`.
+2. **La faute** : les deux traits (§4) — démonstrations et entraînement à refaire ; au-delà, les 34 échecs partagés avec le solveur
+   demandent une autre recherche (plus de 8 fonctions, un choix parmi les corrections équivalentes), dans `poc/reflexion/`.
+3. **Le renforcement** : pas de gain démontré sur trois graines (+2 ± 2,6) ; plus de graines, plus d'itérations, ou plus de tâches de
+   faute avant de le garder dans la chaîne.
+4. **Le p95** : la ligne d'un nœud gardée tant que sa version et sa vue n'ont pas changé (`code_etat.py`) ; la fusion du réseau (§6).
+5. **Le juge** : sur v1, `meme_programme` passe le juge avec un argument en trop (§2.6) — le contrôle d'un appel mis à jour ne compare
+   pas ses arguments à ceux d'origine.
+6. **Les pas aux cibles non accordées** du renforcement (0 à 1 161 par itération) : ce sont les épisodes arrêtés par une exception (un
+   appel de `choisir` sans pas enregistré) ; leurs pas reprennent alors la cible seule du choix. À aligner par épisode si on renforce plus.
+
+## 8. Commits (dépôt Cortex)
+
+369a691 (cause, correctifs, tests) · f2f73c9 (preuve v1 / v2) · 012a5fd (la réussite fausse du juge) · 6c8747d (§4 faute) · 4e47c03,
+5adce8a (PLAN-REFLEXION §15.7, §15.8) · 2c9c4c7 (§5) · 21e20a5 (protocole des graines) · 4477679, 3163819, fbdbd3e (p95, §15.9) ·
+9f82daf (perte du renforcement sur la clé tirée, test) · cc07d06, 61f6eb4, 8cc8b8a (essai écarté, arrêt pour la mémoire, file) ·
+fe1842d, 823d7eb (graines 1 et 0) · et le commit de ce rapport final.
+
+Fichiers : `poc/pilote/code_correcteur.py` (correctifs, sous-programme `boucle`), `poc/pilote/code_renforcer.py` (`--correctifs`, cibles de la
+clé tirée), `poc/tests/test_pilote_code_correctifs.py` (4 tests). Modèles : `poc/data/modeles/pilote-code-v2oc-02m-graine2.pt`,
+`pilote-code-graines-v2ocr-02m-graine{0,1,2}.pt`. Mesures : `poc/data/mesures/pilote.code-graines-*` (boucles des graines, journaux de
+renforcement, vitesse), `pilote.code-2m{,c}.boucle-{precedent,masque,precedent-masque}.dev-test.*`,
+`pilote.code-v2ocr-02m.boucle-precedent{,-masque}.dev-test.*`.

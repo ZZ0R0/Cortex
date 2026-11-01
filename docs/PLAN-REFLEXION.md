@@ -1446,7 +1446,7 @@ hors faute 8 / 11 (départ 3 / 18) ; pas 5,01 ms médiane (départ 18,1) ; 0 act
 ## 15.6 — Ce qui reste `⬜`
 
 1. Le pas : 5,01 ms médiane, 8,3 p95 ; réseau 2,0 ms (le nombre d'appels), état 1,25, environnement gelé 1,45 (hors de ce chantier).
-2. Le renforcement sur une seconde graine et plus d'itérations ; la faute (43 / 82, solveur 45).
+2. ~~Le renforcement sur une seconde graine~~ (trois graines : +2,0 ± 2,6, §15.10) ; la faute (43 / 82, solveur 45 ; §15.8).
 3. Le correcteur ne sait pas remonter au cadre fautif quand l'erreur est hors du cadre où le test échoue (167 états sur 328).
 4. ~~L'imitation corrective sur v1 (§15.4).~~ Expliquée et corrigée (§15.7).
 
@@ -1490,6 +1490,14 @@ nombres identiques (`torch.layer_norm` et `gelu` natifs au lieu de leurs envelop
 masque) : 0 décision différente au bit près sur 6 873, 0 trajectoire différente sur 60 tâches, −6 % du réseau en médiane et −8,6 % au p95
 (machine calme), soit 2 à 4 % du pas ; proposée pour `code_rapide.py`, non appliquée. Le levier du p95 est dans `code_etat.py` (garder la ligne d'un nœud tant que sa
 version et sa vue n'ont pas changé). Rapport : `docs/rapports-agents/2026-11-01-pilote-code-v1-et-graines.md` §6.
+
+## 15.10 — Le renforcement sur trois graines : pas de gain démontré `✅` mesuré
+
+Même recette qu'en §15.5 (175 tâches du train, 6 tirages à température 1,5, avantages positifs seuls, 3 itérations), avec les correctifs du
+§15.7 dans toutes les boucles et une perte qui compte la probabilité de la clé tirée (tous ses candidats) : dev + test, imitation
+corrective → renforcé, graine 0 : 322 → 322, graine 1 : 320 → 321, graine 2 : 312 → 317 ; moyenne 318,0 ± 5,3 → 320,0 ± 2,6, **gain
++2,0 ± 2,6** (12 tâches gagnées dont 9 fautes, 6 perdues ; test des signes p = 0,24). Le +3 du §15.5 est dans ce bruit. Le renforcement
+resserre les graines mais ne se distingue pas du bruit sur trois graines. Rapport : `docs/rapports-agents/2026-11-01-pilote-code-v1-et-graines.md` §3.
 
 # 16. Plan 4 × plan 2 : le pilote de 2Wiki sans la table figée (28–30 octobre 2026) `✅` fait · mesures en §16.5
 
