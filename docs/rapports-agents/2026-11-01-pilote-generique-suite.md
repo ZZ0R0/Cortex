@@ -165,10 +165,24 @@ Małgorzata Braunek » était comptée « fait relu absent des faits » et « re
 Les défauts d'écriture des dialogues sont surtout « sujet non nommé » (1 427 phrases dans les deux modèles : la phrase du second tour
 commence par le nom recopié du tour 1, que le juge ne retrouve pas dans la question du second tour), puis « nom coupé » (85 ; table 89).
 
+## 4. Pas 4 — les 100 fiches de provenance (fait pour `pilote-generique-1m.pt`)
+
+Le test de fin (c) du plan 2 : 100 réponses tirées (graine 5, même découpe que `pilote-calques-1m` : 30 tours finals de conversation,
+20 autres tours de conversation, 25 seconds tours de dialogue, 25 questions de code à deux calques), chaque fiche jugée « la valeur de la
+phrase vient-elle d'une ligne lue, de la bonne source, au bon tour ? ». Fichier : `poc/mesures/pilote-generique-1m.provenance.jugements.tsv`.
+
+**Provenance juste : 100 / 100** (la table : 100 / 100). Comment : `poc/mesures/juger_provenance_pilote.py` vérifie mécaniquement le tour
+cité (finals), le fait relu du tour précédent (dialogues) et le verdict lu par `facts` pour chaque test (code) ; les 75 fiches de prose ont
+en plus été relues une à une. 16 fiches sont « à lire » pour le juge d'exactitude, aucune pour la provenance : la valeur est celle que la base
+écrit, lue dans la ligne citée — « MMani C. Kappan » (réalisateur de Borolar Ghor, graphie de la base), « academy of performing arts in »
+(un nom coupé par l'ingestion), « Private School » ; six réponses de code citent « (no result) » pour un test sans verdict (`facts` → none
+lu pour ce test). Une trace est étrange sans être fausse (fiche 33, « Robert Vere Buxton ») : le pilote suit `generalise` depuis un nœud
+(#707100) que les lignes portant une valeur ne montrent pas ; chaque valeur écrite vient pourtant d'une ligne lue.
+
 ## Ce qui reste
 
 - Pas 2 : régénération du train, réentraînement, mesures.
-- Pas 4 : les 100 fiches de provenance.
+- Pas 4 : les fiches du modèle retenu à la fin du pas 2, s'il change.
 
 ## Commits
 
