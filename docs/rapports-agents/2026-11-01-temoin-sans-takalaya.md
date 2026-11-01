@@ -99,7 +99,105 @@ condition du pilote aussi (il n'a jamais vu de commit), mais le pilote, lui, n'a
 
 ## 1. Les chiffres bruts
 
-(à venir)
+**Le résultat** : sur les 100 commits de Cortex, **aucun témoin (0,41 M, 2,1 M, 33,6 M) ne réussit un seul commit**, quel que soit le
+critère fort : pytest vert 0 / 42 au dev et 0 / 42 au test pour les trois tailles ; commit à arbre identique 0 / 50 et 0 / 50 ; fichier à
+arbre identique 0 / 331, sauf un fichier au test pour le 33 M, que le modèle n'a pas touché (un commit qui ne change que des commentaires :
+« ne rien changer » le réussit aussi). Le pilote fait 0 / 31 sur ses commits : **sur la partie difficile (deviner la modification depuis le
+message), ni le témoin ni le pilote ne font mieux que « ne rien changer »** ; cette mesure ne sépare donc pas encore takalaya du texte.
+Sur les 1 723 fichiers du test de CommitPackFT, la langue et la forme d'entraînement des témoins, ils écrivent la bonne modification à
+l'octet près 6 (0,41 M), 14 (2,1 M) et 13 (33,6 M) fois, presque toutes des changements de numéro de version (§1.2) ; au critère « arbre
+identique » ils font MOINS que « ne rien changer » (36, 34, 41 contre 53) : ils changent des fichiers dont le vrai commit ne touchait que
+les commentaires.
+
+**Déterminisme** : deux passes de génération complètes, sorties identiques fichier par fichier (texte produit et éditions écrites) :
+172 / 172, 159 / 159 et 1 723 / 1 723 pour chacune des trois tailles.
+
+**Ce que disent les colonnes.** « pytest vert » : les tests du commit passent (§0.2, 1). « commit arbre identique » : tous les fichiers du
+commit ont l'arbre `ast` d'après. « fichier arbre identique » : par fichier. « texte identique » : le fichier produit est le texte d'après
+à l'octet près. « faible » : le fichier a changé et compile. « bon fichier (changé) » : le fichier demandé a changé. « bonne fonction » :
+au moins une des fonctions ou classes changées est aussi changée par le vrai commit. « unités justes / touchées » : sur toutes les unités
+que le système a changées, combien le vrai commit change aussi. « jetons écrits » : la médiane par fichier et le total (un fichier de
+Cortex fait une vingtaine de morceaux, chacun lu et répondu). « deux passes » : fichiers identiques entre deux générations.
+
+
+**cortex-dev**
+
+| système | paramètres | pytest vert | commit arbre identique | fichier arbre identique | texte identique | faible | compile | bon fichier (changé) | bonne fonction | unités justes / touchées | jetons écrits (méd., total) | deux passes |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| rien | — | 0 / 42 | 0 / 50 | 0 / 172 | 0 | 0 | 172 | 0 | 0 | 0 / 0 | 0, 0 | — |
+| voisin | — | 0 / 42 | 0 / 50 | 0 / 172 | 0 | 13 | 172 | 13 | 5 | 5 / 13 | 0, 0 | — |
+| temoin-04m | 0.41 M | 0 / 42 | 0 / 50 | 0 / 172 | 0 | 45 | 78 | 139 | 73 | 104 / 570 | 11112, 2745275 | 172 / 172 |
+| temoin-2m | 2.11 M | 0 / 42 | 0 / 50 | 0 / 172 | 0 | 60 | 74 | 158 | 112 | 204 / 1004 | 11928, 3205524 | 172 / 172 |
+| temoin-33m | 33.62 M | 0 / 42 | 0 / 50 | 0 / 172 | 0 | 67 | 79 | 160 | 90 | 159 / 925 | 6447, 1480886 | 172 / 172 |
+| plafond-forme | — | 12 / 42 | 30 / 50 | 139 / 172 | 139 | 165 | 172 | 165 | 165 | 439 / 439 | 0, 0 | — |
+| plafond | — | 24 / 42 | 50 / 50 | 172 / 172 | 172 | 172 | 172 | 172 | 172 | 469 / 469 | 0, 0 | — |
+
+**cortex-test**
+
+| système | paramètres | pytest vert | commit arbre identique | fichier arbre identique | texte identique | faible | compile | bon fichier (changé) | bonne fonction | unités justes / touchées | jetons écrits (méd., total) | deux passes |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| rien | — | 0 / 42 | 0 / 50 | 2 / 159 | 0 | 0 | 159 | 0 | 0 | 0 / 0 | 0, 0 | — |
+| voisin | — | 0 / 42 | 0 / 50 | 2 / 159 | 0 | 12 | 159 | 12 | 7 | 7 / 12 | 0, 0 | — |
+| temoin-04m | 0.41 M | 0 / 42 | 0 / 50 | 0 / 159 | 0 | 55 | 81 | 133 | 73 | 115 / 524 | 9739, 2390734 | 159 / 159 |
+| temoin-2m | 2.11 M | 0 / 42 | 0 / 50 | 0 / 159 | 0 | 63 | 73 | 149 | 117 | 241 / 1005 | 13005, 2815988 | 159 / 159 |
+| temoin-33m | 33.62 M | 0 / 42 | 0 / 50 | 1 / 159 | 0 | 68 | 75 | 152 | 95 | 175 / 903 | 6343, 1332531 | 159 / 159 |
+| plafond-forme | — | 18 / 42 | 32 / 50 | 129 / 159 | 129 | 156 | 159 | 156 | 156 | 465 / 465 | 0, 0 | — |
+| plafond | — | 30 / 42 | 50 / 50 | 159 / 159 | 159 | 159 | 159 | 159 | 159 | 487 / 487 | 0, 0 | — |
+
+**commitpackft-test**
+
+| système | paramètres | fichier arbre identique | texte identique | faible | compile | bon fichier (changé) | bonne fonction | unités justes / touchées | jetons écrits (méd., total) | deux passes |
+|---|---|---|---|---|---|---|---|---|---|---|
+| rien | — | 53 / 1723 | 0 | 0 | 1723 | 0 | 0 | 0 / 0 | 0, 0 | — |
+| voisin | — | 56 / 1723 | 4 | 132 | 1704 | 151 | 106 | 110 / 156 | 0, 0 | — |
+| temoin-04m | 0.41 M | 36 / 1723 | 6 | 623 | 1583 | 763 | 564 | 576 / 813 | 51, 702957 | 1723 / 1723 |
+| temoin-2m | 2.11 M | 34 / 1723 | 14 | 1068 | 1578 | 1213 | 894 | 939 / 1360 | 58, 662764 | 1723 / 1723 |
+| temoin-33m | 33.62 M | 41 / 1723 | 13 | 958 | 1621 | 1060 | 779 | 819 / 1200 | 59, 545623 | 1723 / 1723 |
+| plafond-forme | — | 1723 / 1723 | 1723 | 1723 | 1723 | 1723 | 1723 | 2425 / 2425 | 0, 0 | — |
+| plafond | — | 1723 / 1723 | 1723 | 1723 | 1723 | 1723 | 1723 | 2425 / 2425 | 0, 0 | — |
+
+### 1.1 — Ce qu'on lit
+
+- **Le témoin écrit beaucoup et casse le fichier.** Sur Cortex, il change 139 à 160 des 172 fichiers du dev, mais plus de la moitié
+  des fichiers produits ne compilent plus (78, 74, 79 compilent sur 172). Il écrit 6 000 à 13 000 jetons par fichier (médiane) ; la
+  plupart de ses éditions ont un ancien qu'il a inventé (introuvable dans le morceau : rien n'est posé) ; celles qui se posent dupliquent
+  une ligne, ou recopient une ligne en la déformant (une parenthèse perdue, un mot fusionné).
+- **Le bon endroit, parfois, par hasard ou par le message.** Bonne fonction : 73 / 172 (0,41 M), 112 (2,1 M), 90 (33,6 M) au dev ; mais
+  les unités changées ne sont justes que 18 % (104 / 570), 20 % (204 / 1 004), 17 % (159 / 925) du temps. « Copier le diff le plus
+  proche » a la précision la plus haute (5 / 13) parce qu'il ne pose presque rien.
+- **La taille n'aide pas sur Cortex** : de 0,41 M à 33,6 M, 0 réussite partout ; « faible » 45 → 60 → 67, « compile » 78 → 74 → 79. Sur
+  CommitPackFT, le 2,1 M est le meilleur pour « faible » (1 068) et « texte identique » (14) ; le 33,6 M apprend le train par cœur dès sa
+  5ᵉ époque (§2.4) et ne fait pas mieux (13).
+- **Le plafond de la forme** (un témoin parfait dans cette forme de sortie) : pytest 12 / 42 et 18 / 42, commits à arbre identique 30 et 32
+  sur 50 ; le plafond `M` seuls, 24 / 42 et 30 / 42. La forme ne limite donc pas les témoins mesurés : ils sont à 0, loin de ces plafonds.
+- **Temps** (carte partagée avec l'entraînement du 33 M et les mesures des autres témoins) : une passe sur Cortex dev, 4 949 morceaux,
+  672 s (0,41 M), 1 314 s (2,1 M), 3 188 s (33,6 M) ; mesure complète avec deux passes et pytest : 53 min, 101 min, 189 min.
+
+### 1.2 — Trois sorties réelles (témoin 2,1 M)
+
+1. **Une qui compile, au bon endroit, fausse** — commit `e7fa741` (dev), `poc/intellect/entrainer_politique.py`, message « Politique :
+   objectif « récompense » (--objectif recompense : -log de la probabilité totale des cases justes, REINFORCE … ». Le vrai commit change,
+   entre autres, la ligne d'import `from intellect.politique import CANDIDATS_MAX, Encodeur, Politique, charger_traces, lots  # noqa: E402`
+   (il y ajoute `perte_recompense`). Le témoin écrit 6 éditions sur 6 morceaux (3 345 jetons) ; 2 se posent, dont celle-ci, dans le même
+   bloc d'imports :
+
+       <old>\nfrom intellect.plongements import Plongements  # noqa: E402\n
+       <new>\nfrom intellect.plongements import Plongements  # noqa: E402\nfrom intellect.plongements import Plongements  # noqa: E402\n
+
+   La ligne est doublée : le fichier compile, l'unité touchée (« module ») est celle de la référence, mais rien de ce que dit le message
+   n'est fait. C'est la conduite la plus fréquente du témoin sur Cortex.
+2. **Une juste** — CommitPackFT test, `albert12132/templar`, `setup.py`, « Change version to 1.0.0.dev4; not ready for official release
+   yet » : `<old>    version='1.0.0.dev3',\n<new>    version='1.0.0.dev4',\n</e><fin>` — le texte d'après à l'octet près. Les
+   14 réussites du 2,1 M sur CommitPackFT sont de cette sorte : 11 changements de version (`VERSION = (0, 2, 0)` → `(0, 2, 1)`, `'0.12.0b'`
+   → `'0.12.0'`…), une ligne de classifieur retirée (« Remove trove classifier for python 3.5 »), un `long_description_content_type`
+   ajouté, un `install_requires` ajouté — des commits où le message dit le texte à écrire.
+3. **Une fausse qui ne compile pas** — commit `f31c99b` (test), `poc/tests/test_dates.py`, message « Ingestion : la parenthèse
+   biographique lue par la position (dates.parenthese_du_sujet : naissance, m… ». Une des éditions posées :
+
+       <old>    titres = ["Charles Saunders (director)", "Madame Pasca", "Blind Shaft"]\n
+       <new>    titres = ["Charles Saunders (director, "Madame Pasca", "Blind Shaft"]\n
+
+   La recopie perd `)"` : le fichier ne s'analyse plus. Le même défaut sur le même fichier au commit `e1751f7`.
 
 ## 2. Le journal du travail
 
@@ -166,11 +264,20 @@ rôle réservé, le lien est accepté. CLAUDE.md (point 7 du point de reprise) c
   Relancée à 12 h 12 en un seul processus : `temoin.mesurer --systemes temoin-04m temoin-2m --pytest --deux-passes`, journal
   `poc/data/mesures/temoin.mesure-04m-2m.log` (4 949 morceaux pour Cortex dev, par passe).
 
-## 3. Ce qui reste (au moment où l'agent a été arrêté)
+## 3. Ce qui reste
 
-1. Relever les chiffres de `temoin-04m` et `temoin-2m` (Cortex dev / test, CommitPackFT test, deux passes) quand leurs mesures finissent.
-2. Mesurer `temoin-33m` quand son entraînement finit : `cd poc && ./lancer.sh --fils-libres ../.venv/bin/python -W ignore -m
-   temoin.mesurer --systemes temoin-33m --pytest --deux-passes --lot 32`.
-3. Chaque mesure fait deux passes de génération ; « deux passes identiques » est dans `temoin.resultats.json` et le tableau.
-4. Recopier le tableau (`temoin.tableau`) en §1 et lire trois sorties réelles (une qui compile, une au bon endroit, une fausse) dans
-   `poc/data/mesures/temoin.sorties-temoin-<taille>.jsonl`.
+1. **La mesure ne sépare pas encore takalaya du texte** : témoin et pilote sont à 0 sur les commits de Cortex. Pour départager, il faut
+   une partie du jeu où l'un des deux réussit : les commits les plus simples (un changement de valeur dit dans le message, comme ceux que
+   le témoin réussit sur CommitPackFT), ou les tâches fabriquées du plan 3 (où le pilote fait 325 / 367) jouées aussi par un témoin texte.
+2. Le témoin est entraîné sur des messages anglais et mesuré sur des messages français ; un témoin qui verrait des commits de Cortex à
+   l'entraînement (les 1 200 autres commits du dépôt, hors des 100) serait plus juste pour lui — non fait.
+3. Le 33,6 M sur-apprend dès l'époque 5 : plus de données (CommitPackFT entier, toutes licences permissives : 50 152 au lieu de 35 513)
+   ou un abandon (dropout) à l'entraînement — non fait ; rien n'indique qu'il passerait de 0 à plus sur Cortex.
+4. Les 4 commits passés au rouge (§2.3 bis) : tests d'anciens commits qui demandent `vocabulary_id("polarité")` avant `prose()` ; pas
+   une régression.
+
+## 4. Commits (dépôt Cortex)
+
+49fbf2f (protocole) · 69916cd (partages) · 713986b (éditions, jeu, réseau, entraînement, génération,
+mesure) · 65c526a (plafond de la forme, tableau) · eb82e62 (§2.3 bis) · 1105669, bbfded8 (génération compactée, avancement) · et le commit de ce rapport
+final.
