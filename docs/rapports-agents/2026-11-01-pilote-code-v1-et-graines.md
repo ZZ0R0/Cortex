@@ -8,7 +8,24 @@ modifiés ici ; ce qu'il faudrait y changer est écrit en §5.
 
 ## 1. Les chiffres bruts
 
-(rempli au fil du travail)
+**1. La dégradation sur v1 (§2).** Cause : à une décision dont plusieurs candidats portent la même clé (une valeur proposée deux fois :
+le symbole connu et l'attribut lu sur un nœud visible), le vecteur qui entre dans la décision suivante est, à l'imitation, celui de la
+PREMIÈRE cible, et en boucle fermée celui du candidat que l'argmax prend — un autre dans 4 506 des 7 402 décisions de ce genre sur v1
+(dev + test, forçage). La décision suivante voit alors un vecteur jamais vu à l'entraînement. Le trou du masque (le même nœud placé deux
+fois dans une action) laisse l'erreur s'écrire. **Le correcteur n'écrit jamais deux fois le même nœud** (0 sur 6 208 pas de correction).
+Boucle fermée (224 tâches v1, 367 v2 ; « précédent » = le vecteur de la première cible de même clé, « masque » = un nœud déjà placé n'est
+plus une cible) :
+
+| pilote | sans correctif | précédent | masque | précédent + masque |
+|---|---|---|---|---|
+| v1, 2,2 M (`pilote-code-2m.pt`) | 215 | 215 | | 215 |
+| v1, 2,2 M + imitation corrective (`pilote-code-2mc.pt`) | 207 | **218** | 206 | **217** |
+| v2, pilote final 0,41 M (`pilote-code-v2ocr-02m.pt`) | 325 | **325** | | **325** |
+
+v1 2mc + précédent : paramètre 99 → **110 / 110**, remplacement 27 / 33 ; contre le 2m : 3 gagnées, **0 perdue**. Le masque seul ne
+répare pas (le pilote place alors un AUTRE nœud du bon type) ; avec le précédent il coûte une tâche sur v1 (§2.6). Sur v2, le
+précédent change 38 trajectoires (le pilote écrit maintenant `sorte=bool` après `texte=False`, comme le solveur), aucune issue ; le
+masque retire les 45 actions à nœud répété (5 tâches d'ordre), aucune issue.
 
 ## 2. La dégradation sur v1 : la cause
 
@@ -84,3 +101,37 @@ sur v2 : `copier $1 #88257 argument#2:#88254 argument#3:#88254` (le même nœud 
 tâches d'ordre). Dans l'arbre d'un fichier Python, un nœud n'a qu'un parent ; aucune démonstration ne le fait (§2.2). C'est un trou de
 la grammaire du pilote, pas de takalaya (takalaya accepte qu'un composé ait deux fois la même partie ; c'est le rendu et la compilation
 qui échouent).
+
+### 2.6 — La correction et sa preuve
+
+Les deux trous sont dans des fichiers d'un autre chantier (`code_boucle.py`, `code_rapide.py`, `code_etat.py`). Ils sont bouchés à
+l'exécution par `code_correcteur.appliquer_correctifs("precedent,masque")` (options `--correctifs` de `code_correcteur.py` et de
+`code_renforcer.py` ; la boucle fermée : `python -m pilote.code_correcteur boucle --correctifs precedent,masque -- <arguments de
+code_boucle>`), et le changement à reporter dans ces fichiers est écrit en §5.
+
+- **précédent** : les vecteurs rendus par `scorer` sont remplacés, pour chaque candidat, par celui du premier candidat de même clé. Les
+  scores, donc le choix, ne changent pas ; seule l'entrée de la décision suivante devient celle de l'entraînement. Le tirage du
+  renforcement (`code_renforcer.tireur`) rend le premier candidat de même clé, pour que la trace garde le candidat dont le vecteur est
+  entré dans la décision suivante.
+- **masque** : `Constructeur._cibles_du_role` ne propose plus un nœud déjà choisi dans l'action en cours (le calque, la source, chaque
+  partie) ; un rôle dont toutes les cibles sont prises n'est plus proposé.
+
+Tests (`poc/tests/test_pilote_code_correctifs.py`, sur l'environnement gelé, 3 verts) : sans le correctif, le mot-clé neuf de l'appel de
+`double` est une cible d'un `mot_clé#2` (le trou existe), avec, il ne l'est plus, et l'action du solveur se lit toujours entière ; à la
+décision de la valeur `interne` (deux candidats de même clé), les scores sont les mêmes avec et sans, et le vecteur de chaque candidat
+devient celui du premier de sa clé ; le tirage rend le premier de sa clé.
+
+**Preuve, v1** (boucle fermée, 224 tâches, gel `9f51f22`) : 2mc + précédent **218 / 224** (paramètre 110 / 110, renommage 81 / 81,
+remplacement 27 / 33 ; ses erreurs hors faute 9, rattrapées 3) ; avec le masque en plus 217 ; le 2m d'avant les corrections, avec les
+correctifs, 215 (18 trajectoires différentes, aucune issue changée). **Preuve, v2** (367 tâches, gel `43544ba`) : le pilote final avec
+les deux correctifs **325 / 367**, les mêmes 325 tâches.
+
+**Ce que coûte le masque sur v1** (2mc, précédent + masque : 217 au lieu de 218) : la tâche `paramètre:poc/code_python/modification.py:
+meme_programme`, appel de 6 arguments. Sans le masque, le pilote recopie `argument#6:#42446`, le même nœud que `argument#3` — et le
+test passe (le rendu écrit deux fois le même nom, comme le texte d'origine). Avec le masque, `#42446` n'est plus une cible au rang 6, le
+pilote prend `#42450` (l'appel lui-même) et le contrôle échoue. Un appel qui passe deux fois la même variable est, dans le texte, deux
+nœuds distincts : la recopie juste prenait le sixième argument, que la vue de l'appel montre ; le pilote ne le prend ni avec ni sans le
+masque.
+
+**Retenu pour la suite** (graines, §3) : les deux correctifs. Le précédent est la correction de la cause ; le masque rend impossible
+une action qu'aucune démonstration ne fait et qui ne compile jamais sauf par coïncidence de noms.
