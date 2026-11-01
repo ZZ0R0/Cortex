@@ -170,7 +170,13 @@ dépendent pas du nombre d'ouvriers : les épisodes sont les mêmes (sauf ceux q
 la charge). À 14 h 52, machine calme (charge 10, 41 Go disponibles) : les boucles de départ de la graine 2 (8 ouvriers) tournent à côté
 du renforcement en cours (8 ouvriers) ; jamais deux renforcements à la fois.
 
-(résultats ci-dessous, au fil du travail)
+**Résultats, au fil du travail** (dev + test, 367 tâches ; pilote d'imitation corrective → renforcé) :
+
+- graine 1 : 320 → **321** (2 gagnées, 1 perdue : trois fautes) ; tirages réussis 601 → 611 → 586 / 996, dev forcé 99,44 → 99,38 →
+  99,27 → 99,34 %, 106 à 112 tâches qui apprennent par itération ;
+- graine 0 : départ 322 (train 904) — renforcement en cours ;
+- graine 2 : départ 312 — renforcement après celui de la graine 0.
+
 
 ## 4. La famille faute : les 39 échecs du pilote final
 
