@@ -320,7 +320,17 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    la table (« fait relu absent » 54 → 3,1 %, artefact du juge), 100 / 100 fiches de provenance justes. **Résultat : dev 66,8 % (table
    67,5 %, plafond sans table 67,6 %), refus injustifiés 295 (table 108) ; cible non atteinte, ce qui manque est l'imitation du réseau
    (221 refus où les deux politiques répondent), plus les sorties ni la politique.** Modèle : `pilote-generique-politique-1m.pt`.
-   La mesure d'éditabilité cumule les 100 modifications dans une même copie (`mesures/interaction_mesurer.py`, à corriger). **Règle de ressources
+   La mesure d'éditabilité cumule les 100 modifications dans une même copie (`mesures/interaction_mesurer.py`, à corriger).
+   **Pilote code, graines et dégradation v1 (1er novembre, `2026-11-01-pilote-code-v1-et-graines.md`, PLAN-REFLEXION §15.7–15.10, commit
+   53c2aae)** : la dégradation v1 venait d'une même valeur proposée par deux candidats (symbole connu et attribut lu) : à l'imitation le
+   vecteur transmis est celui du premier candidat, en boucle fermée celui de l'argmax (31 % des pas sur v1) ; plus un trou du masque (un
+   nœud déjà placé reproposé). **Correctifs `precedent,masque` (`code_correcteur.py`) : v1 2mc 207 → 217, v2 325 → 325 ; toute boucle du
+   pilote sur le code doit passer par `python -m pilote.code_correcteur boucle --correctifs precedent,masque -- …` tant que
+   `code_boucle.agir_rapide` et `code_etat._cibles_du_role` ne sont pas corrigés.** Renforcement sur trois graines (367 tâches) :
+   imitation 318,0 ± 5,3 → renforcé 320,0 ± 2,6, gain +2,0 ± 2,6, p = 0,24 : **pas de gain démontré** (le +3 du 28 octobre est dans le
+   bruit). Famille faute : 34 des 39 échecs sont aussi ceux du solveur ; 5 au pilote (traits manquants dans `code_etat.py` : « valeur
+   égale à la valeur actuelle », « sous poc/tests/ »). p95 du pas : l'état (4,7 ms aux pas `lire`), pas le réseau ; fusion des appels
+   du réseau −6 % médiane, 0 différence au bit près, proposée non appliquée. **Règle de ressources
    (incidents du 1er novembre, 13 h 40 et 14 h 15)** : tout calcul parallèle lancé par un agent passe par `poc/lancer.sh` (OMP /
    OPENBLAS / MKL_NUM_THREADS=1) et se borne à 8 ouvriers quand d'autres agents calculent — 48 ouvriers de renforcement à 1,9 Go ont mis la
    machine à 49 Go de swap ; 23 ouvriers sans borne de fils ont porté la charge à 325.
