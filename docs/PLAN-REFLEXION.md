@@ -1450,6 +1450,37 @@ hors faute 8 / 11 (départ 3 / 18) ; pas 5,01 ms médiane (départ 18,1) ; 0 act
 3. Le correcteur ne sait pas remonter au cadre fautif quand l'erreur est hors du cadre où le test échoue (167 états sur 328).
 4. L'imitation corrective sur v1 (§15.4).
 
+## 15.7 — La dégradation sur v1 expliquée : le vecteur du choix précédent `✅` (1ᵉʳ novembre 2026, `code_correcteur.appliquer_correctifs`)
+
+Journal : `docs/rapports-agents/2026-11-01-pilote-code-v1-et-graines.md`. **Le constat** (§15.4) : réentraîné avec l'imitation
+corrective, le 2,2 M de v1 passe de 215 à 207 / 224 ; dans les 11 tâches perdues (toutes « paramètre »), l'appel neuf reçoit le mot-clé
+neuf trois ou neuf fois (`mot_clé#1:$4 mot_clé#2:$4 mot_clé#3:$4`, « keyword argument repeated »). **Ce n'est pas le correcteur** : aucune
+des 6 208 actions de correction (ni des 183 000 des démonstrations v1 et v2) ne place deux fois le même nœud.
+
+**La cause, sur un cas** (test, `raison_hors_masque`, pas 10) : après `résolution=interne`, la décision « une partie de plus ou FIN »
+donne FIN 0,73 (2m) mais `mot_clé` 0,76 (2mc), alors que l'état est identique ligne pour ligne à celui de la démonstration et qu'en
+forçage les deux modèles donnent FIN sur les 3 835 décisions de ce genre. La valeur `interne` est portée par deux candidats (le symbole
+connu `val:résolution=interne` et l'attribut lu sur l'appel visible) ; l'imitation fait entrer dans la décision suivante le vecteur de la
+PREMIÈRE cible (`code_entrainer.assembler`, `cibles[0]`), la boucle fermée celui que l'argmax prend — ici l'autre (probabilité 1,000).
+Sur v1, l'argmax tombe sur une autre cible que la première dans **4 506 des 7 402** décisions à plusieurs cibles (31 % des pas) ; sur v2,
+2 945 sur 8 145 (8 % des pas). La décision qui suit voit un vecteur jamais vu ; les corrections n'ont rien appris de faux, elles ont
+déplacé un point que rien ne tenait. Le **masque** laissait passer l'erreur : `_cibles_du_role` propose un nœud déjà placé dans l'action.
+
+**Corrigé** (à l'exécution ; à reporter dans `code_boucle` / `code_rapide` / `code_etat`, rapport §5) : le vecteur qui entre dans la
+décision suivante est celui du premier candidat de même clé (« précédent ») ; un nœud déjà placé n'est plus une cible (« masque »).
+**Mesuré** : v1 2mc 207 → **218** (précédent ; paramètre 110 / 110 ; 0 perdue contre le 2m), 217 avec le masque en plus (la 218ᵉ était
+une réussite fausse du juge : un sixième argument en trop que pytest ne voit pas) ; v1 2m 215 → 215 ; v2 pilote final **325 → 325**
+(38 trajectoires changent : `sorte=bool` écrit comme le solveur ; les 45 actions à nœud répété disparaissent).
+
+## 15.8 — La famille faute : ce qui manque `🔸` proposé
+
+Des 39 échecs du pilote final (43 / 82), 34 sont des tâches que le solveur rate aussi (28 fautes hors des bornes de 8 fonctions, 6
+corrections « équivalentes ») : l'imitation ne peut pas faire mieux que la recherche imitée. 5 sont au pilote seul : 3 mauvais inverses
+écrits, 2 fonctions hors de `tests/` abandonnées. Sur toutes les inversions, le pilote écrit une autre valeur que le solveur dans 8 % des
+essais (214 / 2 649 au dev et au test), le plus souvent la valeur ACTUELLE recopiée (le site porte `+`, il écrit `+`). Les démonstrations
+ne manquent pas (3 882 inversions au train) ; deux traits manquent dans l'état (`code_etat.py`, non modifié) : sur le candidat `valeur`
+d'un `copier`, « égale à la valeur actuelle de cette clé sur la source » ; sur un nœud, « son fichier est sous `poc/tests/` ».
+
 # 16. Plan 4 × plan 2 : le pilote de 2Wiki sans la table figée (28–30 octobre 2026) `✅` fait · mesures en §16.5
 
 `✅` fait · `🔸` proposé · `⬜` ouvert. Codé par un sous-agent de l'assistant. Suite du §14. Code : `poc/pilote/sorties.py` (neuf),
