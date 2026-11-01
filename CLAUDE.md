@@ -371,7 +371,26 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    sur une `Archive` (`open_version` 208 ns, `version_occurrence_in` 192 µs, `version_operations` à rejouer à la place de `fold_into`).
    **MODULE INSTALLÉ dans le `.venv` le 1er novembre à 23 h 10** (ancien en `site-packages/takalaya.so.5c0eeda` ; remplacement atomique
    par `mv`, les processus déjà lancés gardent l'ancien) ; `2wiki-contextes` resauvée identique (`77cdb015e7a6bc63`) ; banc 28 559 identique ; pytest 582 verts (le seul rouge,
-   `test_reflexion_p4::test_faits_d_erreur_sur_un_test_rouge`, est le travail en cours de P4, signalé). **F0 + F2 lancés à 22 h 50 (Fable, `poc/pilote/code_graphe.py`)** : ablation des traits, puis encodeur par propagation. **M1 et M2 mesurés
+   `test_reflexion_p4::test_faits_d_erreur_sur_un_test_rouge`, est le travail en cours de P4, signalé). **F0 + F2 lancés à 22 h 50 (Fable, `poc/pilote/code_graphe.py`)** : ablation des traits, puis encodeur par propagation.
+   **P4 environnement fait (2 novembre, 00 h 50 ; `2026-11-01-plan-intelligence-p4-environnement.md`, PLAN-REFLEXION §20, PLAN-INTELLIGENCE §4 P4,
+   commits fc4168d → 1eaf162, 427855b ; `poc/reflexion/`, jeu `poc/data/jeux/reflexion-v3/` : 4 327 tâches, 158 030 pas, 3 h 50 à 8 ouvriers ;
+   27 tests `-k reflexion` verts)** : (1) action `noter <hypothèse|étape|valeur_retenue|à_vérifier> <#n|$k|-> <valeur>` → fait `note{sorte, cible,
+   valeur}` dans la version de la tâche, jamais rembobiné, section NOTES de la fenêtre ; solveur 330 / 368 au v2 et au v3 (mêmes tâches), 1 797 /
+   1 797 trajectoires identiques au v2 une fois les `noter` retirés, 1,94 note par tâche (faute 3,82), 1,05 ms le pas ; (2) trace d'un test rouge en
+   faits par un greffon pytest (`erreur_de_test` avec `cible` et `site` pointant la base, `cadre_d_erreur` ≤ 8, `valeur_locale` ≤ 20) : 9 313 /
+   9 814 `lancer_tests` rouges tracés ; **la ligne fautive est dans les faits pour 999 / 2 400 réparations (41,6 %)** : 89 % quand la mutation lève
+   une exception, 0,3 % pour une condition niée (seul le test est dans la trace) ; pytest du greffon 730 ms médiane ; (3) famille `réparation` : six
+   mutations prouvées par `ast` sur 946 fonctions atteintes par un test rapide, 3 998 candidates, **2 400 détectées (60,0 %)**, solveur **2 383 /
+   2 400 (99,3 %)**, 21,2 s la tâche (analyse de la base mutée) ; (4) `essais(env, joueurs)` : K versions (sous-calque `essai:i`, fait « fait |
+   échec », premier vert gardé) ; ouvrir 0,1–0,2 ms, jeter 0,01 ms, tester 1,3–15,5 s (≈ 10 ms par empreinte) ; (5) défauts corrigés : `déplacer`
+   11ᵉ verbe (tâches de commit) → Cortex 100 / 100 commits complets ; `appliquer_commit` ne rend que réussi / échoué ; `IndexError` = borne de 80 pas
+   à la racine → `env.borne(cadre)` (80 sous-tâche, 1 500 racine) ; solveur guidé des 100 commits : exceptions 79 → 0, **pytest verts 17 → 34 sur
+   84 (plafond 54)**, arbres identiques 243 / 324 → 281 / 331 ; 45 fichiers dépassent encore 1 500 pas. Le test rouge de la suite complète venait
+   de deux projets de test au même dossier temporaire (cache pytest ; corrigé 427855b). Interface pour le pilote : `SORTES_DU_PILOTE_V3` (21 + `noter`
+   + `op:déplacer`), `TYPES_VISIBLES` (`note`, `erreur_de_test`, `cadre_d_erreur`, `valeur_locale`), `env.notes`, `env.erreurs_du_cadre`, but
+   `réparer`, joueur `solveurs.joueur_de_correction`. À takalaya : version posée sur la tête d'une autre (un essai ne voit pas les notes de la
+   tâche), partie de fait qui suit la vie de sa cible après rembobinage ; D137–D149 non branchés (`Archive.open_version` éviterait de réanalyser
+   `poc/` à chaque tâche mutée : 15–20 s, la moitié de la génération). **F3 (erreurs et notes propagées) n'attend plus que F2.** **M1 et M2 mesurés
    (`2026-11-01-mesures-couverture-familles.md`, `poc/mesures/couverture_code.py`, `familles_commits.py`, 9 tests)** : valeurs neuves
    atteignables sans lettre libre (portée, bibliothèque, copie de forme, message, nom nouveau) **80,4 % dev / 81,6 % test / 78,8 % Cortex
    (seuil 85 % non atteint ; copie « ancrée » 75,5 %)** ; l'irréductible (19,6 %) est à 67 % des chaînes, littéraux édités, commentaires et

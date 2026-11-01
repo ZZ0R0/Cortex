@@ -93,7 +93,10 @@ entraînement.
   Module NON installé dans le `.venv` ; 214 tests Rust, Python 19/19.
 - **F2 — l'encodeur par propagation** `🔸` lancé le 1ᵉʳ novembre à 22 h 50 (Fable, `poc/pilote/code_graphe.py`, interfaces `Voisinage` / `Vecteurs` en Python en attendant D147–D149) : remplace l'aplatissement de `code_etat.py` ; tâches fabriquées ; cible 325 / 367 sans
   aucun trait ; coût par pas ≤ 6 ms.
-- **F3 — erreurs et notes propagées** `🔸` : faits d'erreur et notes de P4 comme nœuds du calque de travail ; faute et ordre.
+- **F3 — erreurs et notes propagées** `🔸` : faits d'erreur et notes de P4 comme nœuds du calque de travail ; faute et ordre. **P4 livré le 2 novembre
+  à 00 h 50** (`2026-11-01-plan-intelligence-p4-environnement.md`) : `note{sorte, cible, valeur}`, `erreur_de_test{cible, site…}`, `cadre_d_erreur`,
+  `valeur_locale` sont des faits de la version de la tâche, donc des nœuds à propager ; jeu `reflexion-v3` (4 327 tâches, 2 400 réparations dont la
+  ligne fautive est dans les faits pour 41,6 %). F3 n'attend plus que F2.
 - **F4 — le choix de la copie appris** `🔸` : sur les trous de P3, candidats `formes_proches` dans le calque de travail ; borne contre réel.
 - **F5 — vecteurs de base appris puis gelés** `🔸` : entraînement sur le million de trous, écriture dans les bases, mesure sur les
   100 commits de Cortex et CommitPackFT ; écart train / dev.
