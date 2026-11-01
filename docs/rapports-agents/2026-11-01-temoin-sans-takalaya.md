@@ -159,14 +159,17 @@ rôle réservé, le lien est accepté. CLAUDE.md (point 7 du point de reprise) c
 - `temoin-2m` (2,11 M) : arrêt à l'époque 15 (patience 3), meilleur à l'époque 12 : perte dev 1,098, jetons justes 77,7 %.
 - `temoin-33m` (33,6 M) : en cours (8 époques au plus, 58 min au plus, lots de 12 288 jetons), journal
   `poc/data/mesures/temoin.entrainement-33m.log`.
-- Mesures en cours (12 h 05, deux passes + pytest) : `temoin.mesurer --systemes temoin-2m` et `temoin-04m`, journaux
-  `poc/data/mesures/temoin.mesure-2m.log` et `temoin.mesure-04m.log` ; résultats fusionnés dans `poc/data/mesures/temoin.resultats.json`,
-  tableau par `cd poc && ../.venv/bin/python -m temoin.tableau`.
+- 12 h 12 : les deux premières mesures (lancées à 11 h 57 et 12 h 01) avançaient trop lentement — un lot de 64 morceaux tournait
+  jusqu'au bout de la fenêtre dès qu'UNE ligne ne s'arrêtait pas. Arrêtées ; la génération retire maintenant les lignes finies du lot
+  toutes les 16 positions (mêmes sorties que la version d'avant sur 60 fichiers de CommitPackFT, vérifié) et écrit son avancement.
+  Relancée à 12 h 12 en un seul processus : `temoin.mesurer --systemes temoin-04m temoin-2m --pytest --deux-passes`, journal
+  `poc/data/mesures/temoin.mesure-04m-2m.log` (4 949 morceaux pour Cortex dev, par passe).
 
 ## 3. Ce qui reste (au moment où l'agent a été arrêté)
 
 1. Relever les chiffres de `temoin-04m` et `temoin-2m` (Cortex dev / test, CommitPackFT test, deux passes) quand leurs mesures finissent.
 2. Mesurer `temoin-33m` quand son entraînement finit : `cd poc && ./lancer.sh --fils-libres ../.venv/bin/python -W ignore -m
    temoin.mesurer --systemes temoin-33m --pytest --deux-passes --lot 32`.
-3. Recopier le tableau (`temoin.tableau`) en §1 et lire trois sorties réelles (une qui compile, une au bon endroit, une fausse) dans
+3. Chaque mesure fait deux passes de génération ; « deux passes identiques » est dans `temoin.resultats.json` et le tableau.
+4. Recopier le tableau (`temoin.tableau`) en §1 et lire trois sorties réelles (une qui compile, une au bon endroit, une fausse) dans
    `poc/data/mesures/temoin.sorties-temoin-<taille>.jsonl`.
