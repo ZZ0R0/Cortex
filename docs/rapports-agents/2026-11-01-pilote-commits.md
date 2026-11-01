@@ -190,6 +190,59 @@ référence dans `regle` et `ecrire` ; 10 pas :
 Il ouvre la sous-tâche au niveau du fichier (la référence modifie `regle` et `ecrire`), descend dans une affectation du module, recopie un
 littéral avec un texte inventé (`"rs.rs.rs"`), et rend « fait » : le fichier compile, diffère, et n'a rien du commit.
 
+### 1.7 — La boucle fermée sur CommitPackFT (pilote 0,45 M, dev 660 / test 1 750 fichiers ; 2 887 s sur 10 processus)
+
+| | dev | test |
+|---|---|---|
+| (3) fichiers à arbre identique | **6 / 660**, dont 5 triviales | **10 / 1 750**, dont 10 triviales |
+| fichiers dont l'arbre d'avant est déjà celui d'après (commentaires, mise en forme) | 21 | 56 |
+| (4) faible : diffère et compile | 433 (65,6 %) | 1 133 (64,7 %) |
+| compile / diffère de l'avant | 574 / 519 | 1 519 / 1 364 |
+| bon endroit | 600 (90,9 %) | 1 568 (89,6 %) |
+| bonne fonction | 416 (63,0 %) | 1 106 (63,2 %) |
+| rendues « fait » / arrêtées par le temps | 504 / 1 | 1 320 / 5 |
+| actions hors du masque / refusées par takalaya | 1 / 1 670 | 0 / 2 404 |
+| pas par fichier (médiane) | 76 | 86 |
+| coût d'un pas (µs, médiane / p95) ; réseau / état / fenêtre / exécution | 14 668 / 97 585 ; 47,8 / 40,5 / 10,2 / 1,5 % | 14 773 / 89 887 |
+| par taille de la référence : arbres identiques / fichiers | ≤ 5 ops 1 / 232 · ≤ 10 0 / 89 · ≤ 20 2 / 94 · ≤ 40 3 / 129 · plus 0 / 116 | 6 / 581 · 0 / 243 · 1 / 252 · 3 / 304 · 0 / 367 |
+| sortes jouées (dev) | `lire` 101 295, `op:créer` 35 116, `op:lier` 27 685, `rendre` 6 625, `ouvrir_sous_tâche` 6 272, `op:délier` 5 730, `essayer` 4 789, `op:remplacer` 3 418, … `chercher` 46 | |
+
+**Une réussite triviale est un commit dont l'arbre d'avant est celui d'après** (un commentaire, une licence ajoutée) : le pilote y crée des
+nœuds qu'il ne relie à rien (`créer_calque $1 fonction nom=encoding_8_8`, huit `créer` sans lien), délie puis relie des commentaires, et
+le fichier rendu compile avec le même arbre. « Ne rien changer » réussit ces fichiers aussi : **le critère (2)/(3) compte ces commits
+comme réussis pour tout modèle qui ne casse pas le fichier** — un point à trancher avec le témoin (§3, point 1).
+
+Les textes écrits (dev + test, 112 841 valeurs dans des `créer` acceptés) : 5 601 constantes du vocabulaire, 171 mots du message pointés,
+107 069 assemblés par la tête texte dont **13 870 (13,0 %) existent dans le texte d'après**.
+
+**La seule réussite non triviale** — `commit:b5a049b:poc/setup.py` (dev), « Update do version 0.1.1 which should hopefully trigger
+automatic pypi deployment », 2 opérations de référence, 12 pas (la trajectoire en entier) :
+
+       1 [0] lire #2274                                                  → ok : fichier setup.py
+       2 [0] ouvrir_sous_tâche modifier_portée #2274 partie=setup.py     → ok : sous-tâche:1 ouverte (profondeur 1)
+       3 [1] lire #2274 corps#9                                          → ok : instruction_expression
+       4 [1] lire #2471 valeur                                           → ok : appel
+       5 [1] lire #2470 mot_clé#2                                        → ok : argument_nommé version
+       6 [1] lire #2385 valeur                                           → ok : littéral
+       7 [1] <op> copier $1 #2382 texte='0.1.1' </op>                    → ok : $1 = #2164260865
+       8 [1] <op> remplacer #2382 $1 </op>                               → ok
+       9 [1] essayer                                                     → ok : essai gardé (2 écritures) : étape 1
+      10 [1] rendre fait                                                 → ok : sous-tâche:1 rendue : fait
+      11 [0] lancer_tests                                                → ok : contrôle : ok — compilation seule : 1 fichier
+      12 [0] rendre fait                                                 → ok : tâche rendue : fait
+
+Le diff attendu : `version='0.1'` → `version='0.1.1'`. Le pilote descend jusqu'au littéral de l'argument `version` (le mot « version » du
+message est le nom de l'argument : le trait « nom dans le message » le marque), recopie le littéral avec un texte assemblé des morceaux « 0 »,
+« 1 », « 1 » du message et des jetons « ' » et « . ». C'est exactement la mécanique voulue ; elle n'a marché qu'une fois.
+
+**Une réussite triviale** — `commit:e548713:poc/plugin/__init__.py` (test), « UPDATE init; add utf-8 encoding », 30 opérations de
+référence (un commentaire d'encodage et des lignes), 94 pas : le pilote crée un calque `fonction` nommé `encoding_8_8` (un nom assemblé de
+jetons et de morceaux du message), y crée 23 nœuds (`nom` sans attribut, `paramètre` dont l'annotation est son propre nom…) jamais reliés
+au fichier, puis délie 7 commentaires du module (`délier #2203 corps#12 #2238`, …) et les relie aux rangs 10 à 16 ; le fichier rendu a
+l'arbre d'avant, qui est celui d'après. Compté réussi par (3), à tort au sens du commit.
+
+**Une échouée au bon endroit** (Cortex, §1.6) : `commit:33be982:poc/ingestion/regles/lecteur_appris.py`, le littéral `"rs.rs.rs"` inventé.
+
 ## 2. Le journal du travail
 
 ### 2.1 — 11 h 45, l'état de départ
@@ -234,10 +287,35 @@ chacune). Détails §1.4.
 - Le coût d'un pas est 5 fois celui des tâches fabriquées (26 à 28 ms contre 5) : l'état du pilote (32 à 39 %) relit les candidats des
   décisions de texte (≈ 600 lignes de candidats par décision, 3 à 5 par action) ; le réseau en prend 50 à 57 % pour la même raison.
 
+### 2.6 — Les boucles complètes et la lecture (13 h 00 – 13 h 40)
+
+- CommitPackFT : §1.7 ; Cortex : §1.6. Les 16 arbres identiques de CommitPackFT lus un à un : 15 sont des commits dont l'arbre d'avant
+  est celui d'après ; 1 est la mise à jour d'une version (`'0.1'` → `'0.1.1'`), faite comme il faut.
+- La justesse des morceaux de texte sur le dev (4 000 pas) : 2 233 cibles « jeton seul » (rien de pointable n'est un préfixe de ce qui
+  reste), 371 trouvées ; 256 cibles pointables, 104 trouvées (les erreurs : un autre morceau pointé 107, un jeton 30, FIN 15).
+- Un modèle de 2,2 M sur les mêmes démonstrations (`pilote-commits-2m.pt`) : dev forcé 51,2 → 55,0 → 57,6 % aux époques 1 à 3 (le 0,45 M :
+  47,7 → 54,2 % en 6) ; la boucle avec lui suit.
+
 ## 3. Ce qui reste
 
-(au fil du travail)
+1. **Un désaccord à écrire avec le témoin** : le critère « arbre identique » compte comme réussi tout commit de commentaires ou de mise en
+   forme que le modèle ne casse pas (21 fichiers du dev et 56 du test de CommitPackFT ; 2 de Cortex test) — « ne rien changer » les réussit
+   aussi. Proposé : les compter à part (fait ici : « dont triviales »), ou exiger en plus que le TEXTE diffère de l'avant.
+2. La tête texte : la capacité (2,2 M en cours), des morceaux plus longs (les 4 000 jetons du BPE comme alphabet, ou les identifiants du
+   fichier entier comme morceaux pointables, pas seulement les 12 lignes de la vue), et (c) `copier` depuis un nœud de même forme (une
+   création composée sur deux est copiable à ≤ 2 changements) au lieu de créer partie par partie.
+3. L'endroit : `chercher` est rarement joué (46 fois sur 192 500 pas du dev de CommitPackFT) parce que rarement démontré (6,7 % des
+   portées) ; une démonstration qui résout chaque mot du message avant d'agir rendrait le geste systématique.
+4. Le coût d'un pas : 15 à 28 ms contre 5 sur les tâches fabriquées — ≈ 600 lignes de candidats par décision de texte, relues par l'état
+   (40 %) et scorées par le réseau (48 %) ; et les `lier` répétés que takalaya refuse (1 670 sur le dev).
+5. L'environnement : `reflexion.taches.CLES_DE_PORTEE` n'a pas `déplacer` (17 fichiers exclus du jeu) ; les bornes de pas sur Cortex (le
+   solveur lui-même n'atteint que 75 % des fichiers) ; `pytest` des commits qui créent un module : hors de portée de tout modèle qui n'écrit
+   que les fichiers `M`.
+6. Le renforcement avec le juge pour récompense (la récompense « arbre identique » est presque toujours 0 : rien à renforcer tant que
+   l'imitation ne produit pas de réussites).
 
 ## 4. Commits (dépôt Cortex)
 
-`7f70e27` (pas 1 : jeu, contrôle neutre, juge, solveur guidé, demande, tête texte, démonstrations, boucle, 7 tests).
+`7f70e27` (pas 1 : jeu, contrôle neutre, juge, solveur guidé, demande, tête texte, démonstrations, boucle, 7 tests) · `244599e` (rapport,
+couverture) · `04c2acd` (imitation, boucle Cortex, analyse des textes) · et le commit des boucles CommitPackFT, de PLAN-REFLEXION §17 et de
+PLAN-AGENT §11.13.

@@ -1276,3 +1276,17 @@ black). **Mesure** (fichiers identiques au texte d'après par les seules opérat
 8 870 → 8 390. **La question** (`🔸`) : couper les nœuds neufs ou non — les sources de CommitPackFT et de Cortex gardent souvent des lignes
 plus longues que 79 colonnes.
 
+
+## 11.13 — Le pilote sur les vrais commits : lire la demande, écrire du code neuf `✅` mesuré (1ᵉʳ novembre 2026)
+
+Détail : `docs/PLAN-REFLEXION.md` §17 ; rapport `docs/rapports-agents/2026-11-01-pilote-commits.md`. Le pilote du monde B (§11.4 : il écrit
+des `<op>` dans une version, takalaya rend le texte) reçoit le message d'un vrai commit et la base du fichier d'avant, jamais le texte
+d'après, et est jugé par le protocole du témoin sans takalaya (pytest du commit, arbre `ast` identique, fichier qui diffère et compile).
+Deux capacités ajoutées : **les mots du message sont des éléments pointables** de l'état (et un trait dit si un nœud visible porte un mot du
+message) ; **une tête texte** écrit une valeur neuve par morceaux — d'abord pointés (message, noms visibles), sinon des jetons d'un
+alphabet de 676, chaque morceau masqué par ce que takalaya accepte (identifiant, littéral conforme à sa `sorte`, nom pas déjà pris).
+Résultat (0,45 M) : il va au bon endroit (60 à 90 %), fait compiler un fichier changé (54 à 65 %), 0 action hors du masque, mais
+**1 commit réel non trivial sur 2 410** (CommitPackFT) et **0 pytest vert sur 79** (Cortex ; plafond des fichiers `M` seuls : 54 / 84 ;
+borne de l'environnement avec le solveur : 17 / 79). Le maillon faible : le morceau de texte libre (19 % justes) — 60 % des valeurs neuves
+d'un commit ne sont ni dans le message ni dans le fichier. Mesuré aussi : ce que couvriraient la recopie (37 à 66 %), les jetons libres
+(34 à 60 %, 4 jetons en médiane) et la recherche de code de même forme (52 à 62 % des nœuds composés copiables à ≤ 2 changements).
