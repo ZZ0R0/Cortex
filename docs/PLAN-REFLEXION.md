@@ -1697,7 +1697,8 @@ et 11 / 40 ; CommitPackFT **657 / 660 et 1 749 / 1 750**.
 
 **L'imitation** (0,45 M, 6 époques) : dev forcé **54,2 % d'actions justes**, 78,3 % des décisions (tâches fabriquées : 99,7 %) ; par
 décision : partie 97 %, cible d'un `lire` 87 %, nœud 79 %, type 51 %, **morceau d'un texte libre 19,1 %** (2 233 des 2 489 morceaux du dev
-sont des jetons seuls, trouvés 16,6 % ; 256 pointables, trouvés 40,6 %). Modèle de 2,2 M : 57,6 % à l'époque 3 (en cours).
+sont des jetons seuls, trouvés 16,6 % ; 256 pointables, trouvés 40,6 %). **Modèle de 2,2 M** (`pilote-commits-2m.pt`) : 60,3 % d'actions
+justes, morceau de texte 28,0 %, type 61,7 %.
 
 **La boucle fermée** (0,45 M, contrôle neutre, 300 s par fichier) :
 
@@ -1713,14 +1714,18 @@ sont des jetons seuls, trouvés 16,6 % ; 256 pointables, trouvés 40,6 %). Modè
 | actions hors du masque / refusées par takalaya | 0 / 50 | 0 / 15 | 1 / 1 670 | 0 / 2 404 |
 | pas par fichier (médiane) | 182 | 188 | 76 | 86 |
 | coût d'un pas (ms, médiane) ; réseau / état / fenêtre | 28,3 ; 50 / 39 / 10 % | 26,6 | 14,7 ; 48 / 40 / 10 % | 14,8 |
+| **2,2 M** : (3) arbres identiques dont non triviaux · (4) faible · bon endroit · bonne fonction · pas | 0 · 149 (88 %) · 153 · 104 · 53 | 0 · 137 (88 %) · 144 · 106 · 49 | **5 dont 2** · 521 (79 %) · 599 · 482 · 46 | **5 dont 0** · 1 405 (80 %) · 1 560 · 1 271 · 49 |
+| ne rien changer : (3) arbres identiques | 0 | 0 | 18 / 665 | 55 / 1 755 |
 
 Les textes écrits par la tête texte (CommitPackFT, 112 841 valeurs dans des `créer` acceptés) : 5 601 constantes, 171 mots du message,
 107 069 assemblés dont **13 870 (13,0 %) existent dans le texte d'après** ; le reste est des suites de jetons sans sens (`_3`, `"0"`,
 `encoding_8_8`). Trajectoires réelles, en entier : rapport §1.6–1.7.
 
-**Lecture.** Les deux capacités sont construites et le pilote s'en sert dans le bon sens — il va au bon endroit 60 à 90 % du temps, il
-change et fait compiler 54 à 65 % des fichiers, 0 action hors du masque — mais il **n'écrit pas le bon code** : 1 commit réel non trivial
-sur 2 410 (CommitPackFT), 0 pytest vert sur 79 (Cortex), contre un plafond de 54 / 84 et une borne de l'environnement de 17 / 79. Le point
+**Lecture.** Les deux capacités sont construites et le pilote s'en sert dans le bon sens — il va au bon endroit 90 % du temps, il change
+et fait compiler 80 à 88 % des fichiers (2,2 M), 0 action hors du masque — mais il **n'écrit pas le bon code** : 3 commits réels non
+triviaux sur 2 410 (CommitPackFT, 0,45 M et 2,2 M ensemble ; tous trois une mise à jour d'un littéral de `setup.py` dont le message donne
+le mot), 0 pytest vert sur 79 (Cortex), contre un plafond de 54 / 84 et une borne de l'environnement de 17 / 79. La taille change la
+conduite (moitié moins de pas, 200 fois moins de refus), pas l'issue. Le point
 dur est la tête texte à 0,45 M (un morceau sur cinq) et, derrière elle, le fait qu'un message de commit ne dit presque jamais le texte à
 écrire : 60 % des valeurs neuves ne sont ni dans le message ni dans le fichier. Comparer au témoin de même taille quand ses chiffres seront
 là (`2026-11-01-temoin-sans-takalaya.md` §1).

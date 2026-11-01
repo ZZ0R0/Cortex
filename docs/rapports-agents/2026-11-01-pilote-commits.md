@@ -266,6 +266,31 @@ Textes écrits (dev + test) : 3 706 valeurs (0,45 M : 19 912 — il crée 5 fois
 (13,6 %) existent dans le texte d'après. Le 2,2 M agit au bon endroit, change le fichier et le fait compiler neuf fois sur dix, en 50 pas ;
 il n'écrit toujours pas le code du commit.
 
+Boucle fermée sur CommitPackFT (dev 660 / test 1 750 ; 910 s à 8 ouvriers via `lancer.sh`) :
+
+| | dev | test |
+|---|---|---|
+| (3) fichiers à arbre identique | **5**, dont **2 non triviales** (0,45 M : 6 dont 1) | **5**, dont 0 non triviale (10 dont 0) |
+| référence « ne rien changer » : arbres identiques (commits de commentaires) | 18 / 665 | 55 / 1 755 |
+| (4) faible : diffère et compile | **521 (78,9 %)** (433) | **1 405 (80,3 %)** (1 133) |
+| compile / diffère de l'avant | 578 / 602 | 1 551 / 1 604 |
+| bon endroit | 599 (90,8 %) | 1 560 (89,1 %) |
+| bonne fonction | 482 (73,0 %) (416) | 1 271 (72,6 %) (1 106) |
+| actions hors du masque / refusées | 1 / 7 (1 / 1 670) | 2 / 9 (0 / 2 404) |
+| pas par fichier (médiane) · arrêtés par le temps | 46 · 1 (76) | 49 · 4 (86) |
+| coût d'un pas (ms, médiane) ; réseau / état / fenêtre | 8,9 ; 68 / 22 / 9 % (14,7) | 8,9 ; 58 / 34 / 7 % |
+
+Textes écrits : 33 405 valeurs (0,45 M : 112 841), 30 978 assemblées dont 7 455 (24,1 %) existent dans le texte d'après (13,0 %). Les deux
+réussites non triviales du dev sont de la même famille que celle du 0,45 M : `version = '1.0.2'` → `'1.0.3'` (« Change version number to
+'1.0.3' », 10 pas : lire le fichier, ouvrir la sous-tâche, `lire #2399 mot_clé#2` → l'argument `version`, `lire #2284 valeur` → le
+littéral, `copier $1 #2281 texte='1.0.3'`, `remplacer`, essayer, rendre) et `name='diffenator'` → `'fontdiffenator'` (« Change package name
+to fontdiffenator », 11 pas, le texte `'fontdiffenator'` assemblé du mot du message et des guillemets). Dans les deux cas le message
+donne le mot à écrire et un nom qui le situe (`version`, `name`) : c'est la zone où les deux capacités suffisent.
+
+**Bilan des deux tailles sur les 2 410 fichiers de CommitPackFT** : 3 commits réels non triviaux réussis (1 + 2, trois mises à jour d'un
+littéral de `setup.py`), 0 sur les 100 commits de Cortex ; le passage de 0,45 M à 2,2 M change la conduite (moitié moins de pas, 200 fois
+moins de refus, faible 65 → 80 %) et non l'issue.
+
 ## 2. Le journal du travail
 
 ### 2.1 — 11 h 45, l'état de départ

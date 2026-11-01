@@ -1285,8 +1285,9 @@ d'après, et est jugé par le protocole du témoin sans takalaya (pytest du comm
 Deux capacités ajoutées : **les mots du message sont des éléments pointables** de l'état (et un trait dit si un nœud visible porte un mot du
 message) ; **une tête texte** écrit une valeur neuve par morceaux — d'abord pointés (message, noms visibles), sinon des jetons d'un
 alphabet de 676, chaque morceau masqué par ce que takalaya accepte (identifiant, littéral conforme à sa `sorte`, nom pas déjà pris).
-Résultat (0,45 M) : il va au bon endroit (60 à 90 %), fait compiler un fichier changé (54 à 65 %), 0 action hors du masque, mais
-**1 commit réel non trivial sur 2 410** (CommitPackFT) et **0 pytest vert sur 79** (Cortex ; plafond des fichiers `M` seuls : 54 / 84 ;
+Résultat (0,45 M et 2,2 M) : il va au bon endroit (90 %), fait compiler un fichier changé (65 à 88 %), 0 action hors du masque, mais
+**3 commits réels non triviaux sur 2 410** (CommitPackFT, des littéraux de `setup.py` dont le message donne le mot) et **0 pytest vert sur
+79** (Cortex ; plafond des fichiers `M` seuls : 54 / 84 ;
 borne de l'environnement avec le solveur : 17 / 79). Le maillon faible : le morceau de texte libre (19 % justes) — 60 % des valeurs neuves
 d'un commit ne sont ni dans le message ni dans le fichier. Mesuré aussi : ce que couvriraient la recopie (37 à 66 %), les jetons libres
 (34 à 60 %, 4 jetons en médiane) et la recherche de code de même forme (52 à 62 % des nœuds composés copiables à ≤ 2 changements).
