@@ -87,13 +87,16 @@ def valeurs_du_jeu(jeu: Path = JEU_V1) -> tuple[Counter, dict]:
     return comptes, attributs_de_calque
 
 
-def vocabulaire_du_jeu(env, jeu: Path = JEU_V1, seuil: int = 2):
+def vocabulaire_du_jeu(env, jeu: Path = JEU_V1, seuil: int = 2, graphe: bool = False):
     """Le vocabulaire gelé du pilote : les symboles que l'environnement connaît (`amorcer`), toutes les clés de valeur, et les valeurs
-    du train vues au moins `seuil` fois (les constantes)."""
+    du train vues au moins `seuil` fois (les constantes) ; avec `graphe`, les symboles des arêtes du calque de travail (`code_graphe`)."""
     from pilote.code_etat import Vocabulaire, amorcer
     from reflexion.environnement import ROLES
     v = Vocabulaire()
     amorcer(v, env)
+    if graphe:
+        from pilote.code_graphe import amorcer_graphe
+        amorcer_graphe(v, env)
     comptes, attributs_de_calque = valeurs_du_jeu(jeu)
     v.attributs_de_calque = attributs_de_calque
     for cle in ["nom_neuf", "nom_cherché", *ROLES]:
@@ -136,10 +139,14 @@ def en_tableaux(etat, sortes: list[str], sorte: str | None, decisions, vocabulai
                 lignes_hors.append(ligne)
             cands.append((c.element, vocabulaire.id(c.symbole), c.rang, h))
         sortie.append((K[d.sorte], vocabulaire.id(d.contexte), np.array(cands, dtype=np.int32).reshape(-1, 4), list(cibles)))
-    return {"lignes": np.array(etat.lignes(), dtype=np.int32),
-            "hors": np.array(lignes_hors, dtype=np.int32).reshape(-1, len(etat.elements[0].ligne)),
-            "sortes": [vocabulaire.id(f"sorte:{s}") for s in sortes],
-            "sorte": sortes.index(sorte) if sorte in sortes else -1, "decisions": sortie}
+    pas = {"lignes": np.array(etat.lignes(), dtype=np.int32),
+           "hors": np.array(lignes_hors, dtype=np.int32).reshape(-1, len(etat.elements[0].ligne)),
+           "sortes": [vocabulaire.id(f"sorte:{s}") for s in sortes],
+           "sorte": sortes.index(sorte) if sorte in sortes else -1, "decisions": sortie}
+    if hasattr(etat, "aretes_tableau"):                # le calque de travail (PLAN-FUSION F2, `code_graphe.EtatGraphe`) : ses arêtes
+        pas["aretes"] = etat.aretes_tableau(vocabulaire.id)
+        pas["éléments"] = len(etat.elements)
+    return pas
 
 
 def constructeur_de(env, etat, traits: frozenset, alphabet: dict | None = None, tok=None):
@@ -192,12 +199,13 @@ class EnregistreurDuPilote:
         self.temoin = True
 
     def faire(self, action: str) -> str:
-        from pilote.code_etat import Etat, cles_de_l_action, suivre
+        from pilote.code_etat import cles_de_l_action, suivre
+        from pilote.code_graphe import etat_de
         env = self.env
         obs = env.observer()
         exclu = None
         try:
-            etat = Etat(env, obs, self.v, self.j, self.traits)
+            etat = etat_de(env, obs, self.v, self.j, self.traits)
             c = constructeur_de(env, etat, self.traits)
             sortes = c.sortes_permises()
             sorte, cles = cles_de_l_action(env, action)
@@ -340,7 +348,7 @@ def variantes_d_ordre(index, taches: list[dict], par_tache: int) -> list[dict]:
     return sorted(sortie, key=lambda t: t["id"])
 
 
-def preparer(version: str = "v1"):
+def preparer(version: str = "v1", graphe: bool = False):
     """Le monde gelé de l'instantané, l'index, les tâches (celles du jeu), le tokeniseur, le vocabulaire ; rangés dans `_ETAT` (les
     ouvriers en héritent par fork). `version` : « v1 » (le jeu `data/jeux/reflexion/`, gel 9f51f22) ou « v2 » (le jeu des tâches de
     recherche, `data/jeux/reflexion-v2/`, gel au commit que son résumé donne, avec son propre module takalaya `reflexion/module.py`)."""
@@ -401,7 +409,7 @@ def preparer(version: str = "v1"):
             t["cibles_pytest"] = du_jeu[t["id"]]
     _ETAT["cibles du jeu"] = sum(t["id"] in du_jeu for t in taches)
     env = Environnement(monde, taches[0])
-    vocabulaire = vocabulaire_du_jeu(env, jeu_dir)
+    vocabulaire = vocabulaire_du_jeu(env, jeu_dir, graphe=graphe)
     env.fermer()
     if hasattr(monde, "recharger"):
         monde.recharger(tk)
@@ -422,8 +430,9 @@ def main() -> None:
     arguments = parser.parse_args()
     arguments.sortie = arguments.sortie or (DOSSIER if arguments.jeu == "v1" else DOSSIER.with_name("code-v2"))
     debut = time.perf_counter()
-    taches = preparer(arguments.jeu)
-    _ETAT["traits"] = frozenset(x for x in arguments.traits.split(",") if x)
+    traits = frozenset(x for x in arguments.traits.split(",") if x)
+    taches = preparer(arguments.jeu, graphe="graphe" in traits)
+    _ETAT["traits"] = traits
     if arguments.variantes_ordre:
         variantes = variantes_d_ordre(_ETAT["index"], taches, arguments.variantes_ordre)
         print(f"{len(variantes)} variantes d'ordre (train)", flush=True)

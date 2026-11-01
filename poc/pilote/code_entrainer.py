@@ -34,18 +34,26 @@ MODELES = RACINE_POC / "data" / "modeles"
 MESURES = RACINE_POC / "data" / "mesures"
 
 
-def charger(split: str, dossier: Path = DEMONSTRATIONS, familles: set[str] | None = None) -> list[dict]:
-    """Les pas gardés d'un côté (sans les exclus), au format compact de `assembler`."""
+def charger(split: str, dossier: Path = DEMONSTRATIONS, familles: set[str] | None = None, ablations: frozenset = frozenset()) -> list[dict]:
+    """Les pas gardés d'un côté (sans les exclus), au format compact de `assembler` ; `ablations` (PLAN-FUSION F0, `code_etat.ABLATIONS`) :
+    ce que l'on retire des lignes avant d'apprendre."""
     with open(dossier / f"{split}.pkl", "rb") as f:
         pas = pickle.load(f)
-    return [compacter(p) for p in pas if not p["exclu"] and p["lignes"] is not None and (familles is None or p["famille"] in familles)]
+    return [compacter(p, ablations) for p in pas if not p["exclu"] and p["lignes"] is not None and (familles is None or p["famille"] in familles)]
 
 
-def compacter(p: dict) -> dict:
+def compacter(p: dict, ablations: frozenset = frozenset()) -> dict:
     """Un pas en tableaux prêts à assembler : la décision de la sorte en tête (ses candidats sont les sortes permises)."""
     sortes = [(K["sorte"], 0, np.array([[-1, s, 0, -1] for s in p["sortes"]], dtype=np.int32), [p["sorte"]])]
     decisions = sortes + p["decisions"]
-    return {"lignes": p["lignes"], "hors": p["hors"], "decisions": decisions, "famille": p["famille"], "tâche": p["tâche"]}
+    lignes, hors = p["lignes"], p["hors"]
+    if ablations:
+        from pilote.code_etat import ablater_lignes
+        lignes, hors = ablater_lignes(lignes, ablations), ablater_lignes(hors, ablations)
+        if "sans_traits" in ablations:      # le rang `valeur_actuelle` des candidats d'une décision `valeur` (voir `code_etat.ABLATIONS`)
+            decisions = [(s, c, (np.concatenate([cands[:, :2], np.zeros_like(cands[:, 2:3]), cands[:, 3:]], 1) if s == K["valeur"] else cands), t)
+                         for s, c, cands, t in decisions]
+    return {"lignes": lignes, "hors": hors, "decisions": decisions, "famille": p["famille"], "tâche": p["tâche"], "aretes": p.get("aretes")}
 
 
 def assembler(pas: list[dict], appareil) -> dict:
@@ -83,7 +91,11 @@ def assembler(pas: list[dict], appareil) -> dict:
             n += k
         n_hors += p["hors"].shape[0]
     t = lambda x, dtype=torch.long: torch.as_tensor(x, dtype=dtype).to(appareil, non_blocking=True)  # noqa: E731
-    return {"lignes": t(lignes), "masque": t(masque, torch.bool),
+    aretes = None
+    if any(p.get("aretes") is not None for p in pas):      # le calque de travail (PLAN-FUSION F2) : les arêtes en indices globaux
+        from pilote.code_graphe import aretes_du_lot
+        aretes = aretes_du_lot(pas, E, appareil)
+    return {"lignes": t(lignes), "masque": t(masque, torch.bool), "aretes": aretes,
             "hors": t(np.concatenate(hors) if hors else np.zeros((0, LARGEUR_LIGNE))),
             "candidats": t(np.concatenate(cands)), "lot_du_candidat": t(np.concatenate(lot_du_candidat)),
             "groupe": t(np.concatenate(groupe)), "cible": t(np.concatenate(cible), torch.float32),
@@ -163,7 +175,15 @@ def main() -> None:
     parser.add_argument("--repeter-corrections", type=int, default=1, help="chaque pas de correction compté autant de fois")
     parser.add_argument("--depart", type=Path, default=None, help="un modèle dont partir (même configuration) au lieu de poids tirés")
     parser.add_argument("--par-decision", action="store_true", help="à la fin, la justesse du meilleur modèle par sorte de décision sur le dev")
+    parser.add_argument("--ablation", default="", help="ablations de l'état (`code_etat.ABLATIONS` : sans_traits, sans_noms), séparées par des virgules")
+    parser.add_argument("--graphe", action="store_true", help="l'encodeur par propagation (`code_graphe.PiloteGraphe`, démonstrations à arêtes) ; "
+                        "--taille parmi `CONFIGURATIONS_GRAPHE` (g05m, g1m, g2m)")
+    parser.add_argument("--tours", type=int, default=None, help="tours de propagation (graphe ; 3 par défaut)")
     arguments = parser.parse_args()
+    from pilote.code_etat import ABLATIONS
+    ablations = frozenset(x for x in arguments.ablation.split(",") if x)
+    if ablations - set(ABLATIONS):
+        raise SystemExit(f"ablation inconnue : {sorted(ablations - set(ABLATIONS))}")
     random.seed(arguments.graine)
     np.random.seed(arguments.graine)
     torch.manual_seed(arguments.graine)
@@ -174,9 +194,9 @@ def main() -> None:
         torch.cuda.set_per_process_memory_fraction(arguments.part_carte)
     familles = set(arguments.familles.split(",")) if arguments.familles else {"paramètre", "renommage", "remplacement"}
     debut = time.perf_counter()
-    train = charger("train", arguments.demonstrations, familles)
-    dev = charger("dev", arguments.demonstrations, familles)
-    corrections = [p for c in arguments.corrections for p in charger("train", c, None)]
+    train = charger("train", arguments.demonstrations, familles, ablations)
+    dev = charger("dev", arguments.demonstrations, familles, ablations)
+    corrections = [p for c in arguments.corrections for p in charger("train", c, None, ablations)]
     if corrections:
         if traits_des(arguments.demonstrations) != json.loads((arguments.corrections[0] / "resume.json").read_text(encoding="utf-8")).get("traits", []):
             raise SystemExit("les corrections n'ont pas les traits des démonstrations")
@@ -185,7 +205,17 @@ def main() -> None:
     from pilote.code_demonstrations import TOKENISEUR
     from pilote.jetons import charger as charger_tok
     jetons = charger_tok(TOKENISEUR).get_vocab_size()
-    reseau = construire(len(vocabulaire["symboles"]), jetons, arguments.taille)
+    if arguments.graphe:
+        from pilote.code_graphe import construire_graphe, roles_d_arete_du_vocabulaire
+        roles = roles_d_arete_du_vocabulaire(vocabulaire["symboles"])
+        reseau = construire_graphe(len(vocabulaire["symboles"]), jetons, roles, arguments.taille, arguments.tours)
+        index = {vocabulaire["symboles"].index(r): k for k, r in enumerate(roles) if k}
+        for pas_ in (*train, *dev):                     # les rôles d'arête : du symbole du vocabulaire à l'indice compact du réseau
+            if pas_["aretes"] is not None and len(pas_["aretes"]):
+                pas_["aretes"] = pas_["aretes"].copy()
+                pas_["aretes"][:, 2] = np.vectorize(lambda r: index.get(int(r), 0))(pas_["aretes"][:, 2])
+    else:
+        reseau = construire(len(vocabulaire["symboles"]), jetons, arguments.taille)
     if arguments.depart:
         reseau.load_state_dict(torch.load(arguments.depart, map_location="cpu", weights_only=False)["état"])
     reseau = reseau.to(appareil)
@@ -196,7 +226,11 @@ def main() -> None:
     pas_total = arguments.epoques * math.ceil(len(train) / arguments.lot)
     echauffement = min(500, pas_total // 10)
     planif = torch.optim.lr_scheduler.LambdaLR(optimiseur, lambda s: min(1, (s + 1) / echauffement) * 0.5 * (1 + math.cos(math.pi * min(1, s / pas_total))))
+    traits_du_modele = traits_des(arguments.demonstrations) + [f"ablation:{a}" for a in sorted(ablations)]
+    if arguments.graphe and "graphe" not in traits_du_modele:
+        traits_du_modele.append("graphe")
     journal = {"taille": arguments.taille, "paramètres": parametres(reseau), "pas d'entraînement": len(train), "pas de dev": len(dev),
+               "ablations": sorted(ablations),
                "familles": sorted(familles), "corrections": [str(c) for c in arguments.corrections], "pas de correction": len(corrections),
                "répétées": arguments.repeter_corrections, "départ": str(arguments.depart) if arguments.depart else None, "époques": []}
     meilleur = -1.0
@@ -223,7 +257,7 @@ def main() -> None:
             meilleur = mesure["actions justes %"]
             MODELES.mkdir(parents=True, exist_ok=True)
             torch.save({"config": reseau.config, "état": reseau.state_dict(), "époque": epoque + 1, "taille": arguments.taille,
-                        "démonstrations": str(arguments.demonstrations), "traits": traits_des(arguments.demonstrations)},
+                        "démonstrations": str(arguments.demonstrations), "traits": traits_du_modele},
                        MODELES / f"{nom}.pt")
     journal["secondes"] = round(time.perf_counter() - debut)
     journal["meilleur dev actions justes %"] = meilleur

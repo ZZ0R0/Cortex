@@ -275,6 +275,7 @@ class Etat:
     def __init__(self, env, obs: dict, vocabulaire: Vocabulaire, jetons: Jetons, traits: frozenset = frozenset()):
         self.env, self.obs, self.v, self.j = env, obs, vocabulaire, jetons
         self.traits = traits
+        self.ablations = ablations_de(traits)          # PLAN-FUSION F0 : ce que l'on retire des lignes (voir `ABLATIONS`)
         self._lus: dict[int, tuple] = {}
         # les nœuds de la base dont une étape de la version a lié ou délié une partie (`env.parties` diffère alors de la base)
         etapes = env.etapes()
@@ -292,8 +293,9 @@ class Etat:
     def ligne(self, genre: int, symboles=(), categories=(), drapeaux: int = 0, nom: str | None = None, texte: str | None = None) -> list[int]:
         s = [self.v.id(x) for x in symboles][:SYMBOLES_PAR_ELEMENT]
         c = [min(TAILLE_CATEGORIE - 1, max(0, int(x))) for x in categories][:CATEGORIES]
-        return ([genre] + s + [0] * (SYMBOLES_PAR_ELEMENT - len(s)) + c + [0] * (CATEGORIES - len(c)) + [drapeaux]
-                + self.j(nom, NOM_MAX) + self.j(texte, TEXTE_MAX))
+        ligne = ([genre] + s + [0] * (SYMBOLES_PAR_ELEMENT - len(s)) + c + [0] * (CATEGORIES - len(c)) + [drapeaux]
+                 + self.j(nom, NOM_MAX) + self.j(texte, TEXTE_MAX))
+        return ablater_lignes(ligne, self.ablations) if self.ablations else ligne
 
     def ligne_de_noeud(self, n: int, genre: int = G_NOEUD, position: int = 0, role: str = "", drapeaux: int = 0) -> list[int]:
         """La ligne d'un nœud. Symboles : type, rôle (dans la vue du nœud en cours), sorte du but dont il est la cible, verdict du dernier
@@ -533,7 +535,55 @@ class Etat:
 # `sous_tests` (le fichier d'un nœud est sous poc/tests/, §15.8) ; `valeur_actuelle` (sur un candidat `valeur` d'un `copier`, la valeur
 # égale à celle que la source porte déjà, §15.8) ; `typee` (la génération typée de `code_typee.py` : le constructeur `ConstructeurTypee`)
 # `corpus` (les bases de connaissance de code de P2, `connaissance/recherche.py` : les membres d'un module tiers ou du dépôt comme origine)
-TRAITS = ("nom_du_but", "sous_tests", "valeur_actuelle", "typee", "corpus")
+# `graphe` (PLAN-FUSION F2, `code_graphe.py` : l'état est un calque de travail — nœuds de takalaya et arêtes réelles — encodé par propagation ;
+# les lignes des nœuds sont structurelles, sans aucun des traits ci-dessus)
+TRAITS = ("nom_du_but", "sous_tests", "valeur_actuelle", "typee", "corpus", "graphe")
+
+# ═══════════════════════════════ les ablations (PLAN-FUSION F0, 1ᵉʳ novembre 2026) ═══════════════════════════════
+# Une ablation retire de chaque ligne de l'état ce que l'on veut mesurer ; elle s'applique aux démonstrations déjà faites (en colonnes,
+# `ablater_lignes`) et aux lignes de la boucle fermée (`Etat.ligne`), donc le réseau voit la même chose des deux côtés. Elle est gardée
+# avec le modèle comme un trait `ablation:<nom>`.
+#   `sans_traits` : sur les lignes de nœud (G_NOEUD, G_CACHE), ne restent que le genre, le type, le rôle, la position dans la fenêtre et
+#     le rang dans le rôle, les drapeaux structurels (neuf, calque, remplacé, courant, caché), le nom et le texte court — disparaissent :
+#     la sorte du but dont le nœud est la cible, le verdict du dernier retour qui le nomme, la profondeur dans la vue (+ sous_tests), l'âge
+#     du retour, les rangs parmi les sites à faire / les rendus / les vus, la profondeur du cadre, le nombre de parties, le nombre
+#     d'appelants, `nom_du_but`, et les drapeaux cible / calque du courant / parent du courant / remplaçant / symbole du but / dans un
+#     échec / site du cadre / fichier du cadre / fichier de la racine ; sur les candidats d'une décision `valeur`, le rang `valeur_actuelle`.
+#   `sans_noms` : tous les jetons de nom et de texte (de toutes les lignes) remplacés par le jeton 1 (`</say>`, jamais dans un nom).
+ABLATIONS = ("sans_traits", "sans_noms")
+DRAPEAUX_STRUCTURELS = D_NEUF | D_CALQUE | D_REMPLACE | D_COURANT | D_CACHE
+GENRES_DE_NOEUD = (G_NOEUD, G_CACHE)
+C_SYMBOLES = slice(1, 1 + SYMBOLES_PAR_ELEMENT)
+C_CATEGORIES = slice(1 + SYMBOLES_PAR_ELEMENT, 1 + SYMBOLES_PAR_ELEMENT + CATEGORIES)
+C_DRAPEAUX = 1 + SYMBOLES_PAR_ELEMENT + CATEGORIES
+C_JETONS = slice(C_DRAPEAUX + 1, LARGEUR_LIGNE)
+
+
+def ablations_de(traits) -> frozenset:
+    """Les ablations d'un jeu de traits (« ablation:sans_traits » → « sans_traits »)."""
+    return frozenset(t.split(":", 1)[1] for t in traits if t.startswith("ablation:"))
+
+
+def ablater_lignes(lignes, ablations: frozenset):
+    """Les lignes (un tableau numpy [N, LARGEUR_LIGNE], ou une ligne en liste) après les ablations ; rend un nouveau tableau (ou liste)."""
+    import numpy as np
+    if not ablations:
+        return lignes
+    liste = isinstance(lignes, list)
+    x = np.array([lignes] if liste else lignes, dtype=np.int64, copy=True)
+    if x.ndim == 2 and x.shape[0]:
+        if "sans_traits" in ablations:
+            noeud = np.isin(x[:, 0], GENRES_DE_NOEUD)
+            x[noeud, 3:1 + SYMBOLES_PAR_ELEMENT] = 0                       # symboles 2 et 3 : sorte du but, verdict
+            x[noeud, 1 + SYMBOLES_PAR_ELEMENT + 2:1 + SYMBOLES_PAR_ELEMENT + CATEGORIES] = 0   # catégories 2 à 11
+            x[noeud, C_DRAPEAUX] &= DRAPEAUX_STRUCTURELS
+        if "sans_noms" in ablations:
+            j = x[:, C_JETONS]
+            j[j > 0] = 1
+            x[:, C_JETONS] = j
+    if liste:
+        return [int(v) for v in x[0]]
+    return x.astype(lignes.dtype) if hasattr(lignes, "dtype") else x
 
 
 def nom_du_but(nom: str | None, valeurs: list[str]) -> int:
@@ -974,7 +1024,7 @@ class Constructeur:
         valeur que la source porte déjà pour cette clé est marqué (son rang vaut 1 : recopier la valeur actuelle ne change rien — sur la
         faute, le pilote écrivait la valeur ACTUELLE dans 8 % des inversions)."""
         valeurs = self.valeurs(attr)
-        if "valeur_actuelle" not in self.etat.traits:
+        if "valeur_actuelle" not in self.etat.traits or "sans_traits" in self.etat.ablations:
             return valeurs
         from code_python.convention import valeur_en_texte
         cle = attr.partition("#")[0]

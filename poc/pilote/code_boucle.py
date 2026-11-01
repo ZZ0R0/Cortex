@@ -47,7 +47,11 @@ def charger_reseau(chemin: Path, appareil: str = "cpu"):
     import torch
     from pilote.code_modele import PiloteCode
     d = torch.load(chemin, map_location=appareil, weights_only=False)
-    r = PiloteCode(**d["config"])
+    if d["config"].get("graphe"):                       # l'encodeur par propagation (PLAN-FUSION F2, `code_graphe.py`)
+        from pilote.code_graphe import PiloteGraphe
+        r = PiloteGraphe(**d["config"])
+    else:
+        r = PiloteCode(**d["config"])
     r.load_state_dict(d["état"])
     r.eval()
     r.traits = frozenset(d.get("traits", []))          # les traits de l'état vus à l'imitation (`code_etat.TRAITS`)
@@ -66,14 +70,18 @@ class Pilote:
         self.traits = getattr(reseau, "traits", frozenset())
         self.alphabet, self.tok = alphabet, tok
         self.rapide = None
-        if rapide:
+        self.graphe = "graphe" in self.traits or bool(getattr(reseau, "config", {}).get("graphe"))
+        if self.graphe:                                 # l'encodeur par propagation : son inférence (torch, cache des vecteurs)
+            from pilote.code_graphe import RapideGraphe
+            self.rapide = RapideGraphe(reseau, incremental=(rapide != "complet"))
+        elif rapide:
             from pilote.code_rapide import Rapide, RapideNumpy
             self.rapide = Rapide(reseau) if rapide == "torch" else RapideNumpy(reseau)
 
     def etat_de(self, env, obs: dict):
-        """L'état du pas (`Etat` ; `EtatDemande` pour les commits, `code_commits_boucle.PiloteCommits`)."""
-        from pilote.code_etat import Etat
-        return Etat(env, obs, self.v, self.j, self.traits)
+        """L'état du pas (`Etat` ; `EtatGraphe` avec le trait `graphe` ; `EtatDemande` pour les commits, `code_commits_boucle.PiloteCommits`)."""
+        from pilote.code_graphe import etat_de
+        return etat_de(env, obs, self.v, self.j, self.traits)
 
     def constructeur_de(self, env, etat):
         """La grammaire des actions pour ce modèle : `ConstructeurTypee` avec le trait `typee` (et la tête texte si l'alphabet est là),
@@ -151,7 +159,13 @@ class Pilote:
         if not sortes:
             return None, {"sortes": []}
         lignes = np.array(etat.lignes(), dtype=np.int32)
-        pas = self.rapide.pas(lignes)
+        if self.graphe:
+            if env.etape < getattr(self, "_etape_vue", 0):          # un retour arrière : les vecteurs des nœuds de l'étape jetée
+                self.rapide.rembobiner(env.etape)
+            self._etape_vue = env.etape
+            pas = self.rapide.pas(lignes, etat, env.etape)
+        else:
+            pas = self.rapide.pas(lignes)
         pas.ajouter(K["sorte"], 0, None)
         cands = np.array([[-1, self.v.id(f"sorte:{s}"), 0, -1] for s in sortes], dtype=np.int64)
         scores, V = pas.scorer(cands)
@@ -488,7 +502,8 @@ def main() -> None:
     parser.add_argument("--delai", type=float, default=900.0, help="secondes au plus par tâche (le processus est tué au-delà)")
     parser.add_argument("--commits", action="store_true", help="seulement les tâches tirées des commits (jamais vues à l'imitation)")
     parser.add_argument("--lent", action="store_true", help="l'inférence d'avant (`PiloteCode.scorer`), pour comparer")
-    parser.add_argument("--inference", choices=("numpy", "torch"), default="numpy", help="la voie de `code_rapide`")
+    parser.add_argument("--inference", choices=("numpy", "torch", "complet"), default="numpy",
+                        help="la voie de `code_rapide` ; « complet » : pour un modèle à graphe, repropager tout le calque à chaque pas (témoin)")
     parser.add_argument("--tirer", type=int, default=0,
                         help="chaque tâche jouée N fois en TIRANT les choix (softmax des scores / `--temperature`), une graine par tirage : "
                              "des états que le glouton ne visite pas (les erreurs que le correcteur reprend)")
