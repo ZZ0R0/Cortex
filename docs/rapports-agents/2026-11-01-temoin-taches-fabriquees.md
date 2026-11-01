@@ -204,6 +204,27 @@ MOINS bien que « rien » sur ce critère (86 contre 126 au dev) : ses éditions
 - **La taille aide à peine** : 0,41 M → 2,1 M, 31 → 32 ; « compile » 151 → 168, « pytest » 86 → 98 au dev : le plus gros casse moins, il
   ne réussit pas plus.
 
+### 1.2 — Les calendriers longs : le 2,1 M progresse, le 0,41 M non
+
+Les deux premiers témoins se sont arrêtés quand la perte du dev baissait encore. Deux calendriers longs, sans arrêt anticipé (même jeu,
+même recette, cosinus sur toute la durée) :
+- **0,41 M, 60 époques** (`temoin-taches-04m-long60`, 28 min) : perte du dev 0,412 → **0,357**, jetons justes 92,6 → 93,0 % ; **31 / 367**
+  (dev 11, test 20), toujours les seuls noms vivants ; site par site : 5 appels justes sur 594, 2 définitions sur 110, 8 enveloppes sur 33.
+  (Un essai à 80 époques avec patience 8 s'est arrêté à l'époque 33, perte 0,64 : non mesuré.)
+- **2,1 M, 40 époques** (`temoin-taches-2m-long`, 35 min) : perte du dev 0,281 → **0,189**, jetons justes 94,8 → **96,8 %** ; **51 / 367**
+  (dev 16, test 35) : paramètre **13 / 110** (dev 3, test 10), renommage **3 / 87**, remplacement **4 / 33**, faute 0 / 82, ordre 0 / 15,
+  nom mort 31 / 40 (toujours les vivants). Site par site : **189 appels justes sur 594**, **80 définitions sur 110**, 59 occurrences
+  renommées sur 321, 33 appels remplacés sur 88, 7 enveloppes sur 33. En contrepartie, il casse plus : pytest vert 56 / 173 au dev
+  (« rien » : 126).
+
+**La réussite du témoin chute avec le nombre de sites ; celle du pilote non.** Témoin 2,1 M (40 époques), paramètre, par nombre d'appels
+N : N = 1, **4 / 15** ; N = 2 ou 3, **8 / 34** ; N = 4 à 7, **1 / 38** ; N ≥ 8, **0 / 23**. Remplacement : N = 1, 4 / 15 ; N ≥ 2, 0 / 18.
+Renommage : les 3 réussites sont des variables de module (`PONCTUATION`, `VERBES_MARIAGE`, `ORIGINES_JUSTE`, sur 46) ; **0 des 41 variables
+locales** — renommer une variable locale demande de ne pas toucher les variables du même nom des autres fonctions, ce que le témoin, qui
+lit un morceau à la fois, ne voit pas. Le pilote réussit 110 / 110 paramètres de N = 1 à 30 (§12.6 : la fenêtre ne grandit pas avec N,
+une sous-tâche par site) : chaque site raté par le témoin multiplie la probabilité d'échec ; une sous-tâche contrôlée par site ne le fait
+pas.
+
 ## 2. Trois sorties réelles du témoin 2,1 M, lues
 
 1. **La seule réussite hors des noms vivants** — dev, `paramètre:poc/ingestion/dates.py:annees_anciennes_apres_le_sujet`. Demande :
