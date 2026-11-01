@@ -1772,3 +1772,48 @@ Lecture : la cible (67,5 % sans la table) n'est pas atteinte ; le plafond l'est 
 sous le plafond ; 221 refus là où les deux politiques répondent, le dernier `follow` étant un parent ou un conjoint, la politique continuant
 souvent par une graphie). Ouvert `⬜` : le renforcement ; des démonstrations qui essaient la graphie avant de refuser ; des chemins à trois
 sorties (les 63 « none » du dev) ; la courbe de taille sans table ; une mesure d'éditabilité sans modifications cumulées.
+
+# 18. Takalaya contre texte, à taille égale, sur les tâches fabriquées : le témoin texte (1ᵉʳ novembre 2026) `✅` fait
+
+`✅` fait · `🔸` proposé · `⬜` ouvert. Codé par un sous-agent de l'assistant. Rapport complet :
+`docs/rapports-agents/2026-11-01-temoin-taches-fabriquees.md`. Code : `poc/temoin/taches.py`, `poc/temoin/mesurer_taches.py` ; tests
+`poc/tests/test_temoin_taches.py` (3). `poc/pilote/`, `poc/reflexion/` non modifiés.
+
+**De quoi on parle.** Sur les 100 vrais commits de Cortex, le pilote (§17) et le témoin texte (un petit modèle de langue sans takalaya,
+rapport `2026-11-01-temoin-sans-takalaya.md`) font tous les deux 0 : la mesure ne sépare rien. Ici, le témoin joue les **367 tâches
+fabriquées** où le pilote réussit 325 (§15.5 ; jeu v2, dev 173 + test 194, sans commits ni variantes à erreur), avec **le juge du pilote**
+(contrôle du but, compilation, pytest des fichiers de test de la tâche, issue juste pour faute / ordre / nom mort), appliqué au texte que
+le témoin écrit. Le témoin lit la demande en anglais (gabarit : « Add keyword-only parameter `strict` (no default) to `valeur_en_texte`
+and pass `strict=False` at every call. Defined in poc/code_python/convention.py. ») et **le texte de chaque fichier touché** (ce qui le
+favorise : le pilote doit trouver les fichiers et les sites) ; il écrit des éditions « lignes d'avant → lignes d'après » par morceau de
+512 jetons, fenêtre 2 048 (la forme du témoin des commits). Entraîné de zéro sur les 973 tâches de train du jeu plus 3 759 tâches des mêmes
+fabriques sur les fichiers du train ; textes d'après rendus par le solveur rejoué (998 / 998 suites d'actions identiques au jeu).
+
+**La comparaison, par famille** (réussies / tâches, dev + test) :
+
+| famille | pilote 0,41 M | témoin 0,41 M | témoin 2,1 M | ne rien changer | solveur (plafond) |
+|---|---|---|---|---|---|
+| paramètre | 110 / 110 | 0 | 1 | 0 | 110 |
+| renommage | 87 / 87 | 0 | 0 | 0 | 87 |
+| remplacement | 33 / 33 | 0 | 0 | 0 | 33 |
+| faute | 43 / 82 | 0 | 0 | 0 | 45 |
+| nom mort | 40 / 40 | 31 | 31 | 31 | 40 |
+| ordre | 12 / 15 | 0 | 0 | 0 | 15 |
+| **toutes** | **325 / 367** | **31** | **32** | **31** | **330** |
+
+Par côté : pilote dev 154 / 173, test 171 / 194 ; témoin 0,41 M 11 et 20 ; témoin 2,1 M 12 et 20 ; « ne rien changer » 11 et 20. Les 31
+noms morts « réussis » par le témoin sont les 31 noms vivants (garder est la bonne décision, comme pour « ne rien changer ») ; hors d'eux,
+**pilote 294 / 336, témoin 0 (0,41 M) et 1 (2,1 M)**. Le texte d'après posé et le plafond de la forme du témoin font 367 / 367 : le témoin
+n'est limité ni par sa forme de sortie ni par la fenêtre. Ce qui lui manque, lu sur ses sorties : trouver la définition à changer (39 des
+58 paramètres du dev), ne pas oublier un appel (16), ne pas renommer ailleurs (renommage : il ne tente rien, 3 tâches changées sur 87),
+trouver le site d'une faute (il inverse une autre comparaison). Ce que takalaya donne au pilote et pas au témoin : la liste exacte des sites
+(`appelants`, `lecteurs`), une sous-tâche par site contrôlée, les tests lancés pendant la tâche et la trace de l'échec.
+
+**Les commits les plus simples** (toutes leurs valeurs neuves sont un mot du message ou un identifiant / littéral du fichier d'avant ;
+mesures existantes, rien rejoué) : Cortex — 4 fichiers sur 331, aucun commit entier ; tous les systèmes 0. CommitPackFT test, fichiers dont
+l'arbre change (310) : témoin 2,1 M 3, 33,6 M 2, 0,41 M 0, pilote 0 (ses 3 réussites sont au dev de CommitPackFT, non mesuré par le
+témoin) — de l'ordre du bruit.
+
+**Réponse à « takalaya booste-t-il vraiment le code ? »** Sur les tâches où le but est donné et où il faut trouver tous les sites et les
+changer sans rien casser, oui, nettement, à taille égale (0,41 M) : 325 contre 31 (dont 31 « ne rien changer »). Sur les commits réels, où
+il faut deviner du code neuf depuis un message, ni l'un ni l'autre ne réussit encore : la question reste ouverte là.

@@ -192,6 +192,10 @@ MOINS bien que « rien » sur ce critère (86 contre 126 au dev) : ses éditions
 - **Faute et ordre : 0.** La faute demande de trouver UNE ligne fautive parmi ~35 morceaux sans autre indice que le nom d'un test ; le
   témoin 2,1 M change 17 des 82 fichiers fautifs, jamais la bonne ligne. Le pilote, lui, lance les tests, lit la trace et essaie des
   corrections (43 / 82, le solveur 45).
+- **Site par site** (chaque site vérifié seul par la fonction de contrôle du juge, `controles.controle_sites`, sur le texte produit) :
+  le témoin 2,1 M écrit juste **13 des 594 appels** des 110 paramètres et **32 des 110 définitions** ; 1 des 321 occurrences des 87
+  renommages ; 1 des 88 appels et 5 des 33 enveloppes des remplacements. Le 0,41 M : 1 appel, 12 définitions, 0 occurrence, 0 appel, 3
+  enveloppes. Le pilote, lui, réussit les 110 + 87 + 33 tâches entières.
 - **La taille aide à peine** : 0,41 M → 2,1 M, 31 → 32 ; « compile » 151 → 168, « pytest » 86 → 98 au dev : le plus gros casse moins, il
   ne réussit pas plus.
 
@@ -317,4 +321,21 @@ gabarit de demande, plus bavard, dépassait 64 jetons pour 702 tâches (tous les
 les 591 demandes encore coupées ne perdent que leur fin (« Defined in <chemin> » pour 226 paramètres, « everywhere, imported alongside »
 pour les remplacements).
 
-(en cours)
+## 5. Ce qui reste
+
+1. **Un témoin qui a les tests** : ici le témoin écrit en un coup, sans exécuter quoi que ce soit ; le pilote lance les tests pendant la
+   tâche, lit la trace et rembobine. Un témoin texte qui pourrait relancer pytest et réécrire (une boucle « écrire, tester, corriger » en
+   texte) serait la comparaison suivante, surtout pour la faute (43 / 82 pour le pilote, 0 ici).
+2. **Plus gros ou plus longtemps** : le 33,6 M du rapport du témoin n'est pas entraîné sur ces tâches (la demande ne le demandait pas) ;
+   la perte du dev baisse encore à la fin des calendriers courts (0,41 M : meilleure époque 25 / 29) — deux calendriers longs sont mesurés
+   au §1.2.
+3. **Le témoin ne voit qu'un morceau à la fois** : la définition et les appels d'une fonction sont dans des morceaux différents (souvent
+   des fichiers différents) ; un témoin qui lirait le fichier entier, ou une liste de sites donnée par un outil (`grep`), serait plus
+   juste pour lui — mais cet outil est précisément ce que takalaya donne au pilote (`appelants`, `lecteurs`).
+4. **Les commits** : aucune mesure ne sépare encore les deux systèmes sur les vrais commits (0 partout, y compris sur les commits simples
+   de Cortex : 4 fichiers, 0 commit entier).
+
+## 6. Commits (dépôt Cortex)
+
+21d046d (pas 1 : extraction, juge, commits simples) · 0aeb129 (pas 2 : témoins 0,41 M et 2,1 M mesurés) · et les commits de la suite
+(calendriers longs, rapport final).
