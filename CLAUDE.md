@@ -338,7 +338,17 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    CommitPackFT exclus, aussi comme sources de copie) ; partage 98 / 1 / 1 par fichier : train 1 014 046, dev 4 466, test 4 988, 0 fuite.
    **Borne (trous reconstructibles sans lettre libre) 94,8 % ; copie ancrée 89,9 % ; sans copie 62,1 %** ; CommitPackFT 85,8 %, stdlib et
    tiers 95,8 à 97,4 % ; irréductible = 70 % chaînes neuves. Lecteur `JeuDeTrous` 10 200 trous / s avec état (texte à trou, site, portée,
-   candidats) ; ids `pointé` globaux `base << 40 | id`. **P3-b (entraînement 2 / 8 / 30 M) attend le format d'actions de P1.** **M1 et M2 mesurés
+   candidats) ; ids `pointé` globaux `base << 40 | id`. **P3-b (entraînement 2 / 8 / 30 M) attend le format d'actions de P1.**
+   **takalaya D137–D146 faits (1er novembre, 22 h ; takalaya f4f5566, f683905 ; rapport `2026-11-01-takalaya-lectures-archive.md` ;
+   208 tests, clippy 0, Python 17 / 17 ; format `.rkyv` inchangé, toutes les bases lisibles)** : D137 `Archives` porte les lectures de
+   calque (entrées de schéma traduites par le nom entre bases, `localize_entry`) ; D138 la forme (`form_key`, `form_leaves`, `FormIndex`
+   sauvé à côté de la base, 24 octets / composé ; stdlib 797 859 composés en 656 ms, `nodes_of_form` 2 µs) ; D139 `search_words` (331 ms
+   la première fois puis 1,7 ms) ; D140 `parts_ordered` ; D141 `in_calque_many` ; D142 `visible_names(from, excluded)` et
+   `version_visible_names` (267 noms en 136 µs) ; D143 partiel : **P1 doit appeler `version_denote_in_calque` après la création d'un
+   `nom_importé`** (office réservé `office_nom` au prochain changement de format) ; D144 `nodes_at` (1,3 µs) ; D145 versions sur une
+   `Archive` : estimé une journée, NON codé (à décider) ; D146 exclusion d'un sous-arbre. **Module NON installé** : `.so` dans
+   `takalaya/code/target/dist/libtakalaya.so` ; installation (ancien → `takalaya.so.5c0eeda`) quand plus rien ne lit `poc/data/takalaya/`,
+   puis pytest 591, banc 28 559, `2wiki-contextes` resauvée identique (sha256 `77cdb015e7a6bc63`, déjà vérifié avec ce `.so`). **M1 et M2 mesurés
    (`2026-11-01-mesures-couverture-familles.md`, `poc/mesures/couverture_code.py`, `familles_commits.py`, 9 tests)** : valeurs neuves
    atteignables sans lettre libre (portée, bibliothèque, copie de forme, message, nom nouveau) **80,4 % dev / 81,6 % test / 78,8 % Cortex
    (seuil 85 % non atteint ; copie « ancrée » 75,5 %)** ; l'irréductible (19,6 %) est à 67 % des chaînes, littéraux édités, commentaires et
