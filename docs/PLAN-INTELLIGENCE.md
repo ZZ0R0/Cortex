@@ -156,13 +156,18 @@ le plateau. Un modèle de 30 M tient sur la carte avec 1 ms par pas.
 
 Chaque pas donne un chiffre avant tout code lourd. Les deux premiers ne dépendent d'aucune décision et sont lancés le 1ᵉʳ novembre.
 
-- **M1 — la couverture par pointage et copie** `🔸` lancé : sur CommitPackFT dev et les 100 commits de Cortex, part des valeurs
+- **M1 — la couverture par pointage et copie** `✅` fait (1ᵉʳ novembre) : sur CommitPackFT dev et les 100 commits de Cortex, part des valeurs
   neuves que l'on obtiendrait (a) par pointage d'un nom visible dans la portée, (b) par pointage d'un nœud de la bibliothèque standard
   et des modules importés, (c) par copie d'un nœud de même forme du corpus, (d) par un mot du message, (e) nom nouveau ; le reste est
   irréductible. Si (a)+(b)+(c)+(d) dépasse 85 %, §2.3 et §2.1 valent le coût.
-- **M2 — les familles d'opérations** `🔸` lancé : classer 2 000 commits de CommitPackFT par famille (mots du message et forme du
+  **Résultat** : (a)–(e) = 80,4 % des 7 108 valeurs neuves du dev (test 81,6 %, Cortex 78,8 % ; (a)–(d) seuls 70,0 / 71,7 / 71,7 %),
+  sous les 85 % ; reste surtout des chaînes neuves ou éditées et de la prose ; fichiers entièrement couverts 39,2 % (dev), 2,4 % (Cortex)
+  (`docs/rapports-agents/2026-11-01-mesures-couverture-familles.md`).
+- **M2 — les familles d'opérations** `✅` fait (1ᵉʳ novembre) : classer 2 000 commits de CommitPackFT par famille (mots du message et forme du
   diff) ; combien de familles couvrent 80 % des commits d'un fichier ; part des commits où la famille seule, avec les valeurs du
   message et du fichier, suffit à écrire le résultat.
+  **Résultat** : sur 2 000 commits, 12 sortes dominantes couvrent 80 % (ensembles exacts de sortes : 262 familles pour 80 %) ; les
+  familles `paramètre` / `renommage` / `remplacement` du plan 3 couvrent 2,0 % ; 767 / 2 000 commits ont toutes leurs valeurs en (a)–(e).
 - **P1 — la génération typée** `⬜` : remplacer la tête texte par « créer un nœud de type accepté » + pointage des trous + copie de
   forme ; mesure : imitation du morceau sur tâches fabriquées et CommitPackFT (cible > 80 %) ; boucle fermée sur les 100 commits de
   Cortex (cible : > 0 pytest vert, premier chiffre non nul).
