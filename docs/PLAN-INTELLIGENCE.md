@@ -1,6 +1,6 @@
 # PLAN-INTELLIGENCE — ce qui rend un modèle apte à coder, et comment le mettre dans takalaya (1ᵉʳ novembre 2026)
 
-État : **proposé** par l'assistant le 1ᵉʳ novembre 2026, en réponse à la demande de l'utilisateur : « isoler ce qui, dans les
+État : **validé par l'utilisateur le 1ᵉʳ novembre 2026** (P1 à P5 ; proposé le même jour par l'assistant), en réponse à la demande de l'utilisateur : « isoler ce qui, dans les
 modèles de langage performants sur la réflexion et le code, les rend plus intelligents et plus aptes à coder, puis intégrer ça dans
 notre système, couplé directement au raisonnement takalaya, en gardant le modèle d'une taille raisonnable. »
 
@@ -173,24 +173,71 @@ Chaque pas donne un chiffre avant tout code lourd. Les deux premiers ne dépende
   message et du fichier, suffit à écrire le résultat.
   **Résultat** : sur 2 000 commits, 12 sortes dominantes couvrent 80 % (ensembles exacts de sortes : 262 familles pour 80 %) ; les
   familles `paramètre` / `renommage` / `remplacement` du plan 3 couvrent 2,0 % ; 767 / 2 000 commits ont toutes leurs valeurs en (a)–(e).
-- **P1 — la génération typée** `⬜` : remplacer la tête texte par « créer un nœud de type accepté » + pointage des trous + copie de
+- **P1 — la génération typée** `🔸` validé le 1ᵉʳ novembre, lancé : remplacer la tête texte par « créer un nœud de type accepté » + pointage des trous + copie de
   forme + **édition d'un littéral existant** (M1 : +4,3 points) ; la prose (commentaires, docstrings, chaînes neuves) reste à une tête
   texte séparée, jouée en dernier et jamais sur le chemin du test ; mesure : imitation du morceau sur tâches fabriquées et CommitPackFT
   (cible > 80 %) ; boucle fermée sur les 100 commits de Cortex (cible : > 0 pytest vert, premier chiffre non nul) ; la part des 12 sortes
   dominantes de M2 que la génération typée sait écrire.
-- **P2 — la base de connaissance de code** `⬜` : ingérer la bibliothèque standard, **les paquets tiers et les modules du dépôt** (M1 :
+- **P2 — la base de connaissance de code** `🔸` validé le 1ᵉʳ novembre, lancé : ingérer la bibliothèque standard, **les paquets tiers et les modules du dépôt** (M1 :
   192 valeurs irréductibles du dev sont des noms importés tiers ou du dépôt, 52 des attributs tiers comme `models.CharField`), les
   modules importés par Cortex et CommitPackFT, et les fichiers de CommitPackFT en calques ; `chercher … in corpus` ; mesure : (b)+(c) de
   M1 après ingestion, avec la copie « ancrée » (une autre feuille égale) comme chiffre honnête (75,5 % aujourd'hui, contre 80,4 % en
   borne haute).
-- **P3 — le remplissage de trous à grande échelle** `⬜` : générateur de tâches depuis le corpus (cible 1 M de tâches), entraînement à
+- **P3 — le remplissage de trous à grande échelle** `🔸` validé le 1ᵉʳ novembre, attend P2 (le corpus) : générateur de tâches depuis le corpus (cible 1 M de tâches), entraînement à
   2 / 8 / 30 M, mesure du plateau (§3).
-- **P4 — hypothèse, tests, retour** `⬜` : K versions par tâche, tests comme faits, rembobinage ; démonstrations de mutation et de
+- **P4 — hypothèse, tests, retour** `🔸` validé le 1ᵉʳ novembre, lancé : K versions par tâche, tests comme faits, rembobinage ; démonstrations de mutation et de
   réparation ; puis renforcement sur « tests verts ». Mesure : pytest vert sur les 84 commits de Cortex avec tests (plafond 54).
-- **P5 — la demande et les tests comme spécification** `⬜` : tête de famille (M2), clés de recherche, conversation qui produit le
+- **P5 — la demande et les tests comme spécification** `🔸` validé le 1ᵉʳ novembre, attend P1 et P4 : tête de famille (M2), clés de recherche, conversation qui produit le
   test d'abord. Mesure : sur 100 demandes écrites par l'utilisateur en français avec leur test, part résolue.
 
 # 5. Ce qui est gardé tel quel
 
 Le pointage avec masques calculés par takalaya (0 action hors masque), les versions et le rembobinage, le juge par pytest et arbre
 syntaxique, le protocole partagé avec le témoin (`partage-commits-20261101.json`), le monde B (le modèle voit les noms).
+
+# 6. Ce qu'on retient de la mécanique des grands modèles (conversation de l'utilisateur, 1ᵉʳ novembre 2026) `✅` décidé
+
+L'utilisateur a apporté une description de ce qui, dans un grand modèle, permet de réfléchir puis de coder. Trois points en sont
+retenus et changent le plan ; chacun est donné avec ce qu'on aurait physiquement dans takalaya.
+
+## 6.1 — La réflexion est un brouillon externe : chez nous, le calque de tâche
+
+**Le mécanisme dans un grand modèle.** Un passage avant a une profondeur fixe (N couches) : un seul passage ne peut pas enchaîner un
+raisonnement arbitrairement long. La réflexion consiste à **écrire des jetons intermédiaires** qui redeviennent des entrées : le texte
+sert de brouillon externe, et chaque étape écrite permet un nouveau passage complet appuyé sur les précédentes. La profondeur fixe
+devient une longueur de calcul arbitraire.
+
+**La transposition.** Le pilote a la même contrainte : une décision par pas, un réseau de profondeur fixe. Son brouillon externe est
+le **calque de tâche**. Aujourd'hui il n'y écrit que des sous-tâches et des versions. Décidé : une action **`noter`** qui écrit un fait
+dans le calque de tâche — une hypothèse (« la fonction fautive est `valeur_en_texte` »), une étape de plan (« d'abord l'import, puis
+l'appel »), une valeur retenue (« le nom du paramètre : `strict` ») — et ce fait devient un élément pointable des états suivants.
+Cas concret : pour « add logging », le pilote note `module à importer : logging`, puis chaque pas suivant pointe cette note au lieu de
+la recalculer. Les démonstrations viennent du solveur, qui écrit son plan en notes avant d'agir. Différence avec le texte d'un grand
+modèle : la note est un nœud typé, lisible, déterministe, et le juge peut la vérifier (la note « fonction fautive » est juste ou non).
+Mesure : part des tâches où les notes du pilote sont justes ; gain sur les familles longues (faute 43 / 82, ordre 12 / 15).
+
+## 6.2 — Le renforcement sur récompense vérifiable, là où il y a de la marge
+
+**Le mécanisme.** Ce qui fait émerger « décomposer, revenir en arrière, vérifier » n'est pas l'imitation mais le renforcement sur des
+tâches à réponse vérifiable (tests qui passent) : on génère des trajectoires, on garde celles qui réussissent.
+
+**Ce que nos mesures disent.** Sur les tâches fabriquées, le renforcement ne gagne rien (+2,0 ± 2,6, 1ᵉʳ novembre) parce que
+l'imitation y est déjà au plafond du solveur (325 contre 330). Il n'a de sens que là où l'imitation échoue et où la vérification est
+réelle : les vrais commits avec tests (plafond 54 / 84, pilote 0), la famille faute. Décidé : le renforcement de P4 se fait sur ces
+jeux-là seulement, avec K trajectoires par tâche et les tests comme récompense, jamais sur les tâches fabriquées saturées.
+
+## 6.3 — La boucle générer, exécuter, lire l'erreur, corriger : « ce qui fait le plus de différence »
+
+**Le mécanisme.** Le retour du compilateur ou des tests réinjecté dans le contexte est un raisonnement externe ancré dans le réel ;
+en pratique c'est le levier principal des agents de code.
+
+**La transposition.** `lancer_tests` existe et rend des faits ; ce qui manque est (a) que le pilote soit **entraîné** sur des
+trajectoires qui lisent un test rouge et corrigent (démonstrations de mutation-réparation, §2.4 b), (b) que la trace d'erreur soit
+posée en faits pointables (fichier, ligne, exception, valeur attendue / obtenue) et non en texte, (c) les valeurs des variables au
+point d'échec (§2.5). Décidé : c'est le cœur du volet environnement de P4, lancé le 1ᵉʳ novembre dans `poc/reflexion/`.
+
+## 6.4 — Ce qu'on ne reprend pas
+
+Les têtes d'induction (suivre un identifiant, copier une signature) sont chez nous le pointage lui-même : exact par construction, rien
+à apprendre. La connaissance stockée dans les MLP est remplacée par la base (§2.1). La chaîne de pensée « pas toujours fidèle au calcul
+réel » n'a pas d'équivalent : une note est un nœud, elle est ce qu'elle dit.
