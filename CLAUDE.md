@@ -360,7 +360,18 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    **Cortex 100 commits : toujours 0 pytest, 0 arbre identique**, mais faible 85 % (54 avant), bon endroit 88–94 % (60–74), pas 69 (182),
    **4,9 ms par pas (28,3)** ; CommitPackFT non trivial 7 / 1 928 (2,2 M ; 2 / 2 410 avant), littéraux dictés par le message. Lecture : la
    génération typée tient là où la valeur existe de visible ; ce qui manque est la composition (ordre des opérations, type des objets,
-   noms et chaînes neuves, copie de forme → P3 / F4). **M1 et M2 mesurés
+   noms et chaînes neuves, copie de forme → P3 / F4).
+   **`docs/PLAN-FUSION.md` (proposé le 1er novembre à 22 h, après le constat de l'utilisateur : couplage réseau ↔ takalaya trop faible)** :
+   l'unité d'échange devient le nœud et son vecteur (vecteur de base = attribut du nœud dans un fichier `<base>.rkyv.vecteurs` lu en
+   mmap ; vecteur d'activation dans la version de la tâche), voisinage par lots, réseau = propagation sur le graphe réel (k tours,
+   attention par rôle), sortie = écriture, rien recalculé entre deux pas ; paramètres du réseau indépendants de la taille de la base
+   (0,5 à 5 M) ; pas F0 à F6. **F1 takalaya fait (23 h 05 ; takalaya 79d5a03 → f4f0983, D147–D149, 214 tests, Python 19 / 19 ;
+   `2026-11-01-plan-fusion-f1-takalaya.md`)** : D147 vecteurs (1 M × 128 : save 256 ms, 256 Mo ; ouverture 29 µs ; 2 000 vecteurs
+   71 µs), D148 `neighbors` / `neighbors_packed` (2 000 composés 0,35 ms ; 2 000 fonctions riches avec entrantes 7,5 ms), D149 versions
+   sur une `Archive` (`open_version` 208 ns, `version_occurrence_in` 192 µs, `version_operations` à rejouer à la place de `fold_into`).
+   **MODULE INSTALLÉ dans le `.venv` le 1er novembre à 23 h 10** (ancien en `site-packages/takalaya.so.5c0eeda` ; remplacement atomique
+   par `mv`, les processus déjà lancés gardent l'ancien) ; `2wiki-contextes` resauvée identique (`77cdb015e7a6bc63`) ; pytest et banc en
+   vérification. **F0 + F2 lancés à 22 h 50 (Fable, `poc/pilote/code_graphe.py`)** : ablation des traits, puis encodeur par propagation. **M1 et M2 mesurés
    (`2026-11-01-mesures-couverture-familles.md`, `poc/mesures/couverture_code.py`, `familles_commits.py`, 9 tests)** : valeurs neuves
    atteignables sans lettre libre (portée, bibliothèque, copie de forme, message, nom nouveau) **80,4 % dev / 81,6 % test / 78,8 % Cortex
    (seuil 85 % non atteint ; copie « ancrée » 75,5 %)** ; l'irréductible (19,6 %) est à 67 % des chaînes, littéraux édités, commentaires et
