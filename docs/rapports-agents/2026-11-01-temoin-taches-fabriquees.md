@@ -196,6 +196,11 @@ MOINS bien que « rien » sur ce critère (86 contre 126 au dev) : ses éditions
   le témoin 2,1 M écrit juste **13 des 594 appels** des 110 paramètres et **32 des 110 définitions** ; 1 des 321 occurrences des 87
   renommages ; 1 des 88 appels et 5 des 33 enveloppes des remplacements. Le 0,41 M : 1 appel, 12 définitions, 0 occurrence, 0 appel, 3
   enveloppes. Le pilote, lui, réussit les 110 + 87 + 33 tâches entières.
+- **Ce n'est pas un défaut de généralisation : le témoin ne refait même pas ses tâches d'entraînement.** Sur 120 tâches du train du jeu
+  (paramètre 64, renommage 43, remplacement 13, tirées une sur huit ; contrôle du but seulement), le 0,41 M en réussit 0 et le 2,1 M 3.
+  Le pilote, sur les 973 tâches du train, en réussit 915 (§15.5). Ce qui manque au témoin est d'écrire juste, morceau par morceau, ce
+  qu'il a pourtant vu : au jeton près, son dev « forcé par l'enseignant » est à 92,6 % (0,41 M) et 94,8 % (2,1 M) — une ligne de 50 jetons
+  recopiée à 94,8 % par jeton, si les erreurs étaient indépendantes, serait juste une fois sur 14 (0,948⁵⁰ = 0,069).
 - **La taille aide à peine** : 0,41 M → 2,1 M, 31 → 32 ; « compile » 151 → 168, « pytest » 86 → 98 au dev : le plus gros casse moins, il
   ne réussit pas plus.
 
