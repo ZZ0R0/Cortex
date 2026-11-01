@@ -65,7 +65,37 @@ Sur **CommitPackFT** (un fichier par commit, pas de dépôt, donc pas de tests) 
 
 ### 0.5 — La forme de la sortie du témoin (choisie pour le favoriser)
 
-(à compléter au fil du travail : éditions « texte d'avant → texte d'après » par morceau du fichier, fenêtre)
+**Pourquoi pas le fichier entier.** Un fichier `M` de Cortex fait en médiane 19 morceaux de 512 jetons (moyenne 29, max 90 ; le
+tokeniseur du témoin, appris sur CommitPackFT, fait 2,2 octets par jeton sur le code de Cortex) : aucun petit modèle ne lit ni ne recopie
+un tel fichier d'un bloc. Un fichier de CommitPackFT, lui, fait au plus 2 937 caractères avant (médiane 653).
+
+**La forme retenue** (`poc/temoin/editions.py`) : le fichier d'avant est coupé en **morceaux** de lignes entières, au plus 512 jetons
+chacun. Pour chaque morceau, le modèle lit `<chemin> chemin <msg> message <code> morceau <edit>` et écrit des **éditions**
+`<old> lignes d'avant <new> lignes d'après </e>`, puis `<fin>` (un morceau à ne pas toucher : `<fin>` seul). Chaque édition est posée sur
+le texte d'avant : son ancien est cherché au début d'une ligne à partir du début du morceau (puis de la fin de l'édition précédente du
+même morceau), et remplacé. Le modèle n'a donc à recopier que les lignes qu'il change.
+
+Exemple réel (CommitPackFT, `capybaralet/fuel`, `setup.py`, « Add fuel-download to installed scripts ») : un morceau ; sortie attendue
+`<old>    scripts=['bin/fuel-convert'],\n<new>    scripts=['bin/fuel-convert', 'bin/fuel-download'],\n</e><fin>`.
+
+**Les éditions de référence** sont tirées de `difflib` ligne à ligne ; une insertion pure prend la ligne d'au-dessus comme ancrage ; un
+ancien qui apparaît plus tôt dans le morceau est allongé d'une ligne jusqu'à être trouvé à sa place. Vérifié : appliquées au texte d'avant,
+elles redonnent le texte d'après **octet pour octet sur les 331 fichiers de Cortex et sur les 35 513 + 738 fichiers de CommitPackFT train
+et dev** (0 référence inexacte).
+
+**La fenêtre** : 2 048 jetons par morceau, lus + écrits : chemin ≤ 24, message ≤ 64, morceau ≤ 512, le reste (≥ 1 440) pour les éditions.
+Le modèle d'interaction s'arrête à 1 024 positions ; avec 1 024, seuls 21 commits de Cortex sur 100 ont des éditions de référence qui
+tiennent dans la fenêtre ; avec 2 048, 62 (fichiers : 137 → 268 sur 331). C'est **le plafond de la forme** : 38 commits de Cortex ont un
+morceau dont les éditions dépassent 1 440 jetons (une fonction neuve de 200 lignes) ; aucun témoin de cette forme ne peut les réussir.
+
+**L'entraînement** : chaque fichier de CommitPackFT train est coupé deux fois, en morceaux de 512 et de 160 jetons, pour que le modèle
+voie aussi des morceaux à ne pas toucher (un fichier de CommitPackFT tient presque toujours en un morceau, un fichier de Cortex en fait
+une vingtaine). Jeu (`poc/temoin/jeu.py`) : 110 830 exemples dont 35 813 sans édition, 28,9 M jetons dont 7,9 M d'éditions (la perte ne
+porte que sur ceux-là) ; dev 2 320 exemples. Tokeniseur : BPE au niveau de l'octet de 4 096 jetons, la recette du modèle d'interaction,
+appris sur CommitPackFT train seul (aucun texte de Cortex).
+
+**Le message** : les messages de Cortex sont en français, ceux de CommitPackFT en anglais ; le témoin n'a jamais lu de français. C'est la
+condition du pilote aussi (il n'a jamais vu de commit), mais le pilote, lui, n'apprend rien des mots du message.
 
 ## 1. Les chiffres bruts
 
