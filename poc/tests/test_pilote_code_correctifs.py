@@ -3,8 +3,8 @@
 
 Ce qu'on vérifie, sur le petit projet des tests du pilote (`pkg/a.py`, `pkg/b.py`, fixtures de `test_pilote_code.py`) :
 (1) « masque » : dans l'appel neuf de la tâche paramètre (`double(…, strict=False)`), une fois le mot-clé neuf placé en `mot_clé#1`, il
-n'est plus une cible d'un `mot_clé#2` (sans le correctif, il l'est : c'est le trou) ; et chaque action du solveur se lit toujours en
-choix (le correctif n'ôte aucune cible de démonstration) ;
+n'est plus une cible d'un `mot_clé#2` — reporté dans `code_etat._cibles_du_role` le 1ᵉʳ novembre (P1) : vrai avec et sans le correctif à
+l'exécution ; et chaque action du solveur se lit toujours en choix (le correctif n'ôte aucune cible de démonstration) ;
 (2) « precedent » : à une décision dont deux candidats portent la même clé (la valeur `interne` de `résolution` : le symbole connu et
 l'attribut lu sur l'appel visible), `scorer` rend les mêmes scores, et le vecteur de chaque candidat devient celui du premier de même clé
 — celui qui entre dans la décision suivante à l'imitation (`cibles[0]`) ;
@@ -110,7 +110,9 @@ def test_le_masque_ne_place_pas_deux_fois_le_meme_noeud(monde, outils):
         retirer_correctifs()
         c = Constructeur(env, vu["etat"])
         neuf = jusqu_au_mot_cle(c, vu["sorte"], vu["cles"])
-        assert neuf in cibles_d_un_second_mot_cle(c), "sans le correctif, le trou : le même mot-clé est une cible de mot_clé#2"
+        # le correctif « masque » est reporté dans `code_etat.Constructeur._cibles_du_role` (1ᵉʳ novembre, P1) : le trou est bouché même
+        # sans `appliquer_correctifs` ; le correctif à l'exécution reste équivalent
+        assert neuf not in cibles_d_un_second_mot_cle(c), "le trou : le même mot-clé est une cible de mot_clé#2"
         appliquer_correctifs("masque")
         c = Constructeur(env, vu["etat"])
         neuf = jusqu_au_mot_cle(c, vu["sorte"], vu["cles"])

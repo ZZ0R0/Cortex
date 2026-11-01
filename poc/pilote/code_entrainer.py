@@ -112,6 +112,38 @@ def evaluer(reseau, pas: list[dict], appareil, lot: int = 256) -> dict:
             "actions justes %": round(100 * total["actions justes"] / max(1, total["actions"]), 3)}
 
 
+def evaluer_par_decision(reseau, pas: list[dict], appareil, vocabulaire: dict, lot: int = 256) -> dict:
+    """La justesse de l'imitation par sorte de décision (dev forcé par l'enseignant) : pour chaque décision, le candidat de plus haut
+    score est-il une cible ? Groupé par (sorte de décision, symbole de contexte) : « valeur / attr:nom », « valeur / mot:texte » (un
+    morceau d'un texte libre), « source / mot:éditer », « rang / mot:coupe »… Rend {clé: [justes, total]}."""
+    from pilote.code_etat import DECISIONS
+    symboles = vocabulaire["symboles"]
+    reseau.eval()
+    comptes: dict[str, list[int]] = {}
+    with torch.no_grad():
+        for k in range(0, len(pas), lot):
+            morceau = pas[k:k + lot]
+            l = assembler(morceau, appareil)
+            scores, _ = reseau.scores_du_lot(l)
+            g = l["groupe"]
+            B, D = l["sortes"].shape
+            G = B * D
+            plus_haut = torch.full((G,), -1e9, device=scores.device, dtype=scores.dtype).scatter_reduce(0, g, scores, "amax")
+            pris = (scores >= plus_haut[g]) & (l["cible"] > 0)
+            juste = (torch.zeros(G, device=scores.device).index_add(0, g, pris.float()) > 0).reshape(B, D).cpu().numpy()
+            sortes, contextes, masque = l["sortes"].cpu().numpy(), l["contextes"].cpu().numpy(), l["masque_d"].cpu().numpy()
+            for b in range(B):
+                for j in range(D):
+                    if not masque[b, j]:
+                        continue
+                    cle = f"{DECISIONS[sortes[b, j]]} / {symboles[contextes[b, j]] if contextes[b, j] else '-'}"
+                    c = comptes.setdefault(cle, [0, 0])
+                    c[0] += int(juste[b, j])
+                    c[1] += 1
+    reseau.train()
+    return dict(sorted(comptes.items(), key=lambda x: -x[1][1]))
+
+
 def main() -> None:
     from pilote.code_modele import construire, parametres
     parser = argparse.ArgumentParser(description="l'imitation du pilote sur le code")
@@ -130,6 +162,7 @@ def main() -> None:
                         help="des dossiers de corrections (`code_correcteur.py`) : leurs pas s'ajoutent à ceux du train")
     parser.add_argument("--repeter-corrections", type=int, default=1, help="chaque pas de correction compté autant de fois")
     parser.add_argument("--depart", type=Path, default=None, help="un modèle dont partir (même configuration) au lieu de poids tirés")
+    parser.add_argument("--par-decision", action="store_true", help="à la fin, la justesse du meilleur modèle par sorte de décision sur le dev")
     arguments = parser.parse_args()
     random.seed(arguments.graine)
     np.random.seed(arguments.graine)
@@ -194,6 +227,11 @@ def main() -> None:
                        MODELES / f"{nom}.pt")
     journal["secondes"] = round(time.perf_counter() - debut)
     journal["meilleur dev actions justes %"] = meilleur
+    if arguments.par_decision:
+        d = torch.load(MODELES / f"{nom}.pt", map_location=appareil, weights_only=False)
+        reseau.load_state_dict(d["état"])
+        journal["dev par décision (justes, total)"] = evaluer_par_decision(reseau, dev, appareil, vocabulaire)
+        print(json.dumps(journal["dev par décision (justes, total)"], ensure_ascii=False)[:3000], flush=True)
     MESURES.mkdir(parents=True, exist_ok=True)
     (MESURES / f"pilote.{nom.removeprefix('pilote-')}.entrainement.json").write_text(json.dumps(journal, ensure_ascii=False, indent=1),
                                                                                     encoding="utf-8")

@@ -209,8 +209,10 @@ def juger_fichier(rendu: str, avant: str, apres: str) -> dict:
     a = arbre(rendu)
     compile_ = a is not None
     differe = rendu != avant
-    identique = compile_ and a == arbre(apres)
+    apres_a = arbre(apres)
+    identique = compile_ and a == apres_a
     return {"compile": compile_, "diffère": differe, "ast identique": identique, "faible": compile_ and differe,
+            "trivial": arbre(avant) == apres_a,          # l'arbre d'avant est déjà celui d'après : un commit de commentaires
             "octets rendus": len(rendu.encode("utf-8")), "octets après": len(apres.encode("utf-8"))}
 
 
@@ -448,7 +450,12 @@ def resumer_fichiers(bilans: list[dict]) -> dict:
     for split in sorted({b["split"] for b in bilans}):
         bs = [b for b in bilans if b["split"] == split]
         n = len(bs)
-        sortie[split] = {"fichiers": n, "ast identique": sum(b["ast identique"] for b in bs), "compile": sum(b["compile"] for b in bs),
+        sortie[split] = {"fichiers": n, "ast identique": sum(b["ast identique"] for b in bs),
+                         # un commit « réel non trivial » : l'arbre d'avant diffère de celui d'après (pas un commit de commentaires ou de
+                         # mise en forme, que « ne rien changer » réussit aussi ; rapport des commits §3, point 1)
+                         "ast identique non trivial": sum(b["ast identique"] and not b.get("trivial", False) for b in bs),
+                         "fichiers triviaux (arbre d'avant = arbre d'après)": sum(bool(b.get("trivial", False)) for b in bs),
+                         "compile": sum(b["compile"] for b in bs),
                          "diffère de l'avant": sum(b["diffère"] for b in bs), "faible (diffère et compile)": sum(b["faible"] for b in bs),
                          "bon endroit": sum(bool(b.get("bon endroit")) for b in bs),
                          "portées nommées dans le message / portées": [sum(len(b.get("portées nommées dans le message", [])) for b in bs),

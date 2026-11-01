@@ -47,6 +47,7 @@ TYPES_DE_PROSE = ("commentaire", "commentaire_de_fin")
 PORTEE_MAX = 160              # candidats de la portée au plus (un gros fichier a des centaines de symboles : les plus proches d'abord)
 FICHIER_MAX = 96              # valeurs du fichier d'avant au plus, par type et clé
 BIBLIOTHEQUE_MAX = 160
+RESERVE_TYPEE = 96            # places gardées aux candidats typés quand les constantes du vocabulaire rempliraient la liste
 NATIFS_COURANTS = frozenset(("__name__", "__file__", "__doc__", "None", "True", "False", "len", "str", "int", "float", "bool", "list",
                              "dict", "set", "tuple", "range", "print", "isinstance", "open", "super", "Exception", "ValueError",
                              "TypeError", "KeyError", "enumerate", "zip", "sorted", "min", "max", "sum", "any", "all", "getattr",
@@ -422,8 +423,10 @@ class ConstructeurTypee(ConstructeurTexte):
         type_, sorte = type_en_cours(self), sorte_du_litteral(self)
         if self.sorte == "op:renommer":
             type_ = "nom"
-        # l'ordre fixe ce qui survit à la borne (`CANDIDATS_MAX`) : les valeurs du but, les noms visibles, les candidats typés, puis les
-        # constantes du vocabulaire (242 `val:nom=…` dans le vocabulaire des commits : avant elles, les noms visibles étaient coupés)
+        # l'ordre fixe ce qui survit à la borne (`CANDIDATS_MAX`) : les valeurs du but, les noms visibles, les constantes du vocabulaire,
+        # les candidats typés ; quand tout ne tient pas, les typés gardent au moins `RESERVE_TYPEE` places et les constantes le reste (242
+        # `val:nom=…` dans le vocabulaire des commits : avant elles coupaient les noms visibles ; mises après les typés, elles perdaient
+        # `kwargs` et `args`, les noms des enveloppes des tâches fabriquées : 165 pas exclus)
         sortie = [Candidat(("valeur", texte), element=k, texte=texte) for _, texte, k in self.etat.valeurs
                   if fin_permise(cle, type_, sorte, texte)]
         attendus = {"attr:nom", "mot:nom"} if cle in CLES_IDENTIFIANT else {"attr:" + cle}
@@ -431,15 +434,20 @@ class ConstructeurTypee(ConstructeurTexte):
             if c.symbole in attendus and c.texte is not None and fin_permise(cle, type_, sorte, c.texte):
                 sortie.append(c)
         vus = {c.texte for c in sortie}
-        for c in self.candidats_types(cle, type_, sorte):
-            if c.texte not in vus:
-                vus.add(c.texte)
-                sortie.append(c)
+        constantes, types = [], []
         for texte in self.v.constantes.get(cle, []):
             if texte not in vus and fin_permise(cle, type_, sorte, texte):
                 vus.add(texte)
-                sortie.append(Candidat(("valeur", texte), symbole=f"val:{cle}={texte}", texte=texte))
-        sortie = sortie[:CANDIDATS_MAX - 2]
+                constantes.append(Candidat(("valeur", texte), symbole=f"val:{cle}={texte}", texte=texte))
+        for c in self.candidats_types(cle, type_, sorte):
+            if c.texte not in vus:
+                vus.add(c.texte)
+                types.append(c)
+        place = CANDIDATS_MAX - 2 - len(sortie)
+        if len(constantes) + len(types) > place:
+            n_types = min(len(types), max(RESERVE_TYPEE, place - len(constantes)))
+            constantes, types = constantes[:max(0, place - n_types)], types[:n_types]
+        sortie = (sortie + constantes + types)[:CANDIDATS_MAX - 2]
         if not self.avec_texte:
             return sortie
         prose = type_ in TYPES_DE_PROSE and cle == "texte"

@@ -55,7 +55,7 @@ LARGEUR_LIGNE = 1 + SYMBOLES_PAR_ELEMENT + CATEGORIES + 1 + NOM_MAX + TEXTE_MAX
 RETOURS_LUS = 4
 RESULTATS_LUS = 3
 ELEMENTS_MAX = 160
-CANDIDATS_MAX = 256
+CANDIDATS_MAX = 384        # 256 jusqu'au 1ᵉʳ novembre ; les valeurs typées (`code_typee.py`) s'ajoutent aux 182 à 248 constantes `nom`
 RANGS_D_ATTRIBUT = 4       # les rangs proposés pour changer une valeur d'un attribut ordonné dans une copie
 PARTIES_MAX = 24           # au plus 24 parties (et 24 changements de copie) dans une action : au-delà, seul FIN reste
 
