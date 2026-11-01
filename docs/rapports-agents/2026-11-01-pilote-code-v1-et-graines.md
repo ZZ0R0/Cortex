@@ -166,7 +166,9 @@ résidents par ouvrier) et les deux boucles de départ de la graine 2 tournaient
 (`serie.sh` : renforcement de la graine 1, sa boucle, renforcement de la graine 0, sa boucle, boucles de départ de la graine 2, son
 renforcement, sa boucle). Coût : ~27 min de la première itération de chaque renforcement (aucune itération n'était finie) et ~27 min des
 boucles de la graine 2 ; la série dure plus longtemps (moitié moins d'ouvriers, une étape à la fois). Les graines des tirages ne
-dépendent pas du nombre d'ouvriers : les épisodes sont les mêmes.
+dépendent pas du nombre d'ouvriers : les épisodes sont les mêmes (sauf ceux qu'arrête la borne de 300 s par épisode, qui dépend de
+la charge). À 14 h 52, machine calme (charge 10, 41 Go disponibles) : les boucles de départ de la graine 2 (8 ouvriers) tournent à côté
+du renforcement en cours (8 ouvriers) ; jamais deux renforcements à la fois.
 
 (résultats ci-dessous, au fil du travail)
 
