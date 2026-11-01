@@ -132,6 +132,27 @@ pas).
   ne s'y trouvent presque jamais), dont 5 + 7 dans une bonne unité ; CommitPackFT : 56 / 1 723 à arbre identique (3 de plus que « rien »),
   4 textes identiques, 151 fichiers changés dont 106 dans une bonne unité.
 
+### 2.3 bis — Les 4 commits passés de vert à rouge au plafond « commit entier » (82 / 84 le 28 octobre → 78 / 84)
+
+Le 28 octobre, `tests exécutables` du résumé du jeu git donnait c335b48 et 997e606 rouges ; ils le sont toujours. Les 4 nouveaux rouges,
+relancés seuls (`git archive <sha> poc`, la commande du commit avec `-x --tb=short`, module takalaya actuel du `.venv`) :
+
+| commit | test en échec | première ligne d'erreur |
+|---|---|---|
+| dcff5a6 | `test_ingestion.py::test_evenements_negation_et_liens` (l. 38) | `assert nie is not None and t.is_negated(nie)` → `E   assert (None is not None)` |
+| 54d66df | le même test | la même ligne |
+| 1f6565a | `test_ecriture.py::test_refus_comptes_par_motif` (l. 119) | `E   AssertionError: {}` (`ing.lien("cat", "polarité", "dog")` n'est plus refusé) |
+| 8cf0d7e | `test_ingestion.py::test_ingestion_parallele_donne_la_meme_base` | `ingestion/vers_takalaya.py:644: e = self.base.event(…)` → `E   TypeError: 'NoneType' object cannot be interpreted as an integer` (`while processing 'parts'`) |
+
+**La cause, la même pour les quatre : un test d'un ancien commit qui dépend d'une API changée, pas une régression.** Depuis takalaya
+D79–D86 (28 octobre), le vocabulaire de la prose (`polarité`, `non`…) n'est plus réservé dans le noyau : il est rangé dans le calque
+`schéma:prose`, créé au premier `event` ou par `prose()`. Vérifié sur le module actuel : `Takalaya("en", **FAMILLES).vocabulary_id("polarité")`
+→ `None` avant `prose()`, `42` après (`non` : `None` puis `61`). Le code de ces anciens commits lit `vocabulary_id("polarité")` avant tout
+événement (dcff5a6, 54d66df : dans le test ; 8cf0d7e : `Ingestion.__init__`, l. 513, donc une partie `(None, None)` passée à `event`) ;
+et 1f6565a attend un refus de takalaya parce que `polarité` était un rôle réservé qui n'acceptait que son vocabulaire — ce n'est plus un
+rôle réservé, le lien est accepté. CLAUDE.md (point 7 du point de reprise) consigne déjà cette conséquence (« `prose()` avant
+`vocabulary_id("polarité")` »). Ces 4 commits restent dans la mesure : ils sont rouges pour tous les systèmes, plafonds compris.
+
 ### 2.4 — Les témoins entraînés (12 h 05)
 
 - `temoin-04m` (0,41 M) : 40 époques (cosinus complet), 14 min, perte dev 1,269, jetons justes au dev 75,1 % (forcé par l'enseignant).
