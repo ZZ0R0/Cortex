@@ -189,3 +189,23 @@ def test_le_tirage_rend_le_premier_de_meme_cle():
         assert choisir([-50.0, -50.0, 50.0]) == 0           # le troisième tiré, rendu comme le premier de sa clé
     finally:
         retirer_correctifs()
+
+
+def test_les_cibles_tirees_suivent_les_decisions():
+    """`code_renforcer.cibles_des_pas` : les cibles gardées par `choisir` (la sorte, puis chaque décision à plusieurs candidats) se
+    rangent sous les décisions des pas ; une décision forcée a pour cible son seul candidat ; un désaccord rend rien ; `en_exemple` en
+    fait les cibles de la perte (la première est le candidat dont le vecteur est entré dans la décision suivante)."""
+    import numpy as np
+    from pilote.code_renforcer import cibles_des_pas, en_exemple
+    c = lambda n: np.zeros((n, 4), dtype=np.int32)  # noqa: E731
+    lignes = np.zeros((2, 40), dtype=np.int32)
+    pas = [(lignes, [(0, 0, c(3), 1), (5, 0, c(4), 0), (6, 0, c(1), 0), (7, 0, c(2), 1)], []),
+           (lignes, [(0, 0, c(1), 0)], [])]
+    tirees = [[1], [0, 3], [1], [0]]
+    cibles = cibles_des_pas(pas, tirees)
+    assert cibles == [[[1], [0, 3], [0], [1]], [[0]]]
+    assert cibles_des_pas(pas, [[1], [2], [1], [0]]) is None           # le choix gardé n'est pas la première cible
+    assert cibles_des_pas(pas, tirees[:3]) is None                      # un appel de moins
+    e = en_exemple((*pas[0], cibles[0]), 0.5)
+    assert [d[3] for d in e["decisions"]] == [[1], [0, 3], [0], [1]] and e["poids"] == 0.5
+    assert [d[3] for d in en_exemple(pas[0], 1.0)["decisions"]] == [[1], [0], [0], [1]]

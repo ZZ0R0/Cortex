@@ -391,6 +391,16 @@ def canonique(i: int) -> int:
     return next(k for k, c in enumerate(d.candidats) if c.cle == cle)
 
 
+def memes_cles(i: int) -> list[int]:
+    """Les indices des candidats de même clé que le candidat i de la décision en cours, le premier en tête ([i] hors du correctif
+    « precedent »)."""
+    d = _DECISION[0]
+    if "precedent" not in _CORRECTIFS or d is None or i >= len(d.candidats):
+        return [i]
+    cle = d.candidats[i].cle
+    return [k for k, c in enumerate(d.candidats) if c.cle == cle]
+
+
 def appliquer_correctifs(noms: str | set[str]) -> set[str]:
     """Bouche les trous nommés (« precedent », « masque » ; voir plus haut) dans les classes de `code_etat` et `code_rapide`, pour ce
     processus et ceux qu'il crée par fork. Idempotent ; rend l'ensemble appliqué."""

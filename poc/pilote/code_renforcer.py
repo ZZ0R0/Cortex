@@ -42,6 +42,9 @@ MODELES = RACINE_POC / "data" / "modeles"
 MESURES = RACINE_POC / "data" / "mesures"
 PENALITE = 0.001
 _ETAT: dict = {}
+# avec le correctif « precedent » : pour chaque appel de `choisir` (la sorte, puis chaque décision à plusieurs candidats), les indices
+# des candidats de la clé tirée — la cible du pas à l'imitation, comme pour une démonstration (`code_entrainer.assembler`)
+_CIBLES_TIREES: list[list[int]] = []
 
 
 def graine(*morceaux) -> int:
@@ -54,12 +57,34 @@ def tireur(g: int, temperature: float = 1.0):
     gen = torch.Generator().manual_seed(g)
 
     def choisir(scores) -> int:
-        from pilote.code_correcteur import canonique
+        from pilote.code_correcteur import memes_cles
         p = torch.softmax(torch.as_tensor(np.asarray(scores, dtype=np.float32)) / temperature, -1)
         # avec le correctif « precedent » (`code_correcteur.appliquer_correctifs`) : le premier candidat de même clé — la même action,
-        # et la trace garde le candidat dont le vecteur entre dans la décision suivante, comme à l'imitation
-        return canonique(int(torch.multinomial(p, 1, generator=gen)))
+        # et la trace garde le candidat dont le vecteur entre dans la décision suivante, comme à l'imitation ; les autres candidats de
+        # la clé sont gardés à part (`_CIBLES_TIREES`) : la perte compte la probabilité de la clé, pas celle d'un seul de ses candidats
+        cibles = memes_cles(int(torch.multinomial(p, 1, generator=gen)))
+        _CIBLES_TIREES.append(cibles)
+        return cibles[0]
     return choisir
+
+
+def cibles_des_pas(pas: list, tirees: list[list[int]]) -> list | None:
+    """Les cibles de chaque décision de chaque pas tiré : celles de `_CIBLES_TIREES` dans l'ordre des appels de `choisir` (la sorte, puis
+    chaque décision à plusieurs candidats ; une décision forcée n'appelle pas `choisir` : sa cible est son seul candidat). Rien si les
+    comptes ne s'accordent pas (alors la cible est le choix seul)."""
+    sortie, k = [], 0
+    for lignes, choix, hors in pas:
+        cibles = []
+        for j, (_, _, cands, i) in enumerate(choix):
+            if j > 0 and len(cands) == 1:
+                cibles.append([0])
+                continue
+            if k >= len(tirees) or tirees[k][0] != i:
+                return None
+            cibles.append(tirees[k])
+            k += 1
+        sortie.append(cibles)
+    return sortie if k == len(tirees) else None
 
 
 def jouer_tire(travail: dict) -> bytes:
@@ -80,6 +105,7 @@ def jouer_tire(travail: dict) -> bytes:
         return zlib.compress(pickle.dumps(sortie))
     env = Environnement(monde, tache, lanceur_de_tests=tests)
     try:
+        _CIBLES_TIREES.clear()
         b = episode(env, _ETAT["pilote"], choisir=tireur(travail["graine"], _ETAT.get("température", 1.0)), mesurer_jetons=False,
                     pas_max=_ETAT.get("pas_max"), temps_max=_ETAT.get("temps_max", 600.0))
         reussie = b["réussie"] and critere(tache["famille"], issue(env, tache))
@@ -87,6 +113,11 @@ def jouer_tire(travail: dict) -> bytes:
                        "récompense": float(reussie) - PENALITE * b["pas"],
                        "pas": [p["choix"] for p in b["trajectoire"] if p.get("choix") and p["choix"][1]],
                        "actions": [p["action"] for p in b["trajectoire"]]})
+        tous = [p["choix"] for p in b["trajectoire"] if p.get("choix") and p["choix"][1]]
+        cibles = cibles_des_pas(tous, _CIBLES_TIREES)
+        sortie["cibles accordées"] = cibles is not None
+        if cibles is not None:
+            sortie["pas"] = [(*x, c) for x, c in zip(tous, cibles)]
     except Exception as e:  # noqa: BLE001 — compté
         sortie["exception"] = f"{type(e).__name__}: {str(e)[:150]}"
     finally:
@@ -97,8 +128,9 @@ def jouer_tire(travail: dict) -> bytes:
 def en_exemple(pas, avantage: float) -> dict:
     """Un pas tiré en exemple au format de `code_entrainer.assembler` : chaque décision avec ses candidats et, pour cible, le choix tiré ;
     plus le poids (l'avantage de l'épisode)."""
-    lignes, choix, hors = pas
-    decisions = [(sorte, contexte, cands, [i]) for sorte, contexte, cands, i in choix]
+    lignes, choix, hors, *cibles = pas
+    cibles = cibles[0] if cibles else [[i] for *_, i in choix]
+    decisions = [(sorte, contexte, cands, c) for (sorte, contexte, cands, _), c in zip(choix, cibles)]
     h = np.concatenate(hors) if hors else np.zeros((0, lignes.shape[1]), dtype=np.int32)
     return {"lignes": lignes, "hors": h, "decisions": decisions, "poids": avantage}
 
@@ -233,6 +265,7 @@ def main() -> None:
             r = pickle.loads(zlib.decompress(brut)) if brut is not None else {"travail": travail, "récompense": 0.0, "réussie": False,
                                                                                 "pas": [], "nombre de pas": 0, "exception": "délai"}
             exceptions += bool(r["exception"])
+            bilan["pas aux cibles non accordées"] += 0 if r.get("cibles accordées", True) else len(r["pas"])
             if en_cours and en_cours[0]["travail"]["tâche"] != travail["tâche"]:
                 clore(en_cours)
                 en_cours = []
