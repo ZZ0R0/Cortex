@@ -116,6 +116,8 @@ class VoisinageEnvironnement(Voisinage):
             p = self.env.parent(n)
         except Exception:  # noqa: BLE001 — un fait visible, une notion
             p = None
+        if p is not None and not isinstance(p[1], str):     # un rôle sans nom (`Monde.parent` rend alors son id) : rôle inconnu
+            p = (p[0], "")
         if self._base(n):
             self.c["parent"][n] = p
         return p

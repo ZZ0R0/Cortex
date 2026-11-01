@@ -80,8 +80,11 @@ entraînement.
 
 # 4. Le plan, dans l'ordre, avec la mesure de chaque pas
 
-- **F0 — l'ablation** `🔸` lancé le 1ᵉʳ novembre à 22 h 50 (Fable, avec F2) : le pilote actuel sans ses traits à la main (type, rôle et masque seulement) sur les 367 tâches ; si la
-  perte est faible, les traits ne sont pas le plafond et F2 vise d'abord la faute et la copie.
+- **F0 — l'ablation** `✅` fait le 1ᵉʳ novembre à 23 h 30 (Fable ; `docs/rapports-agents/2026-11-01-plan-fusion-f0-f2-propagation.md` §1) : le pilote 0,41 M
+  typé réentraîné sans ses traits à la main (type, rôle, position, rang, nom et masque seulement) : **300 / 367** (tel quel 320 ; faute 43 → 33,
+  ordre 9 → 5, renommage 87 → 84, remplacement 31 → 28 ; paramètre 110 et nom mort 40 inchangés) ; sans les noms (jetons remplacés par un jeton
+  unique) : **299 / 367** (faute 30, ordre 3 ; renommage et paramètre inchangés). Les traits ne sont pas le plafond (300 sans eux) mais portent
+  20 tâches, toutes dans la faute et l'ordre : c'est là que F2 doit les retrouver par les arêtes.
 - **F1 — takalaya** `✅` fait le 1ᵉʳ novembre (Fable, 22 h 10 → nuit ; `docs/rapports-agents/2026-11-01-plan-fusion-f1-takalaya.md`) : D147
   vecteurs (fichier `TKVEC01` à côté de la base, f16, 1 M × 128 sauvés en 256 ms, 2 000 lus en 71 µs ; activation par version), D148
   `neighbors` par lots sur les trois classes (2 000 composés de la stdlib en 0,35 ms, 2 000 fonctions riches en 7,5 ms), D149 versions

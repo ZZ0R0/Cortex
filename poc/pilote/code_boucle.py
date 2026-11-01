@@ -71,9 +71,9 @@ class Pilote:
         self.alphabet, self.tok = alphabet, tok
         self.rapide = None
         self.graphe = "graphe" in self.traits or bool(getattr(reseau, "config", {}).get("graphe"))
-        if self.graphe:                                 # l'encodeur par propagation : son inférence (torch, cache des vecteurs)
-            from pilote.code_graphe import RapideGraphe
-            self.rapide = RapideGraphe(reseau, incremental=(rapide != "complet"))
+        if self.graphe:                                 # l'encodeur par propagation : son inférence (torch) ; « incremental » : le cache
+            from pilote.code_graphe import RapideGraphe   # des vecteurs (mesuré plus lent que la propagation complète, rapport F2 §2.5)
+            self.rapide = RapideGraphe(reseau, incremental=(rapide == "incremental"))
         elif rapide:
             from pilote.code_rapide import Rapide, RapideNumpy
             self.rapide = Rapide(reseau) if rapide == "torch" else RapideNumpy(reseau)
@@ -502,8 +502,9 @@ def main() -> None:
     parser.add_argument("--delai", type=float, default=900.0, help="secondes au plus par tâche (le processus est tué au-delà)")
     parser.add_argument("--commits", action="store_true", help="seulement les tâches tirées des commits (jamais vues à l'imitation)")
     parser.add_argument("--lent", action="store_true", help="l'inférence d'avant (`PiloteCode.scorer`), pour comparer")
-    parser.add_argument("--inference", choices=("numpy", "torch", "complet"), default="numpy",
-                        help="la voie de `code_rapide` ; « complet » : pour un modèle à graphe, repropager tout le calque à chaque pas (témoin)")
+    parser.add_argument("--inference", choices=("numpy", "torch", "complet", "incremental"), default="numpy",
+                        help="la voie de `code_rapide` ; pour un modèle à graphe : « incremental » repropage seulement le voisinage modifié "
+                             "(cache `Vecteurs`), sinon tout le calque à chaque pas (par défaut : plus rapide, rapport F2 §2.5)")
     parser.add_argument("--tirer", type=int, default=0,
                         help="chaque tâche jouée N fois en TIRANT les choix (softmax des scores / `--temperature`), une graine par tirage : "
                              "des états que le glouton ne visite pas (les erreurs que le correcteur reprend)")

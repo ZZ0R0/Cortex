@@ -33,6 +33,24 @@ Tests : `poc/tests/test_pilote_code_graphe.py` (4).
 Boucles : 8 ouvriers, machine chargée (un autre agent à 8 ouvriers) ; (b) 897 s, (c) 986 s ; 0 action hors du masque ; une tâche de faute du
 dev arrêtée par le temps en (b). Le pas : (a) 6,2 ms médiane (P1, charge 8), (b) 7,7 ms, (c) 6,1 ms — la charge, pas le modèle (même réseau).
 
+**F2 — l'encodeur par propagation (démonstrations `code-v2-graphe`, traits `typee,graphe` : aucun trait écrit à la main ; imitation = dev
+forcé, actions justes ; boucle fermée = 367 tâches, 8 ouvriers, machine chargée)**
+
+| réseau | paramètres | imitation (référence 99,659 %) | boucle 367 | paramètre | renommage | remplacement | nom mort | faute | ordre |
+|---|---|---|---|---|---|---|---|---|---|
+| `g04m` d 48, 3 tours, 10 époques | 493 056 | 99,346 % | **305** | 109 / 110 | 86 / 87 | 28 / 33 | 37 / 40 | 40 / 82 | 5 / 15 |
+| `g04m` d 48, 3 tours, **20 époques** | 493 056 | **99,709 %** | (en cours) | | | | | | |
+| `g2m` d 128, 3 tours, 10 époques | 2 183 552 | 99,511 % | (en cours) | | | | | | |
+| courbe k (`g04m`, 10 époques) : k = 1 | 405 600 | 99,187 % | | | | | | | |
+| k = 2 | 449 328 | 98,863 % | | | | | | | |
+| k = 3 | 493 056 | 99,346 % | 305 | | | | | | |
+| k = 5 | 580 512 | 99,247 % | | | | | | | |
+
+Coût d'un pas (`g04m`, boucle, charge 12 à 15, propagation incrémentale) : **20,0 ms médiane** (p95 35) — réseau 13,4 (65 %), état du pilote 4,1
+(25 %), fenêtre et masque 1,6, exécution 0,4 ; référence P1 (numpy, charge 8) 4,9 ms. Profil d'un pas sur une tâche (§2.5) : propagation
+complète 7,1 ms contre incrémentale 10,4 (elle recalcule 97 % des nœuds et paie la comptabilité) ; état 3,5 ms (voisinage Python) contre 4,7
+(takalaya, `neighbors_packed`). Cible ≤ 6 ms non tenue.
+
 (la suite au fil du travail)
 
 ## 1. F0 — l'ablation
@@ -131,6 +149,40 @@ parent = l'arête de structure entrante, le calque = l'arête `dans`, les appela
 neufs et ceux qu'une étape a liés / déliés passent par (a). Vérifié : graphes identiques (mêmes voisins, mêmes arêtes) sur 5 états du petit
 fichier des tests. Choix par `CORTEX_VOISINAGE=takalaya`. Coût par pas des deux : §2.5.
 
+### 2.5 — Les mesures sur les 367 tâches fabriquées
+
+**Les démonstrations** (`code-v2-graphe`, 1 789 s à 8 ouvriers dont 608 de préparation) : 1 853 tâches, 104 359 pas, 1 042 exclus (754
+erreurs injectées, les `stirct` absents des candidats : le même compte qu'avant), 84 tâches du train perdues sur l'exception corrigée à 0 h 05
+(train 69 767 pas gardés au lieu de 73 473 ; dev 18 200, test identiques). 99 nœuds et 390 arêtes par pas en médiane sur le dev (195 et 768
+au plus) ; `hors` (lignes à part) 0 en médiane : les parties à ouvrir pointent sur leur ligne du calque.
+
+**L'imitation** (dev forcé) : `g04m` 99,346 % à 10 époques — la courbe monte encore (99,14 → 99,35 entre les époques 9 et 10) — et
+**99,709 % à 20 époques, au-dessus de la référence (99,659 %)** ; `g2m` 99,511 % à 10 époques. Par décision (`g04m` 10 époques), ce qui
+reste faux : la sorte 24 / 18 200, `valeur / attr:opérateur` 17 / 707 (l'inversion d'un opérateur dans la faute : là où le trait
+`valeur_actuelle` disait « ce candidat est la valeur actuelle »), `valeur / <inconnu>` 69 / 1 053, `noeud / rôle:argument` 7 / 56 et
+`rang / rôle:argument` 7 / 36 (l'ordre des arguments, comme avant). À 20 époques : opérateur 6 / 707, inconnu 19 / 1 053.
+
+**La boucle fermée, `g04m` 10 époques : 305 / 367** (dev 152 / 173, test 153 / 194) ; 0 action hors du masque ; 23 actions refusées par
+l'environnement, toutes sur une tâche de remplacement (`lier #40271 nom …` : la fonction a déjà un `nom` — le masque de `lier` ne compte pas
+`au_plus`, le pilote d'avant ne le choisissait pas) ; 4 fautes et 1 nom mort arrêtés par le temps (600 s : 1 200 à 1 500 pas à 20 ms plus les
+`lancer_tests` sous charge), 1 nom mort tué au délai de 900 s. Contre le pilote tel quel (320) : 22 tâches perdues (faute 8, ordre 6,
+remplacement 3, nom mort 3, paramètre 1, renommage 1), 7 gagnées (faute 5, ordre 2). Contre le pilote sans traits (300) : +5. Lecture : à
+imitation égale ou inférieure (99,35 contre 99,66), le calque de travail retrouve une partie de ce que les traits donnaient (faute 40 contre 33
+sans traits et 43 avec) ; le modèle à 20 époques (imitation 99,71) est en boucle fermée au moment où ces lignes sont écrites.
+
+**Le coût d'un pas** (voir §0) : 20 ms en boucle (charge 12 à 15), 15 ms sur une tâche seule — la cible ≤ 6 ms n'est pas tenue. Décomposition
+sur une tâche paramètre (60 pas, `g04m`) : état du pilote 3,5 ms (médiane ; 13,4 au p95 : la construction du calque, 100 à 500 nœuds, et
+leurs lectures), réseau 7,1 ms en propagation complète — tout en torch, décision par décision (`code_rapide.Pas`) : le pilote d'avant faisait
+le même décodeur en numpy pour 2 ms —, 10,4 ms en propagation incrémentale : **le cache des vecteurs ne rapporte rien ici** : 5 667 des 5 848
+nœuds sont recalculés (97 %) parce que la fenêtre change de nœud à presque chaque pas (`lire`), que chaque retour nouveau relie ses nœuds et
+que la comptabilité (signatures des arêtes entrantes en Python, M = 400 à 1 700 arêtes par pas) coûte plus que la propagation qu'elle évite.
+La propagation complète est le défaut depuis 0 h 45 (`--inference incremental` pour le cache). Voisinage takalaya (`neighbors_packed`) contre
+Python : état 4,7 contre 3,5 ms en médiane sur cette tâche, p95 14,0 contre 13,4 — les lectures brutes sont 80 fois plus rapides (29 µs
+contre 2 320 µs pour 34 nœuds) mais, les caches Python de la tâche une fois chauds, le coût est dans la construction Python du calque (filtrer
+les arêtes par rôle, bâtir les lignes, `lu()` par voisin), pas dans takalaya. Ce qu'il faudrait : la propagation et le décodeur en numpy
+(comme `RapideNumpy`), ou la construction du calque côté takalaya (D148 rend déjà les arêtes ; manque la ligne de base du nœud : type, rôle,
+rang, profondeur, comptes, nom — un `node_lines(ids)`).
+
 (la suite au fil du travail)
 
 ## 3. Le journal du travail
@@ -141,6 +193,19 @@ fichier des tests. Choix par `CORTEX_VOISINAGE=takalaya`. Coût par pas des deux
   pas, 200 à 1 700 arêtes ; la propagation incrémentale rendait des vecteurs faux (écart 0,15) : un nœud absent du calque pendant un pas
   gardait un vecteur calculé avant que ses sources changent — corrigé (une entrée ne vaut que si elle a été vue au pas précédent).
 - 23 h 25 — F0 (b) : 300 / 367. Tests `test_pilote_code_graphe.py` 4 / 4.
+- 23 h 30 — F0 (c) : 299 / 367. `VoisinageTakalaya` (D148, module installé à 23 h 10 par le coordinateur) : graphes identiques au voisinage
+  Python sur 5 états ; `EtatDemandeGraphe` pour les commits. Démonstrations du graphe lancées (`code-v2-graphe`, traits `typee,graphe`,
+  8 ouvriers) : 1 853 tâches, 104 359 pas, 1 042 exclus (754 erreurs injectées, les `stirct` absents des candidats — comme avant), 1 789 s dont
+  608 de préparation ; **84 tâches du train perdues sur une exception** (`Monde.parent` rend l'id d'un rôle sans nom, `role_et_rang` attendait
+  une chaîne) — corrigé à 0 h 05 (rôle inconnu), les démonstrations ne sont pas refaites pour l'instant (dev et test intacts : 18 337 et
+  15 465 pas ; train 70 557 au lieu de 73 473).
+- 0 h 05 — entraînements `g04m` (0,49 M, d 48, 3 tours) et `g2m` (2,18 M) sur la carte : 55 et 75 s par époque (10 époques) ; coût d'un pas
+  d'entraînement 5,7 ms (assembler 0,15, avant 3,7, arrière 1,8 ; lot de 128 : 195 nœuds au plus, 77 374 arêtes) ; le dev : 99 nœuds et 390
+  arêtes par pas en médiane (195 et 768 au plus).
+- 0 h 35 — boucle `g04m` 10 époques : 305 / 367, 20 ms par pas. Courbe k en imitation (99,19 / 98,86 / 99,35 / 99,25 pour k = 1, 2, 3, 5) ;
+  20 époques : 99,709 %. Profil d'un pas : la propagation incrémentale est plus lente que la complète (10,4 contre 7,1 ms) → la complète
+  devient le défaut. Lancés en chaîne (8 ouvriers) : boucle `g2m`, boucle `g04m` 20 époques, puis les commits (démonstrations `commits-graphe`,
+  entraînement, Cortex, CommitPackFT).
 
 ## 4. Ce qui reste
 
