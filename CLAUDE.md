@@ -370,8 +370,8 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    71 µs), D148 `neighbors` / `neighbors_packed` (2 000 composés 0,35 ms ; 2 000 fonctions riches avec entrantes 7,5 ms), D149 versions
    sur une `Archive` (`open_version` 208 ns, `version_occurrence_in` 192 µs, `version_operations` à rejouer à la place de `fold_into`).
    **MODULE INSTALLÉ dans le `.venv` le 1er novembre à 23 h 10** (ancien en `site-packages/takalaya.so.5c0eeda` ; remplacement atomique
-   par `mv`, les processus déjà lancés gardent l'ancien) ; `2wiki-contextes` resauvée identique (`77cdb015e7a6bc63`) ; pytest et banc en
-   vérification. **F0 + F2 lancés à 22 h 50 (Fable, `poc/pilote/code_graphe.py`)** : ablation des traits, puis encodeur par propagation. **M1 et M2 mesurés
+   par `mv`, les processus déjà lancés gardent l'ancien) ; `2wiki-contextes` resauvée identique (`77cdb015e7a6bc63`) ; banc 28 559 identique ; pytest 582 verts (le seul rouge,
+   `test_reflexion_p4::test_faits_d_erreur_sur_un_test_rouge`, est le travail en cours de P4, signalé). **F0 + F2 lancés à 22 h 50 (Fable, `poc/pilote/code_graphe.py`)** : ablation des traits, puis encodeur par propagation. **M1 et M2 mesurés
    (`2026-11-01-mesures-couverture-familles.md`, `poc/mesures/couverture_code.py`, `familles_commits.py`, 9 tests)** : valeurs neuves
    atteignables sans lettre libre (portée, bibliothèque, copie de forme, message, nom nouveau) **80,4 % dev / 81,6 % test / 78,8 % Cortex
    (seuil 85 % non atteint ; copie « ancrée » 75,5 %)** ; l'irréductible (19,6 %) est à 67 % des chaînes, littéraux édités, commentaires et
