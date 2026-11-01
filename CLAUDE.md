@@ -348,7 +348,19 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    `nom_importé`** (office réservé `office_nom` au prochain changement de format) ; D144 `nodes_at` (1,3 µs) ; D145 versions sur une
    `Archive` : estimé une journée, NON codé (à décider) ; D146 exclusion d'un sous-arbre. **Module NON installé** : `.so` dans
    `takalaya/code/target/dist/libtakalaya.so` ; installation (ancien → `takalaya.so.5c0eeda`) quand plus rien ne lit `poc/data/takalaya/`,
-   puis pytest 591, banc 28 559, `2wiki-contextes` resauvée identique (sha256 `77cdb015e7a6bc63`, déjà vérifié avec ce `.so`). **M1 et M2 mesurés
+   puis pytest 591, banc 28 559, `2wiki-contextes` resauvée identique (sha256 `77cdb015e7a6bc63`, déjà vérifié avec ce `.so`).
+   **P1 génération typée fait (1er novembre, 22 h 40 ; `2026-11-01-plan-intelligence-p1-generation-typee.md`, PLAN-REFLEXION §19, commits
+   91430ab → 7ea2b36 ; `poc/pilote/code_typee.py` neuf, `ConstructeurTypee` ; 45 tests `-k pilote`)** : à la décision « valeur », candidats
+   par origine (portée, neuf, fichier, bibliothèque par `dir(module)`, mot du message, corpus derrière le trait `corpus`), puis ⟨éditer⟩ un
+   littéral, puis ⟨texte⟩ / ⟨prose⟩ ; correctifs `precedent` et `masque` reportés dans `code_boucle` / `code_etat` (équivalence vérifiée :
+   320 = 320, 0 trajectoire différente ; `code_correcteur boucle` n'est plus nécessaire). **Chiffres** : pas de texte convertis en pointage
+   ou édition 36,4 % (cible 80 ; copie de forme non branchable à une valeur non encore écrite, nom nouveau = texte par définition,
+   références créées avant leur définition dans les opérations de référence) ; imitation CommitPackFT : morceau libre 19,1 → 26,4 %
+   (0,45 M), 28,0 → 34,7 % (2,2 M) ; tâches fabriquées 0,41 M imitation seule 320 / 367 (avant 311 ; corrections + RL non refaits) ;
+   **Cortex 100 commits : toujours 0 pytest, 0 arbre identique**, mais faible 85 % (54 avant), bon endroit 88–94 % (60–74), pas 69 (182),
+   **4,9 ms par pas (28,3)** ; CommitPackFT non trivial 7 / 1 928 (2,2 M ; 2 / 2 410 avant), littéraux dictés par le message. Lecture : la
+   génération typée tient là où la valeur existe de visible ; ce qui manque est la composition (ordre des opérations, type des objets,
+   noms et chaînes neuves, copie de forme → P3 / F4). **M1 et M2 mesurés
    (`2026-11-01-mesures-couverture-familles.md`, `poc/mesures/couverture_code.py`, `familles_commits.py`, 9 tests)** : valeurs neuves
    atteignables sans lettre libre (portée, bibliothèque, copie de forme, message, nom nouveau) **80,4 % dev / 81,6 % test / 78,8 % Cortex
    (seuil 85 % non atteint ; copie « ancrée » 75,5 %)** ; l'irréductible (19,6 %) est à 67 % des chaînes, littéraux édités, commentaires et
