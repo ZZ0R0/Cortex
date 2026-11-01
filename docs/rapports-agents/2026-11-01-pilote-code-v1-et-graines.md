@@ -174,7 +174,9 @@ du renforcement en cours (8 ouvriers) ; jamais deux renforcements à la fois.
 
 - graine 1 : 320 → **321** (2 gagnées, 1 perdue : trois fautes) ; tirages réussis 601 → 611 → 586 / 996, dev forcé 99,44 → 99,38 →
   99,27 → 99,34 %, 106 à 112 tâches qui apprennent par itération ;
-- graine 0 : départ 322 (train 904) — renforcement en cours ;
+- graine 0 : 322 → **322** (4 gagnées — 2 fautes, 1 remplacement, `regles_actives` et `encoder` parmi les fautes du §4 — et 4 perdues :
+  2 remplacements, 1 nom mort, 1 ordre) ; tirages réussis 643 → 656 → 662 / 1 050, dev forcé 99,71 → 99,59 → 99,57 → 99,52 % ; le
+  renforcement du 28 octobre (même graine, sans les correctifs) donnait 325 ;
 - graine 2 : départ 312 — renforcement après celui de la graine 0.
 
 
