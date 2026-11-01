@@ -135,3 +135,51 @@ masque `argument#6:#42450` (l'appel qu'on remplace), et le contrôle échoue («
 
 **Retenu pour la suite** (graines, §3) : les deux correctifs. Le précédent est la correction de la cause ; le masque rend impossible
 une action qu'aucune démonstration ne fait et qui ne compile jamais sauf par coïncidence de noms.
+
+## 4. La famille faute : les 39 échecs du pilote final
+
+**De quoi on parle.** Une tâche faute : un opérateur d'une fonction de `poc/` a été inversé (`<` ↔ `<=`, `+` ↔ `-`, `in` ↔ `not in`,
+`and` ↔ `or`, `True` ↔ `False`…) ; un test échoue ; le but nomme le test. Le solveur lance les tests, liste les fonctions que le test
+appelle, et les examine en largeur (au plus 8 fonctions, 3 crans d'appel) : dans chacune, il essaie d'inverser chaque opérateur (une
+sous-sous-tâche par essai : `copier` le nœud avec l'opérateur inverse, `remplacer`, `lancer_tests`, garder ou rembobiner). Réussie (le
+juge) = les tests passent ET la fonction corrigée est la fautive ET le texte redevient l'original. Le pilote final (0,41 M, avec ou sans
+les correctifs : mêmes 43) en réussit 43 sur 82 ; le solveur 45 sur 83 (une tâche du pilote, `faute:poc/ingestion/lecteur.py:
+entree_du_jeu:248`, n'a pas d'homologue dans le jeu : 81 tâches communes).
+
+**Classement des 39 échecs** (dev + test, trajectoires lues contre celles du solveur, noms neufs `$k` ramenés à `$`) :
+
+| cas | tâches | ce qui se passe |
+|---|---|---|
+| le solveur échoue aussi : la fautive hors des bornes | 28 | le solveur examine 8 fonctions sans trouver. La recherche du pilote est la même, essai pour essai, dans 1 seule ; ailleurs elle s'en écarte et échoue aussi : un mauvais inverse écrit (14), plus de 8 fonctions examinées — il ne tient pas la borne (9), une fonction de `tests/` examinée au lieu d'être rendue en échec (2), un arrêt plus tôt (2) |
+| le solveur échoue aussi : une correction « équivalente » | 6 | la bonne fonction, mais une autre inversion fait passer les tests ; le texte ne redevient pas l'original (le juge le compte faux, pour les deux) |
+| **le pilote seul : il écrit le mauvais inverse** | 3 | `regles_actives` : `opérateurs#1="!="` au lieu de `"not in"` ; `encoder` : `opérateur=+` au lieu de `-` ; `parent_appose` : `"not in"` au lieu de `in` — l'essai sur le site fautif échoue, il passe au suivant |
+| **le pilote seul : il abandonne une fonction hors de tests/** | 2 | `interface_generative.modele`, `verificateur` : `ouvrir_sous_tâche examiner_fonction #261184` puis tout de suite `rendre échec` — ce que le solveur ne fait que pour une fonction de `tests/` |
+| hors du jeu du solveur | 1 | `entree_du_jeu:248` |
+
+Le pilote réussit 2 tâches que le solveur rate. **34 des 39 échecs sont ceux du solveur** : le pilote imite sa recherche, il ne peut pas
+faire mieux qu'elle par l'imitation ; les 28 « hors des bornes » demanderaient d'examiner plus de 8 fonctions (une autre stratégie, dans
+le solveur et l'environnement de `poc/reflexion/`), les 6 « équivalentes » de préférer, parmi les inversions qui font passer les tests,
+celle que rien d'autre ne contredit (le juge connaît le texte d'origine, le pilote non).
+
+**Ce qui manque, pour les 5 du pilote seul.**
+
+1. *Le mauvais inverse* — mesuré sur toutes les inversions écrites : le pilote final écrit une autre valeur que le solveur au même site
+   dans **214 essais sur 2 649** au dev et au test (8 %, 51 tâches touchées), et 196 sur 3 872 au train (5 %). Les plus fréquentes
+   (juste → écrite) : `-` → `+` (21), `"not in"` → `"!="` (20), `"<"` → `"<="` (17), `or` → `and` (15), `"not in"` → `in` (11) :
+   le plus souvent, **il recopie la valeur actuelle de l'opérateur** (le site porte `+`, il écrit `+` : l'essai ne change rien). Les
+   démonstrations ne manquent pas (3 882 inversions au train, chaque valeur au moins 61 fois). Ce qui manque est un trait : la valeur
+   candidate est-elle la valeur actuelle de l'attribut du nœud qu'on copie, ou son inverse (la table `INVERSES` de
+   `reflexion/recherche.py`) ? Aujourd'hui le réseau doit le lire en comparant les jetons de deux éléments (comme l'ordre des arguments
+   avant le trait « nom du but », rapport du 28 octobre §2.6). Proposition (dans `code_etat.py`, pas dans mes fichiers) : un drapeau
+   sur le candidat `valeur` d'un `copier` — « égale à la valeur actuelle de cette clé sur la source » — et un second — « inverse de
+   cette valeur » si la table est jugée un savoir permis au pilote (c'est la règle de la fabrique des fautes ; le premier drapeau seul
+   est générique et suffit à écarter la recopie).
+2. *L'abandon d'une fonction hors de tests/* — le solveur décide par le chemin du calque de la fonction (`dans_les_tests` : il commence
+   par `poc › tests`) ; la ligne d'un nœud dans l'état du pilote ne porte pas ce chemin (les traits de provenance disent « dans le
+   fichier de la cible du cadre / de la racine », pas « sous tests/ »). L'erreur va dans les deux sens : 2 fonctions hors de `tests/`
+   abandonnées (les 2 échecs du pilote seul), 2 fonctions de `tests/` examinées (`est_le_sujet`, `promouvoir_appositions`, des tâches
+   que le solveur rate aussi). Proposition (dans `code_etat.py`) : un trait de nœud « son fichier est sous `poc/tests/` ».
+
+Une démonstration de plus n'y changerait rien : les deux cas sont présents des centaines de fois au train ; ce qui manque est
+l'information dans l'état. Ces deux traits changent les lignes de l'état, donc demandent de refaire les démonstrations et
+l'entraînement (comme le trait « nom du but ») : non faits ici (fichiers d'un autre chantier).
