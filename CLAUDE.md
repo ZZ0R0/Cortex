@@ -291,7 +291,16 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    masque ; imitation 54,2 % (0,45 M) / 60,3 % (2,2 M) d'actions justes, morceau de texte libre 19 / 28 %.** Cause : 60 % des valeurs
    neuves d'un commit ne sont ni dans le message ni dans le fichier d'avant ; l'écriture lettre à lettre est le maillon faible. Défauts
    trouvés : « arbre identique » compte les commits de commentaires (ne rien changer : 18 / 665 et 55 / 1 755) ; le contrôle
-   `appliquer_commit` de la réflexion fuit la cible (octet du premier écart) ; `CLES_DE_PORTEE` sans `déplacer`. **Règle de ressources
+   `appliquer_commit` de la réflexion fuit la cible (octet du premier écart) ; `CLES_DE_PORTEE` sans `déplacer`.
+   **Le témoin sans takalaya** (`docs/rapports-agents/2026-11-01-temoin-sans-takalaya.md`, commit 9e7d0dd, `poc/temoin/`, 17 tests) : un
+   petit modèle de langue ordinaire (0,41 / 2,1 / 33,6 M, entraîné de zéro sur CommitPackFT) lit le message et le fichier d'avant, écrit
+   des éditions « lignes d'avant → lignes d'après » par morceau de 512 jetons ; même juge, même partage que le pilote. **Résultat : 0 / 42
+   + 0 / 42 pytest et 0 commit à arbre identique sur Cortex pour les trois tailles (comme « ne rien changer ») ; CommitPackFT texte identique
+   6 / 14 / 13 sur 1 723 (numéros de version dictés par le message), arbre identique 34–41 contre 53 pour « ne rien changer ».** Le témoin
+   casse plus qu'il ne corrige (plus de la moitié des fichiers touchés ne compilent plus, 6 000 à 13 000 jetons écrits par fichier) ; la
+   taille n'aide pas (le 33,6 M apprend le train par cœur dès la 5ᵉ époque). **Sur les 100 commits de Cortex, aucun système ne réussit :
+   cette mesure ne sépare pas takalaya du texte.** Suite lancée le 1er novembre à 15 h 50 : le témoin texte sur les tâches fabriquées du
+   plan 3 (où le pilote réussit 325 / 367) et sur les commits les plus simples. **Règle de ressources
    (incidents du 1er novembre, 13 h 40 et 14 h 15)** : tout calcul parallèle lancé par un agent passe par `poc/lancer.sh` (OMP /
    OPENBLAS / MKL_NUM_THREADS=1) et se borne à 8 ouvriers quand d'autres agents calculent — 48 ouvriers de renforcement à 1,9 Go ont mis la
    machine à 49 Go de swap ; 23 ouvriers sans borne de fils ont porté la charge à 325.
