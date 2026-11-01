@@ -313,7 +313,14 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    docstrings ; noms pointables à 98 % ; fichiers entièrement couverts 39 % (CommitPackFT), 2,4 % (Cortex). Familles : 12 sortes
    dominantes couvrent 80 % des 2 000 commits ; les familles du plan 3 en couvrent 2,0 % ; le verbe du message ne fixe pas la sorte.
    Conséquences inscrites au plan : P1 ajoute l'édition de littéral et une tête de prose hors chemin critique ; P2 ingère aussi les
-   paquets tiers et les modules du dépôt. **Règle de ressources
+   paquets tiers et les modules du dépôt.
+   **Pilote 2Wiki sans la table, fin (1er novembre, `2026-11-01-pilote-generique-suite.md`, PLAN-REFLEXION §16.7–16.10, commits e5a87aa →
+   489401f)** : alias entrants comme sortie `alias←` (follow exprimables 99,27 → 99,66 %), sorties de graphie non regroupées, refus
+   décidé sur les comptes de la sortie suivie (`politique_generique.py`, `ExecuteurPolitique`), relecture des dialogues avec les noms de
+   la table (« fait relu absent » 54 → 3,1 %, artefact du juge), 100 / 100 fiches de provenance justes. **Résultat : dev 66,8 % (table
+   67,5 %, plafond sans table 67,6 %), refus injustifiés 295 (table 108) ; cible non atteinte, ce qui manque est l'imitation du réseau
+   (221 refus où les deux politiques répondent), plus les sorties ni la politique.** Modèle : `pilote-generique-politique-1m.pt`.
+   La mesure d'éditabilité cumule les 100 modifications dans une même copie (`mesures/interaction_mesurer.py`, à corriger). **Règle de ressources
    (incidents du 1er novembre, 13 h 40 et 14 h 15)** : tout calcul parallèle lancé par un agent passe par `poc/lancer.sh` (OMP /
    OPENBLAS / MKL_NUM_THREADS=1) et se borne à 8 ouvriers quand d'autres agents calculent — 48 ouvriers de renforcement à 1,9 Go ont mis la
    machine à 49 Go de swap ; 23 ouvriers sans borne de fils ont porté la charge à 325.
