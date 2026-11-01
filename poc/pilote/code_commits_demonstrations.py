@@ -247,11 +247,12 @@ def main() -> None:
     parser.add_argument("--sortie", type=Path, default=None, help="data/jeux/pilote/commits (tête texte) ou commits-typee (génération typée)")
     parser.add_argument("--typee", action="store_true", help="la génération typée (`code_typee.py`) : traits " + ",".join(TRAITS_TYPES))
     parser.add_argument("--splits", default="train,dev,test")
+    parser.add_argument("--corpus", action="store_true", help="avec le trait `corpus` : les membres d'un module de la base de connaissance (P2)")
     arguments = parser.parse_args()
     arguments.sortie = arguments.sortie or (DOSSIER_TYPE if arguments.typee else DOSSIER)
     debut = time.perf_counter()
-    taches = preparer(arguments.ops_max, arguments.limite_train, traits=TRAITS_TYPES if arguments.typee else TRAITS,
-                      splits=tuple(arguments.splits.split(",")))
+    traits = (TRAITS_TYPES + (("corpus",) if arguments.corpus else ())) if arguments.typee else TRAITS
+    taches = preparer(arguments.ops_max, arguments.limite_train, traits=traits, splits=tuple(arguments.splits.split(",")))
     print(f"{len(taches)} tâches ; alphabet {len(_ETAT['alphabet'])} jetons ; vocabulaire {len(_ETAT['vocabulaire'].symboles)} symboles ; "
           f"préparation {time.perf_counter() - debut:.0f} s", flush=True)
     arguments.sortie.mkdir(parents=True, exist_ok=True)

@@ -77,7 +77,7 @@ SORTES_CONNUES = ("lire", "appelants", "lecteurs", "chercher", "ouvrir_sous_tâc
 MOTS = ("FIN", "SEUL", "in", "fichiers", "portées", "fait", "échec", "lu", "non_lu", "après", "nom",
         "texte", "prose", "éditer", "coupe", "résolu")           # les mots de la génération typée (`code_typee.py`), ajoutés le 1ᵉʳ novembre
 # les origines d'une valeur typée (`code_typee.py`) : d'où vient un candidat de valeur quand il n'est ni du but ni visible
-ORIGINES = ("portée", "neuf", "fichier", "bibliothèque", "message")
+ORIGINES = ("portée", "neuf", "fichier", "bibliothèque", "message", "corpus")
 VERDICTS = ("ok", "erreur", "échec", "rien")
 VERIFICATIONS = ("contrôle", "compilation", "pytest")
 NOEUDS_DU_BUT = {"cible", "site", "symbole"}
@@ -532,7 +532,8 @@ class Etat:
 # les traits que l'état peut ajouter (choisis à la fabrication des démonstrations, gardés avec le modèle) : `nom_du_but` (§15.3) ;
 # `sous_tests` (le fichier d'un nœud est sous poc/tests/, §15.8) ; `valeur_actuelle` (sur un candidat `valeur` d'un `copier`, la valeur
 # égale à celle que la source porte déjà, §15.8) ; `typee` (la génération typée de `code_typee.py` : le constructeur `ConstructeurTypee`)
-TRAITS = ("nom_du_but", "sous_tests", "valeur_actuelle", "typee")
+# `corpus` (les bases de connaissance de code de P2, `connaissance/recherche.py` : les membres d'un module tiers ou du dépôt comme origine)
+TRAITS = ("nom_du_but", "sous_tests", "valeur_actuelle", "typee", "corpus")
 
 
 def nom_du_but(nom: str | None, valeurs: list[str]) -> int:

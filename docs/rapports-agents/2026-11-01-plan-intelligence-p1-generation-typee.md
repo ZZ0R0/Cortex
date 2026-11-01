@@ -87,6 +87,27 @@ coupaient à la borne de 256 candidats (`readme` visible n'était pas proposé) 
 (2) dans une copie (`op:copier … texte=…`), la sorte du littéral n'était pas lue sur la source, donc ni ⟨éditer⟩ ni ⟨texte⟩ : les éditions
 de version (`'2.4'`, `'0.6.6'`, `25`) étaient exclues des démonstrations (éditée 53 → 134).
 
+**Remesure après la correction de l'ordre des candidats (21 h 20, constantes avant les typés, borne 384)** : pointée 4 795, **pointée typée
+358**, éditée 134, texte 780, prose 78 → **(358 + 134) / 1 350 = 36,4 %** des anciens pas de texte convertis (37,9 % hors prose). La baisse
+de 525 à 358 est un effet de compte : une valeur qui est à la fois une constante du vocabulaire et un candidat typé compte maintenant comme
+« pointée » (la constante vient avant) ; le texte libre, lui, baisse (803 → 780) parce que la borne 384 ne coupe plus les candidats.
+
+**Avec `origine:corpus`** (trait `corpus`, `--corpus` : les membres d'un module de la base de connaissance de P2 par
+`connaissance.recherche.Corpus.module` — fonctions, classes, variables, noms importés, les `from … import *` suivis d'un niveau ;
+`membres_du_module("django.db.models")` contient (`CharField`, classe), 201 membres, ~1 ms par module, gardé) : pointée typée 364,
+texte 774 → **36,9 %** : +6 valeurs sur le dev. Le gain est marginal parce que l'objet d'un attribut tiers est rarement le module lui-même
+(`models.CharField` l'est ; `log.info`, `bill.user.userprofile` non : le type de la variable n'est pas connu), et parce que les mots-clés
+d'appel et les noms importés sont créés avant le nœud qui dit de quel appel ou de quel module ils dépendent. Décidé : les démonstrations
+d'entraînement restent sans le trait `corpus` (le même chiffre à 0,5 point près, et 7 bases mmap à ouvrir dans chaque ouvrier) ;
+`formes_proches` n'est pas branché (il faut un nœud déjà écrit pour en chercher la forme ; au moment de la valeur, le nœud n'existe pas).
+
+**La décomposition de l'écart avec les 80,4 % de M1** (sur les 7 108 valeurs neuves du dev) : M1 compte (c3) la copie depuis tout
+CommitPackFT, 18,2 points — ici absente (une copie exige une source visible ou une forme du nœud en cours de création, qui n'existe pas
+encore ; ce que `origine:corpus` récupère par les modules : 0,5 point) ; (e) le nom nouveau, 10,4 points — ici du texte libre par
+définition ; (a2) les noms rendus visibles par le commit, 15,2 points — ici seulement quand la définition est créée AVANT la référence
+dans l'ordre des opérations (les feuilles d'un appel sont créées avant celles de l'affectation qui suit : `readme` lu avant `readme = …`) ;
+et M1 mesure l'existence d'une source, pas sa présence dans la fenêtre ni sa place sous la borne de candidats.
+
 (les sections suivantes sont remplies au fil du travail)
 
 ## 2. Le journal du travail

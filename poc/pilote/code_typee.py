@@ -104,6 +104,69 @@ def appelables_du_module(chemin: str) -> frozenset:
     return _APPELABLES[chemin]
 
 
+_CORPUS: list = []
+
+
+def corpus():
+    """Les bases de connaissance de code de P2 (`connaissance.recherche.Corpus` : stdlib, tiers, Cortex, CommitPackFT, en mmap), ouvertes
+    une fois par processus ; rien si elles manquent."""
+    if not _CORPUS:
+        try:
+            from connaissance.recherche import Corpus
+            c = Corpus()
+            _CORPUS.append(c if c.bases else None)
+        except Exception:  # noqa: BLE001 — bases absentes, module takalaya sans Archive
+            _CORPUS.append(None)
+    return _CORPUS[0]
+
+
+_MEMBRES: dict[str, list[tuple[str, str]]] = {}
+
+
+def membres_du_module(pointe: str) -> list[tuple[str, str]]:
+    """(nom, type) des définitions d'un module de la base de connaissance (`Corpus.module(pointe)`) : ses fonctions, classes, variables
+    et noms importés de niveau module ; les modules qu'il importe en entier (`from .fields import *`) comptent par leurs fonctions et
+    classes. Exemple : `membres_du_module("django.db.models")` contient (« CharField », « classe ») ; vide pour un module inconnu."""
+    if pointe in _MEMBRES:
+        return _MEMBRES[pointe]
+    sortie: list[tuple[str, str]] = []
+    c = corpus()
+    if c is not None:
+        try:
+            gid = c.module(pointe)
+            if gid is not None:
+                b, n = c.bases[gid >> 40], gid & ((1 << 40) - 1)
+                if b.type_de(n) == "dossier":
+                    init = b.a.resolve_name("__init__.py", n)
+                    n = init if init is not None else n
+                vus = set()
+
+                def membres(n: int, etoiles: bool) -> None:
+                    for m in b.a.calque_members(n, None):
+                        if b.est_calque(m):
+                            t = b.type_de(m)
+                            if t in ("fonction", "classe"):
+                                nom = b.a.name(m)
+                                if nom and nom not in vus:
+                                    vus.add(nom)
+                                    sortie.append((nom, t))
+                        else:
+                            t = b.type_de(m)
+                            nom = b.attribut(m, "nom") if t in ("variable", "nom_importé") else None
+                            if t == "nom_importé" and nom == "*" and etoiles:
+                                for cible in b.sortants(m, "importe"):
+                                    if b.est_calque(cible):
+                                        membres(cible, False)
+                            elif nom and nom not in vus and not nom.startswith("__"):
+                                vus.add(nom)
+                                sortie.append((nom, t))
+                membres(n, True)
+        except Exception:  # noqa: BLE001
+            pass
+    _MEMBRES[pointe] = sortie
+    return sortie
+
+
 # ═══════════════════════════════ les origines ═══════════════════════════════
 
 class Origines:
@@ -396,6 +459,14 @@ class ConstructeurTypee(ConstructeurTexte):
                                                              a.isupper(), a))
                         for a in ordre[:BIBLIOTHEQUE_MAX]:
                             ajouter("bibliothèque", a, "attribut")
+                if module is not None and "corpus" in self.etat.traits:
+                    # la base de connaissance de code (P2) : les membres du module, tiers ou du dépôt compris (`models.CharField`)
+                    du_fichier = set(self.origines.fichier(fichier, "attribut", "nom", None))
+                    mots = {m for _, m, _ in self.etat.valeurs if m}
+                    membres = sorted(membres_du_module(module), key=lambda x: (x[0].startswith("_"), x[0] not in du_fichier, x[0] not in mots,
+                                                                               x[1] not in ("fonction", "classe"), x[0]))
+                    for nom, ty in membres[:BIBLIOTHEQUE_MAX]:
+                        ajouter("corpus", nom, ty)
             # les nœuds neufs (ce que le commit a déjà nommé), puis la portée (le plus proche d'abord)
             if type_ in ("nom", "attribut", "argument_nommé", None) or self.sorte in ("op:renommer", "op:copier"):
                 for nom, n, ty in self.origines.neufs():
