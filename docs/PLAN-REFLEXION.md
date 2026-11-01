@@ -1541,3 +1541,17 @@ justes que le v2 n'avait pas et en perdent 62 que le v2 avait. Elles ne sont pas
    de la table) : les refus injustifiés (324) viennent de décisions imitées sur d'autres comptes.
 3. La relecture des dialogues avec les noms de la table ; les 100 fiches de provenance pour ce modèle.
 
+
+## 16.7 — Les alias entrants comme sorties `✅` (1er novembre 2026 ; `docs/rapports-agents/2026-11-01-pilote-generique-suite.md`)
+
+Le cas : « Who is Judith Of Poland's paternal grandfather? ». Le père de Judith est le nœud « bolesław iii wrymouth duke of poland » ; la
+base n'écrit le père de celui-ci que sous une autre graphie, « bolesław iii wrymouth ». La table y arrivait en étendant le nœud à toutes ses
+graphies (alias dans les deux sens) ; les sorties ne le permettaient pas, pour deux raisons : un lien `A →alias→ B` n'est pas une sortie de
+B ; et les valeurs de `alias` étaient regroupées comme des graphies d'une même valeur, donc `follow alias` ne rendait qu'un des trois alias.
+
+- **`alias←`** (`sorties.ALIAS_ENTRANT`) : les nœuds qui pointent vers le nœud par `alias` (200 premières sources lues, comme
+  `couverture.gratuits`) ; une sortie comme une autre (rangée par son compte parmi les 48 présentées) ; deux noms « alias » / « entrant » ;
+  graphie essayée en dernier par la conversion.
+- **Les sorties de graphie ne sont plus regroupées** (`alias`, `alias←`, `generalise`, `precise`, `dans`) : chaque graphie est une valeur.
+- Mesure (dev) : `follow` exprimés 99,27 % → **99,66 %** (non exprimables 204 → 94 ; « graphie absente » 71 → 8) ; démonstrations
+  12 304 → **12 414** (table 12 508) ; plafond de l'imitation 8 411 (66,9 %) → **8 478 (67,4 %)** (table 8 521, 67,8 %).

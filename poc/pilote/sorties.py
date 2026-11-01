@@ -10,7 +10,10 @@ sur la base à calques (`etat.SortiesGeneriques`) :
 - chaque **rôle de lien** du nœud (`naissance`, `lieu_naissance`, `nationalite`, `alias`, `generalise`, `dans`…), les rangs regroupés ;
 - chaque **couple (verbe, rôle)** d'un composé où le nœud tient un rôle, écrit `tête/rôle du nœud/autre rôle` : `direct/patient/agent` (le
   film est le patient d'un `direct` dont l'agent est le réalisateur), `parent/enfant/mere`, `parent/enfant/parent` (un parent sans sexe),
-  `bear/agent/moment`.
+  `bear/agent/moment` ;
+- les **alias entrants** (§16.7), écrits `alias←` : les nœuds qui pointent vers le nœud par `alias`. Un alias entrant n'est pas un lien du
+  nœud (« john the fearless duke burgundy →alias→ john the fearless » est un lien du premier, pas du second) ; la table le suivait en
+  cachette (`Banc.etendre` : les alias dans les deux sens). Les sources lues sont bornées (`SOURCES_MAX`, comme `couverture.gratuits`).
 
 Seuls les faits de compte positif comptent, et une sortie n'est présentée que si elle mène à au moins une valeur autre que le nœud. Les
 sorties sont rangées de la plus comptée à la moins comptée (puis par nombre de valeurs, puis par nom : l'ordre est déterministe) ; les
@@ -36,13 +39,18 @@ RACINE_POC = Path(__file__).resolve().parents[1]
 if str(RACINE_POC) not in sys.path:
     sys.path.insert(0, str(RACINE_POC))
 
+from cortex.transition_v3 import premieres_sources  # noqa: E402
 from intellect.requetes import RELATIONS_TAKALAYA, VALEURS_MAX, Executeur, Resultat, ecrire_resultat  # noqa: E402
 
 SORTIES_PROSE_MAX = 48       # les sorties présentées d'un nœud de la prose (sur 2 000 questions du dev, 7 pas sur 4 400 veulent une sortie au-delà)
 OCCURRENCES_MAX = 3000       # les occurrences lues d'un nœud (un moyeu, « united states », en a des dizaines de milliers) : la borne du banc
 ROLES_NON_SORTIES = frozenset({"octet"})    # la place d'un nœud dans le texte n'est pas une sortie (sur la prose, `dans` est l'englobant)
 CACHE_MAX = 100_000          # les nœuds gardés en cache (au-delà, le cache est vidé)
-GRAPHIES = ("alias", "generalise", "precise", "dans")   # les sorties qui mènent au même nom écrit autrement (la table les suivait en cachette)
+ALIAS_ENTRANT = "alias←"     # §16.7 : les nœuds dont le nœud est l'alias (le lien `alias` lu à l'envers)
+SOURCES_MAX = 200            # les sources lues d'un nœud pour trouver ses alias entrants (la borne de `couverture.gratuits`)
+# les sorties qui mènent au même nom écrit autrement (la table les suivait en cachette) ; l'alias entrant en dernier : les conversions qui
+# passaient par une autre graphie ne changent pas
+GRAPHIES = ("alias", "generalise", "precise", "dans", ALIAS_ENTRANT)
 
 
 def carte_de_relation(relation: str) -> frozenset[str]:
@@ -91,6 +99,7 @@ class SortiesDeLaProse:
         self.cache: dict[int, dict[str, Counter]] = {}
         self.cache_suivre: dict[tuple[int, str], list[tuple[int, int]]] = {}
         self.cache_presentees: dict[int, tuple[str, ...]] = {}
+        self.role_alias = ex.banc.role_id.get("alias")
 
     def nom_du_role(self, r: int) -> str:
         """Le rôle sans son rang : « corps#3 » → « corps »."""
@@ -113,6 +122,13 @@ class SortiesDeLaProse:
                 nom = self.nom_du_role(r)
                 if nom not in ROLES_NON_SORTIES:
                     d.setdefault(nom, Counter())[cible] += compte
+            if self.role_alias is not None:
+                for source, _ in premieres_sources(b, n, SOURCES_MAX):
+                    if source == n or b.is_compound(source):
+                        continue
+                    compte = b.weight(source, self.role_alias, n) or 0
+                    if compte > 0:
+                        d.setdefault(ALIAS_ENTRANT, Counter())[source] += compte
             for ev in b.occurrences_all(n)[:OCCURRENCES_MAX]:
                 if not b.is_compound(ev):
                     continue
@@ -147,11 +163,15 @@ class SortiesDeLaProse:
         return self.cache_presentees[n]
 
     def suivre(self, n: int, sortie: str) -> list[tuple[int, int]]:
-        """Les valeurs d'une sortie : [(nœud, compte)], la plus comptée d'abord, les graphies d'une même valeur regroupées."""
+        """Les valeurs d'une sortie : [(nœud, compte)], la plus comptée d'abord, les graphies d'une même valeur regroupées — sauf pour une
+        sortie de graphie (`GRAPHIES`, §16.7) : ses valeurs sont toutes des graphies du nœud, les regrouper n'en montrerait qu'une.
+        Exemple : `alias` de « bolesław iii wrymouth duke of poland » → « bolesław iii wrymouth duke poland (2) ; bolesław iii wrymouth (2) ;
+        bolesław iii wrymouth duke (2) » (regroupées : la première seule, au compte 6 ; le père n'est écrit que sous la deuxième)."""
         cle = (n, sortie)
         if cle not in self.cache_suivre:
             c = self.valeurs_brutes(n).get(sortie)
-            self.cache_suivre[cle] = self.ex.regrouper(sorted(c.items(), key=lambda x: (-x[1], x[0]))) if c else []
+            tries = sorted(c.items(), key=lambda x: (-x[1], x[0])) if c else []
+            self.cache_suivre[cle] = tries if sortie in GRAPHIES else self.ex.regrouper(tries) if tries else []
         return self.cache_suivre[cle]
 
     def oublier(self) -> None:

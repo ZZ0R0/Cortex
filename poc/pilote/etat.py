@@ -136,7 +136,9 @@ def jetons_de_sortie(tok, sortie: str) -> tuple[list[int], list[int]]:
     que le premier. Le réseau lit un nom comme la moyenne de ses jetons, donc sans leur ordre : en un seul nom, `parent/enfant/pere` (le
     père du nœud) et `parent/pere/enfant` (ses enfants) auraient le même vecteur — c'était le défaut du premier pilote sans table, qui
     suivait l'un pour l'autre. Exemple : « parent/enfant/pere » → (« parent enfant », « pere ») ; « lieu_naissance » → (« lieu
-    naissance », [])."""
+    naissance », []) ; l'alias entrant (§16.7) « alias← » → (« alias », « entrant »)."""
+    if sortie.endswith("←"):
+        return tok.encode(descriptif_de_sortie(sortie[:-1])).ids[:NOM_MAX], tok.encode("entrant").ids[:NOM_MAX]
     morceaux = sortie.split("/")
     if len(morceaux) == 3:
         return (tok.encode(descriptif_de_sortie(f"{morceaux[0]} {morceaux[1]}")).ids[:NOM_MAX],
@@ -146,7 +148,9 @@ def jetons_de_sortie(tok, sortie: str) -> tuple[list[int], list[int]]:
 
 def jetons_d_arrivee(tok, sortie: str) -> list[int]:
     """Le second nom d'un nœud atteint par une sortie générique de la prose : la tête et le rôle que le nœud y tient (« parent/enfant/pere »
-    → « parent pere » : atteint comme père) ; pour un rôle de lien, son nom."""
+    → « parent pere » : atteint comme père) ; pour un rôle de lien, son nom ; par un alias entrant, « alias entrant »."""
+    if sortie.endswith("←"):
+        return tok.encode(descriptif_de_sortie(sortie[:-1]) + " entrant").ids[:NOM_MAX]
     morceaux = sortie.split("/")
     texte = f"{morceaux[0]} {morceaux[2]}" if len(morceaux) == 3 else sortie
     return tok.encode(descriptif_de_sortie(texte)).ids[:NOM_MAX]

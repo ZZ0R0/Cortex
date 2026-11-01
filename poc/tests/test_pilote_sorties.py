@@ -128,3 +128,26 @@ def test_deux_sorties_aux_memes_mots_ont_deux_vecteurs():
     assert [tok.decode(x).strip() for x in a] == ["parent enfant", "pere"] and [tok.decode(x).strip() for x in b] == ["parent pere", "enfant"]
     assert (a[0], a[1]) != (b[0], b[1])
     assert deux_noms([a[0], a[1]]) == (a[0], a[1]) and deux_noms(a[0]) == (a[0], ())
+
+
+def test_l_alias_entrant_est_une_sortie():
+    """§16.7 : « poland →alias→ polish » est un lien de « poland » ; « polish » le voit comme sortie `alias←`, dont la valeur est
+    « poland » ; présenté en deux noms (« alias », « entrant ») et distinct de l'alias sortant. Une sortie de graphie n'est pas regroupée :
+    « united states » a trois alias (« american », « america », « u.s. »), chacun une valeur."""
+    from pilote.etat import jetons_d_arrivee, jetons_de_sortie
+    from pilote.sorties import ALIAS_ENTRANT, GRAPHIES
+    ex = _executeur()
+    b, so = ex.base, ex.sorties
+    poland, polish = b.id("poland"), b.id("polish")
+    assert ALIAS_ENTRANT in so(polish) and ALIAS_ENTRANT in GRAPHIES
+    assert [n for n, _ in so.suivre(polish, ALIAS_ENTRANT)] == [poland]
+    assert "alias" in so(poland) and polish not in so.valeurs_brutes(poland).get(ALIAS_ENTRANT, {})
+    s = Session()
+    depart = next(v for v in ex.executer("resolve Polish", s).valeurs if v.noeud == polish)
+    r = ex.executer(f"follow {depart.repere} {ALIAS_ENTRANT}", s)
+    assert [v.noeud for v in r.valeurs] == [poland]
+    assert len(so.suivre(b.id("united states"), "alias")) == 3
+    tok = tokeniseur()
+    a = jetons_de_sortie(tok, ALIAS_ENTRANT)
+    assert [tok.decode(x).strip() for x in a] == ["alias", "entrant"] and a != jetons_de_sortie(tok, "alias")
+    assert tok.decode(jetons_d_arrivee(tok, ALIAS_ENTRANT)).strip() == "alias entrant"
