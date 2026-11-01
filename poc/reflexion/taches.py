@@ -466,30 +466,39 @@ def _locales(definition: ast.FunctionDef) -> list[str]:
 
 
 def mutations_de(texte: str, definition: ast.FunctionDef, cle: str) -> list[dict]:
-    """Les mutations possibles d'une fonction (voir l'en-tête), chacune prouvée : {sorte, ligne, début (octet du site dans le texte
-    muté), type (du site dans takalaya), texte (le texte muté), et ce que la correction doit savoir (ancien, nouveau, rang, nom…)}."""
+    """Les mutations possibles d'une fonction (voir l'en-tête) : {sorte, ligne, début (octet du site dans le texte muté), type (du site
+    dans takalaya), ce que la correction doit savoir (ancien, nouveau, rang, nom…), et `preuve` : une fonction qui rend le texte muté s'il
+    est prouvé, rien sinon}. La preuve relit tout le fichier deux fois : elle n'est faite que pour les mutations choisies."""
     octets = texte.encode("utf-8")
     debuts = [0] + [k + 1 for k, c in enumerate(octets) if c == 10]
-    original = ast.dump(ast.parse(texte))
+    garde: dict = {}
+
+    def original() -> str:
+        if "dump" not in garde:
+            garde["dump"] = ast.dump(ast.parse(texte))
+        return garde["dump"]
     locales = _locales(definition)
     sortie = []
 
     def essayer(sorte, noeud, a, b, nouveau_texte, transformer, **plus):
         """Remplacer les octets [a, b) par `nouveau_texte` ; la preuve : l'arbre muté = l'arbre d'origine où `transformer` a fait le seul
         changement voulu."""
-        mute = (octets[:a] + nouveau_texte.encode("utf-8") + octets[b:]).decode("utf-8")
-        attendu = ast.parse(texte)
-        cible = next((x for x in ast.walk(attendu) if type(x) is type(noeud) and (getattr(x, "lineno", None), getattr(x, "col_offset", None),
-                      getattr(x, "end_lineno", None), getattr(x, "end_col_offset", None)) == (noeud.lineno, noeud.col_offset,
-                      noeud.end_lineno, noeud.end_col_offset)), None)
-        if cible is None:
-            return
-        try:
-            if not transformer(cible, attendu) or ast.dump(ast.parse(mute)) != ast.dump(attendu) or ast.dump(ast.parse(mute)) == original:
-                return
-        except (SyntaxError, ValueError):
-            return
-        sortie.append({"sorte": sorte, "ligne": noeud.lineno, "texte": mute, **plus})
+        def preuve() -> str | None:
+            mute = (octets[:a] + nouveau_texte.encode("utf-8") + octets[b:]).decode("utf-8")
+            attendu = ast.parse(texte)
+            cible = next((x for x in ast.walk(attendu) if type(x) is type(noeud) and (getattr(x, "lineno", None), getattr(x, "col_offset", None),
+                          getattr(x, "end_lineno", None), getattr(x, "end_col_offset", None)) == (noeud.lineno, noeud.col_offset,
+                          noeud.end_lineno, noeud.end_col_offset)), None)
+            if cible is None:
+                return None
+            try:
+                arbre = ast.dump(ast.parse(mute))
+                if not transformer(cible, attendu) or arbre != ast.dump(attendu) or arbre == original():
+                    return None
+            except (SyntaxError, ValueError):
+                return None
+            return mute
+        sortie.append({"sorte": sorte, "ligne": noeud.lineno, "preuve": preuve, **plus})
 
     for n in _noeuds_de_la_fonction(definition):
         debut = _octet(debuts, n.lineno, n.col_offset) if hasattr(n, "lineno") else None
@@ -594,8 +603,12 @@ def candidats_reparation(index: Index, graphe, par_fonction: int = MUTATIONS_PAR
         choisies = []
         while len(choisies) < par_fonction and any(par_sorte.values()):
             for sorte in SORTES_DE_MUTATION:
-                if par_sorte.get(sorte) and len(choisies) < par_fonction:
-                    choisies.append(par_sorte[sorte].pop(0))
+                while par_sorte.get(sorte) and len(choisies) < par_fonction:
+                    x = par_sorte[sorte].pop(0)
+                    x["texte"] = x.pop("preuve")()
+                    if x["texte"] is not None:              # prouvée : gardée ; sinon la suivante de la même sorte
+                        choisies.append(x)
+                        break
         tests = graphe.par_fonction[f]
         fichiers = sorted({graphe.fichier_de_test[x] for x in tests}, key=lambda c: (index.durees.get(c.removeprefix("poc/"), 0), c))[:3]
         for x in choisies:

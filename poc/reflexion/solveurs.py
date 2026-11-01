@@ -550,11 +550,32 @@ def aller_a(rec: Enregistreur, cible: int, rep: str | None = None) -> None:
         return
 
 
+MARGE_DE_PAS = 25          # une sous-tâche de commit à 55 pas (borne 80) est rendue et rouverte avant l'opération suivante
+
+
+def relancer_si_borne(rec: Enregistreur) -> None:
+    """Une sous-tâche `modifier_portée` près de sa borne de 80 pas (la navigation vers les nœuds d'une opération peut en prendre 20) :
+    l'essai est gardé, la sous-tâche rendue « fait », et une sous-tâche neuve est ouverte sur la même portée — au lieu d'atteindre la
+    borne au milieu d'une opération (52 fichiers des 331 commits de Cortex le 1ᵉʳ novembre, après le retrait de la borne de la racine)."""
+    env = rec.env
+    cadre = env.cadre
+    if cadre.profondeur == 0 or cadre.sorte != "modifier_portée" or cadre.pas < env.pas_max_par_tache - MARGE_DE_PAS:
+        return
+    cible, partie = cadre.cible, cadre.args.get("partie", "?")
+    if env.ouvert.ecritures:
+        rec.faire("essayer")
+    rec.faire("rendre fait")
+    if f"#{cible}" not in presents(env):
+        aller_a(rec, cible, {x: k for k, x in env.neufs.items()}.get(cible))
+    rec.faire(f"ouvrir_sous_tâche modifier_portée #{cible} partie={partie}")      # (la valeur telle que l'ouverture l'a lue)
+
+
 def rendre_visibles(rec: Enregistreur, texte: str) -> None:
     """Chaque nœud qu'une opération désigne et que la fenêtre ne montre pas est rendu visible par navigation (`aller_a`) ; une navigation
     peut faire sortir un nœud déjà visible des VUS : on recommence, trois tours au plus (le calque en dernier, il est le plus souvent
     sorti)."""
     env = rec.env
+    relancer_si_borne(rec)
     neuf = re.match(r"<op>\s+(créer|créer_calque|renommer|copier)\s+(\$\d+)", texte)
     reps = [r for r in dict.fromkeys(F.POINTEUR.findall(texte)) if not (neuf and r == neuf.group(2))]
     dans = re.search(r"\bdans=([#$]\d+)", texte)
@@ -571,6 +592,15 @@ def rendre_visibles(rec: Enregistreur, texte: str) -> None:
 
 
 def texte_de_copie(env: Environnement, o: dict, ancien: int) -> str | None:
+    """Voir `_texte_de_copie` ; rien aussi quand un `$k` que l'opération nomme n'existe plus (une opération d'avant refusée — par la
+    borne de pas totale — ne l'a pas créé : `KeyError` dans le rejeu des commits de Cortex, 12 fichiers sur 331 le 1ᵉʳ novembre)."""
+    try:
+        return _texte_de_copie(env, o, ancien)
+    except KeyError:
+        return None
+
+
+def _texte_de_copie(env: Environnement, o: dict, ancien: int) -> str | None:
     """Un `créer` de commit suivi de `remplacer #ancien $k` (même type, même calque) écrit en `copier $k #ancien` + les changements : par
     rôle de rang, la différence des deux listes (`difflib`, de la fin vers le début : un retrait ou une insertion ne décale pas ce qui est
     avant) ; un rôle simple changé, retiré, ajouté ; les attributs qui diffèrent. Rien si la copie ne redonne pas exactement les mêmes
