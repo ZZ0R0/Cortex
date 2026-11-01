@@ -41,6 +41,7 @@ import numpy as np
 import torch
 from torch import nn
 
+from pilote.code_demande import EtatDemande
 from pilote.code_etat import (CATEGORIES, D_CACHE, D_CALQUE, D_NEUF, D_REMPLACE, G_AFAIRE, G_BUT, G_CACHE, G_ETAT, G_NOEUD, G_RESULTAT,
                               G_RETOUR, G_VALEUR, RESULTATS_LUS, SYMBOLES_PAR_ELEMENT, Element, Etat, caches_du_pilote, role_et_rang, seau)
 from pilote.code_modele import RANGS, PiloteCode
@@ -52,6 +53,7 @@ PARTIES_MAX_PAR_NOEUD = 64     # parties ajoutées par nœud visible (toutes cel
 ROLES_DE_TACHE = ("dans", "fichier", "appelle", "cible", "site", "symbole", "valeur_de", "sous_but", "courant", "nomme", "échec",
                   "à_faire", "résultat", "remplace", "message")
 INVERSE = "⁻¹"
+RENVOIS = {"référence", "appelle", "attribut_de", "importe", "hérite"}      # des liens, pas des parties (`convention.parties_de`)
 SOI, RESUME = "arête:soi", "arête:résumé"           # ajoutées par l'encodeur, jamais stockées
 
 
@@ -156,6 +158,116 @@ class VoisinageEnvironnement(Voisinage):
         return sites
 
 
+class VoisinageTakalaya(VoisinageEnvironnement):
+    """Le voisinage lu par `neighbors_packed` de takalaya (D148, module du `.venv` depuis le 1ᵉʳ novembre à 23 h 10) sur une archive mmap de
+    la base du monde : UNE lecture par pas pour tous les nœuds de départ (`precharger`), 16 octets par arête, au lieu d'une dizaine d'appels
+    Python par nœud. Les nœuds neufs (ids de la version) et les nœuds dont une étape a lié ou délié une partie passent par l'environnement
+    (`VoisinageEnvironnement`) : la version n'est pas dans l'archive. Ce qu'on lit par nœud dans la table rendue : les arêtes de structure
+    sortantes (famille 1, rôle du schéma sans `attribut:`) → les parties ; l'arête `dans` → le calque ; une arête de structure entrante → le
+    parent ; les `appel` dont il est la `fonction` → les appelants.
+
+    L'archive : la base du monde sauvée une fois par monde (`monde.m.save`, 0,4 s pour 158 Mo) dans le dossier de travail, ouverte par le
+    module `takalaya` du `.venv` (`Archive.open`, mmap, 0 octet résident) — l'environnement de la réflexion, lui, tourne sur son module gelé
+    (`reflexion/module.py`), qui n'a pas `neighbors`."""
+
+    archives: dict[int, object] = {}            # id(monde.m) → Archive (par processus)
+
+    def __init__(self, env, etat: Etat):
+        super().__init__(env, etat)
+        self.a = self.archive_du_monde(env.monde)
+        self.noms = env.noms_de_role
+        self.dans = env.t.role("dans")
+        # les rôles de structure : ceux du schéma, sans les attributs ni les renvois (comme `code_python.convention.parties_de`)
+        self.structure = {r for roles in env.grammaire.roles.values() for r in roles if not r.startswith("attribut:")} - RENVOIS
+        self.table: dict[int, list] = self.c.setdefault("table", {})       # nœud → ses arêtes (source, rôle, cible, famille), par tâche
+
+    @classmethod
+    def archive_du_monde(cls, monde):
+        import takalaya
+        from pilote.code_gel import RACINE_POC
+        cle = id(monde.m)
+        if cle not in cls.archives:
+            dossier = RACINE_POC / "data" / "jeux" / "pilote" / "code-v2-graphe" / "archives"
+            dossier.mkdir(parents=True, exist_ok=True)
+            try:
+                taille = monde.m.allocated()
+            except Exception:  # noqa: BLE001 — un module sans `allocated`
+                taille = 0
+            chemin = dossier / f"base-{taille}-{cle}.rkyv"
+            if not chemin.exists():
+                monde.m.save(str(chemin))
+            cls.archives[cle] = takalaya.Archive.open(str(chemin))
+        return cls.archives[cle]
+
+    def precharger(self, ids: list[int]) -> None:
+        """Une lecture par lots des arêtes (sortantes et entrantes) des nœuds de la base donnés qui ne sont pas encore dans la table."""
+        voulus = [n for n in dict.fromkeys(ids) if n not in self.table and self._base(n)]
+        if not voulus:
+            return
+        brut = np.frombuffer(self.a.neighbors_packed(voulus, None, None, True), dtype=np.uint32).reshape(-1, 4)
+        for n in voulus:
+            self.table[n] = []
+        for s_, r_, c_, f_ in brut.tolist():
+            if s_ in self.table:
+                self.table[s_].append((s_, r_, c_, f_))
+            if c_ in self.table and c_ != s_:
+                self.table[c_].append((s_, r_, c_, f_))
+
+    def _lisible(self, n: int) -> bool:
+        return self._base(n) and n not in self.etat._sources_des_liens
+
+    def _arcs(self, n: int) -> list:
+        if n not in self.table:
+            self.precharger([n])
+        return self.table[n]
+
+    def parent(self, n: int):
+        if not self._lisible(n) or self.etat.lu(n)[1]:              # un calque (fonction, classe) n'a pas de parent de structure ici
+            return super().parent(n)
+        for s_, r_, c_, f_ in self._arcs(n):
+            nom = self.noms.get(r_)
+            if c_ == n and s_ != n and nom and role_et_rang(nom)[0] in self.structure and not (nom == "fonction" and self.etat.lu(s_)[3] == "appel"
+                                                                                               and self.etat.lu(n)[3] in ("fonction", "classe")):
+                return (s_, nom)
+        return None
+
+    def parties(self, n: int) -> list[tuple[str, int]]:
+        if not self._lisible(n):
+            return super().parties(n)
+        sortie = []
+        for s_, r_, c_, f_ in self._arcs(n):
+            nom = self.noms.get(r_)
+            if s_ == n and nom and role_et_rang(nom)[0] in self.structure and self.etat.lu(c_)[3] is not None:
+                if nom == "fonction" and self.etat.lu(c_)[3] == "appel":
+                    continue                                            # la projection « f est la fonction d'appels » : un appelant, pas une partie
+                sortie.append((nom, c_))
+        return sortie
+
+    def calque(self, n: int) -> int | None:
+        if not self._lisible(n):
+            return super().calque(n)
+        for s_, r_, c_, f_ in self._arcs(n):
+            if s_ == n and r_ == self.dans:
+                return c_
+        return super().calque(n)
+
+    def appelants(self, f: int) -> list[int]:
+        if not self._lisible(f):
+            return super().appelants(f)
+        sortie = sorted({s_ for s_, r_, c_, f_ in self._arcs(f) if c_ == f and self.noms.get(r_) == "fonction" and self.etat.lu(s_)[3] == "appel"}
+                        | {c_ for s_, r_, c_, f_ in self._arcs(f) if s_ == f and self.noms.get(r_) == "fonction" and self.etat.lu(c_)[3] == "appel"})
+        return sortie[:APPELANTS_MAX]
+
+
+def voisinage_de(env, etat: Etat) -> Voisinage:
+    """Le voisinage choisi par `CORTEX_VOISINAGE` : « takalaya » (`VoisinageTakalaya`, D148) ou, par défaut, « python »
+    (`VoisinageEnvironnement`)."""
+    import os
+    if os.environ.get("CORTEX_VOISINAGE") == "takalaya":
+        return VoisinageTakalaya(env, etat)
+    return VoisinageEnvironnement(env, etat)
+
+
 # ═══════════════════════════════ les vecteurs d'activation (interface, puis la version Python) ═══════════════════════════════
 
 class Vecteurs:
@@ -242,6 +354,9 @@ class EtatGraphe(Etat):
         """Le rôle par lequel le parent de structure contient n, et son rang (« argument#2 » → (« argument », 2)) ; à défaut (un nœud
         neuf, un calque), le rôle que la vue donne."""
         if n not in self._roles:
+            if hasattr(self.voisinage, "precharger") and not getattr(self, "_precharge", False):
+                self._precharge = True             # la première ligne : toutes les lignes de la fenêtre en une lecture
+                self.voisinage.precharger([self.env.noeud_du_repere(e["repère"]) for e in self.obs["éléments"]])
             p = self.voisinage.parent(n)
             self._roles[n] = role_et_rang(p[1]) if p else role_et_rang(role_vu.split("/")[-1] if role_vu else "")
         return self._roles[n]
@@ -256,13 +371,17 @@ class EtatGraphe(Etat):
 
     # ── la construction ──
     def _construire(self) -> None:
-        self.voisinage = self._voisinage_donne or VoisinageEnvironnement(self.env, self)
-        super()._construire()
+        self.voisinage = self._voisinage_donne or voisinage_de(self.env, self)
+        self._construire_elements()
         self._lier_les_faits()
         self._etendre()
         # un candidat qui désigne un voisin (une partie à ouvrir par `lire`) pointe sur sa ligne propagée, plus sur une ligne à part
         for n, k in self.index_du_voisin.items():
             self.index_du_noeud.setdefault(n, len(self.elements) + k)
+
+    def _construire_elements(self) -> None:
+        """Les éléments pointables (ceux de `Etat`) ; `EtatDemandeGraphe` y ajoute les mots du message."""
+        super()._construire()
 
     def noeud_de_la_ligne(self, k: int) -> int | None:
         """Le nœud de takalaya qu'une ligne désigne (rien pour un fait de la tâche)."""
@@ -350,6 +469,8 @@ class EtatGraphe(Etat):
         des calques de chaque calque ajouté jusqu'au fichier."""
         v = self.voisinage
         depart = [e.noeud for e in self.elements if e.noeud is not None] + [e.noeud for e in self.voisins]
+        if hasattr(v, "precharger"):
+            v.precharger(depart)
         vus = set()
         for n in depart:
             if n in vus:
@@ -419,8 +540,51 @@ class EtatGraphe(Etat):
 
 
 
-def etat_de(env, obs: dict, vocabulaire, jetons, traits: frozenset = frozenset()) -> Etat:
-    """L'état pour ces traits : `EtatGraphe` avec le trait `graphe`, `Etat` sinon."""
+class EtatDemandeGraphe(EtatDemande, EtatGraphe):
+    """L'état des commits (`code_demande.EtatDemande` : les mots du message comme éléments) en calque de travail. Le trait « son nom est
+    dans le message » (catégorie 11, écrit à la main) disparaît ; à sa place, une arête `message` du mot vers le nœud que `resolve_name`
+    trouve pour lui depuis le fichier (rang 0) et vers chaque nœud visible qui porte exactement ce nom (rang 1)."""
+
+    def __init__(self, env, obs: dict, vocabulaire, jetons, traits: frozenset = frozenset(), voisinage: Voisinage | None = None):
+        self._voisinage_donne = voisinage
+        self._roles, self._profondeurs = {}, {None: 0}
+        self.voisins, self.index_du_voisin, self._aretes, self._aretes_vues, self._cles_de_faits = [], {}, [], set(), {}
+        EtatDemande.__init__(self, env, obs, vocabulaire, jetons, traits)
+
+    def ligne_de_noeud(self, n: int, *args, **kwargs) -> list[int]:
+        return EtatGraphe.ligne_de_noeud(self, n, *args, **kwargs)            # sans la catégorie « nom dans le message »
+
+    def _construire(self) -> None:
+        EtatGraphe._construire(self)
+
+    def _construire_elements(self) -> None:
+        Etat._construire(self)
+        self._ajouter_pieces()
+
+    def _lier_les_faits(self) -> None:
+        super()._lier_les_faits()
+        if not self.pieces:
+            return
+        noms = {}
+        for n in self.visibles:
+            nom = self.lu(n)[6]
+            if nom:
+                noms.setdefault(nom, []).append(n)
+        for k, e in enumerate(self.elements):
+            if e.cle != "message":
+                continue
+            n = self.resolues.get(e.texte)
+            if n is not None:
+                self._arete(k, self._ajouter_voisin(n), "message", 0)
+            for x in noms.get(e.texte, []):
+                self._arete(k, self._rang(x), "message", 1)
+
+
+def etat_de(env, obs: dict, vocabulaire, jetons, traits: frozenset = frozenset(), demande: bool = False) -> Etat:
+    """L'état pour ces traits : `EtatGraphe` avec le trait `graphe`, `Etat` sinon ; avec `demande` (les commits), `EtatDemandeGraphe` ou
+    `EtatDemande`."""
+    if demande:
+        return (EtatDemandeGraphe if "graphe" in traits else EtatDemande)(env, obs, vocabulaire, jetons, traits)
     if "graphe" in traits:
         return EtatGraphe(env, obs, vocabulaire, jetons, traits)
     return Etat(env, obs, vocabulaire, jetons, traits)
@@ -566,6 +730,7 @@ class PiloteGraphe(PiloteCode):
 
 
 CONFIGURATIONS_GRAPHE = {
+    "g04m": {"d": 48, "tours": 3, "couches_decodeur": 1, "tetes": 4},        # la taille du pilote de référence (0,41 M, d = 48)
     "g05m": {"d": 64, "tours": 3, "couches_decodeur": 1, "tetes": 4},
     "g1m": {"d": 96, "tours": 3, "couches_decodeur": 1, "tetes": 4},
     "g2m": {"d": 128, "tours": 3, "couches_decodeur": 2, "tetes": 4},

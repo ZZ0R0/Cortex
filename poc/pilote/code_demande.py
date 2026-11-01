@@ -101,6 +101,10 @@ class EtatDemande(Etat):
 
     def _construire(self) -> None:
         super()._construire()
+        self._ajouter_pieces()
+
+    def _ajouter_pieces(self) -> None:
+        """Les mots du message, un élément chacun (voir l'en-tête)."""
         if not self.pieces:
             return
         sorte = self.env.pile[0].sorte

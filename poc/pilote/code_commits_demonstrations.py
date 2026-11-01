@@ -36,6 +36,9 @@ from pilote.code_commits import DOSSIER, RACINE_POC
 VOCABULAIRE_DE_BASE = RACINE_POC / "data" / "jeux" / "pilote" / "code-v2-ordre" / "vocabulaire.json"
 # la génération typée (PLAN-INTELLIGENCE P1, `code_typee.py`) : le vocabulaire des tâches fabriquées typées, s'il existe, sert de base
 VOCABULAIRE_TYPE = RACINE_POC / "data" / "jeux" / "pilote" / "code-v2-typee" / "vocabulaire.json"
+VOCABULAIRE_GRAPHE = RACINE_POC / "data" / "jeux" / "pilote" / "code-v2-graphe" / "vocabulaire.json"   # avec les symboles d'arête (PLAN-FUSION F2)
+DOSSIER_GRAPHE = RACINE_POC / "data" / "jeux" / "pilote" / "commits-graphe"
+TRAITS_GRAPHE = ("typee", "graphe")        # l'encodeur par propagation : aucun trait écrit à la main (`code_graphe.py`)
 DOSSIER_TYPE = DOSSIER.with_name("commits-typee")
 TOKENISEUR = RACINE_POC / "data" / "modeles" / "pilote-code.tokeniseur.json"
 TRAITS = ("nom_du_but",)                   # les traits des démonstrations des tâches fabriquées (le même état pour les deux jeux)
@@ -134,8 +137,8 @@ class EnregistreurCommits:
         self.actions: list[tuple[str, str]] = []
 
     def faire(self, action: str) -> str:
-        from pilote.code_demande import EtatDemande
         from pilote.code_demonstrations import en_tableaux
+        from pilote.code_graphe import etat_de
         from pilote.code_etat import cles_de_l_action, sorte_d_une_action
         from pilote.code_texte import ConstructeurTexte, suivre_texte
         env = self.env
@@ -144,7 +147,7 @@ class EnregistreurCommits:
         texte_du_pilote = None
         voies = {}
         try:
-            etat = EtatDemande(env, obs, self.v, self.j, self.traits)
+            etat = etat_de(env, obs, self.v, self.j, self.traits, demande=True)
             typee = "typee" in self.traits
             if typee:
                 from pilote.code_typee import ConstructeurTypee, suivre_typee
@@ -231,7 +234,7 @@ def preparer(ops_max: int | None, limite_train: int | None, alphabet_sur: int = 
     train_ops = operations_de_reference("commitpackft", {"train"}, ops_max, None)
     textes = [v for _, ops in train_ops[:alphabet_sur] for _, _, v in valeurs_neuves(ops)]
     alphabet = faire_alphabet(tok, textes)
-    base = VOCABULAIRE_TYPE if "typee" in traits and VOCABULAIRE_TYPE.exists() else VOCABULAIRE_DE_BASE
+    base = VOCABULAIRE_GRAPHE if "graphe" in traits else VOCABULAIRE_TYPE if "typee" in traits and VOCABULAIRE_TYPE.exists() else VOCABULAIRE_DE_BASE
     vocabulaire = vocabulaire_etendu(base, valeurs_du_train(train_ops), alphabet)
     _ETAT.update(tok=tok, jetons=Jetons(tok), alphabet=alphabet, vocabulaire=vocabulaire, traits=frozenset(traits), base_du_vocabulaire=str(base))
     taches = code_commits.taches("commitpackft", {"train"}, ops_max, limite_train) if "train" in splits else []
@@ -248,10 +251,12 @@ def main() -> None:
     parser.add_argument("--typee", action="store_true", help="la génération typée (`code_typee.py`) : traits " + ",".join(TRAITS_TYPES))
     parser.add_argument("--splits", default="train,dev,test")
     parser.add_argument("--corpus", action="store_true", help="avec le trait `corpus` : les membres d'un module de la base de connaissance (P2)")
+    parser.add_argument("--graphe", action="store_true", help="l'état en calque de travail (`code_graphe.EtatDemandeGraphe`, traits typee,graphe ; "
+                        "vocabulaire de `code-v2-graphe`) ; sortie `commits-graphe`")
     arguments = parser.parse_args()
-    arguments.sortie = arguments.sortie or (DOSSIER_TYPE if arguments.typee else DOSSIER)
+    arguments.sortie = arguments.sortie or (DOSSIER_GRAPHE if arguments.graphe else DOSSIER_TYPE if arguments.typee else DOSSIER)
     debut = time.perf_counter()
-    traits = (TRAITS_TYPES + (("corpus",) if arguments.corpus else ())) if arguments.typee else TRAITS
+    traits = TRAITS_GRAPHE if arguments.graphe else (TRAITS_TYPES + (("corpus",) if arguments.corpus else ())) if arguments.typee else TRAITS
     taches = preparer(arguments.ops_max, arguments.limite_train, traits=traits, splits=tuple(arguments.splits.split(",")))
     print(f"{len(taches)} tâches ; alphabet {len(_ETAT['alphabet'])} jetons ; vocabulaire {len(_ETAT['vocabulaire'].symboles)} symboles ; "
           f"préparation {time.perf_counter() - debut:.0f} s", flush=True)

@@ -40,8 +40,8 @@ class PiloteCommits(Pilote):
         super().__init__(reseau, vocabulaire, jetons, rapide, alphabet=alphabet, tok=tok)
 
     def etat_de(self, env, obs: dict):
-        from pilote.code_demande import EtatDemande
-        return EtatDemande(env, obs, self.v, self.j, self.traits)
+        from pilote.code_graphe import etat_de
+        return etat_de(env, obs, self.v, self.j, self.traits, demande=True)
 
     def constructeur_de(self, env, etat):
         if "typee" in self.traits:
