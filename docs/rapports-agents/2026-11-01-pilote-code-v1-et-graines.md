@@ -259,9 +259,10 @@ Mesures : **0 décision différente au bit près** (scores et vecteurs) sur 6 87
 tâches du dev, deux fois avec et deux fois sans, en alternance : **0 trajectoire différente** (3 104 pas, 58 / 60 chaque fois). Le gain :
 réseau seul, temps processeur du fil, 6 tours alternés sur 2 000 pas, machine à une charge de 80 à 140 (d'autres chantiers) : médiane
 3 100 → 3 027 µs (−2,4 %), p95 7 120 → 6 757 (−5 %) ; en temps réel, sur une machine à charge 25 à 45 : médiane 3 503 → 3 243 µs
-(−7 %). En boucle fermée la charge (33 à 130 pendant les quatre passes) domine tout : le total y varie de 5,9 à 15,2 ms d'une passe à
+(−7 %) ; **machine calme (charge 14), 6 tours alternés sur 2 000 pas : médiane 1 794 → 1 686 µs (−6 %), p95 3 832 → 3 504 (−8,6 %),
+moyenne 2 034 → 1 901 (−6,5 %)** (un second banc, 4 tours sur 1 000 pas : −5,3 % / −7,0 % / −5,7 %). En boucle fermée la charge (33 à 130 pendant les quatre passes) domine tout : le total y varie de 5,9 à 15,2 ms d'une passe à
 l'autre ; le rapport réseau / fenêtre-et-masque (qui retire la charge commune) passe de 1,80 et 1,59 (sans) à 1,75 et 1,40 (avec).
-**Conclusion : la fusion à nombres identiques ôte quelques pour cent du réseau, soit 1 à 3 % du pas ; elle ne change pas le p95.**
+**Conclusion : la fusion à nombres identiques ôte 6 à 9 % du réseau, soit 2 à 4 % du pas (le réseau est ~40 % du pas) ; elle ne règle pas le p95.**
 Fusionner davantage (la norme, l'attention et le GELU écrits autrement, un encodeur d'une couche) change les nombres au dernier chiffre
 ou le modèle, donc des trajectoires : hors de la consigne.
 
