@@ -329,7 +329,16 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    encore irréductibles sont surtout des modules du dépôt du commit, absents de CommitPackFT (cloner les 1 342 dépôts dev / test), et des
    attributs d'objets de type inconnu. Le 90,9 % sur Cortex avec la base Cortex n'est pas un résultat (fuite). **Lancés à 21 h : P3
    données (Opus, `poc/trous/`, 1 M de trous côté train) et un agent takalaya (Fable, D137–D141 : lectures de calque sur `Archive(s)`,
-   index des formes, `search_words`, ordre de `parts()`, `in_calque` ; module NON installé dans le `.venv` avant un point convenu).** **M1 et M2 mesurés
+   index des formes, `search_words`, ordre de `parts()`, `in_calque` ; module NON installé dans le `.venv` avant un point convenu).**
+   **P3 données fait (21 h 50, `2026-11-01-plan-intelligence-p3-donnees.md`, commits 9f051bc, d5db110, `poc/trous/`, 6 tests)** : un trou = un
+   sous-arbre retiré du corps d'une fonction du corpus (sortes appel, condition, boucle, affectation, argument, retour, expression ; 1 à
+   12 nœuds), cible typée nœud par nœud avec l'origine de chaque feuille (portée, import, copie, littéral, nom nouveau, irréductible) ;
+   **1 023 500 trous en 268 s (444 700 au rang ≤ 3 : le corpus n'a que 148 540 fonctions d'au moins 3 instructions)**, 236 Mo, graine
+   20261101, déterministe ; contrôle octet pour octet 10 000 / 10 000 contre les bases ; sources côté train seulement (Cortex et dev / test
+   CommitPackFT exclus, aussi comme sources de copie) ; partage 98 / 1 / 1 par fichier : train 1 014 046, dev 4 466, test 4 988, 0 fuite.
+   **Borne (trous reconstructibles sans lettre libre) 94,8 % ; copie ancrée 89,9 % ; sans copie 62,1 %** ; CommitPackFT 85,8 %, stdlib et
+   tiers 95,8 à 97,4 % ; irréductible = 70 % chaînes neuves. Lecteur `JeuDeTrous` 10 200 trous / s avec état (texte à trou, site, portée,
+   candidats) ; ids `pointé` globaux `base << 40 | id`. **P3-b (entraînement 2 / 8 / 30 M) attend le format d'actions de P1.** **M1 et M2 mesurés
    (`2026-11-01-mesures-couverture-familles.md`, `poc/mesures/couverture_code.py`, `familles_commits.py`, 9 tests)** : valeurs neuves
    atteignables sans lettre libre (portée, bibliothèque, copie de forme, message, nom nouveau) **80,4 % dev / 81,6 % test / 78,8 % Cortex
    (seuil 85 % non atteint ; copie « ancrée » 75,5 %)** ; l'irréductible (19,6 %) est à 67 % des chaînes, littéraux édités, commentaires et
