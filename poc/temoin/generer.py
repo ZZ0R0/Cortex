@@ -10,6 +10,8 @@ Déterminisme : les morceaux sont triés par longueur puis par ordre d'arrivée,
 
 from __future__ import annotations
 
+import sys
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -90,7 +92,10 @@ class Generateur:
     def ecrire(self, entrees: list[list[int]]) -> list[list[int]]:
         ordre = sorted(range(len(entrees)), key=lambda i: (len(entrees[i]), i))
         sorties: list = [None] * len(entrees)
+        debut = time.time()
         for k in range(0, len(ordre), self.lot):
+            if k // self.lot % 10 == 0:
+                print(f"[génération] {self.taille} : {k} / {len(ordre)} morceaux, {time.time() - debut:.0f} s", file=sys.stderr, flush=True)
             paquet = ordre[k:k + self.lot]
             for i, s in zip(paquet, self.ecrire_lot([entrees[i] for i in paquet])):
                 sorties[i] = s
