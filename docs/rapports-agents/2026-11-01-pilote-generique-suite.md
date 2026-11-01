@@ -15,14 +15,39 @@ Le pilote sans table (`pilote-generique-1m.pt`) n'a que ces sorties. Il apprend 
 
 ## Chiffres bruts
 
-| mesure (dev de 2Wiki, 12 576 questions, monde B) | v2, avec la table | sans table (28 oct.) | **sans table + alias entrants (pas 1)** |
-|---|---|---|---|
-| pas `follow` non vides de la politique exprimés en sorties génériques | — | 99,27 % (204 non exprimables) | **99,66 %** (94 non exprimables) |
-| démonstrations du dev converties (sur 12 508 avec la table) | 12 508 | 12 304 | **12 414** |
-| plafond de l'imitation : la politique rejouée en actions pointées, exact | 8 521 (67,8 %) | 8 411 (66,9 %) | **8 478 (67,4 %)** |
-| plafond : exact sur chemin / précision / refus (tous justifiés) | 98,3 % / 88,8 % / 2 983 | 97,1 % / 87,4 % / 2 947 | 97,8 % / 88,3 % / 2 972 |
+État : **fini** (1er novembre 2026). Modèle retenu : `poc/data/modeles/pilote-generique-politique-1m.pt` (le pilote sans table entraîné
+sur la politique qui décide sur les comptes génériques, v2) ; gardés : `pilote-generique-1m.pt` (28 octobre), `pilote-generique-politique-
+1m.v1.pt` (v1, moins bon, §2).
 
-(Le tableau du pilote réentraîné est ajouté au pas 2.)
+Mêmes jeux, même juge, monde B ; refus « justifiés » au sens de l'oracle de la table (les chiffres se comparent d'une colonne à l'autre) :
+
+| mesure | v2, avec la table | sans table (28 oct.) | sans table, politique générique v1 | **sans table, politique générique v2** |
+|---|---|---|---|---|
+| dev de 2Wiki (12 576) : exact | 8 493 (67,5 %) | 8 367 (66,5 %) | 8 302 (66,0 %) | **8 402 (66,8 %)** |
+| plafond de l'imitation (sa politique rejouée en actions pointées) | 8 521 (67,8 %) | 8 411 (66,9 %) | 8 502 (67,6 %) | 8 502 (67,6 %) |
+| exact sur chemin (8 635) / précision quand il répond | 97,6 % / 89,1 % | 95,5 % / 88,2 % | 94,8 % / 89,8 % | 95,8 % / 88,0 % |
+| refus justifiés / injustifiés | 2 941 / 108 | 2 768 / 324 | 2 865 / 465 | 2 735 / **295** |
+| `dev.sachable` (8 947) exact | 8 033 (89,8 %) | 7 910 (88,4 %) | 7 861 | 7 941 (88,8 %) |
+| mots hors des faits / défauts d'écriture (relus avec les noms de la table) | 0,11 % / 15,71 % | 0,16 % / 16,12 % | 0,12 % / 18,25 % | 0,13 % / 16,09 % |
+| éditabilité (100 faits changés) | 99 / 100 | 100 / 100 | 100 / 100 | 99 / 100 (le 100e suit aussi la base, §2.5) |
+| dialogues (4 740), second tour : exact / sur chemin / refus injustifiés | 2 481 (52,3 %) / 97,6 % / 8 | 2 389 (50,4 %) / 93,0 % / 149 | 2 330 / 90,9 % / 255 | 2 389 (50,4 %) / 93,0 % / 165 |
+| dialogues relus avec les noms de la table : fait relu absent / défauts | 1,81 % / 31,50 % | **3,08 % / 31,84 %** (avant : 54,09 / 37,59) | 2,05 % / 35,89 % | 2,91 % / 32,93 % |
+| 500 conversations : tour final / relu / provenance citée juste | 491 / 500 / 500 | 492 / 500 / 500 | 490 / 500 / 500 | 491 / 500 / 500 |
+| code : deux calques / à un calque | 100 / 100 · 716 / 719 | 100 / 100 · 716 / 719 | 100 / 100 · 717 / 719 | 100 / 100 · 717 / 719 |
+| 100 fiches de provenance lues (graine 5) | 100 justes | **100 justes** | — | **100 justes** |
+| actions mal formées | 0 | 0 | 0 | 0 |
+
+Les étapes, sur le dev :
+
+| mesure | sans table (28 oct.) | + alias entrants (pas 1) | + politique générique (pas 2) |
+|---|---|---|---|
+| pas `follow` non vides de la politique exprimés en sorties génériques | 99,27 % (204 non exprimables) | 99,66 % (94) | 100 % |
+| démonstrations du dev converties (la table : 12 508) | 12 304 | 12 414 | 12 508 (v1) ; 12 445 (v2) |
+| plafond de l'imitation, exact | 8 411 (66,9 %) | 8 478 (67,4 %) | 8 502 (67,6 %) |
+
+**Lecture.** La cible (revenir à 67,5 % sans la table) n'est pas atteinte : 66,8 %, 91 questions sous la table, 100 sous son propre plafond
+(67,6 %). Le plafond, lui, est revenu à 0,2 point de celui de la table : ce qui manque est l'imitation par le réseau (refus injustifiés 295
+contre 108), pas les sorties ni la politique.
 
 ## 1. Pas 1 — les alias entrants comme sorties (fait)
 
@@ -60,7 +85,7 @@ Plafond de l'imitation (la politique rejouée en actions pointées, phrase rendu
 Test : `test_l_alias_entrant_est_une_sortie` (« polish » a la sortie `alias←` vers « poland » ; « united states » a trois alias non
 regroupés ; deux noms « alias » / « entrant »).
 
-## 2. Pas 2 — la politique écrite sur les comptes génériques (en cours)
+## 2. Pas 2 — la politique écrite sur les comptes génériques (fait)
 
 **De quoi on parle.** La politique écrite (`intellect/interaction_trajectoires.py`) refuse quand deux valeurs sont au même compte en tête du
 résultat d'un `follow` (« I don't know », PLAN-INTELLECT §8.5.7 ; monde B : à égalité, seule une valeur de la nature attendue départage).
@@ -126,6 +151,8 @@ relisent le fait n° 65 (une conversation a jusqu'à 73 faits) : l'entraînement
 Le trait est maintenant borné à la table (`modele.Encodeur.sequence`) ; aucune démonstration d'avant n'est changée (l'indice le plus haut y
 était 64).
 
+### 2.4 Le premier réentraînement (v1) et sa cause
+
 **Le premier réentraînement (v1, `pilote-generique-politique-1m.v1.pt`)** : la même recette (taille 1m, 8 époques, `--sans-table`, code × 6,
 part de carte 0,25), 375 940 démonstrations, meilleure validation 0,00618 (époque 6). Il fait MOINS bien que le pilote sans table d'avant :
 
@@ -145,7 +172,30 @@ le nœud à toutes ses graphies, les sorties en deux pas non. Ces refus se prenn
 suivre une graphie réussit : il a appris à moins suivre les graphies. Avant, ces trajectoires n'étaient pas converties (non exprimables).
 
 **La v2** : ces trajectoires sont écartées de la conversion (`demonstrations.la_table_a_une_valeur` : un « none » de la politique générique
-qui est une valeur pour la table) ; trajectoires inchangées ; démonstrations reconverties, pilote réentraîné (en cours).
+qui est une valeur pour la table) ; trajectoires inchangées. Écartées : dev 63 (12 445 démonstrations), conversations du dev 43 tours
+(9 929), train 1 650 (165 423), conversations du train 842 tours (119 006), dialogues 489 (68 621). Plafond du dev inchangé (8 502, 67,6 %,
+les 63 écartées ne comptaient pas d'exactes). Réentraînée avec la même recette ; un premier essai a manqué de mémoire de carte à l'époque
+4 (part de 0,25 = 3,89 Go, un lot plus gros que les autres) : relancé avec `--accumulation 2` (même lot effectif de 128, gradients
+additionnés sur deux moitiés ; pic 1,8 Go) ; meilleure validation 0,00659 à l'époque 7.
+
+### 2.5 Les mesures de la v2 (fait)
+
+Le tableau est en tête. Ce qu'il dit, mesure par mesure :
+- **dev** : 8 402 exactes (66,8 %), +35 sur le pilote sans table du 28 octobre, −91 sur la table. Refus injustifiés 295 (324 avant, 108
+  avec la table). Les refus du pilote comparés aux deux politiques : 221 refus là où la table ET la politique générique répondent (le pilote
+  d'avant : 250), 74 là où la table répond et la politique générique refuse (74), 12 là où la table refuse et la politique générique répond
+  (20). Les 221 premiers sont des erreurs du réseau ; les 74 sont des refus que la politique générique enseigne (égalité dans la sortie
+  suivie, ou aucune sortie), comptés injustifiés par l'oracle de la table.
+- **éditabilité** : 99 / 100 « suit », 1 « autre ». Le cas « autre » vient de la mesure, pas du pilote : les 100 modifications sont faites
+  dans la même copie de la base ; la n° 28 change la mère de Philipp Albrecht, Duke of Württemberg (Margarete Sophie → Taddea Visconti of
+  Milan) ; la question n° 22 (« When is Philipp Albrecht, Duke Of Württemberg's mother's birthday? », la date de naissance de Margarete
+  Sophie changée) est reposée APRÈS : le pilote suit `parent/enfant/mere` → Taddea Visconti, `generalise`, `naissance` → 1351. Il suit la
+  base telle qu'elle est.
+- **dialogues** : second tour 2 389 (50,4 %, identique au pilote d'avant ; la table 2 481), refus injustifiés 165 (149) ; relus avec les noms
+  de la table : fait relu absent 2,91 %, défauts 32,93 %.
+- **conversations** : tour final 491 / 500, relu dans le calque 500 / 500, provenance citée juste 500 / 500 ; affirmations 1 000 / 1 000,
+  corrections 112 / 112.
+- **code** : deux calques 100 / 100 ; un calque 717 / 719 (dev 546 / 547, test 271 / 272).
 
 ## 3. Pas 3 — la relecture des dialogues avec les noms de la table (fait)
 
@@ -165,7 +215,7 @@ Małgorzata Braunek » était comptée « fait relu absent des faits » et « re
 Les défauts d'écriture des dialogues sont surtout « sujet non nommé » (1 427 phrases dans les deux modèles : la phrase du second tour
 commence par le nom recopié du tour 1, que le juge ne retrouve pas dans la question du second tour), puis « nom coupé » (85 ; table 89).
 
-## 4. Pas 4 — les 100 fiches de provenance (fait pour `pilote-generique-1m.pt`)
+## 4. Pas 4 — les 100 fiches de provenance (fait pour `pilote-generique-1m.pt` et pour la v2)
 
 Le test de fin (c) du plan 2 : 100 réponses tirées (graine 5, même découpe que `pilote-calques-1m` : 30 tours finals de conversation,
 20 autres tours de conversation, 25 seconds tours de dialogue, 25 questions de code à deux calques), chaque fiche jugée « la valeur de la
@@ -179,12 +229,31 @@ en plus été relues une à une. 16 fiches sont « à lire » pour le juge d'exa
 lu pour ce test). Une trace est étrange sans être fausse (fiche 33, « Robert Vere Buxton ») : le pilote suit `generalise` depuis un nœud
 (#707100) que les lignes portant une valeur ne montrent pas ; chaque valeur écrite vient pourtant d'une ligne lue.
 
+**La v2** (`poc/mesures/pilote-generique-politique-1m.provenance.jugements.tsv`, même tirage) : **100 / 100 justes**, même vérification et
+même relecture des 75 fiches de prose. 13 sont « à lire » pour le juge d'exactitude, toutes avec une valeur écrite par la base et lue dans la
+ligne citée : « MBS » (lieu de mort de M. B. Sreenivasan), « Brazil » (nationalité de Maria I of Portugal), « Satyajit Ray Film » (nom coupé
+par l'ingestion), quatre « (no result) » de code.
+
 ## Ce qui reste
 
-- Pas 2 : régénération du train, réentraînement, mesures.
-- Pas 4 : les fiches du modèle retenu à la fin du pas 2, s'il change.
+- **L'imitation** : la v2 est à 100 questions de son plafond (le pilote avec la table : à 28 du sien). Les 221 refus où les deux politiques
+  répondent sont le levier ; leur dernier `follow` est `parent/enfant/pere` 67 fois, `conjoint/epoux/epoux` 37, `direct/patient/agent` 28,
+  `parent/enfant/mere` 20 (aucun `follow` : 16) — le pilote refuse sur le nœud atteint là où la politique continue, souvent par une graphie
+  (`precise`, `alias`, `generalise`, `alias←`) de ce nœud (lu sur la v1, §2.4). Pistes non faites : le renforcement (récompense
+  du juge) ; une démonstration qui ESSAIE la graphie avant de refuser (les états de refus et de graphie réussie seraient alors distincts) ;
+  un réseau plus grand (la courbe de taille du §15.2 n'a pas été refaite sans table).
+- **Les 63 « none » du dev** (1 650 au train) : la table trouve une valeur par des graphies que deux sorties n'atteignent pas (alias
+  d'alias, `dans` puis alias…) ; un chemin à trois sorties, ou une politique qui essaie toutes les graphies, les rendrait exprimables.
+- **La mesure d'éditabilité** cumule les modifications dans une même copie : deux faits du même sujet changés se masquent (un cas sur 100
+  ici) ; une copie neuve par question, ou un tirage sans sujet commun, l'éviterait (`mesures/interaction_mesurer.py`, hors de mon périmètre).
+- La présentation en deux noms reste appliquée à la prose seule (inchangé depuis le 28 octobre).
 
 ## Commits
 
-- `e5a87aa` — pas 1 : `alias←`, graphies non regroupées, test, rapport, PLAN-REFLEXION §16.7.
-- (pas 2 et 3, code) `chemin_de_la_valeur`, `ExecuteurPolitique`, `politique_generique.py`, `mesurer.py relire-dialogues`, test.
+- `e5a87aa` — pas 1 : `alias←`, sorties de graphie non regroupées, test, PLAN-REFLEXION §16.7.
+- `5ce2c59` — pas 2 (code : `chemin_de_la_valeur`, `ExecuteurPolitique`, `politique_generique.py`) et pas 3 (`mesurer.py
+  relire-dialogues`), test, PLAN-REFLEXION §16.8–16.9.
+- `d5e5264` — le trait `parent` d'un `recall` borné à sa table (`modele.Encodeur.sequence`).
+- `c1ea837` — v1 mesurée ; les « none » de la politique générique écartés de la conversion (`demonstrations.la_table_a_une_valeur`).
+- `2afb7cf` — pas 4 : 100 fiches de `pilote-generique-1m`, `poc/mesures/juger_provenance_pilote.py`.
+- (dernier) — mesures de la v2, fiches de la v2, rapport final, PLAN-REFLEXION §16.8 et §16.10.

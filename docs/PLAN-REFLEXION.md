@@ -1597,7 +1597,7 @@ B ; et les valeurs de `alias` étaient regroupées comme des graphies d'une mêm
 - Mesure (dev) : `follow` exprimés 99,27 % → **99,66 %** (non exprimables 204 → 94 ; « graphie absente » 71 → 8) ; démonstrations
   12 304 → **12 414** (table 12 508) ; plafond de l'imitation 8 411 (66,9 %) → **8 478 (67,4 %)** (table 8 521, 67,8 %).
 
-## 16.8 — La politique écrite sur les comptes des sorties génériques `🔸` en cours (1er novembre 2026)
+## 16.8 — La politique écrite sur les comptes des sorties génériques `✅` (1er novembre 2026)
 
 Le cas : « What is the place of birth of the performer of song Down Ass Bitch? ». La table rend pour Ja Rule « Hollis, Queens (3) ; Queens,
 New York (2) » (elle additionne deux graphies) et la politique répond Hollis ; la sortie `lieu_naissance`, la seule que le pilote voit, rend
@@ -1613,6 +1613,13 @@ où il voit une seule valeur (« Whitehorse Manor Junior School » : la table «
 - `pilote/politique_generique.py`, `data/jeux/pilote/generique-politique/fabriquer.sh` : les six jeux de trajectoires et leurs conversions.
 - Dev (monde B) : juste 8 616 (table 8 635), manque 2 266 (2 195), égalité 764 (797), faux 862 (881) ; démonstrations du dev 12 508, chaque
   `follow` exprimé ; plafond de l'imitation **8 502 (67,6 %)** (table 8 521, 67,8 %).
+- **v1** (toutes les trajectoires converties) : dev 66,0 %, refus injustifiés 465. Le pilote ne suivait plus les graphies : la politique
+  générique enseignait ~1 700 refus (train) là où la table trouvait une valeur en étendant le nœud à toutes ses graphies et où deux sorties
+  n'y arrivent pas — des états que le pilote ne distingue pas de ceux où suivre une graphie réussit.
+- **v2** (`pilote-generique-politique-1m.pt`) : ces trajectoires écartées de la conversion (`demonstrations.la_table_a_une_valeur` ; train
+  1 650, dev 63) ; même recette (`--accumulation 2` : la part de carte de 0,25 manquait pour un lot). Mesures en §16.10.
+- En route : le trait `parent` de l'élément d'historique d'un `recall` (l'indice du fait relu + 1) dépassait sa table (66) dans deux tours du
+  train (fait n° 65) ; borné (`modele.Encodeur.sequence`), aucune démonstration d'avant changée.
 
 ## 16.9 — La relecture des dialogues avec les noms de la table `✅`
 
@@ -1743,3 +1750,25 @@ là (`2026-11-01-temoin-sans-takalaya.md` §1).
    fabriquées ; les `lier` répétés que takalaya refuse (1 670 refus sur le dev).
 5. L'environnement : `reflexion.taches.CLES_DE_PORTEE` ignore `déplacer` (17 fichiers exclus) ; les bornes de pas sur les commits de
    Cortex (le solveur lui-même n'atteint que 75 % des fichiers).
+
+## 16.10 — Les mesures du pilote sur la politique générique, et ce qui reste `✅` / `⬜`
+
+`pilote-generique-politique-1m.pt` (v2) contre la table et le pilote sans table du §16.5, mêmes jeux, même juge (refus justifiés au sens de
+l'oracle de la table) :
+
+| | table | sans table (§16.5) | **v2** |
+|---|---|---|---|
+| dev : exact | 8 493 (67,5 %) | 8 367 (66,5 %) | **8 402 (66,8 %)** |
+| plafond de l'imitation | 8 521 (67,8 %) | 8 411 (66,9 %) | 8 502 (67,6 %) |
+| exact sur chemin / précision | 97,6 % / 89,1 % | 95,5 % / 88,2 % | 95,8 % / 88,0 % |
+| refus justifiés / injustifiés | 2 941 / 108 | 2 768 / 324 | 2 735 / 295 |
+| éditabilité | 99 / 100 | 100 / 100 | 99 / 100 (le 100e suit une autre modification de la même copie) |
+| dialogues : second tour exact / fait relu absent (noms de la table) | 52,3 % / 1,81 % | 50,4 % / 3,08 % | 50,4 % / 2,91 % |
+| 500 conversations : tour final / relu / provenance | 491 / 500 / 500 | 492 / 500 / 500 | 491 / 500 / 500 |
+| code : deux calques / un calque | 100 / 100 · 716 / 719 | 100 / 100 · 716 / 719 | 100 / 100 · 717 / 719 |
+| 100 fiches de provenance (graine 5) | 100 justes | 100 justes | 100 justes |
+
+Lecture : la cible (67,5 % sans la table) n'est pas atteinte ; le plafond l'est presque (67,6 %), l'écart est l'imitation (100 questions
+sous le plafond ; 221 refus là où les deux politiques répondent, le dernier `follow` étant un parent ou un conjoint, la politique continuant
+souvent par une graphie). Ouvert `⬜` : le renforcement ; des démonstrations qui essaient la graphie avant de refuser ; des chemins à trois
+sorties (les 63 « none » du dev) ; la courbe de taille sans table ; une mesure d'éditabilité sans modifications cumulées.
