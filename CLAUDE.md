@@ -315,7 +315,11 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    contexte long → calque de travail ; génération par la grammaire → créer un nœud du type accepté par la règle-nœud, trous remplis par
    pointage et copie de forme ; hypothèse / tests / retour → K versions, tests en faits, démonstrations de mutation-réparation ;
    valeurs d'exécution en faits ; demande → famille + clés + tests comme spécification ; préentraînement → remplissage de trous au
-   niveau des nœuds) ; taille 5 à 30 M à mesurer ; pas M1, M2 (faits), P1 à P5 (en attente de validation). **M1 et M2 mesurés
+   niveau des nœuds) ; taille 5 à 30 M à mesurer ; pas M1, M2 (faits), **P1 à P5 validés par l'utilisateur le 1er novembre à 17 h** (avec sa
+   conversation sur la mécanique des grands modèles, retenue en §6 : brouillon externe = calque de tâche, action `noter` ; renforcement
+   vérifiable seulement là où il y a de la marge ; boucle tester / lire l'erreur / corriger). **Lancés à 17 h : P1 génération typée
+   (Fable, `poc/pilote/`), P2 base de connaissance de code (Opus, `poc/connaissance/`, bases `code-*.rkyv`), P4 volet environnement
+   (Opus, `poc/reflexion/`, jeu `reflexion-v3`) ; P3 attend P2, P5 attend P1 et P4.** Rapports : `2026-11-01-plan-intelligence-p*.md`. **M1 et M2 mesurés
    (`2026-11-01-mesures-couverture-familles.md`, `poc/mesures/couverture_code.py`, `familles_commits.py`, 9 tests)** : valeurs neuves
    atteignables sans lettre libre (portée, bibliothèque, copie de forme, message, nom nouveau) **80,4 % dev / 81,6 % test / 78,8 % Cortex
    (seuil 85 % non atteint ; copie « ancrée » 75,5 %)** ; l'irréductible (19,6 %) est à 67 % des chaînes, littéraux édités, commentaires et
