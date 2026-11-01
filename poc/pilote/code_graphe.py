@@ -902,6 +902,11 @@ class RapideGrapheNumpy:
         role = np.concatenate([np.minimum(a[:, 2], r.RESUME), np.full(T, r.SOI), np.full(T - 1, r.RESUME)])
         rang = np.concatenate([np.clip(a[:, 3], 0, RANGS - 1), np.zeros(T, dtype=np.int64), np.zeros(T - 1, dtype=np.int64)])
         M = src.shape[0]
+        # les arêtes triées par cible : chaque nœud a au moins son arête `soi`, donc chaque segment est non vide et `reduceat` (par
+        # segments) remplace `np.add.at` / `np.maximum.at` (lents : une écriture par élément)
+        ordre = np.argsort(dst, kind="stable")
+        src, dst, role, rang = src[ordre], dst[ordre], role[ordre], rang[ordre]
+        debuts = np.searchsorted(dst, np.arange(T))
         for t in self.tours:
             h = t["tetes"]
             hd = d // h
@@ -910,14 +915,11 @@ class RapideGrapheNumpy:
             ks = (xn @ t["k"][0] + t["k"][1])[src] + t["role_k"][role] + t["rang"][rang]
             vs = (xn @ t["v"][0] + t["v"][1])[src] + t["role_v"][role]
             s = (qd * ks).reshape(M, h, hd).sum(-1) * np.float32(1.0 / math.sqrt(hd))
-            mx = np.full((T, h), -1e9, dtype=np.float32)
-            np.maximum.at(mx, dst, s)
+            mx = np.maximum.reduceat(s, debuts, axis=0)                                   # [T, h]
             e = np.exp(s - mx[dst])
-            z = np.zeros((T, h), dtype=np.float32)
-            np.add.at(z, dst, e)
+            z = np.add.reduceat(e, debuts, axis=0)
             al = e / np.maximum(z[dst], 1e-9)
-            agg = np.zeros((T, h, hd), dtype=np.float32)
-            np.add.at(agg, dst, al[:, :, None] * vs.reshape(M, h, hd))
+            agg = np.add.reduceat(al[:, :, None] * vs.reshape(M, h, hd), debuts, axis=0)   # [T, h, hd]
             x = x + agg.reshape(T, d) @ t["o"][0] + t["o"][1]
             x = x + _gelu(_ln(x, *t["n2"]) @ t["l1"][0] + t["l1"][1]) @ t["l2"][0] + t["l2"][1]
         H = _ln(x, *q.fin_encodeur).astype(np.float32)
