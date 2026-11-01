@@ -153,6 +153,13 @@ corrections, 3 itérations ; graines des tirages sha256 de « tâche:itération:
 de la graine 0 est donc refait). Les corrections sont les mêmes pour les trois graines (tirées du pilote d'imitation de la graine 0),
 comme pour la graine 1 du 28 octobre.
 
+**Un premier essai écarté** (graine 0, 12 h 37 – 13 h 10). Avec le correctif « précédent », le tirage rendait le PREMIER candidat de la
+clé tirée et la trace ne gardait que lui comme cible. La perte de renforcement (−avantage × log π) poussait alors la probabilité de ce
+seul candidat — souvent proche de 0, la masse étant sur l'autre candidat de la même clé (au cas du §2.4 : 0,000 contre 1,000) : perte de
+renforcement 0,098 à l'itération 1 (0,026 le 28 octobre), dev forcé de l'imitation 99,71 → 99,40 % (99,60 le 28 octobre). Corrigé
+(`code_renforcer.cibles_des_pas`) : la trace garde tous les candidats de la clé tirée, la perte compte la probabilité de la clé (comme
+l'imitation), et le premier est celui dont le vecteur entre dans la décision suivante. Les trois graines sont faites avec cette version.
+
 (résultats ci-dessous, au fil du travail)
 
 ## 4. La famille faute : les 39 échecs du pilote final
