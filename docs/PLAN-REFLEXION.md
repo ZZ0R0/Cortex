@@ -1900,3 +1900,54 @@ la forme cible est connue) plutôt qu'une génération partie par partie.
 5. Les `lier … corps#k` des commentaires déplacés en fin de portée dépassent le rang suivant (≈ 100 pas exclus) : proposer les rangs
    jusqu'au plus haut rang de la base + les déliés.
 6. takalaya : `visible_names(version, calque)` en une requête ; `version_resolve_name` sur un nom importé créé dans la version.
+
+# 20. P4, le volet environnement : noter, la trace d'erreur en faits, la réparation, K versions (1ᵉʳ–2 novembre 2026) `✅` fait
+
+`✅` fait · `🔸` proposé · `⬜` ouvert. Codé par un sous-agent de l'assistant (PLAN-INTELLIGENCE §2.4, §2.5, §6.1, §6.3, §4 P4). Code :
+`poc/reflexion/` (`environnement.py`, `controles.py`, `fenetre.py`, `taches.py`, `solveurs.py`, `recherche.py`, `jeu.py`, `lecture.py`,
+`greffons/trace_reflexion_pytest.py`) ; tests `poc/tests/test_reflexion_p4.py` (5) ; jeu `poc/data/jeux/reflexion-v3/` (le v2 et son gel
+`43544ba` intacts) ; journal complet : `docs/rapports-agents/2026-11-01-plan-intelligence-p4-environnement.md`.
+
+## 20.1 — `noter` `✅`
+
+Une 13ᵉ sorte d'action : `noter <hypothèse|étape|valeur_retenue|à_vérifier> <#n|$k|-> <valeur>` écrit un fait `note{sorte, cible, valeur}`
+dans le calque du cadre, dans la version de la tâche (jamais rembobinée). La note est un élément de la fenêtre (section NOTES, 4
+dernières), pointable, lisible par `lire`. Les solveurs écrivent leur plan en notes (faute : `noter hypothèse #f fonction_fautive=decale`
+avant chaque examen ; paramètre : `noter valeur_retenue #f nom=strict valeur=False`). Mesuré sur le v3 : réussite du solveur sur les 368
+tâches dev + test 330, comme le v2 ; les 1 797 trajectoires hors commits identiques au v2 une fois les notes retirées ; 1,94 note par tâche.
+
+## 20.2 — La trace d'un test rouge en faits `✅`
+
+Pour chaque test rouge (3 au plus par `lancer_tests`), pytest relancé sur ce test avec un greffon : un fait `erreur_de_test` (exception,
+message, obtenu / attendu d'une comparaison, point d'échec, nœuds `cible` = fonction et `site` = instruction), un fait `cadre_d_erreur`
+par cadre dans le projet, un fait `valeur_locale` par variable locale du point d'échec (20, 200 caractères). Section ERREURS de la fenêtre.
+La ligne fautive est dans les faits pour 41,6 % des réparations (89 % quand une exception est levée, 0,3 % pour une condition niée : une
+valeur fausse n'a que le test dans sa trace). Coût : médiane 730 ms de pytest, 16 ms d'écriture.
+
+## 20.3 — La famille réparation `✅`
+
+Six mutations prouvées par `ast` (comparaison, `and`/`or`, argument supprimé, constante ± 1, renvoi d'une autre variable, condition niée)
+sur les 946 fonctions qu'un test rapide atteint ; but `réparer` (« après une modification de #f, le test … échoue : lire l'erreur et
+corriger la fonction ») ; solveur : `lancer_tests`, `lire` l'erreur, `noter hypothèse`, aller au site, `noter valeur_retenue`, corriger,
+`lancer_tests`, `essayer`, `rendre fait`. 3 998 candidates, 2 400 détectées (60 %), 2 383 réussies (99,3 %) ; partage par fichier.
+
+## 20.4 — K versions : `essais(env, joueurs)` `✅`
+
+Un essai = une version du code ouverte sur le calque du projet + un sous-calque `essai:i` de la tâche ; tests de racine après chaque
+trajectoire ; la première qui passe devient la version de la tâche, les autres sont jetées. Ouvrir 0,1–0,2 ms, jeter 0,01 ms ; le coût
+est pytest (1,3 à 15,5 s neuf, 10 ms gardé) ; deux passes identiques.
+
+## 20.5 — Défauts corrigés `✅`
+
+`CLES_DE_PORTEE` a `déplacer` (11ᵉ verbe, tâches de commit) : 17 fichiers exclus → 0 ; le contrôle de `appliquer_commit` ne dit plus
+que réussi / échoué ; la racine d'une tâche n'a que la borne totale (1 500), une sous-tâche de commit est rouverte à 55 pas,
+l'enregistreur ne lève plus `IndexError` : solveur guidé sur les 100 commits de Cortex, exceptions 79 → 0, fichiers à arbre identique
+243 / 324 → 281 / 331, pytest verts 17 → 34 / 84 (plafond 54). `lecture.SORTES_DU_PILOTE` gelée aux 21 sortes du v2 ;
+`SORTES_DU_PILOTE_V3` ajoute `noter` et `op:déplacer`.
+
+## 20.6 — Ce qui reste `⬜`
+
+1. Brancher dans le pilote (P1) : `noter`, les faits visibles, le but `réparer`, `essais` (interface : rapport §7).
+2. Localiser une valeur fausse (valeurs rendues par les fonctions que le test appelle, ou spectre des lignes exécutées).
+3. Les 45 commits de Cortex au-delà de 1 500 pas : couper la tâche.
+4. Le renforcement sur « tests verts » avec `essais`, sur la faute et la réparation.
