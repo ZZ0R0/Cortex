@@ -1878,7 +1878,9 @@ par définition), les références créées avant leur définition dans l'ordre 
 - **Boucle fermée, vrais commits, 0,45 M typé** : Cortex **0 pytest vert sur 84, 0 arbre identique sur 100 commits** ; faible 54 → 85 %,
   bon endroit 60 → 88 %, bonne fonction 33 → 52 %, pas 182 → 69, **coût d'un pas 28 → 4,9 ms** ; CommitPackFT dev + test **1 réussite
   réelle non triviale sur 1 928 fichiers** (3 sur 2 410 avant), faible 80 %, bon endroit 88 %, 0 à 1 hors masque. Noms écrits présents
-  dans le texte d'après : 24,8 % (20,8 % avant à 0,45 M). 2,2 M typé : voir le rapport §1.4 (ajouté à la fin de la boucle).
+  dans le texte d'après : 24,8 % (20,8 % avant à 0,45 M). **2,2 M typé** : Cortex 0 pytest, 0 arbre identique, faible 89–91 %, bon endroit
+  94 %, pas 23–31 à 10,3 ms ; CommitPackFT **7 réussites réelles non triviales sur 1 928** (2 sur 2 410 avant : des littéraux dictés par le
+  message, `'1.0.3'`, `0.12.0`, `8080`), bon endroit 90 %, noms écrits justes 31,9 %.
 
 **Lecture.** La génération typée fait ce qu'elle promet là où la valeur existe quelque part de visible (portée, fichier, message) : le pilote
 de 0,45 M se conduit comme le 2,2 M d'avant pour 6 fois moins de temps par pas, et un tiers des anciens pas de texte disparaissent. Elle

@@ -198,8 +198,15 @@ vert sur 84, 0 arbre identique sur 100 commits de Cortex, 1 commit réel non tri
 **Pilote 2,2 M typé** (`pilote-commits-typee-2m.pt`, imitation 59,9 %) — Cortex (75 s à 8 ouvriers) : **pytest 0 / 42 et 0 / 42, 0 arbre
 identique sur 100 commits** ; faible 153 / 172 (89,0 %) et 144 / 159 (90,6 %) (2,2 M d'avant : 88,2 / 88,4 %) ; bon endroit 161 (93,6 %) et
 150 (94,3 %) (90,5 / 92,9 %) ; bonne fonction 116 (67,4 %) et 99 (62,3 %) (61,5 / 68,4 %) ; bon fichier 45 / 50 et 48 / 50 (44 / 45) ;
-0 action hors du masque, 0 refusée ; pas médiane 23 et 31 (53 / 49) ; coût d'un pas 10,3 ms (15,9), réseau 60 %. CommitPackFT : §1.4 bis
-ci-dessous.
+0 action hors du masque, 0 refusée ; pas médiane 23 et 31 (53 / 49) ; coût d'un pas 10,3 ms (15,9), réseau 60 %.
+
+**Pilote 2,2 M typé, CommitPackFT** (1 530 s à 8 ouvriers) : arbres identiques 4 (dev) et 8 (test), **dont 3 + 4 = 7 réussites réelles non
+triviales sur 1 928 fichiers** (2,2 M d'avant : 2 + 0 sur 2 410 ; 0,45 M typé : 0 + 1) — toutes des littéraux dictés par le message
+(`'1.0.3'`, `0.12.0`, `0.1.2`, `8080`, un classifieur retiré, une indentation JSON, un cas de test retiré : 8 à 14 pas chacune) ; faible
+428 (78,7 %) et 1 095 (79,1 %) ; bon endroit 491 (90,3 %) et 1 233 (89,1 %) ; bonne fonction 413 (75,9 %) et 971 (70,2 %) ; hors masque 1 et
+5 ; refusées par takalaya 1 383 (dev : des `lier` répétés sur quelques fichiers) et 105 ; pas médiane 36 et 32 ; arrêtées par le temps 4 et 7.
+Noms écrits présents dans le texte d'après : **31,9 %** (3 684 / 11 539 ; 2,2 M d'avant 34,8 %, mais sur 23 942 noms écrits : le typé en
+écrit moitié moins).
 
 ### 1.5 — Trois trajectoires réelles, lues
 

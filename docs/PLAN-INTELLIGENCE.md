@@ -180,7 +180,8 @@ Chaque pas donne un chiffre avant tout code lourd. Les deux premiers ne dépende
   deviennent un pointage ou une édition (cible 80 % non atteinte : le corpus de M1 compte 18 points, le nom nouveau 10, l'ordre des
   opérations crée la référence avant la définition) ; imitation du morceau de texte libre 19 → 26 % (0,45 M), 28 → 35 % (2,2 M) ;
   tâches fabriquées 320 / 367 en imitation seule (311 avant) ; **Cortex 0 pytest vert sur 84 et 0 arbre identique, inchangé**, mais
-  faible 54 → 85 %, bon endroit 60 → 88 %, pas à 4,9 ms au lieu de 28 ; CommitPackFT 1 commit réel non trivial sur 1 928 fichiers.
+  faible 54 → 85 %, bon endroit 60 → 88 %, pas à 4,9 ms au lieu de 28 ; CommitPackFT 1 (0,45 M) et 7 (2,2 M) commits réels non
+  triviaux sur 1 928 fichiers (0,45 M : 1 et 2,2 M : 2 sur 2 410 avant), tous des littéraux dictés par le message.
   Correctifs « precedent » et « masque » reportés dans le code (équivalence vérifiée : 0 trajectoire différente sur 367).
 - **P2 — la base de connaissance de code** `🔸` validé le 1ᵉʳ novembre, lancé : ingérer la bibliothèque standard, **les paquets tiers et les modules du dépôt** (M1 :
   192 valeurs irréductibles du dev sont des noms importés tiers ou du dépôt, 52 des attributs tiers comme `models.CharField`), les
