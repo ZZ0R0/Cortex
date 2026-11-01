@@ -151,3 +151,32 @@ def test_l_alias_entrant_est_une_sortie():
     a = jetons_de_sortie(tok, ALIAS_ENTRANT)
     assert [tok.decode(x).strip() for x in a] == ["alias", "entrant"] and a != jetons_de_sortie(tok, "alias")
     assert tok.decode(jetons_d_arrivee(tok, ALIAS_ENTRANT)).strip() == "alias entrant"
+
+
+def test_la_politique_sur_les_comptes_generiques_suit_le_chemin_de_la_conversion():
+    """§16.8 : la politique écrite, exécutée par `ExecuteurPolitique`, lit à chaque `follow` d'une relation de la table la sortie générique
+    que la conversion choisira (`chemin_de_la_valeur`) — ses valeurs et ses comptes à elle ; la trajectoire se convertit sans perte, chaque
+    `follow` en une sortie dont la liste de valeurs est celle de la trajectoire ; la phrase de la référence est rendue depuis les pointeurs."""
+    from intellect.interaction_trajectoires import construire
+    from pilote.sorties import ExecuteurPolitique, chemin_de_la_valeur
+    base, ex0 = base_et_executeur()
+    pol = ExecuteurPolitique(base, ex0.graphies, titres=[])
+    ex = _executeur()
+    for q in QUESTIONS:
+        t = construire(pol, q)
+        if not t.get("texte"):
+            continue
+        for requete, rendu in t["appels"]:
+            if requete.startswith("follow ") and rendu != "none":
+                assert "(" in rendu                                            # des valeurs avec leurs comptes
+        rec, c = convertir(ex, ex.sorties, tokeniseur(), t, relations=())
+        assert rec is not None, (q["question"], c)
+        assert c["follow : égalité en tête différente de la table"] == 0
+        assert c["follow : même liste de valeurs que la table"] == c["follow : une sortie générique"]
+        assert c["phrase rendue depuis les pointeurs = phrase de référence"] == 1
+    assert pol.comptes["follow : 1 sortie(s)"] > 0
+    s = Session()
+    film = ex.executer("resolve Polish-Russian War (Film)", s).valeurs[0].noeud
+    tete = ex0.suivre(film, "director")[0][0]
+    assert chemin_de_la_valeur(ex.sorties, film, "director", tete) == [(film, "direct/patient/agent")]
+    assert chemin_de_la_valeur(ex.sorties, film, "director", None) == [(film, "direct/patient/agent")]

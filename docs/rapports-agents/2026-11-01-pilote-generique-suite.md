@@ -60,12 +60,74 @@ Plafond de l'imitation (la politique rejouée en actions pointées, phrase rendu
 Test : `test_l_alias_entrant_est_une_sortie` (« polish » a la sortie `alias←` vers « poland » ; « united states » a trois alias non
 regroupés ; deux noms « alias » / « entrant »).
 
+## 2. Pas 2 — la politique écrite sur les comptes génériques (en cours)
+
+**De quoi on parle.** La politique écrite (`intellect/interaction_trajectoires.py`) refuse quand deux valeurs sont au même compte en tête du
+résultat d'un `follow` (« I don't know », PLAN-INTELLECT §8.5.7 ; monde B : à égalité, seule une valeur de la nature attendue départage).
+Elle décidait sur les comptes de la TABLE, qui additionne plusieurs sorties et plusieurs graphies. Le pilote voit les comptes de la seule
+sortie qu'il suit. Deux cas réels du dev :
+- « What is the place of birth of the performer of song Down Ass Bitch? » : `follow #35838 place of birth` (Ja Rule). La table rend
+  « Hollis, Queens (3) ; Queens, New York (2) » : la politique répondait Hollis. La sortie `lieu_naissance` rend « Hollis, Queens (2) ;
+  Queens, New York (2) » : le pilote voit une égalité, et devait pourtant imiter une réponse.
+- « Which school was established first, Whitehorse Manor Junior School or Sabawoon Rehabilitation Centre? » : la table rend « April 2011
+  (1) ; September 2014 (1) » (égalité : la politique refusait) ; la sortie suivie rend « April 2011 (1) » seule : le pilote voit une
+  valeur, et devait imiter un refus.
+
+**Ce qui a changé.**
+- `sorties.chemin_de_la_valeur` : la recherche du chemin de sorties qui met en tête la valeur de la table (une sortie de la carte, les
+  strictes d'abord ; sinon une graphie puis une sortie). C'est la recherche que faisait la conversion (`demonstrations.follows_generiques`,
+  qui l'appelle maintenant : démonstrations du dev identiques octet pour octet avant / après) ; la politique l'appelle aussi, donc elles
+  prennent le même chemin.
+- `sorties.ExecuteurPolitique` : l'exécuteur de la politique où `follow #n <relation de la table>` rend les valeurs de cette sortie avec
+  SES comptes. La politique est la même fonction, importée, pas modifiée ; elle prend donc ses décisions (égalité stricte → refus, départage
+  par la nature seulement) sur ce que le pilote verra. Si aucune sortie ne met la valeur de la table en tête : le premier chemin de la carte
+  qui rend une valeur (« repli », 31 `follow` du dev), sinon « none » (63) : la relation manque à ce candidat.
+- `pilote/politique_generique.py` : lance `interaction_trajectoires` (mêmes options) avec cet exécuteur ; `data/jeux/pilote/
+  generique-politique/fabriquer.sh` : les six jeux de trajectoires puis les cinq conversions.
+
+**La politique sur le dev** (`data/jeux/pilote/generique-politique/dev.oracle.resume.json`, monde B) — issue de chaque trajectoire, à côté
+de la politique de la table (`data/jeux/interaction/dev.oracle.mondeB`) :
+
+| issue | table | comptes génériques |
+|---|---|---|
+| juste | 8 635 | 8 616 |
+| manque (refus : un fait absent) | 2 195 | 2 266 |
+| égalité (refus : deux valeurs au même compte) | 797 | 764 |
+| faux | 881 | 862 |
+| hors politique | 68 | 68 |
+
+Des 27 919 `follow` non vides : 27 336 en une sortie, 489 en deux, 31 en repli, 63 « none » ; égalité en tête de la table seule 89,
+des sorties seules 54. Questions dont l'issue change : 190 (égalité → juste 29, égalité → faux 30, égalité → manque 17, juste → manque 43,
+faux → manque 40, faux → égalité 17, juste → égalité 11…).
+
+**Le plafond de l'imitation** (la politique rejouée en actions pointées, même juge, monde B) : démonstrations du dev **12 508** (toutes ;
+chaque `follow` exprimé, 100 %), exact **8 502 (67,6 %)** (table 8 521, 67,8 %), exact sur chemin 97,7 %, précision 89,0 %, refus 3 021
+dont 102 « injustifiés » au sens de l'oracle de la table (la table avait une réponse, la sortie seule a une égalité ou rien).
+
+## 3. Pas 3 — la relecture des dialogues avec les noms de la table (fait)
+
+`mesurer.py relire-dialogues --nom <nom>` : les faits lus des deux tours renommés par la relation de la table que leur sortie porte
+(`relation_de_la_table` : `parent/enfant/mere` → mother), la relecture refaite, le second tour résumé à nouveau ; l'exactitude ne change
+pas. Exemple : la phrase « Xawery Żuławski's mother is Małgorzata Braunek. » sur le fait lu « Xawery Żuławski | parent/enfant/mere |
+Małgorzata Braunek » était comptée « fait relu absent des faits » et « relation répétée : mother ».
+
+| dialogues du dev (4 740), second tour | v2, avec la table | sans table, relu avec les noms des sorties (artefact) | **sans table, relu avec les noms de la table** |
+|---|---|---|---|
+| exact | 2 481 (52,3 %) | 2 389 (50,4 %) | 2 389 (50,4 %) |
+| fait relu absent des faits | 1,81 % | 54,09 % | **3,08 %** |
+| invention | 2,22 % | 54,37 % | **3,54 %** |
+| défauts d'écriture | 31,50 % | 37,59 % | **31,84 %** |
+| mots hors des faits | 0,11 % | 0,17 % | 0,17 % |
+
+Les défauts d'écriture des dialogues sont surtout « sujet non nommé » (1 427 phrases dans les deux modèles : la phrase du second tour
+commence par le nom recopié du tour 1, que le juge ne retrouve pas dans la question du second tour), puis « nom coupé » (85 ; table 89).
+
 ## Ce qui reste
 
-- Pas 2 : la politique écrite sur les comptes des sorties génériques, régénération, réentraînement, mesures.
-- Pas 3 : la relecture des dialogues avec les noms de la table.
+- Pas 2 : régénération du train, réentraînement, mesures.
 - Pas 4 : les 100 fiches de provenance.
 
 ## Commits
 
-- (pas 1) `alias←`, graphies non regroupées, test, rapport, PLAN-REFLEXION §16.7.
+- `e5a87aa` — pas 1 : `alias←`, graphies non regroupées, test, rapport, PLAN-REFLEXION §16.7.
+- (pas 2 et 3, code) `chemin_de_la_valeur`, `ExecuteurPolitique`, `politique_generique.py`, `mesurer.py relire-dialogues`, test.

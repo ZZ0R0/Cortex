@@ -1555,3 +1555,27 @@ B ; et les valeurs de `alias` étaient regroupées comme des graphies d'une mêm
 - **Les sorties de graphie ne sont plus regroupées** (`alias`, `alias←`, `generalise`, `precise`, `dans`) : chaque graphie est une valeur.
 - Mesure (dev) : `follow` exprimés 99,27 % → **99,66 %** (non exprimables 204 → 94 ; « graphie absente » 71 → 8) ; démonstrations
   12 304 → **12 414** (table 12 508) ; plafond de l'imitation 8 411 (66,9 %) → **8 478 (67,4 %)** (table 8 521, 67,8 %).
+
+## 16.8 — La politique écrite sur les comptes des sorties génériques `🔸` en cours (1er novembre 2026)
+
+Le cas : « What is the place of birth of the performer of song Down Ass Bitch? ». La table rend pour Ja Rule « Hollis, Queens (3) ; Queens,
+New York (2) » (elle additionne deux graphies) et la politique répond Hollis ; la sortie `lieu_naissance`, la seule que le pilote voit, rend
+« Hollis, Queens (2) ; Queens, New York (2) » : une égalité. Le pilote imitait donc des réponses là où il voit une égalité, et des refus là
+où il voit une seule valeur (« Whitehorse Manor Junior School » : la table « April 2011 (1) ; September 2014 (1) », la sortie « April 2011
+(1) ») — cause probable des refus injustifiés (324 contre 108 avec la table).
+
+- `sorties.chemin_de_la_valeur` : la recherche du chemin de sorties qui met en tête la valeur de la table (une sortie de la carte, les
+  strictes d'abord ; sinon une graphie puis une sortie), commune à la conversion et à la politique.
+- `sorties.ExecuteurPolitique` : `follow #n <relation de la table>` rend les valeurs de ce chemin avec leurs comptes ; la politique
+  (`interaction_trajectoires`, importée telle quelle) décide dessus : égalité stricte → refus, départage par la nature seulement (monde B).
+  Aucun chemin vers la valeur de la table : le premier chemin de la carte qui rend une valeur, sinon « none ».
+- `pilote/politique_generique.py`, `data/jeux/pilote/generique-politique/fabriquer.sh` : les six jeux de trajectoires et leurs conversions.
+- Dev (monde B) : juste 8 616 (table 8 635), manque 2 266 (2 195), égalité 764 (797), faux 862 (881) ; démonstrations du dev 12 508, chaque
+  `follow` exprimé ; plafond de l'imitation **8 502 (67,6 %)** (table 8 521, 67,8 %).
+
+## 16.9 — La relecture des dialogues avec les noms de la table `✅`
+
+`mesurer.py relire-dialogues` (comme `relire` pour les questions, §16.5) : les faits lus renommés par la relation de la table que leur sortie
+porte. Dialogues du dev, second tour, `pilote-generique-1m.pt` : fait relu absent des faits 54,09 % → **3,08 %** (table 1,81 %), invention
+54,37 % → 3,54 % (2,22 %), défauts d'écriture 37,59 % → 31,84 % (31,50 %) ; exact inchangé (2 389). Le « fait relu » à 54 % était un artefact
+du juge.

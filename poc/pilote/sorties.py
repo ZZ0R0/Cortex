@@ -87,6 +87,35 @@ def strictes_de_relation(relation: str) -> frozenset[str]:
 STRICTES = {r: strictes_de_relation(r) for r in RELATIONS_TAKALAYA}
 
 
+def chemin_de_la_valeur(so: "SortiesDeLaProse", n: int, relation: str, tete: int | None, deja=frozenset()) -> list[tuple[int, str]] | None:
+    """Le chemin de sorties génériques qui met `tete` (une valeur que la table rend pour `relation`) en tête : [(n, sortie)] — une sortie
+    présentée de n dans la carte de la relation, les strictes d'abord (`STRICTES` : `parent/enfant/pere` avant `parent/enfant/parent`) ;
+    sinon [(n, graphie), (graphie, sortie)] — une graphie de n (`GRAPHIES`, dans cet ordre, ses 5 premières valeurs) puis une sortie de la
+    carte depuis la graphie ; sinon rien. `tete=None` : le premier chemin qui rend une valeur, quelle qu'elle soit (le repli de la
+    politique, `ExecuteurPolitique`). `deja` : les sorties de n déjà suivies (le masque les interdit). C'est la même recherche pour la
+    conversion des démonstrations (`demonstrations.follows_generiques`) et pour la politique écrite sur les comptes génériques
+    (`ExecuteurPolitique`) : elles choisissent donc le même chemin. Exemple : (#367 Polish-Russian War, director, #108) →
+    [(367, "direct/patient/agent")] ; (« bolesław iii wrymouth duke of poland », father, boleslaw) → [(98935, "alias"), (#bolesław iii
+    wrymouth, "parent/enfant/pere")]."""
+    carte, strictes = CARTES[relation], STRICTES[relation]
+    presentees = so(n)
+    for g in sorted((g for g in presentees if g in carte and g not in deja), key=lambda g: g not in strictes):
+        v = so.suivre(n, g)
+        if v and (tete is None or v[0][0] == tete):
+            return [(n, g)]
+    for g in GRAPHIES:
+        if g not in presentees or g in deja:
+            continue
+        for s2, _ in so.suivre(n, g)[:VALEURS_MAX]:
+            for g2 in so(s2):
+                if g2 not in carte:
+                    continue
+                v = so.suivre(s2, g2)
+                if v and (tete is None or v[0][0] == tete):
+                    return [(n, g), (s2, g2)]
+    return None
+
+
 class SortiesDeLaProse:
     """Les sorties génériques d'un nœud de la prose et leurs valeurs (voir le docstring du module). `ex` : un `requetes.Executeur` (pour
     `base`, `date_iso`, `regrouper`). Appelée sur un nœud, rend le tuple des sorties présentées (vide pour un composé ou une date)."""
@@ -218,3 +247,66 @@ class ExecuteurGenerique(Executeur):
     def oublier(self) -> None:
         super().oublier()
         self.sorties.oublier()
+
+
+class ExecuteurPolitique(ExecuteurGenerique):
+    """§16.8 : l'exécuteur de la politique écrite (`intellect/interaction_trajectoires.py`) qui la fait décider sur les comptes des
+    sorties génériques, ceux que le pilote voit, et non sur ceux de la table.
+
+    À quoi ça sert : la politique écrit `follow #n mother` ; la table rend la somme de plusieurs sorties et de plusieurs graphies du nœud
+    (`Executeur.suivre`), et la politique refuse quand deux valeurs sont à égalité en tête de CETTE somme (PLAN-INTELLECT §8.5.7 ; monde B :
+    départage par la nature seulement). Le pilote, lui, ne voit que la sortie qu'il suit : une égalité de la table peut ne pas en être une
+    pour lui, et l'inverse. Ici, `follow #n <relation de la table>` rend les valeurs de la sortie générique que la conversion choisira
+    (`chemin_de_la_valeur` vers la valeur en tête de la table), avec leurs comptes à elle ; la politique (inchangée, importée) prend alors ses
+    décisions — égalité stricte → refus, départage par la nature — sur ce que le pilote verra. Si aucune sortie ne met la valeur de la table
+    en tête (94 `follow` du dev sur 27 919, §16.7) : avec `repli` (le défaut), le premier chemin de la carte qui rend une valeur (31 au dev),
+    sinon « none » (63) — pour la politique, la relation manque alors à ce candidat.
+
+    Exemples réels (dev) : « What is the place of birth of the performer of song Down Ass Bitch? » — `follow #35838 place of birth` (Ja
+    Rule) : la table rend « Hollis, Queens (3) ; Queens, New York (2) », la sortie `lieu_naissance` « Hollis, Queens (2) ; Queens, New York
+    (2) » : la politique refuse, comme le pilote le verra. À l'inverse, « Which school was established first, Whitehorse Manor Junior School
+    or Sabawoon Rehabilitation Centre? » — la table rend « April 2011 (1) ; September 2014 (1) » (une égalité : refus), la sortie suivie
+    « April 2011 (1) » seule : la politique compare et répond (juste).
+
+    Dans une conversation, le fait écrit porte le nom de la relation de la table (la politique relit par `recall director`) ;
+    `self.comptes` compte les chemins pris (une sortie, deux sorties, aucune)."""
+
+    def __init__(self, *args, repli: bool = True, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self.comptes: Counter = Counter()
+        self.repli = repli
+
+    def _executer(self, requete: str, session):
+        m = FOLLOW.fullmatch(requete.strip())
+        if m is None or m.group(2) not in RELATIONS_TAKALAYA:
+            return super()._executer(requete, session)
+        sujet = session.reperes.get(m.group(1))
+        if sujet is None:
+            return Resultat(f"error: unknown {m.group(1)}", appel="follow", erreur="repère inconnu")
+        if sujet.noeud is None:
+            return Resultat("error: malformed query", appel="follow", erreur="malformed")
+        relation = m.group(2)
+        table = self.suivre(sujet.noeud, relation)
+        chemin = chemin_de_la_valeur(self.sorties, sujet.noeud, relation, table[0][0]) if table else None
+        if not table:
+            self.comptes["follow : la table ne rend rien"] += 1
+        elif chemin is not None:
+            self.comptes[f"follow : {len(chemin)} sortie(s)"] += 1
+        elif self.repli:
+            chemin = chemin_de_la_valeur(self.sorties, sujet.noeud, relation, None)
+            self.comptes["follow : valeur de la table en tête d'aucune sortie, repli sur la première sortie qui rend une valeur" if chemin
+                         else "follow : valeur de la table en tête d'aucune sortie, aucune sortie de la carte (none)"] += 1
+        else:
+            self.comptes["follow : valeur de la table en tête d'aucune sortie (none)"] += 1
+        valeurs = [] if chemin is None else [self.valeur(i, k, self.natures) for i, k in self.sorties.suivre(*chemin[-1])[:VALEURS_MAX]]
+        if chemin is not None:
+            egal_table = len(table) > 1 and table[0][1] == table[1][1]
+            egal_gen = len(valeurs) > 1 and valeurs[0].compte == valeurs[1].compte
+            if egal_table != egal_gen:
+                self.comptes["follow : égalité en tête " + ("de la table seule" if egal_table else "des sorties seules")] += 1
+        for v in valeurs:
+            session.reperes[v.repere] = v
+        r = Resultat(" ; ".join(v.rendu() for v in valeurs) or "none", "follow", [sujet, relation], valeurs)
+        if session.conversation is not None and valeurs:
+            ecrire_resultat(session.conversation, r, requete, self.nom_de_base)
+        return r

@@ -9,6 +9,7 @@
     cd poc && ../.venv/bin/python pilote/mesurer.py code --modele data/modeles/pilote-calques-1m.pt --nom calques-1m
     cd poc && ../.venv/bin/python pilote/mesurer.py dialogues --modele data/modeles/pilote-calques-1m.pt --nom calques-1m
     cd poc && ../.venv/bin/python pilote/mesurer.py provenance --nom calques-1m      # les 100 fiches à lire (test de fin (c) du plan 2)
+    cd poc && ../.venv/bin/python pilote/mesurer.py relire-dialogues --nom generique-1m   # sans table : faits relus avec les noms de la table
 
 À quoi ça sert : comparer le pilote au modèle actuel (v3) sur exactement les mêmes questions, avec exactement le même juge :
 `mesures.interaction_mesurer.mesurer_modele` (la boucle, le jugement `juger`, la relecture de fidélité) puis `resumer` (exact, exact sur
@@ -237,6 +238,35 @@ def relire_avec_les_relations_de_la_table(args) -> None:
     ecrire(f"pilote:{args.nom}", {**valeurs, **garde})
     print(json.dumps({k: valeurs["dev entier"].get(k) for k in ("exact", "mots_hors_des_faits_%", "defaut_ecriture_%", "invention_%")},
                      ensure_ascii=False))
+
+
+def relire_les_dialogues_avec_les_relations_de_la_table(args) -> None:
+    """La même relecture pour les dialogues (§16.9) : les faits lus des deux tours (`faits` de `pilote.<nom>.dialogues.jsonl`) renommés par
+    `relation_de_la_table`, la relecture refaite (`relire`) et le second tour résumé à nouveau (`resumer_lignes`, l'oracle de chaque
+    dialogue étant son issue de référence, comme `interaction_mesurer.mesurer_dialogues`). L'exactitude n'est pas touchée. Exemple : le
+    fait lu « Xawery Żuławski | parent/enfant/mere | Małgorzata Braunek » est relu « … | mother | … » ; la phrase « Xawery Żuławski's mother
+    is Małgorzata Braunek. » n'est plus comptée « fait relu absent des faits » ni « relation répétée : mother ». Réécrit le fichier et la
+    clé `dialogues · pilote:<nom>` (les chiffres d'avant gardés sous « relecture avec les noms des sorties »)."""
+    from mesures.interaction_mesurer import relire, resumer_lignes
+    chemin = DOSSIER_MESURES / f"pilote.{args.nom}.dialogues.jsonl"
+    lignes = [json.loads(x) for x in open(chemin, encoding="utf-8")]
+    for l in lignes:
+        l["faits"] = [[a, relation_de_la_table(r), b] for a, r, b in l.get("faits") or []]
+    relire(lignes)
+    with open(chemin, "w", encoding="utf-8") as f:
+        for l in lignes:
+            f.write(json.dumps(l, ensure_ascii=False, default=str) + "\n")
+    tout = json.loads(RESUME.read_text(encoding="utf-8"))
+    cle = f"dialogues · pilote:{args.nom}"
+    avant = tout[cle]
+    oracle = {l["question"]: {"issue": l["issue_reference"]} for l in lignes}
+    tour2 = resumer_lignes(lignes, oracle)
+    champs = ("exact", "mots_hors_des_faits_%", "regles_v2_%", "fait_relu_%", "invention_%", "defaut_ecriture_%")
+    valeurs = {**avant, "tour 2": tour2,
+               "relecture avec les noms des sorties (artefact, avant)": {k: avant["tour 2"].get(k) for k in champs}}
+    ecrire(cle, valeurs)
+    print(json.dumps({"avant": valeurs["relecture avec les noms des sorties (artefact, avant)"],
+                      "après": {k: tour2.get(k) for k in champs}}, ensure_ascii=False))
 
 
 def mesurer_temoin(args) -> None:
@@ -470,6 +500,8 @@ def main(argv: list[str] | None = None) -> None:
     rl = sous.add_parser("relire")
     rl.add_argument("--nom", required=True)
     rl.add_argument("--oracle", type=Path, default=RACINE_POC / "data" / "jeux" / "interaction" / "dev.oracle.mondeB.jsonl.gz")
+    rd = sous.add_parser("relire-dialogues")
+    rd.add_argument("--nom", required=True)
     eg = sous.add_parser("egalites")
     eg.add_argument("--nom", required=True)
     eg.add_argument("--oracle-b", type=Path, default=RACINE_POC / "data" / "jeux" / "interaction" / "dev.oracle.mondeB.jsonl.gz")
@@ -477,7 +509,8 @@ def main(argv: list[str] | None = None) -> None:
     {"egalites": mesurer_egalites_du_pilote, "modele": mesurer, "editabilite": mesurer_editabilite, "temoin": mesurer_temoin,
      "politique": mesurer_politique, "conversations": mesurer_conversations_du_pilote, "code": mesurer_code_du_pilote,
      "dialogues": mesurer_dialogues_du_pilote, "provenance": fiches_de_provenance,
-     "relire": relire_avec_les_relations_de_la_table}[args.commande](args)
+     "relire": relire_avec_les_relations_de_la_table,
+     "relire-dialogues": relire_les_dialogues_avec_les_relations_de_la_table}[args.commande](args)
 
 
 if __name__ == "__main__":

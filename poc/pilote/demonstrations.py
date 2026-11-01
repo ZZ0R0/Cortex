@@ -45,7 +45,7 @@ from pilote.etat import (A_DEUX_NOEUDS, A_UN_NOEUD, AVEC_PORTEE, CALQUE_0, ETEND
                          PAS_MAX, S_ANSWER, S_FOLLOW, S_NOTE, S_RECALL, S_REFUSE, S_RESOLVE, SANS, SORTES, Action, Disponibles, Etat,
                          SortiesGeneriques)
 from pilote.jetons import FIN  # noqa: E402
-from pilote.sorties import CARTES, GRAPHIES, STRICTES  # noqa: E402
+from pilote.sorties import CARTES, STRICTES, chemin_de_la_valeur  # noqa: E402
 
 REFUS = re.compile(r"\bi don'?t know\b", re.I)
 DANS_LE_CALQUE = re.compile(r"^(.*?)\s+in\s+(\S.*?)\s*$", re.S)
@@ -294,13 +294,6 @@ TETE = re.compile(r"#(\d+)")
 COMPTES = re.compile(r"\((\d+)\)(?: [a-z]+)?(?: ; |$)")
 
 
-def sorties_de_la_carte(etat: Etat, x, relation: str) -> list[str]:
-    """Les sorties présentées du nœud x qui portent la relation de la table, pas déjà suivies : les strictes d'abord (`sorties.STRICTES` :
-    `parent/enfant/pere` avant `parent/enfant/parent` pour father), puis dans l'ordre présenté."""
-    carte, strictes = CARTES[relation], STRICTES[relation]
-    return sorted((g for g in x.generiques if g in carte and (S_FOLLOW, x.repere, g) not in etat.faites), key=lambda g: g not in strictes)
-
-
 def pourquoi_non_exprimable(etat: Etat, noeud: int, relation: str, tete: int) -> str:
     """Pourquoi la valeur en tête de la table n'est en tête d'aucune sortie générique de la carte (une, ou une graphie puis une) :
     rangée au-delà des sorties présentées ; présente mais pas en tête ; atteinte seulement par une graphie entrante ou à deux pas (la table
@@ -344,12 +337,13 @@ def follows_generiques(etat: Etat, requete: str, attendu: str, c: Counter, decis
         c["dans le masque : follow"] += 1
         decisions.append(decision_enregistree(etat, permis, action))
         return etat.jouer(action)
-    for g in sorties_de_la_carte(etat, x, relation):
-        v = dispo.suivre(x.valeur.noeud, g)
-        if v and v[0][0] == tete:
-            r = jouer(Action(S_FOLLOW, a=a, relation=g))
-            if r is None:
-                break
+    # le chemin que la politique sur les comptes génériques prend aussi (`sorties.chemin_de_la_valeur`) : les mêmes sorties, dans le même ordre
+    deja = frozenset(f[2] for f in etat.faites if len(f) == 3 and f[0] == S_FOLLOW and f[1] == x.repere)
+    chemin = chemin_de_la_valeur(dispo, x.valeur.noeud, relation, tete, deja)
+    if chemin is not None and len(chemin) == 1:
+        g = chemin[0][1]
+        r = jouer(Action(S_FOLLOW, a=a, relation=g))
+        if r is not None:
             c["follow : une sortie générique"] += 1
             c[f"sortie utilisée : {relation} → {g}"] += 1
             ids = [int(i) for i in re.findall(r"(?:^| ; )#(\d+)", attendu)]
@@ -361,23 +355,16 @@ def follows_generiques(etat: Etat, requete: str, attendu: str, c: Counter, decis
             if egal_table != egal_gen:
                 c["follow : égalité en tête différente de la table"] += 1
             return True
-    for g in GRAPHIES:
-        if g not in x.generiques or (S_FOLLOW, x.repere, g) in etat.faites:
-            continue
-        for s2, _ in dispo.suivre(x.valeur.noeud, g)[:5]:
-            for g2 in dispo(s2):
-                if g2 not in CARTES[relation]:
-                    continue
-                v = dispo.suivre(s2, g2)
-                if v and v[0][0] == tete:
-                    if jouer(Action(S_FOLLOW, a=a, relation=g)) is None:
-                        return False
-                    b = slot_du_repere(etat, f"#{s2}")
-                    if b is None or jouer(Action(S_FOLLOW, a=b, relation=g2)) is None:
-                        c["non exprimable : graphie rendue hors de l'état"] += 1
-                        return False
-                    c[f"follow : deux sorties ({g} puis une de la carte)"] += 1
-                    return True
+    elif chemin is not None:
+        (_, g), (s2, g2) = chemin
+        if jouer(Action(S_FOLLOW, a=a, relation=g)) is None:
+            return False
+        b = slot_du_repere(etat, f"#{s2}")
+        if b is None or jouer(Action(S_FOLLOW, a=b, relation=g2)) is None:
+            c["non exprimable : graphie rendue hors de l'état"] += 1
+            return False
+        c[f"follow : deux sorties ({g} puis une de la carte)"] += 1
+        return True
     c[f"non exprimable : {pourquoi_non_exprimable(etat, x.valeur.noeud, relation, tete)}"] += 1
     c[f"non exprimable ({relation})"] += 1
     return False
