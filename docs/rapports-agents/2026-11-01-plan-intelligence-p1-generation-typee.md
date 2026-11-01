@@ -169,6 +169,53 @@ famille identique, 0 trajectoire différente sur 367** (actions comparées une �
 (vecteur du premier candidat de même clé, indice gardé) et `code_etat._cibles_du_role` (nœud déjà placé exclu) rendent donc le chemin
 direct équivalent ; `appliquer_correctifs` reste utilisable mais n'est plus nécessaire.
 
+**Les vrais commits, pilote 0,45 M typé** (`code_commits_boucle`, contrôle neutre, 300 s au plus par fichier, 8 ouvriers ; Cortex 137 s,
+CommitPackFT 278 s). Les colonnes « avant » sont celles du rapport des commits (`2026-11-01-pilote-commits.md` §1.6–1.8), même protocole,
+même partage ; « ast non trivial » = l'arbre du fichier rendu est celui d'après ET l'arbre d'avant n'était pas déjà celui d'après (un
+commit de commentaires, que « ne rien changer » réussit, ne compte pas).
+
+| | Cortex dev (50 commits, 172 fichiers) | Cortex test (50, 159) | CommitPackFT dev (544) | CommitPackFT test (1 384) |
+|---|---|---|---|---|
+| (1) pytest vert (commits avec tests) | **0 / 42** (avant 0 / 39) | **0 / 42** (0 / 40) | — | — |
+| (2) commits à arbre identique | 0 / 50 | 0 / 50 | — | — |
+| (3) fichiers à arbre identique · dont **non triviaux** | 0 · 0 | 1 · **0** | 4 · **0** (avant 6 · 1) | 9 · **1** (10 · 0) |
+| (4) faible : diffère et compile | **147 (85,5 %)** (avant 91 : 53,8 %) | **129 (81,1 %)** (85 : 54,8 %) | 442 (81,3 %) (433 : 65,6 %) | 1 112 (80,3 %) (1 133 : 64,7 %) |
+| bon endroit | **152 (88,4 %)** (102 : 60,4 %) | **143 (89,9 %)** (115 : 74,2 %) | 474 (87,1 %) (600 : 90,9 %) | 1 230 (88,9 %) (1 568 : 89,6 %) |
+| bonne fonction | 90 (52,3 %) (55 : 32,5 %) | 80 (50,3 %) (56 : 36,1 %) | 377 (69,3 %) (416 : 63,0 %) | 967 (69,9 %) (1 106 : 63,2 %) |
+| bon fichier (commit) / bonne fonction sur tous | 40 / 11 (16 / 4) | 38 / 8 (13 / 3) | — | — |
+| actions hors du masque / refusées | **0** / 1 (0 / 50) | **0** / 0 (0 / 15) | 0 / 0 (1 / 1 670) | 1 / 160 (0 / 2 404) |
+| pas par fichier (médiane) | 69 (182) | 78 (188) | 48 (76) | 46 (86) |
+| coût d'un pas (ms, médiane) ; réseau / état / fenêtre | **4,9** (28,3) ; 45 / 36 / 16 % | 4,7 (26,6) | **4,3** (14,7) ; 50 / 34 / 14 % | 4,3 (14,8) |
+
+Ce que la génération typée change à la conduite du 0,45 M : moitié moins de pas, **le coût d'un pas divisé par 3 à 6** (4,3 à 4,9 ms au
+lieu de 15 à 28 : la décision de valeur n'a plus ≈ 600 morceaux à relire et à scorer, elle a au plus 382 candidats typés et le texte libre
+n'est pris que pour 12,7 % des valeurs), 30 points de « faible » et 15 à 28 points de « bon endroit » de plus sur Cortex, 200 fois moins
+de refus de takalaya sur CommitPackFT dev — le 0,45 M typé se conduit comme le 2,2 M d'avant. **Mais l'issue ne change pas : 0 pytest
+vert sur 84, 0 arbre identique sur 100 commits de Cortex, 1 commit réel non trivial sur 1 928 fichiers de CommitPackFT** (avant : 3 sur
+2 410). Les noms écrits dans les `créer` acceptés qui existent dans le texte d'après : **24,8 %** (3 651 / 14 740 sur les 1 928 fichiers ;
+0,45 M d'avant 20,8 %, 2,2 M d'avant 34,8 %).
+
+### 1.5 — Trois trajectoires réelles, lues
+
+**(a) La réussite non triviale** — `commit:8f34840:poc/server.py` (CommitPackFT test), « Change default port to 8080 », 12 pas : `lire
+#2275` (le fichier), `ouvrir_sous_tâche modifier_portée #2275 partie=server.py`, `lire #2275 corps#17` (l'instruction `app.run(…)`), `lire
+#2533 valeur` (l'appel), `lire #2532 mot_clé#2` (l'argument `port`), `lire #2526 valeur` (le littéral), **`<op> copier $1 #2523 texte="8080"
+</op>`** — le texte `"8080"` pointé d'un seul choix : le mot du message `8080` proposé comme littéral (`origine:message`) ; avant P1, c'était
+quatre morceaux assemblés —, `<op> remplacer #2523 $1 </op>`, `essayer`, `rendre fait`, `lancer_tests`, `rendre fait`. Arbre identique. La
+même famille que les trois réussites d'avant (un littéral de `setup.py` dicté par le message).
+
+**(b) Au bon endroit, les bons noms, pas le bon code** — `commit:54d66df:poc/cortex/graph_takalaya.py` (Cortex dev), « Ingestion : les
+entités (ingestion/entites.py) — suites de noms propres fusionnées… », 7 opérations de référence, 16 pas : le pilote lit la classe
+`GrapheTakalaya` (`lire #2302 corps#13`), ouvre la sous-tâche sur elle (la portée que la référence touche : bon endroit, bonne fonction),
+crée dans la méthode #2785 `nom=limite` (origine portée : un paramètre visible), `attribut nom=_entites` (origine fichier : un attribut du
+fichier), un appel, une `instruction_expression`, descend dans un `si` → `renvoi` → `liste`, copie la liste avec un élément de plus et
+remplace — un code grammaticalement juste, qui compile, fait de noms qui existent, mais qui n'est pas celui du commit.
+
+**(c) Le texte libre qui reste** — `commit:8a4b576:poc/workshops/models.py` (CommitPackFT dev), « Check price exists before using it »,
+51 pas : dans la méthode `approximate_euro_price`, le pilote crée `self._price` quatre fois (`nom=self` : origine portée ; `nom=_price` :
+origine fichier, l'attribut existe dans le fichier), un appel `self._price(self._price)`, puis `essayer`, `rendre fait`, rouvre la même
+sous-tâche… Les valeurs sont justes une à une (24,8 % des noms écrits existent dans le texte d'après) ; la composition ne l'est pas.
+
 (les sections suivantes sont remplies au fil du travail)
 
 ## 2. Le journal du travail
