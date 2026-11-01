@@ -136,6 +136,25 @@ masque `argument#6:#42450` (l'appel qu'on remplace), et le contrôle échoue («
 **Retenu pour la suite** (graines, §3) : les deux correctifs. Le précédent est la correction de la cause ; le masque rend impossible
 une action qu'aucune démonstration ne fait et qui ne compile jamais sauf par coïncidence de noms.
 
+## 3. Le renforcement sur trois graines
+
+**De quoi on parle.** Deux entraînements de la même recette (mêmes démonstrations, même nombre d'époques) ne donnent pas le même pilote :
+les poids de départ et l'ordre des lots sont tirés par une graine. Le 28 octobre, l'imitation corrective donnait 322 / 367 (graine 0) et
+319 (graine 1), et le renforcement +3 (322 → 325) sur la graine 0 seulement : on ne savait pas si +3 dépasse l'écart entre deux graines.
+
+**Le protocole.** Pour chaque graine g ∈ {0, 1, 2} : le pilote de l'imitation corrective (0,41 M ; démonstrations `code-v2-ordre` + les
+2 241 pas de corrections `code-v2o-corrections-1` comptés deux fois, 10 époques, lots de 128 ; graine 0 = `pilote-code-v2oc-02m.pt`,
+graine 1 = `pilote-code-v2oc-02m-g1.pt` du 28 octobre, graine 2 = `pilote-code-v2oc-02m-graine2.pt` entraîné ici, sur la carte comme
+les deux autres) ; sa boucle fermée sur dev + test (367 tâches) et sur le train (973, pour choisir les tâches du renforcement) ; le
+renforcement de la même recette que le 28 octobre (les tâches du train ratées ou à erreur hors faute + 100 réussies tirées par la graine,
+6 tirages par tâche à température 1,5, seuls les avantages positifs, une passe, taux 3e-5, ancre d'imitation sur démonstrations et
+corrections, 3 itérations ; graines des tirages sha256 de « tâche:itération:tirage:g ») ; la boucle fermée du pilote renforcé
+(`pilote-code-graines-v2ocr-02m-graine<g>.pt`). **Toutes les boucles et tous les tirages avec les deux correctifs du §2** (le renforcement
+de la graine 0 est donc refait). Les corrections sont les mêmes pour les trois graines (tirées du pilote d'imitation de la graine 0),
+comme pour la graine 1 du 28 octobre.
+
+(résultats ci-dessous, au fil du travail)
+
 ## 4. La famille faute : les 39 échecs du pilote final
 
 **De quoi on parle.** Une tâche faute : un opérateur d'une fonction de `poc/` a été inversé (`<` ↔ `<=`, `+` ↔ `-`, `in` ↔ `not in`,
