@@ -108,6 +108,27 @@ définition ; (a2) les noms rendus visibles par le commit, 15,2 points — ici s
 dans l'ordre des opérations (les feuilles d'un appel sont créées avant celles de l'affectation qui suit : `readme` lu avant `readme = …`) ;
 et M1 mesure l'existence d'une source, pas sa présence dans la fenêtre ni sa place sous la borne de candidats.
 
+### 1.2 — Pas 2 : les démonstrations reconverties en décisions typées
+
+**Tâches fabriquées v2** (`data/jeux/pilote/code-v2-typee/`, traits `nom_du_but, sous_tests, valeur_actuelle, typee`, 4 variantes
+d'ordre, 8 ouvriers, 1 805 s dont 557 de préparation) : 1 853 tâches, 108 825 pas, **1 060 pas exclus — le compte exact des démonstrations
+d'avant** (`code-v2-ordre` : 754 erreurs injectées, les fautes de frappe 'stirct' que les candidats ne portent pas) ; 4 trajectoires
+différentes du jeu (les mêmes qu'avant : des comptes de pytest qui varient). Les valeurs y sont toutes pointées (aucune n'est libre : le
+but les donne) ; le constructeur typé ajoute seulement des candidats (portée, fichier) aux décisions `valeur`.
+
+**CommitPackFT** (`data/jeux/pilote/commits-typee/`, 6 000 train + 544 dev + 1 384 test fichiers de ≤ 40 opérations, 171 s) : 7 928
+tâches, 212 368 pas, 5 557 exclus (5 307 avant : +250, dont ≈ 100 `lier … corps#k` des commentaires déplacés en fin de portée — leur rang
+dépasse alors le rang suivant, que la grammaire du `lier` n'offre pas ; la prose est hors du chemin de toute façon), solveur à l'arbre
+d'après 7 918 / 7 928 (7 912 avant). **Voies des valeurs sur les trois côtés : pointée 67 179, pointée typée 4 833, éditée 1 588, texte
+libre 10 583, prose 1 222** ; décisions de morceaux 89 054 (129 563 avant : −31 %). Vocabulaire 2 194 symboles (base : celui de v2 typée).
+
+### 1.3 — Pas 3 : l'imitation
+
+**Tâches fabriquées v2, 0,41 M** (`pilote-code-v2typee-02m.pt`, 10 époques, 261 s, 412 320 paramètres) : dev forcé **99,659 % d'actions
+justes** (99,896 % des décisions) — le même chiffre que `v2o` sans génération typée (99,659 %). Par décision (`--par-decision`) : toutes à
+100 % sauf la sorte (18 197 / 18 200), `noeud / rôle:argument` 52 / 56, `rang / rôle:argument` 30 / 36 (l'ordre des arguments, comme
+avant), `valeur / <inconnu>` 1 007 / 1 053 (les valeurs d'une clé de sous-but hors vocabulaire : `partie`).
+
 (les sections suivantes sont remplies au fil du travail)
 
 ## 2. Le journal du travail
@@ -126,6 +147,10 @@ et M1 mesure l'existence d'une source, pas sa présence dans la fenêtre ni sa p
   (portée 160 + fichier 96) et la borne de 256 les coupait. Corrigé : l'ordre est but, visibles, constantes, typés ; les typés gardent au
   moins 96 places (`RESERVE_TYPEE`) ; `CANDIDATS_MAX` 256 → 384 (`code_etat.py`). Les deux jeux de démonstrations sont relancés (v2 puis
   commits, 8 ouvriers). Commit `0a6b587`. Les 'stirct' / 'vebreux' absents des candidats sont les fautes de frappe injectées (comme avant).
+
+- 21 h 44 — démonstrations v2 typées refaites (`code-v2-typee`, 1 805 s) : 108 825 pas, **1 060 exclus — exactement le compte des
+  démonstrations d'avant** (754 erreurs injectées, les fautes de frappe 'stirct'…) ; 4 trajectoires différentes du jeu (les mêmes
+  comptes de pytest variables qu'avant). Entraînement 0,41 M lancé (10 époques, comme `v2o`). Démonstrations des commits en cours.
 
 ## 3. Ce qui reste
 
