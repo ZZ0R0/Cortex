@@ -163,6 +163,12 @@ seul et ne se mélangent pas aux nouvelles démonstrations ; la refaire = une bo
 ≈ 1 h ; le renforcement ne gagnait rien de mesurable, §15.10). Les deux traits reportés (`sous_tests`, `valeur_actuelle`) sont dans ces
 démonstrations ; la faute reste à 43 / 82 (le solveur : 45).
 
+**Pas 5, l'équivalence des correctifs** : la même boucle sur les 367 tâches avec `python -m pilote.code_correcteur boucle --correctifs
+precedent,masque -- …` (les deux trous bouchés à l'exécution par `code_correcteur.appliquer_correctifs`) : **320 / 367, famille par
+famille identique, 0 trajectoire différente sur 367** (actions comparées une à une). Les correctifs reportés dans `code_boucle.agir_rapide`
+(vecteur du premier candidat de même clé, indice gardé) et `code_etat._cibles_du_role` (nœud déjà placé exclu) rendent donc le chemin
+direct équivalent ; `appliquer_correctifs` reste utilisable mais n'est plus nécessaire.
+
 (les sections suivantes sont remplies au fil du travail)
 
 ## 2. Le journal du travail
