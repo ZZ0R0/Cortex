@@ -51,25 +51,39 @@ class Generateur:
         masque = (causal[None, None] & valide[:, None, None, :]) | soi[None, None]
         caches = [{} for _ in self.reseau.blocs]
         limites = torch.tensor([FENETRE - len(e) for e in entrees], device=self.appareil)
-        ecrits = []
+        pas_max = int(limites.max())
+        ecrits = torch.zeros((B, max(1, pas_max)), dtype=torch.long, device=self.appareil)
+        actifs = torch.arange(B, device=self.appareil)          # les lignes du lot encore en cours (indices d'origine)
         fini = limites <= 0
         prochaine_position = positions[:, -1] + 1
+        n = 0
         with torch.autocast("cuda", dtype=torch.bfloat16, enabled=self.appareil.type == "cuda"):
             logits = self.reseau(ids, positions, masque, caches)[:, -1]
-            for pas in range(int(limites.max())):
+            for pas in range(pas_max):
                 choix = logits.float().argmax(-1)
                 choix = torch.where(fini, torch.zeros_like(choix), choix)
-                ecrits.append(choix)
+                ecrits[actifs, pas] = choix
+                n = pas + 1
                 fini = fini | (choix == self.fin) | (pas + 1 >= limites)
-                if bool(fini.all()):
-                    break
-                valide = torch.cat([valide, torch.ones((B, 1), dtype=torch.bool, device=self.appareil)], dim=1)
+                if pas % 16 == 15 or bool(fini.all()):
+                    if bool(fini.all()):
+                        break
+                    if bool(fini.any()):
+                        # les lignes finies sortent du lot (leurs suites sont déjà écrites) : le lot ne tourne plus pour une seule
+                        # ligne qui écrit jusqu'au bout de la fenêtre
+                        garde = (~fini).nonzero().squeeze(1)
+                        actifs, limites, fini, choix = actifs[garde], limites[garde], fini[garde], choix[garde]
+                        valide, prochaine_position = valide[garde], prochaine_position[garde]
+                        for cache in caches:
+                            cache["k"], cache["v"] = cache["k"][garde], cache["v"][garde]
+                valide = torch.cat([valide, torch.ones((len(actifs), 1), dtype=torch.bool, device=self.appareil)], dim=1)
                 logits = self.reseau(choix[:, None], prochaine_position[:, None], valide[:, None, None, :], caches)[:, -1]
                 prochaine_position = (prochaine_position + 1).clamp(max=FENETRE - 1)   # une ligne finie continue sans effet
-        matrice = torch.stack(ecrits, 1).cpu().tolist() if ecrits else [[] for _ in range(B)]
+        matrice = ecrits[:, :n].cpu().tolist()
+        limites_origine = [FENETRE - len(e) for e in entrees]
         sorties = []
         for r, ligne in enumerate(matrice):
-            ligne = ligne[:int(limites[r])]
+            ligne = ligne[:limites_origine[r]]
             sorties.append(ligne[:ligne.index(self.fin) + 1] if self.fin in ligne else ligne)
         return sorties
 
