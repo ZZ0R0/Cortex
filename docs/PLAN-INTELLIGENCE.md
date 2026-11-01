@@ -1,0 +1,181 @@
+# PLAN-INTELLIGENCE — ce qui rend un modèle apte à coder, et comment le mettre dans takalaya (1ᵉʳ novembre 2026)
+
+État : **proposé** par l'assistant le 1ᵉʳ novembre 2026, en réponse à la demande de l'utilisateur : « isoler ce qui, dans les
+modèles de langage performants sur la réflexion et le code, les rend plus intelligents et plus aptes à coder, puis intégrer ça dans
+notre système, couplé directement au raisonnement takalaya, en gardant le modèle d'une taille raisonnable. »
+
+Légende : `✅` fait · `🔸` proposé · `⬜` ouvert.
+
+# 1. Le point de départ : où nos deux systèmes échouent, sur un cas
+
+Le pilote (modèle à pointeur de 0,45 M qui agit dans takalaya) et le témoin (petit modèle de langue sans takalaya) ont été jugés sur
+les 100 mêmes commits de Cortex (rapports `docs/rapports-agents/2026-11-01-pilote-commits.md` et `2026-11-01-temoin-sans-takalaya.md`).
+Les deux font 0 pytest vert sur 79 et 0 commit à arbre syntaxique identique sur 100. Le plafond, quand on pose les vrais fichiers
+d'après, est 54 / 84.
+
+Un cas réel du jeu CommitPackFT : le message dit « add logging », le fichier d'avant n'a ni `import logging` ni `logger`. Le fichier
+d'après contient `import logging` et `logger = logging.getLogger(__name__)`. Les mots `logging`, `getLogger`, `__name__` et `logger`
+ne sont ni dans le message (sauf `logging`) ni dans le fichier d'avant. Mesure du pilote sur CommitPackFT dev : sur 7 108 valeurs
+neuves, 6,0 % viennent du message, 31,3 % du fichier d'avant, 2,8 % d'une composition des deux, **59,8 % de nulle part de visible**.
+Le pilote les écrit lettre à lettre dans un alphabet de 676 jetons et se trompe quatre fois sur cinq (morceau juste 19 % à 0,45 M,
+28 % à 2,2 M). Le témoin les invente aussi et casse la moitié des fichiers qu'il touche.
+
+Ce que les deux systèmes réussissent déjà : le pilote va au bon endroit 90 % du temps, ne fait aucune action que takalaya refuse, et
+le fichier compile encore dans 80 à 88 % des cas. **Le maillon faible est unique : produire la valeur neuve.**
+
+# 2. Les sept ingrédients des grands modèles, et leur transposition
+
+Chaque ingrédient est décrit par ce qu'il fait dans un grand modèle, par la trace qu'il laisse dans nos mesures, puis par ce qu'on
+aurait physiquement dans notre système si on le transposait.
+
+## 2.1 — La connaissance des bibliothèques et des idiomes `🔸`
+
+**Dans un grand modèle** : des milliards de lignes vues à l'entraînement ; `logging.getLogger(__name__)` est écrit de mémoire parce que
+cette suite de jetons a été vue des centaines de milliers de fois. C'est de la mémoire dans les poids.
+
+**Chez nous** : le pilote ne connaît que les 2 333 symboles de son vocabulaire et les nœuds visibles de la tâche. Les 59,8 % de valeurs
+neuves « de nulle part » sont exactement ce qui manque.
+
+**Transposition** : la connaissance va dans takalaya, pas dans les poids. On ingère comme calques de code la bibliothèque standard de
+Python (430 modules connus sont déjà listés dans `poc/code_python/modules_connus.json`), les 200 bibliothèques les plus importées, et
+un corpus de dépôts (CommitPackFT en donne déjà des dizaines de milliers de fichiers). Un nœud `appel getLogger` dans le fichier à
+écrire devient alors **un pointage** vers le nœud `fonction getLogger` du calque `logging`, plus la **copie** d'une forme déjà vue : la
+mesure `formes_copiables` du pilote dit que 52 à 62 % des nœuds composés d'un commit ont la même forme (type, rôles, à 2 changements
+près) qu'un nœud déjà dans la base. Avec un corpus, cette part monte ; c'est la première mesure à faire (§4, M1).
+
+Ce qu'on aurait sur le disque : une base `code-corpus.rkyv` avec un calque par module ; dans l'état du pilote, pour une tâche « add
+logging », les candidats pointables incluent `logging.getLogger` trouvé par `chercher logging in corpus`.
+
+## 2.2 — Le contexte long et la lecture croisée `🔸`
+
+**Dans un grand modèle** : 100 000 jetons de contexte ; le fichier entier, ses tests, le fichier appelant et la trace d'erreur sont
+tous attendus en même temps par l'attention.
+
+**Chez nous** : le modèle d'interaction voit 640 jetons ; le pilote voit les nœuds du calque courant et ses sorties, quelques dizaines
+de nœuds.
+
+**Transposition** : takalaya sait déjà calculer le contexte pertinent (appelants, appelés, tests qui couvrent la fonction, nœuds de
+même forme). Il manque au modèle la capacité d'attendre sur **des centaines de nœuds** à la fois. Un réseau à pointeur le fait en
+coût linéaire : on construit un **calque de travail** par tâche, où takalaya pose les nœuds utiles (la fonction, ses 12 appelants,
+ses 3 tests, les 5 nœuds de même forme du corpus), et le modèle pointe parmi eux. Mesure : part des valeurs neuves d'un commit qui
+sont pointables depuis le calque de travail (M1 encore).
+
+## 2.3 — La génération par la grammaire, pas par les lettres `🔸` (le plus urgent)
+
+**Dans un grand modèle** : la syntaxe est apprise par cœur sur un volume énorme ; le modèle écrit jeton par jeton et se trompe
+rarement parce qu'il a vu chaque construction des millions de fois.
+
+**Chez nous** : la tête texte écrit `getLogger` lettre à lettre et échoue ; c'est la cause première des 0.
+
+**Transposition** : Python a 132 types de nœuds syntaxiques. L'analyseur Python de Cortex écrit déjà chaque fichier dans takalaya sous
+forme de nœuds typés avec leurs rôles, et le schéma porte 1 550 règles-nœuds (`contient`, `accepte`, `ordonné`) qui disent ce que
+chaque type admet. **La grammaire est déjà dans la base.** Au lieu de « écrire du texte », l'action devient « créer un nœud de type T
+dans le rôle R », et takalaya ne propose que les types que la règle du parent accepte. Les trous d'un nœud se remplissent par pointage
+: un identifiant pointe un nom visible dans la portée (`resolve_name`), un littéral pointe un mot du message, un sous-arbre entier se
+copie d'un nœud de même forme (§2.1). Le seul texte vraiment libre qui reste est un **nom nouveau** (une variable `logger`, une
+fonction `parse_args`) : court, et le modèle peut le dériver du message ou du nom pointé.
+
+Cas concret : écrire `logger = logging.getLogger(__name__)` devient 6 décisions typées — `affectation` (accepté par `module`),
+cible `nom` texte neuf `logger`, valeur `appel`, fonction `attribut` dont objet pointe `logging` (import visible) et attribut pointe
+`getLogger` (nœud du calque `logging`), argument pointe `__name__` (nom natif visible). Zéro lettre libre sauf `logger`.
+
+C'est le résultat classique de la synthèse de programmes neuronale (réseaux à syntaxe abstraite, 2017) : à petite taille, décoder
+par la grammaire bat le texte de 10 à 20 points. Et c'est le plan 4 (« les actions permises sont données par les règles-nœuds »)
+descendu du niveau du fichier au niveau de l'expression.
+
+Mesure : imitation du « morceau » sur les tâches fabriquées et sur CommitPackFT, de 19–28 % vers > 80 % ; part des valeurs neuves
+couvertes par pointage + copie + nom nouveau (M1).
+
+## 2.4 — Le raisonnement en plusieurs temps : hypothèse, vérification, retour `🔸`
+
+**Dans un grand modèle de raisonnement** : avant de répondre, il écrit un plan, essaie, se relit, revient en arrière ; appris par
+renforcement sur des tâches à réponse vérifiable (tests qui passent). Le coût est payé en jetons au moment de répondre.
+
+**Chez nous** : le plan 3 a déjà les objets — tâche = calque, essai = version, résultat de test = fait, sous-problème = sous-calque,
+`rembobiner`. Mais le pilote joue **une** trajectoire gloutonne, et ses démonstrations viennent d'un solveur à la main qui ne se
+trompe jamais : il n'a jamais vu « essai raté → test rouge → correction ».
+
+**Transposition** : (a) **la recherche au moment de répondre** — pour une tâche, le pilote ouvre K versions (K = 8), joue K
+trajectoires différentes (échantillonnage), takalaya lance les tests sur chacune (ce sont des faits dans la version), on garde celles
+qui passent, on rembobine les autres. C'est ce que font les systèmes qui ont résolu des problèmes de concours (échantillonner puis
+filtrer par les tests), et takalaya rend le rembobinage gratuit là où un système texte doit recopier le dépôt. (b) **Des démonstrations
+d'erreur et de correction** fabriquées : prendre une tâche réussie, casser le résultat (mutation : un `<` en `<=`, un argument
+oublié), lancer les tests, enregistrer la trace d'erreur comme faits, démontrer la réparation. Données illimitées et vérifiées.
+(c) Ensuite seulement le renforcement sur la récompense « tests verts », qui aujourd'hui « n'a rien à renforcer tant que l'imitation
+ne réussit pas ».
+
+Ce qu'on aurait dans takalaya : un calque de tâche avec 8 versions, chacune portant les faits `pytest : 3 verts, 1 rouge,
+AssertionError ligne 42` ; la version retenue est pliée dans le dépôt.
+
+## 2.5 — Le retour d'exécution avec de vraies valeurs `🔸`
+
+**Dans un grand modèle** : il simule l'exécution « dans sa tête », souvent faux ; les agents de code lui donnent la sortie réelle de
+pytest en texte.
+
+**Chez nous** : `lancer_tests` existe (plan 3) et rend des faits. Ce qui manque : les **valeurs** au moment de l'échec (quelle variable
+valait quoi à la ligne 42), que takalaya peut stocker comme faits de la version, et que le modèle peut pointer. Un grand modèle ne les
+a pas ; nous pouvons les avoir gratuitement.
+
+## 2.6 — La compréhension de la demande `🔸`
+
+**Dans un grand modèle** : la langue naturelle est comprise parce que le modèle est d'abord un modèle de langue.
+
+**Chez nous** : les mots du message sont des éléments pointables (clé `message`), rien de plus. La portée touchée est nommée dans le
+message pour 6,7 % des portées seulement.
+
+**Transposition, pragmatique** : (a) les mots du message servent de clés de recherche (`chercher logging in corpus`) et de littéraux ;
+(b) une petite tête classe le message dans une **famille d'opérations** (ajouter un paramètre, renommer, corriger un import, ajouter
+une journalisation, mettre à jour une version…) ; les quatre familles du plan 3 en sont les premières ; une trentaine couvre la
+majorité des commits d'un fichier (à mesurer : M2) ; (c) la vraie spécification, pour un agent de code, ce sont **les tests** : la
+conversation avec l'utilisateur produit d'abord un test (ou l'utilisateur le donne), puis le pilote cherche une version qui le passe
+(§2.4). On ne demande pas au petit modèle de comprendre le français ; on lui demande de reconnaître une famille et de trouver des
+clés.
+
+## 2.7 — Le préentraînement auto-supervisé à grande échelle `🔸`
+
+**Dans un grand modèle** : des mois d'entraînement à prédire le jeton suivant ou à remplir un trou (« fill in the middle ») sur tout le
+code public.
+
+**Chez nous** : 1 102 tâches fabriquées de train, 6 000 fichiers de CommitPackFT. C'est mille fois trop peu pour apprendre à composer.
+
+**Transposition** : le **remplissage de trou au niveau des nœuds** dans takalaya. Pour n'importe quelle fonction du corpus (§2.1), on
+supprime un sous-arbre (un appel, une condition, une boucle) et la tâche est de le recréer par les actions typées de §2.3, cible
+exacte connue. C'est auto-supervisé, illimité (des millions de tâches depuis 50 000 fichiers), et c'est exactement l'espace d'actions
+du pilote. Là où un test existe, on vérifie aussi par le test. Le modèle reste petit parce que la tâche est uniforme et que la
+connaissance (quoi copier) est dans la base, pas dans les poids.
+
+# 3. La taille du modèle `🔸`
+
+L'utilisateur veut une taille raisonnable. Le 0,45 M suffit à pointer (325 / 367 tâches fabriquées) mais pas à composer. Les réseaux
+à syntaxe abstraite de la littérature font 1 à 10 M sur des langages réduits ; les petits modèles de code qui remplissent des trous de
+façon utile font 60 à 125 M. Avec la connaissance déportée dans takalaya (§2.1, §2.3), l'hypothèse est **5 à 30 M**. Le plan 4 dit
+« taille mesurée » : on entraîne 2 M, 8 M, 30 M sur le même jeu de remplissage de trous (§2.7) et on garde le plus petit qui atteint
+le plateau. Un modèle de 30 M tient sur la carte avec 1 ms par pas.
+
+# 4. Le plan, dans l'ordre, avec la mesure de chaque pas
+
+Chaque pas donne un chiffre avant tout code lourd. Les deux premiers ne dépendent d'aucune décision et sont lancés le 1ᵉʳ novembre.
+
+- **M1 — la couverture par pointage et copie** `🔸` lancé : sur CommitPackFT dev et les 100 commits de Cortex, part des valeurs
+  neuves que l'on obtiendrait (a) par pointage d'un nom visible dans la portée, (b) par pointage d'un nœud de la bibliothèque standard
+  et des modules importés, (c) par copie d'un nœud de même forme du corpus, (d) par un mot du message, (e) nom nouveau ; le reste est
+  irréductible. Si (a)+(b)+(c)+(d) dépasse 85 %, §2.3 et §2.1 valent le coût.
+- **M2 — les familles d'opérations** `🔸` lancé : classer 2 000 commits de CommitPackFT par famille (mots du message et forme du
+  diff) ; combien de familles couvrent 80 % des commits d'un fichier ; part des commits où la famille seule, avec les valeurs du
+  message et du fichier, suffit à écrire le résultat.
+- **P1 — la génération typée** `⬜` : remplacer la tête texte par « créer un nœud de type accepté » + pointage des trous + copie de
+  forme ; mesure : imitation du morceau sur tâches fabriquées et CommitPackFT (cible > 80 %) ; boucle fermée sur les 100 commits de
+  Cortex (cible : > 0 pytest vert, premier chiffre non nul).
+- **P2 — la base de connaissance de code** `⬜` : ingérer la bibliothèque standard, les modules importés par Cortex et CommitPackFT, et
+  les fichiers de CommitPackFT en calques ; `chercher … in corpus` ; mesure : (b)+(c) de M1 après ingestion.
+- **P3 — le remplissage de trous à grande échelle** `⬜` : générateur de tâches depuis le corpus (cible 1 M de tâches), entraînement à
+  2 / 8 / 30 M, mesure du plateau (§3).
+- **P4 — hypothèse, tests, retour** `⬜` : K versions par tâche, tests comme faits, rembobinage ; démonstrations de mutation et de
+  réparation ; puis renforcement sur « tests verts ». Mesure : pytest vert sur les 84 commits de Cortex avec tests (plafond 54).
+- **P5 — la demande et les tests comme spécification** `⬜` : tête de famille (M2), clés de recherche, conversation qui produit le
+  test d'abord. Mesure : sur 100 demandes écrites par l'utilisateur en français avec leur test, part résolue.
+
+# 5. Ce qui est gardé tel quel
+
+Le pointage avec masques calculés par takalaya (0 action hors masque), les versions et le rembobinage, le juge par pytest et arbre
+syntaxique, le protocole partagé avec le témoin (`partage-commits-20261101.json`), le monde B (le modèle voit les noms).
