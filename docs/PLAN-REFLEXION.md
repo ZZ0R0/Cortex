@@ -1428,7 +1428,7 @@ solveur ferait de là (rembobiner et refaire la sous-tâche ; la rendre « éche
 ouverte sans ses arguments ; à la racine, ouvrir la sous-tâche que le contrôle nomme). 161 corrections sur 328 états, 2 241 pas. Le pilote
 réentraîné avec : 322 / 367 (ordre 12 / 15) ; **ses erreurs hors faute rattrapées 1 / 8 → 8 / 13** (graine 1 : 307 → 319, 2 / 14 →
 4 / 11). Une deuxième itération (corrections tirées du modèle corrigé) : 316, rien n'en est gardé. Sur v1 (sans `copier`), la même
-chaîne dégrade : 215 → 207 / 224 (l'appel recopié reçoit le mot-clé plusieurs fois) — `⬜` non expliqué.
+chaîne dégrade : 215 → 207 / 224 (l'appel recopié reçoit le mot-clé plusieurs fois) — expliqué et corrigé en §15.7 (218).
 
 ## 15.5 — Le renforcement `✅` (`code_renforcer.py`)
 
@@ -1448,7 +1448,7 @@ hors faute 8 / 11 (départ 3 / 18) ; pas 5,01 ms médiane (départ 18,1) ; 0 act
 1. Le pas : 5,01 ms médiane, 8,3 p95 ; réseau 2,0 ms (le nombre d'appels), état 1,25, environnement gelé 1,45 (hors de ce chantier).
 2. Le renforcement sur une seconde graine et plus d'itérations ; la faute (43 / 82, solveur 45).
 3. Le correcteur ne sait pas remonter au cadre fautif quand l'erreur est hors du cadre où le test échoue (167 états sur 328).
-4. L'imitation corrective sur v1 (§15.4).
+4. ~~L'imitation corrective sur v1 (§15.4).~~ Expliquée et corrigée (§15.7).
 
 ## 15.7 — La dégradation sur v1 expliquée : le vecteur du choix précédent `✅` (1ᵉʳ novembre 2026, `code_correcteur.appliquer_correctifs`)
 
