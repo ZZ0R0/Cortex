@@ -220,3 +220,62 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
+
+# ═══════════════════════════════ relire les bilans : d'où viennent les textes écrits ═══════════════════════════════
+
+def analyser_textes(bilans: list[dict], vocabulaire) -> dict:
+    """Pour chaque valeur textuelle écrite par le pilote dans un `créer` / `créer_calque` / `renommer` (clé `nom`, `texte`, `module`,
+    `alias`, `lie`) : une constante du vocabulaire (un seul choix), un mot du message (pointé), ou un texte assemblé par la tête texte
+    (morceaux pointés ou jetons) ; et parmi les textes assemblés, ceux que la référence voulait (une valeur neuve de la référence)."""
+    from code_python.convention import lire_op, valeur_en_texte
+    from pilote.code_demande import pieces_du_message
+    from pilote.code_texte import CLES_TEXTE_LIBRE
+    comptes: Counter = Counter()
+    exemples: dict[str, list] = {"assemblés justes": [], "assemblés faux": []}
+    for b in bilans:
+        pieces = set(pieces_du_message(b.get("message", "")))
+        voulues = Counter()
+        try:
+            import ast as ast_
+            for n in ast_.walk(ast_.parse(b["après"])):
+                if isinstance(n, ast_.Name):
+                    voulues[n.id] += 1
+                elif isinstance(n, (ast_.FunctionDef, ast_.ClassDef, ast_.AsyncFunctionDef)):
+                    voulues[n.name] += 1
+                elif isinstance(n, ast_.Attribute):
+                    voulues[n.attr] += 1
+                elif isinstance(n, ast_.Constant) and isinstance(n.value, str):
+                    voulues[repr(n.value)] += 1
+        except SyntaxError:
+            pass
+        for p in b.get("trajectoire", []):
+            a = p["action"]
+            if not a.startswith("<op>") or not p["retour"].startswith("ok"):
+                continue
+            try:
+                o = lire_op(a)
+            except Exception:  # noqa: BLE001
+                continue
+            valeurs = []
+            if o["op"] in ("créer", "créer_calque"):
+                valeurs += [(k, v) for k, v in (o.get("attributs") or {}).items() if k in CLES_TEXTE_LIBRE and isinstance(v, str)]
+                if o["op"] == "créer_calque":
+                    valeurs.append(("nom", o["nom"]))
+            elif o["op"] == "renommer":
+                valeurs.append(("nom_neuf", o["nom"]))
+            for cle, v in valeurs:
+                t = valeur_en_texte(v)
+                comptes["valeurs écrites"] += 1
+                if t in vocabulaire.constantes.get(cle, []):
+                    comptes["constante du vocabulaire"] += 1
+                elif v in pieces:
+                    comptes["mot du message"] += 1
+                else:
+                    comptes["assemblée par la tête texte"] += 1
+                    juste = bool(v in voulues or (cle == "texte" and v.strip("'\"") and any(v.strip("'\"") == x.strip("'\"") for x in voulues)))
+                    comptes["assemblée et présente dans le texte d'après"] += juste
+                    cle_ex = "assemblés justes" if juste else "assemblés faux"
+                    if len(exemples[cle_ex]) < 25:
+                        exemples[cle_ex].append((b["id"][:50], cle, v[:40], b["message"][:60]))
+    return {**comptes, "exemples": exemples}

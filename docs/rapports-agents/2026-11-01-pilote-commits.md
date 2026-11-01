@@ -140,6 +140,56 @@ message, chaque pas lu par le constructeur à tête texte. Premier jeu (12 h 05)
 des constantes). Le solveur atteint l'arbre d'après sur 7 912 / 7 928. Vocabulaire : 2 333 symboles (celui des tâches fabriquées,
 1 320, étendu : `clé:message`, `mot:texte`, 676 `jeton:<id>`, les constantes du train vues ≥ 20 fois).
 
+### 1.5 — L'imitation (pilote 0,45 M, `pilote-commits-02m.pt`, 6 époques de 137 à 335 s sur la carte)
+
+Dev forcé par l'enseignant (14 421 actions, 70 472 décisions) : **actions entièrement justes 54,2 %, décisions justes 78,3 %** (tâches
+fabriquées : 99,7 %). Par sorte de décision (4 000 pas du dev) : la sorte d'action 80,9 %, la partie (rôle, attribut ou FIN) 97,1 %, la
+cible d'un `lire` 86,8 %, le nœud d'un rôle 79,2 %, le type d'un `créer` 51,3 %, la valeur d'un `nom` 60,6 %, la FIN d'un texte libre
+95,4 %, **un morceau d'un texte libre 19,1 % (475 / 2 489)**. La tête texte est le maillon faible : choisir le prochain morceau parmi ≈ 600
+candidats (mots du message, noms visibles, jetons) n'est appris qu'à un sur cinq. Variante entraînée aussi sur les 82 000 pas des tâches
+fabriquées (`pilote-commits-fab-02m.pt`) : dev forcé 53,2 % à l'époque 4, rien de plus.
+
+### 1.6 — La boucle fermée sur Cortex (pilote 0,45 M, dev 50 / test 50 commits, 169 / 155 fichiers ; 1 235 s)
+
+| | dev | test |
+|---|---|---|
+| (1) pytest vert | **0 / 39 lancés** | **0 / 40 lancés** |
+| (2) commits à arbre identique | 0 / 50 | 0 / 50 |
+| (3) fichiers à arbre identique | 0 / 169 | 0 / 155 |
+| (4) faible : le fichier diffère et compile | 91 (53,8 %) | 85 (54,8 %) |
+| compile / diffère de l'avant | 153 / 107 | 142 / 98 |
+| bon endroit (une portée touchée par la référence visée) | **102 (60,4 %)** | **115 (74,2 %)** |
+| bonne fonction (les lignes changées tombent dans une unité changée par la référence) | 55 (32,5 %) | 56 (36,1 %) |
+| bon fichier (commit : tous les fichiers changés) / bonne fonction sur tous les fichiers | 16 / 4 | 13 / 3 |
+| actions hors du masque / refusées par takalaya | **0** / 50 | **0** / 15 |
+| pas par fichier (médiane) · arrêtés par le temps (300 s) | 182 · 3 | 188 · 0 |
+| coût d'un pas (µs, médiane / p95) ; réseau / état / fenêtre | 28 319 / 186 273 ; 50 / 39 / 10 % | 26 599 / 207 935 ; 57 / 32 / 9 % |
+| sortes jouées (dev) | `op:lier` 16 060, `lire` 14 109, `op:créer` 12 306, `op:délier` 3 626, `rendre` 2 027, `ouvrir_sous_tâche` 1 998, … **`chercher` 4** | |
+
+Les textes écrits (dev + test, 19 912 valeurs dans des `créer` acceptés) : 174 constantes du vocabulaire, 118 mots du message pointés,
+**19 620 assemblés par la tête texte, dont 2 929 (14,9 %) existent dans le texte d'après** (`bool`, `titres`, `dossier_parquet`,
+`tmp_path`, `cible`) ; les autres sont des suites de jetons sans sens (`_3`, `"3"`, `rs.rs.rs`). Les 7 fichiers exclus : `KeyError:
+'déplacer'` du rejeu (§1.2). Les pytest échouent presque tous à la collecte (le module créé par le commit manque : la même borne que le
+plafond) ou sur le test visé ; le pilote n'en fait passer aucun.
+
+**Une trajectoire réelle, courte, au bon endroit mais fausse** — `commit:33be982:poc/ingestion/regles/lecteur_appris.py` (test), message
+« Lecteur v2 : déclencheurs sûrs (supervision_distante.py --declencheurs : 28 398 positifs de train hors preuve…) », 57 opérations de
+référence dans `regle` et `ecrire` ; 10 pas :
+
+       1 [0] lire #2450                                                     → ok : fichier lecteur_appris.py
+       2 [0] ouvrir_sous_tâche modifier_portée #2450 partie=lecteur_appris.py → ok : sous-tâche:1 ouverte (profondeur 1)
+       3 [1] lire #2450 corps#33                                            → ok : affectation
+       4 [1] lire #2994 valeur                                              → ok : littéral
+       5 [1] <op> copier $1 #2993 texte="\"rs.rs.rs\"" </op>                 → ok : $1 = #2164260865
+       6 [1] <op> remplacer #2993 $1 </op>                                  → ok
+       7 [1] essayer                                                        → ok : essai gardé (2 écritures) : étape 1
+       8 [1] rendre fait                                                    → ok : sous-tâche:1 rendue : fait
+       9 [0] lancer_tests                                                   → ok : contrôle : ok — compilation seule : 1 fichier
+      10 [0] rendre fait                                                    → ok : tâche rendue : fait
+
+Il ouvre la sous-tâche au niveau du fichier (la référence modifie `regle` et `ecrire`), descend dans une affectation du module, recopie un
+littéral avec un texte inventé (`"rs.rs.rs"`), et rend « fait » : le fichier compile, diffère, et n'a rien du commit.
+
 ## 2. Le journal du travail
 
 ### 2.1 — 11 h 45, l'état de départ
@@ -173,6 +223,16 @@ tels quels.
 
 7 928 tâches en 107 s sur 16 processus (0,2 s par tâche) ; 2,6 Go de pas (les listes de candidats des décisions de texte : ≈ 600 lignes
 chacune). Détails §1.4.
+
+### 2.5 — L'imitation et les premières boucles (12 h 15 – 13 h 00)
+
+- Première époque : dev forcé 47,7 % ; boucle d'essai sur 120 fichiers du dev de CommitPackFT avec ce modèle : 0 arbre identique,
+  100 faibles, bon endroit 107, 1 129 actions refusées par takalaya (des `lier` répétés sur la même partie), 3 fichiers à la borne de
+  1 500 pas (temps 300 s).
+- Modèle final (époque 6) : §1.5. Boucle Cortex : §1.6 ; boucle CommitPackFT dev + test (2 420 fichiers) en cours : à 700 fichiers,
+  4 arbres identiques, 468 faibles.
+- Le coût d'un pas est 5 fois celui des tâches fabriquées (26 à 28 ms contre 5) : l'état du pilote (32 à 39 %) relit les candidats des
+  décisions de texte (≈ 600 lignes de candidats par décision, 3 à 5 par action) ; le réseau en prend 50 à 57 % pour la même raison.
 
 ## 3. Ce qui reste
 
