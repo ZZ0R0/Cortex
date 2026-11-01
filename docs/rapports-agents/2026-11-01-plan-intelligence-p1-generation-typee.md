@@ -99,6 +99,13 @@ de version (`'2.4'`, `'0.6.6'`, `25`) étaient exclues des démonstrations (édi
 - 21 h 00 — mesure corrigée : pointée typée 525, éditée 134, texte 803. Commit `91430ab`. Démonstrations des tâches fabriquées v2
   (`code-v2-typee`) puis des commits (`commits-typee`) lancées, 8 ouvriers, `poc/lancer.sh`.
 
+- 21 h 12 — démonstrations v2 typées finies (1 853 tâches, 1 657 s dont 557 de préparation ; 108 825 pas) : **165 pas exclus de plus**
+  qu'avant (1 225 contre 1 060) — `nom=kwargs` (141) et `nom=args` (24), les noms des enveloppes de la famille remplacement : les
+  constantes du vocabulaire (182 `val:nom=…` dans v2, en ordre alphabétique, `kwargs` au rang 105) passaient après les candidats typés
+  (portée 160 + fichier 96) et la borne de 256 les coupait. Corrigé : l'ordre est but, visibles, constantes, typés ; les typés gardent au
+  moins 96 places (`RESERVE_TYPEE`) ; `CANDIDATS_MAX` 256 → 384 (`code_etat.py`). Les deux jeux de démonstrations sont relancés (v2 puis
+  commits, 8 ouvriers). Commit `0a6b587`. Les 'stirct' / 'vebreux' absents des candidats sont les fautes de frappe injectées (comme avant).
+
 ## 3. Ce qui reste
 
 (au fil du travail)
