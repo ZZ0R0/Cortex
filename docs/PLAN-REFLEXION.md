@@ -1481,6 +1481,16 @@ essais (214 / 2 649 au dev et au test), le plus souvent la valeur ACTUELLE recop
 ne manquent pas (3 882 inversions au train) ; deux traits manquent dans l'état (`code_etat.py`, non modifié) : sur le candidat `valeur`
 d'un `copier`, « égale à la valeur actuelle de cette clé sur la source » ; sur un nœud, « son fichier est sous `poc/tests/` ».
 
+## 15.9 — Le p95 du pas : l'état du pilote, pas le réseau `🔸` proposé
+
+Les pas au-dessus du p95 (8,3 ms) sont surtout des `lire` et des `ouvrir_sous_tâche` (105 sur 136) : la fenêtre change de nœud, l'état du
+pilote y coûte 4,7 ms (1,3 ailleurs) — `ligne_de_noeud` refait ~19 lignes par pas et relit `env.parties` 8 fois par pas,
+`sortes_permises` calcule la première décision des 15 sortes (profil d'une boucle fermée, 994 pas). La fusion des appels du réseau à
+nombres identiques (`torch.layer_norm` et `gelu` natifs au lieu de leurs enveloppes, `np.clip` évité, le décodeur d'une décision sans
+masque) : 0 décision différente au bit près sur 6 873, 0 trajectoire différente sur 60 tâches, −2 à −7 % du réseau, soit 1 à 3 % du
+pas ; proposée pour `code_rapide.py`, non appliquée. Le levier du p95 est dans `code_etat.py` (garder la ligne d'un nœud tant que sa
+version et sa vue n'ont pas changé). Rapport : `docs/rapports-agents/2026-11-01-pilote-code-v1-et-graines.md` §6.
+
 # 16. Plan 4 × plan 2 : le pilote de 2Wiki sans la table figée (28–30 octobre 2026) `✅` fait · mesures en §16.5
 
 `✅` fait · `🔸` proposé · `⬜` ouvert. Codé par un sous-agent de l'assistant. Suite du §14. Code : `poc/pilote/sorties.py` (neuf),
