@@ -80,11 +80,11 @@ entraînement.
 
 # 4. Le plan, dans l'ordre, avec la mesure de chaque pas
 
-- **F0 — l'ablation** `🔸` : le pilote actuel sans ses traits à la main (type, rôle et masque seulement) sur les 367 tâches ; si la
+- **F0 — l'ablation** `🔸` lancé le 1ᵉʳ novembre à 22 h 50 (Fable, avec F2) : le pilote actuel sans ses traits à la main (type, rôle et masque seulement) sur les 367 tâches ; si la
   perte est faible, les traits ne sont pas le plafond et F2 vise d'abord la faute et la copie.
 - **F1 — takalaya** `🔸` lancé le 1ᵉʳ novembre à 22 h 10 (Fable, D147 vecteurs, D148 voisinage par lots, D149 versions sur archive) : attribut vecteur par nœud (lecture / écriture par lots, mmap), `neighbors` par lots sur `Archive(s)`,
   versions posées sur une archive (besoin déjà relevé par P3). Décisions D147+.
-- **F2 — l'encodeur par propagation** `🔸` : remplace l'aplatissement de `code_etat.py` ; tâches fabriquées ; cible 325 / 367 sans
+- **F2 — l'encodeur par propagation** `🔸` lancé le 1ᵉʳ novembre à 22 h 50 (Fable, `poc/pilote/code_graphe.py`, interfaces `Voisinage` / `Vecteurs` en Python en attendant D147–D149) : remplace l'aplatissement de `code_etat.py` ; tâches fabriquées ; cible 325 / 367 sans
   aucun trait ; coût par pas ≤ 6 ms.
 - **F3 — erreurs et notes propagées** `🔸` : faits d'erreur et notes de P4 comme nœuds du calque de travail ; faute et ordre.
 - **F4 — le choix de la copie appris** `🔸` : sur les trous de P3, candidats `formes_proches` dans le calque de travail ; borne contre réel.
