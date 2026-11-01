@@ -183,6 +183,10 @@ Chaque pas donne un chiffre avant tout code lourd. Les deux premiers ne dépende
   modules importés par Cortex et CommitPackFT, et les fichiers de CommitPackFT en calques ; `chercher … in corpus` ; mesure : (b)+(c) de
   M1 après ingestion, avec la copie « ancrée » (une autre feuille égale) comme chiffre honnête (75,5 % aujourd'hui, contre 80,4 % en
   borne haute).
+  **Fait le 1ᵉʳ novembre** (`2026-11-01-plan-intelligence-p2-connaissance.md`, `poc/connaissance/`) : 7 bases `code-*.rkyv` (stdlib + 96
+  talons, 131 paquets tiers en 4 parties, CommitPackFT, Cortex ; 7,9 Go, déterministes), recherche en mmap (import 0,03 ms, mot 0,2 ms,
+  formes proches 2,4 ms en médiane) ; M1 après P2 : dev 80,4 → **81,3 %** (ancrée 75,5 → **77,0 %**), test 81,6 → 83,0 % (76,9 → 78,9),
+  Cortex 78,8 → 79,2 % ; des 192 noms tiers ou du dépôt, 18 couverts (le reste : modules du dépôt absents de CommitPackFT).
 - **P3 — le remplissage de trous à grande échelle** `🔸` validé le 1ᵉʳ novembre, attend P2 (le corpus) : générateur de tâches depuis le corpus (cible 1 M de tâches), entraînement à
   2 / 8 / 30 M, mesure du plateau (§3).
 - **P4 — hypothèse, tests, retour** `🔸` validé le 1ᵉʳ novembre, lancé : K versions par tâche, tests comme faits, rembobinage ; démonstrations de mutation et de

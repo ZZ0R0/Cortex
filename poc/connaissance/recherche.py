@@ -123,6 +123,14 @@ class Base:
             self._etiquettes = json.loads((self.dossier_index / "etiquettes.json").read_text(encoding="utf-8"))
         return self._etiquettes
 
+    def plage_du_projet(self, projet: str) -> tuple[int, int]:
+        """[premier id, premier id du projet suivant) : les ids écrits pour un projet (ingerer.py les écrit l'un après l'autre)."""
+        if not hasattr(self, "_debuts"):
+            self._debuts = sorted(self.projets.values())
+        debut = self.projets[projet]
+        i = self._debuts.index(debut)
+        return debut, (self._debuts[i + 1] if i + 1 < len(self._debuts) else self.a.allocated())
+
     @property
     def fichier_par_calque(self) -> dict[int, int]:
         if not hasattr(self, "_fpc"):
@@ -278,7 +286,8 @@ class Corpus:
 
         Ce qu'elle fait : le mot en minuscules, haché (la clé de l'index des mots écrit par `ingerer.py`, où chaque nom lié est coupé en
         mots : `setup_logging` → setup, logging, setup_logging) ; dans chaque base de la portée, la plage de cette clé (triée par priorité
-        puis par étiquette) ; les `limite` premiers, toutes bases fusionnées par (priorité, longueur du nom). `portee` : rien ou « corpus »
+        puis par étiquette) ; les `limite` premiers, toutes bases fusionnées par (priorité, base — la bibliothèque standard d'abord, puis les
+        paquets tiers, Cortex, CommitPackFT —, longueur du nom). `portee` : rien ou « corpus »
         (toutes les bases), un nom de base (« stdlib », « tiers », « commitpackft », « cortex »), un nom de projet (« django »), ou l'id
         global d'un calque (les nœuds dont le chemin de calques le contient).
         """
@@ -296,27 +305,30 @@ class Corpus:
             bases = [self.bases[portee >> 40]]
         trouves = []
         for b in bases:
-            if "mots" not in b.index:
+            if "mots" not in b.index or (projet is not None and projet not in b.projets):
                 continue
             mots = b.index["mots"]
             lo, hi = int(np.searchsorted(mots, k, "left")), int(np.searchsorted(mots, k, "right"))
+            noeuds = np.asarray(b.index["noeuds_mots"][lo:hi])
+            rangs = np.asarray(b.index["rangs_mots"][lo:hi])
+            if projet is not None:
+                # les ids d'un projet sont contigus : ingerer.py écrit les projets l'un après l'autre (le calque du projet en premier)
+                debut, fin = b.plage_du_projet(projet)
+                garde = (noeuds >= debut) & (noeuds < fin)
+                noeuds, rangs = noeuds[garde], rangs[garde]
             pris = 0
-            for i in range(lo, hi):
-                n = int(b.index["noeuds_mots"][i])
-                rang = int(b.index["rangs_mots"][i])
-                if projet is not None or calque is not None:
+            for n, rang in zip(noeuds.tolist(), rangs.tolist()):
+                if calque is not None:
                     chemin = b.a.calque_path(n) if b.est_calque(n) else b.a.calque_path(b.a.calque_parent(n) or n)
-                    if projet is not None and (not chemin or b.a.name(chemin[-1]) != projet):
-                        continue
-                    if calque is not None and (calque & ((1 << 40) - 1)) not in chemin:
+                    if (calque & ((1 << 40) - 1)) not in chemin:
                         continue
                 etiquette = b.etiquettes[rang & 0xFFFFFFFF]
-                trouves.append((rang >> 32, len(etiquette), etiquette, b.numero, n))
+                trouves.append((rang >> 32, b.numero, len(etiquette), etiquette, n))
                 pris += 1
                 if pris >= limite * 4:
                     break
         trouves.sort()
-        return [{"noeud": compose(bn, n), "nom": e, "priorité": p, "base": self.bases[bn].nom} for p, _, e, bn, n in trouves[:limite]]
+        return [{"noeud": compose(bn, n), "nom": e, "priorité": p, "base": self.bases[bn].nom} for p, bn, _, e, n in trouves[:limite]]
 
     def decrire(self, gid: int) -> dict:
         """Ce qu'est un nœud, pour un humain : base, type, nom, fichier, ligne."""
@@ -481,6 +493,9 @@ class Corpus:
                 if "places" not in b.index:
                     continue
                 cand, compte, fich = self.egalites(b, sorte, forme, vecteur, besoin, plafond=max(limite * 50, 5000))
+                if len(cand) > limite + 1:              # les `limite` + 1 plus proches de cette base (le nœud lui-même peut en être)
+                    garde = np.argsort(-compte, kind="stable")[: limite + 1]
+                    cand, compte, fich = cand[garde], compte[garde], fich[garde]
                 for c, k, f in zip(cand.tolist(), compte.tolist(), fich.tolist()):
                     gid = compose(b.numero, int(c))
                     if gid == noeud:

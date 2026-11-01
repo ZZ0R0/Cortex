@@ -145,6 +145,8 @@ def pointage_dans(c, ctx: Contexte, v: dict, paquet: dict) -> tuple[str | None, 
     candidats: list[int] = []
     if sorte == "module" and m1.MODULE.match(valeur):
         g = c.module(valeur, depot)
+        if g is None and "." in valeur:          # `os.path` : pas un fichier, un nom de `os` (la variable liée à posixpath)
+            g = c.chemin(valeur.split("."), depot)
         if g is not None:
             candidats.append(g)
     elif sorte == "nom importé":
@@ -156,14 +158,14 @@ def pointage_dans(c, ctx: Contexte, v: dict, paquet: dict) -> tuple[str | None, 
     elif sorte in ("attribut", "définition") and n.type == "attribut":
         objet = dict(n.parties).get("objet")
         base = ctx.chemin_de(objet) if objet is not None else None
-        if base and not base.startswith("builtins"):
+        if base:                               # `builtins.str` : le talon `builtins.py` de la stdlib (classe str, méthode join)
             g = c.resoudre_import(base, valeur, depot)
             if g is not None:
                 candidats.append(g)
     elif sorte == "mot-clé" and n.parent is not None and ctx.apres.noeuds[n.parent].type == "appel":
         appelee = dict(ctx.apres.noeuds[n.parent].parties).get("fonction")
         chemin = ctx.chemin_de(appelee) if appelee is not None else None
-        if chemin and not chemin.startswith("builtins"):
+        if chemin:
             g = c.chemin(chemin.split("."), depot)
             if g is not None and valeur in parametres(c, g):
                 candidats.append(g)
@@ -270,6 +272,8 @@ def mesurer_fichier(tache: tuple[str, dict, list[dict]]) -> dict:
         x = dict(valeurs_m1[k])
         x.update({"b+": None, "b+ nœud": None, "lib": False, "lib_ancrée": False, "cpft": None, "cpft_ancrée": None, "cortex": False,
                   "cortex_ancrée": False})
+        if x["cat"] == "b":                    # le contrôle de (b) : l'introspection de M1 contre la base
+            x["b par la base"] = pointage(ctx, v, paquet)[0]
         if not x["cat"]:
             o, g = pointage(ctx, v, paquet)
             if o is not None:
@@ -336,6 +340,12 @@ def resumer(fichiers: list[dict]) -> dict:
         if v["lib_ancrée"] and not v.get("b+"):
             par_sous[v["sous"]]["c4 ancrée"] += 1
     sortie["(f) de M1 par sous-libellé : devenues b+ ou c4"] = {k: dict(c) for k, c in sorted(par_sous.items(), key=lambda x: -x[1]["total"])}
+    # le contrôle de (b) : les valeurs que M1 couvre par introspection (`dir`, `inspect.signature`), retrouvées comme nœuds de la base
+    en_b = [v for v in valeurs if v["cat"] == "b"]
+    sortie["contrôle (b) : introspection de M1 contre la base"] = {
+        "valeurs (b)": len(en_b), "pointables par la base": sum(1 for v in en_b if v.get("b par la base")),
+        "par sorte": {s_: f"{sum(1 for v in en_b if v['sorte'] == s_ and v.get('b par la base'))} / {sum(1 for v in en_b if v['sorte'] == s_)}"
+                      for s_ in sorted({v["sorte"] for v in en_b})}}
     # le contrôle : la copie depuis la base CommitPackFT contre (c2)/(c3) de M1
     a_controler = [v for v in valeurs if not v["cat"] and (v["c"] in (2, 3) or v["cpft"] is not None) and (v["c"] is None or v["c"] >= 2)]
     sortie["contrôle (c2, c3) : M1 contre la base CommitPackFT"] = {
