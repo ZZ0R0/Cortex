@@ -127,11 +127,11 @@ correctifs, 215 (18 trajectoires différentes, aucune issue changée). **Preuve,
 les deux correctifs **325 / 367**, les mêmes 325 tâches.
 
 **Ce que coûte le masque sur v1** (2mc, précédent + masque : 217 au lieu de 218) : la tâche `paramètre:poc/code_python/modification.py:
-meme_programme`, appel de 6 arguments. Sans le masque, le pilote recopie `argument#6:#42446`, le même nœud que `argument#3` — et le
-test passe (le rendu écrit deux fois le même nom, comme le texte d'origine). Avec le masque, `#42446` n'est plus une cible au rang 6, le
-pilote prend `#42450` (l'appel lui-même) et le contrôle échoue. Un appel qui passe deux fois la même variable est, dans le texte, deux
-nœuds distincts : la recopie juste prenait le sixième argument, que la vue de l'appel montre ; le pilote ne le prend ni avec ni sans le
-masque.
+meme_programme`. L'appel a 5 arguments ; le solveur écrit `argument#1:#42442 … argument#5:#42449 mot_clé#1:$7`. Le pilote ajoute un
+sixième argument dans les deux cas : sans le masque `argument#6:#42446` (le même nœud que `argument#3`), et le juge déclare la tâche
+réussie (contrôle « 1 appels justes », compilation, pytest passent : aucun test n'appelle cette ligne avec ces arguments) ; avec le
+masque `argument#6:#42450` (l'appel qu'on remplace), et le contrôle échoue (« 3 appels nommés meme_programme au lieu de 2 »). La tâche
+« gagnée » sans le masque est une réussite fausse du juge, pas une recopie juste.
 
 **Retenu pour la suite** (graines, §3) : les deux correctifs. Le précédent est la correction de la cause ; le masque rend impossible
 une action qu'aucune démonstration ne fait et qui ne compile jamais sauf par coïncidence de noms.
