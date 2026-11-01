@@ -301,6 +301,15 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    taille n'aide pas (le 33,6 M apprend le train par cœur dès la 5ᵉ époque). **Sur les 100 commits de Cortex, aucun système ne réussit :
    cette mesure ne sépare pas takalaya du texte.** Suite lancée le 1er novembre à 15 h 50 : le témoin texte sur les tâches fabriquées du
    plan 3 (où le pilote réussit 325 / 367) et sur les commits les plus simples.
+   **Témoin sur les tâches fabriquées, fait (1er novembre, `2026-11-01-temoin-taches-fabriquees.md`, PLAN-REFLEXION §18, commits 21d046d →
+   fefc2bf, `poc/temoin/taches.py`, `mesurer_taches.py`, 20 tests) : à taille égale (0,41 M) le pilote réussit 325 / 367 tâches du jeu v2
+   (dev 173 + test 194, familles paramètre, renommage, remplacement, faute, nom mort, ordre) et le témoin 31 — exactement « ne rien
+   changer » (les 31 noms vivants de nom mort) ; le meilleur témoin (2,1 M, 40 époques) 51, puis 41 à 100 époques ; hors nom mort :
+   pilote 294 / 336, témoin 20. Le témoin reçoit la liste des fichiers touchés (favorisé) ; sa réussite chute avec le nombre d'endroits à
+   changer (paramètre : 4 / 15 à N = 1, 0 / 23 à N ≥ 8 ; pilote 110 / 110) ; il ne refait que 40 de ses 120 tâches de train (pilote
+   915 / 973). Commits simples (valeurs neuves toutes dans le message ou le fichier) de CommitPackFT test, 310 fichiers : témoin 2,1 M 3,
+   pilote 0 — bruit. PREMIÈRE MESURE QUI SÉPARE : takalaya gagne nettement quand le but est donné et qu'il faut trouver tous les
+   endroits ; sur les vrais commits, rien ne sépare encore.**
    **`docs/PLAN-INTELLIGENCE.md` (proposé le 1er novembre, 16 h, sur demande de l'utilisateur : isoler ce qui rend les grands modèles
    aptes à coder et le transposer dans takalaya à petite taille)** : sept ingrédients (connaissance des bibliothèques → calques de code ;
    contexte long → calque de travail ; génération par la grammaire → créer un nœud du type accepté par la règle-nœud, trous remplis par
