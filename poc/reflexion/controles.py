@@ -10,7 +10,8 @@ et pytest à la racine ; chacune lit le texte que takalaya rend à travers la ve
 - `renommer_dans #portée` : le fichier rendu est relu par `tokenize` ; il doit avoir autant d'identifiants que l'original ; chaque
   occurrence du symbole dans la portée (son rang parmi les identifiants, calculé à la création) doit s'écrire avec le nouveau nom ; à la
   racine, tous les autres identifiants doivent être inchangés ;
-- `appliquer_commit` : le fichier rendu doit être le texte d'après du commit, octet pour octet.
+- `appliquer_commit` : le fichier rendu doit être le texte d'après du commit, octet pour octet ; le détail ne dit que « réussi » ou
+  « échoué » (depuis le 1ᵉʳ novembre : il disait l'octet du premier écart, une fuite de la cible).
 La compilation : `compile()` de chaque fichier touché. pytest : les fichiers de test visés, lancés dans une copie de l'instantané où chaque
 fichier touché est écrit tel que la version le rend ; un résultat est gardé par empreinte des textes (le même texte, le même verdict).
 """
@@ -253,15 +254,10 @@ def controle(env, cadre) -> tuple[bool, str]:
         manquants = [c for c, besoin in info["imports"].items() if besoin and not controle_import(env, c)[0]]
         return (not manquants), (detail if not manquants else f"import manquant dans {', '.join(manquants)}")
     if sorte == "appliquer_commit":
-        texte = rendu(env, info["chemin"])
-        if texte == info["après"]:
-            return True, f"{info['chemin']} rendu = texte d'après du commit, octet pour octet"
-        from code_python.differences import premier_ecart
-        k = premier_ecart(texte, info["après"])
-        return False, f"le rendu diffère du texte d'après à l'octet {k}"
+        return controle_commit(env)
     if sorte == "modifier_portée":
         return True, "pas de contrôle propre : le commit est vérifié à la racine"
-    if sorte in ("corriger_test", "examiner_fonction", "essayer_correction"):
+    if sorte in ("corriger_test", "examiner_fonction", "essayer_correction", "réparer"):
         return controle_tests_casses(env)
     if sorte == "retirer_si_mort":
         return controle_nom_retire(env)
@@ -274,6 +270,15 @@ def controle(env, cadre) -> tuple[bool, str]:
             return False, f"#{cadre.cible} n'est pas un appel de la tâche"
         return controle_ordre(env, [cadre.cible])
     return False, f"sorte de but sans contrôle : {sorte}"
+
+
+def controle_commit(env) -> tuple[bool, str]:
+    """Le contrôle d'un commit : le fichier rendu est-il le texte d'après, octet pour octet ? Neutre depuis le 1ᵉʳ novembre 2026 : réussi
+    ou échoué, rien de plus — le détail disait « le rendu diffère du texte d'après à l'octet 2769 », l'endroit de la cible."""
+    info = env.tache["contrôle"]
+    if rendu(env, info["chemin"]) == info["après"]:
+        return True, "réussi : le rendu est le texte d'après du commit"
+    return False, "échoué : le rendu n'est pas le texte d'après du commit"
 
 
 def controle_tests_casses(env) -> tuple[bool, str]:
@@ -399,15 +404,28 @@ MODULE_DES_TESTS = DOSSIER / "env" / "4fafc2f49b3a"
 # (pas de variable OMP_NUM_THREADS… imposée : tests/test_execution.py vérifie justement celles que poc/cortex/execution.py pose)
 
 
-def lancer_pytest(copie: Path, textes: dict[str, str], cibles: list[str], delai: int = 600) -> dict:
+# Le greffon pytest qui rend la trace d'un test rouge en données (`greffons/trace_reflexion_pytest.py`, P4) ; sa version entre dans la clé
+# du cache des traces (une trace gardée ne vaut que pour le greffon qui l'a écrite)
+GREFFONS = Path(__file__).resolve().parent / "greffons"
+VERSION_DU_GREFFON = "1"
+TESTS_TRACES = 3            # au plus 3 tests rouges tracés par `lancer_tests`
+CADRES_TRACES = 8           # au plus 8 cadres de la trace (les plus profonds) par test
+LOCALES_TRACEES = 20        # au plus 20 variables locales du point d'échec
+
+
+def lancer_pytest(copie: Path, textes: dict[str, str], cibles: list[str], delai: int = 600, trace: bool = False) -> dict:
     """pytest dans une copie de `copie/poc` où chaque fichier de `textes` (chemin « poc/… » → texte) est écrit ; rend les verdicts par test
-    (junit), la dernière ligne de pytest, la durée, et l'empreinte (textes + cibles). Gardé sur le disque par empreinte."""
+    (junit), la dernière ligne de pytest, la durée, et l'empreinte (textes + cibles). Gardé sur le disque par empreinte.
+
+    `trace` : pytest est lancé avec le greffon `trace_reflexion_pytest` (et `PYTHONHASHSEED=0`) ; le résultat a en plus `erreurs`, une
+    entrée par test rouge (voir le greffon) ; gardé sous une autre clé (la version du greffon y entre)."""
     # un fichier écrit tel qu'il est déjà dans la copie ne change rien : il sort de l'empreinte (le même état, le même verdict)
     textes = {c: x for c, x in textes.items() if not ((copie / c).exists() and (copie / c).read_text(encoding="utf-8") == x)}
     # une copie hors de `data/reflexion/` (le petit projet d'un test) entre dans l'empreinte : deux projets aux mêmes noms de fichiers
     # n'ont pas les mêmes tests ; les instantanés et les commits gardent l'empreinte du jeu v1 (son cache sert encore)
     hors = {} if Path(copie).resolve().is_relative_to(DOSSIER.resolve()) else {"\0copie": str(Path(copie).resolve())}
-    marque = empreinte({**textes, "\0cibles": " ".join(cibles), **hors, "\0module des tests": MODULE_DES_TESTS.name})
+    marque = empreinte({**textes, "\0cibles": " ".join(cibles), **hors, "\0module des tests": MODULE_DES_TESTS.name,
+                        **({"\0greffon de trace": VERSION_DU_GREFFON} if trace else {})})
     cache = CACHE_PYTEST / f"{marque}.json"
     if cache.exists():
         return {**json.loads(cache.read_text(encoding="utf-8")), "en_cache": True}
@@ -419,12 +437,17 @@ def lancer_pytest(copie: Path, textes: dict[str, str], cibles: list[str], delai:
         for chemin, texte in textes.items():
             (cible / chemin.removeprefix("poc/")).write_text(texte, encoding="utf-8")
         junit = dossier / "junit.xml"
+        fichier_de_trace = dossier / "trace.jsonl"
+        greffon = ["-p", "trace_reflexion_pytest"] if trace else []
+        chemins = [str(MODULE_DES_TESTS), *([str(GREFFONS)] if trace else []), *filter(None, [os.environ.get("PYTHONPATH")])]
+        environnement = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONPATH": os.pathsep.join(chemins)}
+        if trace:
+            environnement.update({"REFLEXION_TRACE": str(fichier_de_trace), "PYTHONHASHSEED": "0"})
         debut = time.perf_counter()
         try:
             processus = subprocess.run([str(RACINE_POC.parent / ".venv" / "bin" / "python"), "-m", "pytest", "-q", "-p", "no:cacheprovider",
-                                        f"--junitxml={junit}", *cibles], cwd=cible, capture_output=True, text=True, timeout=delai,
-                                       env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1",
-                                            "PYTHONPATH": os.pathsep.join([str(MODULE_DES_TESTS), *filter(None, [os.environ.get("PYTHONPATH")])])})
+                                        *greffon, f"--junitxml={junit}", *cibles], cwd=cible, capture_output=True, text=True, timeout=delai,
+                                       env=environnement)
             lignes = processus.stdout.strip().splitlines()
             fin = lignes[-1] if lignes else processus.stderr[-200:]
         except subprocess.TimeoutExpired:
@@ -442,6 +465,9 @@ def lancer_pytest(copie: Path, textes: dict[str, str], cibles: list[str], delai:
                 verdicts[nom] = VERDICTS.get(etat, etat)
         resultat = {"verdicts": verdicts, "messages": messages, "ligne": fin, "secondes": round(time.perf_counter() - debut, 2),
                     "empreinte": marque}
+        if trace:
+            resultat["erreurs"] = ([json.loads(x) for x in fichier_de_trace.read_text(encoding="utf-8").splitlines() if x.strip()]
+                                   if fichier_de_trace.exists() else [])
         CACHE_PYTEST.mkdir(parents=True, exist_ok=True)
         cache.write_text(json.dumps(resultat, ensure_ascii=False), encoding="utf-8")
         return {**resultat, "en_cache": False}
@@ -452,14 +478,18 @@ def lancer_pytest(copie: Path, textes: dict[str, str], cibles: list[str], delai:
 DELAI_DE_RECHERCHE = 60      # secondes : un essai d'inversion peut faire une boucle infinie (`while i < n` → `while i <= n`)
 
 
-def lanceur(copie: Path, cibles: list[str], originaux: dict[str, str], reference: dict[str, str] | None = None, delai: int = 600):
+def lanceur(copie: Path, cibles: list[str], originaux: dict[str, str], reference: dict[str, str] | None = None, delai: int = 600,
+            traces: bool = True):
     """Le lanceur de tests d'une tâche : pytest sur `cibles` avec les fichiers touchés rendus par la version ; « ok » quand aucun test qui
     réussit sur le code de référence (la ligne de base, lancée une fois par liste de cibles) n'échoue sur la version.
 
     `originaux` : chemin → texte de départ de chaque fichier que la tâche peut toucher (écrit tel quel quand la version ne l'a pas touché :
     pour une tâche à faute injectée, le texte fautif) ; `reference` : les textes de la ligne de base (le code juste ; par défaut
     `originaux`). `lancer(env, cibles=…)` lance d'autres cibles (les tests cassés seuls, par leur identifiant pytest). `delai` : au-delà,
-    pytest est arrêté et rien n'a tourné (un échec)."""
+    pytest est arrêté et rien n'a tourné (un échec).
+
+    `traces` (P4) : quand des tests sont cassés, les `TESTS_TRACES` premiers sont relancés seuls avec le greffon de trace (`tracer`) ;
+    la trace est rendue dans `traces` et ajoutée à `env.traces_du_pas` (que `lancer_tests` écrit en faits)."""
     bases: dict[tuple, dict] = {}
     reference = originaux if reference is None else reference
 
@@ -485,9 +515,49 @@ def lanceur(copie: Path, cibles: list[str], originaux: dict[str, str], reference
         if not r["verdicts"] and base["verdicts"]:
             detail = "aucun test n'a tourné : " + r["ligne"][:120]
         ok = not casses and (bool(r["verdicts"]) or not base["verdicts"])
+        trace = None
+        if casses and traces and getattr(env, "avec_traces", False):
+            trace = tracer(copie, textes, [identifiant_pytest(n, env.monde.fichiers) for n in casses[:TESTS_TRACES]], delai=delai)
+            env.traces_du_pas.append(trace)
         return {"ok": ok, "détail": detail, "tests": r["verdicts"], "empreinte": r["empreinte"], "secondes": r["secondes"],
-                "en_cache": r["en_cache"], "messages": r.get("messages", {}), "cassés": casses}
+                "en_cache": r["en_cache"], "messages": r.get("messages", {}), "cassés": casses, "trace": trace}
     return lancer
+
+
+def tracer(copie: Path, textes: dict[str, str], identifiants: list[str], delai: int = 600) -> dict:
+    """La trace des tests rouges `identifiants` (« tests/test_calc.py::test_somme ») sur ces textes : pytest relancé sur eux seuls avec le
+    greffon de trace (`lancer_pytest(…, trace=True)`, gardé par empreinte). Rend {"erreurs": [une par test rouge, voir le greffon],
+    "secondes", "µs" (le temps de l'appel, cache compris), "en_cache"}."""
+    debut = time.perf_counter()
+    r = lancer_pytest(copie, textes, identifiants, delai=delai, trace=True)
+    return {"erreurs": r.get("erreurs", []), "secondes": r["secondes"], "en_cache": r["en_cache"],
+            "µs": round((time.perf_counter() - debut) * 1e6)}
+
+
+def noeuds_du_point(env, chemin: str | None, ligne: int | None) -> tuple[int | None, int | None]:
+    """Les nœuds de la base que désigne un point de la trace (fichier « poc/… », ligne) : (la fonction qui contient la ligne, lue dans le
+    texte que la version rend ; l'instruction de cette ligne — le plus grand nœud du fichier qui y commence, seulement si la version n'a
+    pas touché le fichier : sinon les lignes de la base ne sont plus celles du rendu). (rien, rien) hors du projet."""
+    if chemin is None or ligne is None or chemin not in env.monde.fichiers:
+        return None, None
+    fonction = fonction_de_la_ligne(env, chemin, int(ligne))
+    fichier = env.monde.fichiers[chemin]
+    if fichier in env.fichiers_touches():
+        return fonction, None
+    par_ligne = env.monde.__dict__.setdefault("_noeuds_par_ligne", {})
+    if fichier not in par_ligne:
+        table: dict[int, tuple] = {}
+        m, t = env.m, env.t
+        for n in t.noeuds_du_fichier.get(fichier, ()):
+            e = m.span(n)
+            if e is None or t.type_de(n) in ("fichier", "commentaire", "ligne_vide"):
+                continue
+            cle = (e[1], -(e[2] - e[1]), n)              # le plus tôt dans la ligne, puis le plus long
+            l = m.span_line(n)
+            if l not in table or cle < table[l]:
+                table[l] = cle
+        par_ligne[fichier] = {l: c[2] for l, c in table.items()}
+    return fonction, par_ligne[fichier].get(int(ligne))
 
 
 def noeud_du_test(env, nom: str) -> int | None:

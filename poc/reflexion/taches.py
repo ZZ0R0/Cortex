@@ -329,8 +329,10 @@ def taches_remplacement(index: Index, n_max: int = 12) -> list[dict]:
 
 # le nœud qui situe chaque opération ; `renommer_calque` (takalaya D123, `code_python/differences.py`) : le calque renommé — une fonction
 # renommée par un commit est dans la sous-tâche de sa propre portée, avec ce que le commit réécrit dedans
+# `déplacer` (takalaya D108, ajouté le 1ᵉʳ novembre 2026 : son absence levait `KeyError: 'déplacer'` et excluait 7 fichiers de Cortex et
+# 10 de CommitPackFT du protocole des commits) : le calque déplacé, dans la portée où il était
 CLES_DE_PORTEE = {"créer": "calque", "créer_calque": "parent", "lier": "de", "délier": "de", "remplacer": "ancien", "renommer": "nœud",
-                  "attribut": "de", "texte": "nœud", "renommer_calque": "calque"}
+                  "attribut": "de", "texte": "nœud", "renommer_calque": "calque", "déplacer": "calque"}
 
 
 def portees_des_operations(monde: Monde, fichier: int, ops: list[dict]) -> list[object]:
@@ -410,3 +412,227 @@ def tache_de_commit(tk, paquet: dict) -> tuple[Monde, dict] | None:
              "contrôle": {"chemin": chemin, "après": paquet["apres"]}, "morceaux": morceaux, "textes_permis": True,
              "touchés": [chemin], "cibles_pytest": paquet["cibles_pytest"]}
     return monde, tache
+
+
+# ═══════════════════════════════ la réparation (PLAN-INTELLIGENCE §2.4 b, P4) ═══════════════════════════════
+#
+# À quoi ça sert : des démonstrations « un test rouge → lire l'erreur → noter une hypothèse → corriger → le test repasse », en nombre, et
+# vérifiées. On prend une fonction de `poc/` qu'un test rapide atteint, on y applique UNE mutation d'une liste fermée, on garde la mutation
+# si au moins un test qui passait devient rouge, et on enregistre sa trace (le greffon de `controles.tracer`). La tâche : « après une
+# modification de `decale`, le test « tests/test_calc.py::test_somme » échoue : lire l'erreur et corriger la fonction ». Le solveur connaît
+# la mutation inverse ; ses pas montrent la lecture de l'erreur, la note, la correction, les tests.
+#
+# Les six sortes de mutation, sur des cas réels (chacune prouvée : `ast.parse` du texte muté = l'arbre d'origine avec ce seul changement) :
+# - `comparaison` : `if n < LIMITE:` → `if n <= LIMITE:` (aussi `>`/`>=`, `==`/`!=`) ; correction : copier la comparaison avec
+#   l'opérateur d'origine (`opérateurs#1="<"`) ;
+# - `booléen` : `a and b` → `a or b` ; correction : copier avec `opérateur=and` ;
+# - `argument_supprimé` : `decale(depart, k * pas)` → `decale(k * pas)` quand l'argument retiré est un nom (`depart`) ; correction : créer le
+#   nom, copier l'appel avec `+argument#1:$1` ;
+# - `constante` : `range(3)` → `range(4)` (un entier ± 1) ; correction : copier le littéral avec `texte="3"` ;
+# - `renvoi` : `return total` → `return x` (une autre variable locale ou un paramètre de la fonction) ; correction : `renommer` le nom ;
+# - `condition_niée` : `if ok:` → `if not ok:` (ou `if not ok:` → `if ok:`) ; correction : la condition recopiée remplace la négation (ou
+#   une négation neuve de sa copie remplace la condition).
+
+SORTES_DE_MUTATION = ("comparaison", "booléen", "argument_supprimé", "constante", "renvoi", "condition_niée")
+MUTATIONS_PAR_FONCTION = 6          # au plus 6 mutations candidates par fonction (tirées par hachage, une sorte après l'autre)
+COMPARAISONS = {ast.Lt: ast.LtE, ast.LtE: ast.Lt, ast.Gt: ast.GtE, ast.GtE: ast.Gt, ast.Eq: ast.NotEq, ast.NotEq: ast.Eq}
+TEXTE_DE_COMPARAISON = {ast.Lt: "<", ast.LtE: "<=", ast.Gt: ">", ast.GtE: ">=", ast.Eq: "==", ast.NotEq: "!="}
+PRIMAIRES = (ast.Name, ast.Attribute, ast.Call, ast.Subscript, ast.Compare)   # une condition que « not » nie sans parenthèses
+
+
+def _octet(debuts: list[int], ligne: int, colonne: int) -> int:
+    return debuts[ligne - 1] + colonne
+
+
+def _noeuds_de_la_fonction(definition: ast.AST):
+    """Les nœuds du corps d'une définition, sans descendre dans une fonction, une lambda ou une classe emboîtées (ce sont d'autres
+    calques : la fonction modifiée que nomme le but doit être celle qui contient le site)."""
+    pile = list(ast.iter_child_nodes(definition))
+    while pile:
+        n = pile.pop(0)
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)):
+            continue
+        yield n
+        pile.extend(ast.iter_child_nodes(n))
+
+
+def _locales(definition: ast.FunctionDef) -> list[str]:
+    """Les paramètres et les noms qu'une fonction écrit (affectation simple, boucle, `with … as`), dans l'ordre, sans doublon."""
+    noms = [a.arg for a in definition.args.posonlyargs + definition.args.args + definition.args.kwonlyargs]
+    for n in _noeuds_de_la_fonction(definition):
+        if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store):
+            noms.append(n.id)
+    return list(dict.fromkeys(noms))
+
+
+def mutations_de(texte: str, definition: ast.FunctionDef, cle: str) -> list[dict]:
+    """Les mutations possibles d'une fonction (voir l'en-tête), chacune prouvée : {sorte, ligne, début (octet du site dans le texte
+    muté), type (du site dans takalaya), texte (le texte muté), et ce que la correction doit savoir (ancien, nouveau, rang, nom…)}."""
+    octets = texte.encode("utf-8")
+    debuts = [0] + [k + 1 for k, c in enumerate(octets) if c == 10]
+    original = ast.dump(ast.parse(texte))
+    locales = _locales(definition)
+    sortie = []
+
+    def essayer(sorte, noeud, a, b, nouveau_texte, transformer, **plus):
+        """Remplacer les octets [a, b) par `nouveau_texte` ; la preuve : l'arbre muté = l'arbre d'origine où `transformer` a fait le seul
+        changement voulu."""
+        mute = (octets[:a] + nouveau_texte.encode("utf-8") + octets[b:]).decode("utf-8")
+        attendu = ast.parse(texte)
+        cible = next((x for x in ast.walk(attendu) if type(x) is type(noeud) and (getattr(x, "lineno", None), getattr(x, "col_offset", None),
+                      getattr(x, "end_lineno", None), getattr(x, "end_col_offset", None)) == (noeud.lineno, noeud.col_offset,
+                      noeud.end_lineno, noeud.end_col_offset)), None)
+        if cible is None:
+            return
+        try:
+            if not transformer(cible, attendu) or ast.dump(ast.parse(mute)) != ast.dump(attendu) or ast.dump(ast.parse(mute)) == original:
+                return
+        except (SyntaxError, ValueError):
+            return
+        sortie.append({"sorte": sorte, "ligne": noeud.lineno, "texte": mute, **plus})
+
+    for n in _noeuds_de_la_fonction(definition):
+        debut = _octet(debuts, n.lineno, n.col_offset) if hasattr(n, "lineno") else None
+        if isinstance(n, ast.Compare) and len(n.ops) == 1 and type(n.ops[0]) in COMPARAISONS:
+            a = _octet(debuts, n.left.end_lineno, n.left.end_col_offset)
+            b = _octet(debuts, n.comparators[0].lineno, n.comparators[0].col_offset)
+            trou = octets[a:b].decode("utf-8")
+            ancien, nouveau = TEXTE_DE_COMPARAISON[type(n.ops[0])], TEXTE_DE_COMPARAISON[COMPARAISONS[type(n.ops[0])]]
+            if trou.count(ancien) == 1 and (ancien not in ("<", ">") or trou.count(ancien + "=") == 0):
+                essayer("comparaison", n, a, b, trou.replace(ancien, nouveau), lambda x, _: x.ops.__setitem__(0, COMPARAISONS[type(x.ops[0])]()) or True,
+                        type="comparaison", début=debut, ancien=ancien, nouveau=nouveau)
+        elif isinstance(n, ast.BoolOp) and len(n.values) == 2:
+            a = _octet(debuts, n.values[0].end_lineno, n.values[0].end_col_offset)
+            b = _octet(debuts, n.values[1].lineno, n.values[1].col_offset)
+            trou = octets[a:b].decode("utf-8")
+            ancien = "and" if isinstance(n.op, ast.And) else "or"
+            nouveau = "or" if ancien == "and" else "and"
+            if trou.split() == [ancien]:
+                essayer("booléen", n, a, b, trou.replace(ancien, nouveau),
+                        lambda x, _: setattr(x, "op", ast.Or() if isinstance(x.op, ast.And) else ast.And()) or True,
+                        type="opération_booléenne", début=debut, ancien=ancien, nouveau=nouveau)
+        elif isinstance(n, ast.Call) and n.args and not any(isinstance(x, ast.Starred) for x in n.args) and not any(k.arg is None for k in n.keywords):
+            articles = sorted(n.args + n.keywords, key=lambda x: (x.lineno, x.col_offset))
+            noms = [i for i, x in enumerate(n.args) if isinstance(x, ast.Name)]
+            if noms:
+                i = noms[tirage(f"{cle}:argument:{n.lineno}:{n.col_offset}", len(noms))]
+                j = articles.index(n.args[i])
+                x = n.args[i]
+                if j < len(articles) - 1:
+                    a, b = _octet(debuts, x.lineno, x.col_offset), _octet(debuts, articles[j + 1].lineno, articles[j + 1].col_offset)
+                elif j > 0:
+                    a, b = _octet(debuts, articles[j - 1].end_lineno, articles[j - 1].end_col_offset), _octet(debuts, x.end_lineno, x.end_col_offset)
+                else:
+                    a, b = _octet(debuts, x.lineno, x.col_offset), _octet(debuts, x.end_lineno, x.end_col_offset)
+                essayer("argument_supprimé", n, a, b, "", lambda c, _, i=i: c.args.pop(i) is not None,
+                        type="appel", début=debut, rang=i + 1, nom=x.id)
+        elif isinstance(n, ast.Constant) and type(n.value) is int:
+            nouveau = n.value + 1 if n.value == 0 or tirage(f"{cle}:constante:{n.lineno}:{n.col_offset}", 2) == 0 else n.value - 1
+            a, b = debut, _octet(debuts, n.end_lineno, n.end_col_offset)
+            essayer("constante", n, a, b, str(nouveau), lambda c, _, v=nouveau: setattr(c, "value", v) or True,
+                    type="littéral", début=debut, ancien=octets[a:b].decode("utf-8"), nouveau=str(nouveau))
+        elif isinstance(n, ast.Return) and isinstance(n.value, ast.Name):
+            autres = [x for x in locales if x != n.value.id]
+            if autres:
+                y = autres[tirage(f"{cle}:renvoi:{n.lineno}", len(autres))]
+                v = n.value
+                a, b = _octet(debuts, v.lineno, v.col_offset), _octet(debuts, v.end_lineno, v.end_col_offset)
+                essayer("renvoi", v, a, b, y, lambda c, _, y=y: setattr(c, "id", y) or True,
+                        type="nom", début=a, ancien=v.id, nouveau=y)
+        if isinstance(n, (ast.If, ast.While)):
+            c = n.test
+            a = _octet(debuts, c.lineno, c.col_offset)
+            if isinstance(c, ast.UnaryOp) and isinstance(c.op, ast.Not) and isinstance(c.operand, PRIMAIRES):
+                b = _octet(debuts, c.operand.lineno, c.operand.col_offset)
+                if octets[a:b].decode("utf-8").split() == ["not"]:
+                    essayer("condition_niée", n, a, b, "", lambda x, _: setattr(x, "test", x.test.operand) or True,
+                            type=TYPES_PYTHON.get(type(c.operand).__name__, "?"), début=a, ancien="not", nouveau="")
+            elif isinstance(c, PRIMAIRES):
+                essayer("condition_niée", n, a, a, "not ", lambda x, _: setattr(x, "test", ast.UnaryOp(op=ast.Not(), operand=x.test)) or True,
+                        type="opération_unaire", début=a, ancien="", nouveau="not")
+    return sortie
+
+
+# les types de takalaya des nœuds `ast` qu'une condition peut être (le site d'une négation retirée)
+TYPES_PYTHON = {"Name": "nom", "Attribute": "attribut", "Call": "appel", "Subscript": "accès_indicé", "Compare": "comparaison"}
+
+
+def definition_de(texte: str, ligne: int, nom: str) -> ast.FunctionDef | None:
+    """La définition `def nom` qui commence à cette ligne (celle de la fonction dans takalaya : la ligne de son nom)."""
+    for n in ast.walk(ast.parse(texte)):
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == nom and n.lineno <= ligne <= (n.body[0].lineno if n.body else n.lineno):
+            return n
+    return None
+
+
+def candidats_reparation(index: Index, graphe, par_fonction: int = MUTATIONS_PAR_FONCTION, nombre: int | None = None) -> list[dict]:
+    """Les mutations candidates : pour chaque fonction hors de `tests/` qu'un test rapide atteint (le graphe d'appels de `recherche.Graphe`,
+    trois crans), au plus `par_fonction` mutations, une sorte après l'autre dans l'ordre d'un hachage ; les fonctions dans l'ordre d'un
+    hachage. Chacune avec son texte muté (prouvé) et les fichiers de test qui atteignent la fonction (3 au plus, les plus rapides)."""
+    monde = index.monde
+    m = monde.m
+    sortie = []
+    for f in sorted(graphe.par_fonction, key=lambda f: tirage(f"réparation:{chemin_de_fichier(monde, f)}:{m.name(f)}:{f}", 10 ** 9)):
+        if nombre is not None and len(sortie) >= nombre:
+            break
+        chemin = chemin_de_fichier(monde, f)
+        nom = m.name(f)
+        nom_noeud = next((c for role, c in index_parties(monde, f) if role == "nom"), None)
+        if not nom or nom_noeud is None or m.is_compound(f):
+            continue
+        texte = index.textes[chemin]
+        definition = definition_de(texte, m.span_line(nom_noeud), nom)
+        if definition is None:
+            continue
+        qualifie = monde.repondeur.qualifie(f)
+        cle = f"réparation:{chemin}:{qualifie}"
+        par_sorte: dict[str, list[dict]] = {}
+        for x in mutations_de(texte, definition, cle):
+            par_sorte.setdefault(x["sorte"], []).append(x)
+        for liste in par_sorte.values():
+            liste.sort(key=lambda x: tirage(f"{cle}:{x['sorte']}:{x['ligne']}:{x['début']}", 10 ** 9))
+        choisies = []
+        while len(choisies) < par_fonction and any(par_sorte.values()):
+            for sorte in SORTES_DE_MUTATION:
+                if par_sorte.get(sorte) and len(choisies) < par_fonction:
+                    choisies.append(par_sorte[sorte].pop(0))
+        tests = graphe.par_fonction[f]
+        fichiers = sorted({graphe.fichier_de_test[x] for x in tests}, key=lambda c: (index.durees.get(c.removeprefix("poc/"), 0), c))[:3]
+        for x in choisies:
+            texte_mute = x.pop("texte")
+            sortie.append({
+                "id": f"réparation:{chemin}:{qualifie}:{x['ligne']}:{x['sorte']}:{x['début']}", "famille": "réparation", "fichier": chemin,
+                "fonction": qualifie, "split": partage(chemin), "erreur": None, "mutation": x, "textes_modifiés": {chemin: texte_mute},
+                "cibles_pytest": [c.removeprefix("poc/") for c in fichiers], "touchés": [chemin],
+                "atteignants": {monde.repondeur.qualifie(t) + "@" + graphe.fichier_de_test[t]: cran for t, cran in tests.items()}})
+    return sortie
+
+
+def tache_de_reparation(candidat: dict, tuee: dict, fichiers: dict) -> dict:
+    """La tâche d'une mutation que les tests voient : le but nomme le premier test cassé (le plus proche de la fonction par le graphe
+    d'appels, à défaut le premier par le nom) ; le contrôle : les tests cassés repassent, aucun autre ne casse."""
+    from reflexion.controles import identifiant_pytest
+    nommes = []
+    for nom in tuee["cassés"]:
+        identifiant = identifiant_pytest(nom, fichiers)
+        chemin = "poc/" + identifiant.split("::")[0]
+        qualifie = ".".join(identifiant.split("::")[1:]).split("[", 1)[0]
+        nommes.append((candidat["atteignants"].get(f"{qualifie}@{chemin}", 9), nom, identifiant))
+    cran, _, identifiant = min(nommes)
+    tache = {k: v for k, v in candidat.items() if k != "atteignants"}
+    return {**tache, "N": cran, "but": {"sorte": "réparer", "nom": identifiant},
+            "contrôle": {"cassés": tuee["cassés"], "identifiants": [identifiant_pytest(n, fichiers) for n in tuee["cassés"]]},
+            "trace": tuee.get("trace", []), "ligne fautive dans la trace": tuee.get("ligne fautive dans la trace")}
+
+
+def preparer_reparation(monde: Monde, tache: dict) -> dict:
+    """La tâche dans son monde muté : la cible du but (la fonction modifiée), la vérité (le nœud muté) en ids de ce monde."""
+    t, m = monde.t, monde.m
+    fichier = monde.fichiers[tache["fichier"]]
+    x = tache["mutation"]
+    site = next((n for n in sorted(t.noeuds_du_fichier[fichier]) if t.type_de(n) == x["type"] and (m.span(n) or (0, -1, 0))[1] == x["début"]),
+                None)
+    if site is None:
+        raise ValueError(f"site muté introuvable : {x['type']} à l'octet {x['début']}")
+    fonction = monde.repondeur.calque(tache["fichier"], tache["fonction"])
+    return {**tache, "but": {**tache["but"], "cible": fonction}, "vérité": {"fonction": fonction, "site": site}}

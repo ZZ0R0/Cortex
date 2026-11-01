@@ -529,6 +529,7 @@ def examiner(rec, f: int, etat: dict) -> bool:
     qui fait passer les tests est gardée."""
     from reflexion.solveurs import prochain_a_faire
     env = rec.env
+    rec.noter("hypothèse", f, f"fonction_fautive={env.nom_de(f)}")       # le plan, écrit avant d'agir (P4)
     rec.faire(f"ouvrir_sous_tâche examiner_fonction #{f}")
     if dans_les_tests(env, f):
         rec.faire("rendre échec")
@@ -586,6 +587,7 @@ def solveur_nom_mort(rec, tache: dict) -> None:
             lus = True
         elif env.type_de(o) == "nom_importé":
             imports.append(o)
+    rec.noter("valeur_retenue", s, f"décision={'lu' if lus else 'mort'}")
     if lus:
         rec.faire("rendre fait")                           # un lecteur : le nom vit, rien à écrire
         return
@@ -669,6 +671,7 @@ def solveur_ordre(rec, tache: dict) -> None:
     f, premier, second = tache["but"]["cible"], tache["but"]["premier"], tache["but"]["second"]
     parametres = [env.nom_de(x) for r, x in env.parties(f) if r.startswith("paramètre#")]
     i, j = parametres.index(premier), parametres.index(second)
+    rec.noter("valeur_retenue", f, f"premier={premier} rang={i + 1} second={second} rang={j + 1}")
     rec.faire(f"appelants #{f}")
     vus, k = set(), 0
     while (a := prochain_a_faire(env, vus)) is not None:

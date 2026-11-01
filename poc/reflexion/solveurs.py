@@ -23,7 +23,7 @@ import time
 
 from code_python.convention import lire_op, valeur_en_texte
 from reflexion import fenetre as F
-from reflexion.environnement import VERDICTS_DE_RENDU, Environnement, lire_copie
+from reflexion.environnement import SORTES_DE_NOTE, VERDICTS_DE_RENDU, Environnement, lire_copie
 
 ID = re.compile(r"(?<![\w#$])#(\d+)")
 
@@ -76,6 +76,12 @@ def dans_le_masque(env: Environnement, action: str, permis: dict, elements: list
         return (verdict in VERDICTS_DE_RENDU), f"rendre : verdict {verdict}"
     if sorte in ("essayer", "rembobiner", "lancer_tests"):
         return True, ""
+    if sorte == "noter":
+        if len(mots) < 3 or mots[1] not in SORTES_DE_NOTE:
+            return False, "noter : sorte de note hors de la liste"
+        if mots[2] == "-":
+            return True, ""
+        return (k_de(mots[2]) in permis["noter"]["cibles"]), "noter : cible hors du masque"
     if sorte == "lire" and len(mots) > 2:
         k = k_de(mots[1])
         if k in permis["lire_partie"]:
@@ -182,6 +188,9 @@ def dans_le_masque(env: Environnement, action: str, permis: dict, elements: list
         return (k_de(ref(o["nœud"])) in permis["texte"]), "texte hors du masque"
     if verbe == "renommer_calque":
         return (k_de(ref(o["calque"])) in permis.get("renommer_calque", [])), "renommer_calque hors du masque"
+    if verbe == "déplacer":
+        k = k_de(ref(o["calque"]))
+        return (k_de(ref(o["parent"])) in permis.get("déplacer", {}).get(k, [])), "déplacer hors du masque"
     return False, f"verbe inconnu {verbe}"
 
 
@@ -189,11 +198,18 @@ class Enregistreur:
     """Joue les actions d'un solveur et enregistre chaque pas : la fenêtre (texte, éléments, taille en caractères et en jetons), le masque,
     l'action (texte et pointeurs), si elle est dans le masque, le retour, la profondeur, et le coût de chaque morceau (µs)."""
 
-    def __init__(self, env: Environnement, avec_fenetres: bool = True):
+    def __init__(self, env: Environnement, avec_fenetres: bool = True, avec_notes: bool = True):
         self.env = env
         self.pas: list[dict] = []
         self.avec_fenetres = avec_fenetres
+        self.avec_notes = avec_notes          # le solveur écrit son plan en notes (`noter`, P4) ; faux : la trajectoire du jeu v2
         self.temoin = False
+
+    def noter(self, sorte: str, cible: int | str | None, valeur: str) -> None:
+        """Une note du plan du solveur (`noter`, PLAN-INTELLIGENCE §6.1), si les notes sont demandées ; la cible : un id, un `$k`, ou rien."""
+        if self.avec_notes:
+            rep = "-" if cible is None else (cible if isinstance(cible, str) else f"#{cible}")
+            self.faire(f"noter {sorte} {rep} {valeur}")
 
     def faire(self, action: str) -> str:
         env = self.env
@@ -202,12 +218,13 @@ class Enregistreur:
         pointee = pointer(env, action, obs["éléments"])
         profondeur = env.cadre.profondeur
         cadre = env.cadre.nom
+        tests_avant = len(env.couts_tests)
         retour = env.agir(action)
         cout = {**obs["coût"], **{k: v for k, v in env.dernier_cout.items()}}
         sorte = "op" if action.startswith("<op>") else action.split(None, 1)[0]
         pas = {"action": action, "sorte": sorte, "pointée": pointee, "dans_le_masque": dans, "raison": raison, "retour": retour,
                "profondeur": profondeur, "cadre": cadre, "caractères": obs["caractères"], "jetons": F.jetons(obs["fenêtre"]), "coût_µs": cout}
-        if sorte == "lancer_tests":
+        if sorte == "lancer_tests" and len(env.couts_tests) > tests_avant:   # un `lancer_tests` refusé (borne) n'a pas de coût de tests
             pas["coût_tests_µs"] = env.couts_tests[-1]
             if (not retour.startswith("ok") and env.tache.get("erreur") and env.cadre.profondeur > 0 and not self.temoin
                     and env.lanceur_de_tests is not None):
@@ -291,6 +308,7 @@ def solveur_parametre(rec: Enregistreur, tache: dict) -> None:
     but = tache["but"]
     f, nom, valeur = but["cible"], but["nom"], but["valeur"]
     rec.faire(f"lire #{f}")
+    rec.noter("valeur_retenue", f, f"nom={nom} valeur={valeur}")
     parametres = [(r, x) for r, x in env.parties(f) if r.startswith("paramètre#")]
     rang = len(parametres) + 1
     ops = [f"<op> créer $1 nom dans=#{f} nom={nom} contexte=paramètre </op>",
@@ -308,6 +326,7 @@ def solveur_parametre(rec: Enregistreur, tache: dict) -> None:
         return
     rec.faire("essayer")
     rec.faire(f"appelants #{f}")
+    rec.noter("étape", f, f"appelants={env.a_faire_restants(env.cadre)[1]}")
     oublie = tache.get("erreur_site") if tache.get("erreur") == "appelant_oublié" else None
     faute = tache.get("erreur_site") if tache.get("erreur") == "faute_de_frappe" else None
     k = 3
@@ -372,6 +391,7 @@ def solveur_renommage(rec: Enregistreur, tache: dict) -> None:
         return True
 
     rec.faire(f"lire #{s}")
+    rec.noter("valeur_retenue", s, f"ancien={ancien} nouveau={nouveau}")
     if tache["N"] <= 1:                                    # une seule portée : tout dans la tâche racine
         rec.faire(f"lecteurs #{s}")
         ok = renommer_les_occurrences() and tester_et_corriger(rec, renommer_les_occurrences)
@@ -439,7 +459,9 @@ def solveur_remplacement(rec: Enregistreur, tache: dict) -> None:
     f, ancien, nouveau = but["cible"], but["ancien"], but["nouveau"]
     faute = tache.get("erreur_site") if tache.get("erreur") == "faute_de_frappe" else None
     rec.faire(f"lire #{f}")
+    rec.noter("valeur_retenue", f, f"ancien={ancien} nouveau={nouveau}")
     rec.faire(f"appelants #{f} fichiers")
+    rec.noter("étape", f, f"enveloppe=1 fichiers={env.a_faire_restants(env.cadre)[1]}")
     fichier_def = env.calque_de(f)                      # la ligne « calque » de la vue de f (une fonction de premier niveau)
     rec.faire(f"ouvrir_sous_tâche créer_enveloppe #{f} ancien={ancien} nouveau={nouveau}")
     rec.faire(f"lire #{fichier_def}")
@@ -660,7 +682,107 @@ def solveur_commit(rec: Enregistreur, tache: dict) -> None:
     rec.faire("rendre fait" if ok else "rendre échec")
 
 
-SOLVEURS = {"paramètre": solveur_parametre, "renommage": solveur_renommage, "remplacement": solveur_remplacement, "commit": solveur_commit}
+# ═══════════════════════════════ réparation (P4, PLAN-INTELLIGENCE §2.4 b) ═══════════════════════════════
+
+def ops_de_correction(env: Environnement, mutation: dict, site: int, k: int = 1, juste: bool = True) -> list[str]:
+    """Les opérations qui défont une mutation (`taches.mutations_de`) sur son site ; `$k`… numérotés à partir de k. `juste=False` : une
+    correction fausse de la même forme (l'autre opérateur, la constante de l'autre côté, un autre nom…), pour un solveur bruité.
+
+    Exemple (comparaison `n <= LIMITE` qui était `n < LIMITE`) : `<op> copier $1 #site opérateurs#1="<" </op>`, `<op> remplacer #site $1 </op>`."""
+    sorte = mutation["sorte"]
+    if sorte == "comparaison":
+        valeur = mutation["ancien"] if juste else {"<": ">", "<=": ">=", ">": "<", ">=": "<=", "==": "==", "!=": "!="}[mutation["ancien"]]
+        if not juste and valeur == mutation["ancien"]:
+            valeur = mutation["nouveau"]
+        return [f"<op> copier ${k} #{site} opérateurs#1={valeur_en_texte(valeur)} </op>", f"<op> remplacer #{site} ${k} </op>"]
+    if sorte == "booléen":
+        valeur = mutation["ancien"] if juste else mutation["nouveau"]
+        return [f"<op> copier ${k} #{site} opérateur={valeur_en_texte(valeur)} </op>", f"<op> remplacer #{site} ${k} </op>"]
+    if sorte == "constante":
+        valeur = mutation["ancien"] if juste else str(2 * int(mutation["nouveau"]) - int(mutation["ancien"]) if mutation["ancien"].isdigit() else 0)
+        return [f"<op> copier ${k} #{site} texte={valeur_en_texte(valeur)} </op>", f"<op> remplacer #{site} ${k} </op>"]
+    if sorte == "renvoi":
+        return [f"<op> renommer ${k} #{site} {mutation['ancien'] if juste else mutation['nouveau'] + '_'} </op>"]
+    if sorte == "argument_supprimé":
+        calque = env.calque_de(site)
+        rang = mutation["rang"] if juste else mutation["rang"] + 1
+        if not juste and rang > 1 + sum(1 for r, _ in env.parties(site) if r.startswith("argument#")):
+            rang = 1
+        return [f"<op> créer ${k} nom dans=#{calque} nom={valeur_en_texte(mutation['nom'])} contexte=lecture </op>",
+                f"<op> copier ${k + 1} #{site} +argument#{rang}:${k} </op>", f"<op> remplacer #{site} ${k + 1} </op>"]
+    if sorte == "condition_niée":
+        if mutation["nouveau"] == "not":                    # une négation ajoutée : sa condition (recopiée) la remplace
+            operande = dict(env.parties(site)).get("opérande")
+            if not juste:
+                return [f"<op> copier ${k} #{site} </op>", f"<op> remplacer #{site} ${k} </op>"]
+            return [f"<op> copier ${k} #{operande} </op>", f"<op> remplacer #{site} ${k} </op>"]
+        calque = env.calque_de(site)                        # une négation retirée : une négation neuve de la condition recopiée
+        if not juste:
+            return [f"<op> copier ${k} #{site} </op>", f"<op> remplacer #{site} ${k} </op>"]
+        return [f"<op> copier ${k} #{site} </op>", f"<op> créer ${k + 1} opération_unaire dans=#{calque} opérande:${k} opérateur=not </op>",
+                f"<op> remplacer #{site} ${k + 1} </op>"]
+    raise ValueError(f"sorte de mutation inconnue : {sorte}")
+
+
+def valeur_de_note(mutation: dict) -> str:
+    """La valeur retenue d'une correction, écrite en note avant d'agir : « opérateur=< », « texte=3 », « argument#1=depart »…"""
+    sorte = mutation["sorte"]
+    if sorte in ("comparaison", "booléen"):
+        return f"opérateur={mutation['ancien']}"
+    if sorte == "constante":
+        return f"texte={mutation['ancien']}"
+    if sorte == "renvoi":
+        return f"nom={mutation['ancien']}"
+    if sorte == "argument_supprimé":
+        return f"argument#{mutation['rang']}={mutation['nom']}"
+    return "négation=" + ("retirer" if mutation["nouveau"] == "not" else "ajouter")
+
+
+def solveur_reparation(rec: Enregistreur, tache: dict, corrections: list[bool] | None = None) -> None:
+    """La réparation (voir `taches.py`, « la réparation ») : `lancer_tests` (le test rouge et sa trace deviennent des faits : section
+    ERREURS) ; `lire` la première erreur ; `noter hypothèse` sur la fonction ; aller au site (navigation depuis la fonction, partie par
+    partie) ; `noter valeur_retenue` ; la correction ; `lancer_tests` ; `essayer` et `rendre fait` — ou `rembobiner` et l'essai suivant.
+
+    `corrections` : la suite des essais, juste ou faux (défaut : un seul, juste) — `[False, True]` joue une correction fausse, la voit
+    échouer, rembobine, puis la juste."""
+    env = rec.env
+    f, site, mutation = tache["but"]["cible"], tache["vérité"]["site"], tache["mutation"]
+    rec.faire("lancer_tests")
+    erreurs = env.erreurs_du_cadre.get(env.cadre.calque, [])
+    if erreurs:
+        rec.faire(f"lire #{erreurs[0]}")                    # lire l'erreur : sa vue montre le point d'échec, les cadres, les locales
+    rec.noter("hypothèse", f, f"fonction_fautive={env.nom_de(f)}")
+    k, ok = 1, False
+    for juste in (corrections or [True]):
+        aller_a(rec, site)
+        if juste:                                           # (un essai faux du solveur bruité n'écrit pas de note)
+            rec.noter("valeur_retenue", site, valeur_de_note(mutation))
+        ops = ops_de_correction(env, mutation, site, k, juste)
+        k += 3
+        if faire_toutes(rec, ops) and rec.faire("lancer_tests").startswith("ok"):
+            rec.faire("essayer")
+            ok = True
+            break
+        if env.ouvert.ecritures:
+            rec.faire("rembobiner")
+    rec.faire("rendre fait" if ok else "rendre échec")
+
+
+def joueur_de_correction(tache: dict, juste: bool = True, avec_fenetres: bool = False):
+    """Un joueur pour `environnement.essais` (le solveur bruité du test) : dans l'essai qu'on lui donne, il va au site de la mutation et
+    écrit la correction juste ou une fausse (`ops_de_correction`), sans lancer les tests (`essais` les lance). Sa trajectoire est gardée
+    sur l'essai (`essai.enregistreur.pas`)."""
+    def jouer(essai: Environnement) -> None:
+        rec = Enregistreur(essai, avec_fenetres)
+        essai.enregistreur = rec
+        site = tache["vérité"]["site"]
+        aller_a(rec, site)
+        faire_toutes(rec, ops_de_correction(essai, tache["mutation"], site, 1, juste))
+    return jouer
+
+
+SOLVEURS = {"paramètre": solveur_parametre, "renommage": solveur_renommage, "remplacement": solveur_remplacement, "commit": solveur_commit,
+            "réparation": solveur_reparation}
 
 
 def solveur(famille: str):
@@ -671,9 +793,10 @@ def solveur(famille: str):
     return SOLVEURS_DE_RECHERCHE[famille]
 
 
-def resoudre(env: Environnement, tache: dict, avec_fenetres: bool = True) -> dict:
-    """Joue le solveur de la famille de la tâche ; rend la trajectoire (les pas) et son bilan."""
-    rec = Enregistreur(env, avec_fenetres)
+def resoudre(env: Environnement, tache: dict, avec_fenetres: bool = True, avec_notes: bool = True) -> dict:
+    """Joue le solveur de la famille de la tâche ; rend la trajectoire (les pas) et son bilan. `avec_notes` : le solveur écrit son plan
+    en notes (P4) ; faux redonne les trajectoires du jeu v2."""
+    rec = Enregistreur(env, avec_fenetres, avec_notes)
     debut = time.perf_counter()
     try:
         solveur(tache["famille"])(rec, tache)

@@ -51,9 +51,17 @@ PAS_MAX = 1500
 PAS_MAX_PAR_TACHE = 80
 # (les sortes et les verbes ajoutés pour les tâches de recherche — `appelés`, `membres`, `copier` — sont en dernier : les indices des
 # sortes du jeu v1 ne bougent pas)
+# (`noter`, ajoutée par le volet environnement de P4 — PLAN-INTELLIGENCE §6.1 —, est la dernière : les indices du jeu v2 ne bougent pas)
 SORTES = ("lire", "appelants", "lecteurs", "chercher", "op", "ouvrir_sous_tâche", "rendre", "essayer", "rembobiner", "lancer_tests",
-          "appelés", "membres")
-VERBES = ("créer", "créer_calque", "lier", "délier", "remplacer", "renommer", "attribut", "texte", "copier", "renommer_calque")
+          "appelés", "membres", "noter")
+# (`déplacer`, takalaya D108 : un calque existant rangé sous un autre parent — une méthode sortie de sa classe ; ajouté en dernier)
+VERBES = ("créer", "créer_calque", "lier", "délier", "remplacer", "renommer", "attribut", "texte", "copier", "renommer_calque",
+          "déplacer")
+# Les sortes d'une note (`noter`, PLAN-INTELLIGENCE §6.1), liste fermée : une hypothèse (« la fonction fautive est decale »), une étape
+# de plan (« d'abord l'import, puis l'appel »), une valeur retenue (« nom = strict »), un point à vérifier (« l'appel #1974 »).
+SORTES_DE_NOTE = ("hypothèse", "étape", "valeur_retenue", "à_vérifier")
+NOTES_MAX = 64                # au plus 64 notes par tâche (sous-tâches comprises) : au-delà, `noter` est refusée
+LARGEUR_DE_NOTE = 80          # la valeur d'une note : au plus 80 caractères
 # les verdicts de `rendre` : « fait » / « échec » (le but est atteint ou non) ; « lu » / « non_lu » (une vérification de lecteur : ce
 # site fait-il vivre le nom ?)
 VERDICTS_DE_RENDU = ("fait", "échec", "lu", "non_lu")
@@ -83,6 +91,9 @@ BUTS = {
     "vérifier_lecteur": "ce site fait-il vivre « {nom} » ? {repère}",
     "corriger_ordre": "deux appelants de {repère} passent « {premier} » et « {second} » dans le mauvais ordre : les trouver et les corriger",
     "vérifier_appel": "remettre « {premier} » et « {second} » dans l'ordre de la définition s'ils sont inversés dans {repère}",
+    # la réparation (PLAN-INTELLIGENCE §2.4 b) : une modification a cassé un test ; la fonction modifiée est nommée (l'agent sait ce qu'il
+    # vient d'écrire), l'endroit et la correction se lisent dans les faits d'erreur
+    "réparer": "après une modification de {repère}, le test « {nom} » échoue : lire l'erreur et corriger la fonction",
 }
 SOUS_BUTS = {
     "ajouter_paramètre": ["mettre_à_jour_appel"],
@@ -108,13 +119,26 @@ TYPES_DE_FAITS = {
     "à_faire": "{repère}",
     "vérification": "{sorte} : {verdict}[ — {détail}] (étape {étape} de la version {version}[, empreinte {empreinte}])",
     **{f"but:{sorte}": gabarit for sorte, gabarit in BUTS.items()},
+    # P4 (PLAN-INTELLIGENCE §6.1, §6.3 b, §2.5) : la note du brouillon, et la trace d'un test rouge en faits
+    "note": "{sorte} : {valeur}[ — {repère}]",
+    "erreur_de_test": "{test} : {exception}[ « {message} »][ — obtenu {obtenu}][, attendu {attendu}][ — {fichier} l. {ligne}][ dans {fonction}]",
+    "cadre_d_erreur": "{rang}. {fichier} l. {ligne}[ dans {fonction}]",
+    "valeur_locale": "{nom} = {valeur}",
 }
 ROLES = ["action", "verdict", "détail", "pas", "étape", "version", "empreinte", "sous_tâche", "repère", "cible", "site", "nom", "valeur",
-         "ancien", "nouveau", "message", "partie", "sorte", "symbole", "exécuteur", "premier", "second"]
+         "ancien", "nouveau", "message", "partie", "sorte", "symbole", "exécuteur", "premier", "second",
+         "test", "fichier", "ligne", "fonction", "exception", "obtenu", "attendu", "comparateur", "rang", "erreur"]
+# les faits du calque de la tâche que la fenêtre montre comme des nœuds : pointables, lisibles par `lire` (leur vue : leurs parties et
+# leurs valeurs, relues dans la version de la tâche)
+TYPES_VISIBLES = ("note", "erreur_de_test", "cadre_d_erreur", "valeur_locale")
+ATTRIBUTS_VISIBLES = {"note": ("sorte", "valeur"),
+                      "erreur_de_test": ("test", "exception", "message", "comparateur", "obtenu", "attendu", "fichier", "ligne", "fonction"),
+                      "cadre_d_erreur": ("rang", "fichier", "ligne", "fonction"),
+                      "valeur_locale": ("nom", "valeur")}
 # le résultat d'un test est un fait de `schéma:exécution` (code_python/executeurs.py : son type, ses rôles, son gabarit), rangé dans le
 # calque d'une tâche de réflexion : `schéma:réflexion` importe `schéma:exécution` (takalaya D115, `import_schema`)
 FAITS_D_EXECUTION = ("résultat_de_test",)
-NOEUDS = {"cible", "site", "symbole"}            # les parties qui visent un nœud du code (les autres sont des valeurs)
+NOEUDS = {"cible", "site", "symbole", "erreur"}   # les parties qui visent un nœud (du code, ou un fait : `erreur`) ; les autres sont des valeurs
 
 
 # ═══════════════════════════════ le schéma et le journal ═══════════════════════════════
@@ -282,6 +306,7 @@ class Etape:
     remplaces: dict[int, int] = field(default_factory=dict)  # ancien → nouveau
     fichiers: set[int] = field(default_factory=set)
     renommes: set[int] = field(default_factory=set)          # les calques de la base renommés (`renommer_calque`, takalaya D123)
+    deplaces: set[int] = field(default_factory=set)          # les calques de la base rangés sous un autre parent (`déplacer`, D108)
 
 
 @dataclass
@@ -311,6 +336,10 @@ class Environnement:
     profondeur_max = PROFONDEUR_MAX
     pas_max = PAS_MAX
     pas_max_par_tache = PAS_MAX_PAR_TACHE
+    # la racine n'a que la borne totale (1ᵉʳ novembre 2026) : un commit de 70 portées ouvre 70 sous-tâches depuis la racine, et chaque
+    # ouverture, chaque lecture qui mène à la portée suivante, est un pas de la racine — la borne de 80 la coupait au milieu (81 fichiers
+    # des 324 de Cortex) ; une sous-tâche garde 80 pas
+    pas_max_racine = PAS_MAX
 
     def __init__(self, monde: Monde, tache: dict, controleur=None, lanceur_de_tests=None):
         self.monde, self.t, self.m = monde, monde.t, monde.m
@@ -336,6 +365,12 @@ class Environnement:
         self._appelants: dict[int, int] = {}
         self.couts_tests: list[dict] = []
         self.sous_taches_ouvertes = 0
+        # les faits du calque de la tâche montrés comme des nœuds (P4) : id du fait → (type, calque où il est rangé), dans l'ordre
+        self.visibles: dict[int, tuple[str, int]] = {}
+        self.notes: list[int] = []
+        self.erreurs_du_cadre: dict[int, list[int]] = {}       # calque d'un cadre → les faits `erreur_de_test` de son dernier lancer_tests
+        self.traces_du_pas: list[dict] = []                     # les traces que le lanceur de tests a rendues pendant le `lancer_tests` en cours
+        self.avec_traces = tache.get("avec_traces", True)
         but = tache["but"]
         racine = Cadre(self.journal.racine, 0, but["sorte"], dict(but), but.get("cible"), 0, f"tâche:{tache['id']}", site=but.get("cible"))
         racine.but = self.ecrire_but(racine.calque, but)
@@ -346,6 +381,10 @@ class Environnement:
     @property
     def cadre(self) -> Cadre:
         return self.pile[-1]
+
+    def borne(self, cadre: Cadre) -> int:
+        """La borne de pas d'un cadre : 80 pour une sous-tâche, la borne totale pour la racine."""
+        return self.pas_max_par_tache if cadre.profondeur > 0 else self.pas_max_racine
 
     @property
     def non_teste(self) -> bool:
@@ -367,12 +406,16 @@ class Environnement:
         return n is not None and n >= PREMIER_ID_DE_VERSION and self.m.version_exists(self.v_code, n)
 
     def type_de(self, n: int) -> str | None:
+        if n in self.visibles:
+            return self.visibles[n][0]
         if self.est_neuf(n):
             m, v = self.m, self.v_code
             return self.t.noms_de_type.get(m.version_calque_type(v, n) if m.version_is_calque(v, n) else m.version_head(v, n))
         return self.t.type_de(n)
 
     def est_calque(self, n: int) -> bool:
+        if n in self.visibles:
+            return False
         if self.est_neuf(n):
             return self.m.version_is_calque(self.v_code, n)
         return self.t.type_de(n) in TYPES_CALQUES and not self.m.is_compound(n)
@@ -383,7 +426,11 @@ class Environnement:
         return [(nom, c) for r, c in self.m.version_parts(self.v_code, n) if (nom := self.noms_de_role.get(r))]
 
     def nom_de(self, n: int) -> str | None:
-        """Le nom d'un nœud qui en a un : un calque (fonction, fichier…), un `nom`, un `paramètre`, une `variable`, un `nom_importé`."""
+        """Le nom d'un nœud qui en a un : un calque (fonction, fichier…), un `nom`, un `paramètre`, une `variable`, un `nom_importé` ; pour
+        un fait visible : la sorte d'une note, le test d'une erreur, la fonction d'un cadre d'erreur, le nom d'une valeur locale."""
+        if n in self.visibles:
+            return self.journal.valeur(n, {"note": "sorte", "erreur_de_test": "test", "cadre_d_erreur": "fonction",
+                                           "valeur_locale": "nom"}[self.visibles[n][0]])
         if self.est_neuf(n):
             if self.est_calque(n):                              # le nom demandé (l'exécuteur ajoute « @$k » à un nom déjà pris)
                 return (self.m.version_name(self.v_code, n) or "").split("@", 1)[0] or None
@@ -397,6 +444,8 @@ class Environnement:
         return None
 
     def chemin(self, n: int) -> list[str]:
+        if n in self.visibles:                                  # le cadre de la tâche où le fait est rangé
+            return [self.m.version_name(self.journal.v, self.visibles[n][1]) or "tâche"]
         if self.est_neuf(n):
             calque = self.calque_de(n)
             dessus = list(self.chemin(calque))
@@ -421,6 +470,9 @@ class Environnement:
 
         Un nœud de la base dont l'étendue ne contient aucun nœud que la version a touché a le texte de la base : il est lu dans le texte
         source (une tranche), sans rendre le nœud par la version — rendre un fichier entier pour sa première ligne coûtait jusqu'à 1 s."""
+        if n in self.visibles:
+            texte = self.journal.rendre(n)
+            return texte if len(texte) <= 60 else texte[:59] + "…"
         if n not in self._courts:
             e = None if self.est_neuf(n) else self.m.span(n)
             if e is not None and not any(f == e[0] and e[1] <= d and fin <= e[2] for f, d, fin in self.etendues_touchees()):
@@ -458,6 +510,7 @@ class Environnement:
                 noeuds |= set(etape.remplaces)
                 noeuds |= {de for de, _, _ in etape.liens}
                 noeuds |= etape.renommes
+                noeuds |= etape.deplaces
             self._touchees = [e for x in noeuds if x < PREMIER_ID_DE_VERSION and (e := self.m.span(x)) is not None]
         return self._touchees
 
@@ -468,6 +521,8 @@ class Environnement:
         return None
 
     def attributs(self, n: int) -> list[tuple[str, str]]:
+        if n in self.visibles:                                  # les valeurs du fait, relues dans la version de la tâche
+            return [(r, v) for r in ATTRIBUTS_VISIBLES[self.visibles[n][0]] if (v := self.journal.valeur(n, r)) is not None]
         if self.est_neuf(n):                                     # par nom (l'ordre de la version est celui des ids de rôle)
             return sorted((r.removeprefix("attribut:"), self.m.name(c) or "?") for r, c in self.parties_de_version(n)
                           if r.startswith("attribut:") and r != "attribut:nom")
@@ -480,19 +535,24 @@ class Environnement:
         return sortie
 
     def calque_de(self, n: int) -> int | None:
-        """Le calque où un nœud est rangé (son `dans`)."""
+        """Le calque où un nœud est rangé (son `dans`) ; rien pour un fait visible (il est rangé dans le calque de la tâche)."""
+        if n in self.visibles:
+            return None
         if self.est_neuf(n):
             return self.m.version_calque_parent(self.v_code, n)
         return self.m.calque_parent(n)
 
     def parent(self, n: int) -> tuple[int, str] | None:
-        if self.est_neuf(n) or self.est_calque(n):
+        if n in self.visibles or self.est_neuf(n) or self.est_calque(n):
             return None
         return self.monde.parent(n)
 
     def parties(self, n: int) -> list[tuple[str, int]]:
         """Les parties de structure d'un nœud vues par la version : celles de la base (ou du nœud neuf), plus les liens que la version a
-        ajoutés, moins ceux qu'elle a retirés ; dans l'ordre du texte, puis les neuves par rôle et rang."""
+        ajoutés, moins ceux qu'elle a retirés ; dans l'ordre du texte, puis les neuves par rôle et rang. Pour un fait visible : les nœuds
+        qu'il vise (la cible d'une note ; la fonction, l'instruction, les cadres et les valeurs locales d'une erreur)."""
+        if n in self.visibles:
+            return self.parties_visibles(n)
         if self.est_neuf(n):                                     # rôle puis rang (un nœud neuf n'a pas d'étendue)
             base = [] if self.est_calque(n) else sorted(
                 [(r, x) for r, x in self.parties_de_version(n) if not r.startswith("attribut:") and self.type_de(x) is not None],
@@ -516,11 +576,26 @@ class Environnement:
             return (ordre.get(paire, 10 ** 6), role, int(rang) if rang.isdigit() else 0)
         return sorted([p for p, k in presentes.items() if k > 0], key=place)
 
+    def parties_visibles(self, n: int) -> list[tuple[str, int]]:
+        """Les parties d'un fait visible, relues dans la version de la tâche : `cible` (la fonction, ou le nœud d'une note), `site`
+        (l'instruction à la ligne de l'échec), puis les cadres (`cadre#k`) et les valeurs locales (`locale#k`) d'une erreur."""
+        type_ = self.visibles[n][0]
+        sortie = [(r, x) for r in ("cible", "site") if (x := self.journal.partie(n, r)) is not None]
+        if type_ == "erreur_de_test":
+            sortie += [(f"cadre#{k}", f) for k, f in enumerate(self.sous_faits(n, "cadre_d_erreur"), 1)]
+            sortie += [(f"locale#{k}", f) for k, f in enumerate(self.sous_faits(n, "valeur_locale"), 1)]
+        return sortie
+
+    def sous_faits(self, erreur: int, sorte: str) -> list[int]:
+        """Les faits d'une sorte rattachés à une erreur (leur partie `erreur`), dans l'ordre d'écriture."""
+        calque = self.visibles[erreur][1]
+        return [f for f in self.journal.membres(calque, sorte) if self.journal.partie(f, "erreur") == erreur]
+
     def delies(self, n: int) -> list[tuple[str, int]]:
         """Les parties de la base qu'une étape de la version a déliées de n et qui ne sont plus, dans la vue de n, liées sous aucun rôle :
         (le rôle d'origine, le nœud). Un commit qui décale une instruction la délie de `corps#26` avant de la relier à `corps#27` ; entre
         les deux, seule cette ligne la rend pointable (PLAN-REFLEXION §11.6)."""
-        if self.est_neuf(n):
+        if n in self.visibles or self.est_neuf(n):
             return []
         if not any(de == n for etape in self.etapes() for de, _, _ in etape.liens):
             return []
@@ -530,6 +605,8 @@ class Environnement:
     def attributs_bruts(self, n: int) -> list[tuple[str, int]]:
         """Les attributs d'un nœud tels qu'ils sont rangés (le nom du rôle `attribut:clé`, le nœud valeur), pour les recopier sans les
         relire en texte (un entier reste un nombre, une notion une notion)."""
+        if n in self.visibles:
+            return []
         if self.est_neuf(n):
             return [(r, c) for r, c in self.parties_de_version(n) if r.startswith("attribut:")]
         brutes = self.m.parts(n) if self.m.is_compound(n) else [(r, c) for r, c, k in self.m.links_typed(n) if k > 0]
@@ -582,7 +659,7 @@ class Environnement:
         `délier`, les paires ; pour `ouvrir_sous_tâche`, la sorte de but et ses cibles ; un booléen pour les actions sans argument."""
         g = self.grammaire
         cadre = self.cadre
-        budget = self.pas_total < self.pas_max and cadre.pas < self.pas_max_par_tache
+        budget = self.pas_total < self.pas_max and cadre.pas < self.borne(cadre)
         essai_vide = self.ouvert.ecritures == 0
         p: dict = {"rendre": True, "essayer": not essai_vide, "rembobiner": not essai_vide}
         if not budget:
@@ -600,12 +677,16 @@ class Environnement:
                   "lier": [], "délier": {}, "remplacer": {}, "renommer": [], "attribut": [], "lancer_tests": self.non_teste,
                   "texte": [], "ouvrir_sous_tâche": {}, "copier": [], "appelés": [], "membres": {}})
         avec_texte = self.tache.get("textes_permis", False)
-        if avec_texte:           # une tâche de commit : un calque de la base (fonction, classe) peut être renommé (takalaya D123)
-            p["renommer_calque"] = []
+        if avec_texte:           # une tâche de commit : un calque de la base (fonction, classe) peut être renommé (takalaya D123) ou
+            p["renommer_calque"] = []      # rangé sous un autre parent (`déplacer`, D108 : une méthode sortie de sa classe)
+            p["déplacer"] = {}
         types_calques = {t for t, s in self.t.sortes_de_type.items() if s == "calque"}
+        # `noter` (P4) : une sorte de la liste fermée, et une cible parmi les éléments (ou aucune : « - ») ; la borne de notes par tâche
+        if len(self.notes) < NOTES_MAX:
+            p["noter"] = {"sortes": list(SORTES_DE_NOTE), "cibles": [k for k, e in enumerate(elements) if e["type"] is not None]}
         for k, e in enumerate(elements):
             type_ = e["type"]
-            if type_ is None:
+            if type_ is None or type_ in TYPES_VISIBLES:        # un fait visible se lit (`lire`, `lire_partie_de`) et se vise par `noter`
                 continue
             n = int(e["repère"][1:])
             if not e["neuf"]:
@@ -644,10 +725,14 @@ class Environnement:
                 p["texte"].append(k)
                 if e["calque"] and not e["neuf"] and type_ in ("fonction", "classe"):
                     p["renommer_calque"].append(k)
+                    parents = [j for j, x in enumerate(elements) if j != k and x["calque"] and x["type"] in ("fichier", "classe", "fonction")]
+                    if parents:
+                        p["déplacer"][k] = parents
         if cadre.profondeur < self.profondeur_max:
             for sorte in self.s.sous_buts(self.m, cadre.sorte):
                 types = CIBLE_DE_BUT.get(sorte)
-                cibles = [k for k, e in enumerate(elements) if e["type"] is not None and not e["neuf"] and (types is None or e["type"] in types)]
+                cibles = [k for k, e in enumerate(elements) if e["type"] is not None and e["type"] not in TYPES_VISIBLES and not e["neuf"]
+                          and (types is None or e["type"] in types)]
                 if cibles:
                     p["ouvrir_sous_tâche"][sorte] = cibles
         p["sortes"] = [s for s in SORTES if s != "op" and p.get(s)] + (["op"] if any(p.get(v) for v in VERBES) else [])
@@ -690,7 +775,7 @@ class Environnement:
             verdict, detail = "erreur", "la tâche est rendue"
         elif sorte not in SORTES:
             verdict, detail = "erreur", f"action inconnue : {sorte}"
-        elif (self.pas_total > self.pas_max or cadre_avant.pas > self.pas_max_par_tache) and sorte not in ("rendre", "rembobiner"):
+        elif (self.pas_total > self.pas_max or cadre_avant.pas > self.borne(cadre_avant)) and sorte not in ("rendre", "rembobiner"):
             verdict, detail = "erreur", "borne de pas atteinte : rendre ou rembobiner"
         else:
             try:
@@ -844,6 +929,39 @@ class Environnement:
         n = self._ecrire_a_faire(noeuds, None, "membre")
         return "ok", f"{n} {type_} écrits comme faits à_faire" + (f" ({' '.join(mots[3:])})" if filtre else "")
 
+    def action_noter(self, texte: str, cout: dict):
+        """`noter <sorte> <#n|$k|-> <valeur>` (PLAN-INTELLIGENCE §6.1) : un fait `note{sorte, cible, valeur}` écrit dans le calque de la
+        (sous-)tâche en cours, dans la version de la tâche (jamais rembobinée : une hypothèse reste quand l'essai qu'elle a guidé est jeté).
+        La note devient un élément de la fenêtre (section NOTES, son repère `#id`) : pointable, lisible par `lire`. Sortes : `SORTES_DE_NOTE`
+        ; cible : un élément de la fenêtre, ou « - » ; valeur : 80 caractères au plus.
+
+        Exemple : `noter hypothèse #383359 fonction_fautive=valeur_en_texte` → « ok : note #2181038081 hypothèse » ; la fenêtre montre
+        « #2181038081 note hypothèse : fonction_fautive=valeur_en_texte — #383359 fonction valeur_en_texte « def valeur_en_texte(… » »."""
+        mots = texte.split(None, 3)
+        if len(mots) < 3:
+            return "erreur", "noter <sorte> <#n|$k|-> <valeur>"
+        sorte, valeur = mots[1], (mots[3].strip() if len(mots) > 3 else "")
+        if sorte not in SORTES_DE_NOTE:
+            return "erreur", f"sorte de note inconnue : {sorte} (permises : {', '.join(SORTES_DE_NOTE)})"
+        if len(self.notes) >= NOTES_MAX:
+            return "erreur", f"{NOTES_MAX} notes au plus par tâche"
+        cible = None if mots[2] == "-" else self._pointeur(mots[2])
+        if cible is not None and self.type_de(cible) is None and not self.m.is_compound(cible):
+            return "erreur", f"#{cible} n'est pas un nœud connu"
+        t0 = time.perf_counter()
+        repere = F.couper(self.repere(cible), 120) if cible is not None else None
+        fait = self.journal.ecrire(self.cadre.calque, "note", sorte=sorte, valeur=F.couper(valeur, LARGEUR_DE_NOTE), cible=cible, repère=repere)
+        cout["faits"] += round((time.perf_counter() - t0) * 1e6)
+        self.visibles[fait] = ("note", self.cadre.calque)
+        self.notes.append(fait)
+        return "ok", f"note #{fait} : {sorte}"
+
+    def notes_visibles(self) -> list[int]:
+        """Les notes des cadres de la pile (la tâche et ses sous-tâches ouvertes ; pour un essai de `essais`, aussi les cadres de la tâche
+        qui l'a ouvert), dans l'ordre d'écriture."""
+        calques = {c.calque for c in self.pile} | getattr(self, "calques_parents", set())
+        return [f for f in self.notes if self.visibles[f][1] in calques]
+
     def action_op(self, texte: str, cout: dict):
         t0 = time.perf_counter()
         if texte.split()[1:2] == ["copier"]:
@@ -852,8 +970,8 @@ class Environnement:
             o = lire_op(texte)
         except (ValueError, IndexError, KeyError) as erreur:
             return "erreur", f"opération illisible ({erreur})"
-        if o["op"] == "texte" and not self.tache.get("textes_permis"):
-            return "erreur", "l'opération texte n'est pas permise dans cette tâche"
+        if o["op"] in ("texte", "déplacer") and not self.tache.get("textes_permis"):
+            return "erreur", f"l'opération {o['op']} n'est pas permise dans cette tâche"
         t1 = time.perf_counter()
         resultat = self.executeur.executer(texte)
         t2 = time.perf_counter()
@@ -895,6 +1013,11 @@ class Environnement:
             calque = noeud(o["calque"])
             e.renommes.add(calque)
             e.fichiers.add(self.fichier_de(calque))
+        elif o["op"] == "déplacer":
+            calque = noeud(o["calque"])
+            e.deplaces.add(calque)
+            e.fichiers.add(self.fichier_de(calque))
+            e.fichiers.add(self.fichier_de(noeud(o["parent"])))
 
     def copier(self, texte: str, cout: dict):
         """`<op> copier $k #n [rôle:nœud] [+rôle#r:nœud] [-rôle] [clé=valeur] [texte⁼"…"] </op>` : un nœud neuf du type de n, rangé dans
@@ -980,6 +1103,8 @@ class Environnement:
         return creation, bruts
 
     def fichier_de(self, n: int) -> int | None:
+        if n in self.visibles:
+            return None
         if self.est_neuf(n):
             if self.est_calque(n) and self.type_de(n) == "fichier":
                 return n
@@ -1097,6 +1222,7 @@ class Environnement:
         from reflexion import controles
         debut = time.perf_counter()
         cadre = self.cadre
+        self.traces_du_pas = []
         verifs = controles.verifier(self, cadre, racine=len(self.pile) == 1)
         ecrire = time.perf_counter()
         morceaux, tout_ok = [], True
@@ -1110,11 +1236,54 @@ class Environnement:
             tout_ok &= v["ok"]
             if v.get("à_faire"):                              # ce qu'une vérification désigne (la trace d'un échec) : des faits à faire
                 self._ecrire_a_faire(v["à_faire"], None, "trace")
+        avant_traces = time.perf_counter()
+        erreurs = self.ecrire_les_traces(cadre) if self.avec_traces else []
+        self.erreurs_du_cadre[cadre.calque] = erreurs
         fin = time.perf_counter()
         self.couts_tests.append({**{v["sorte"]: v.get("µs", 0) for v in verifs}, "faits": round((fin - ecrire) * 1e6),
+                                 "traces (faits)": round((fin - avant_traces) * 1e6),
+                                 "traces (pytest)": sum(t.get("µs", 0) for t in self.traces_du_pas),
                                  "total": round((fin - debut) * 1e6)})
         cadre.teste = self.modifications
         return ("ok" if tout_ok else "échec"), " ; ".join(morceaux)
+
+    def ecrire_les_traces(self, cadre: Cadre) -> list[int]:
+        """Les tests rouges du `lancer_tests` en cours, en faits (PLAN-INTELLIGENCE §6.3 b, §2.5) : pour chaque test cassé que le lanceur a
+        tracé (`controles.tracer` : pytest relancé sur les tests cassés avec le greffon `trace_reflexion_pytest`, 3 tests au plus), un fait
+        `erreur_de_test` (test, exception, message, valeur obtenue et attendue d'une comparaison, fichier, ligne et fonction du point
+        d'échec — le cadre le plus profond dans le projet —, et les nœuds de la base qu'ils désignent : `cible` la fonction, `site`
+        l'instruction de la ligne) ; un fait `cadre_d_erreur` par cadre de la trace dans le projet (8 au plus, du test vers le point
+        d'échec) ; un fait `valeur_locale` par variable locale du point d'échec (20 au plus, 200 caractères par valeur). Rend les ids des
+        faits `erreur_de_test`, dans l'ordre des tests.
+
+        Exemple (le projet des tests, `decale` fautive) : « tests/test_calc.py::test_somme : AssertionError « assert 24 == 36 » — obtenu
+        24, attendu 36 — poc/tests/test_calc.py l. 5 dans test_somme »."""
+        from reflexion import controles
+        sortie, vus = [], set()
+        for trace in self.traces_du_pas:
+            for e in trace.get("erreurs", []):
+                if e["test"] in vus or len(sortie) >= controles.TESTS_TRACES:
+                    continue
+                vus.add(e["test"])
+                point = e.get("point") or {}
+                cible, site = controles.noeuds_du_point(self, point.get("fichier"), point.get("ligne"))
+                comparaison = e.get("comparaison") or {}
+                erreur = self.journal.ecrire(
+                    cadre.calque, "erreur_de_test", test=e["test"], exception=e.get("exception"), message=F.couper(e.get("message") or "", 160),
+                    comparateur=comparaison.get("op"), obtenu=F.couper(comparaison.get("gauche") or "", 120) or None,
+                    attendu=F.couper(comparaison.get("droite") or "", 120) or None, fichier=point.get("fichier"), ligne=point.get("ligne"),
+                    fonction=point.get("fonction"), cible=cible, site=site, version=self.v_code, étape=self.etape)
+                self.visibles[erreur] = ("erreur_de_test", cadre.calque)
+                for rang, c in enumerate(e.get("cadres", [])[-controles.CADRES_TRACES:], 1):
+                    f, x = controles.noeuds_du_point(self, c["fichier"], c["ligne"])
+                    fait = self.journal.ecrire(cadre.calque, "cadre_d_erreur", erreur=erreur, rang=rang, fichier=c["fichier"], ligne=c["ligne"],
+                                               fonction=c["fonction"], cible=f, site=x)
+                    self.visibles[fait] = ("cadre_d_erreur", cadre.calque)
+                for nom, valeur in e.get("locales", [])[:controles.LOCALES_TRACEES]:
+                    fait = self.journal.ecrire(cadre.calque, "valeur_locale", erreur=erreur, nom=nom, valeur=valeur)
+                    self.visibles[fait] = ("valeur_locale", cadre.calque)
+                sortie.append(erreur)
+        return sortie
 
     def fermer(self) -> None:
         """Jette la version du code et celle de la tâche : la base revient à son état d'avant la tâche."""
@@ -1202,3 +1371,90 @@ def portee_de(env: Environnement, occurrence: int) -> int:
             dessous = chemin[k - 1]
             return dessous if dessous != occurrence else calque
     return chemin[-1]
+
+
+# ═══════════════════════════════ K versions par tâche (PLAN-INTELLIGENCE §2.4 a, P4) ═══════════════════════════════
+
+def branche(env: Environnement, i: int) -> Environnement:
+    """Un essai de `essais` : un environnement qui partage le monde, la tâche et le journal de `env`, avec SA version du code (posée sur le
+    même calque, ids propres) et un cadre racine rangé dans le sous-calque `essai:i` du calque de la tâche ; son but est celui de la tâche
+    (même contrôle). Les notes de la tâche y sont visibles ; ce que l'essai écrit (retours, notes, erreurs) reste dans `essai:i`."""
+    b = object.__new__(Environnement)
+    b.__dict__.update({k: v for k, v in env.__dict__.items() if k in (
+        "monde", "t", "m", "tache", "grammaire", "journal", "s", "controleur", "lanceur_de_tests", "noms_de_role", "avec_traces")})
+    b.v_code = b.m.open_version(env.monde.attache, own_ids=True)
+    b.executeur = ExecuteurTexte(b.t, b.v_code)
+    b.etape, b.ouvert, b.gelees, b.vus = 0, Etape(), [], list(env.vus)
+    b.pas_total, b.modifications, b.fini, b.verdict = 0, 0, False, None
+    b._courts, b._touchees, b._appelants = {}, None, {}
+    b.couts_tests, b.sous_taches_ouvertes = [], 0
+    b.visibles = dict(env.visibles)
+    b.notes = list(env.notes)
+    b.erreurs_du_cadre, b.traces_du_pas = {}, []
+    b.calques_parents = {c.calque for c in env.pile}
+    but = dict(env.tache["but"])
+    calque = env.journal.sous_calque(env.cadre.calque, f"essai:{i}")
+    racine = Cadre(calque, 0, but["sorte"], dict(but), but.get("cible"), 0, f"essai:{i}", site=but.get("cible"))
+    racine.but = b.ecrire_but(calque, but)
+    b.pile = [racine]
+    b.courant = but.get("cible")
+    return b
+
+
+def essais(env: Environnement, joueurs: list, arreter_au_premier: bool = True) -> dict:
+    """K versions pour une tâche (PLAN-INTELLIGENCE §2.4 a) : pour chaque joueur (une fonction `joueur(essai)` qui joue une trajectoire
+    dans l'environnement qu'on lui donne — un pilote échantillonné, un solveur bruité), un essai `branche(env, i)` ; ses vérifications de
+    racine (contrôle du but, compilation, pytest : `controles.verifier`) sont lancées après la trajectoire et écrites en faits dans
+    `essai:i` ; un fait `résultat` (« essai:i : fait | échec ») est écrit dans le calque de la tâche. Le premier essai qui passe est
+    GARDÉ : sa version du code devient celle de `env` (l'essai en cours y est gelé, `commit_version`) ; les autres sont JETÉS
+    (`drop_version`). `arreter_au_premier` : les joueurs suivants ne sont pas joués. Déterministe : les versions s'ouvrent et se jettent
+    dans l'ordre des joueurs.
+
+    `env` doit être à la racine, sans rien d'écrit dans sa version (les versions sont des piles qui ne se voient pas : un essai ne verrait
+    pas ce que `env` aurait déjà écrit). Rend {"retenu": i ou rien, "essais": [{"i", "verdict", "détail", "pas", "µs": {"ouvrir",
+    "jouer", "tester", "jeter" ou "garder"}}]}.
+
+    Exemple : `essais(env, [joueur_faux, joueur_juste, joueur_faux])` → {"retenu": 1, …} ; le troisième n'est pas joué ; `env.v_code` est
+    la version de l'essai 1, `env.agir("rendre fait")` rend la tâche."""
+    from reflexion import controles
+    if len(env.pile) != 1 or env.ouvert.ecritures or env.gelees or env.fini:
+        raise ValueError("essais : la tâche doit être à sa racine, sans rien d'écrit dans sa version du code")
+    sortie, retenu = [], None
+    for i, joueur in enumerate(joueurs):
+        if retenu is not None and arreter_au_premier:
+            break
+        t0 = time.perf_counter()
+        b = branche(env, i)
+        t1 = time.perf_counter()
+        joueur(b)
+        t2 = time.perf_counter()
+        b.traces_du_pas = []
+        verifs = controles.verifier(b, b.pile[0], racine=True)
+        ok = all(v["ok"] for v in verifs)
+        detail = " ; ".join(f"{v['sorte']} : {'ok' if v['ok'] else 'échec'}" + (f" — {v['détail']}" if v["détail"] else "") for v in verifs)
+        for v in verifs:
+            env.journal.ecrire(b.pile[0].calque, "vérification", sorte=v["sorte"], verdict="ok" if v["ok"] else "échec",
+                               détail=F.couper(v["détail"], 200), étape=b.etape, version=b.v_code, empreinte=v.get("empreinte"))
+        b.ecrire_les_traces(b.pile[0])
+        env.journal.ecrire(env.cadre.calque, "résultat", sous_tâche=f"essai:{i}", verdict="fait" if ok else "échec",
+                           détail=F.couper(detail, 200), site=env.cadre.site)
+        t3 = time.perf_counter()
+        couts = {"ouvrir": round((t1 - t0) * 1e6), "jouer": round((t2 - t1) * 1e6), "tester": round((t3 - t2) * 1e6)}
+        if ok and retenu is None:
+            retenu = i
+            if b.ouvert.ecritures:
+                b._garder()
+            env.m.drop_version(env.v_code)                  # la version de `env`, vide, est remplacée par celle de l'essai
+            for cle in ("v_code", "executeur", "etape", "ouvert", "gelees", "modifications", "_courts", "_touchees"):
+                setattr(env, cle, getattr(b, cle))
+            env.modifications += 1
+            env.visibles.update(b.visibles)
+            env.notes = b.notes
+            env.vus = b.vus
+            couts["garder"] = round((time.perf_counter() - t3) * 1e6)
+        else:
+            env.m.drop_version(b.v_code)
+            env.visibles.update(b.visibles)
+            couts["jeter"] = round((time.perf_counter() - t3) * 1e6)
+        sortie.append({"i": i, "verdict": "fait" if ok else "échec", "détail": detail, "pas": b.pas_total, "µs": couts})
+    return {"retenu": retenu, "essais": sortie}

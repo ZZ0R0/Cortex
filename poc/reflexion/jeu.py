@@ -1,8 +1,10 @@
 """Le jeu de trajectoires de la réflexion récursive et ses mesures (PLAN-REFLEXION §6.5, §10.7–10.8, §11).
 
-Lancement : `cd poc && ./lancer.sh ../.venv/bin/python -m reflexion.jeu --sha ae2d2a5 --processus 8` (processeur seul). Le jeu v2
-(`data/jeux/reflexion-v2/`, le défaut) a les familles du §10 et les trois familles de recherche du §11 (faute, nom mort, ordre des
-arguments, `recherche.py`) ; le jeu v1 (`data/jeux/reflexion/`) n'est jamais réécrit.
+Lancement : `cd poc && ./lancer.sh ../.venv/bin/python -m reflexion.jeu --sha ae2d2a5 --processus 8` (processeur seul). Le jeu v3
+(`data/jeux/reflexion-v3/`, le défaut depuis le 1ᵉʳ novembre 2026, P4) a les familles du v2 rejouées par des solveurs qui écrivent leur
+plan en notes (`noter`), les traces des tests rouges en faits, et la famille `réparation` (mutation puis réparation, `taches.py`) ; le jeu
+v2 (`data/jeux/reflexion-v2/`, les familles du §10 et les trois familles de recherche du §11) et le v1 (`data/jeux/reflexion/`) ne sont
+jamais réécrits. `--sans-notes --sortie …` rejoue le v2 tel quel (la preuve de non-régression).
 
 Ce qu'il fait :
 1. l'instantané de `poc/` au commit demandé (HEAD par défaut) et sa base V3, construite une fois et héritée par les ouvriers (fork) ;
@@ -39,7 +41,7 @@ from pathlib import Path
 from code_python.analyseur import RACINE_POC
 from reflexion.monde import DOSSIER, instantane
 
-SORTIE = RACINE_POC / "data" / "jeux" / "reflexion-v2"
+SORTIE = RACINE_POC / "data" / "jeux" / "reflexion-v3"
 PAR_N_PETIT = 60
 LOCALES, MODULE, REMPLACEMENTS = 150, 150, 150
 
@@ -97,12 +99,13 @@ def jouer_sans_garde(tache: dict) -> bytes:
     from reflexion.solveurs import resoudre
     tk = _ETAT["tk"]
     debut = time.perf_counter()
-    if tache["famille"] in ("faute", "ordre"):                # une base où le texte a la faute (ou les arguments échangés)
+    if tache["famille"] in ("faute", "ordre", "réparation"):   # une base où le texte a la faute (les arguments échangés, la mutation)
         from reflexion import recherche as R
         from reflexion.monde import monde_modifie
+        from reflexion.taches import preparer_reparation
         index = _ETAT["index"]
         monde = monde_modifie(tk, _ETAT["dossier"], _ETAT["sha"], tache["textes_modifiés"])
-        tache = (R.preparer_faute if tache["famille"] == "faute" else R.preparer_ordre)(monde, tache)
+        tache = {"faute": R.preparer_faute, "ordre": R.preparer_ordre, "réparation": preparer_reparation}[tache["famille"]](monde, tache)
         from reflexion.controles import DELAI_DE_RECHERCHE
         tests = lanceur(_ETAT["dossier"], tache["cibles_pytest"], {**{c: index.textes[c] for c in tache["touchés"]}, **tache["textes_modifiés"]},
                         {c: index.textes[c] for c in tache["touchés"]}, delai=DELAI_DE_RECHERCHE)
@@ -118,13 +121,13 @@ def jouer_sans_garde(tache: dict) -> bytes:
         monde, index = _ETAT["monde"], _ETAT["index"]
         tests = lanceur(_ETAT["dossier"], tache["cibles_pytest"], {c: index.textes[c] for c in tache["touchés"]})
     preparation = time.perf_counter() - debut
-    env = Environnement(monde, tache, lanceur_de_tests=tests)
+    env = Environnement(monde, {**tache, "avec_traces": _ETAT.get("notes", True)}, lanceur_de_tests=tests)
     try:
-        r = resoudre(env, tache)
+        r = resoudre(env, tache, avec_notes=_ETAT.get("notes", True))
         issue = issue_de(env, tache)
     finally:
         env.fermer()
-    ligne = {k: v for k, v in tache.items() if k not in ("contrôle", "morceaux", "paquet", "but", "textes_modifiés", "atteignants")}
+    ligne = {k: v for k, v in tache.items() if k not in ("contrôle", "morceaux", "paquet", "but", "textes_modifiés", "atteignants", "avec_traces")}
     ligne["issue"] = issue
     ligne.update({"but": {k: v for k, v in tache["but"].items()}, "verdict": r["verdict"], "fini": r["fini"], "exception": r["exception"],
                   "secondes": r["secondes"], "préparation (s)": round(preparation, 2), "mémoire max (Mo)": round(memoire_mo()),
@@ -146,6 +149,8 @@ def issue_de(env, tache: dict) -> dict:
         return {"fonction corrigée = fautive": corrigee == tache["vérité"]["fonction"],
                 "texte d'origine": rendu(env, tache["fichier"]) == _ETAT["index"].textes[tache["fichier"]]}
     if famille == "ordre":
+        return {"texte d'origine": all(rendu(env, c) == _ETAT["index"].textes[c] for c in tache["textes_modifiés"])}
+    if famille == "réparation":
         return {"texte d'origine": all(rendu(env, c) == _ETAT["index"].textes[c] for c in tache["textes_modifiés"])}
     if famille == "nom_mort":
         retire = not definit(ast.parse(rendu(env, tache["fichier"])), tache["fonction"])
@@ -188,6 +193,11 @@ class Mesures:
         self.par_verite = defaultdict(Counter)
         self.fichiers_par_split = defaultdict(set)
         self.fonctions_par_split = defaultdict(set)
+        self.notes = defaultdict(list)                # famille → notes par tâche (P4)
+        self.sortes_de_notes = Counter()
+        self.reparation = defaultdict(Counter)        # sorte de mutation → tâches, réussies, texte d'origine
+        self.secondes = defaultdict(list)             # famille → secondes par tâche (préparation + solveur)
+        self.erreurs_ecrites = Counter()              # les faits d'erreur écrits par lancer_tests (P4)
 
     def ajouter(self, t: dict) -> None:
         if t.get("exclue"):
@@ -250,6 +260,25 @@ class Mesures:
             for k, v in (t.get("issue") or {}).items():
                 self.issues[f][k] += bool(v)
             self.issues[f]["tâches"] += 1
+        notes = [p for p in t["pas"] if p["sorte"] == "noter"]
+        self.notes[f].append(len(notes))
+        for p in notes:
+            self.sortes_de_notes[p["action"].split()[1]] += 1
+        self.secondes[f].append(t.get("secondes", 0) + t.get("préparation (s)", 0))
+        for p in t["pas"]:
+            if p["sorte"] == "lancer_tests" and "coût_tests_µs" in p:
+                c = p["coût_tests_µs"]
+                self.erreurs_ecrites["lancer_tests"] += 1
+                self.erreurs_ecrites["lancer_tests rouges"] += not p["retour"].startswith("ok")
+                self.erreurs_ecrites["lancer_tests tracés (greffon lancé ou gardé)"] += "traces (pytest)" in c and c["traces (pytest)"] > 0
+                self.couts_tests["traces (pytest)"].append(c.get("traces (pytest)", 0)) if c.get("traces (pytest)") else None
+                self.couts_tests["traces (faits)"].append(c.get("traces (faits)", 0)) if c.get("traces (faits)") else None
+        if f == "réparation":
+            r = self.reparation[t.get("mutation", {}).get("sorte", "?")]
+            r["tâches"] += 1
+            r["réussies"] += reussi
+            r["texte d'origine"] += bool((t.get("issue") or {}).get("texte d'origine"))
+            r["ligne fautive dans la trace"] += bool(t.get("ligne fautive dans la trace"))
         self.pas[f].append(len(t["pas"]))
         self.profondeur[f][max((p["profondeur"] for p in t["pas"]), default=0)] += 1
         self.memoire = max(self.memoire, t.get("mémoire max (Mo)", 0))
@@ -267,7 +296,8 @@ class Mesures:
             c = p["coût_µs"]
             if p["sorte"] == "lancer_tests":
                 for k, v in p.get("coût_tests_µs", {}).items():
-                    self.couts_tests[k].append(v)
+                    if not k.startswith("traces"):
+                        self.couts_tests[k].append(v)
                 self.couts["pas lancer_tests, hors tests"].append(c["fenêtre"] + c["masque"] + c["lecture"] + c["faits"])
                 continue
             total = c["fenêtre"] + c["masque"] + c["total action"]
@@ -297,6 +327,12 @@ class Mesures:
             "recherche": {f: {k: quantiles(v) for k, v in m.items()} for f, m in sorted(self.recherche.items())},
             "recherche, issues": {f: dict(c) for f, c in sorted(self.issues.items())},
             "nom mort, par vérité": {v: dict(c) for v, c in sorted(self.par_verite.items())},
+            "notes par tâche (P4)": {f: {"moyenne": round(sum(v) / max(1, len(v)), 2), "max": max(v, default=0), "tâches": len(v)}
+                                    for f, v in sorted(self.notes.items())},
+            "sortes de notes": dict(self.sortes_de_notes),
+            "réparation, par sorte de mutation": {k: dict(c) for k, c in sorted(self.reparation.items())},
+            "traces des tests rouges (P4)": dict(self.erreurs_ecrites),
+            "secondes par tâche": {f: quantiles(v) for f, v in sorted(self.secondes.items())},
             "partage, recouvrements": {f"{a} ∩ {b}": {"fichiers": len((self.fichiers_par_split[a] & self.fichiers_par_split[b]) - {None}),
                                                       "fonctions": len(self.fonctions_par_split[a] & self.fonctions_par_split[b])}
                                        for a, b in (("train", "dev"), ("train", "test"), ("dev", "test"))},
@@ -306,6 +342,65 @@ class Mesures:
 def tuer_dans_l_ouvrier(candidat: dict) -> dict:
     from reflexion.recherche import tuer
     return tuer(candidat, _ETAT["dossier"], _ETAT["index"].textes)
+
+
+def tuer_et_tracer_dans_l_ouvrier(candidat: dict) -> dict:
+    """Une mutation candidate (famille réparation) soumise aux tests (`recherche.tuer`) ; si elle casse un test, sa trace (`controles.tracer`
+    sur les 3 premiers tests cassés) et deux mesures : la ligne mutée est-elle un cadre de la trace ? la fonction mutée en est-elle un ?"""
+    from reflexion.controles import DELAI_DE_RECHERCHE, TESTS_TRACES, identifiant_pytest, tracer
+    from reflexion.recherche import tuer
+    debut = time.perf_counter()
+    tuee = tuer(candidat, _ETAT["dossier"], _ETAT["index"].textes)
+    tuee["secondes (tuer)"] = round(time.perf_counter() - debut, 2)
+    if tuee["cassés"]:
+        fichiers = _ETAT["index"].monde.fichiers
+        trace = tracer(_ETAT["dossier"], candidat["textes_modifiés"], [identifiant_pytest(n, fichiers) for n in tuee["cassés"][:TESTS_TRACES]],
+                       delai=DELAI_DE_RECHERCHE)
+        cadres = [c for e in trace["erreurs"] for c in e.get("cadres", [])]
+        tuee["trace"] = trace["erreurs"]
+        tuee["ligne fautive dans la trace"] = any(c["fichier"] == candidat["fichier"] and c["ligne"] == candidat["mutation"]["ligne"]
+                                                  for c in cadres)
+        tuee["fonction fautive dans la trace"] = any(c["fichier"] == candidat["fichier"] and c["fonction"] == candidat["fonction"]
+                                                     for c in cadres)
+        tuee["secondes (trace)"] = round(trace["µs"] / 1e6, 2)
+    return tuee
+
+
+def taches_de_reparation(index, processus: int, nombre: int | None = None) -> tuple[list[dict], dict]:
+    """La famille réparation (P4, `taches.py`) : les mutations candidates soumises aux tests dans des ouvriers ; gardées celles qui cassent
+    au moins un test, avec leur trace. Rend (tâches, bilan : candidates et tuées par sorte, ligne et fonction fautives dans la trace,
+    secondes)."""
+    from reflexion import recherche as R
+    from reflexion.taches import candidats_reparation, tache_de_reparation
+    debut = time.perf_counter()
+    graphe = R.Graphe(index)
+    candidats = candidats_reparation(index, graphe)
+    compte, par_sorte, secondes = Counter(), defaultdict(Counter), defaultdict(list)
+    sortie = []
+    with multiprocessing.get_context("fork").Pool(processus) as pool:
+        for candidat, tuee in zip(candidats, pool.imap(tuer_et_tracer_dans_l_ouvrier, candidats, chunksize=1)):
+            sorte = candidat["mutation"]["sorte"]
+            compte["candidates"] += 1
+            par_sorte[sorte]["candidates"] += 1
+            secondes["tuer"].append(tuee.get("secondes (tuer)", 0))
+            if not tuee["cassés"]:
+                continue
+            compte["tuées (un test rouge au moins)"] += 1
+            par_sorte[sorte]["tuées"] += 1
+            par_sorte[sorte]["ligne fautive dans la trace"] += bool(tuee.get("ligne fautive dans la trace"))
+            par_sorte[sorte]["fonction fautive dans la trace"] += bool(tuee.get("fonction fautive dans la trace"))
+            secondes["trace"].append(tuee.get("secondes (trace)", 0))
+            if nombre is None or len(sortie) < nombre:
+                sortie.append(tache_de_reparation(candidat, tuee, index.monde.fichiers))
+            if compte["candidates"] % 200 == 0:
+                print(f"  réparation : {dict(compte)} · {time.perf_counter() - debut:.0f} s", flush=True)
+            if nombre is not None and len(sortie) >= nombre:
+                break
+    bilan = {**compte, "fonctions atteintes par un test rapide": len(graphe.par_fonction), "par sorte": {k: dict(v) for k, v in par_sorte.items()},
+             "secondes par candidate (tuer)": quantiles(secondes["tuer"]), "secondes par trace": quantiles(secondes["trace"]),
+             "secondes": round(time.perf_counter() - debut)}
+    print(f"réparation : {json.dumps(bilan, ensure_ascii=False)[:600]}", flush=True)
+    return sortie, bilan
 
 
 def taches_de_recherche(index, processus: int, familles: list[str] | None, fautes: int | None = None) -> list[dict]:
@@ -345,6 +440,9 @@ def taches_de_recherche(index, processus: int, familles: list[str] | None, faute
         ordres = R.candidats_ordre(index)
         bilan["ordre"] = {"tâches": len(ordres)}
         sortie += ordres
+    if (familles is None and _ETAT.get("notes", True)) or (familles and "réparation" in familles):
+        reparations, bilan["réparation"] = taches_de_reparation(index, processus, _ETAT.get("reparations"))
+        sortie += reparations
     _ETAT["bilan de la fabrique"] = bilan
     return sortie
 
@@ -360,6 +458,9 @@ def main() -> None:
     parser.add_argument("--familles", default=None, help="seulement ces familles, séparées par des virgules (essai)")
     parser.add_argument("--sortie", type=Path, default=SORTIE)
     parser.add_argument("--fautes", type=int, default=None, help="au plus ce nombre de fautes gardées (essai ; défaut recherche.FAUTES)")
+    parser.add_argument("--sans-notes", action="store_true", help="les solveurs sans notes ni traces en faits : le jeu v2 tel quel")
+    parser.add_argument("--reparations", type=int, default=None, help="au plus ce nombre de tâches réparation gardées")
+    parser.add_argument("--ids", type=Path, default=None, help="seulement les tâches dont l'id est dans ce fichier (une par ligne)")
     arguments = parser.parse_args()
     debut = time.perf_counter()
     from code_python.jeu_operations import JEUX
@@ -388,10 +489,14 @@ def main() -> None:
             taches.append({"id": f"commit:{p['sha'][:7]}:{p['chemin']}", "famille": "commit", "split": partage(p["chemin"]), "paquet": p,
                            "erreur": None, "N": 0, "fichier": p["chemin"]})
     familles = arguments.familles.split(",") if arguments.familles else None
-    _ETAT.update(tk=tk, monde=monde, index=index, dossier=dossier, sha=sha, fautes=arguments.fautes)
+    _ETAT.update(tk=tk, monde=monde, index=index, dossier=dossier, sha=sha, fautes=arguments.fautes, notes=not arguments.sans_notes,
+                 reparations=arguments.reparations)
     taches += taches_de_recherche(index, arguments.processus, familles)
     if familles:
         taches = [t for t in taches if t["famille"] in familles]
+    if arguments.ids:
+        voulus = set(arguments.ids.read_text(encoding="utf-8").split("\n"))
+        taches = [t for t in taches if t["id"] in voulus]
     if arguments.limite:
         taches = taches[:: max(1, len(taches) // arguments.limite)][:arguments.limite]
     arguments.sortie.mkdir(parents=True, exist_ok=True)

@@ -23,7 +23,16 @@ construction, et la mesure (`taille`) la vérifie à chaque pas.
     VUS #481901 littéral « False »
 
 Les sections À FAIRE (les sites que `appelants` / `lecteurs` ont écrits comme faits `à_faire`, ceux qui restent) et RENDU (le compte des
-sous-tâches rendues et les trois dernières, faits `résultat`) n'apparaissent que si elles ont un contenu. Chaque ligne de fait est rendue
+sous-tâches rendues et les trois dernières, faits `résultat`) n'apparaissent que si elles ont un contenu ; de même (P4, PLAN-INTELLIGENCE
+§6.1, §6.3) NOTES (les 4 dernières notes des cadres de la pile, chacune avec son repère : le brouillon externe) et ERREURS (les tests
+rouges du dernier `lancer_tests` du cadre, 2 au plus : l'exception, le message, l'obtenu et l'attendu, le point d'échec, ses variables
+locales), par exemple :
+
+    NOTES
+      #2164260865 note hypothèse : fonction_fautive=decale — #2214 fonction decale « def decale(x, pas): » [poc › pkg › calc.py]
+    ERREURS 1 test rouge
+      #2164260870 erreur_de_test tests/test_calc.py::test_somme : AssertionError « assert 24 == 36 » — obtenu 24, attendu 36 — …
+        locales : s=24, v=14 Chaque ligne de fait est rendue
 par takalaya (`render_rules`, le gabarit du type de fait dans `schéma:réflexion`).
 
 **Les éléments** : chaque repère `#id` ou `$k` de la fenêtre, dans l'ordre de première apparition, avec ce que takalaya en dit (type, nom,
@@ -45,6 +54,8 @@ RETOURS_MONTRES = 4         # les k derniers retours
 RESUMES_MONTRES = 3         # les trois derniers faits-résumés des sous-tâches rendues
 A_FAIRE_MONTRES = 3
 VUS_MONTRES = 12            # les nœuds vus récemment, une ligne courte chacun : ce qu'on peut encore pointer
+NOTES_MONTREES = 4          # les 4 dernières notes des cadres de la pile (P4)
+ERREURS_MONTREES = 2        # les 2 premiers tests rouges du dernier lancer_tests du cadre (P4)
 LARGEUR_VU = 70
 LIGNES_DE_DELIES = 3        # la ligne « déliés » d'une vue : au plus 3 lignes
 POINTEUR = re.compile(r"(?<![\w#$])([#$]\d+)")
@@ -148,7 +159,7 @@ def fenetre(env) -> str:
     ouvert = env.ouvert
     essai = (f"{ouvert.ecritures} écritures" if ouvert.ecritures else "vide") + (", non testé" if env.non_teste else "")
     lignes.append(couper(f"ÉTAT profondeur {cadre.profondeur}/{env.profondeur_max} · pas {cadre.pas} dans la tâche, {env.pas_total} en tout "
-                         f"(bornes {env.pas_max_par_tache}, {env.pas_max}) · version du code {env.v_code}, étape {env.etape} · essai : {essai}",
+                         f"(bornes {env.borne(cadre) if hasattr(env, 'borne') else env.pas_max_par_tache}, {env.pas_max}) · version du code {env.v_code}, étape {env.etape} · essai : {essai}",
                          LARGEUR_BUT))
     a_faire = env.a_faire_restants(cadre)
     if a_faire[1]:
@@ -164,6 +175,19 @@ def fenetre(env) -> str:
         lignes.append(f"RENDU {len(resultats)} sous-tâches : {verdicts.count('fait')} faites, {echecs} échecs{lus}")
         for fait in resultats[-RESUMES_MONTRES:]:
             lignes.append(couper("  " + env.journal.rendre(fait)))
+    notes = env.notes_visibles() if hasattr(env, "notes_visibles") else []
+    if notes:
+        lignes.append(f"NOTES {len(notes)}" if len(notes) > NOTES_MONTREES else "NOTES")
+        for fait in notes[-NOTES_MONTREES:]:
+            lignes.append(couper(f"  #{fait} note " + env.journal.rendre(fait)))
+    erreurs = getattr(env, "erreurs_du_cadre", {}).get(cadre.calque, [])
+    if erreurs:
+        lignes.append(f"ERREURS {len(erreurs)} test{'s' if len(erreurs) > 1 else ''} rouge{'s' if len(erreurs) > 1 else ''}")
+        for fait in erreurs[:ERREURS_MONTREES]:
+            lignes.append(couper(f"  #{fait} erreur_de_test " + env.journal.rendre(fait), 2 * LARGEUR))
+            locales = [env.journal.rendre(f) for f in env.sous_faits(fait, "valeur_locale")]
+            if locales:
+                lignes.append(couper("    locales : " + ", ".join(x.replace(" = ", "=", 1) for x in locales)))
     lignes.append("NŒUD")
     if env.courant is not None:
         lignes += vue(env, env.courant)
