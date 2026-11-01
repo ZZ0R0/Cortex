@@ -225,7 +225,11 @@ lit un morceau à la fois, ne voit pas. Le pilote réussit 110 / 110 paramètres
 une sous-tâche par site) : chaque site raté par le témoin multiplie la probabilité d'échec ; une sous-tâche contrôlée par site ne le fait
 pas.
 
-## 2. Trois sorties réelles du témoin 2,1 M, lues
+**Sur les tâches vues à l'entraînement** (les 120 tâches du train du §1.1, contrôle du but seulement) : 2,1 M à 40 époques, **40 / 120**
+(paramètre 29 / 64, renommage 5 / 43, remplacement 6 / 13) ; 0,41 M à 60 époques, 0 / 120. Le 2,1 M commence à refaire ce qu'il a vu, et
+fait bien moins sur ce qu'il n'a pas vu (paramètre : 29 / 64 au train, 13 / 110 au dev + test).
+
+## 2. Trois sorties réelles du témoin 2,1 M (calendrier court, 20 époques), lues
 
 1. **La seule réussite hors des noms vivants** — dev, `paramètre:poc/ingestion/dates.py:annees_anciennes_apres_le_sujet`. Demande :
    « Add keyword-only parameter `strict` (no default) to `annees_anciennes_apres_le_sujet` and pass `strict=False` at every call. Defined

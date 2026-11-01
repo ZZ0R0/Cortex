@@ -1797,25 +1797,27 @@ favorise : le pilote doit trouver les fichiers et les sites) ; il écrit des éd
 512 jetons, fenêtre 2 048 (la forme du témoin des commits). Entraîné de zéro sur les 973 tâches de train du jeu plus 3 759 tâches des mêmes
 fabriques sur les fichiers du train ; textes d'après rendus par le solveur rejoué (998 / 998 suites d'actions identiques au jeu).
 
-**La comparaison, par famille** (réussies / tâches, dev + test) :
+**La comparaison, par famille** (réussies / tâches, dev + test ; témoins : calendrier court 20–30 époques, et calendrier long 40 époques
+pour le 2,1 M, 60 pour le 0,41 M) :
 
-| famille | pilote 0,41 M | témoin 0,41 M | témoin 2,1 M | ne rien changer | solveur (plafond) |
-|---|---|---|---|---|---|
-| paramètre | 110 / 110 | 0 | 1 | 0 | 110 |
-| renommage | 87 / 87 | 0 | 0 | 0 | 87 |
-| remplacement | 33 / 33 | 0 | 0 | 0 | 33 |
-| faute | 43 / 82 | 0 | 0 | 0 | 45 |
-| nom mort | 40 / 40 | 31 | 31 | 31 | 40 |
-| ordre | 12 / 15 | 0 | 0 | 0 | 15 |
-| **toutes** | **325 / 367** | **31** | **32** | **31** | **330** |
+| famille | pilote 0,41 M | témoin 0,41 M (30 / 60 ép.) | témoin 2,1 M (20 ép.) | témoin 2,1 M (40 ép.) | ne rien changer | solveur (plafond) |
+|---|---|---|---|---|---|---|
+| paramètre | 110 / 110 | 0 ; 0 | 1 | 13 | 0 | 110 |
+| renommage | 87 / 87 | 0 ; 0 | 0 | 3 | 0 | 87 |
+| remplacement | 33 / 33 | 0 ; 0 | 0 | 4 | 0 | 33 |
+| faute | 43 / 82 | 0 ; 0 | 0 | 0 | 0 | 45 |
+| nom mort | 40 / 40 | 31 ; 31 | 31 | 31 | 31 | 40 |
+| ordre | 12 / 15 | 0 ; 0 | 0 | 0 | 0 | 15 |
+| **toutes** | **325 / 367** | **31 ; 31** | **32** | **51** | **31** | **330** |
 
-Par côté : pilote dev 154 / 173, test 171 / 194 ; témoin 0,41 M 11 et 20 ; témoin 2,1 M 12 et 20 ; « ne rien changer » 11 et 20. Les 31
-noms morts « réussis » par le témoin sont les 31 noms vivants (garder est la bonne décision, comme pour « ne rien changer ») ; hors d'eux,
-**pilote 294 / 336, témoin 0 (0,41 M) et 1 (2,1 M)**. Le texte d'après posé et le plafond de la forme du témoin font 367 / 367 : le témoin
-n'est limité ni par sa forme de sortie ni par la fenêtre. Ce qui lui manque, lu sur ses sorties : trouver la définition à changer (39 des
-58 paramètres du dev), ne pas oublier un appel (16), ne pas renommer ailleurs (renommage : il ne tente rien, 3 tâches changées sur 87),
-trouver le site d'une faute (il inverse une autre comparaison). Ce que takalaya donne au pilote et pas au témoin : la liste exacte des sites
-(`appelants`, `lecteurs`), une sous-tâche par site contrôlée, les tests lancés pendant la tâche et la trace de l'échec.
+Par côté : pilote dev 154 / 173, test 171 / 194 ; témoin 2,1 M (40 ép.) 16 et 35 ; « ne rien changer » 11 et 20. Les 31 noms morts
+« réussis » par chaque témoin sont les 31 noms vivants (garder est la bonne décision, comme pour « ne rien changer ») ; hors d'eux,
+**pilote 294 / 336, meilleur témoin 20 / 336**. Le texte d'après posé et le plafond de la forme du témoin font 367 / 367 : le témoin
+n'est limité ni par sa forme de sortie ni par la fenêtre. **La réussite du témoin chute avec le nombre de sites** (paramètre, 2,1 M à 40
+époques : N = 1, 4 / 15 ; N = 2–3, 8 / 34 ; N = 4–7, 1 / 38 ; N ≥ 8, 0 / 23 ; renommage : 0 des 41 variables locales) ; celle du pilote non
+(110 / 110 de N = 1 à 30). Site par site, le meilleur témoin écrit juste 189 des 594 appels et 80 des 110 définitions. Ce que takalaya
+donne au pilote et pas au témoin : la liste exacte des sites (`appelants`, `lecteurs`), une sous-tâche par site contrôlée, les tests
+lancés pendant la tâche et la trace de l'échec (faute : pilote 43 / 82, témoin 0).
 
 **Les commits les plus simples** (toutes leurs valeurs neuves sont un mot du message ou un identifiant / littéral du fichier d'avant ;
 mesures existantes, rien rejoué) : Cortex — 4 fichiers sur 331, aucun commit entier ; tous les systèmes 0. CommitPackFT test, fichiers dont
@@ -1823,5 +1825,6 @@ l'arbre change (310) : témoin 2,1 M 3, 33,6 M 2, 0,41 M 0, pilote 0 (ses 3 réu
 témoin) — de l'ordre du bruit.
 
 **Réponse à « takalaya booste-t-il vraiment le code ? »** Sur les tâches où le but est donné et où il faut trouver tous les sites et les
-changer sans rien casser, oui, nettement, à taille égale (0,41 M) : 325 contre 31 (dont 31 « ne rien changer »). Sur les commits réels, où
+changer sans rien casser, oui, nettement : à taille égale (0,41 M), 325 contre 31 (les 31 de « ne rien changer ») ; contre un témoin cinq
+fois plus gros et entraîné plus longtemps (2,1 M, 40 époques), 325 contre 51. Sur les commits réels, où
 il faut deviner du code neuf depuis un message, ni l'un ni l'autre ne réussit encore : la question reste ouverte là.
