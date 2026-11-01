@@ -1,0 +1,183 @@
+# Le pilote sur les vrais commits : lire la demande, écrire du code neuf (1ᵉʳ novembre 2026) — rapport de l'agent, tenu au fil du travail
+
+**De quoi on parle.** Le pilote sur le code (`docs/PLAN-REFLEXION.md` §12, §15 ; `poc/pilote/code_*.py`) réussit 325 / 367 tâches
+fabriquées (ajouter un paramètre, renommer, remplacer, trouver une faute) et **0 / 31 vrais commits** : son but lui est donné par un
+gabarit (« ajouter le paramètre `strict` à #383359 »), il ne choisit et ne recopie que des nœuds existants, et il n'écrit aucun texte
+libre. Ce chantier construit les deux capacités qui manquent et les mesure sur les vrais commits, avec le protocole commun au **témoin sans
+takalaya** (`docs/rapports-agents/2026-11-01-temoin-sans-takalaya.md` §0 : mêmes jeux, mêmes partages, mêmes critères) :
+
+1. **lire la demande** : le message du commit entre dans l'état comme la question de 2Wiki — chaque mot en est un élément pointable, les
+   mots qui existent dans la base sont marqués résolus, chaque nœud visible dit si son nom est dans le message (`code_demande.py`) ; le
+   solveur qui fait les démonstrations va à la portée à modifier par `chercher <mot du message> in #fichier` quand il le peut
+   (`code_commits.solveur_commit_demande`) ;
+2. **écrire du code neuf** : une tête texte minimale et contrainte (`code_texte.py`) — une valeur peut être le candidat « ⟨texte⟩ », qui
+   ouvre une suite de décisions de même forme que les autres : chaque candidat est un morceau, (a) pointable (un mot du message, le nom
+   d'un nœud visible, le texte d'un littéral visible) ou (b) un jeton du BPE parmi un alphabet borné (676 jetons : les fréquents des
+   valeurs neuves du train, plus chaque caractère), masqué par ce que takalaya acceptera (identifiant valide, littéral conforme à sa
+   `sorte`, module pointé, nom de calque neuf pas déjà pris dans son parent) ; (c) la recherche de code de même forme (`copier` un nœud
+   du même type aux mêmes rôles) est mesurée, pas encore jouée.
+
+Code : `poc/pilote/code_commits.py` (le jeu, le contrôle neutre, le juge, le solveur guidé), `code_demande.py`, `code_texte.py`,
+`code_commits_demonstrations.py`, `code_commits_boucle.py` ; tests `poc/tests/test_pilote_commits.py` (7) ; données
+`poc/data/jeux/pilote/commits/` ; modèles `poc/data/modeles/pilote-commits-*` ; mesures `poc/data/mesures/pilote.commits-*`.
+`poc/reflexion/`, `poc/code_python/`, `takalaya/`, `poc/temoin/` et les autres fichiers du pilote ne sont pas modifiés (importés) ; une
+exception consignée : `code_commits.installer_controle_neutre` remplace, dans le processus qui joue, la fonction `reflexion.controles.controle`
+pour le seul but `appliquer_commit` (voir §0.3).
+
+## 0. Le protocole (celui du témoin, §0 de son rapport)
+
+### 0.1 — La tâche
+
+- **Entrée** : la première ligne du message du commit (200 caractères au plus) + le fichier d'AVANT, sous la forme de la base takalaya de ce
+  seul fichier (`reflexion.taches.tache_de_commit` → `code_python.differences.rejouer` : la base d'avant, et les opérations de référence
+  qui ne servent qu'au solveur et à la mesure « bon endroit »). Jamais le texte d'après. Une tâche par fichier `M` ; un commit de Cortex
+  = toutes ses tâches.
+- **Sortie** : le fichier tel que la version du code le rend (`render_source`) quand le pilote a rendu la tâche (ou atteint une borne).
+- **Succès, du plus fort au plus faible** : (1) pytest du commit vert (Cortex, 84 commits avec tests) — copie de `poc/` à l'état d'AVANT
+  (`git archive <parent> poc`, sans `data/`), fichiers produits posés, fichiers de test que nomme la commande du commit à l'état d'APRÈS,
+  la commande du commit avec `-p no:cacheprovider`, délai 600 s ; (2) tous les fichiers `M` du commit ont l'arbre `ast` du texte d'après
+  (`ast.dump`) ; (3) le même critère par fichier ; (4) mesure faible : le fichier diffère de l'avant et compile. Sur CommitPackFT (un
+  fichier par commit) : (3) = (2), et (4).
+- **Mesures d'accompagnement** : bon endroit (une portée — fonction ou classe de premier niveau — que la référence touche est visée par une
+  sous-tâche ou une opération du pilote), bonne fonction (les lignes d'avant que le produit change tombent dans une unité que la référence
+  change : la mesure du témoin), pas, coût d'un pas, actions hors du masque (0 attendu), d'où viennent les morceaux des textes libres.
+
+### 0.2 — Les partages (ceux du témoin, graine 20261101, lus, pas recalculés)
+
+- Cortex : `poc/data/jeux/code/partage-commits-20261101.json` — 50 dev (42 avec tests, 169 fichiers `M`), 50 test (42 avec tests, 155
+  fichiers `M`) ; **aucun commit de Cortex à l'entraînement**.
+- CommitPackFT : `poc/data/jeux/temoin/partage-commitpackft-20261101.json`, par dépôt — train 32 674 fichiers analysables, dev 665,
+  test 1 755.
+
+### 0.3 — Ce que le pilote voit pendant la tâche, et ce qu'il ne voit pas
+
+Le contrôle du but `appliquer_commit` de la réflexion compare le rendu au texte d'après et dit « le rendu diffère du texte d'après à
+l'octet 2769 » : une fuite de la cible. Ici le contrôle de ce but ne fait que **compiler** (`installer_controle_neutre`) et aucun pytest
+ne tourne dans la boucle (le témoin ne peut pas en lancer non plus) : `lancer_tests` rend « compilation seule : ok — 1 fichiers ». Le juge
+vient après la tâche, hors de l'environnement.
+
+## 1. Les chiffres bruts
+
+(les chiffres du pilote arrivent après l'entraînement ; ceux-ci sont les références et les plafonds, mesurés en premier)
+
+### 1.1 — Le plafond et les références basses (Cortex, dev 50 / test 50)
+
+| | dev | test |
+|---|---|---|
+| commits avec tests | 42 | 42 |
+| **plafond `M` seuls** : les vrais textes d'après des fichiers `M` posés par le juge → pytest vert | **24 / 42** | **30 / 42** |
+| ne rien changer : fichiers à arbre identique / faibles | 0 / 169 · 0 | 0 / 155 · 0 |
+
+Le plafond `M` seuls est bas (24 et 30 sur 42) parce que la plupart des tests d'un commit importent un module que le commit **crée**
+(`poc/ingestion/vers_takalaya.py`, statut `A`, que personne n'écrit : « 1 error in 0.06s » à la collecte), ou lisent `poc/data/`. C'est la
+borne de tout modèle qui n'écrit que les fichiers `M`, témoin compris. Détails par commit : `data/mesures/pilote.commits-cortex.plafond.dev-test.json`.
+
+### 1.2 — La borne haute de l'environnement : le solveur qui connaît les opérations (`--solveur`)
+
+Le solveur guidé par le message joue les opérations de référence dans le même environnement que le pilote (bornes de 80 pas par sous-tâche
+et 1 500 en tout, contrôle neutre), puis le même juge :
+
+| | Cortex dev | Cortex test | CommitPackFT dev | CommitPackFT test |
+|---|---|---|---|---|
+| fichiers | 169 | 155 | 660 | 1 750 |
+| (3) fichiers à arbre identique | 127 (75,1 %) | 116 (74,8 %) | **657 (99,5 %)** | **1 749 (99,9 %)** |
+| (4) faible (diffère et compile) | 129 | 119 | 657 | 1 749 |
+| bon endroit | 169 | 155 | 660 | 1 750 |
+| (2) commits à arbre identique (tous les fichiers `M`) | 25 / 50 | 26 / 50 | — | — |
+| (1) pytest vert | 6 / 39 lancés | 11 / 40 lancés | — | — |
+| exceptions de l'environnement / actions hors du masque | 41 / 8 205 | 38 / 6 635 | 0 / 7 | 0 / 75 |
+| pas par fichier (médiane) | 366 | 306 | 26 | 28 |
+| fichiers exclus (rejeu : `KeyError: 'déplacer'`, une clé de portée absente de `reflexion.taches.CLES_DE_PORTEE`) | 7 (dev + test) | | 10 (dev + test) | |
+
+Lecture : sur CommitPackFT (médiane 12 opérations par fichier), l'environnement rejoue presque tout ; sur Cortex (médiane 831 opérations
+par commit, des fonctions entières ajoutées), un fichier sur quatre bute sur les bornes de pas (`IndexError` de la navigation
+`aller_a`, « borne de pas atteinte » sur des `copier` de 20 parties) : c'est la limite de l'environnement du plan 3, pas du pilote. Le
+pytest du solveur (6 et 11) est sous le plafond (24 et 30) pour la même raison plus les 3 commits incomplets (un fichier exclu).
+
+**Où agir, d'après le message seul** (`portées nommées dans le message / portées touchées`) : CommitPackFT dev 55 / 817 (6,7 %), test
+123 / 2 258 ; Cortex dev 13 / 486, test 11 / 423 (2,6 %). Le message nomme rarement la fonction : c'est le point dur de la capacité 1
+(le solveur a pu faire `chercher` sur 54 fichiers du dev de CommitPackFT sur 660).
+
+### 1.3 — Ce que couvrent la recopie (a), les jetons libres (b) et la recherche de forme (c) — sur les opérations de référence
+
+`poc/pilote/code_texte.py --source commitpackft --splits dev` (`data/mesures/pilote.commits-commitpackft.couverture.dev.json`) ; une
+valeur neuve = le `nom`, le `texte`, le `module`, l'`alias` d'un nœud que la référence crée, le nom d'un calque neuf, le nom neuf d'un
+renommage. Morceaux : les mots du message, les identifiants du fichier d'avant (`tokenize`), ses littéraux.
+
+| CommitPackFT dev, 660 fichiers, 7 108 valeurs neuves | nombre | part |
+|---|---|---|
+| (a1) un mot du message, tel quel | 426 | 6,0 % |
+| (a1) un identifiant ou un littéral du fichier d'avant, tel quel | 2 228 | 31,3 % |
+| (a2) une composition de 2 ou 3 morceaux (`get_name` = `get` + `name` ; `'x'` dont le corps est un morceau) | 200 | 2,8 % |
+| (b) rien de cela : des jetons libres (médiane 4 jetons par valeur, moyenne 7,3, max 360) | 4 254 | 59,8 % |
+
+Par clé : `nom` 5 065 valeurs (message 385, fichier 1 875, composition 71, jetons 2 734) ; `texte` des littéraux 1 726 (fichier 301,
+message 17, composition 97, jetons 1 311) ; `module` 147 (jetons 100).
+
+(c) Sur 297 fichiers du dev joués dans la base : **2 065 nœuds neufs composés** (un appel, une affectation, un attribut…), dont **1 077
+(52,2 %) copiables** depuis un nœud du même type et des mêmes rôles du fichier d'avant avec au plus 2 changements (423 à 1 changement,
+654 à 2) ; 334 ont un nœud de même forme mais plus de 2 changements ; 654 n'ont aucun nœud de même forme. Types les plus copiables :
+`attribut` 399, `affectation` 154, `instruction_expression` 118, `paramètre` 66, `accès_indicé` 58, `argument_nommé` 56, `appel` 49.
+
+**Cortex (dev + test, 324 fichiers, 62 290 valeurs neuves)** (`data/mesures/pilote.commits-cortex.couverture.dev-test.json`) : (a1) message
+4,3 %, (a1) fichier **60,0 %**, (a2) composition 2,2 %, (b) jetons 33,5 % (médiane 4 jetons, moyenne 13,4, max 1 565 : des docstrings et
+des gabarits) ; `nom` 42 373 valeurs (fichier 28 827, message 2 195, jetons 10 731), `texte` 19 331 (fichier 8 440, jetons 9 839). (c) sur
+116 fichiers : 13 073 composés, **8 077 (61,8 %) copiables** à ≤ 2 changements (1 changement 3 307), 4 523 de même forme à plus de 2
+changements, 473 sans nœud de même forme ; types : `attribut` 2 043, `accès_indicé` 1 181, `affectation` 925, `n_uplet` 462.
+
+Lecture : la recopie stricte couvre 37 % des valeurs sur CommitPackFT et 66 % sur Cortex (un gros fichier a déjà presque tous ses noms) ;
+le reste demande des jetons libres — mais 4 jetons en médiane : la tête texte a peu à écrire à chaque fois. Et une création composée sur
+deux (CommitPackFT) à trois sur cinq (Cortex) pourrait être un `copier` à 1 ou 2 changements au lieu d'une création partie par partie.
+Ces parts sont des bornes hautes de (a) : « identifiant du fichier » compte tout le fichier, le pilote ne pointe que ce que la fenêtre
+montre (12 lignes de vue, 12 vus, les mots du message).
+
+### 1.4 — Les démonstrations (CommitPackFT train, fichiers de 40 opérations au plus)
+
+`code_commits_demonstrations.py` : 6 000 fichiers du train (un sur cinq, régulier) + dev 660 + test 1 750 ; le solveur guidé par le
+message, chaque pas lu par le constructeur à tête texte. Premier jeu (12 h 05) : 7 928 tâches, **212 102 pas, 128 675 décisions de texte,
+5 328 pas exclus (2,5 %)** — `op:texte` 1 245 (la mise en forme : le pilote n'écrit pas de texte de nœud), `op:renommer_calque` 159,
+`op:attribut` 130, les listes d'opérateurs d'une comparaison rares (`["is not"]`) 60, les noms de calque sans nom (`<lambda>`, corrigé :
+des constantes). Le solveur atteint l'arbre d'après sur 7 912 / 7 928. Vocabulaire : 2 333 symboles (celui des tâches fabriquées,
+1 320, étendu : `clé:message`, `mot:texte`, 676 `jeton:<id>`, les constantes du train vues ≥ 20 fois).
+
+## 2. Le journal du travail
+
+### 2.1 — 11 h 45, l'état de départ
+
+GPU 246 Mo employés sur 16 Go (puis 11 à 13 Go pris par trois autres entraînements à partir de 12 h), disque 1,2 To libres, charge 0,4
+puis 30 à 90 (les boucles des autres agents). Le témoin a déjà publié le protocole et les partages (commits `49fbf2f`, `69916cd`) : repris
+tels quels.
+
+### 2.2 — Le jeu et les références (11 h 50 – 12 h 05)
+
+- `tache_de_commit` de la réflexion fonctionne tel quel sur un paquet CommitPackFT (le fichier d'avant seul) : 0,02 s de rejeu, 0,14 s
+  de solveur pour 23 opérations ; les textes d'avant et d'après de CommitPackFT ne sont pas dans `operations_commitpackft.jsonl` : lus
+  dans `commitpackft/data.jsonl` par numéro de ligne.
+- Le contrôle de `appliquer_commit` fuit la cible (l'octet du premier écart) : remplacé par la compilation seule dans le processus qui joue.
+- Le plafond pytest du protocole (vrais textes d'après des `M`) : 24 / 42 et 30 / 42 (§1.1).
+
+### 2.3 — La demande dans l'état et la tête texte (12 h 00 – 12 h 15)
+
+- Les mots du message sont des éléments « valeur du but » de clé `message` : ils entrent dans `Constructeur.valeurs` sans rien changer au
+  constructeur de base ; `EtatDemande` surcharge `_construire` (les ajoute en fin d'état) et `ligne_de_noeud` (la catégorie 11, « nom dans
+  le message » : 0 / 1 exact / 2 morceau / 3 contenu).
+- La tête texte réemploie la seule tête du réseau : un morceau est un candidat (un élément pour un morceau pointé, un symbole `jeton:<id>`
+  pour un jeton) ; les décisions de texte ont la sorte `valeur` et le contexte `mot:texte`. Les choix de texte sont retirés avant
+  `Constructeur.texte()` (qui lit ses choix par position).
+- Deux détails trouvés en rejouant : le candidat ⟨texte⟩ était coupé par `CANDIDATS_MAX` quand 64 constantes et 200 noms visibles le
+  précédaient (maintenant toujours présent, en dernier) ; `import os.path` : le nom d'un `nom_importé` est pointé (masque `module`).
+- Le solveur de la réflexion ouvre la sous-tâche d'un calque neuf avec `partie="calque neuf 3"` (une valeur à blancs, qu'aucune action du
+  pilote ne peut porter) : le solveur guidé écrit `partie=neuf` (une constante).
+
+### 2.4 — Les démonstrations (12 h 05)
+
+7 928 tâches en 107 s sur 16 processus (0,2 s par tâche) ; 2,6 Go de pas (les listes de candidats des décisions de texte : ≈ 600 lignes
+chacune). Détails §1.4.
+
+## 3. Ce qui reste
+
+(au fil du travail)
+
+## 4. Commits (dépôt Cortex)
+
+`7f70e27` (pas 1 : jeu, contrôle neutre, juge, solveur guidé, demande, tête texte, démonstrations, boucle, 7 tests).

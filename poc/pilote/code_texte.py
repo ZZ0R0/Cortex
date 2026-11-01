@@ -516,3 +516,58 @@ def formes_copiables(monde, tache: dict, changements_max: int = 2) -> dict:
         else:
             comptes["aucun nœud de même forme"] += 1
     return {**comptes, "types copiables": dict(types_copiables.most_common(8))}
+
+
+# ═══════════════════════════════ la mesure, en ligne de commande ═══════════════════════════════
+
+def main() -> None:
+    """`cd poc && ../.venv/bin/python -m pilote.code_texte --source commitpackft --splits dev` : la couverture (a1 / a2 / b) des valeurs
+    neuves des opérations de référence, et (c) les composés copiables (sur un échantillon joué dans la base)."""
+    import argparse
+    import json as json_
+    import time
+    from pilote import code_commits
+    from pilote.jetons import charger
+    parser = argparse.ArgumentParser(description="recopie, jetons libres, forme : ce que couvrent les trois voies de la tête texte")
+    parser.add_argument("--source", choices=("cortex", "commitpackft"), default="commitpackft")
+    parser.add_argument("--splits", default="dev")
+    parser.add_argument("--formes-sur", type=int, default=300, help="fichiers joués dans la base pour la mesure (c)")
+    arguments = parser.parse_args()
+    debut = time.perf_counter()
+    splits = set(arguments.splits.split(","))
+    tok = charger(code_commits.RACINE_POC / "data" / "modeles" / "pilote-code.tokeniseur.json")
+    paquets = code_commits.paquets_de_cortex(splits) if arguments.source == "cortex" else code_commits.paquets_de_commitpackft(splits)
+    ops: dict = {}
+    nom = "operations_git.jsonl" if arguments.source == "cortex" else "operations_commitpackft.jsonl"
+    for ligne in (code_commits.JEUX_CODE / nom).open(encoding="utf-8"):
+        o = json_.loads(ligne)
+        cle = (o["sha"], o["chemin"]) if arguments.source == "cortex" else o["numero"]
+        ops[cle] = o.get("operations") or []
+    paires = [(p, ops.get((p["sha"], p["chemin"]) if arguments.source == "cortex" else p["numero"], [])) for p in paquets]
+    couverture = mesurer_couverture(paires, tok)
+    tk = code_commits.module_takalaya()
+    formes: Counter = Counter()
+    types: Counter = Counter()
+    echantillon = paquets[:: max(1, len(paquets) // arguments.formes_sur)][:arguments.formes_sur]
+    for p in echantillon:
+        t = {"id": "x", "famille": "commit", "split": p["split"], "paquet": p, "source": arguments.source}
+        try:
+            monde, preparee = code_commits.monde_de_la_tache(tk, t)
+        except Exception:  # noqa: BLE001
+            formes["fichiers écartés"] += 1
+            continue
+        r = formes_copiables(monde, preparee)
+        types.update(r.pop("types copiables"))
+        formes.update(r)
+        formes["fichiers"] += 1
+    sortie = {"source": arguments.source, "splits": sorted(splits), "fichiers": len(paires), "couverture des valeurs neuves": couverture,
+              "formes copiables (c), sur un échantillon": {**formes, "types copiables": dict(types.most_common(10)),
+                                                           "part des composés copiables à ≤ 2 changements %": round(100 * formes["copiables"] / max(1, formes["composés"]), 1)},
+              "secondes": round(time.perf_counter() - debut)}
+    chemin = code_commits.MESURES / f"pilote.commits-{arguments.source}.couverture.{arguments.splits.replace(',', '-')}.json"
+    chemin.write_text(json_.dumps(sortie, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(json_.dumps(sortie, ensure_ascii=False, indent=1))
+
+
+if __name__ == "__main__":
+    main()
