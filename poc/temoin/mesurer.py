@@ -258,6 +258,28 @@ def resumer(lignes_jeu: list[dict], verdicts_pytest: dict[str, dict] | None) -> 
 
 # ═══════════════════════════════ le tout ═══════════════════════════════
 
+_TOK = None
+
+
+def plafond_de_la_forme(fichier: dict) -> tuple[str, dict]:
+    """Ce qu'écrirait un témoin parfait dans la forme du témoin (§0.5) : les éditions de référence de chaque morceau, sauf celles d'un
+    morceau où elles dépassent la fenêtre de 2 048 jetons (le modèle serait coupé avant `<fin>` : sortie mal formée, rien n'est posé)."""
+    global _TOK
+    from temoin.editions import FENETRE
+    from temoin.jeu import charger_tokeniseur, entree, morceaux_du_fichier, sortie
+    if _TOK is None:
+        _TOK = charger_tokeniseur()
+    morceaux, ids = morceaux_du_fichier(_TOK, fichier["avant"])
+    ref = editions_de_reference(fichier["avant"], fichier["apres"], morceaux)
+    gardees, coupes = [], 0
+    for i, editions in zip(ids, ref.par_morceau):
+        tient = len(entree(_TOK, fichier["chemin"], fichier["message"], i)) + len(sortie(_TOK, editions)) <= FENETRE
+        gardees.append(editions if tient else [])
+        coupes += not tient
+    texte, _ = appliquer(fichier["avant"], morceaux, gardees)
+    return texte, {"morceaux coupés": coupes}
+
+
 def produire_systeme(systeme: str, fichiers: list[dict], voisin: Voisin | None, generateur=None) -> list[tuple[str, dict]]:
     """(texte produit, détails) pour chaque fichier."""
     if systeme == "rien":
@@ -266,10 +288,22 @@ def produire_systeme(systeme: str, fichiers: list[dict], voisin: Voisin | None, 
         return [(f["apres"], {}) for f in fichiers]
     if systeme == "voisin":
         return [voisin.produire(f) for f in fichiers]
+    if systeme == "plafond-forme":
+        return [plafond_de_la_forme(f) for f in fichiers]
     from temoin.generer import produire
     produits = produire(generateur, fichiers)
     return [(p.texte, {"jetons écrits": p.jetons_ecrits, "morceaux": p.morceaux, "éditions": p.editions, "mal formées": p.mal_formes,
                        "appliquées": p.appliquees, "introuvables": p.introuvables, "chevauchées": p.chevauchees}) for p in produits]
+
+
+def ecrire_resultats(resultats: dict, systeme: str) -> None:
+    """Fusionne les chiffres de ce système dans le fichier tel qu'il est sur le disque (une autre mesure a pu y écrire entre-temps)."""
+    sur_disque = json.loads(CHEMIN_RESULTATS.read_text()) if CHEMIN_RESULTATS.exists() else {}
+    for cle in ("notes", "plafond du commit entier"):
+        if cle in resultats:
+            sur_disque[cle] = resultats[cle]
+    sur_disque[systeme] = resultats[systeme]
+    CHEMIN_RESULTATS.write_text(json.dumps(sur_disque, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
 def main() -> None:
@@ -336,7 +370,7 @@ def main() -> None:
         if generateur is not None:
             from temoin.reseau import nombre_de_parametres
             resultats[systeme]["paramètres"] = nombre_de_parametres(generateur.reseau)
-        CHEMIN_RESULTATS.write_text(json.dumps(resultats, ensure_ascii=False, indent=1), encoding="utf-8")
+        ecrire_resultats(resultats, systeme)
 
 
 if __name__ == "__main__":
