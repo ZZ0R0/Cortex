@@ -157,8 +157,9 @@ rôle réservé, le lien est accepté. CLAUDE.md (point 7 du point de reprise) c
 
 - `temoin-04m` (0,41 M) : 40 époques (cosinus complet), 14 min, perte dev 1,269, jetons justes au dev 75,1 % (forcé par l'enseignant).
 - `temoin-2m` (2,11 M) : arrêt à l'époque 15 (patience 3), meilleur à l'époque 12 : perte dev 1,098, jetons justes 77,7 %.
-- `temoin-33m` (33,6 M) : en cours (8 époques au plus, 58 min au plus, lots de 12 288 jetons), journal
-  `poc/data/mesures/temoin.entrainement-33m.log`.
+- `temoin-33m` (33,6 M) : lots de 12 288 jetons, lr 6e-4 ; arrêté à l'époque 6 (patience 2) en 32 min, **meilleur à l'époque 4**
+  (perte dev 1,039, jetons justes 78,7 %). Il apprend le train par cœur dès l'époque 5 : perte train 0,77 → 0,58 → 0,39 pendant que la
+  perte dev remonte 1,039 → 1,066 → 1,149. Le modèle mesuré est celui de l'époque 4. Journal `poc/data/mesures/temoin.entrainement-33m.log`.
 - 12 h 12 : les deux premières mesures (lancées à 11 h 57 et 12 h 01) avançaient trop lentement — un lot de 64 morceaux tournait
   jusqu'au bout de la fenêtre dès qu'UNE ligne ne s'arrêtait pas. Arrêtées ; la génération retire maintenant les lignes finies du lot
   toutes les 16 positions (mêmes sorties que la version d'avant sur 60 fichiers de CommitPackFT, vérifié) et écrit son avancement.
