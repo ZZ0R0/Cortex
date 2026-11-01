@@ -319,7 +319,17 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    conversation sur la mécanique des grands modèles, retenue en §6 : brouillon externe = calque de tâche, action `noter` ; renforcement
    vérifiable seulement là où il y a de la marge ; boucle tester / lire l'erreur / corriger). **Lancés à 17 h : P1 génération typée
    (Fable, `poc/pilote/`), P2 base de connaissance de code (Opus, `poc/connaissance/`, bases `code-*.rkyv`), P4 volet environnement
-   (Opus, `poc/reflexion/`, jeu `reflexion-v3`) ; P3 attend P2, P5 attend P1 et P4.** Rapports : `2026-11-01-plan-intelligence-p*.md`. **M1 et M2 mesurés
+   (Opus, `poc/reflexion/`, jeu `reflexion-v3`) ; P3 attend P2, P5 attend P1 et P4.** Rapports : `2026-11-01-plan-intelligence-p*.md`.
+   **P2 fait (21 h, `2026-11-01-plan-intelligence-p2-connaissance.md`, commits 02110de → 49199a8, `poc/connaissance/`, 7 tests)** : 7 bases
+   `poc/data/takalaya/code-{stdlib,tiers-1..4,commitpackft,cortex}.rkyv` (7,9 Go, 22 M d'ids ; stdlib 549 fichiers + 110 talons de
+   modules C ; 131 paquets tiers sur 140, 104 téléchargés dans `poc/data/corpus/paquets/`, 5,27 M lignes ingérées ; CommitPackFT
+   35 581 fichiers d'avant ; déterministe octet pour octet) avec index `code-*.index/` (formes, mots, `fichiers.json` = côté du partage) ;
+   `recherche.py` : `resoudre_import` 0,026 ms (22 / 22), `chercher` 0,19 ms, `formes_proches` 2,4 ms médiane (384 / 406 ont une forme
+   proche). **M1 après P2 : 81,3 % dev (ancrée 77,0), 83,0 % test (78,9), 79,2 % Cortex (76,2) : +1 à 2 points seulement** — les noms
+   encore irréductibles sont surtout des modules du dépôt du commit, absents de CommitPackFT (cloner les 1 342 dépôts dev / test), et des
+   attributs d'objets de type inconnu. Le 90,9 % sur Cortex avec la base Cortex n'est pas un résultat (fuite). **Lancés à 21 h : P3
+   données (Opus, `poc/trous/`, 1 M de trous côté train) et un agent takalaya (Fable, D137–D141 : lectures de calque sur `Archive(s)`,
+   index des formes, `search_words`, ordre de `parts()`, `in_calque` ; module NON installé dans le `.venv` avant un point convenu).** **M1 et M2 mesurés
    (`2026-11-01-mesures-couverture-familles.md`, `poc/mesures/couverture_code.py`, `familles_commits.py`, 9 tests)** : valeurs neuves
    atteignables sans lettre libre (portée, bibliothèque, copie de forme, message, nom nouveau) **80,4 % dev / 81,6 % test / 78,8 % Cortex
    (seuil 85 % non atteint ; copie « ancrée » 75,5 %)** ; l'irréductible (19,6 %) est à 67 % des chaînes, littéraux édités, commentaires et
