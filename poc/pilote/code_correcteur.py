@@ -344,6 +344,128 @@ class Correcteur:
         return self._rendre_la_racine()
 
 
+# ═══════════════════════════════ deux trous de l'inférence, bouchés à l'exécution ═══════════════════════════════
+# Trouvés en cherchant pourquoi l'imitation corrective DÉGRADE le pilote sur v1 (215 → 207 / 224 ; rapport du 1ᵉʳ novembre 2026).
+# Ils sont dans `code_boucle.py` / `code_rapide.py` / `code_etat.py`, que ce chantier ne modifie pas : ils sont bouchés ici, à
+# l'exécution, quand on les demande (`appliquer_correctifs("precedent,masque")`, options `--correctifs` de ce module et de
+# `code_renforcer.py`, et `python -m pilote.code_correcteur boucle --correctifs … -- <arguments de code_boucle>`). Le changement à
+# reporter dans ces fichiers est écrit dans le rapport.
+#
+# 1. **Le vecteur précédent** (« precedent ») : une même clé peut être portée par plusieurs candidats (la valeur « interne » de
+#    l'attribut `résolution` : le symbole connu `val:résolution=interne` ET l'attribut lu sur le nœud visible). La perte d'imitation
+#    compte la probabilité de tous les candidats de la clé, et le vecteur qui entre dans la décision suivante est celui de la PREMIÈRE
+#    cible (`code_entrainer.assembler` : `choisi = cibles[0]`). En boucle fermée, `agir_rapide` y met le vecteur du candidat que
+#    l'argmax prend — sur le jeu v1, l'argmax tombe sur une autre cible que la première dans 4 506 des 7 402 décisions à plusieurs
+#    cibles (forçage, dev + test) : la décision suivante voit alors un vecteur qu'elle n'a jamais vu à l'entraînement. Bouché : les
+#    vecteurs rendus par `scorer` sont remplacés, pour chaque candidat, par celui du premier candidat de même clé (les scores, donc
+#    le choix, ne changent pas ; seule l'entrée de la décision suivante devient celle de l'entraînement).
+# 2. **Le même nœud deux fois dans une action** (« masque ») : `_cibles_du_role` propose tout nœud visible du bon type, même s'il est
+#    déjà placé dans l'action en cours ; le pilote écrit alors `mot_clé#1:$4 mot_clé#2:$4 mot_clé#3:$4` (« keyword argument repeated »)
+#    ou, sur v2, `copier $1 #a argument#2:#x argument#3:#x`. Aucune des 183 000 actions des démonstrations et des corrections (v1 et
+#    v2) ne place deux fois le même nœud. Bouché : un nœud déjà choisi dans l'action n'est plus une cible, et un rôle dont toutes les
+#    cibles sont prises n'est plus proposé.
+
+_CORRECTIFS: set[str] = set()
+_DECISION: list = [None]          # la décision dont `scorer` calcule les candidats (posée par `Constructeur.decision`)
+_ORIGINAUX: dict = {}             # (classe, nom) → la méthode d'origine (`retirer_correctifs`)
+
+
+def noeuds_choisis(constructeur) -> set[int]:
+    """Les nœuds déjà choisis dans l'action en cours (le calque, la source, chaque partie)."""
+    return {c.cle[1] for c in getattr(constructeur, "choix", ()) if c.cle and c.cle[0] == "noeud"}
+
+
+def premiers_de_meme_cle(decision) -> list[int] | None:
+    """Pour chaque candidat, l'indice du premier candidat de même clé ; rien si toutes les clés sont distinctes (le cas courant)."""
+    premier: dict = {}
+    indices = [premier.setdefault(c.cle, k) for k, c in enumerate(decision.candidats)]
+    return None if len(premier) == len(indices) else indices
+
+
+def canonique(i: int) -> int:
+    """L'indice du premier candidat de même clé que le candidat i de la décision en cours (i lui-même hors du correctif)."""
+    d = _DECISION[0]
+    if "precedent" not in _CORRECTIFS or d is None or i >= len(d.candidats):
+        return i
+    cle = d.candidats[i].cle
+    return next(k for k, c in enumerate(d.candidats) if c.cle == cle)
+
+
+def appliquer_correctifs(noms: str | set[str]) -> set[str]:
+    """Bouche les trous nommés (« precedent », « masque » ; voir plus haut) dans les classes de `code_etat` et `code_rapide`, pour ce
+    processus et ceux qu'il crée par fork. Idempotent ; rend l'ensemble appliqué."""
+    noms = {x for x in (noms.split(",") if isinstance(noms, str) else noms) if x}
+    inconnus = noms - {"precedent", "masque"}
+    if inconnus:
+        raise ValueError(f"correctifs inconnus : {sorted(inconnus)}")
+    from pilote import code_etat, code_rapide
+    C = code_etat.Constructeur
+
+    def garder(classe, nom):
+        _ORIGINAUX.setdefault((classe, nom), getattr(classe, nom))
+        return getattr(classe, nom)
+    if "masque" in noms and "masque" not in _CORRECTIFS:
+        cibles_d_origine = garder(C, "_cibles_du_role")
+
+        def _cibles_du_role(self, role):
+            cibles = cibles_d_origine(self, role)
+            pris = noeuds_choisis(self)
+            return [c for c in cibles if c.cle[1] not in pris] if pris else cibles
+        C._cibles_du_role = _cibles_du_role
+    if "precedent" in noms and "precedent" not in _CORRECTIFS:
+        decision_d_origine, sortes_d_origine = garder(C, "decision"), garder(C, "sortes_permises")
+
+        def decision(self):
+            d = decision_d_origine(self)
+            _DECISION[0] = d
+            return d
+
+        def sortes_permises(self):
+            sortie = sortes_d_origine(self)
+            _DECISION[0] = None             # la décision de la sorte qui suit : ses candidats sont les sortes, toutes distinctes
+            return sortie
+        C.decision, C.sortes_permises = decision, sortes_permises
+        for classe in (code_rapide.PasNumpy, code_rapide.Pas):
+            def envelopper(scorer_d_origine):
+                def scorer(self, cands):
+                    s, V = scorer_d_origine(self, cands)
+                    d = _DECISION[0]
+                    if d is not None and len(d.candidats) == len(cands):
+                        indices = premiers_de_meme_cle(d)
+                        if indices is not None:
+                            V = V[indices]
+                    return s, V
+                return scorer
+            classe.scorer = envelopper(garder(classe, "scorer"))
+    _CORRECTIFS.update(noms)
+    return set(_CORRECTIFS)
+
+
+def retirer_correctifs() -> None:
+    """Rend aux classes leurs méthodes d'origine (les tests comparent avec et sans)."""
+    for (classe, nom), methode in _ORIGINAUX.items():
+        setattr(classe, nom, methode)
+    _ORIGINAUX.clear()
+    _CORRECTIFS.clear()
+    _DECISION[0] = None
+
+
+def boucle() -> None:
+    """`python -m pilote.code_correcteur boucle --correctifs precedent,masque -- <arguments de code_boucle>` : la boucle fermée de
+    `code_boucle.py`, avec les correctifs (les ouvriers sont des fork : ils en héritent)."""
+    import sys
+    from pilote import code_boucle
+    argv = sys.argv[2:]
+    noms = ""
+    if argv and argv[0] == "--correctifs":
+        noms, argv = argv[1], argv[2:]
+    if argv and argv[0] == "--":
+        argv = argv[1:]
+    print(f"correctifs : {sorted(appliquer_correctifs(noms))}", flush=True)
+    sys.argv = [sys.argv[0], *argv]
+    code_boucle.main()
+
+
 # ═══════════════════════════════ les tâches de correction ═══════════════════════════════
 
 def points_d_erreur(bilan: dict) -> list[int]:
@@ -416,7 +538,9 @@ def main() -> None:
     parser.add_argument("--par-tache", type=int, default=3)
     parser.add_argument("--delai", type=float, default=900.0)
     parser.add_argument("--splits", default="train", help="train ; dev,test seulement pour vérifier le correcteur (jamais pour apprendre)")
+    parser.add_argument("--correctifs", default="", help="les trous de l'inférence bouchés (precedent,masque ; voir plus haut)")
     arguments = parser.parse_args()
+    appliquer_correctifs(arguments.correctifs)
     debut = time.perf_counter()
     from pilote import code_demonstrations
     from pilote.code_boucle import executer_avec_delai
@@ -449,7 +573,7 @@ def main() -> None:
     resume = {"points d'erreur": len(liste), "issues": dict(issues.most_common()), "corrigées par famille": dict(par_famille),
               "rejeux divergés": divergences, "pas": len(pas), "pas exclus": sum(bool(p["exclu"]) for p in pas),
               "exclus, raisons": dict(Counter(str(p["exclu"])[:80] for p in pas if p["exclu"]).most_common(20)),
-              "traits": sorted(_ETAT["traits"]), "bilans": [str(c) for c in arguments.bilans],
+              "traits": sorted(_ETAT["traits"]), "bilans": [str(c) for c in arguments.bilans], "correctifs": sorted(_CORRECTIFS),
               "secondes": round(time.perf_counter() - debut)}
     (arguments.sortie / "resume.json").write_text(json.dumps(resume, ensure_ascii=False, indent=1), encoding="utf-8")
     (arguments.sortie / "travaux.json").write_text(json.dumps(par_travail, ensure_ascii=False, indent=0), encoding="utf-8")
@@ -457,4 +581,5 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    import sys
+    boucle() if sys.argv[1:2] == ["boucle"] else main()

@@ -54,8 +54,11 @@ def tireur(g: int, temperature: float = 1.0):
     gen = torch.Generator().manual_seed(g)
 
     def choisir(scores) -> int:
+        from pilote.code_correcteur import canonique
         p = torch.softmax(torch.as_tensor(np.asarray(scores, dtype=np.float32)) / temperature, -1)
-        return int(torch.multinomial(p, 1, generator=gen))
+        # avec le correctif « precedent » (`code_correcteur.appliquer_correctifs`) : le premier candidat de même clé — la même action,
+        # et la trace garde le candidat dont le vecteur entre dans la décision suivante, comme à l'imitation
+        return canonique(int(torch.multinomial(p, 1, generator=gen)))
     return choisir
 
 
@@ -147,7 +150,10 @@ def main() -> None:
     parser.add_argument("--limite", type=int, default=None, help="au plus N tâches jouées (essai)")
     parser.add_argument("--seulement-positifs", action="store_true",
                         help="ne garder que les épisodes d'avantage positif (s'imiter là où un tirage a fait mieux que les autres)")
+    parser.add_argument("--correctifs", default="", help="les trous de l'inférence bouchés (precedent,masque ; `code_correcteur`)")
     arguments = parser.parse_args()
+    from pilote.code_correcteur import appliquer_correctifs
+    correctifs = sorted(appliquer_correctifs(arguments.correctifs))
     debut = time.perf_counter()
     random.seed(arguments.graine)
     torch.manual_seed(arguments.graine)
@@ -193,7 +199,8 @@ def main() -> None:
     optimiseur = torch.optim.AdamW(reseau.parameters(), lr=arguments.taux, weight_decay=0.0)
     journal = {"modèle de départ": str(arguments.modele), "tâches jouées": len(jouees), "ratées ou à erreur": len(dures), "k": arguments.k,
                "température": arguments.temperature, "taux": arguments.taux, "poids imitation": arguments.poids_imitation,
-               "pénalité par pas": PENALITE, "seulement positifs": arguments.seulement_positifs, "itérations": []}
+               "pénalité par pas": PENALITE, "seulement positifs": arguments.seulement_positifs, "correctifs": correctifs,
+               "graine": arguments.graine, "itérations": []}
     gen = random.Random(arguments.graine)
     for it in range(arguments.iterations):
         t0 = time.perf_counter()
