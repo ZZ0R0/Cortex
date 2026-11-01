@@ -129,6 +129,40 @@ justes** (99,896 % des décisions) — le même chiffre que `v2o` sans générat
 100 % sauf la sorte (18 197 / 18 200), `noeud / rôle:argument` 52 / 56, `rang / rôle:argument` 30 / 36 (l'ordre des arguments, comme
 avant), `valeur / <inconnu>` 1 007 / 1 053 (les valeurs d'une clé de sous-but hors vocabulaire : `partie`).
 
+**CommitPackFT, dev forcé par l'enseignant** (14 415 actions, 67 967 décisions ; 6 époques ; 0,45 M en 632 s, 2,2 M en 671 s). Lecture d'une
+ligne : « morceau d'un texte libre » = à une décision de la tête texte (contexte `mot:texte`), le candidat de plus haut score est-il un des
+morceaux voulus ; « valeur / attr:nom » = la valeur du nom d'un nœud créé est-elle la bonne parmi les candidats (pointés et typés).
+
+| imitation sur le dev de CommitPackFT | 0,45 M avant (`commits-02m`) | **0,45 M typé** | 2,2 M avant | **2,2 M typé** |
+|---|---|---|---|---|
+| actions entièrement justes | 54,2 % | **55,0 %** | 60,3 % | **59,9 %** |
+| décisions justes | 78,3 % | 78,8 % | 81,6 % | 81,6 % |
+| sorte d'action | 80,9 % | 81,9 % | 84,2 % | 83,9 % |
+| type d'un `créer` | 51,3 % | 53,0 % | 61,7 % | 60,2 % |
+| valeur `nom` d'un nœud créé (`attr:nom`) | 60,6 % | 41,0 % (1 423) | — | 45,4 % |
+| valeur `texte` d'un littéral (`attr:texte`) | — | 63,0 % (728) | — | 64,7 % |
+| **morceau d'un texte libre** (`mot:texte`) | **19,1 %** | **26,4 %** (6 254) | **28,0 %** | **34,7 %** |
+| morceau de prose (`mot:prose`) | — | 13,4 % (679) | — | 19,9 % |
+| source d'une édition (`mot:éditer`) | — | 36,8 % (133) | — | 48,1 % |
+| coupe d'une édition (`mot:coupe`) | — | 27,1 % (133) | — | 29,3 % |
+
+Le morceau de texte libre passe de 19 à 26 % (0,45 M) et de 28 à 35 % (2,2 M) : loin de la cible > 80 %. La valeur `nom` d'un nœud créé
+tombe de 60,6 à 41,0 % : la liste a maintenant jusqu'à 382 candidats (portée, fichier, bibliothèque) au lieu de ~100, et le réseau de
+0,45 M ne distingue pas le bon nom parmi 160 noms de portée dont il ne voit que les jetons. Les 4 833 pointages typés des démonstrations
+sont donc payés deux fois : ils retirent du texte libre, mais le pointage lui-même est appris à 41–45 %. L'édition de littéral (133 cas
+au dev) est apprise à moitié (la source) et au quart (la coupe).
+
+### 1.4 — Pas 4 : les boucles fermées
+
+**Tâches fabriquées v2 (367 : dev 173 + test 194), pilote 0,41 M typé, imitation seule, chemin direct** (`code_boucle`, 8 ouvriers,
+503 s) : **320 / 367** — dev 152 / 173, test 168 / 194 ; paramètre 110 / 110, renommage 87 / 87, remplacement 31 / 33, nom mort 40 / 40,
+faute 43 / 82, ordre 9 / 15 ; 0 action hors du masque, 0 refusée par l'environnement. Les chiffres comparables d'avant : imitation seule
+0,41 M **311** (PLAN-REFLEXION §15.2), avec l'imitation corrective 322, avec le renforcement 325. **Pas de régression au niveau comparable
+(+9) ; la chaîne corrections + renforcement n'est PAS refaite** (les corrections `code-v2o-corrections-1` portent le trait `[nom_du_but]`
+seul et ne se mélangent pas aux nouvelles démonstrations ; la refaire = une boucle sur le train + le correcteur + un réentraînement,
+≈ 1 h ; le renforcement ne gagnait rien de mesurable, §15.10). Les deux traits reportés (`sous_tests`, `valeur_actuelle`) sont dans ces
+démonstrations ; la faute reste à 43 / 82 (le solveur : 45).
+
 (les sections suivantes sont remplies au fil du travail)
 
 ## 2. Le journal du travail
