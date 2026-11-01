@@ -294,10 +294,20 @@ def main() -> None:
     parser.add_argument("--processus", type=int, default=8, help="pytest à la fois")
     parser.add_argument("--sans-pytest", action="store_true")
     parser.add_argument("--deux-passes", action="store_true", help="les témoins écrivent deux fois : sorties identiques ?")
+    parser.add_argument("--sites", action="store_true", help="site par site, sur les sorties déjà écrites des `--systemes`")
     parser.add_argument("--tableau", action="store_true", help="les tableaux en markdown, depuis temoin-taches.resultats.json")
     parser.add_argument("--commits-simples", action="store_true", help="seulement le sous-ensemble des commits simples (rien n'est rejoué)")
     arguments = parser.parse_args()
     debut = time.time()
+    if arguments.sites:
+        controles = installer_le_gel()
+        chemin = MESURES / "temoin-taches.resultats.json"
+        resultats = json.loads(chemin.read_text(encoding="utf-8"))
+        for systeme in arguments.systemes:
+            resultats.setdefault(systeme, {})["sites"] = sites_justes(controles, systeme)
+            print(systeme, json.dumps(resultats[systeme]["sites"], ensure_ascii=False), flush=True)
+        chemin.write_text(json.dumps(resultats, ensure_ascii=False, indent=1), encoding="utf-8")
+        return
     if arguments.tableau:
         print(tableau_markdown(json.loads((MESURES / "temoin-taches.resultats.json").read_text(encoding="utf-8"))))
         return
@@ -389,6 +399,51 @@ def tableau_markdown(resultats: dict) -> str:
             sortie.append(f"| {s} | " + " | ".join(str(r[k]) for k in cles) + " | — " * (7 - len(cles)) + "|")
         sortie.append("")
     return "\n".join(sortie)
+
+
+def sites_justes(controles, systeme: str) -> dict:
+    """Site par site, pour paramètre, remplacement et renommage : chaque appel (ou occurrence) vérifié SEUL par la fonction de contrôle
+    du juge sur le texte que le système a produit (recomposé depuis ses éditions enregistrées), et la définition (ou l'enveloppe).
+    Exemple : une tâche paramètre à 4 appels dont le système a écrit la définition et 3 appels → 3 sites justes sur 4, 1 définition.
+    Pour les témoins et « rien » seulement (les systèmes dont les sorties gardent les éditions ; « référence » n'en garde pas)."""
+    from temoin.taches import morceaux_du_fichier
+    tok = charger_tokeniseur(CHEMIN_TOKENISEUR)
+    taches = {t["id"]: t for t in lire_taches(splits={"dev", "test"}) if t["origine"] == "jeu"}
+    c = Counter()
+    for ligne in (MESURES / f"temoin-taches.sorties-{systeme}.jsonl").open(encoding="utf-8"):
+        b = json.loads(ligne)
+        t = taches[b["id"]]
+        if t["famille"] not in ("paramètre", "renommage", "remplacement"):
+            continue
+        produits = {}
+        for f, es in zip(t["fichiers"], b.get("éditions") or [[] for _ in t["fichiers"]]):
+            morceaux, _ = morceaux_du_fichier(tok, f["avant"])
+            produits[f["chemin"]], _ = appliquer(f["avant"], morceaux, [[tuple(e) for e in m] for m in es])
+        env = EnvTexte(t, produits)
+        info = t["contrôle"]
+        if t["famille"] == "paramètre":
+            for site in info["sites"]:
+                ok, _ = controles.controle_sites(env, [int(site)], "sites", controles.passe_le_mot_cle(info["nom"], info["valeur"]))
+                c["paramètre : appels"] += 1
+                c["paramètre : appels justes"] += ok
+            c["paramètre : définitions"] += 1
+            c["paramètre : définitions justes"] += controles.controle_definition(env)[0]
+        elif t["famille"] == "remplacement":
+            for site in info["sites"]:
+                ok, _ = controles.controle_sites(env, [int(site)], "sites", controles.appelle(info["nouveau"]))
+                c["remplacement : appels"] += 1
+                c["remplacement : appels justes"] += ok
+            c["remplacement : enveloppes"] += 1
+            c["remplacement : enveloppes justes"] += controles.controle_enveloppe(env)[0]
+        else:
+            try:
+                apres = controles.identifiants(produits[info["fichier"]])
+            except Exception:  # noqa: BLE001 — un texte qui ne se découpe plus : aucune occurrence juste
+                apres = []
+            for rang in info["rangs"].values():
+                c["renommage : occurrences"] += 1
+                c["renommage : occurrences justes"] += (len(apres) == len(info["identifiants"]) and apres[rang][1] == info["nouveau"])
+    return dict(c)
 
 
 # ═══════════════════════════════ les commits les plus simples (sans rien rejouer) ═══════════════════════════════
