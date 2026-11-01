@@ -243,6 +243,29 @@ l'arbre d'avant, qui est celui d'après. Compté réussi par (3), à tort au sen
 
 **Une échouée au bon endroit** (Cortex, §1.6) : `commit:33be982:poc/ingestion/regles/lecteur_appris.py`, le littéral `"rs.rs.rs"` inventé.
 
+### 1.8 — Le pilote de 2,2 M (`pilote-commits-2m.pt`, mêmes démonstrations, 6 époques de 225 à 244 s)
+
+Imitation : dev forcé **60,3 % d'actions justes** (0,45 M : 54,2 %), décisions 81,6 % ; par décision : morceau de texte libre **28,0 %**
+(19,1 %), type d'un `créer` 61,7 % (51,3 %), sorte 84,2 % (80,9 %), nœud 85,7 % (79,2 %), partie 98,7 %.
+
+Boucle fermée sur Cortex (dev 169 / test 155 fichiers ; 329 s à 4 ouvriers via `lancer.sh`) :
+
+| | dev | test |
+|---|---|---|
+| (1) pytest vert | **0 / 39** | **0 / 40** |
+| (2) commits à arbre identique / (3) fichiers | 0 / 50 · 0 / 169 | 0 / 50 · 0 / 155 |
+| (4) faible : diffère et compile | **149 (88,2 %)** (0,45 M : 91) | **137 (88,4 %)** (85) |
+| bon endroit | 153 (90,5 %) (102) | 144 (92,9 %) (115) |
+| bonne fonction | 104 (61,5 %) (55) | 106 (68,4 %) (56) |
+| bon fichier (commit) / bonne fonction sur tous les fichiers | 44 / 15 (16 / 4) | 45 / 15 (13 / 3) |
+| actions hors du masque / refusées | 0 / 1 | 0 / 0 |
+| pas par fichier (médiane) · arrêtés par le temps | 53 · 0 (182 · 3) | 49 · 0 |
+| coût d'un pas (ms, médiane) ; réseau / état / fenêtre | 15,9 ; 61 / 21 / 15 % | 15,6 |
+
+Textes écrits (dev + test) : 3 706 valeurs (0,45 M : 19 912 — il crée 5 fois moins et ne boucle plus sur `lier`), 3 663 assemblées dont 497
+(13,6 %) existent dans le texte d'après. Le 2,2 M agit au bon endroit, change le fichier et le fait compiler neuf fois sur dix, en 50 pas ;
+il n'écrit toujours pas le code du commit.
+
 ## 2. Le journal du travail
 
 ### 2.1 — 11 h 45, l'état de départ
