@@ -1,0 +1,100 @@
+# PLAN-FUSION — fusionner le réseau et takalaya : le nœud et son vecteur comme unité d'échange (1ᵉʳ novembre 2026)
+
+État : **proposé** par l'assistant le 1ᵉʳ novembre 2026 au soir, en réponse au constat de l'utilisateur : « takalaya et le modèle sont
+très mal couplés ; ils passent par une interface délétère pour les capacités d'échange et de réflexion ». Rien n'est lancé tant que
+P1 (génération typée, `poc/pilote/`) n'a pas livré.
+
+Légende : `✅` fait · `🔸` proposé · `⬜` ouvert.
+
+# 1. Le couplage d'aujourd'hui, sur un pas réel
+
+Tâche : « ajouter le paramètre `strict` à `valeur_en_texte` et le passer à chaque appel ». À chaque pas :
+
+1. `code_etat.py` pose une dizaine de questions à takalaya (nœuds du calque courant, sorties, appelants, règles-nœuds, portée) ;
+   takalaya répond par des listes d'ids.
+2. Python **aplatit** en 50 à 600 « éléments pointables », chacun réduit à quelques traits écrits à la main (type, rôle, nature, « le nom
+   est dans le message », profondeur). Les liens entre éléments ne sont pas donnés : « l'appel n° 7 est dans la fonction n° 3 qui est dans
+   le fichier n° 1 » devient trois traits séparés.
+3. Le réseau (0,45 M) encode chaque élément depuis ses traits et son nom haché, attend sur la liste, note les actions candidates
+   (masquées par les règles-nœuds), argmax.
+4. L'action est exécutée dans takalaya ; le résultat revient en texte (« ok : fonction valeur_en_texte ») et redevient un élément.
+5. Entre deux pas, le réseau garde **un seul vecteur** (celui du candidat choisi) — la cause de la dégradation v1 du 1ᵉʳ novembre.
+
+Takalaya est un outil appelé par de la colle Python ; le réseau voit un instantané aplati reconstruit à chaque pas. Seule fusion
+réelle : le masque (les règles-nœuds sont les seules sorties légales). Ce qui est bon et conservé : le pointage, le masque, les
+versions, le juge, le monde B.
+
+# 2. La nouvelle communication : cinq pièces
+
+Chaque pièce est donnée avec ce qu'on aurait physiquement.
+
+## 2.1 — Le vecteur d'un nœud vit dans takalaya `🔸`
+
+Chaque nœud porte un **vecteur de base** (128 nombres en demi-précision), calculé depuis ce que takalaya sait du nœud (type, rôle,
+profondeur, rang, comptes de co-occurrence, forme) plus un petit résidu appris ; et, pendant une tâche, un **vecteur d'activation**
+stocké dans la version de la tâche. Sur le disque : un fichier de vecteurs à côté de chaque base de code (22 M de nœuds × 128 × 2 octets
+= 5,6 Go), lu en mmap ; dans la version de la tâche, les vecteurs des quelques milliers de nœuds touchés. Rembobiner la version
+rembobine la pensée.
+
+## 2.2 — Le voisinage se lit par lots `🔸`
+
+Une requête `neighbors(ids, familles, limite)` rend, pour 2 000 nœuds, leurs arêtes (rôle, cible) : `dans`, `contient`, appelants,
+lecteurs, tests qui couvrent, `alias`, `note`, `erreur`. Le graphe vu par le réseau est le graphe de takalaya. D101 (lots) en est la
+moitié ; le reste est à décider côté takalaya (§5).
+
+## 2.3 — Le réseau propage sur le graphe `🔸`
+
+Trois tours de propagation : à chaque tour, le vecteur d'un nœud est mis à jour depuis ceux de ses voisins, pondérés par le rôle de
+l'arête (attention par rôle). Cas concret : une fonction avec 12 appelants dans 4 fichiers. Aujourd'hui : 12 éléments portant le trait
+« appelant », rien ne les relie. Après trois tours : le vecteur de chaque appel dit « appel qui passe 3 arguments dans le fichier X » ;
+celui de la fonction agrège « 12 appels, dont 3 passent des mots-clés ». La décision se lit par produit scalaire entre un vecteur de
+requête et les vecteurs des nœuds : pointeur et masque inchangés, calculés depuis la structure.
+
+Coût : trois lectures par lots (~1 ms) et trois passages du réseau (~1 ms) : ~6 ms par pas (aujourd'hui 1,4 à 5 ms).
+
+## 2.4 — La sortie est une écriture, le résultat une lecture, sans texte entre `🔸`
+
+L'action crée un nœud dans la version ; takalaya l'exécute ; le nœud créé reçoit un vecteur au tour suivant. Les faits des exécuteurs
+(tests, erreurs, valeurs des variables — P4) et les notes (`noter` — P4) sont des nœuds, donc des vecteurs, donc visibles par
+propagation.
+
+## 2.5 — Rien n'est recalculé de zéro entre deux pas `🔸`
+
+Le calque d'activation persiste ; seul le voisinage modifié est repropagé. L'état est dans les nœuds, pas dans un vecteur de liaison :
+la classe de défauts « vecteur transmis du mauvais candidat » disparaît.
+
+# 3. Ce que ça apporte aux capacités sur le code
+
+| Capacité | Chiffre d'aujourd'hui | Mécanisme fusionné | Mesure |
+|---|---|---|---|
+| Trouver tous les endroits | pilote 110 / 110 (témoin 0 / 23 à N ≥ 8) | conservé, sans trait à la main | ≥ 325 / 367 sans trait |
+| Localiser une faute | faute 43 / 82 (solveur 45) | faits d'erreur = nœuds reliés aux lignes ; le nœud fautif est coloré par propagation | faute → 60 / 82 avec les démonstrations de réparation de P4 |
+| Produire la valeur neuve | 60 % des valeurs hors message et fichier ; borne trous 94,8 % | candidats de copie (`formes_proches`) = nœuds avec vecteurs ; le choix est appris | écart borne / réel sur les trous |
+| Tenir une tâche longue | ordre 12 / 15 ; commits > 20 ops : 0 | plan dans le graphe (notes, sous-calques, versions) relu par propagation | réussite en fonction du nombre d'opérations |
+| Accumuler la connaissance | tout dans 0,45 M de poids | vecteur de base appris une fois (P3, 1 M de trous) puis écrit dans la base ; réseau 1 à 5 M | transfert trous → commits ; éditabilité ≥ 99 / 100 |
+| Réfléchir plus longtemps | une trajectoire gloutonne | plus de tours, calque de travail plus large | réussite en fonction du nombre de tours |
+
+Risque principal : des vecteurs de base par nœud qui mémorisent (le 33,6 M du témoin apprenait son train par cœur dès la 5ᵉ époque).
+Parade : vecteur de base surtout structurel (comptes, forme), petit résidu appris, écart train / dev sur les trous mesuré à chaque
+entraînement.
+
+# 4. Le plan, dans l'ordre, avec la mesure de chaque pas
+
+- **F0 — l'ablation** `🔸` : le pilote actuel sans ses traits à la main (type, rôle et masque seulement) sur les 367 tâches ; si la
+  perte est faible, les traits ne sont pas le plafond et F2 vise d'abord la faute et la copie.
+- **F1 — takalaya** `🔸` : attribut vecteur par nœud (lecture / écriture par lots, mmap), `neighbors` par lots sur `Archive(s)`,
+  versions posées sur une archive (besoin déjà relevé par P3). Décisions D147+.
+- **F2 — l'encodeur par propagation** `🔸` : remplace l'aplatissement de `code_etat.py` ; tâches fabriquées ; cible 325 / 367 sans
+  aucun trait ; coût par pas ≤ 6 ms.
+- **F3 — erreurs et notes propagées** `🔸` : faits d'erreur et notes de P4 comme nœuds du calque de travail ; faute et ordre.
+- **F4 — le choix de la copie appris** `🔸` : sur les trous de P3, candidats `formes_proches` dans le calque de travail ; borne contre réel.
+- **F5 — vecteurs de base appris puis gelés** `🔸` : entraînement sur le million de trous, écriture dans les bases, mesure sur les
+  100 commits de Cortex et CommitPackFT ; écart train / dev.
+- **F6 — le nombre de tours** `🔸` : courbe réussite / tours sur les familles longues.
+
+# 5. Ce qu'il faut à takalaya (à décider en D147+)
+
+Un attribut binaire par nœud (vecteur), lu et écrit par lots, versionnable ; `neighbors(ids, familles, limite)` par lots sur
+`Takalaya`, `Archive`, `Archives` ; versions sur une archive mmap (copie sur écriture des tables touchées) ; `visible_names` avec
+exclusion d'un sous-arbre (P3). D137–D141 (lectures de calque sur `Archives`, index des formes, `search_words`, `parts_ordered`,
+`in_calque`) sont faits le 1ᵉʳ novembre.
