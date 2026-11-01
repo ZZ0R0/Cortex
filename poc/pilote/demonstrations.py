@@ -370,6 +370,19 @@ def follows_generiques(etat: Etat, requete: str, attendu: str, c: Counter, decis
     return False
 
 
+def la_table_a_une_valeur(etat: Etat, requete: str) -> bool:
+    """Vrai si `follow #n <relation de la table>` rend au moins une valeur par la table (`Executeur.suivre` : le nœud et toutes ses
+    graphies). Sert à reconnaître, dans une trajectoire de la politique sur les comptes génériques, un « none » qui n'en est pas un pour la
+    table (§16.8)."""
+    m = re.fullmatch(r"follow\s+([#$]\d+)\s+(.+)", requete.strip())
+    if not m or m.group(2).strip() not in CARTES:
+        return False
+    a = slot_du_repere(etat, m.group(1))
+    if a is None or etat.noeuds[a].valeur.noeud is None:
+        return False
+    return bool(etat.ex.suivre(etat.noeuds[a].valeur.noeud, m.group(2).strip()))
+
+
 def convertir(ex, dispo, tok, t: dict, session=None, relations=None) -> tuple[dict | None, Counter]:
     """Une trajectoire de référence → un enregistrement (voir le docstring du module) et ses comptes de couverture. Plan 2 : `session`
     porte la conversation (son tour déjà ouvert) ; `ex` peut être un `requetes.Lecteur` (une base à calques, `dispo` un
@@ -387,6 +400,13 @@ def convertir(ex, dispo, tok, t: dict, session=None, relations=None) -> tuple[di
         if etat.prose_generique and requete.startswith("follow "):
             c["pas follow de la référence"] += 1
             if attendu == "none" or attendu.startswith("error"):
+                if attendu == "none" and la_table_a_une_valeur(etat, requete):
+                    # §16.8 : la politique sur les comptes génériques n'a trouvé aucune sortie là où la table, qui étend le nœud à toutes
+                    # ses graphies, avait une valeur ; ce refus se prend dans un état que le pilote ne distingue pas de ceux où suivre une
+                    # graphie réussit (le premier pilote entraîné avec ces refus ne suivait plus les graphies) : la trajectoire est écartée,
+                    # comme les `follow` non exprimables de la politique de la table
+                    c["écartées : aucune sortie là où la table a une valeur"] += 1
+                    return None, c
                 c["sautés (résultat vide ou erreur)"] += 1
                 continue
             c["pas follow non vides"] += 1

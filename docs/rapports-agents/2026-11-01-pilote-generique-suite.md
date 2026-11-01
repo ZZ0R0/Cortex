@@ -120,8 +120,32 @@ valeur par des graphies que deux sorties n'atteignent pas) ; égalité en tête 
 démonstration n'a une décision prise sur d'autres comptes que ceux de la sortie suivie (« égalité en tête différente de la table » : 809
 au train avant, 0 après).
 
-**Le réentraînement** : `pilote-generique-politique-1m.pt`, la même recette (taille 1m, 8 époques, `--sans-table`, code × 6, part de carte
-0,25), en cours.
+**Un défaut de l'encodeur trouvé en route** (corrigé, commit `d5e5264`) : l'élément d'historique d'un `recall` porte en trait `parent`
+l'indice du fait relu + 1, dans une table de 66 entrées (`SLOTS_MAX + 2`) faite pour des slots. Deux tours de conversation du train
+relisent le fait n° 65 (une conversation a jusqu'à 73 faits) : l'entraînement s'arrêtait au premier lot sur « index out of bounds » (carte).
+Le trait est maintenant borné à la table (`modele.Encodeur.sequence`) ; aucune démonstration d'avant n'est changée (l'indice le plus haut y
+était 64).
+
+**Le premier réentraînement (v1, `pilote-generique-politique-1m.v1.pt`)** : la même recette (taille 1m, 8 époques, `--sans-table`, code × 6,
+part de carte 0,25), 375 940 démonstrations, meilleure validation 0,00618 (époque 6). Il fait MOINS bien que le pilote sans table d'avant :
+
+| dev (12 576, monde B) | table | sans table (28 oct.) | **v1 sur la politique générique** |
+|---|---|---|---|
+| exact | 8 493 (67,5 %) | 8 367 (66,5 %) | 8 302 (66,0 %) |
+| exact sur chemin / précision | 97,6 % / 89,1 % | 95,5 % / 88,2 % | 94,8 % / 89,8 % |
+| refus justifiés / injustifiés (oracle de la table) | 2 941 / 108 | 2 768 / 324 | 2 865 / 465 |
+
+Il est à 200 questions de son plafond (8 502), le pilote d'avant à 44 du sien. Lu sur les réponses : des 225 questions où sa politique
+répond juste et où il refuse, 102 refusent juste après `parent/enfant/pere` (l'ancien : 36), 45 après `conjoint/epoux/epoux`, 25 après
+`parent/enfant/mere` ; la politique y suivait une graphie du nœud atteint. Exemple réel : « Where was the mother of Francis Ii Of France
+born? » — la politique : `parent/enfant/mere` → Catherine de' Medici, `precise`, `lieu_naissance` ; le pilote v1 : `parent/enfant/mere`,
+puis « I don't know where Catherine de' Medici was born ». La cause retenue : la politique générique enseigne environ 1 700 refus (train :
+1 692 `follow` « none » où la table avait une valeur) précisément sur des nœuds riches en graphies — la table y trouvait la valeur en étendant
+le nœud à toutes ses graphies, les sorties en deux pas non. Ces refus se prennent dans des états que le pilote ne distingue pas de ceux où
+suivre une graphie réussit : il a appris à moins suivre les graphies. Avant, ces trajectoires n'étaient pas converties (non exprimables).
+
+**La v2** : ces trajectoires sont écartées de la conversion (`demonstrations.la_table_a_une_valeur` : un « none » de la politique générique
+qui est une valeur pour la table) ; trajectoires inchangées ; démonstrations reconverties, pilote réentraîné (en cours).
 
 ## 3. Pas 3 — la relecture des dialogues avec les noms de la table (fait)
 
