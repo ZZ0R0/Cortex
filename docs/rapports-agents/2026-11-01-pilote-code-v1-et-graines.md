@@ -219,3 +219,37 @@ sont en vigueur à l'exécution par `code_correcteur.appliquer_correctifs` (§2.
    sur la ligne d'un nœud, « son fichier est sous `poc/tests/` ». Ils changent les lignes de l'état : démonstrations et entraînement à
    refaire.
 4. **`code_rapide`** — la fusion des appels (§6).
+
+## 6. Le p95 du pas
+
+**De quoi on parle.** Un pas = l'environnement rend la fenêtre et le masque, le pilote en fait son état (`code_etat.Etat`, les listes du
+`Constructeur`), le réseau choisit l'action décision par décision (`code_rapide`), l'environnement l'exécute. Mesure du 30 octobre (60
+tâches du dev v2, 4 ouvriers) : total médiane 5,01 ms, **p95 8,3 ms**.
+
+**Ce qui fait le p95** (les 136 pas au-dessus du p95 de cette mesure, contre les 2 569 autres) : ce sont surtout des `lire` (62) et des
+`ouvrir_sous_tâche` (43) — des pas où la fenêtre change de nœud ; l'état du pilote y coûte **4,7 ms** (1,3 ailleurs) et le réseau 4,6
+(2,2), pour 5,5 décisions (4,1). Profil d'une boucle fermée dans un seul processus (12 tâches du dev, 994 pas, cProfile) : dans
+`agir_rapide` (11,1 ms par pas sous le profileur), `Etat.__init__` 4,0 ms dont `ligne_de_noeud` 2,9 (19 lignes refaites par pas, qui
+appellent `env.parties` 8 fois par pas : 2,7 ms), `sortes_permises` 1,9 ms (la première décision de chacune des 15 sortes), le réseau
+(`pas` 1,8 + `scorer` 2,2) ~4 ms. **Le levier du p95 est l'état du pilote (Python, `code_etat.py`), pas le nombre d'appels du réseau.**
+
+**La fusion des appels du réseau** (proposée pour `code_rapide.py`, non appliquée ; prototype mesuré par substitution à l'exécution) :
+
+1. `_norme` : `torch.layer_norm(x, (d,), None, None, eps, False)` au lieu de `F.layer_norm` (son enveloppe Python) — même noyau ;
+2. `_gelu` : `torch._C._nn.gelu` au lieu de `F.gelu` — même noyau ;
+3. `PasNumpy._vecteurs` : `np.minimum(np.maximum(rang, 0), RANGS - 1)` au lieu de `np.clip` (l'enveloppe Python `_clip`, ~18 µs) ;
+4. `PasNumpy.requete` pour une seule décision (P = 1, le cas courant) : ni masque ni `np.tril`.
+
+Mesures : **0 décision différente au bit près** (scores et vecteurs) sur 6 873 décisions de 2 000 pas du dev v2 ; boucle fermée sur 60
+tâches du dev, deux fois avec et deux fois sans, en alternance : **0 trajectoire différente** (3 104 pas, 58 / 60 chaque fois). Le gain :
+réseau seul, temps processeur du fil, 6 tours alternés sur 2 000 pas, machine à une charge de 80 à 140 (d'autres chantiers) : médiane
+3 100 → 3 027 µs (−2,4 %), p95 7 120 → 6 757 (−5 %) ; en temps réel, sur une machine à charge 25 à 45 : médiane 3 503 → 3 243 µs
+(−7 %). En boucle fermée la charge (33 à 130 pendant les quatre passes) domine tout : le total y varie de 5,9 à 15,2 ms d'une passe à
+l'autre ; le rapport réseau / fenêtre-et-masque (qui retire la charge commune) passe de 1,80 et 1,59 (sans) à 1,75 et 1,40 (avec).
+**Conclusion : la fusion à nombres identiques ôte quelques pour cent du réseau, soit 1 à 3 % du pas ; elle ne change pas le p95.**
+Fusionner davantage (la norme, l'attention et le GELU écrits autrement, un encodeur d'une couche) change les nombres au dernier chiffre
+ou le modèle, donc des trajectoires : hors de la consigne.
+
+**Propositions pour le p95** (dans `code_etat.py`, non appliquées) : garder la ligne entière d'un nœud tant que ni la version (ses
+parties) ni la vue (son rôle et son rang dans le nœud en cours) n'ont changé, au lieu de la refaire chaque pas (19 lignes, 8 lectures
+`env.parties` par pas) ; calculer la première décision d'une sorte seulement quand le masque la permet et qu'elle n'est pas triviale.
