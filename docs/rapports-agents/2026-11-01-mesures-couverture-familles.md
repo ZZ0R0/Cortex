@@ -409,4 +409,4 @@ collection et l'ajout d'argument, qui couvrent ensemble 49,7 % des commits en do
 - Tests : `cd poc && ../.venv/bin/python -m pytest tests/test_mesures_couverture_code.py tests/test_mesures_familles_commits.py -q` →
   9 verts (trois commits réels de CommitPackFT dev classés à la main : 16420, 1180, 605 ; les trois familles du plan 3 sur des commits
   écrits pour le test).
-- Commits : `ebd7a8d` (code et tests), puis ce rapport et PLAN-INTELLIGENCE §4.
+- Commits : `ebd7a8d` (code et tests), `10eb643` (ce rapport et PLAN-INTELLIGENCE §4).
