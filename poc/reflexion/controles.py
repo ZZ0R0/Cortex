@@ -413,6 +413,21 @@ CADRES_TRACES = 8           # au plus 8 cadres de la trace (les plus profonds) p
 LOCALES_TRACEES = 20        # au plus 20 variables locales du point d'échec
 
 
+_CONTENUS: dict[tuple, str] = {}
+
+
+def contenu_de_la_copie(copie: Path) -> str:
+    """L'empreinte des fichiers d'une copie hors de `data/reflexion/` (le petit projet d'un test) : deux sessions de pytest peuvent donner
+    le même dossier temporaire (`…/projet2`) à deux projets différents ; sans le contenu dans la clé, la ligne de base de l'un servait à
+    l'autre (trouvé le 1ᵉʳ novembre : « pytest : ok — réussi 2, échoué 2 » dans la suite complète). Gardée par (chemin, nombre de
+    fichiers, dates)."""
+    fichiers = sorted(f for f in Path(copie, "poc").rglob("*.py") if "__pycache__" not in f.parts)
+    signe = (str(Path(copie).resolve()), len(fichiers), sum(f.stat().st_mtime_ns for f in fichiers))
+    if signe not in _CONTENUS:
+        _CONTENUS[signe] = empreinte({str(f.relative_to(copie)): f.read_text(encoding="utf-8", errors="replace") for f in fichiers})
+    return _CONTENUS[signe]
+
+
 def lancer_pytest(copie: Path, textes: dict[str, str], cibles: list[str], delai: int = 600, trace: bool = False) -> dict:
     """pytest dans une copie de `copie/poc` où chaque fichier de `textes` (chemin « poc/… » → texte) est écrit ; rend les verdicts par test
     (junit), la dernière ligne de pytest, la durée, et l'empreinte (textes + cibles). Gardé sur le disque par empreinte.
@@ -423,7 +438,8 @@ def lancer_pytest(copie: Path, textes: dict[str, str], cibles: list[str], delai:
     textes = {c: x for c, x in textes.items() if not ((copie / c).exists() and (copie / c).read_text(encoding="utf-8") == x)}
     # une copie hors de `data/reflexion/` (le petit projet d'un test) entre dans l'empreinte : deux projets aux mêmes noms de fichiers
     # n'ont pas les mêmes tests ; les instantanés et les commits gardent l'empreinte du jeu v1 (son cache sert encore)
-    hors = {} if Path(copie).resolve().is_relative_to(DOSSIER.resolve()) else {"\0copie": str(Path(copie).resolve())}
+    hors = {} if Path(copie).resolve().is_relative_to(DOSSIER.resolve()) else {"\0copie": str(Path(copie).resolve()),
+                                                                               "\0contenu de la copie": contenu_de_la_copie(copie)}
     marque = empreinte({**textes, "\0cibles": " ".join(cibles), **hors, "\0module des tests": MODULE_DES_TESTS.name,
                         **({"\0greffon de trace": VERSION_DU_GREFFON} if trace else {})})
     cache = CACHE_PYTEST / f"{marque}.json"
