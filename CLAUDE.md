@@ -300,7 +300,20 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    casse plus qu'il ne corrige (plus de la moitié des fichiers touchés ne compilent plus, 6 000 à 13 000 jetons écrits par fichier) ; la
    taille n'aide pas (le 33,6 M apprend le train par cœur dès la 5ᵉ époque). **Sur les 100 commits de Cortex, aucun système ne réussit :
    cette mesure ne sépare pas takalaya du texte.** Suite lancée le 1er novembre à 15 h 50 : le témoin texte sur les tâches fabriquées du
-   plan 3 (où le pilote réussit 325 / 367) et sur les commits les plus simples. **Règle de ressources
+   plan 3 (où le pilote réussit 325 / 367) et sur les commits les plus simples.
+   **`docs/PLAN-INTELLIGENCE.md` (proposé le 1er novembre, 16 h, sur demande de l'utilisateur : isoler ce qui rend les grands modèles
+   aptes à coder et le transposer dans takalaya à petite taille)** : sept ingrédients (connaissance des bibliothèques → calques de code ;
+   contexte long → calque de travail ; génération par la grammaire → créer un nœud du type accepté par la règle-nœud, trous remplis par
+   pointage et copie de forme ; hypothèse / tests / retour → K versions, tests en faits, démonstrations de mutation-réparation ;
+   valeurs d'exécution en faits ; demande → famille + clés + tests comme spécification ; préentraînement → remplissage de trous au
+   niveau des nœuds) ; taille 5 à 30 M à mesurer ; pas M1, M2 (faits), P1 à P5 (en attente de validation). **M1 et M2 mesurés
+   (`2026-11-01-mesures-couverture-familles.md`, `poc/mesures/couverture_code.py`, `familles_commits.py`, 9 tests)** : valeurs neuves
+   atteignables sans lettre libre (portée, bibliothèque, copie de forme, message, nom nouveau) **80,4 % dev / 81,6 % test / 78,8 % Cortex
+   (seuil 85 % non atteint ; copie « ancrée » 75,5 %)** ; l'irréductible (19,6 %) est à 67 % des chaînes, littéraux édités, commentaires et
+   docstrings ; noms pointables à 98 % ; fichiers entièrement couverts 39 % (CommitPackFT), 2,4 % (Cortex). Familles : 12 sortes
+   dominantes couvrent 80 % des 2 000 commits ; les familles du plan 3 en couvrent 2,0 % ; le verbe du message ne fixe pas la sorte.
+   Conséquences inscrites au plan : P1 ajoute l'édition de littéral et une tête de prose hors chemin critique ; P2 ingère aussi les
+   paquets tiers et les modules du dépôt. **Règle de ressources
    (incidents du 1er novembre, 13 h 40 et 14 h 15)** : tout calcul parallèle lancé par un agent passe par `poc/lancer.sh` (OMP /
    OPENBLAS / MKL_NUM_THREADS=1) et se borne à 8 ouvriers quand d'autres agents calculent — 48 ouvriers de renforcement à 1,9 Go ont mis la
    machine à 49 Go de swap ; 23 ouvriers sans borne de fils ont porté la charge à 325.

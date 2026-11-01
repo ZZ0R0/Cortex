@@ -72,8 +72,13 @@ forme de nœuds typés avec leurs rôles, et le schéma porte 1 550 règles-nœu
 chaque type admet. **La grammaire est déjà dans la base.** Au lieu de « écrire du texte », l'action devient « créer un nœud de type T
 dans le rôle R », et takalaya ne propose que les types que la règle du parent accepte. Les trous d'un nœud se remplissent par pointage
 : un identifiant pointe un nom visible dans la portée (`resolve_name`), un littéral pointe un mot du message, un sous-arbre entier se
-copie d'un nœud de même forme (§2.1). Le seul texte vraiment libre qui reste est un **nom nouveau** (une variable `logger`, une
-fonction `parse_args`) : court, et le modèle peut le dériver du message ou du nom pointé.
+copie d'un nœud de même forme (§2.1). Ce qui reste libre, **mesuré par M1 le 1ᵉʳ novembre** (rapport
+`2026-11-01-mesures-couverture-familles.md`) : un **nom nouveau** (une variable `logger`, une fonction `parse_args` ; 10 % des valeurs
+neuves), et — ce que la première version de ce paragraphe oubliait — **les littéraux et la prose** : chaînes neuves, édition d'un
+littéral voisin (`'0.2.0.dev1'` depuis `'0.2.0.dev0'`), commentaires et docstrings font 67 % de l'irréductible. D'où deux opérations
+à ajouter à la génération typée : **éditer un littéral existant** (+4,3 points sur CommitPackFT dev) et **écrire de la prose** par une
+tête texte séparée, hors du chemin critique (hors prose, la couverture passe de 80,4 à 83,3 % sur le dev et à 85,1 % sur le test).
+Les noms, eux, sont pointables à 98 %.
 
 Cas concret : écrire `logger = logging.getLogger(__name__)` devient 6 décisions typées — `affectation` (accepté par `module`),
 cible `nom` texte neuf `logger`, valeur `appel`, fonction `attribut` dont objet pointe `logging` (import visible) et attribut pointe
@@ -169,10 +174,15 @@ Chaque pas donne un chiffre avant tout code lourd. Les deux premiers ne dépende
   **Résultat** : sur 2 000 commits, 12 sortes dominantes couvrent 80 % (ensembles exacts de sortes : 262 familles pour 80 %) ; les
   familles `paramètre` / `renommage` / `remplacement` du plan 3 couvrent 2,0 % ; 767 / 2 000 commits ont toutes leurs valeurs en (a)–(e).
 - **P1 — la génération typée** `⬜` : remplacer la tête texte par « créer un nœud de type accepté » + pointage des trous + copie de
-  forme ; mesure : imitation du morceau sur tâches fabriquées et CommitPackFT (cible > 80 %) ; boucle fermée sur les 100 commits de
-  Cortex (cible : > 0 pytest vert, premier chiffre non nul).
-- **P2 — la base de connaissance de code** `⬜` : ingérer la bibliothèque standard, les modules importés par Cortex et CommitPackFT, et
-  les fichiers de CommitPackFT en calques ; `chercher … in corpus` ; mesure : (b)+(c) de M1 après ingestion.
+  forme + **édition d'un littéral existant** (M1 : +4,3 points) ; la prose (commentaires, docstrings, chaînes neuves) reste à une tête
+  texte séparée, jouée en dernier et jamais sur le chemin du test ; mesure : imitation du morceau sur tâches fabriquées et CommitPackFT
+  (cible > 80 %) ; boucle fermée sur les 100 commits de Cortex (cible : > 0 pytest vert, premier chiffre non nul) ; la part des 12 sortes
+  dominantes de M2 que la génération typée sait écrire.
+- **P2 — la base de connaissance de code** `⬜` : ingérer la bibliothèque standard, **les paquets tiers et les modules du dépôt** (M1 :
+  192 valeurs irréductibles du dev sont des noms importés tiers ou du dépôt, 52 des attributs tiers comme `models.CharField`), les
+  modules importés par Cortex et CommitPackFT, et les fichiers de CommitPackFT en calques ; `chercher … in corpus` ; mesure : (b)+(c) de
+  M1 après ingestion, avec la copie « ancrée » (une autre feuille égale) comme chiffre honnête (75,5 % aujourd'hui, contre 80,4 % en
+  borne haute).
 - **P3 — le remplissage de trous à grande échelle** `⬜` : générateur de tâches depuis le corpus (cible 1 M de tâches), entraînement à
   2 / 8 / 30 M, mesure du plateau (§3).
 - **P4 — hypothèse, tests, retour** `⬜` : K versions par tâche, tests comme faits, rembobinage ; démonstrations de mutation et de
