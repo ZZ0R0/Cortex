@@ -71,9 +71,9 @@ class Pilote:
         self.alphabet, self.tok = alphabet, tok
         self.rapide = None
         self.graphe = "graphe" in self.traits or bool(getattr(reseau, "config", {}).get("graphe"))
-        if self.graphe:                                 # l'encodeur par propagation : son inférence (torch) ; « incremental » : le cache
-            from pilote.code_graphe import RapideGraphe   # des vecteurs (mesuré plus lent que la propagation complète, rapport F2 §2.5)
-            self.rapide = RapideGraphe(reseau, incremental=(rapide == "incremental"))
+        if self.graphe:                                 # l'encodeur par propagation : numpy (défaut), torch (« complet »), ou torch avec le
+            from pilote.code_graphe import RapideGraphe, RapideGrapheNumpy   # cache des vecteurs (« incremental » : plus lent, rapport F2 §2.5)
+            self.rapide = RapideGrapheNumpy(reseau) if rapide == "numpy" else RapideGraphe(reseau, incremental=(rapide == "incremental"))
         elif rapide:
             from pilote.code_rapide import Rapide, RapideNumpy
             self.rapide = Rapide(reseau) if rapide == "torch" else RapideNumpy(reseau)

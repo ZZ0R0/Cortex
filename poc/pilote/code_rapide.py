@@ -241,9 +241,9 @@ class RapideNumpy:
         self.bits = (2 ** np.arange(DRAPEAUX)).astype(np.int64)
         self.decalage = (np.arange(CATEGORIES) * TAILLE_CATEGORIE).astype(np.int64)
         self.cls = n(r.cls)
-        self.tetes = r.encodeur.layers[0].self_attn.num_heads
+        self.tetes = r.decodeur.layers[0].self_attn.num_heads
         self.enc = []
-        for c in r.encodeur.layers:
+        for c in (r.encodeur.layers if hasattr(r, "encodeur") else []):       # un `PiloteGraphe` n'a pas d'encodeur transformeur
             self.enc.append({"n1_qkv": _replier(ln(c.norm1), (n(c.self_attn.in_proj_weight).T.copy(), n(c.self_attn.in_proj_bias))),
                              "o": lin(c.self_attn.out_proj), "n2_l1": _replier(ln(c.norm2), lin(c.linear1)), "l2": lin(c.linear2)})
         self.fin_encodeur = ln(r.fin_encodeur)

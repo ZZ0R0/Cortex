@@ -863,3 +863,72 @@ class RapideGraphe:
             else:
                 self.vecteurs.toucher(cles[t - 1])
         return tours
+
+
+# ═══════════════════════════════ la même inférence en numpy ═══════════════════════════════
+
+class RapideGrapheNumpy:
+    """`RapideGraphe` en numpy (voir `code_rapide.RapideNumpy` : pour un petit réseau, un appel torch coûte 5 à 30 µs, le calcul moins d'une) :
+    les lignes plongées et le décodeur de `RapideNumpy` (`PasNumpy`), la propagation complète écrite en numpy (segment-softmax par
+    `np.maximum.at` / `np.add.at`). Mêmes nombres que `PiloteGraphe` aux arrondis près (vérifié à 1e-4 par le test)."""
+
+    def __init__(self, r: PiloteGraphe):
+        from pilote.code_rapide import RapideNumpy
+        self.r = r
+        self.q = RapideNumpy(r)                              # les lignes, `hors`, le décodeur, les candidats
+        self.d = r.d
+        n = lambda t: t.detach().float().numpy().copy()  # noqa: E731
+        lin = lambda m: (n(m.weight).T.copy(), n(m.bias))  # noqa: E731
+        ln = lambda m: (n(m.weight), n(m.bias), m.eps)  # noqa: E731
+        self.tours = [{"n1": ln(t.norme1), "q": lin(t.q), "k": lin(t.k), "v": lin(t.v), "o": lin(t.o), "role_k": n(t.role_k.weight),
+                       "role_v": n(t.role_v.weight), "rang": n(t.rang.weight), "n2": ln(t.norme2), "l1": lin(t.dense[0]), "l2": lin(t.dense[2]),
+                       "tetes": t.tetes} for t in r.tours]
+        self.compteurs = {"nœuds": 0, "recalculés": 0, "pas": 0, "rembobinés": 0}
+
+    def rembobiner(self, etape: int) -> None:
+        pass
+
+    def pas(self, lignes: np.ndarray, etat: EtatGraphe | None = None, etape: int = 0):
+        from pilote.code_rapide import PasNumpy, _gelu, _ln
+        r, q = self.r, self.q
+        T = lignes.shape[0] + 1
+        d = self.d
+        x = np.concatenate([q.cls[None], q.plonger(lignes)], 0).astype(np.float32)
+        a = etat.aretes_tableau(r.role_id).astype(np.int64) if etat is not None else np.zeros((0, 4), dtype=np.int64)
+        # les arêtes du calque (indices + 1 : le résumé en 0), `soi` sur chaque nœud, `résumé` de chaque nœud vers 0
+        idx = np.arange(T)
+        src = np.concatenate([a[:, 0] + 1, idx, idx[1:]])
+        dst = np.concatenate([a[:, 1] + 1, idx, np.zeros(T - 1, dtype=np.int64)])
+        role = np.concatenate([np.minimum(a[:, 2], r.RESUME), np.full(T, r.SOI), np.full(T - 1, r.RESUME)])
+        rang = np.concatenate([np.clip(a[:, 3], 0, RANGS - 1), np.zeros(T, dtype=np.int64), np.zeros(T - 1, dtype=np.int64)])
+        M = src.shape[0]
+        for t in self.tours:
+            h = t["tetes"]
+            hd = d // h
+            xn = _ln(x, *t["n1"])
+            qd = (xn @ t["q"][0] + t["q"][1])[dst]
+            ks = (xn @ t["k"][0] + t["k"][1])[src] + t["role_k"][role] + t["rang"][rang]
+            vs = (xn @ t["v"][0] + t["v"][1])[src] + t["role_v"][role]
+            s = (qd * ks).reshape(M, h, hd).sum(-1) * np.float32(1.0 / math.sqrt(hd))
+            mx = np.full((T, h), -1e9, dtype=np.float32)
+            np.maximum.at(mx, dst, s)
+            e = np.exp(s - mx[dst])
+            z = np.zeros((T, h), dtype=np.float32)
+            np.add.at(z, dst, e)
+            al = e / np.maximum(z[dst], 1e-9)
+            agg = np.zeros((T, h, hd), dtype=np.float32)
+            np.add.at(agg, dst, al[:, :, None] * vs.reshape(M, h, hd))
+            x = x + agg.reshape(T, d) @ t["o"][0] + t["o"][1]
+            x = x + _gelu(_ln(x, *t["n2"]) @ t["l1"][0] + t["l1"][1]) @ t["l2"][0] + t["l2"][1]
+        H = _ln(x, *q.fin_encodeur).astype(np.float32)
+        self.compteurs["pas"] += 1
+        self.compteurs["nœuds"] += T
+        self.compteurs["recalculés"] += T
+        memoire = []
+        h = q.tetes
+        hd = d // h
+        for c in q.dec:
+            kv = H @ c["kv"][0] + c["kv"][1]
+            k, v = kv[:, :d], kv[:, d:]
+            memoire.append((k.reshape(T, h, hd).transpose(1, 0, 2).copy(), v.reshape(T, h, hd).transpose(1, 0, 2).copy()))
+        return PasNumpy(q, H, memoire)

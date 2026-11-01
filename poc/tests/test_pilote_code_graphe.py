@@ -158,6 +158,35 @@ def test_la_propagation_est_deterministe_et_l_incrementale_egale_la_complete(out
         env.fermer()
 
 
+def test_l_inference_numpy_rend_les_vecteurs_du_modele(outils):
+    """`RapideGrapheNumpy` (propagation et décodeur en numpy) rend l'état encodé de `PiloteGraphe` à 1e-4, et les mêmes scores de candidats
+    que `RapideGraphe` (torch) sur une décision."""
+    import torch
+    from pilote.code_etat import K
+    from pilote.code_graphe import EtatGraphe, RapideGraphe, RapideGrapheNumpy
+    env = environnement(outils)
+    try:
+        v, j = outils["vocabulaire"], outils["jetons"]
+        r = reseau(outils)
+        obs = env.observer()
+        etat = EtatGraphe(env, obs, v, j, TRAITS)
+        lignes = np.array(etat.lignes(), dtype=np.int32)
+        a = torch.as_tensor(etat.aretes_tableau(r.role_id)).long()
+        with torch.inference_mode():
+            H, _ = r.preparer(torch.as_tensor(lignes).long(), torch.zeros((0, lignes.shape[1]), dtype=torch.long), a)
+        pn = RapideGrapheNumpy(r).pas(lignes, etat, 0)
+        assert float(np.abs(pn.H - H[0].numpy()).max()) < 1e-4
+        pt = RapideGraphe(r, incremental=False).pas(lignes, etat, 0)
+        cands = np.array([[k, 0, 0, -1] for k in range(min(8, len(etat.elements)))], dtype=np.int64)
+        pn.ajouter(K["sorte"], 0, None)
+        pt.ajouter(K["sorte"], 0, None)
+        sn, _ = pn.scorer(cands)
+        st, _ = pt.scorer(cands)
+        assert float(np.abs(np.asarray(sn) - st.numpy()).max()) < 1e-3, (sn, st)
+    finally:
+        env.fermer()
+
+
 def test_le_rembobinage_des_vecteurs():
     from pilote.code_graphe import Vecteurs
     vs = Vecteurs()
