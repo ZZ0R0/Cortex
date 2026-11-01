@@ -81,10 +81,13 @@ def alphabet(tok, textes: list[str], k: int = JETONS_LIBRES) -> dict[int, str]:
 # ═══════════════════════════════ les masques ═══════════════════════════════
 
 def sorte_du_litteral(constructeur: Constructeur) -> str | None:
-    """La `sorte` déjà choisie pour le littéral en cours de création (ou rien)."""
+    """La `sorte` déjà choisie pour le littéral en cours de création ; dans une copie (`op:copier`), celle de la source si elle n'est pas
+    changée (une copie garde les attributs de sa source : le masque du `texte` suit la sorte du littéral copié) ; rien sinon."""
     for cle, c in constructeur.etat_machine.get("valeurs", []):
         if cle == "sorte":
             return c.texte
+    if constructeur.sorte == "op:copier" and constructeur.choix and constructeur.choix[0].cle[0] == "noeud":
+        return next((x for a, x in constructeur.attributs(constructeur.choix[0].cle[1]) if a == "sorte"), None)
     return None
 
 

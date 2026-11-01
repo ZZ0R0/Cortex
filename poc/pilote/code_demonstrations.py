@@ -129,16 +129,28 @@ def en_tableaux(etat, sortes: list[str], sorte: str | None, decisions, vocabulai
         cands = []
         for c in d.candidats:
             h = -1
-            if c.noeud_hors is not None:
+            ligne = c.hors(etat)
+            if ligne is not None:
                 h = len(hors)
                 hors.append(c.noeud_hors)
-                lignes_hors.append(etat.ligne_de_noeud(c.noeud_hors, role=c.role_hors))
+                lignes_hors.append(ligne)
             cands.append((c.element, vocabulaire.id(c.symbole), c.rang, h))
         sortie.append((K[d.sorte], vocabulaire.id(d.contexte), np.array(cands, dtype=np.int32).reshape(-1, 4), list(cibles)))
     return {"lignes": np.array(etat.lignes(), dtype=np.int32),
             "hors": np.array(lignes_hors, dtype=np.int32).reshape(-1, len(etat.elements[0].ligne)),
             "sortes": [vocabulaire.id(f"sorte:{s}") for s in sortes],
             "sorte": sortes.index(sorte) if sorte in sortes else -1, "decisions": sortie}
+
+
+def constructeur_de(env, etat, traits: frozenset, alphabet: dict | None = None, tok=None):
+    """Le constructeur des actions pour ces traits : `ConstructeurTypee` (les valeurs typées, `code_typee.py`) avec le trait `typee` —
+    avec la tête texte si l'alphabet et le tokeniseur sont donnés (les commits), sans texte libre sinon (les tâches fabriquées) ;
+    `Constructeur` autrement."""
+    if "typee" in traits:
+        from pilote.code_typee import ConstructeurTypee
+        return ConstructeurTypee(env, etat, alphabet, tok)
+    from pilote.code_etat import Constructeur
+    return Constructeur(env, etat)
 
 
 def erreur_injectee(env, tache: dict, action: str, etat_tache: dict) -> bool:
@@ -180,13 +192,13 @@ class EnregistreurDuPilote:
         self.temoin = True
 
     def faire(self, action: str) -> str:
-        from pilote.code_etat import Constructeur, Etat, cles_de_l_action, suivre
+        from pilote.code_etat import Etat, cles_de_l_action, suivre
         env = self.env
         obs = env.observer()
         exclu = None
         try:
             etat = Etat(env, obs, self.v, self.j, self.traits)
-            c = Constructeur(env, etat)
+            c = constructeur_de(env, etat, self.traits)
             sortes = c.sortes_permises()
             sorte, cles = cles_de_l_action(env, action)
             decisions, raison = suivre(c, sorte, cles)

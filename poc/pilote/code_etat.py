@@ -74,7 +74,10 @@ SORTES_EXCLUES = ("op:attribut", "op:texte")
 SORTES_CONNUES = ("lire", "appelants", "lecteurs", "chercher", "ouvrir_sous_tâche", "rendre", "essayer", "rembobiner", "lancer_tests",
                   "op:créer", "op:créer_calque", "op:lier", "op:délier", "op:remplacer", "op:renommer",
                   "appelés", "membres", "op:copier")
-MOTS = ("FIN", "SEUL", "in", "fichiers", "portées", "fait", "échec", "lu", "non_lu", "après", "nom")
+MOTS = ("FIN", "SEUL", "in", "fichiers", "portées", "fait", "échec", "lu", "non_lu", "après", "nom",
+        "texte", "prose", "éditer", "coupe", "résolu")           # les mots de la génération typée (`code_typee.py`), ajoutés le 1ᵉʳ novembre
+# les origines d'une valeur typée (`code_typee.py`) : d'où vient un candidat de valeur quand il n'est ni du but ni visible
+ORIGINES = ("portée", "neuf", "fichier", "bibliothèque", "message")
 VERDICTS = ("ok", "erreur", "échec", "rien")
 VERIFICATIONS = ("contrôle", "compilation", "pytest")
 NOEUDS_DU_BUT = {"cible", "site", "symbole"}
@@ -178,6 +181,8 @@ def amorcer(vocabulaire: Vocabulaire, env) -> None:
             vocabulaire.id(f"attr:{r.removeprefix('attribut:')}" if r.startswith("attribut:") else f"rôle:{r}")
     for m in MOTS:
         vocabulaire.id(f"mot:{m}")
+    for o in ORIGINES:
+        vocabulaire.id(f"origine:{o}")
     for v in VERDICTS:
         vocabulaire.id(f"verdict:{v}")
     for v in VERIFICATIONS:
@@ -327,6 +332,8 @@ class Etat:
             d |= D_FICHIER_DE_LA_RACINE
         age, verdict = c["retours"].get(n, (0, None))
         profondeur_vue = 3 if n == env.courant else (2 if "/" in role else 1 if role else 0)
+        if "sous_tests" in self.traits and fichier is not None and self.sous_tests(fichier):
+            profondeur_vue += 32           # le trait « son fichier est sous poc/tests/ » (PLAN-REFLEXION §15.8), dans la même catégorie
         return self.ligne(genre, [f"type:{type_}" if type_ else None, f"rôle:{base}" if base else None,
                                   c["sorte_de_cible"].get(n), f"verdict:{verdict}" if verdict else None],
                           [position + 1, rang, profondeur_vue, age, c["a_faire"].get(n, 0), c["rendus"].get(n, 0), c["vus"].get(n, 0),
@@ -381,6 +388,17 @@ class Etat:
 
     def type_de(self, n: int) -> str | None:
         return self.lu(n)[3]
+
+    def sous_tests(self, fichier: int) -> bool:
+        """Le fichier est-il sous `poc/tests/` (le chemin du monde, gardé pour toute la tâche) ? Pour un commit, le chemin de la tâche."""
+        caches = caches_du_pilote(self.env).setdefault("sous_tests", {})
+        if fichier not in caches:
+            try:
+                chemin = self.env.monde.chemin_du_fichier(fichier) or ""
+            except Exception:  # noqa: BLE001 — un monde d'un seul fichier (un commit) : le chemin de la tâche
+                chemin = str(self.env.tache.get("fichier") or "")
+            caches[fichier] = "/tests/" in f"/{chemin}" or chemin.startswith("tests/")
+        return caches[fichier]
 
     def _fichier(self, n: int | None) -> int | None:
         if n is None:
@@ -511,7 +529,10 @@ class Etat:
         return [e.ligne for e in self.elements]
 
 
-TRAITS = ("nom_du_but",)       # les traits que l'état peut ajouter (choisis à la fabrication des démonstrations, gardés avec le modèle)
+# les traits que l'état peut ajouter (choisis à la fabrication des démonstrations, gardés avec le modèle) : `nom_du_but` (§15.3) ;
+# `sous_tests` (le fichier d'un nœud est sous poc/tests/, §15.8) ; `valeur_actuelle` (sur un candidat `valeur` d'un `copier`, la valeur
+# égale à celle que la source porte déjà, §15.8) ; `typee` (la génération typée de `code_typee.py` : le constructeur `ConstructeurTypee`)
+TRAITS = ("nom_du_but", "sous_tests", "valeur_actuelle", "typee")
 
 
 def nom_du_but(nom: str | None, valeurs: list[str]) -> int:
@@ -551,6 +572,15 @@ class Candidat:
     noeud_hors: int | None = None      # un nœud qui n'est pas un élément (une partie à ouvrir) : sa ligne est calculée à part
     role_hors: str = ""
     texte: str | None = None
+    ligne_hors: list[int] | None = None   # une ligne déjà calculée pour un candidat hors de l'état (une valeur typée, `code_typee.py`)
+
+    def hors(self, etat: "Etat") -> list[int] | None:
+        """La ligne d'un candidat qui n'est pas un élément de l'état (rien s'il en est un)."""
+        if self.ligne_hors is not None:
+            return self.ligne_hors
+        if self.noeud_hors is not None:
+            return etat.ligne_de_noeud(self.noeud_hors, role=self.role_hors)
+        return None
 
 
 @dataclass
@@ -928,7 +958,7 @@ class Constructeur:
             if ph == 3:
                 return Decision("noeud", self._cibles_du_role(m["role"]), f"rôle:{m['role']}")
             if ph == 4:
-                return Decision("valeur", self.valeurs(m["attr"]), f"attr:{m['attr']}")
+                return Decision("valeur", self._valeurs_de_copie(source, m["attr"]), f"attr:{m['attr']}")
             return None
         if verbe == "renommer":
             if ph == 0:
@@ -937,6 +967,21 @@ class Constructeur:
                 return Decision("valeur", self.valeurs("nom_neuf"), "clé:nom_neuf")
             return None
         return None
+
+    def _valeurs_de_copie(self, source: int, attr: str) -> list[Candidat]:
+        """Les valeurs d'un attribut changé dans une copie ; avec le trait `valeur_actuelle` (PLAN-REFLEXION §15.8), un candidat égal à la
+        valeur que la source porte déjà pour cette clé est marqué (son rang vaut 1 : recopier la valeur actuelle ne change rien — sur la
+        faute, le pilote écrivait la valeur ACTUELLE dans 8 % des inversions)."""
+        valeurs = self.valeurs(attr)
+        if "valeur_actuelle" not in self.etat.traits:
+            return valeurs
+        from code_python.convention import valeur_en_texte
+        cle = attr.partition("#")[0]
+        actuelles = {valeur_en_texte(x) for a, x in self.attributs(source) if a == cle}
+        if not actuelles:
+            return valeurs
+        return [Candidat(c.cle, c.element, c.symbole, 1, c.noeud_hors, c.role_hors, c.texte, c.ligne_hors)
+                if c.texte in actuelles and c.rang == 0 else c for c in valeurs]
 
     def _attribut_ordonne(self, type_: str, cle: str) -> bool:
         return bool(self.g.roles.get(type_, {}).get(f"attribut:{cle}", {}).get("ordonné"))
@@ -967,18 +1012,20 @@ class Constructeur:
         return [r for r in self.g.roles.get(self.env.type_de(de), {}) if not r.startswith("attribut:") and self._cibles_du_role(r)]
 
     def _cibles_du_role(self, role: str) -> list[Candidat]:
-        """Les éléments visibles qu'un rôle peut viser : ceux dont le type est dans sa règle `vers` (tout nœud typé s'il n'en a pas)."""
-        if role in self._cibles:
-            return self._cibles[role]
-        vers = self.g.vers.get(role)
-        sortie = []
-        for n in self.etat.visibles:
-            t = self.etat.type_de(n)
-            if t is None or (vers is not None and t not in vers):
-                continue
-            sortie.append(self.candidat_noeud(n))
-        self._cibles[role] = sortie = sortie[:CANDIDATS_MAX]
-        return sortie
+        """Les éléments visibles qu'un rôle peut viser : ceux dont le type est dans sa règle `vers` (tout nœud typé s'il n'en a pas), moins
+        les nœuds déjà placés dans l'action en cours (le même nœud deux fois — `mot_clé#1:$4 mot_clé#2:$4` — n'est dans aucune
+        démonstration ; correctif « masque » du 1ᵉʳ novembre, PLAN-REFLEXION §15.7, reporté ici)."""
+        if role not in self._cibles:
+            vers = self.g.vers.get(role)
+            sortie = []
+            for n in self.etat.visibles:
+                t = self.etat.type_de(n)
+                if t is None or (vers is not None and t not in vers):
+                    continue
+                sortie.append(self.candidat_noeud(n))
+            self._cibles[role] = sortie[:CANDIDATS_MAX]
+        pris = {c.cle[1] for c in self.choix if c.cle and c.cle[0] == "noeud"}
+        return [c for c in self._cibles[role] if c.cle[1] not in pris] if pris else self._cibles[role]
 
     # ── avancer ──
     def choisir(self, i: int) -> None:

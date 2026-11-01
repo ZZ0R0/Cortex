@@ -32,73 +32,26 @@ _ETAT: dict = {}
 
 
 class PiloteCommits(Pilote):
-    """Le pilote (`code_boucle.Pilote`, inférence numpy de `code_rapide`) avec l'état `EtatDemande` et le constructeur `ConstructeurTexte`.
-    Une décision de la tête texte est une décision comme les autres : ses candidats sont les morceaux permis, le réseau en pointe un."""
+    """Le pilote (`code_boucle.Pilote`, inférence numpy de `code_rapide`) avec l'état `EtatDemande` et le constructeur à tête texte
+    (`ConstructeurTexte`, ou `ConstructeurTypee` quand le modèle porte le trait `typee` : la génération typée de `code_typee.py`). Une
+    décision de la tête texte est une décision comme les autres : ses candidats sont les morceaux permis, le réseau en pointe un."""
 
     def __init__(self, reseau, vocabulaire, jetons, alphabet: dict[int, str], tok, rapide: str | bool | None = "numpy"):
-        super().__init__(reseau, vocabulaire, jetons, rapide)
-        self.alphabet, self.tok = alphabet, tok
+        super().__init__(reseau, vocabulaire, jetons, rapide, alphabet=alphabet, tok=tok)
+
+    def etat_de(self, env, obs: dict):
+        from pilote.code_demande import EtatDemande
+        return EtatDemande(env, obs, self.v, self.j, self.traits)
+
+    def constructeur_de(self, env, etat):
+        if "typee" in self.traits:
+            from pilote.code_typee import ConstructeurTypee
+            return ConstructeurTypee(env, etat, self.alphabet, self.tok)
+        from pilote.code_texte import ConstructeurTexte
+        return ConstructeurTexte(env, etat, self.alphabet, self.tok)
 
     def agir(self, env, obs: dict, couts: dict) -> tuple[str | None, dict]:
         return self.agir_rapide(env, obs, couts)
-
-    def agir_rapide(self, env, obs: dict, couts: dict, choisir=None) -> tuple[str | None, dict]:
-        from pilote.code_demande import EtatDemande
-        from pilote.code_etat import K
-        from pilote.code_texte import ConstructeurTexte
-        t0 = time.perf_counter()
-        etat = EtatDemande(env, obs, self.v, self.j, self.traits)
-        c = ConstructeurTexte(env, etat, self.alphabet, self.tok)
-        sortes = c.sortes_permises()
-        couts["état"] += time.perf_counter() - t0
-        if not sortes:
-            return None, {"sortes": []}
-        lignes = np.array(etat.lignes(), dtype=np.int32)
-        pas = self.rapide.pas(lignes)
-        pas.ajouter(K["sorte"], 0, None)
-        cands = np.array([[-1, self.v.id(f"sorte:{s}"), 0, -1] for s in sortes], dtype=np.int64)
-        scores, V = pas.scorer(cands)
-        i = int(np.argmax(np.asarray(scores))) if choisir is None else choisir(scores)
-        sorte = sortes[i]
-        trace = {"sorte": sorte, "sortes": len(sortes), "décisions": [], "texte": []}
-        precedent = V[i]
-        c.commencer(sorte)
-        while True:
-            t2 = time.perf_counter()
-            d = c.decision()
-            if d is None:
-                couts["état"] += time.perf_counter() - t2
-                break
-            lignes_hors, rangees = [], []
-            for x in d.candidats:
-                h = -1
-                if x.noeud_hors is not None:
-                    h = len(lignes_hors)
-                    lignes_hors.append(etat.ligne_de_noeud(x.noeud_hors, role=x.role_hors))
-                rangees.append((x.element, self.v.id(x.symbole), x.rang, h))
-            couts["état"] += time.perf_counter() - t2
-            rangees = np.array(rangees, dtype=np.int64)
-            pas.hors(np.array(lignes_hors, dtype=np.int64) if lignes_hors else None)
-            pas.ajouter(K[d.sorte], self.v.id(d.contexte), precedent)
-            if len(rangees) == 1:
-                V = pas.vecteurs(rangees)
-                i = 0
-                trace["forcées"] = trace.get("forcées", 0) + 1
-            else:
-                scores, V = pas.scorer(rangees)
-                i = int(np.argmax(np.asarray(scores))) if choisir is None else choisir(scores)
-            precedent = V[i]
-            trace["décisions"].append((d.sorte, len(d.candidats)))
-            if d.contexte == "mot:texte":                 # d'où vient chaque morceau d'un texte libre : pointé (élément) ou jeton
-                x = d.candidats[i]
-                trace["texte"].append("fin" if x.cle[0] == "fin_texte" else "pointé" if x.element >= 0 else "jeton")
-            t4 = time.perf_counter()
-            c.choisir(i)
-            couts["état"] += time.perf_counter() - t4
-        t5 = time.perf_counter()
-        texte = c.texte()
-        couts["état"] += time.perf_counter() - t5
-        return texte, trace
 
 
 def jouer(tache: dict) -> bytes:

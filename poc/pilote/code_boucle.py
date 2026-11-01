@@ -61,13 +61,25 @@ class Pilote:
     les mêmes poids en numpy, moins cher par appel), « torch » (les mêmes opérations que le modèle), ou rien (l'ancienne voie) ; mêmes
     choix aux arrondis près (PLAN-REFLEXION §15)."""
 
-    def __init__(self, reseau, vocabulaire, jetons, rapide: str | bool | None = "numpy"):
+    def __init__(self, reseau, vocabulaire, jetons, rapide: str | bool | None = "numpy", alphabet: dict | None = None, tok=None):
         self.r, self.v, self.j = reseau, vocabulaire, jetons
         self.traits = getattr(reseau, "traits", frozenset())
+        self.alphabet, self.tok = alphabet, tok
         self.rapide = None
         if rapide:
             from pilote.code_rapide import Rapide, RapideNumpy
             self.rapide = Rapide(reseau) if rapide == "torch" else RapideNumpy(reseau)
+
+    def etat_de(self, env, obs: dict):
+        """L'état du pas (`Etat` ; `EtatDemande` pour les commits, `code_commits_boucle.PiloteCommits`)."""
+        from pilote.code_etat import Etat
+        return Etat(env, obs, self.v, self.j, self.traits)
+
+    def constructeur_de(self, env, etat):
+        """La grammaire des actions pour ce modèle : `ConstructeurTypee` avec le trait `typee` (et la tête texte si l'alphabet est là),
+        `Constructeur` sinon (`code_demonstrations.constructeur_de`)."""
+        from pilote.code_demonstrations import constructeur_de
+        return constructeur_de(env, etat, self.traits, self.alphabet, self.tok)
 
     def agir(self, env, obs: dict, couts: dict) -> tuple[str | None, dict]:
         """Une action choisie par le réseau dans l'état de `obs` ; rend (texte de l'action ou rien s'il n'y a aucune sorte permise,
@@ -75,10 +87,10 @@ class Pilote:
         if self.rapide is not None:
             return self.agir_rapide(env, obs, couts)
         import torch
-        from pilote.code_etat import K, Constructeur, Etat
+        from pilote.code_etat import K
         t0 = time.perf_counter()
-        etat = Etat(env, obs, self.v, self.j, self.traits)
-        c = Constructeur(env, etat)
+        etat = self.etat_de(env, obs)
+        c = self.constructeur_de(env, etat)
         sortes = c.sortes_permises()
         t1 = time.perf_counter()
         couts["état"] += t1 - t0
@@ -101,9 +113,10 @@ class Pilote:
             rangees = []
             for x in d.candidats:
                 h = -1
-                if x.noeud_hors is not None:
+                ligne = x.hors(etat)
+                if ligne is not None:
                     h = len(lignes_hors)
-                    lignes_hors.append(etat.ligne_de_noeud(x.noeud_hors, role=x.role_hors))
+                    lignes_hors.append(ligne)
                 rangees.append([x.element, self.v.id(x.symbole), x.rang, h])
             couts["état"] += time.perf_counter() - t2
             t3 = time.perf_counter()
@@ -118,7 +131,7 @@ class Pilote:
                 scores, V = self.r.scorer(H, Hh, decisions, contextes, precedents, torch.tensor(rangees))
                 i = int(torch.argmax(scores))
             reseau += time.perf_counter() - t3
-            precedents.append(V[i])
+            precedents.append(V[premier_de_meme_cle(d, i)])
             trace["décisions"].append((d.sorte, len(d.candidats)))
             c.choisir(i)
         texte = c.texte()
@@ -128,11 +141,10 @@ class Pilote:
         """`agir` par l'inférence pas à pas (`code_rapide.Pas`). `choisir(scores) -> indice` remplace l'argmax (le renforcement tire
         les choix) ; la trace garde alors, pour chaque décision à plusieurs candidats, ses candidats et l'indice choisi (de quoi refaire
         la perte du pas en lot, `code_entrainer.assembler`)."""
-        import torch
-        from pilote.code_etat import K, Constructeur, Etat
+        from pilote.code_etat import K
         t0 = time.perf_counter()
-        etat = Etat(env, obs, self.v, self.j, self.traits)
-        c = Constructeur(env, etat)
+        etat = self.etat_de(env, obs)
+        c = self.constructeur_de(env, etat)
         sortes = c.sortes_permises()
         t1 = time.perf_counter()
         couts["état"] += t1 - t0
@@ -145,7 +157,7 @@ class Pilote:
         scores, V = pas.scorer(cands)
         i = int(np.argmax(np.asarray(scores))) if choisir is None else choisir(scores)
         sorte = sortes[i]
-        trace = {"sorte": sorte, "sortes": len(sortes), "décisions": []}
+        trace = {"sorte": sorte, "sortes": len(sortes), "décisions": [], "texte": []}
         if choisir is not None:
             trace["lignes"] = lignes
             trace["choix"] = [(K["sorte"], 0, cands.astype(np.int32), i)]
@@ -162,9 +174,10 @@ class Pilote:
             rangees = []
             for x in d.candidats:
                 h = -1
-                if x.noeud_hors is not None:
+                ligne = x.hors(etat)
+                if ligne is not None:
                     h = len(lignes_hors)
-                    lignes_hors.append(etat.ligne_de_noeud(x.noeud_hors, role=x.role_hors))
+                    lignes_hors.append(ligne)
                 rangees.append((x.element, self.v.id(x.symbole), x.rang, h))
             couts["état"] += time.perf_counter() - t2
             rangees = np.array(rangees, dtype=np.int64)
@@ -179,15 +192,22 @@ class Pilote:
             else:
                 scores, V = pas.scorer(rangees)
                 i = int(np.argmax(np.asarray(scores))) if choisir is None else choisir(scores)
+            # le vecteur qui entre dans la décision suivante est celui du PREMIER candidat de même clé (ce que l'imitation a vu :
+            # `code_entrainer.assembler`, `cibles[0]`) — correctif « precedent » du 1ᵉʳ novembre (PLAN-REFLEXION §15.7), reporté ici ;
+            # le choix gardé pour le renforcement est ce même indice (même clé, même action)
+            j = premier_de_meme_cle(d, i)
             if choisir is not None:
                 base = sum(len(x) for x in trace["hors"])
                 r_ = rangees.astype(np.int32)
                 r_[:, 3] = np.where(r_[:, 3] >= 0, r_[:, 3] + base, -1)
-                trace["choix"].append((K[d.sorte], contexte, r_, i))
+                trace["choix"].append((K[d.sorte], contexte, r_, j))
                 if lh is not None:
                     trace["hors"].append(lh.astype(np.int32))
-            precedent = V[i]
+            precedent = V[j]
             trace["décisions"].append((d.sorte, len(d.candidats)))
+            if d.contexte in ("mot:texte", "mot:prose"):   # d'où vient chaque morceau d'un texte libre : pointé (élément) ou jeton
+                x = d.candidats[i]
+                trace["texte"].append("fin" if x.cle[0] == "fin_texte" else "pointé" if x.element >= 0 else "jeton")
             t4 = time.perf_counter()
             c.choisir(i)
             couts["état"] += time.perf_counter() - t4
@@ -195,6 +215,13 @@ class Pilote:
         texte = c.texte()
         couts["état"] += time.perf_counter() - t5
         return texte, trace
+
+
+def premier_de_meme_cle(d, i: int) -> int:
+    """L'indice du premier candidat de la décision qui porte la même clé que le candidat i (i lui-même si la clé est unique) : « False »
+    du but et « False » connu sont une seule cible pour l'imitation, et le vecteur transmis est celui du premier."""
+    cle = d.candidats[i].cle
+    return next(k for k, c in enumerate(d.candidats) if c.cle == cle)
 
 
 def dossier_du_vocabulaire(reseau, jeu: str) -> Path:
@@ -206,6 +233,16 @@ def dossier_du_vocabulaire(reseau, jeu: str) -> Path:
     if d and (Path(d) / "vocabulaire.json").exists():
         return Path(d)
     return DOSSIER if jeu == "v1" else DOSSIER.with_name("code-v2")
+
+
+def alphabet_du_dossier(dossier: Path) -> tuple[dict | None, object]:
+    """L'alphabet des jetons libres et le tokeniseur d'un dossier de démonstrations à tête texte (`alphabet.json`) ; (rien, rien) sinon."""
+    f = Path(dossier) / "alphabet.json"
+    if not f.exists():
+        return None, None
+    from pilote.code_demonstrations import TOKENISEUR
+    from pilote.jetons import charger
+    return {int(k): v for k, v in json.loads(f.read_text(encoding="utf-8")).items()}, charger(TOKENISEUR)
 
 
 TEMPS_MAX = 600.0           # secondes par tâche : au-delà, la tâche s'arrête (comptée comme impasse « temps »)
@@ -500,8 +537,10 @@ def main() -> None:
     if arguments.jeu == "v2":
         taches = [t for t in taches if t["famille"] != "commit"]
     reseau = charger_reseau(arguments.modele)
-    vocabulaire = Vocabulaire.lire(dossier_du_vocabulaire(reseau, arguments.jeu) / "vocabulaire.json")
-    _ETAT["pilote"] = Pilote(reseau, vocabulaire, _ETAT["jetons"], rapide=None if arguments.lent else arguments.inference)
+    dossier = dossier_du_vocabulaire(reseau, arguments.jeu)
+    vocabulaire = Vocabulaire.lire(dossier / "vocabulaire.json")
+    alphabet, tok = alphabet_du_dossier(dossier)
+    _ETAT["pilote"] = Pilote(reseau, vocabulaire, _ETAT["jetons"], rapide=None if arguments.lent else arguments.inference, alphabet=alphabet, tok=tok)
     print(f"{len(taches)} tâches ; préparation {time.perf_counter() - debut:.0f} s", flush=True)
     bilans, exclues = [], []
     for k, (tache, brut) in enumerate(executer_avec_delai(taches, arguments.processus, arguments.delai)):

@@ -34,8 +34,12 @@ from pilote import code_commits
 from pilote.code_commits import DOSSIER, RACINE_POC
 
 VOCABULAIRE_DE_BASE = RACINE_POC / "data" / "jeux" / "pilote" / "code-v2-ordre" / "vocabulaire.json"
+# la génération typée (PLAN-INTELLIGENCE P1, `code_typee.py`) : le vocabulaire des tâches fabriquées typées, s'il existe, sert de base
+VOCABULAIRE_TYPE = RACINE_POC / "data" / "jeux" / "pilote" / "code-v2-typee" / "vocabulaire.json"
+DOSSIER_TYPE = DOSSIER.with_name("commits-typee")
 TOKENISEUR = RACINE_POC / "data" / "modeles" / "pilote-code.tokeniseur.json"
 TRAITS = ("nom_du_but",)                   # les traits des démonstrations des tâches fabriquées (le même état pour les deux jeux)
+TRAITS_TYPES = ("nom_du_but", "sous_tests", "valeur_actuelle", "typee")   # ceux de la génération typée (`code_etat.TRAITS`)
 SEUIL_CONSTANTE = 20
 CONSTANTES_MAX_PAR_CLE = 64
 SORTES_NON_ECRITES = ("op:texte", "op:attribut", "op:renommer_calque", "op:déplacer")
@@ -72,7 +76,8 @@ def vocabulaire_etendu(base: Path | None, comptes: Counter, alphabet: dict[int, 
         for cle in ("nom_neuf", "nom_cherché", "partie", "message"):
             v.id(f"clé:{cle}")
     v.gele = False
-    for s in ("clé:message", "mot:texte", "mot:résolu", "fin_texte"):
+    from pilote.code_etat import MOTS, ORIGINES
+    for s in ("clé:message", "mot:texte", "mot:résolu", "fin_texte", *(f"mot:{m}" for m in MOTS), *(f"origine:{o}" for o in ORIGINES)):
         v.id(s)
     for i in sorted(alphabet):
         v.id(f"jeton:{i}")
@@ -137,9 +142,15 @@ class EnregistreurCommits:
         obs = env.observer()
         exclu = None
         texte_du_pilote = None
+        voies = {}
         try:
             etat = EtatDemande(env, obs, self.v, self.j, self.traits)
-            c = ConstructeurTexte(env, etat, self.alphabet, self.tok)
+            typee = "typee" in self.traits
+            if typee:
+                from pilote.code_typee import ConstructeurTypee, suivre_typee
+                c = ConstructeurTypee(env, etat, self.alphabet, self.tok)
+            else:
+                c = ConstructeurTexte(env, etat, self.alphabet, self.tok)
             sortes = c.sortes_permises()
             sorte = sorte_d_une_action(action)
             if sorte in SORTES_NON_ECRITES:
@@ -147,7 +158,10 @@ class EnregistreurCommits:
                 decisions = []
             else:
                 sorte, cles = cles_de_l_action(env, action)
-                decisions, raison = suivre_texte(c, sorte, cles)
+                if typee:
+                    decisions, raison, voies = suivre_typee(c, sorte, cles)
+                else:
+                    decisions, raison = suivre_texte(c, sorte, cles)
                 if sorte not in sortes:
                     exclu = f"sorte hors du masque : {sorte}"
                 elif raison is not None:
@@ -159,7 +173,8 @@ class EnregistreurCommits:
                         exclu = f"réécriture différente : {texte_du_pilote[:60]!r}"
             pas = en_tableaux(etat, sortes, sorte, decisions, self.v)
             pas["texte du pilote"] = texte_du_pilote
-            pas["décisions de texte"] = sum(1 for d, _ in decisions if d.contexte == "mot:texte")
+            pas["décisions de texte"] = sum(1 for d, _ in decisions if d.contexte in ("mot:texte", "mot:prose"))
+            pas["voies"] = voies
         except ValueError as e:
             pas = {"lignes": None, "hors": None, "sortes": [], "sorte": -1, "decisions": []}
             exclu = f"état illisible : {e}"
@@ -184,6 +199,9 @@ def jouer(tache: dict) -> bytes:
         return zlib.compress(pickle.dumps({"id": tache["id"], "split": tache["split"], "pas": [], "actions": [], "verdict": None,
                                            "exception": f"préparation : {type(e).__name__}: {str(e)[:200]}"}))
     preparee["morceaux"] = [(p, [attributs_ordonnes(o) for o in ops]) for p, ops in preparee["morceaux"]]
+    if "typee" in _ETAT["traits"]:                   # la prose (commentaires) en dernier dans chaque portée (`code_typee.reordonner_prose`)
+        from pilote.code_typee import renumeroter, reordonner_prose
+        preparee["morceaux"] = renumeroter([(p, reordonner_prose(ops)) for p, ops in preparee["morceaux"]])
     env = Environnement(monde, preparee)
     rec = EnregistreurCommits(env, preparee, _ETAT["vocabulaire"], _ETAT["jetons"], _ETAT["alphabet"], _ETAT["tok"], _ETAT["traits"])
     erreur = None
@@ -201,8 +219,9 @@ def jouer(tache: dict) -> bytes:
 
 # ═══════════════════════════════ la préparation ═══════════════════════════════
 
-def preparer(ops_max: int | None, limite_train: int | None, alphabet_sur: int = 4000) -> list[dict]:
-    """Le module takalaya, les tâches (CommitPackFT train / dev / test), le tokeniseur, l'alphabet, le vocabulaire ; rangés dans `_ETAT`."""
+def preparer(ops_max: int | None, limite_train: int | None, alphabet_sur: int = 4000, traits: tuple = TRAITS, splits: tuple = ("train", "dev", "test")) -> list[dict]:
+    """Le module takalaya, les tâches (CommitPackFT train / dev / test), le tokeniseur, l'alphabet, le vocabulaire ; rangés dans `_ETAT`.
+    Avec le trait `typee`, la base du vocabulaire est celle des tâches fabriquées typées (`VOCABULAIRE_TYPE`) si elle existe."""
     from pilote.code_etat import Jetons
     from pilote.code_texte import alphabet as faire_alphabet
     from pilote.code_texte import valeurs_neuves
@@ -212,10 +231,11 @@ def preparer(ops_max: int | None, limite_train: int | None, alphabet_sur: int = 
     train_ops = operations_de_reference("commitpackft", {"train"}, ops_max, None)
     textes = [v for _, ops in train_ops[:alphabet_sur] for _, _, v in valeurs_neuves(ops)]
     alphabet = faire_alphabet(tok, textes)
-    vocabulaire = vocabulaire_etendu(VOCABULAIRE_DE_BASE, valeurs_du_train(train_ops), alphabet)
-    _ETAT.update(tok=tok, jetons=Jetons(tok), alphabet=alphabet, vocabulaire=vocabulaire, traits=frozenset(TRAITS))
-    taches = code_commits.taches("commitpackft", {"train"}, ops_max, limite_train)
-    taches += code_commits.taches("commitpackft", {"dev", "test"}, ops_max, None)
+    base = VOCABULAIRE_TYPE if "typee" in traits and VOCABULAIRE_TYPE.exists() else VOCABULAIRE_DE_BASE
+    vocabulaire = vocabulaire_etendu(base, valeurs_du_train(train_ops), alphabet)
+    _ETAT.update(tok=tok, jetons=Jetons(tok), alphabet=alphabet, vocabulaire=vocabulaire, traits=frozenset(traits), base_du_vocabulaire=str(base))
+    taches = code_commits.taches("commitpackft", {"train"}, ops_max, limite_train) if "train" in splits else []
+    taches += code_commits.taches("commitpackft", {s for s in ("dev", "test") if s in splits}, ops_max, None)
     return taches
 
 
@@ -224,10 +244,14 @@ def main() -> None:
     parser.add_argument("--processus", type=int, default=20)
     parser.add_argument("--ops-max", type=int, default=40, help="fichiers dont le rejeu tient en N opérations (train, dev et test)")
     parser.add_argument("--limite-train", type=int, default=None)
-    parser.add_argument("--sortie", type=Path, default=DOSSIER)
+    parser.add_argument("--sortie", type=Path, default=None, help="data/jeux/pilote/commits (tête texte) ou commits-typee (génération typée)")
+    parser.add_argument("--typee", action="store_true", help="la génération typée (`code_typee.py`) : traits " + ",".join(TRAITS_TYPES))
+    parser.add_argument("--splits", default="train,dev,test")
     arguments = parser.parse_args()
+    arguments.sortie = arguments.sortie or (DOSSIER_TYPE if arguments.typee else DOSSIER)
     debut = time.perf_counter()
-    taches = preparer(arguments.ops_max, arguments.limite_train)
+    taches = preparer(arguments.ops_max, arguments.limite_train, traits=TRAITS_TYPES if arguments.typee else TRAITS,
+                      splits=tuple(arguments.splits.split(",")))
     print(f"{len(taches)} tâches ; alphabet {len(_ETAT['alphabet'])} jetons ; vocabulaire {len(_ETAT['vocabulaire'].symboles)} symboles ; "
           f"préparation {time.perf_counter() - debut:.0f} s", flush=True)
     arguments.sortie.mkdir(parents=True, exist_ok=True)
@@ -237,6 +261,7 @@ def main() -> None:
     par_split: dict[str, list] = {"train": [], "dev": [], "test": []}
     bilan: Counter = Counter()
     raisons: Counter = Counter()
+    voies: Counter = Counter()
     exceptions = []
     with multiprocessing.get_context("fork").Pool(arguments.processus) as pool:
         for k, brut in enumerate(pool.imap(jouer, taches, chunksize=4)):
@@ -249,6 +274,7 @@ def main() -> None:
             for p in t["pas"]:
                 bilan["pas"] += 1
                 bilan["décisions de texte"] += p.get("décisions de texte", 0)
+                voies.update(p.get("voies") or {})
                 if p["exclu"]:
                     bilan["pas exclus"] += 1
                     raisons[p["exclu"][:80]] += 1
@@ -259,6 +285,7 @@ def main() -> None:
         with open(arguments.sortie / f"{split}.pkl", "wb") as f:
             pickle.dump(pas, f, protocol=pickle.HIGHEST_PROTOCOL)
     resume = {"tâches": len(taches), "ops_max": arguments.ops_max, "traits": sorted(_ETAT["traits"]), "bilan": dict(bilan),
+              "voies des valeurs (pointée / pointée typée / éditée / texte / prose)": dict(voies), "base du vocabulaire": _ETAT.get("base_du_vocabulaire"),
               "pas par côté": {s: len(p) for s, p in par_split.items()}, "exclus, raisons": dict(raisons.most_common(40)),
               "exceptions (20 premières)": exceptions[:20], "symboles": len(_ETAT["vocabulaire"].symboles),
               "alphabet": len(_ETAT["alphabet"]), "secondes": round(time.perf_counter() - debut)}
