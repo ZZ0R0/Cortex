@@ -106,3 +106,28 @@ condition du pilote aussi (il n'a jamais vu de commit), mais le pilote, lui, n'a
 ### 2.1 — 11 h 40, l'état de départ
 
 GPU libre (246 Mo sur 16 Go), 1,2 To libres sur le disque, charge 0,4. Le pilote : 0 / 31 commits (dev et test du jeu v1).
+
+### 2.2 — Les partages et le jeu
+
+`poc/temoin/partage.py` : Cortex 50 dev (42 avec tests, 172 fichiers `M`) / 50 test (42 avec tests, 159 fichiers `M`) ; CommitPackFT par
+dépôt : 17 853 dépôts train (35 513 fichiers), 383 dev (738), 959 test (1 897). Le test de CommitPackFT mesuré : 1 723 fichiers — 143
+écartés parce que Python 3.13 ne les analyse pas (du Python 2), **31 écartés parce qu'ils sont le doublon exact (même avant, même après) d'un
+fichier du train** : le même commit dans deux copies d'un dépôt rangées sous deux noms (le partage par premier nom de dépôt ne les sépare
+pas).
+
+### 2.3 — Les plafonds et les références basses
+
+- **Plafond du commit entier** (`git archive <sha> poc`, aujourd'hui) : **78 / 84** commits verts (le résumé du jeu disait 82 / 84 le
+  28 octobre ; le module takalaya du `.venv` a changé depuis). Rouges : 1f6565a, 54d66df, 8cf0d7e, 997e606, c335b48, dcff5a6 (un test
+  en échec chacun).
+- **Plafond `M` seuls** (les vrais textes d'après des fichiers `M`, sans les fichiers créés par le commit) : **dev 24 / 42, test 30 / 42**.
+  Les 12 + 12 autres commits ont besoin d'un fichier qu'ils créent (un module neuf que le test importe) : aucun système qui n'écrit que
+  les fichiers `M` ne peut les réussir — le pilote pas plus que le témoin.
+- **Plafond de la forme** (les éditions de référence de chaque morceau, sauf celles qui dépassent la fenêtre de 2 048 jetons) : fichiers à
+  arbre identique dev 139 / 172, test 129 / 159 ; CommitPackFT 1 723 / 1 723.
+- **Ne rien changer** : pytest 0 / 42 et 0 / 42 ; fichiers à arbre identique dev 0, test 2 (deux commits qui ne changent que des
+  commentaires dans un fichier), CommitPackFT 53 / 1 723 (des commits qui ne changent que commentaires ou mise en forme : le critère
+  « arbre identique » les donne à qui ne fait rien).
+- **Copier le diff le plus proche** : pytest 0 / 42 et 0 / 42 ; il ne change que 13 + 12 fichiers de Cortex (les anciens de son voisin
+  ne s'y trouvent presque jamais), dont 5 + 7 dans une bonne unité ; CommitPackFT : 56 / 1 723 à arbre identique (3 de plus que « rien »),
+  4 textes identiques, 151 fichiers changés dont 106 dans une bonne unité.
