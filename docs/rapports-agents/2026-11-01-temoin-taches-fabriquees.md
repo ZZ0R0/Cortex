@@ -129,9 +129,12 @@ dev (les éditions de référence des 173 tâches de dev), patience 4.
 - « **ne rien changer** », **31** (dev 11, test 20) : ce sont les 31 noms vivants de la famille nom mort, où garder est la bonne décision ;
 - le **témoin texte 0,41 M**, **31** (dev 11, test 20) : exactement les mêmes 31 noms vivants, et rien d'autre ;
 - le **témoin texte 2,1 M**, **32** (dev 12, test 20) : les 31 noms vivants et **un** paramètre (`annees_anciennes_apres_le_sujet`, 1 appel) ;
+- avec des calendriers plus longs (§1.2) : 0,41 M à 60 époques **31** ; 2,1 M à 40 époques **51** (dev 16, test 35 : paramètre 13,
+  renommage 3, remplacement 4, plus les 31 noms vivants) ;
 - le **texte d'après posé** et le **plafond de la forme** : 367 (le juge accepte la cible, et la forme de sortie du témoin peut l'écrire).
 
-Hors des noms vivants, **le pilote réussit 294 tâches sur 336, le témoin 0 (0,41 M) et 1 (2,1 M)**. Le témoin n'est pas limité par sa
+Hors des noms vivants, **le pilote réussit 294 tâches sur 336, le témoin 0 (0,41 M, 30 ou 60 époques), 1 (2,1 M, 20 époques) et 20
+(2,1 M, 40 époques)**. Les témoins « 0,41 M » et « 2,1 M » sans précision sont ceux du calendrier court (30 et 20 époques). Le témoin n'est pas limité par sa
 forme de sortie (plafond 367) ni par la place (aucune édition de référence ne dépasse la fenêtre) : il écrit des éditions, mais pas les
 bonnes, ou pas toutes. Deux générations complètes donnent des sorties identiques tâche par tâche (367 / 367 pour chaque taille).
 
@@ -146,6 +149,8 @@ bonnes, ou pas toutes. Deux générations complètes donnent des sorties identiq
 | rien | 0 / 58 | 0 / 41 | 0 / 12 | 0 / 41 | 11 / 12 | 0 / 9 | 11 / 173 |
 | témoin 0,41 M | 0 / 58 | 0 / 41 | 0 / 12 | 0 / 41 | 11 / 12 | 0 / 9 | **11 / 173** |
 | témoin 2,1 M | 1 / 58 | 0 / 41 | 0 / 12 | 0 / 41 | 11 / 12 | 0 / 9 | **12 / 173** |
+| témoin 0,41 M, 60 époques | 0 / 58 | 0 / 41 | 0 / 12 | 0 / 41 | 11 / 12 | 0 / 9 | 11 / 173 |
+| témoin 2,1 M, 40 époques | 3 / 58 | 1 / 41 | 1 / 12 | 0 / 41 | 11 / 12 | 0 / 9 | **16 / 173** |
 | texte d'après posé | 58 / 58 | 41 / 41 | 12 / 12 | 41 / 41 | 12 / 12 | 9 / 9 | 173 / 173 |
 
 **test**
@@ -157,6 +162,8 @@ bonnes, ou pas toutes. Deux générations complètes donnent des sorties identiq
 | rien | 0 / 52 | 0 / 46 | 0 / 21 | 0 / 41 | 20 / 28 | 0 / 6 | 20 / 194 |
 | témoin 0,41 M | 0 / 52 | 0 / 46 | 0 / 21 | 0 / 41 | 20 / 28 | 0 / 6 | **20 / 194** |
 | témoin 2,1 M | 0 / 52 | 0 / 46 | 0 / 21 | 0 / 41 | 20 / 28 | 0 / 6 | **20 / 194** |
+| témoin 0,41 M, 60 époques | 0 / 52 | 0 / 46 | 0 / 21 | 0 / 41 | 20 / 28 | 0 / 6 | 20 / 194 |
+| témoin 2,1 M, 40 époques | 10 / 52 | 2 / 46 | 3 / 21 | 0 / 41 | 20 / 28 | 0 / 6 | **35 / 194** |
 | texte d'après posé | 52 / 52 | 46 / 46 | 21 / 21 | 41 / 41 | 28 / 28 | 6 / 6 | 194 / 194 |
 
 (Le plafond de la forme donne les mêmes chiffres que le texte d'après posé : 173 / 173 et 194 / 194.)
@@ -171,10 +178,14 @@ compilent ; « compile » = tous compilent ; « changé » = au moins un fichier
 | rien | dev | 12 | 126 | 11 | 11 | 0 | 173 | 0 |
 | témoin 0,41 M | dev | 12 | 86 | 11 | 11 | 37 | 151 | 59 |
 | témoin 2,1 M | dev | 13 | 98 | 12 | 12 | 41 | 168 | 46 |
+| témoin 0,41 M, 60 ép. | dev | 12 | 93 | 11 | 11 | 17 | 146 | 44 |
+| témoin 2,1 M, 40 ép. | dev | 20 | 56 | 14 | 14 | 67 | 148 | 92 |
 | pilote 0,41 M | test | 175 | 175 | — | — | — | — | — |
 | rien | test | 28 | 151 | 20 | 20 | 0 | 194 | 0 |
 | témoin 0,41 M | test | 28 | 116 | 20 | 20 | 41 | 183 | 52 |
 | témoin 2,1 M | test | 28 | 133 | 20 | 20 | 51 | 187 | 58 |
+| témoin 0,41 M, 60 ép. | test | 28 | 124 | 19 | 19 | 33 | 175 | 52 |
+| témoin 2,1 M, 40 ép. | test | 45 | 91 | 34 | 34 | 77 | 172 | 99 |
 
 « pytest » est vert pour « rien » sur 126 + 151 tâches parce que les tests visés ne voient pas qu'un paramètre manque : un test qui
 passait avant passe encore quand rien ne change ; seuls les tests des fautes et des ordres échouent sur le texte d'avant. Le témoin fait
