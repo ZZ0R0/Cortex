@@ -183,3 +183,20 @@ celle que rien d'autre ne contredit (le juge connaît le texte d'origine, le pil
 Une démonstration de plus n'y changerait rien : les deux cas sont présents des centaines de fois au train ; ce qui manque est
 l'information dans l'état. Ces deux traits changent les lignes de l'état, donc demandent de refaire les démonstrations et
 l'entraînement (comme le trait « nom du but ») : non faits ici (fichiers d'un autre chantier).
+
+## 5. Ce qu'il faudrait changer dans les fichiers d'un autre chantier
+
+Ces changements ne sont pas appliqués (fichiers `code_boucle.py`, `code_rapide.py`, `code_etat.py` d'un autre agent) ; les deux premiers
+sont en vigueur à l'exécution par `code_correcteur.appliquer_correctifs` (§2.6), qu'on retire une fois reportés.
+
+1. **`code_boucle.Pilote.agir_rapide`** (et `agir`, la voie lente) — le vecteur du choix précédent : après le choix `i` d'une décision
+   `d`, prendre `j = next(k for k, x in enumerate(d.candidats) if x.cle == d.candidats[i].cle)` ; `precedent = V[j]` ; et, quand
+   `choisir` est donné (renforcement, tirages), garder `j` dans `trace["choix"]` (l'imitation de ce pas fera entrer le vecteur de `j`).
+   `c.choisir(i)` ne change pas (même clé, même action). Équivalent : `code_correcteur` remplace les lignes de `V` dans `scorer`.
+2. **`code_etat.Constructeur._cibles_du_role`** — le masque : retirer de la liste (après le cache par rôle) les nœuds déjà choisis dans
+   l'action (`{c.cle[1] for c in self.choix if c.cle[0] == "noeud"}`) ; la condition « le rôle a une cible » de la phase 3 de `créer` et
+   de la phase 1 de `copier` lit alors la liste filtrée.
+3. **`code_etat`, deux traits** (§4) : sur le candidat `valeur` d'un `copier`, « égale à la valeur actuelle de cette clé sur la source » ;
+   sur la ligne d'un nœud, « son fichier est sous `poc/tests/` ». Ils changent les lignes de l'état : démonstrations et entraînement à
+   refaire.
+4. **`code_rapide`** — la fusion des appels (§6).
