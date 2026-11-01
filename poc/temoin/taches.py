@@ -416,7 +416,7 @@ def commande_entrainer(arguments) -> None:
         avance = (pas - echauffement) / max(1, pas_total - echauffement)
         return 0.1 + 0.9 * 0.5 * (1 + math.cos(math.pi * min(1.0, avance)))
     planificateur = torch.optim.lr_scheduler.LambdaLR(optimiseur, taux)
-    nom = f"temoin-taches-{arguments.taille}{suffixe}"
+    nom = f"temoin-taches-{arguments.taille}{suffixe}{arguments.etiquette}"
     sortie_modele = MODELES / f"{nom}.pt"
     journal_chemin = MESURES / f"{nom}.entrainement.json"
     journal = {"taille": arguments.taille, "paramètres": parametres, "config": reseau.config, "lr": lr,
@@ -482,7 +482,8 @@ def main() -> None:
     p.add_argument("--fraction-carte", type=float, default=0.35)
     p.add_argument("--patience", type=int, default=4)
     p.add_argument("--graine", type=int, default=0)
-    p.add_argument("--suffixe", default="")
+    p.add_argument("--suffixe", default="", help="le jeu `train<suffixe>.npz` (et le nom du modèle)")
+    p.add_argument("--etiquette", default="", help="ajoutée au nom du modèle seulement (`-long` : un autre calendrier)")
     arguments = parser.parse_args()
     {"extraire": commande_extraire, "jeu": commande_jeu, "entrainer": commande_entrainer}[arguments.commande](arguments)
 

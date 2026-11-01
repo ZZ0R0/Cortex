@@ -251,8 +251,9 @@ def verdicts_du_pilote() -> dict[str, dict]:
 
 
 def verdicts_du_solveur(ids: set[str]) -> dict[str, bool]:
-    """Le solveur écrit à la main, d'après le jeu v2 : rendu « fait », dernier `lancer_tests` de la racine passé (s'il y en a un : un nom
-    vivant est rendu sans test), et l'issue juste (`critere`). Sur les 367 tâches : 330, le chiffre du PLAN §12.6."""
+    """Le solveur écrit à la main, d'après le jeu v2 : rendu « fait », dernier `lancer_tests` de la racine passé (s'il y en a un et qu'il
+    n'a pas été suivi d'un `rembobiner` : un nom vivant est rendu sans test, ou après un essai de retrait jeté), et l'issue juste
+    (`critere`). Sur les 367 tâches : 330, le chiffre du PLAN §12.6."""
     sortie = {}
     for split in ("train", "dev", "test"):
         with gzip.open(JEU_V2 / f"{split}.jsonl.gz", "rt", encoding="utf-8") as f:
@@ -260,8 +261,12 @@ def verdicts_du_solveur(ids: set[str]) -> dict[str, bool]:
                 t = json.loads(ligne)
                 if t["id"] not in ids or t.get("erreur") is not None:
                     continue
-                racine = [p for p in t["pas"] if p["sorte"] == "lancer_tests" and p["profondeur"] == 0]
-                sortie[t["id"]] = (t["verdict"] == "fait" and (not racine or racine[-1]["retour"].startswith("ok"))
+                # le dernier `lancer_tests` de la racine, sauf si un `rembobiner` de la racine l'a suivi (l'essai jeté : le code est revenu
+                # à l'état d'avant, comme un nom « écrit ailleurs » que le solveur essaie de retirer, voit casser, et garde)
+                racine = [p for p in t["pas"] if p["profondeur"] == 0 and p["sorte"] in ("lancer_tests", "rembobiner")]
+                dernier_test = next((p for p in reversed(racine) if p["sorte"] == "lancer_tests"), None)
+                jete = bool(racine) and racine[-1]["sorte"] == "rembobiner"
+                sortie[t["id"]] = (t["verdict"] == "fait" and (dernier_test is None or jete or dernier_test["retour"].startswith("ok"))
                                    and critere(t["famille"], t["issue"]))
     return sortie
 
