@@ -281,6 +281,21 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    pytest 591 verts, banc 28 559, `2wiki-contextes` rechargée puis resauvée identique. Écrivain de l'ingestion en lots nommés
    (`write_batch`) par défaut (`CORTEX_ECRITURE=un_a_un` pour le témoin) ; ingestion à un processus = parallèle = canonique.
 
+11. **1er novembre 2026 — le pilote sur les vrais commits** (`docs/rapports-agents/2026-11-01-pilote-commits.md`, PLAN-REFLEXION §17,
+   PLAN-AGENT §11.13, commits 7f70e27 → 507ce76 ; `poc/pilote/code_commits*.py`, `code_demande.py`, `code_texte.py`) : la demande
+   (mots du message de commit) est pointable dans l'état ; la tête texte écrit un morceau à la fois (pointé ou jeton d'un alphabet de 676,
+   masqué par ce que takalaya accepte). Protocole partagé avec le témoin : `poc/data/jeux/code/partage-commits-20261101.json` (50 dev /
+   50 test Cortex, 42 avec tests) + CommitPackFT (660 dev / 1 750 test). **Résultat : 0 pytest vert sur 79 et 0 arbre identique sur 100
+   commits de Cortex (plafond « vrais textes posés » 24 / 42 et 30 / 42) ; sur CommitPackFT, 3 commits réels non triviaux réussis sur
+   2 410 fichiers (littéraux de `setup.py` donnés par le message) ; bon endroit 90 %, fichier changé et compilant 80–88 %, 0 action hors
+   masque ; imitation 54,2 % (0,45 M) / 60,3 % (2,2 M) d'actions justes, morceau de texte libre 19 / 28 %.** Cause : 60 % des valeurs
+   neuves d'un commit ne sont ni dans le message ni dans le fichier d'avant ; l'écriture lettre à lettre est le maillon faible. Défauts
+   trouvés : « arbre identique » compte les commits de commentaires (ne rien changer : 18 / 665 et 55 / 1 755) ; le contrôle
+   `appliquer_commit` de la réflexion fuit la cible (octet du premier écart) ; `CLES_DE_PORTEE` sans `déplacer`. **Règle de ressources
+   (incidents du 1er novembre, 13 h 40 et 14 h 15)** : tout calcul parallèle lancé par un agent passe par `poc/lancer.sh` (OMP /
+   OPENBLAS / MKL_NUM_THREADS=1) et se borne à 8 ouvriers quand d'autres agents calculent — 48 ouvriers de renforcement à 1,9 Go ont mis la
+   machine à 49 Go de swap ; 23 ouvriers sans borne de fils ont porté la charge à 325.
+
 ## Reprise — état au 25 octobre 2026
 
 **Où est le code.** takalaya vit DANS Cortex : `/home/zyx/Documents/Cortex/takalaya/` (dépôt git séparé, ignoré par le `.gitignore`
