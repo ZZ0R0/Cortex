@@ -82,8 +82,12 @@ entraînement.
 
 - **F0 — l'ablation** `🔸` lancé le 1ᵉʳ novembre à 22 h 50 (Fable, avec F2) : le pilote actuel sans ses traits à la main (type, rôle et masque seulement) sur les 367 tâches ; si la
   perte est faible, les traits ne sont pas le plafond et F2 vise d'abord la faute et la copie.
-- **F1 — takalaya** `🔸` lancé le 1ᵉʳ novembre à 22 h 10 (Fable, D147 vecteurs, D148 voisinage par lots, D149 versions sur archive) : attribut vecteur par nœud (lecture / écriture par lots, mmap), `neighbors` par lots sur `Archive(s)`,
-  versions posées sur une archive (besoin déjà relevé par P3). Décisions D147+.
+- **F1 — takalaya** `✅` fait le 1ᵉʳ novembre (Fable, 22 h 10 → nuit ; `docs/rapports-agents/2026-11-01-plan-fusion-f1-takalaya.md`) : D147
+  vecteurs (fichier `TKVEC01` à côté de la base, f16, 1 M × 128 sauvés en 256 ms, 2 000 lus en 71 µs ; activation par version), D148
+  `neighbors` par lots sur les trois classes (2 000 composés de la stdlib en 0,35 ms, 2 000 fonctions riches en 7,5 ms), D149 versions
+  posées sur une `Archive` (`Fold` générique ; `open_version` 208 ns ; sous-ensemble : occurrence, dénotation, calque, liens, retrait,
+  remplacement, rendu, étapes, vecteurs ; `version_operations` à la place de `fold_into` ; non repris : D78, renommage, règles, `Archives`).
+  Module NON installé dans le `.venv` ; 214 tests Rust, Python 19/19.
 - **F2 — l'encodeur par propagation** `🔸` lancé le 1ᵉʳ novembre à 22 h 50 (Fable, `poc/pilote/code_graphe.py`, interfaces `Voisinage` / `Vecteurs` en Python en attendant D147–D149) : remplace l'aplatissement de `code_etat.py` ; tâches fabriquées ; cible 325 / 367 sans
   aucun trait ; coût par pas ≤ 6 ms.
 - **F3 — erreurs et notes propagées** `🔸` : faits d'erreur et notes de P4 comme nœuds du calque de travail ; faute et ordre.
@@ -92,9 +96,10 @@ entraînement.
   100 commits de Cortex et CommitPackFT ; écart train / dev.
 - **F6 — le nombre de tours** `🔸` : courbe réussite / tours sur les familles longues.
 
-# 5. Ce qu'il faut à takalaya (à décider en D147+)
+# 5. Ce qu'il faut à takalaya (décidé : D147 à D149, faits le 1ᵉʳ novembre)
 
-Un attribut binaire par nœud (vecteur), lu et écrit par lots, versionnable ; `neighbors(ids, familles, limite)` par lots sur
-`Takalaya`, `Archive`, `Archives` ; versions sur une archive mmap (copie sur écriture des tables touchées) ; `visible_names` avec
-exclusion d'un sous-arbre (P3). D137–D141 (lectures de calque sur `Archives`, index des formes, `search_words`, `parts_ordered`,
-`in_calque`) sont faits le 1ᵉʳ novembre.
+Un attribut binaire par nœud (vecteur), lu et écrit par lots, versionnable → D147 `✅` ; `neighbors(ids, familles, limite)` par lots sur
+`Takalaya`, `Archive`, `Archives` → D148 `✅` ; versions sur une archive mmap (copie sur écriture des tables touchées) → D149 `✅`
+(sous-ensemble ; la consolidation passe par l'export des opérations) ; `visible_names` avec exclusion d'un sous-arbre (P3) → D146 `✅`.
+D137–D141 (lectures de calque sur `Archives`, index des formes, `search_words`, `parts_ordered`, `in_calque`) sont faits le 1ᵉʳ novembre.
+État et chiffres : `docs/rapports-agents/2026-11-01-plan-fusion-f1-takalaya.md`.
