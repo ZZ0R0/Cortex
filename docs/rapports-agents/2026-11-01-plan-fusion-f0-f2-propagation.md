@@ -40,7 +40,7 @@ forcé, actions justes ; boucle fermée = 367 tâches, 8 ouvriers, machine charg
 |---|---|---|---|---|---|---|---|---|---|
 | `g04m` d 48, 3 tours, 10 époques | 493 056 | 99,346 % | **305** | 109 / 110 | 86 / 87 | 28 / 33 | 37 / 40 | 40 / 82 | 5 / 15 |
 | `g04m` d 48, 3 tours, **20 époques** | 493 056 | **99,709 %** | (en cours) | | | | | | |
-| `g2m` d 128, 3 tours, 10 époques | 2 183 552 | 99,511 % | (en cours) | | | | | | |
+| `g2m` d 128, 3 tours, 10 époques | 2 183 552 | 99,511 % | **321** | 110 / 110 | 87 / 87 | 33 / 33 | 40 / 40 | **45 / 82** | 6 / 15 |
 | courbe k (`g04m`, 10 époques) : k = 1 | 405 600 | 99,187 % | | | | | | | |
 | k = 2 | 449 328 | 98,863 % | | | | | | | |
 | k = 3 | 493 056 | 99,346 % | 305 | | | | | | |
@@ -168,7 +168,12 @@ l'environnement, toutes sur une tâche de remplacement (`lier #40271 nom …` : 
 `lancer_tests` sous charge), 1 nom mort tué au délai de 900 s. Contre le pilote tel quel (320) : 22 tâches perdues (faute 8, ordre 6,
 remplacement 3, nom mort 3, paramètre 1, renommage 1), 7 gagnées (faute 5, ordre 2). Contre le pilote sans traits (300) : +5. Lecture : à
 imitation égale ou inférieure (99,35 contre 99,66), le calque de travail retrouve une partie de ce que les traits donnaient (faute 40 contre 33
-sans traits et 43 avec) ; le modèle à 20 époques (imitation 99,71) est en boucle fermée au moment où ces lignes sont écrites.
+sans traits et 43 avec).
+
+**La boucle fermée, `g2m` (2,18 M, d 128, 3 tours, 10 époques) : 321 / 367** (dev 148 / 173, test 173 / 194) — **au-dessus du pilote à traits
+(320) et de la cible (≥ 320), sans aucun trait écrit à la main** : paramètre 110 / 110, renommage 87 / 87, remplacement 33 / 33, nom mort 40 / 40,
+**faute 45 / 82** (43 avec les traits, 33 sans ; le solveur écrit à la main : 45), ordre 6 / 15 (9 avec `nom_du_but`) ; 0 action hors du
+masque, 0 refusée, 0 arrêtée par le temps. Le pas : 23 ms médiane (torch, propagation incrémentale, charge 12 à 15), réseau 16,9 ms.
 
 **Le coût d'un pas** (voir §0) : 20 ms en boucle (charge 12 à 15), 15 ms sur une tâche seule — la cible ≤ 6 ms n'est pas tenue. Décomposition
 sur une tâche paramètre (60 pas, `g04m`) : état du pilote 3,5 ms (médiane ; 13,4 au p95 : la construction du calque, 100 à 500 nœuds, et
@@ -183,7 +188,33 @@ les arêtes par rôle, bâtir les lignes, `lu()` par voisin), pas dans takalaya.
 (comme `RapideNumpy`), ou la construction du calque côté takalaya (D148 rend déjà les arêtes ; manque la ligne de base du nœud : type, rôle,
 rang, profondeur, comptes, nom — un `node_lines(ids)`).
 
-(la suite au fil du travail)
+### 2.6 — Trois trajectoires réelles, lues (`g04m` 10 époques, boucle fermée)
+
+**(a) Une faute gagnée par le graphe, perdue par le pilote à traits** — `faute:poc/ingestion/regles/parente.py:_formes_de:616` (920 pas,
+profondeur 2, réussie). Le pilote lance les tests (4 sur 4 échouent), demande les fonctions appelées (`appelés #478415`), ouvre
+`examiner_fonction` sur la première, la rend « échec », ouvre la deuxième (`#75033`), liste ses sites par `membres` (4 comparaisons, 1 `+`,
+0 `-`, 1 opération booléenne, 1 littéral booléen), puis essaie chaque inversion dans une sous-tâche `essayer_correction` : `is` → `==` sur
+`#75119`, `==` sur `#75124`, `<=` sur `#75154`, `is` sur `#75199`, `-` sur `#75180`, `or` sur `#75125` — chaque fois `copier`, `remplacer`,
+`lancer_tests` (échec), `rembobiner`, `rendre échec` — jusqu'à la bonne. C'est la recherche du solveur, refaite sans aucun trait : la valeur
+à écrire (l'opérateur inverse) est choisie parmi les candidats `valeur / attr:opérateur` (17 erreurs sur 707 à l'imitation, 6 à 20 époques),
+sans le rang `valeur_actuelle`.
+
+**(b) Une faute perdue** — `faute:poc/mesures/echantillon_dits.py:wilson:135` (59 pas, rendue « échec »). Même recherche : `membres` (1
+comparaison, 4 `+`, 3 `-`), puis `!=` sur la comparaison `#376658` (échec), `-` sur `#376678`, `#376685`, `#376708` ; au quatrième essai « les
+tests qui échouaient passent, mais 1 test… » (la correction en casse un autre) ; le pilote rembobine et abandonne au lieu de continuer sur les
+sites restants — le même abandon que le pilote d'avant sur 34 des 39 fautes ratées (le solveur rate aussi cette tâche : 28 fautes hors des
+bornes de 8 fonctions, §15.8 de PLAN-REFLEXION).
+
+**(c) Un ordre perdu** — `ordre:poc/cortex/marche.py:marcher_association` (64 pas, rendue « fait », contrôle faux). Le but de la sous-tâche :
+« vérifier l'appel `#407552`, premier = g, second = depart ». Le pilote recopie l'appel en échangeant les arguments 1 et 3 (`argument#1:#407551
+argument#3:#407550`) au lieu des deux que le but nomme ; le contrôle dit « 1 sur 1 dans le mauvais ordre » ; il rembobine, crée un littéral
+`True` et REMPLACE l'appel entier par lui (« 3 appels nommés marcher_association… » : l'appel a disparu), rembobine, rend « fait » quand même ;
+et refait la même chose sur les deux appelants suivants. Ce que le trait `nom_du_but` donnait (« l'argument au rang k porte le nom de la
+valeur `second` du but ») n'est pas retrouvé par la propagation : la valeur du but et l'argument sont à trois arêtes (valeur → but → cible →
+argument), dans la portée de k = 3, mais la comparaison de deux NOMS (les jetons de « depart » sur la valeur et sur le nœud `nom`) n'est pas
+une somme de messages : il faudrait une arête « même nom » (une jointure, que takalaya peut rendre : `search_words` / `resolve_name` sur le
+texte de la valeur) ou l'attention croisée du décodeur, qui lit bien les deux mais n'a pas appris à les apparier (ordre 5 / 15, contre 9 avec
+le trait et 3 sans les noms).
 
 ## 3. Le journal du travail
 
@@ -202,6 +233,8 @@ rang, profondeur, comptes, nom — un `node_lines(ids)`).
 - 0 h 05 — entraînements `g04m` (0,49 M, d 48, 3 tours) et `g2m` (2,18 M) sur la carte : 55 et 75 s par époque (10 époques) ; coût d'un pas
   d'entraînement 5,7 ms (assembler 0,15, avant 3,7, arrière 1,8 ; lot de 128 : 195 nœuds au plus, 77 374 arêtes) ; le dev : 99 nœuds et 390
   arêtes par pas en médiane (195 et 768 au plus).
+- 0 h 55 — boucle `g2m` : **321 / 367** (faute 45 / 82, remplacement 33 / 33) ; `RapideGrapheNumpy` (propagation et décodeur en numpy, test à
+  1e-4) ; boucle `g04m` 20 époques lancée (numpy), puis les commits.
 - 0 h 35 — boucle `g04m` 10 époques : 305 / 367, 20 ms par pas. Courbe k en imitation (99,19 / 98,86 / 99,35 / 99,25 pour k = 1, 2, 3, 5) ;
   20 époques : 99,709 %. Profil d'un pas : la propagation incrémentale est plus lente que la complète (10,4 contre 7,1 ms) → la complète
   devient le défaut. Lancés en chaîne (8 ouvriers) : boucle `g2m`, boucle `g04m` 20 époques, puis les commits (démonstrations `commits-graphe`,
