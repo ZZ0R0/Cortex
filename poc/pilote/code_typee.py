@@ -47,6 +47,10 @@ TYPES_DE_PROSE = ("commentaire", "commentaire_de_fin")
 PORTEE_MAX = 160              # candidats de la portée au plus (un gros fichier a des centaines de symboles : les plus proches d'abord)
 FICHIER_MAX = 96              # valeurs du fichier d'avant au plus, par type et clé
 BIBLIOTHEQUE_MAX = 160
+NATIFS_COURANTS = frozenset(("__name__", "__file__", "__doc__", "None", "True", "False", "len", "str", "int", "float", "bool", "list",
+                             "dict", "set", "tuple", "range", "print", "isinstance", "open", "super", "Exception", "ValueError",
+                             "TypeError", "KeyError", "enumerate", "zip", "sorted", "min", "max", "sum", "any", "all", "getattr",
+                             "setattr", "hasattr", "repr", "format", "object", "type", "id", "hash", "iter", "next", "map", "filter"))
 COUPE_MIN_JETONS = 1          # une édition garde au moins un jeton du littéral source…
 COUPE_MIN_CARACTERES = 3      # … et au moins 3 caractères (le guillemet et deux lettres)
 _MODULES: dict | None = None
@@ -149,10 +153,13 @@ class Origines:
             if type_c == "fichier":
                 break
         if t.natifs is not None and "natif" in t.types:
+            # les natifs (159 dans `builtins`) : ceux que le fichier emploie déjà et les plus courants, pas la liste entière
+            fichier = env.fichier_de(calque) if not env.est_neuf(calque) else env.fichier_de(env.calque_de(calque) or calque)
+            employes = set(self.fichier(fichier, "nom", "nom", None)) | set(self.fichier(fichier, "natif", "nom", None))
             try:
                 for n in sorted(m.version_calque_members(env.v_code, t.natifs, t.types["natif"])):
                     nom = env.nom_de(n)
-                    if nom and nom not in vus:
+                    if nom and nom not in vus and (nom in employes or nom in NATIFS_COURANTS):
                         vus.add(nom)
                         sortie.append((nom, n, "natif"))
             except Exception:  # noqa: BLE001
@@ -415,11 +422,10 @@ class ConstructeurTypee(ConstructeurTexte):
         type_, sorte = type_en_cours(self), sorte_du_litteral(self)
         if self.sorte == "op:renommer":
             type_ = "nom"
+        # l'ordre fixe ce qui survit à la borne (`CANDIDATS_MAX`) : les valeurs du but, les noms visibles, les candidats typés, puis les
+        # constantes du vocabulaire (242 `val:nom=…` dans le vocabulaire des commits : avant elles, les noms visibles étaient coupés)
         sortie = [Candidat(("valeur", texte), element=k, texte=texte) for _, texte, k in self.etat.valeurs
                   if fin_permise(cle, type_, sorte, texte)]
-        for texte in self.v.constantes.get(cle, []):
-            if fin_permise(cle, type_, sorte, texte):
-                sortie.append(Candidat(("valeur", texte), symbole=f"val:{cle}={texte}", texte=texte))
         attendus = {"attr:nom", "mot:nom"} if cle in CLES_IDENTIFIANT else {"attr:" + cle}
         for c in self._valeurs_des_visibles():
             if c.symbole in attendus and c.texte is not None and fin_permise(cle, type_, sorte, c.texte):
@@ -429,6 +435,10 @@ class ConstructeurTypee(ConstructeurTexte):
             if c.texte not in vus:
                 vus.add(c.texte)
                 sortie.append(c)
+        for texte in self.v.constantes.get(cle, []):
+            if texte not in vus and fin_permise(cle, type_, sorte, texte):
+                vus.add(texte)
+                sortie.append(Candidat(("valeur", texte), symbole=f"val:{cle}={texte}", texte=texte))
         sortie = sortie[:CANDIDATS_MAX - 2]
         if not self.avec_texte:
             return sortie

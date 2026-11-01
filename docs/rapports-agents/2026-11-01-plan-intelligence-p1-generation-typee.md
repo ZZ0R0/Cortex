@@ -1,0 +1,118 @@
+# PLAN-INTELLIGENCE P1 — la génération typée du pilote sur le code (1ᵉʳ novembre 2026) — rapport de l'agent, tenu au fil du travail
+
+**De quoi on parle.** Le pilote sur le code (PLAN-REFLEXION §12, §15, §17 ; `poc/pilote/code_*.py`) crée ses nœuds par la grammaire de
+takalaya : le type parmi ceux que la règle-nœud `contient` du calque accepte, chaque partie parmi les nœuds visibles que la règle `vers` du
+rôle admet. Ce qui restait libre était la **valeur d'un attribut texte** — `nom=getLogger`, `texte='0.1.1'`, `module=logging` — que la tête
+texte (`code_texte.py`) écrivait jeton par jeton dans un alphabet de 676 jetons, et se trompait quatre fois sur cinq (morceau juste 19 % à
+0,45 M, 28 % à 2,2 M ; 0 pytest vert sur 79 commits de Cortex). **P1** (PLAN-INTELLIGENCE §2.3, §4) remplace cette écriture par un
+POINTAGE typé : à la décision « valeur », takalaya et l'état offrent ce qui a le bon type et la bonne place, et le réseau choisit parmi.
+
+Code : `poc/pilote/code_typee.py` (neuf : les origines, le constructeur typé, l'édition d'un littéral, la prose en dernier, la lecture des
+démonstrations) ; modifiés : `code_etat.py` (champ `ligne_hors` d'un candidat, traits `sous_tests` / `valeur_actuelle` / `typee`, masque des
+nœuds déjà placés), `code_texte.py` (la sorte d'un littéral copié), `code_boucle.py` (vecteur du choix précédent, crochets `etat_de` /
+`constructeur_de`), `code_demonstrations.py`, `code_commits_demonstrations.py` (`--typee`), `code_commits_boucle.py`. Tests :
+`poc/tests/test_pilote_code_typee.py` (6). Données : `poc/data/jeux/pilote/code-v2-typee/` (tâches fabriquées), `commits-typee/`
+(CommitPackFT). `poc/reflexion/`, `poc/code_python/`, `poc/temoin/`, `takalaya/` ne sont pas modifiés.
+
+## 0. Ce que fait la génération typée, sur un cas
+
+Le commit CommitPackFT 1180 (« Add history to long description », `setup.py`) ajoute `history = open('HISTORY.rst').read()` et change
+`long_description=open('README.rst').read()` en `long_description=readme + '\n\n' + history`. Avant P1, pour écrire `nom=open`, le pilote
+voyait les valeurs du but (les mots du message), 242 constantes `val:nom=…` du vocabulaire (des noms des tâches fabriquées), les noms des 32
+nœuds de la fenêtre, puis ⟨texte⟩ ; `open` n'y étant pas, il devait l'assembler : « open » ou « op » + « en ». Avec P1, la décision
+`nom=` d'un nœud `nom` créé dans le calque du fichier propose en plus, chacun avec son origine :
+
+- `origine:portée` — les symboles que `resolve_name` trouve depuis ce calque : `setup`, `read`, `readme` (variables et imports du fichier),
+  puis les natifs employés dans le fichier ou courants (`open`, `len`, `__name__`) ;
+- `origine:neuf` — les noms que la tâche a déjà créés (`history`, créé deux pas plus tôt) ;
+- `origine:fichier` — les noms que les nœuds du même type du fichier d'avant portent (pour un `attribut` : `read`, `join`, `dirname` ;
+  pour un `argument_nommé` : `name`, `version`, `long_description`) ;
+- `origine:bibliothèque` — pour l'attribut d'un module importé de la bibliothèque standard, `dir(module)` (pour `os.` : `path`, `getcwd`…,
+  les fonctions et sous-modules avant les constantes) ; pour un `module` ou un `nom_importé`, les modules connus que le message ou le
+  fichier nomment ;
+- `clé:message` — les mots du message, et pour un littéral `str` le mot entre guillemets (`'billing_address'`).
+
+Chaque candidat passe le masque de la clé (un identifiant pour `nom`, un texte conforme à la `sorte` pour un littéral). Viennent ensuite
+**⟨éditer⟩** — un littéral de même sorte du fichier, coupé après k jetons, la fin écrite par morceaux : `'0.2.0.dev0'` → garder `'0.2.0.dev`,
+écrire `1'` — et **⟨texte⟩**, la tête texte d'avant, en dernier recours. Le `texte` d'un commentaire n'a que ⟨prose⟩ (la même tête texte sous
+le contexte `mot:prose`), et les commentaires sont déplacés en fin de portée dans les démonstrations (`reordonner_prose`) : la prose n'est
+plus sur le chemin des opérations du code.
+
+Un candidat typé qui n'est pas dans la fenêtre porte sa propre ligne pour le réseau (`Candidat.ligne_hors` : genre « valeur », les symboles
+`origine:…` et `type:…`, les jetons du nom), comme une partie à ouvrir. Un candidat typé dont le texte est déjà celui d'un nom visible n'est
+pas répété : il compte comme « pointé », pas comme « pointé typé ».
+
+## 1. Les chiffres bruts
+
+### 1.1 — Pas 1 : ce que le masque typé change aux démonstrations (CommitPackFT dev, 544 fichiers de ≤ 40 opérations)
+
+Le solveur guidé par le message est rejoué avec le constructeur typé ; chaque valeur d'attribut texte d'une opération (`nom`, `texte`,
+`module`, `alias`, `nom_neuf`) est classée par la voie que la démonstration prend (`code_typee.suivre_typee`). Lecture d'une ligne : 525
+valeurs sont pointées parmi les candidats typés (une origine) alors qu'avant elles étaient écrites par jetons.
+
+| voie (dev, 544 fichiers, 6 312 valeurs) | nombre | part |
+|---|---|---|
+| pointée parmi le but, les constantes, les noms visibles (comme avant) | 4 772 | 75,6 % |
+| **pointée typée** (une origine : portée, neuf, fichier, bibliothèque, message) | **525** | 8,3 % |
+| **éditée** (un littéral du fichier coupé, la fin par morceaux) | **134** | 2,1 % |
+| texte libre (⟨texte⟩, par morceaux) | 803 | 12,7 % |
+| prose (⟨prose⟩ : commentaires) | 78 | 1,2 % |
+
+**La part des pas de texte qui deviennent un pointage ou une édition : (525 + 134) / (525 + 134 + 803 + 78) = 42,8 %** (hors prose :
+659 / 1 462 = 45,1 %). La cible de la tâche (≥ 80 %) n'est pas atteinte ; M1 disait 80,4 % en comptant la copie depuis tout CommitPackFT
+(18 points, le corpus de P2), le nom nouveau (10 points : ici il reste du texte libre) et sans la contrainte de la fenêtre. Décisions de
+morceaux (jetons et morceaux pointés) : 9 765 avant → 7 110 (−27 %) ; opérations qui portent au moins une valeur libre : 1 496 → ≈ 1 015.
+
+Par sorte de valeur (une opération compte pour la voie de sa valeur la moins pointée ; les valeurs d'une même opération partagent la voie) :
+
+| sorte de valeur (dev) | total | pointée | pointée typée | éditée | texte libre | exclue |
+|---|---|---|---|---|---|---|
+| référence (un `nom` lu) | 683 | 324 | **236** | — | 123 | — |
+| littéral chaîne | 617 | 48 | 87 | **133** | 285 | 64 |
+| définition (nom nouveau : paramètre, fonction, variable…) | 345 | 216 | 60 | — | 52 | 17 |
+| attribut (`x.nom`) | 309 | 86 | **125** | — | 98 | — |
+| littéral nombre | 139 | 47 | — | — | 80 | 4 |
+| module, nom importé, alias | 138 | 91 | 2 | — | 40 | 5 |
+| mot-clé d'appel | 96 | 45 | 15 | — | 36 | — |
+| commentaire | 74 | 7 | — | — | 33 (prose) | 34 (`op:texte`) |
+
+Ce qui reste en texte libre, lu sur les exemples : des références à un nom que **le commit définit plus tard dans l'ordre des opérations**
+(`readme` lu dans `long_description=readme + …` est créé avant `readme = …` : les opérations de référence créent les feuilles d'un appel
+avant celles de l'affectation suivante), des attributs d'objets de type inconnu (`log.info`, `models.CharField` : paquets tiers, P2), des
+mots-clés de fonctions tierces (`max_length`), des chaînes neuves (`"Sending %s"`), des nombres (`1024`), des modules du dépôt
+(`webtest.session_factory`).
+
+Deux défauts trouvés et corrigés en mesurant : (1) les 242 constantes `val:nom=…` du vocabulaire passaient avant les noms visibles et les
+coupaient à la borne de 256 candidats (`readme` visible n'était pas proposé) — l'ordre est maintenant but, visibles, typés, constantes ;
+(2) dans une copie (`op:copier … texte=…`), la sorte du littéral n'était pas lue sur la source, donc ni ⟨éditer⟩ ni ⟨texte⟩ : les éditions
+de version (`'2.4'`, `'0.6.6'`, `25`) étaient exclues des démonstrations (éditée 53 → 134).
+
+(les sections suivantes sont remplies au fil du travail)
+
+## 2. Le journal du travail
+
+- 20 h 10 — lecture des documents, de `code_etat.py`, `code_texte.py`, `code_commits*.py`, `code_boucle.py`, de l'environnement
+  (`reflexion/environnement.py`) et du pont Python de takalaya (`version_calque_members`, `resolve_name`, `calque_path`).
+- 20 h 30 — `code_typee.py` écrit ; essai sur le petit fichier des tests des commits : `os` pointé (portée), `path` pointé (`dir(os)`),
+  `"Bonjour! "` édité depuis `"Bonjour "`, `# fin` par ⟨prose⟩ et déplacé en fin de portée, `total_vus` par ⟨texte⟩ puis pointé (neuf).
+- 20 h 45 — première mesure sur le dev (14 s, 8 ouvriers) : pointée typée 89, texte 1 129 ; les deux défauts ci-dessus trouvés et corrigés.
+- 21 h 00 — mesure corrigée : pointée typée 525, éditée 134, texte 803. Commit `91430ab`. Démonstrations des tâches fabriquées v2
+  (`code-v2-typee`) puis des commits (`commits-typee`) lancées, 8 ouvriers, `poc/lancer.sh`.
+
+## 3. Ce qui reste
+
+(au fil du travail)
+
+## 4. Ce qu'il faut à takalaya
+
+- Les noms visibles depuis un calque en une requête : aujourd'hui `Origines.portee` fait une requête `version_calque_members` par type de
+  symbole et par calque du chemin (5 types × profondeur), puis les natifs à part ; une API `visible_names(version, calque)` qui rend
+  (nom, nœud, type) dans l'ordre de résolution éviterait ces 10 à 20 appels par pas et donnerait l'ordre exact de `resolve_name`.
+- La résolution d'un nom neuf : `version_resolve_name(v, "logging", calque)` ne trouve pas un `nom_importé` créé dans la version (rendu
+  `None`) ; `module_d_un_objet` se rabat sur « le nom est un module de la bibliothèque standard ». Une dénotation des symboles neufs dans
+  la version rendrait la portée exacte.
+
+## 5. Commits (dépôt Cortex)
+
+- `91430ab` — `code_typee.py`, les retouches de `code_etat.py`, `code_texte.py`, `code_boucle.py`, `code_commits_*.py`,
+  `code_demonstrations.py`, 6 tests.
