@@ -192,6 +192,37 @@ Par sorte de trou (dev, plafond / borne) : affectation 71,5 / 93,6 ; appel 69,3 
 condition 80,3 / 97,6 ; expression 86,3 / 97,1 ; retour 87,5 / 96,9. Les appels et les affectations (les trous à feuilles de copie et d'import)
 sont les plus loin de la borne.
 
+## 4. L'imitation (`code_trous_reseau`, carte, lot 64, 8 époques, 3 tours, les deux ensemble à 0,4 de la carte)
+
+| réseau | paramètres | durée | perte finale | train décisions justes (en cours d'époque 8) | dev décisions justes | dev pas justes | pas 1 (squelette) | pas 2 (feuilles visibles) | pas 3 (copie) |
+|---|---|---|---|---|---|---|---|---|---|
+| g04m (d 48) | 408 816 | 2 294 s (287 s / époque) | 0,435 | 85,7 % | **85,1 %** | **46,1 %** (époque 7) | 39,2 % | 44,8 % | 67,8 % |
+| g2m (d 128) | 1 948 672 | 2 710 s (355 s / époque) | 0,332 | 88,9 % | **86,3 %** | **50,0 %** (époque 7) | 43,8 % | 49,0 % | 69,1 % |
+
+Un « pas juste » = toutes les décisions du pas justes, les décisions d'avant forcées sur le corrigé. Les courbes montent encore à l'époque 8
+(g2m pas 1 : 35,1 → 43,8 ; pas 2 : 38,5 → 49,0 ; pas 3 : 66,3 → 69,1) : huit époques ne suffisent pas, et l'écart train / dev sur les
+décisions reste petit (g2m 88,9 contre 86,3 ; g04m 85,7 contre 85,1) : **pas de mémorisation visible à cette taille sur 100 000 trous** (§4.1
+pour la mesure propre).
+
+Lecture par pas : le pas 3 (choisir la feuille d'un candidat de copie, ou ⟨texte⟩) est le plus facile (69 %) ; le pas 1 (deviner les 6 à 25
+décisions du squelette d'un sous-arbre qu'on ne voit pas) et le pas 2 (deviner QUELLE définition visible va à chaque feuille) sont à 44 et 49 % :
+ce sont des prédictions de code manquant, sous-déterminées par le contexte — `print(⟨?⟩)` peut recevoir `text`, `plot`, `data`… La borne de
+P3 ne porte pas sur elles : elle suppose que l'on sait ce qu'on veut écrire et mesure si la valeur est atteignable par pointage. C'est pourquoi
+la boucle fermée (§5) est aussi jouée **au squelette du corrigé** (variantes « oracle ») : le choix des feuilles seul.
+
+### 4.1 — L'écart train / dev (le risque du plan : la mémorisation)
+
+Les modèles finaux rejoués à l'imitation sur 19 930 pas du train (le fichier `train-a-0`) et sur tout le dev (10 562 pas) :
+
+| réseau | décisions justes train / dev | pas justes train / dev | pas 1 | pas 2 | pas 3 |
+|---|---|---|---|---|---|
+| g04m | 85,8 / 85,0 (+0,8) | 47,3 / 46,1 (+1,2) | 39,1 / 39,2 | 46,9 / 44,8 | 68,7 / 67,8 |
+| g2m | 89,1 / 86,3 (+2,8) | 55,5 / 50,0 (+5,5) | 47,2 / 43,5 | 56,5 / 49,4 | 74,0 / 69,4 |
+
+Le 2 M commence à retenir son train (+5,5 points de pas justes), surtout aux feuilles visibles (+7) ; le 0,4 M non. Rien de comparable au
+témoin texte de 33,6 M qui apprenait son train par cœur dès la 5ᵉ époque (`2026-11-01-temoin-sans-takalaya.md`) : ici les sorties sont des
+pointeurs sur des nœuds, pas des lettres, et les paramètres ne portent aucun nom de nœud.
+
 ## Journal
 
 - 01 h 25 — lecture du contexte (PLAN-FUSION, rapports P3 et F2, `trous/jeu.py`, `code_graphe.py`, `recherche.py`). Machine libre (charge 0,15,
@@ -209,3 +240,6 @@ sont les plus loin de la borne.
   ensemble sur la carte (8 époques, lot 64, 0,4 de la carte chacun ; 6,3 Go occupés, 97 % d'utilisation).
 - 02 h 35 — plafond des candidats sans réseau : dev 79,0 % (règle 74,6), test 77,4 % (règle 70,8), borne 94,9 / 95,1 (§3). Époque 1 :
   g2m 355 s, dev décisions justes 83,1 %, pas justes 41,5 % (pas 1 : 35,1, pas 2 : 38,5, pas 3 : 66,3) ; g04m 291 s, 82,1 / 38,6.
+- 02 h 58 — entraînements finis : g2m dev décisions 86,3 %, pas justes 50,0 % (squelette 43,8, feuilles 49,0, copie 69,1) ; g04m 85,1 / 46,1.
+  La mesure en boucle fermée est relancée avec les variantes au squelette du corrigé (premier essai sur 120 trous : au squelette du corrigé,
+  modèle 37,5 % sans lettre libre, règle 38,3, sans copie 35,8 ; plafond des candidats 79 : le choix des feuilles visibles est le maillon faible).
