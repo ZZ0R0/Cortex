@@ -217,4 +217,5 @@ reconstruit, NON installé (rapport §5).
   `cle_de_nom` ; sans la base chargée, la partition Python `✅`.
 - Pas 4, D158 + D159 : `branche()` par `fork_version` (étapes et table des `$k` copiées ; `essais` accepte une tâche qui a déjà écrit) ; `faits_morts`
   par `version_dead_parts` à chaque retour arrière, `parties_visibles` et le voisinage du pilote les retirent `✅`.
-- Pas 5 (`code_trous._lire` sur `incoming_limit`, `form_place_values`) : non fait `🔸`. Les 367 du jeu v2 : (en cours, rapport §3).
+- Pas 5 (`code_trous._lire` sur `incoming_limit`, `form_place_values`) : non fait `🔸`. **Les 367 du jeu v2** (modèle du round 2) : témoin 317,
+  branchement **317, même issue sur 367 / 367 tâches et mêmes actions sur les 29 539 pas** ; état médian 4,20 → 3,81 ms (rapport §3).

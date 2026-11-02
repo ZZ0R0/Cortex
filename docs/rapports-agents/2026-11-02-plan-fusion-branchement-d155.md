@@ -34,7 +34,9 @@ Machine à charge 12 à 28 (deux chaînes de mesures d'autres agents à côté) 
   round 2 le pas se décompose en état 3,6 ms, réseau 6,0 ms, fenêtre + masque 1,3 ms (médianes, 8 ouvriers) : le réseau est le premier coût.
 - **Tests** : `-k "pilote or reflexion"` **96 verts + 12 sautés** avec le module gelé (91 + 11 au départ : 5 tests neufs, 1 sauté : D159
   impossible sans le module), **97 verts + 11 sautés** avec le module D155–D159 (`CORTEX_TAKALAYA_REFLEXION`).
-- **Les 367** : (à remplir).
+- **Les 367 du jeu v2** (modèle du round 2, 2 ouvriers) : témoin (module gelé + Python) **317 / 367** ; branchement (module D155–D159 +
+  lectures par lots) **317 / 367, même issue sur 367 / 367 tâches, mêmes actions sur les 29 539 pas** ; état médian 4,20 → 3,81 ms, moyen
+  5,59 → 4,85 ms (A puis B, charge non égale : §3).
 
 ## 1. Ce qui est branché, pas par pas (un cas réel, l'ancien appel, le nouveau)
 
@@ -139,7 +141,26 @@ ce qui reste est la décision par nœud de la relire ou non) — non fait.
 
 ## 3. Les 367 tâches du jeu v2
 
-(à remplir)
+Le modèle du round 2 (`pilote-code-v2graphe-c2-g04m.pt`, 0,495 M, traits `typee, graphe, controle, valeur_actuelle`) rejoué en boucle fermée sur
+les 367 tâches (dev 173 + test 194) depuis l'arbre de travail, 2 ouvriers (deux empreintes de réparation tournaient à côté : la borne de 4
+processus), `scratchpad/branchement/boucles_367.sh` :
+
+| | round 2 (référence, 8 ouvriers, 11 h 49) | A — témoin : module gelé 8792818 + voisinage Python | B — module D155–D159 (`CORTEX_TAKALAYA_REFLEXION`) + voisinage takalaya par lots |
+|---|---|---|---|
+| réussies | 317 (dev 152, test 165) | **317** (152, 165) | **317** (152, 165) |
+| même issue que le round 2, tâche pour tâche | — | 367 / 367 | **367 / 367** |
+| mêmes actions, pas pour pas | — | 367 / 367 (29 539 pas) | **367 / 367 (29 539 pas)** |
+| durée | 453 s | 1 373 s (13 h 57 → 14 h 20) | 1 234 s (14 h 20 → 14 h 41) |
+| ms par pas, médiane : état / réseau / fenêtre+masque / total | 3,61 / 6,00 / 1,28 / 11,55 | 4,20 / 7,14 / 1,45 / 13,54 | **3,81 / 5,91 / 1,28 / 11,49** |
+| ms par pas, moyenne : état / total | 4,97 / 13,17 | 5,59 / 15,26 | **4,85 / 13,09** |
+
+**Lecture.** Le branchement ne change rien à ce que le réseau voit ni à ce qu'il décide : les 29 539 pas du round 2 sont rejoués action pour
+action, avec le module D155–D159 à la place du gelé (la base est la même, les ids aussi) et les lignes lues par lots à la place des appels nœud
+par nœud. Le coût : entre A et B, joués l'un après l'autre avec les mêmes 2 ouvriers, l'état passe de 4,20 à 3,81 ms en médiane (−9 %) et de
+5,59 à 4,85 en moyenne (−13 %) ; mais le réseau, que le branchement ne touche pas, baisse aussi (7,14 → 5,91 ms) : la machine était moins
+chargée pendant B — la part propre au branchement est celle de §2 (pas chaud +7 %, pas froid −14 % en moyenne, −23 % au p90), mesurée
+l'une après l'autre sur les mêmes états. Fichiers : `poc/data/mesures/pilote.branchement-temoin-gele-python.boucle.dev-test.*`,
+`pilote.branchement-d155-takalaya.boucle.dev-test.*` ; comparaison `scratchpad/branchement/comparer_367.py`.
 
 ## 4. Ce qui n'a pas été fait
 
@@ -183,6 +204,14 @@ ce qui reste est la décision par nœud de la relire ou non) — non fait.
 - 13 h 30 — essai de fumée de l'équivalence sur 4 tâches du jeu v2 : 84 états, lignes, arêtes (ordre compris) et voisins identiques 84 / 84 ; le
   pas chaud takalaya plus lent (1,95 contre 1,36 ms : `role_et_rang` par arête à chaque pas) → parent, parties, calque gardés par tâche.
 - 13 h 32 — commit `3bb535b` ; suite `-k "pilote or reflexion"` avec le module gelé : 96 verts, 12 sautés.
+- 13 h 33 à 13 h 45 — équivalence sur 12 tâches × 30 pas du jeu v2 par les deux voies : 270 / 270 ; sur 10 réparations du jeu v3 : 124 / 162,
+  les 38 écarts lus (§1.2 : le Journal du gel range deux fois un fait identique) ; correction dans l'environnement vivant (`39a72a7`), le
+  harnais la greffe sur le gel : 162 / 162 ; un défaut trouvé par le test des faits de P4 joué après celui des commits : l'archive de la base
+  était retrouvée par `id(monde.m)`, un id renaissant pour un autre monde (`e4b4f6f`).
+- 13 h 45 — le coût réel du pas (une construction par état) : Python 1,905 / 4,26 / 12,0 ms (médiane / moyenne / p90), takalaya 2,039 / 3,66 /
+  9,18 ; suite avec le module D155–D159 : 97 verts, 11 sautés.
+- 13 h 57 → 14 h 41 — les 367 : A témoin (317, 367 / 367 mêmes actions), B branchement (317, 367 / 367 mêmes actions, 29 539 pas) ; les deux
+  empreintes de réparation (gelé / D155–D159, 220 tâches chacune) tournent depuis 13 h 44.
 
 ## 7. Commits
 
