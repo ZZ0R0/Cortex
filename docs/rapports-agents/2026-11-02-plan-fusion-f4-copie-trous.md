@@ -13,7 +13,46 @@ ancrée, 62,1 % sans copie) et deux témoins.
 
 ## 0. Chiffres bruts
 
-(à remplir au fil du travail)
+(Les sections 1 à 7 expliquent chaque chiffre. Dev = 4 466 trous, test = 4 988, jeu principal de P3, rang ≤ 3.)
+
+**Le plafond des candidats et la borne (sans réseau, §3)**
+
+| | dev | test |
+|---|---|---|
+| borne P3 (reconstructibles sans lettre libre) | 94,9 % | 95,1 % |
+| **plafond des candidats** (squelette et feuilles visibles du corrigé : toutes les feuilles pointables sont dans les candidats) | **79,0 %** | **77,4 %** |
+| règle « premier candidat de copie » | 74,6 % | 70,8 % |
+
+**La boucle fermée (§5 ; « sans lettre libre » = comparable à la borne ; « arbre identique » = strict)**
+
+| | g2m dev | g2m test | g04m dev | g04m test |
+|---|---|---|---|---|
+| squelette juste | 43,4 % | 40,5 % | 39,1 % | 36,0 % |
+| **modèle : arbre identique** | **24,2 %** | **20,4 %** | 21,5 % | 17,2 % |
+| modèle : sans lettre libre | 25,5 % | 21,4 % | 22,6 % | 18,1 % |
+| témoin (a) sans copie : sans lettre libre | 24,8 % | 20,0 % | 21,9 % | 17,6 % |
+| témoin (b) règle : sans lettre libre | 25,7 % | 21,2 % | 22,7 % | 18,1 % |
+| **au squelette du corrigé — modèle : sans lettre libre** | **38,3 %** | **32,4 %** | 34,3 % | 29,6 % |
+| au squelette du corrigé — sans copie | 35,7 % | 28,8 % | 32,0 % | 27,0 % |
+| au squelette du corrigé — règle | 39,2 % | 33,8 % | 35,4 % | 31,1 % |
+| au squelette du corrigé — modèle, parmi les reconstructibles | 40,4 % | 34,0 % | 36,1 % | 31,1 % |
+
+**Feuilles justes par origine, au squelette du corrigé, g2m dev (test)** : portée 62,6 % (62,0) [plafond 97,2] ; copie **24,0 %** (23,3) — règle
+32,3 (33,0), sans copie 14,4 (11,8), plafond 69,5 ; import 19,2 (28,4) — règle 22,8 (25,5), sans copie 4,6 (6,1), plafond 73,6 ; littéral égal 13,3
+(12,5) [plafond 89,7] ; nom nouveau 55,9 (56,5) ; irréductible 1,9 (0,7) ; littéral édité 0.
+
+**Imitation (§4)** : g2m dev décisions justes 86,3 %, pas justes 50,0 % (squelette 43,8, feuilles 49,0, copie 69,1) ; g04m 85,1 / 46,1 (39,2 / 44,8 /
+67,8). **Écart train / dev** : g2m décisions 89,1 / 86,3 (+2,8), pas justes 55,5 / 50,0 (+5,5) ; g04m 85,8 / 85,0 (+0,8), 47,3 / 46,1 (+1,2).
+
+**Coût** : construire les trois pas d'un trou 6 ms (p90 20) ; démonstrations 8 ms par trou et par ouvrier (100 000 trous : 2 × 228 s à 6 ouvriers,
+8,3 Go) ; entraînement 355 s par époque (g2m), 287 (g04m), 8 époques : 2 710 / 2 294 s ; boucle fermée **134 ms par trou** (g2m, processeur, 6 ouvriers :
+construction 4,0, squelette 43,1, feuilles 22,3, copie et témoins ~60), 66 ms (g04m) ; calque 320 nœuds / 355 arêtes en médiane (841 / 938 au plus),
+≤ 24 candidats de copie, ≤ 190 membres de module.
+
+**Ce que ça dit** : la copie dans le calque apporte +2,6 (dev) à +3,6 (test) points de trous et +10 points de feuilles de copie ; **le choix appris ne
+bat pas la règle du premier candidat** (−0,9 point de trous, −8 points de feuilles de copie) ; la marge que les candidats laissent au choix n'est que
+de 4 à 7 points, et le maillon faible est ailleurs : deviner QUELLE définition visible va à une feuille (62,6 % pour un plafond de 97) et le squelette
+(43 %) — un code retiré est sous-déterminé par son contexte, ce que la borne de P3 ne mesure pas (elle suppose connue la valeur voulue).
 
 ## 1. Un trou comme tâche du pilote à graphe (`poc/pilote/code_trous.py`)
 
@@ -223,6 +262,77 @@ Le 2 M commence à retenir son train (+5,5 points de pas justes), surtout aux fe
 témoin texte de 33,6 M qui apprenait son train par cœur dès la 5ᵉ époque (`2026-11-01-temoin-sans-takalaya.md`) : ici les sorties sont des
 pointeurs sur des nœuds, pas des lettres, et les paramètres ne portent aucun nom de nœud.
 
+## 5. La boucle fermée (`code_trous_mesurer mesurer`, 6 ouvriers, processeur)
+
+### 5.1 — Les mesures
+
+Le pilote joue seul : pas 1 (le squelette, sous le masque), pas 2 (une définition ou ⟨ailleurs⟩ par feuille), pas 3 (une feuille de candidat ou
+⟨texte⟩). Trois variantes du pas 3 : le réseau avec les candidats de copie (« modèle »), le réseau sur un calque sans aucun candidat de copie
+(« sans copie » : les membres de module restent), la règle du premier candidat (« règle »). Les mêmes trois variantes sont jouées **au squelette du
+corrigé** (« oracle ») : c'est le choix des feuilles seul, le seul comparable à la borne de P3. Tableau complet au §0.
+
+Sur le dev (g2m) : squelette juste 43,4 % ; arbre identique 24,2 % ; au squelette du corrigé, sans lettre libre 38,3 %, pour un plafond des candidats
+de 79,0 %. Les 41 points entre les deux sont le choix du réseau : aux feuilles de portée, 62,6 % justes (plafond 97,2) ; aux feuilles de copie, 24,0 %
+(plafond 69,5, règle 32,3) ; aux imports, 19,2 % (plafond 73,6, règle 22,8). **La règle bat le réseau sur la copie et l'import, et l'égale sur la
+portée** : avec les ancres connues, le premier candidat (fichier, puis dépôt, puis corpus, places égales décroissantes) est plus souvent le bon que
+le candidat que le réseau préfère ; le réseau n'a vu que 40 778 pas de copie (17 % des pas de train) et ses décisions de copie sont à 69 % justes à
+l'imitation.
+
+Par sorte (dev, g2m ; squelette juste / sans lettre libre / au squelette du corrigé / borne) : expression 68,2 / 42,7 / 53,9 / 97,1 ; argument 63,6 /
+36,8 / 49,8 / 92,9 ; retour 37,0 / 28,8 / 46,0 / 96,9 ; condition 28,6 / 19,1 / 40,3 / 97,6 ; appel 26,6 / 11,4 / 20,0 / 92,3 ; affectation 25,1 / 10,1 /
+20,7 / 93,6 ; boucle 11,1 / 3,7 / 7,4 / 96,3 (27 trous). Par taille : 1 nœud 75,0 / 50,8 / 66,3 ; 2 : 59,9 / 34,4 / 47,5 ; 3 : 36,3 / 22,4 / 44,7 ;
+4 : 31,9 / 10,8 / 23,0 ; 5 : 23,5 / 6,9 / 14,5 ; 6 : 14,4 / 5,5 / 11,9 ; 7 à 12 : squelette ≤ 8 %, arbre identique ≤ 2 % — à partir de 4 nœuds, le
+squelette n'est presque plus deviné. Par base : stdlib 40,0 / 27,3 / 46,7 ; tiers-1 40,6 / 22,9 / 36,4 ; tiers-2 38,7 / 22,1 / 33,5 ; tiers-3 51,8 /
+32,1 / 44,3 ; tiers-4 39,2 / 22,5 / 36,7 ; CommitPackFT 40,2 / 20,3 / 32,6 (borne 85,1).
+
+### 5.2 — Cinq trous lus (g2m, dev ; `code_trous_mesurer lire`, tirage à la graine 20261101)
+
+1. **RÉUSSI** — pandas `io/excel/_util.py`, `validate_freeze_panes` l. 221 : `if len(⟨TROU⟩) == 2` ; cible `nom freeze_panes` (portée / fonction :
+   le paramètre). Squelette `nom {lecture}` ; feuille → le paramètre `freeze_panes` (visible). Le seul paramètre, lu deux lignes plus bas dans
+   `for item in freeze_panes` : les arêtes `référence` de cette autre occurrence mènent au même nœud.
+2. **RÉUSSI** — torch `masked/_ops.py`, `norm` l. 1603 : `if mask_input.layout == ⟨TROU⟩.strided` ; cible `nom torch` (portée / fichier : le nom
+   importé). Squelette `nom`, feuille → `torch` parmi les 5 noms du fichier et les natifs ; `torch.linalg.vector_norm` deux lignes plus bas.
+3. **ÉCHOUÉ** — elasticsearch `dsl/types.py`, `ScoreSort.__init__` l. 3295 : `super().__init__(⟨TROU⟩)` ; cible `nom kwargs` (le paramètre
+   `**kwargs`). Le réseau a bien pointé `kwargs` mais son squelette est faux (un `étoilé` autour du nom, vraisemblablement : `**kwargs` est
+   la forme la plus fréquente de ce nom en argument). Au squelette du corrigé : juste. **C'est le cas général des échecs : la structure devinée.**
+4. **ÉCHOUÉ** — torch `_context_parallel/_attention.py` l. 819 : `group = ⟨TROU⟩` ; cible `appel{attribut get_group (copie / projet), nom mesh
+   (portée)}`. Le réseau écrit `len(mesh)` : un appel d'un nom (natif `len`) sur `mesh` — la structure `attribut{objet: nom}` au rôle `fonction`
+   n'est pas devinée. Au squelette du corrigé : modèle juste (`get_group` copié d'un `mesh.get_group()` du dépôt), sans copie faux (rien de visible
+   ne s'appelle `get_group`), règle juste. **Le cas où la copie sert.**
+5. **ÉCHOUÉ** — torch `masked/_ops.py`, `_canonical_dim` l. 472 : `⟨TROU⟩` = `dims: list[int] = []` (affectation annotée, 6 nœuds, feuilles `dims`
+   lu plus bas, `list`, `int` natifs). Le réseau devine une affectation d'un nœud (`dims`) et s'arrête : ni l'annotation ni la liste vide. Au squelette
+   du corrigé : faux aussi (une des trois feuilles de portée mal pointée). Les trous de 6 nœuds sont justes à 5,5 %.
+
+Où ça casse, en une phrase par cause : (i) le squelette d'un sous-arbre qu'on ne voit pas (57 % des trous, et presque tous ceux de ≥ 4 nœuds) ;
+(ii) quelle définition visible va à une feuille (37 % des feuilles de portée au squelette du corrigé) ; (iii) la copie non ancrée et les imports hors
+`module.attribut` (30 % des feuilles de copie, 26 % des imports ne sont dans aucun candidat) ; (iv) la copie choisie par le réseau moins souvent juste
+que le premier candidat (24 contre 32 %).
+
+## 6. Ce qui n'a pas été fait, et pourquoi
+
+- **500 000 trous (point 7)** : la condition posée (« si g2m dépasse nettement les témoins ») n'est pas remplie — g2m ne dépasse pas la règle du
+  premier candidat. Les 8 époques sur 100 000 trous (45 min) montent encore ; 500 000 trous coûteraient ≈ 4 h d'entraînement pour un réseau dont la
+  marge sur le choix de copie est bornée à 4 à 7 points par les candidats.
+- **L'édition de littéral** (⟨éditer⟩ de P1, 187 feuilles du dev) et **l'écriture de lettres** : hors de ce pas, comptées ⟨texte⟩.
+- **La copie non ancrée classée par fréquence** (§1.1, `"\n".join`) : l'index des formes de P2 ne donne pas la valeur la plus fréquente à une
+  place ; l'échantillon par id (400 nœuds par base) ne la contient pas une fois sur deux.
+- **Le pilote à graphe de F2 lui-même** (`EtatGraphe`, `PiloteGraphe`) n'est pas réutilisé tel quel : il est lié à l'environnement de la réflexion
+  (une base chargée, une version) ; F4 construit son calque directement depuis l'archive mmap (D148) et réutilise `Propagation` et la forme du
+  décodeur à pointeur. Poser un trou comme une version de la base (D149) aurait coûté le chargement de 1,8 Go par base.
+- La règle (b) telle que demandée (« le premier de `formes_proches` ») est jouée avec les candidats de F4 (mêmes ancres, même ordre fichier / dépôt /
+  corpus) : `formes_proches` prend un nœud déjà écrit, qui n'existe pas quand la feuille est vide.
+
+## 7. Ce qu'il faut à takalaya
+
+1. **La valeur la plus fréquente à chaque place d'une forme** (un index « forme → place → valeurs par fréquence ») : c'est ce qui manque pour la
+   copie non ancrée (4,9 points de la borne, 30 % des feuilles de copie).
+2. **Les lignes des nœuds en un appel** (`node_lines(ids)` : type, attributs nom / texte / contexte / sorte / opérateur, rôle sous le parent, rang,
+   profondeur, nombre de parties) : la construction du calque est à 4 ms par trou dont la moitié en appels `type_de` / `name` nœud par nœud.
+3. **`visible_names` avec les membres de classe et les paramètres des fonctions du fichier** : les deux sous-origines de portée que le calque rate
+   (2,8 % des feuilles de portée).
+4. **`neighbors_packed` avec une borne par nœud** sur les arêtes entrantes : les `référence` entrantes d'un natif (`len`, `None`) se comptent par
+   dizaines de milliers ; on a dû lire les sortantes seules.
+
 ## Journal
 
 - 01 h 25 — lecture du contexte (PLAN-FUSION, rapports P3 et F2, `trous/jeu.py`, `code_graphe.py`, `recherche.py`). Machine libre (charge 0,15,
@@ -243,3 +353,20 @@ pointeurs sur des nœuds, pas des lettres, et les paramètres ne portent aucun n
 - 02 h 58 — entraînements finis : g2m dev décisions 86,3 %, pas justes 50,0 % (squelette 43,8, feuilles 49,0, copie 69,1) ; g04m 85,1 / 46,1.
   La mesure en boucle fermée est relancée avec les variantes au squelette du corrigé (premier essai sur 120 trous : au squelette du corrigé,
   modèle 37,5 % sans lettre libre, règle 38,3, sans copie 35,8 ; plafond des candidats 79 : le choix des feuilles visibles est le maillon faible).
+- 03 h 15 — mesures en boucle fermée faites (g2m, g04m × dev, test ; 79 à 162 s chacune à 6 ouvriers) ; cinq trous lus ; PLAN-FUSION §4 F4 et
+  PLAN-REFLEXION §23 écrits. Point 7 (500 000 trous) non lancé : le choix appris ne dépasse pas la règle.
+
+## Fichiers, commandes, commits
+
+- Code : `poc/pilote/code_trous.py` (état, règles, vocabulaire, décisions, démonstrations), `poc/pilote/code_trous_reseau.py` (réseau, imitation,
+  `Decodeur`), `poc/pilote/code_trous_mesurer.py` (boucle fermée, témoins, plafond, lecture) ; tests `poc/tests/test_pilote_code_trous.py` (4).
+- Données : `poc/data/jeux/pilote/trous-graphe/` (vocabulaire, `train-a-*`, `train-b-*`, `dev-*`, `test-*` .npz, résumés) ; modèles
+  `poc/data/modeles/pilote-trous-g04m.pt`, `pilote-trous-g2m.pt` (+ `.journal.json`) ; mesures `poc/data/mesures/trous-graphe.*.json` et `.trous.jsonl`,
+  `trous-graphe.plafond.{dev,test}.json`.
+- Commandes : `cd poc && ./lancer.sh ../.venv/bin/python -m pilote.code_trous montrer --cote dev --id commitpackft:1941:1209:appel` ;
+  `… -m pilote.code_trous demonstrations --cote train --nombre 50000 --debut 0 --ouvriers 6 --nom train-a` ;
+  `… -m pilote.code_trous_reseau --taille g2m --epoques 8 --part-carte 0.4` ;
+  `… -m pilote.code_trous_mesurer mesurer --modele data/modeles/pilote-trous-g2m.pt --cote dev --ouvriers 6` ; `… plafond --cote dev` ;
+  `… lire --nom trous-graphe.pilote-trous-g2m.dev`.
+- Commits : rapport ouvert ; code F4 (état, réseau, mesure, 4 tests) ; rapport §1 et échantillon sans ancre ; §2 ; lecture de trous ; clonage du
+  calque ; plafond des candidats et §3 ; variante au squelette du corrigé ; §4 et §4.1 ; PLAN-FUSION / PLAN-REFLEXION ; §0, §5–§7 (ce commit).

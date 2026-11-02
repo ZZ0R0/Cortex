@@ -2009,3 +2009,58 @@ dans l'encodeur ; masque et espace d'actions de P1 inchangés (0 action hors du 
 2. L'ordre des arguments (6 / 15) : une arête « même nom » (jointure par takalaya) entre une valeur du but et les nœuds qui portent ce nom.
 3. Refaire `code-v2-graphe` sans les 84 tâches perdues du train et réentraîner ; la courbe k en boucle fermée ; corrections + renforcement.
 4. F3 : les faits d'erreur et les notes de P4 comme nœuds du calque (déjà pointables quand la fenêtre les montre) sur le jeu v3.
+
+# 23. PLAN-FUSION F4 : le choix de la copie appris sur les trous de P3 (2 novembre 2026) `✅` fait · rapport `docs/rapports-agents/2026-11-02-plan-fusion-f4-copie-trous.md`
+
+## 23.1 — De quoi on parle, sur un cas `✅`
+
+Un **trou** (P3, PLAN-INTELLIGENCE §2.7) : une fonction du corpus dont un sous-arbre de 1 à 12 nœuds est retiré ; la tâche est de le recréer.
+Cas réel (CommitPackFT, `EmilStenstrom__nephele/providers/output/terminal.py`, `Provider.output`) : `print("\n".join(text))` retiré ; la cible typée
+dit `appel → nom print (portée / natif), appel → attribut join (import), littéral "\n" (copie / corpus), nom text (portée)`. F4 pose ce trou comme
+**trois pas du pilote à graphe** (F2) : (1) le **squelette** — 21 décisions sous le masque du schéma (`appel` parmi 22 types d'expression,
+`fonction` parmi ses 4 rôles, `contexte=lecture` parmi 8 valeurs… FIN) ; (2) les **feuilles visibles** — 4 décisions à 202 candidats (159 natifs
+du dépôt, 12 définitions, 31 littéraux, ⟨ailleurs⟩) : `print` → le natif, `text` → la variable, `join` et `"\n"` → ⟨ailleurs⟩ ; (3) la **copie** —
+17 sous-arbres de même forme ancrés sur `print` et `text` (34 nœuds ajoutés au calque, reliés par `copie:corpus` et `même_place`) : 11 candidats
+portent `join`, aucun ne porte `"\n"` (copie non ancrée : l'échantillon de 400 formes `X.Y` ne la contient pas).
+
+## 23.2 — Ce qui est construit `✅`
+
+`code_trous.py` : `CalqueDeTrou` (la fonction lue dans l'archive par `calque_members` + une lecture `neighbors_packed` SORTANTE — les entrantes
+d'un natif font 14 millions d'arêtes pour 60 trous —, la marque du trou, `visible_names` avec exclusion du sous-arbre (D142 / D146), les membres de la
+classe, 48 littéraux du fichier, le squelette posé, les candidats de copie par `Corpus.egalites` ancrées sur les feuilles connues avec le masque de
+P3 (train seul : aucune fuite), les membres de module par `Corpus.module`), `Regles` (le schéma comme masque : `FAMILLE_VISEE`,
+`parties_du_schema` ; attributs décidés = portés par ≥ 2 % des nœuds du type et ≤ 40 valeurs), `Vocabulaire` (344 symboles, 131 rôles d'arête), les
+décisions des trois pas, les démonstrations compactes (int16 / int32, par tranches). `code_trous_reseau.py` : `PiloteTrous` (lignes → 3 tours de
+`Propagation` → décodeur causal à attention croisée ; candidat = vecteur du nœud + symbole + rang ; g04m 408 816, g2m 1 948 672 paramètres),
+entraînement, `Decodeur` pas à pas. `code_trous_mesurer.py` : boucle fermée, témoins (sans copie, règle du premier candidat), variantes au
+squelette du corrigé, plafond des candidats, lecture de trous. 6 ms par trou pour construire les trois pas ; 100 000 trous → 239 736 pas en
+2 × 228 s à 6 ouvriers (8,3 Go).
+
+## 23.3 — Les mesures `✅`
+
+- **Plafond des candidats (sans réseau, squelette et feuilles visibles du corrigé)** : dev **79,0 %** des trous sans lettre libre, test 77,4 (borne P3
+  94,9 / 95,1) ; règle du premier candidat 74,6 / 70,8. Par origine (dev) : portée atteignable 97,2 %, copie 69,5 (36,9 visible + 32,6 copiable),
+  import 73,6, littéral égal 89,7. **La marge du choix appris est de 4 à 7 points ; l'écart à la borne (16 à 18 points) est dans l'ensemble des
+  candidats** (copie non ancrée, chaînes d'attributs, méthodes des natifs).
+- **Imitation** (8 époques, lot 64) : g2m dev décisions justes 86,3 %, pas justes 50,0 (squelette 43,8, feuilles 49,0, copie 69,1) ; g04m 85,1 / 46,1.
+  Écart train / dev : g2m +2,8 décisions / +5,5 pas ; g04m +0,8 / +1,2 : pas de mémorisation (le témoin texte de 33,6 M apprenait par cœur).
+- **Boucle fermée, g2m (dev / test)** : squelette juste 43,4 / 40,5 % ; arbre identique 24,2 / 20,4 ; sans lettre libre 25,5 / 21,4 (sans copie
+  24,8 / 20,0 ; règle 25,7 / 21,2). **Au squelette du corrigé** : sans lettre libre 38,3 / 32,4 (sans copie 35,7 / 28,8 ; règle 39,2 / 33,8) ;
+  feuilles de portée justes 62,6 % (plafond 97), de copie 24,0 (règle 32,3, sans copie 14,4, plafond 69,5), d'import 19,2 (règle 22,8). g04m :
+  21,5 / 17,2 arbre identique ; 34,3 / 29,6 au squelette du corrigé.
+- **Lecture** : la copie dans le calque apporte +2,6 à +3,6 points de trous et +10 points de feuilles de copie ; **le choix appris ne bat pas la
+  règle du premier candidat** (−0,9 point de trous, −8 points de feuilles de copie) ; le maillon faible est le pointage des feuilles visibles
+  (quelle variable va ici : 62,6 % justes) et le squelette (43 %) — deviner un code retiré est sous-déterminé par le contexte, ce que la borne de P3
+  ne mesure pas (elle suppose la valeur voulue connue).
+- **Coût** : 134 ms par trou en boucle fermée (g2m, processeur, 6 ouvriers : construction 4, squelette 43, feuilles 22, copie et témoins ~60) ;
+  g04m 66 ms ; calque 320 nœuds / 355 arêtes en médiane (841 / 938 au plus) ; entraînement 355 s par époque (g2m), 287 (g04m).
+
+## 23.4 — Ce qui reste `⬜`
+
+1. Le pointage des feuilles visibles : le modèle ne sait pas QUELLE variable va à une place ; les arêtes `référence` des autres occurrences
+   (où `text` est lu ailleurs), les types statiques (`attribut:résolution`), plus d'époques (les courbes montent encore à 8).
+2. Les candidats : classement des formes non ancrées par fréquence des feuilles (un index « valeur la plus fréquente à chaque place d'une
+   forme » dans takalaya ou P2) ; chaînes d'attributs (`os.path.join`) ; méthodes des types natifs ; paramètres nommés des fonctions du fichier.
+3. La mesure séparée du choix de copie : les 1 998 feuilles de copie du dev, candidats du corrigé, modèle contre règle, par nombre de candidats.
+4. 500 000 trous et F5 (vecteurs de base appris puis gelés) : non lancés — la condition du plan (le choix appris dépasse nettement les témoins)
+   n'est pas remplie.

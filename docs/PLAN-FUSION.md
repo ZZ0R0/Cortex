@@ -69,7 +69,7 @@ la classe de défauts « vecteur transmis du mauvais candidat » disparaît.
 |---|---|---|---|
 | Trouver tous les endroits | pilote 110 / 110 (témoin 0 / 23 à N ≥ 8) | conservé, sans trait à la main | ≥ 325 / 367 sans trait |
 | Localiser une faute | faute 43 / 82 (solveur 45) | faits d'erreur = nœuds reliés aux lignes ; le nœud fautif est coloré par propagation | faute → 60 / 82 avec les démonstrations de réparation de P4 |
-| Produire la valeur neuve | 60 % des valeurs hors message et fichier ; borne trous 94,8 % | candidats de copie (`formes_proches`) = nœuds avec vecteurs ; le choix est appris | écart borne / réel sur les trous |
+| Produire la valeur neuve | 60 % des valeurs hors message et fichier ; borne trous 94,8 % | candidats de copie (`formes_proches`) = nœuds avec vecteurs ; le choix est appris | écart borne / réel sur les trous — **F4 (2 novembre) : plafond des candidats 79 %, réel au squelette du corrigé 38 % (g2m), règle 39 %, sans copie 36 % ; le choix appris ne bat pas la règle** |
 | Tenir une tâche longue | ordre 12 / 15 ; commits > 20 ops : 0 | plan dans le graphe (notes, sous-calques, versions) relu par propagation | réussite en fonction du nombre d'opérations |
 | Accumuler la connaissance | tout dans 0,45 M de poids | vecteur de base appris une fois (P3, 1 M de trous) puis écrit dans la base ; réseau 1 à 5 M | transfert trous → commits ; éditabilité ≥ 99 / 100 |
 | Réfléchir plus longtemps | une trajectoire gloutonne | plus de tours, calque de travail plus large | réussite en fonction du nombre de tours |
@@ -106,9 +106,22 @@ entraînement.
   ligne fautive est dans les faits pour 41,6 %). F3 n'attend plus que F2. **Lancé le 2 novembre à 01 h 30 (Fable ; rapport
   `2026-11-02-plan-fusion-f3-erreurs-notes.md`)** : faits de P4 → nœuds et arêtes du calque de travail, action `noter`, démonstrations depuis le
   jeu v3 (train), mesure faute / 82 (cible 60), réparations dev + test, ablation sans nœuds d'erreur.
-- **F4 — le choix de la copie appris** `🔸` : sur les trous de P3, candidats `formes_proches` dans le calque de travail ; borne contre réel. **Lancé le
-  2 novembre à 01 h 30 (Fable ; rapport `2026-11-02-plan-fusion-f4-copie-trous.md`)** : 100 000 trous de train d'abord, g04m et g2m, témoins sans
-  candidats de copie et « premier de `formes_proches` », écart train / dev.
+- **F4 — le choix de la copie appris** `✅` fait le 2 novembre 2026 (Fable, 01 h 25 → 03 h 30 ; `docs/rapports-agents/2026-11-02-plan-fusion-f4-copie-trous.md` ;
+  `poc/pilote/code_trous.py`, `code_trous_reseau.py`, `code_trous_mesurer.py`, 4 tests). Un trou de P3 = trois pas du pilote à graphe : le squelette
+  (types, attributs, enfants sous le masque du schéma), les feuilles visibles (pointer une définition, un littéral, ou ⟨ailleurs⟩), la copie (les
+  sous-arbres de même forme ancrés sur les feuilles connues — `Corpus.egalites`, fichier / dépôt / corpus, ≤ 24 par trou — et les membres de
+  module, reliés au squelette par `copie:<provenance>` et `même_place` ; pointer une feuille ou ⟨texte⟩). 100 000 trous de train → 239 736 pas
+  (8 ms par trou) ; g04m 0,41 M et g2m 1,95 M, 8 époques (38 et 45 min). **Chiffres (dev 4 466 / test 4 988) : plafond des candidats 79,0 / 77,4 %
+  (borne P3 94,9 / 95,1 ; la règle « premier candidat » 74,6 / 70,8 : la marge laissée au choix appris est de 4 à 7 points, l'écart à la borne est
+  dans l'ensemble des candidats) ; g2m en boucle fermée, squelette juste 43,4 / 40,5 %, arbre identique 24,2 / 20,4 %, sans lettre libre 25,5 /
+  21,4 (sans copie 24,8 / 20,0 ; règle 25,7 / 21,2) ; au squelette du corrigé : sans lettre libre 38,3 / 32,4 (sans copie 35,7 / 28,8 ; règle
+  39,2 / 33,8) ; feuilles de copie justes (squelette du corrigé) : modèle 24,0 %, règle 32,3 %, sans copie 14,4 %, plafond 69,5.** Lecture : la copie
+  dans le calque apporte +2,6 à +3,6 points de trous et +10 points de feuilles de copie, mais **le choix appris ne bat pas la règle du premier
+  candidat** ; le maillon faible est le pointage des feuilles visibles (portée : 62,6 % justes pour un plafond de 97 %) et le squelette (43 %) —
+  deviner un code retiré est sous-déterminé. Écart train / dev : g2m +2,8 points de décisions (+5,5 de pas), g04m +0,8 : pas de mémorisation.
+  Coût : 134 ms par trou en boucle fermée (g2m, processeur ; squelette 43, feuilles 22) ; calque 320 nœuds / 355 arêtes en médiane.
+  **Non fait** : 500 000 trous (le choix appris ne dépasse pas les témoins : condition du plan non remplie), l'édition de littéral, le classement
+  des candidats non ancrés par fréquence, les méthodes des types natifs.
 - **F5 — vecteurs de base appris puis gelés** `🔸` : entraînement sur le million de trous, écriture dans les bases, mesure sur les
   100 commits de Cortex et CommitPackFT ; écart train / dev.
 - **F6 — le nombre de tours** `🔸` : courbe réussite / tours sur les familles longues.
