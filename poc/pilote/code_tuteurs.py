@@ -315,6 +315,39 @@ def texte_permis(categorie: str | None, texte: str) -> bool:
     return True
 
 
+GUILLEMETS = ("'" * 3, '"' * 3, "'", '"')
+
+
+def prefixe_de_constante(texte: str) -> bool:
+    """Un début de texte peut-il encore finir en UN littéral ? Pour une chaîne : rien après le guillemet fermant (`'abc'x` non,
+    `"baptize96''` oui tant que le guillemet d'ouverture n'est pas refermé) ; pour un nombre : chiffres, `.`, `e`, `x`, `_`, `j`, un signe
+    en tête ; `True`, `False`, `None` par leurs débuts. Exemple : `"1.0.3"` → vrai ; `'1.0'.3` → faux ; `,.0` → faux."""
+    if not texte:
+        return True
+    tete = re.match(r"^[rRbBuUfF]{0,2}", texte)
+    lettres = tete.group(0)
+    reste = texte[len(lettres):]
+    q = next((g for g in GUILLEMETS if reste.startswith(g)), None)
+    if q is None:
+        if lettres and not reste:
+            return True
+        return bool(re.match(r"^[-+]?[0-9][0-9a-fA-FxXoObB_.eEjJ+-]*$|^[-+]?\.?[0-9]*$", texte)) or \
+            any(m.startswith(texte) for m in ("True", "False", "None"))
+    corps = reste[len(q):]
+    brut = "r" in lettres.lower()
+    i = 0
+    while i < len(corps):
+        if corps[i] == "\\" and not brut:
+            i += 2
+            continue
+        if corps.startswith(q, i):
+            return i + len(q) == len(corps)      # le guillemet fermant est le dernier caractère
+        if len(q) == 1 and corps[i] == "\n":
+            return False
+        i += 1
+    return True
+
+
 def valeur_de(c: Candidat) -> str | None:
     """La valeur qu'un candidat écrit (le texte d'action relu : `" documents,"` → ` documents,`)."""
     if c.texte is None:
@@ -396,6 +429,18 @@ class MasqueG1:
                 return env.monde.octets(e[0])[e[1]:e[2]].decode("utf-8", "replace")
         return None
 
+    def _categorie_de_place(self, env, n: int) -> str | None:
+        """La catégorie du texte d'un littéral par sa PLACE : sous une chaîne formatée (`f"…{x}…"`), un segment ; ailleurs une constante.
+        Exemple : le littéral `)$` de `rf"^({_MOIS}){ANNEE})$"` (parent chaîne_formatée) → segment ; `"s"` d'un dictionnaire → constante."""
+        try:
+            place = env.parent(n)
+        except Exception:  # noqa: BLE001
+            place = None
+        if place is not None and env.type_de(place[0]) == "chaîne_formatée":
+            return "segment"
+        t = self._texte_du_noeud(env, n)
+        return categorie_du_texte(t) if t is not None else None
+
     def _attributs(self, c, n: int) -> dict:
         try:
             return {a: x for a, x in c.attributs(n)}
@@ -463,24 +508,41 @@ class MasqueG1:
                 if type_en_cours(c) == "littéral":
                     cat = "constante"
                     if c.sorte == "op:copier" and c.choix:
-                        t = self._texte_du_noeud(env, c.choix[0].cle[1])
-                        cat = categorie_du_texte(t) if t is not None else None
+                        cat = self._categorie_de_place(env, c.choix[0].cle[1])
                     for i, x in enumerate(d.candidats):
                         v = valeur_de(x)
                         if v is not None and x.cle[0] == "valeur" and not texte_permis(cat, v):
+                            retirer(i, "grammaire")
+                        elif x.cle == ("éditer",) and cat == "segment":      # une édition part d'un littéral entre guillemets
                             retirer(i, "grammaire")
             if d.contexte == "mot:texte" and texte_en_cours is not None and texte_en_cours["cle"] == "texte" \
                     and texte_en_cours["type"] == "littéral":
                 cat = "constante"
                 if c.sorte == "op:copier" and c.choix:
-                    t = self._texte_du_noeud(env, c.choix[0].cle[1])
-                    cat = categorie_du_texte(t) if t is not None else None
+                    cat = self._categorie_de_place(env, c.choix[0].cle[1])
                 deja = "".join(texte_en_cours["morceaux"])
                 for i, x in enumerate(d.candidats):
-                    if x.cle == ("fin_texte",) and not texte_permis(cat, deja):
-                        retirer(i, "grammaire")
+                    if x.cle == ("fin_texte",):
+                        if not texte_permis(cat, deja):
+                            retirer(i, "grammaire")
                     elif cat == "segment" and x.texte and not texte_permis(cat, deja + x.texte):
                         retirer(i, "grammaire")
+                    elif cat == "constante" and x.texte and not prefixe_de_constante(deja + x.texte):
+                        retirer(i, "grammaire")
+            # la place d'un nœud lié, créé ou changé dans une copie : le nom d'une définition est un `nom`, une cible un nom, un attribut…
+            if d.sorte == "noeud" and (d.contexte or "").startswith("rôle:") and c.choix:
+                role = role_et_rang(d.contexte[5:])[0]
+                type_parent = None
+                if c.sorte in ("op:lier", "op:copier"):
+                    type_parent = env.type_de(c.choix[0].cle[1])
+                elif c.sorte == "op:créer" and len(c.choix) > 1:
+                    type_parent = c.choix[1].cle[1]
+                permis = {"nom"} if (type_parent, role) in PLACES_DE_NOM else TYPES_DE_CIBLE if (type_parent, role) in PLACES_DE_CIBLE \
+                    else None
+                if permis is not None:
+                    for i, x in enumerate(d.candidats):
+                        if x.cle[0] == "noeud" and env.type_de(x.cle[1]) not in permis:
+                            retirer(i, "grammaire")
             if c.sorte == "op:remplacer" and d.sorte == "nouveau" and c.choix:
                 ancien = c.choix[0].cle[1]
                 place = env.parent(ancien)
@@ -492,6 +554,13 @@ class MasqueG1:
                     if permis is not None:
                         for i, x in enumerate(d.candidats):
                             if x.cle[0] == "noeud" and env.type_de(x.cle[1]) not in permis:
+                                retirer(i, "grammaire")
+                    # un littéral : segment sous une chaîne formatée, constante ailleurs
+                    dans_fstring = type_parent == "chaîne_formatée"
+                    for i, x in enumerate(d.candidats):
+                        if x.cle[0] == "noeud" and env.type_de(x.cle[1]) == "littéral":
+                            t = self._texte_du_noeud(env, x.cle[1])
+                            if t is not None and (categorie_du_texte(t) == "constante") == dans_fstring:
                                 retirer(i, "grammaire")
         # (b) un corps n'est jamais vidé
         if "bloc" in self.regles and c.sorte == "op:délier" and d.sorte == "lien" and c.choix:

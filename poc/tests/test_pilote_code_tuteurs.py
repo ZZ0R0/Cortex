@@ -152,6 +152,10 @@ def test_les_tuteurs_exacts_de_g1_retirent_ce_qui_ne_compile_pas(outils):  # noq
         d = Decision("valeur", [Candidat(("valeur", '" documents,"'), texte='" documents,"'), Candidat(("valeur", "'x'"), texte="'x'")],
                      "attr:texte")
         assert [x.texte for x in masque.filtrer(c, d).candidats] == ["'x'"]
+        # … et, morceau par morceau, rien ne suit le guillemet fermant
+        from pilote.code_tuteurs import prefixe_de_constante
+        assert prefixe_de_constante('"1.0.3"') and prefixe_de_constante('"baptize96') and not prefixe_de_constante("'1.0'.3")
+        assert not prefixe_de_constante(",.0")
         # grammaire : à la place du nom d'une fonction, seul un `nom`
         c.commencer("op:remplacer")
         c.choix = [c.candidat_noeud(nom_de_f1)]
