@@ -91,6 +91,11 @@ def jouer(tache: dict) -> bytes:
         bilan["réussie"] = bilan["réussie"] and CB.critere(tache["famille"], bilan["issue"])
         actions = [p["action"] for p in bilan["trajectoire"]]
         bilan["essais"] = essais_d_une_trajectoire(actions)
+        from pilote.code_etat import caches_du_pilote
+        bilan["candidats retirés"] = dict(caches_du_pilote(env).get("candidats retirés", {}))
+        suivi = getattr(env, "_suivi_essais", None)
+        if suivi is not None:
+            bilan["suivi"] = {"essais ratés": len(suivi.rates), "faits écrits": suivi.ecrits, "faits refusés": suivi.non_ecrits}
     finally:
         env.fermer()
     bilan.update({"id": tache["id"], "famille": tache["famille"], "split": tache["split"], "N": tache.get("N"), "erreur": tache.get("erreur")})
@@ -111,6 +116,10 @@ def resumer_essais(bilans: list[dict]) -> dict:
         symboles = Counter()
         for b in bs:
             symboles.update(b.get("notes pointées", {}).get("par symbole", {}))
+        retires, suivis = Counter(), Counter()
+        for b in bs:
+            retires.update(b.get("candidats retirés") or {})
+            suivis.update(b.get("suivi") or {})
         secondes = [b["secondes"] for b in bs]
         pas = [b["pas"] for b in bs]
         sortie[split] = {
@@ -120,6 +129,8 @@ def resumer_essais(bilans: list[dict]) -> dict:
                            "par essais (essais, réussie) : tâches": {f"{e} essai{'s' if e > 1 else ''}, {'réussie' if ok else 'ratée'}": n
                                                                       for (e, ok), n in sorted(par_essais.items())},
                            "versions": dict(Counter(json.dumps(b.get("versions", {}).get("verdicts")) for b in rep if b.get("versions")))},
+            "candidats retirés par les masques (par sorte)": dict(retires), "suivi des essais": dict(suivis),
+            "rendues fait à tort (réparation)": sum(1 for b in rep if b.get("verdict rendu") == "fait" and not b["réussie"]),
             "notes pointées": {"décisions valeur d'une écriture": decisions, "dont une note ou une locale": pointees, "par symbole": dict(symboles)},
             "secondes par tâche": CB.quantiles(secondes), "pas par tâche": CB.quantiles(pas),
             "ms par pas (médiane des tâches)": CB.quantiles([1000 * b["secondes"] / max(1, b["pas"]) for b in bs]),
@@ -138,9 +149,13 @@ def main() -> None:
     parser.add_argument("--temps-max", type=float, default=CB.TEMPS_MAX)
     parser.add_argument("--pas-max", type=int, default=None)
     parser.add_argument("--familles", default=None)
+    parser.add_argument("--ids", default=None, help="les ids des tâches à jouer, séparés par des virgules, ou un fichier (un id par ligne)")
     parser.add_argument("--essais-max", type=int, default=None, help="essais ratés au plus avant que seules rembobiner / rendre restent")
     parser.add_argument("--k-versions", type=int, default=0, help="K trajectoires tirées dans K versions (`essais`), la première verte gardée")
     parser.add_argument("--temperature", type=float, default=1.0)
+    parser.add_argument("--sans-traits", default="", help="traits du modèle retirés à la boucle (ex. rendre_sur_vert,masque_essais_rates)")
+    parser.add_argument("--traits-en-plus", default="", help="traits de règle ajoutés à la boucle (masque_essais_rates, rendre_sur_vert : des "
+                        "masques du constructeur, sans ligne neuve dans l'état ; pour un modèle entraîné sans eux)")
     parser.add_argument("--inference", choices=("numpy", "torch", "complet"), default="numpy")
     arguments = parser.parse_args()
     debut = time.perf_counter()
@@ -151,6 +166,9 @@ def main() -> None:
     taches = [t for t in taches if t["split"] in splits and t.get("erreur") is None and t["famille"] != "commit"]
     if arguments.familles:
         taches = [t for t in taches if t["famille"] in set(arguments.familles.split(","))]
+    if arguments.ids:
+        voulus = set(Path(arguments.ids).read_text(encoding="utf-8").split("\n") if Path(arguments.ids).is_file() else arguments.ids.split(","))
+        taches = [t for t in taches if t["id"] in voulus]
     if arguments.limite:
         taches = taches[:: max(1, len(taches) // arguments.limite)][:arguments.limite]
     _ETAT.update(pas_max=arguments.pas_max, temps_max=arguments.temps_max, k_versions=arguments.k_versions,
@@ -159,8 +177,12 @@ def main() -> None:
     dossier = CB.dossier_du_vocabulaire(reseau, "v3")
     vocabulaire = Vocabulaire.lire(dossier / "vocabulaire.json")
     alphabet, tok = CB.alphabet_du_dossier(dossier)
-    _ETAT["pilote"] = envelopper(CB.Pilote(reseau, vocabulaire, _ETAT["jetons"], rapide=arguments.inference, alphabet=alphabet, tok=tok),
-                                 arguments.essais_max)
+    pilote = CB.Pilote(reseau, vocabulaire, _ETAT["jetons"], rapide=arguments.inference, alphabet=alphabet, tok=tok)
+    if arguments.sans_traits:
+        pilote.traits = frozenset(t for t in pilote.traits if t not in set(arguments.sans_traits.split(",")))
+    if arguments.traits_en_plus:
+        pilote.traits = frozenset(pilote.traits) | set(arguments.traits_en_plus.split(","))
+    _ETAT["pilote"] = envelopper(pilote, arguments.essais_max)
     print(f"{len(taches)} tâches ; préparation {time.perf_counter() - debut:.0f} s ; vocabulaire {dossier} ({len(vocabulaire.symboles)}) ; "
           f"traits {sorted(reseau.traits)}", flush=True)
     bilans, exclues = [], []
@@ -179,9 +201,9 @@ def main() -> None:
         if (k + 1) % 50 == 0:
             print(f"  {k + 1}/{len(taches)} · {time.perf_counter() - debut:.0f} s · réussies {sum(b['réussie'] for b in bilans)}", flush=True)
     resume = {"modèle": str(arguments.modele), "paramètres": sum(p.numel() for p in reseau.parameters()), "essais max": arguments.essais_max,
-              "k versions": arguments.k_versions, "température": arguments.temperature, "secondes": round(time.perf_counter() - debut),
+              "k versions": arguments.k_versions, "température": arguments.temperature, "traits": sorted(pilote.traits), "secondes": round(time.perf_counter() - debut),
               "exclues": exclues, "essais": resumer_essais(bilans), **CB.resumer(bilans)}
-    suffixe = (f"-max{arguments.essais_max}" if arguments.essais_max else "") + (f"-k{arguments.k_versions}-t{arguments.temperature:g}" if arguments.k_versions else "")
+    suffixe = (f"-max{arguments.essais_max}" if arguments.essais_max else "") + (f"-sans-{arguments.sans_traits.replace(',', '-')}" if arguments.sans_traits else "") + (f"-plus-{arguments.traits_en_plus.replace(',', '-')}" if arguments.traits_en_plus else "") + (f"-k{arguments.k_versions}-t{arguments.temperature:g}" if arguments.k_versions else "")
     nom = arguments.sortie or MESURES / f"pilote.{arguments.modele.stem.removeprefix('pilote-')}.essais{suffixe}.{arguments.splits.replace(',', '-')}"
     MESURES.mkdir(parents=True, exist_ok=True)
     Path(f"{nom}.json").write_text(json.dumps(resume, ensure_ascii=False, indent=1, default=str), encoding="utf-8")

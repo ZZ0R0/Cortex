@@ -252,6 +252,47 @@ seul essai). Les 29 autres « P5 seul » passent au premier essai (la relecture 
 
 Les deux pas de P5 sont visibles : le second essai (pas 1) et la valeur notée écrite (pas 2).
 
+### 3.3 — La boucle fermée, `g2m` plafond (1 040 tâches dev + test, 6 ouvriers, 8 309 s, finie à 20 h 09)
+
+Le `g2m` est le même pilote à graphe que le `g04m` avec 2,3 M de paramètres au lieu de 0,5 M, entraîné sur les mêmes démonstrations
+(`essais-v3`, poids `plafond:8000`, 10 époques). Les mêmes lectures qu'au §3.2 (`code_graphe_erreurs`, `relecture_notes.py`, `profil.py`,
+`essais_repetes.py`, `comparer.py` contre F3 `g2m`, `pilote.v3graphe-g2m.boucle.dev-test.trajectoires.pkl`).
+
+| famille | dev | test | total | F3 `g2m` | P5 `g04m` |
+|---|---|---|---|---|---|
+| paramètre | 58 / 58 | 51 / 52 | 109 / 110 | 110 | 110 |
+| renommage | 41 / 41 | 46 / 46 | 87 / 87 | 87 | 87 |
+| remplacement | 11 / 12 | 13 / 21 | 24 / 33 | 33 | 28 |
+| nom mort | 12 / 12 | 28 / 28 | 40 / 40 | 40 | 40 |
+| **faute** | 11 / 41 | 16 / 41 | **27 / 82** | 44 | 9 |
+| **ordre** | 4 / 9 | 4 / 6 | **8 / 15** | 0 | 3 |
+| **les 367** | 137 / 173 | 158 / 194 | **295 / 367** | 314 | 277 |
+| **réparation** | 54 / 316 | 51 / 357 | **105 / 673 (15,6 %)** | 154 (22,9 %) | 103 |
+
+Réparation par mutation (dev + test ; entre parenthèses F3 `g2m`) : condition niée 39 / 105 (40), comparaison 15 / 94 (35), argument supprimé
+32 / 268 (50), constante 8 / 67 (0), booléen 3 / 76 (15), renvoi 8 / 63 (14). Ligne fautive dans les faits : oui 42 / 304, non 63 / 369.
+0 action hors du masque, 0 refusée, **0 exception** (F3 `g2m` 2 ; P5 `g04m` 38).
+
+**Ce qui va dans le sens voulu.** L'ordre passe de **0 / 15 à 8 / 15** (cible ≥ 6 atteinte) : c'est le poids `plafond:8000` qui rend à
+l'ordre sa part du train (§3) ; les 8 sont des tâches que F3 `g2m` ratait toutes. La relecture des notes est complète : **92 tâches avec une note
+juste, 92 suivies d'une écriture, 92 (100 %)** écrivent la valeur notée (F3 `g2m` 102 / 136, 75,0 %). **56 réparations réussissent au second
+essai** (F3 `g2m` : 0 ; elles n'ont qu'un essai). Seconds essais identiques au premier : **31 sur 282** tâches à deux essais ou plus (P5
+`g04m` 118 / 445) ; borne de 1 500 pas : **24** (P5 `g04m` 157, F3 `g2m` 1).
+
+**Ce qui recule.** La réparation (154 → 105) et la faute (44 → 27). La première cause du §3.2 se lit ici en entier : **tests verts au
+premier essai 64 / 673 (F3 `g2m` 170)**. Les 105 réussites P5 se répartissent en 49 au premier essai et 56 au second ; F3 en avait 154 au
+premier. Le premier essai vert perd 106 tâches (170 → 64), le second essai en rend 56 : le solde est −50. Et 342 réparations ratées n'ont qu'UN essai (le pilote rend
+« échec » après un premier essai faux, comme F3) : la moitié des démonstrations montre un second essai, l'autre moitié n'en montre pas, le
+réseau imite les deux. « Rendu fait » à tort : 25 réparations (F3 `g2m` 16, P5 `g04m` 119). Tâche par tâche contre F3 `g2m` : réparation
+61 réussies par les deux, 93 par F3 seul, 44 par P5 seul ; faute 18 / 26 / 9.
+
+Un cas qui montre ce que la correction (b) doit éviter, lu chez F3 `g2m` sur `ordre:poc/ingestion/entites.py:ramener_nom_de_famille`
+(deux appels de la fonction écrits dans le mauvais ordre) : après deux sous-tâches justes, le pilote écrit `<op> renommer $2 #119640 titre
+</op>`, `lancer_tests` → « échec : 0 appels nommés », `rembobiner`, puis rejoue **exactement** `renommer $2 #119640 titre` cinq fois et plus,
+jusqu'à la borne de 1 500 pas. P5 `g2m` réussit cette tâche en 21 pas (quatre sous-tâches `vérifier_appel`, deux réécritures, tests verts).
+
+Coût du pas (dev, médiane) : 30,3 ms (état du pilote 8,5, réseau 13,5) ; médiane des tâches 49,9 ms par pas.
+
 ## 4. Pas 4 — la boucle fermée avec K essais
 
 `poc/pilote/code_essais_boucle.py` (neuf) : `PiloteEssais` (l'état et le constructeur du trait `notes_pointables` ; `--essais-max K` : au-delà

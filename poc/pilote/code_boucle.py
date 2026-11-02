@@ -273,7 +273,7 @@ def episode(env, pilote: "Pilote", pas_max: int | None = None, prefixe: list[str
     from reflexion.solveurs import dans_le_masque
     pas, couts_pas = [], []
     hors_masque, refusees, echecs_tests, impasse = 0, 0, 0, False
-    exception = None
+    exception, pile_de_l_exception = None, None
     borne = pas_max if pas_max is not None else env.pas_max + 5
     debut = time.perf_counter()
     try:
@@ -323,11 +323,13 @@ def episode(env, pilote: "Pilote", pas_max: int | None = None, prefixe: list[str
         juge = controles.verifier(env, env.pile[0], racine=True)
     except Exception as e:  # noqa: BLE001 — un défaut est un résultat, compté
         exception = f"{type(e).__name__}: {str(e)[:300]}"
+        import traceback
+        pile_de_l_exception = traceback.format_exc()[-2000:]
         juge = []
     return {"réussie": bool(juge) and all(v["ok"] for v in juge), "juge": [(v["sorte"], v["ok"], v["détail"][:200]) for v in juge],
             "verdict rendu": env.verdict, "pas": len(pas), "profondeur max": max([p["profondeur"] for p in pas] + [0]),
             "hors du masque": hors_masque, "refusées": refusees, "lancer_tests en échec": echecs_tests, "impasse": impasse,
-            "exception": exception, "secondes": round(time.perf_counter() - debut, 2), "trajectoire": pas, "coûts": couts_pas}
+            "exception": exception, "pile de l'exception": pile_de_l_exception, "secondes": round(time.perf_counter() - debut, 2), "trajectoire": pas, "coûts": couts_pas}
 
 
 def critere(famille: str, issue: dict) -> bool:

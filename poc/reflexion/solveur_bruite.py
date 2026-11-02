@@ -182,8 +182,13 @@ def solveur_reparation_bruite(rec: Enregistreur, tache: dict, part: float = PART
         for rang in range(essais_faux_max):
             cible, ops, sorte = essai_faux(env, tache, k, rang)
             k += 3
+            # les pas de l'essai faux sont marqués (`rec.essai_faux`, lu par `code_essais.EnregistreurEssais`) : la descente vers un mauvais
+            # site et les écritures fausses ; le `lancer_tests` qui suit, la relecture de l'erreur et `rembobiner` ne le sont pas
+            rec.essai_faux = sorte == "mauvais_site"
             aller_au_site(rec, cible)
+            rec.essai_faux = True
             ecrites = faire_toutes(rec, ops)
+            rec.essai_faux = False
             retour = rec.faire("lancer_tests") if ecrites else "erreur"
             bilan["essais"].append({"site": cible, "sorte": sorte, "verdict": "ok" if retour.startswith("ok") else "échec"})
             if retour.startswith("ok"):                      # (une correction fausse qui passe les tests : gardée, c'est le juge qui tranche)

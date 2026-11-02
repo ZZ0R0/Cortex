@@ -29,20 +29,31 @@ from __future__ import annotations
 import json
 import re
 import time
+from collections import Counter
 from pathlib import Path
 
 from code_python.convention import valeur_en_texte
-from pilote.code_etat import CANDIDATS_MAX, Candidat, Vocabulaire
+from pilote.code_etat import CANDIDATS_MAX, G_BUT, G_NOEUD, Candidat, Element, Vocabulaire, caches_du_pilote
 from pilote.code_graphe import INVERSE
 from pilote.code_graphe_erreurs import CLES_DE_NOTE, ERREURS_LUES, LOCALES_LUES, ConstructeurErreurs, EtatGrapheErreurs
 from pilote.code_texte import CLES_IDENTIFIANT, CLES_TEXTE_LIBRE, fin_permise, sorte_du_litteral, type_en_cours
 
 TRAIT = "notes_pointables"
 TRAITS = frozenset({"typee", "graphe", "erreurs", TRAIT})
+# les traits des corrections du 2 novembre au soir (rapport P5 §5) : (b) le fait `essai_raté` dans le calque, et le masque qui retire
+# les candidats qui referaient une écriture ratée ; (c) `rendre fait` permis seulement après un `lancer_tests` vert (réparation, racine)
+TRAIT_RATES = "essais_rates"
+TRAIT_MASQUE_RATES = "masque_essais_rates"
+TRAIT_VERT = "rendre_sur_vert"
+TRAITS_CORRIGES = TRAITS | {TRAIT_RATES, TRAIT_MASQUE_RATES, TRAIT_VERT}
 ROLE_MEME_VALEUR = "même_valeur"
 MEME_VALEUR_MAX = 8                        # arêtes `même_valeur` au plus par fait
+TYPE_RATE = "essai_raté"                   # le fait : `essai_raté{cible, valeur_écrite}`
+ROLE_RATE = "essai_raté"                   # l'arête du but vers le fait, et du fait vers le nœud visé
+RATES_LUS = 8                              # faits `essai_raté` d'un cadre reliés à son but (les derniers)
 SYMBOLES_ESSAIS = tuple([f"note:{c}" for c in CLES_DE_NOTE] + ["locale:nom", "locale:valeur", f"arête:{ROLE_MEME_VALEUR}",
-                                                               f"arête:{ROLE_MEME_VALEUR}{INVERSE}"])
+                                                               f"arête:{ROLE_MEME_VALEUR}{INVERSE}"]
+                        + [f"type:{TYPE_RATE}", f"arête:{ROLE_RATE}", f"arête:{ROLE_RATE}{INVERSE}"])
 # quelles clés de note nourrissent quelle clé de valeur d'une opération
 CLES_DE_NOTE_VERS_VALEUR = {"texte": ("texte", "valeur", "ancien", "nouveau"), "nom": ("nom", "argument", "valeur", "ancien", "nouveau"),
                             "nom_neuf": ("nom", "argument", "ancien", "nouveau"), "opérateurs": ("opérateur",), "opérateur": ("opérateur",)}
@@ -106,8 +117,34 @@ class EtatGrapheEssais(EtatGrapheErreurs):
 
     def _construire(self) -> None:
         super()._construire()
+        self._rates: list[tuple[int, list[str]]] = []
+        if TRAIT_RATES in self.traits:
+            self._lier_les_essais_rates()
         if TRAIT in self.traits:
             self._lier_les_memes_valeurs()
+
+    def _lier_les_essais_rates(self) -> None:
+        """Les faits `essai_raté` des cadres de la pile (les `RATES_LUS` derniers de chacun) : une ligne chacun (type `essai_raté`, rang,
+        texte = la valeur écrite), une arête `essai_raté` du but du cadre vers le fait (rang = ordre) et du fait vers le nœud visé ; ses
+        valeurs (`texte=1` → « 1 ») nourrissent l'arête `même_valeur` (`_lier_les_memes_valeurs`)."""
+        suivi = getattr(self.env, "_suivi_essais", None)
+        if suivi is None or not suivi.rates:
+            return
+        from pilote.code_graphe import NOEUDS_MAX
+        buts = [k for k, e in enumerate(self.elements) if e.ligne[0] == G_BUT]
+        for k_cadre, cadre in enumerate(self.env.pile):
+            if k_cadre >= len(buts):
+                break
+            rates = [r for r in suivi.rates if r["calque"] == cadre.calque][-RATES_LUS:]
+            for rang, r in enumerate(rates, 1):
+                if len(self.elements) + len(self.voisins) >= NOEUDS_MAX:
+                    return
+                ligne = self.ligne(G_NOEUD, [f"type:{TYPE_RATE}", None], [rang, 0, 1, 0], 0, None, r["texte"])
+                self.voisins.append(Element(ligne, noeud=r["fait"]))
+                k = len(self.elements) + len(self.voisins) - 1
+                self._arete(buts[k_cadre], k, ROLE_RATE, rang)
+                self._arete(k, self._ajouter_voisin(r["cible"]), ROLE_RATE)
+                self._rates.append((k, [x for _, x in paires_d_une_note(r["texte"])]))
 
     def valeurs_d_un_fait(self, n: int) -> list[str]:
         """Les textes qu'un fait porte : les valeurs des paires d'une note ; le nom et la valeur d'une valeur locale (sans ses guillemets
@@ -126,8 +163,9 @@ class EtatGrapheEssais(EtatGrapheErreurs):
 
     def _lier_les_memes_valeurs(self) -> None:
         groupes: dict[str, list[int]] = {}
+        lignes_de_rates = {k for k, _ in self._rates}
         for k, n in self.noeuds_du_calque():
-            if n in self.env.visibles:
+            if n is None or n in self.env.visibles or k in lignes_de_rates:
                 continue
             cle = self.cle_de_nom(n)
             if cle:
@@ -137,12 +175,10 @@ class EtatGrapheEssais(EtatGrapheErreurs):
                     groupes.setdefault(nu, []).append(k)
         if not groupes:
             return
-        for k in self.indices_de_faits:
-            n = self.noeud_de_la_ligne(k)
-            if n is None:
-                continue
+        faits = [(k, self.valeurs_d_un_fait(n)) for k in self.indices_de_faits if (n := self.noeud_de_la_ligne(k)) is not None]
+        for k, valeurs in faits + self._rates:
             vus: set[int] = set()
-            for x in self.valeurs_d_un_fait(n):
+            for x in valeurs:
                 for kx in groupes.get(x, ()):
                     if kx not in vus and len(vus) < MEME_VALEUR_MAX:
                         vus.add(kx)
@@ -198,6 +234,49 @@ class ConstructeurEssais(ConstructeurErreurs):
         self._faits_valeurs[cle] = sortie
         return sortie
 
+    # ── les masques des corrections (b), (c), (d) ──
+    def _calculer_decision(self):
+        d = super()._calculer_decision()
+        if d is None or not d.candidats:
+            return d
+        traits = self.etat.traits
+        garder = None
+        if self.sorte == "noter" and self.etat_machine.get("phase") == 1 and not hasattr(self.env.m, "version_dead_parts"):
+            garder = [c for c in d.candidats if not _cible_neuve(self.env, c)]          # (d)
+        elif TRAIT_VERT in traits and self.sorte == "rendre" and self.etat_machine.get("phase") == 0 and _rendre_sur_vert_applicable(self.env):
+            if not dernier_test_vert(self.env):                                          # (c)
+                garder = [c for c in d.candidats if c.cle != ("verdict", "fait")]
+        elif TRAIT_MASQUE_RATES in traits and self.sorte in SORTES_DECISIVES:
+            garder = self._sans_les_ecritures_ratees(d)                                  # (b)
+        if garder is not None and garder and len(garder) < len(d.candidats):
+            caches_du_pilote(self.env).setdefault("candidats retirés", Counter())[self.sorte] += len(d.candidats) - len(garder)
+            d.candidats = garder
+        return d
+
+    def _sans_les_ecritures_ratees(self, d) -> list[Candidat] | None:
+        """Les candidats de la décision, sans ceux qui finiraient une écriture déjà ratée dans ce cadre (`SuiviDesEssais.bloques`) : la
+        clé de l'opération jusqu'ici, plus celle du candidat, égale à celle d'une écriture ratée (à sa fin `FIN` près) ; pour la cible d'un
+        `remplacer`, la cible dont le remplacement par un `$k` vivant de l'essai en cours a déjà raté."""
+        suivi = getattr(self.env, "_suivi_essais", None)
+        if suivi is None:
+            return None
+        calque = self.env.cadre.calque
+        bloques = suivi.bloques.get(calque)
+        if not bloques:
+            return None
+        signatures = suivi.courant(calque)["signatures"]
+        prefixe = resoudre([c.cle for c in self.choix], signatures)
+        vivants = suivi.libres(calque) if self.sorte == "op:remplacer" and not self.choix else []
+        garder = []
+        for c in d.candidats:
+            tout = prefixe + resoudre([c.cle], signatures)
+            if (self.sorte, tout) in bloques or (self.sorte, tout + (("fin",),)) in bloques:
+                continue
+            if vivants and any((self.sorte, tout + (x,)) in bloques for x in vivants):
+                continue
+            garder.append(c)
+        return garder
+
     def valeurs(self, cle: str) -> list[Candidat]:
         base = super().valeurs(cle)
         extra = self._candidats_des_faits(cle)
@@ -206,6 +285,223 @@ class ConstructeurEssais(ConstructeurErreurs):
         speciaux = [c for c in base if c.symbole in ("mot:éditer", "mot:texte", "mot:prose")]
         ordinaires = [c for c in base if c.symbole not in ("mot:éditer", "mot:texte", "mot:prose")]
         return (extra + ordinaires)[:CANDIDATS_MAX - 2] + speciaux
+
+
+# ═══════════════════════════════ le suivi des essais : le fait `essai_raté` ═══════════════════════════════
+
+SORTES_DECISIVES = ("op:copier", "op:remplacer", "op:renommer")      # les écritures dont la clé identifie ce qui a été écrit à un site
+
+
+def resoudre(cles, signatures: dict) -> tuple:
+    """Les clés d'une opération (`code_etat.cles_de_l_action`, ou les `cle` des candidats choisis), où un nœud créé dans l'essai en cours
+    (`$k`) est remplacé par la signature de l'opération qui l'a créé : deux essais qui créent le même `nom=t` puis le placent au même rang
+    ont la même clé, quel que soit l'id du `$k` (les ids neufs reviennent après un `rembobiner`).
+
+    Exemple : signatures = {2164260870: ("op:créer", ((noeud, 88796), (type, nom), (attr, nom), (valeur, t), (fin,)))} ;
+    [(noeud, 108873), (changer, +, argument), (rang, 2), (noeud, 2164260870), (fin,)] → (…, ("neuf", "op:créer", (…)), (fin,))."""
+    sortie = []
+    for c in cles:
+        c = tuple(c)
+        if len(c) == 2 and c[0] == "noeud" and c[1] in signatures:
+            sortie.append(("neuf",) + signatures[c[1]])
+        else:
+            sortie.append(c)
+    return tuple(sortie)
+
+
+def _cible_neuve(env, c: Candidat) -> bool:
+    """(d) Un candidat de la cible d'une note qui est un nœud de la version du code (`$k`) : le module takalaya du gel (d'avant D159) refuse
+    d'écrire la note (« noeud inexistant », 30 réparations finies en exception en P5) ; l'environnement vivant rend une erreur."""
+    n = c.cle[1] if len(c.cle) == 2 and c.cle[0] == "noeud" else None
+    return isinstance(n, int) and n >= caches_du_pilote(env)["seuil"]
+
+
+def _rendre_sur_vert_applicable(env) -> bool:
+    """(c) La règle ne vaut que pour la tâche de réparation, à sa racine (une sous-tâche se rend sans tests)."""
+    return env.cadre.profondeur == 0 and env.tache.get("famille") == "réparation"
+
+
+def dernier_test_vert(env) -> bool:
+    """(c) Le dernier `lancer_tests` du cadre est-il vert, sans écriture ni `rembobiner` après lui ? Lu dans les faits `retour` du calque
+    du cadre (le plus récent d'abord). Exemple : […, `<op> remplacer …`, `lancer_tests` → ok, `essayer`] → vrai ; […, `lancer_tests` →
+    échec, `rembobiner`] → faux."""
+    j = env.journal
+    for fait in reversed(j.membres(env.cadre.calque, "retour")):
+        a = j.valeur(fait, "action") or ""
+        if a == "lancer_tests":
+            return (j.valeur(fait, "verdict") or "") == "ok"
+        if a.startswith("<op>") or a == "rembobiner":
+            return False
+    return False
+
+
+def _texte_d_une_cle(env, cle: tuple) -> str:
+    """Une clé résolue (`resoudre`) en texte court pour le fait : un nœud par son nom, un `$k` par ce que son opération a écrit."""
+    if cle and cle[0] == "neuf":
+        return _texte_d_une_ecriture(env, cle[1], cle[2])
+    if cle and cle[0] == "noeud":
+        try:
+            nom = env.nom_de(cle[1])
+        except Exception:  # noqa: BLE001
+            nom = None
+        return nom or f"#{cle[1]}"
+    return "".join(str(x) for x in cle[1:])
+
+
+def _texte_d_une_ecriture(env, sorte: str, cles: tuple) -> str:
+    """Ce qu'une opération a écrit, en paires `clé=valeur` (le format des notes : `paires_d_une_note` les relit) : `copier #12 texte=1` →
+    « texte=1 » ; `copier #12 +argument#2:$1` ($1 = `créer nom nom=t`) → « argument#2=t » ; une copie sans changement → « copie=<nom> » ;
+    `créer nom nom=kwargs` → « nom=kwargs » ; `renommer #5 sortie` → « nom=sortie »."""
+    morceaux, k, attr = [], 0, None
+    if sorte == "op:renommer":
+        return f"nom={cles[1][1]}" if len(cles) > 1 else "nom=?"
+    corps = cles[1:] if sorte in ("op:copier",) else cles[2:] if sorte == "op:créer" else cles
+    role = None
+    for c in corps:
+        if c[0] == "attr":
+            attr = c[1]
+        elif c[0] == "valeur" and attr:
+            morceaux.append(f"{attr}={c[1]}")
+            attr = None
+        elif c[0] == "changer":
+            role = f"{c[1] if c[1] != '=' else ''}{c[2]}"
+        elif c[0] == "rang" and role:
+            role += f"#{c[1]}"
+        elif c[0] in ("noeud", "neuf") and role:
+            x = _texte_d_une_cle(env, c)
+            morceaux.append(f"{role}={x.partition('=')[2] or x}")
+            role = None
+        elif c[0] == "rôle":
+            role = c[1]
+    if not morceaux and sorte == "op:copier":
+        morceaux.append(f"copie={_texte_d_une_cle(env, cles[0])}")
+    return " ".join(morceaux)[:120]
+
+
+class SuiviDesEssais:
+    """Ce que le pilote a écrit dans chaque essai, par cadre, et les essais ratés (correction (b) du rapport P5). Posé sur l'environnement
+    par `installer_le_suivi` (qui enveloppe `env.agir`) : après chaque action, `apres(action, retour, calque)`.
+
+    Un essai est raté quand `rembobiner` le jette après un `lancer_tests` en échec qui suivait ses écritures. Alors, pour chaque `remplacer`
+    et `renommer` de l'essai : un fait `essai_raté{cible, valeur_écrite}` est écrit dans le calque du cadre (version de la tâche, jamais
+    rembobinée, comme `note`) ; et sa clé résolue (`resoudre`) entre dans `bloques[calque]` — celle du `remplacer` (cible + ce que son `$k`
+    porte), et celle du `copier` qui a produit ce `$k` quand il copiait la cible elle-même (`copier #x texte=1` puis `remplacer #x`).
+
+    Cas réel (P5 g04m, `interface_generative.py:valeur_normalisee:71:condition_niée:3721`) : `copier $1 #261344 texte=1`, `remplacer
+    #261344 $1`, tests rouges, `rembobiner` → fait `essai_raté{cible #261344, valeur_écrite « texte=1 »}` ; au second essai, à la décision
+    « valeur » du `copier $k #261344 texte=…`, le candidat `1` est retiré (`ConstructeurEssais._sans_les_ecritures_ratees`)."""
+
+    def __init__(self, env):
+        self.env = env
+        self.en_cours: dict[int, dict] = {}
+        self.rates: list[dict] = []
+        self.bloques: dict[int, set] = {}
+        self.ecrits, self.non_ecrits = 0, 0
+
+    def courant(self, calque: int) -> dict:
+        return self.en_cours.setdefault(calque, {"ops": [], "signatures": {}, "utilisés": set(), "échec": False})
+
+    def libres(self, calque: int) -> list[tuple]:
+        """Les signatures des `$k` de l'essai en cours encore vivants et qu'aucune autre écriture n'emploie (ni partie d'un nœud créé, ni
+        source d'un `remplacer`) : ceux qu'un `remplacer` va placer."""
+        e = self.courant(calque)
+        return [("neuf",) + sig for n, sig in e["signatures"].items() if n not in e["utilisés"] and self.env.est_neuf(n)]
+
+    def apres(self, action: str, retour: str, calque: int) -> None:
+        e = self.courant(calque)
+        ok = retour.startswith("ok")
+        if action.startswith("<op>"):
+            if not ok:
+                return
+            from pilote.code_etat import cles_de_l_action
+            try:
+                sorte, cles = cles_de_l_action(self.env, action)
+            except Exception:  # noqa: BLE001 — une forme illisible : l'écriture n'est pas suivie
+                return
+            mots = action.split()
+            cree = self.env.noeud_du_repere(mots[2]) if len(mots) > 2 and mots[2].startswith("$") else None
+            e["utilisés"].update(c[1] for c in cles if len(c) == 2 and c[0] == "noeud" and c[1] in e["signatures"] and c[1] != cree)
+            cles = resoudre(cles, e["signatures"])
+            e["ops"].append((sorte, cles))
+            e["échec"] = False
+            if cree is not None:
+                e["signatures"][cree] = (sorte, cles)
+        elif action == "lancer_tests":
+            if e["ops"]:
+                e["échec"] = not ok
+        elif action == "rembobiner":
+            if ok and e["échec"] and e["ops"]:
+                self.poser(calque, e["ops"])
+            self.en_cours.pop(calque, None)
+        elif action == "essayer" or action.startswith("rendre"):
+            if ok:
+                self.en_cours.pop(calque, None)
+
+    def poser(self, calque: int, ops: list) -> None:
+        bloques = self.bloques.setdefault(calque, set())
+        for sorte, cles in ops:
+            if sorte not in ("op:remplacer", "op:renommer") or not cles or cles[0][0] != "noeud":
+                continue
+            cible = cles[0][1]
+            bloques.add((sorte, cles))
+            if sorte == "op:remplacer":
+                source = cles[1] if len(cles) > 1 else None
+                # le `copier` qui a produit la valeur, quand il copiait la cible elle-même ET changeait quelque chose (une copie sans
+                # changement n'écrit rien : elle sert de partie à un nœud créé, `copier $4 #site` puis `créer … opérande:$4` — à ne pas bloquer)
+                if (source and source[0] == "neuf" and source[1] == "op:copier" and source[2] and source[2][0] == ("noeud", cible)
+                        and len(source[2]) > 2):
+                    bloques.add(("op:copier", source[2]))
+                texte = _texte_d_une_cle(self.env, source) if source else "?"
+                if source and source[0] == "noeud":
+                    texte = f"par={texte}"
+            else:
+                texte = _texte_d_une_ecriture(self.env, sorte, cles)
+            self.rates.append({"calque": calque, "cible": cible, "texte": texte, "fait": self.ecrire(calque, cible, texte)})
+
+    def ecrire(self, calque: int, cible: int, texte: str) -> int | None:
+        """Le fait dans la version de la tâche (`Journal.ecrire`) ; le type `essai_raté` et le rôle `valeur_écrite` sont déclarés dans
+        `schéma:réflexion` au premier usage (données : aucune ligne du gel ne change). Rien si takalaya refuse (une cible neuve, D159)."""
+        j = self.env.journal
+        try:
+            declarer_essai_rate(j)
+            fait = j.ecrire(calque, TYPE_RATE, cible=cible, valeur_écrite=texte)
+            self.ecrits += 1
+            return fait
+        except Exception as e:  # noqa: BLE001
+            self.non_ecrits += 1
+            self.derniere_erreur = f"{type(e).__name__}: {e}"
+            return None
+
+
+def declarer_essai_rate(journal) -> None:
+    s, m = journal.s, journal.m
+    if "valeur_écrite" not in s.roles:                  # le rôle d'abord : le gabarit de rendu du type le nomme
+        s.roles["valeur_écrite"] = m.declare_role(s.schema, "valeur_écrite")
+    if TYPE_RATE not in s.types:
+        t = m.declare_type(s.schema, TYPE_RATE)
+        if not m.rules_of(t):
+            m.add_rule(t, m.vocabulary_id("rendu"), pour=m.intern("{cible} : {valeur_écrite}"))
+        s.types[TYPE_RATE] = t
+
+
+def installer_le_suivi(env) -> SuiviDesEssais:
+    """Pose `env._suivi_essais` et enveloppe `env.agir` (attribut de l'objet : la classe du gel n'est pas modifiée). Idempotent."""
+    suivi = getattr(env, "_suivi_essais", None)
+    if suivi is not None:
+        return suivi
+    suivi = env._suivi_essais = SuiviDesEssais(env)
+    agir = env.agir
+
+    def agir_et_suivre(texte: str) -> str:
+        calque = env.cadre.calque
+        retour = agir(texte)
+        try:
+            suivi.apres(texte.strip(), retour, calque)
+        except Exception:  # noqa: BLE001 — le suivi ne fait jamais tomber une tâche
+            pass
+        return retour
+    env.agir = agir_et_suivre
+    return suivi
 
 
 # ═══════════════════════════════ l'état et le constructeur pour ces traits ═══════════════════════════════
@@ -258,6 +554,8 @@ class PiloteEssais:
         self.p.constructeur_de = self.constructeur_de
 
     def etat_de(self, env, obs: dict):
+        if self.traits & {TRAIT_RATES, TRAIT_MASQUE_RATES}:
+            installer_le_suivi(env)
         return etat_de_essais(env, obs, self.v, self.j, self.traits)
 
     def constructeur_de(self, env, etat):
@@ -308,6 +606,9 @@ class EnregistreurEssais:
         self.etat_tache: dict = {}
         self.temoin = True
         self._essai, self._ecrit = 0, False
+        self.essai_faux = False            # posé par le solveur bruité pendant un essai faux (correction (a) : ces pas sortent de la perte)
+        if traits & {TRAIT_RATES, TRAIT_MASQUE_RATES}:
+            installer_le_suivi(env)
 
     def noter(self, sorte: str, cible: int | str | None, valeur: str) -> None:
         rep = "-" if cible is None else (cible if isinstance(cible, str) else f"#{cible}")
@@ -351,6 +652,7 @@ class EnregistreurEssais:
             self.etat_tache["échec lu"] = True
         pas.update({"tâche": self.tache["id"], "famille": self.tache["famille"], "split": self.tache.get("split"), "N": self.tache.get("N"),
                     "erreur": self.tache.get("erreur"), "pas": len(self.actions), "exclu": exclu, "action": action, "essai": self._essai,
+                    "essai faux": bool(self.essai_faux),
                     "secondes": round(time.perf_counter() - t0, 4)})
         self.pas.append(pas)
         self.actions.append((action, retour))

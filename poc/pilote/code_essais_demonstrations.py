@@ -31,9 +31,9 @@ from collections import Counter
 from pathlib import Path
 
 from pilote import code_demonstrations as CD
-from pilote.code_essais import TRAITS, EnregistreurEssais, vocabulaire_etendu
+from pilote.code_essais import TRAITS, TRAITS_CORRIGES, EnregistreurEssais, vocabulaire_etendu
 
-SORTIE = CD.DOSSIER.with_name("essais-v3")
+SORTIE = CD.DOSSIER.with_name("essais-v4")
 
 
 def jouer(tache: dict) -> bytes:
@@ -56,13 +56,15 @@ def jouer(tache: dict) -> bytes:
     except Exception as e:  # noqa: BLE001 — compté
         erreur = f"{type(e).__name__}: {str(e)[:200]}"
     finally:
+        suivi = getattr(env, "_suivi_essais", None)
+        suivi = None if suivi is None else {"essais ratés": len(suivi.rates), "faits écrits": suivi.ecrits, "faits refusés": suivi.non_ecrits}
         verdict = env.verdict
         texte_d_origine = CD.issue(env, tache).get("texte d'origine")
         env.fermer()
     actions = [a for a, _ in rec.actions]
     return zlib.compress(pickle.dumps({"id": tache["id"], "split": tache["split"], "pas": rec.pas, "actions": rec.actions, "verdict": verdict,
                                        "exception": erreur, "bilan": bilan, "essais": essais_d_une_trajectoire(actions),
-                                       "texte d'origine": texte_d_origine, "secondes": round(time.perf_counter() - debut, 2)}))
+                                       "texte d'origine": texte_d_origine, "secondes": round(time.perf_counter() - debut, 2), "suivi": suivi}))
 
 
 def main() -> None:
@@ -73,6 +75,8 @@ def main() -> None:
     parser.add_argument("--splits", default="train,dev")
     parser.add_argument("--part", type=float, default=0.5, help="part des tâches jouées avec un essai faux d'abord")
     parser.add_argument("--essais-faux", type=int, default=1, help="essais faux avant le juste, sur une tâche bruitée")
+    parser.add_argument("--traits", default="corrigés", help="« corrigés » (TRAITS_CORRIGES : essais ratés en faits, leur masque, rendre sur vert) "
+                        "ou « p5 » (TRAITS, les démonstrations essais-v3)")
     parser.add_argument("--base", type=Path, default=CD.DOSSIER.with_name("code-v3-graphe"), help="les démonstrations F3, dont le vocabulaire")
     arguments = parser.parse_args()
     debut = time.perf_counter()
@@ -84,7 +88,8 @@ def main() -> None:
     # décaleraient les ids des symboles suivants (2 258 symboles au lieu de 2 252 à l'essai de fumée) et rendraient les pas F3 illisibles
     from pilote.code_etat import Vocabulaire
     CD._ETAT["vocabulaire"] = vocabulaire_etendu(Vocabulaire.lire(arguments.base / "vocabulaire.json"))
-    CD._ETAT.update(traits=TRAITS, part=arguments.part, essais_faux=arguments.essais_faux)
+    traits = TRAITS_CORRIGES if arguments.traits == "corrigés" else TRAITS
+    CD._ETAT.update(traits=traits, part=arguments.part, essais_faux=arguments.essais_faux)
     if arguments.limite:
         taches = taches[:: max(1, len(taches) // arguments.limite)][:arguments.limite]
     print(f"{len(taches)} tâches de réparation ; préparation {time.perf_counter() - debut:.0f} s ; {len(CD._ETAT['vocabulaire'].symboles)} symboles",
@@ -116,8 +121,11 @@ def main() -> None:
             bilan["bruitées"] += bool(b.get("bruitée"))
             bilan["à ≥ 2 essais"] += (t.get("essais") or 0) >= 2
             longueurs["bruitée" if b.get("bruitée") else "non bruitée"].append(len(t["actions"]))
+            for cle, x in (t.get("suivi") or {}).items():
+                bilan[f"suivi : {cle}"] += x
             for p in t["pas"]:
                 bilan["pas"] += 1
+                bilan["pas de l'essai faux (hors de la perte avec --sans-essai-faux)"] += bool(p.get("essai faux"))
                 if p["exclu"]:
                     bilan["pas exclus"] += 1
                     raisons[p["exclu"][:90]] += 1
@@ -134,9 +142,9 @@ def main() -> None:
         if pas:
             with open(arguments.sortie / f"{split}.pkl", "wb") as f:
                 pickle.dump(pas, f, protocol=pickle.HIGHEST_PROTOCOL)
-    (arguments.sortie / "traits.json").write_text(json.dumps(sorted(TRAITS)), encoding="utf-8")
+    (arguments.sortie / "traits.json").write_text(json.dumps(sorted(traits)), encoding="utf-8")
     mediane = lambda v: sorted(v)[len(v) // 2] if v else None  # noqa: E731
-    resume = {"tâches": len(taches), "traits": sorted(TRAITS), "part bruitée demandée": arguments.part, "essais faux": arguments.essais_faux,
+    resume = {"tâches": len(taches), "traits": sorted(traits), "part bruitée demandée": arguments.part, "essais faux": arguments.essais_faux,
               "bilan": dict(bilan), "pas par côté": {s: len(p) for s, p in par_split.items()},
               "longueur médiane (actions)": {k: mediane(v) for k, v in longueurs.items()},
               "exclus, raisons": dict(raisons.most_common(40)), "notes pointées par symbole": dict(pointees.most_common()),

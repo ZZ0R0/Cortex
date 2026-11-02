@@ -27,6 +27,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import pickle
 import random
 import time
 from collections import Counter
@@ -35,7 +36,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from pilote.code_entrainer import MESURES, MODELES, assembler, charger, evaluer, evaluer_par_decision, traits_des
+from pilote.code_entrainer import MESURES, MODELES, assembler, charger, compacter, evaluer, evaluer_par_decision, traits_des
 
 RACINE_POC = Path(__file__).resolve().parent.parent
 BASE = RACINE_POC / "data" / "jeux" / "pilote" / "code-v3-graphe"
@@ -72,11 +73,21 @@ def ordre_par_famille(familles: list[str], poids: str, rng: random.Random) -> li
     return ordre
 
 
-def charger_les_deux(split: str, base: Path, essais: Path, ablations: frozenset = frozenset()) -> list[dict]:
-    """Les pas d'un côté : toutes les familles sauf la réparation depuis `base`, la réparation depuis `essais` (s'il a ce côté)."""
+def charger_les_deux(split: str, base: Path, essais: Path, ablations: frozenset = frozenset(), sans_essai_faux: bool = False) -> list[dict]:
+    """Les pas d'un côté : toutes les familles sauf la réparation depuis `base`, la réparation depuis `essais` (s'il a ce côté).
+
+    `sans_essai_faux` (correction (a) du rapport P5 §5) : les pas marqués `essai faux` par le solveur bruité (la descente vers un mauvais
+    site, les écritures fausses) sortent de la perte — l'imitation ne voit plus « au premier essai, parfois une correction fausse » ; restent
+    les pas d'après l'échec (`lancer_tests` rouge, relecture de l'erreur, `rembobiner`, second essai) et les pas justes."""
     pas = [p for p in charger(split, base, None, ablations) if p["famille"] != "réparation"]
     if (essais / f"{split}.pkl").exists():
-        pas += charger(split, essais, {"réparation"}, ablations)
+        if sans_essai_faux:
+            with open(essais / f"{split}.pkl", "rb") as f:
+                bruts = pickle.load(f)
+            pas += [compacter(p, ablations) for p in bruts if not p["exclu"] and p["lignes"] is not None and p["famille"] == "réparation"
+                    and not p.get("essai faux")]
+        else:
+            pas += charger(split, essais, {"réparation"}, ablations)
     return pas
 
 
@@ -97,6 +108,7 @@ def main() -> None:
     parser.add_argument("--appareil", default=None)
     parser.add_argument("--tours", type=int, default=None)
     parser.add_argument("--par-decision", action="store_true")
+    parser.add_argument("--sans-essai-faux", action="store_true", help="les pas de l'essai faux des démonstrations sortent de la perte (a)")
     arguments = parser.parse_args()
     random.seed(arguments.graine)
     np.random.seed(arguments.graine)
@@ -105,8 +117,8 @@ def main() -> None:
     if appareil.type == "cuda":
         torch.cuda.set_per_process_memory_fraction(arguments.part_carte)
     debut = time.perf_counter()
-    train = charger_les_deux("train", arguments.base, arguments.essais)
-    dev = charger_les_deux("dev", arguments.base, arguments.essais)
+    train = charger_les_deux("train", arguments.base, arguments.essais, sans_essai_faux=arguments.sans_essai_faux)
+    dev = charger_les_deux("dev", arguments.base, arguments.essais, sans_essai_faux=arguments.sans_essai_faux)
     vocabulaire = json.loads((arguments.essais / "vocabulaire.json").read_text(encoding="utf-8"))
     from pilote.code_demonstrations import TOKENISEUR
     from pilote.jetons import charger as charger_tok
@@ -136,7 +148,7 @@ def main() -> None:
         traits_du_modele.append("graphe")
     journal = {"taille": arguments.taille, "paramètres": parametres(reseau), "pas d'entraînement": len(train), "par famille": dict(comptes),
                "poids": arguments.poids, "par époque": dict(exemple), "pas de dev": len(dev), "base": str(arguments.base), "essais": str(arguments.essais),
-               "graine": arguments.graine, "époques": []}
+               "graine": arguments.graine, "sans essai faux": arguments.sans_essai_faux, "époques": []}
     meilleur = -1.0
     for epoque in range(arguments.epoques):
         ordre = ordre_par_famille(familles, arguments.poids, rng)
