@@ -176,10 +176,13 @@ donne bien 24,2 / 20,4.
 | P3-b `g2m` scindé | 1,96 M | 100 000 | **47,2 / 45,1** | **26,0 / 21,0** | 26,6 / 21,3 | 37,3 / 31,7 | 69,4 / 69,9 | 62,4 / 58,8 | 12,9 / 13,4 |
 | P3-b `g2m` scindé (3 époques) | 1,96 M | 300 000 | **49,1 / 46,7** | **27,9 / 23,5** | 29,2 / 23,9 | 38,8 / 34,6 | 68,6 / 69,0 | 65,4 / 61,7 | 13,5 / 13,2 |
 | P3-b `g8m` scindé (4 époques) | 7,39 M | 100 000 | 45,5 / 42,8 | 25,2 / 20,2 | 25,9 / 20,1 | 36,1 / 29,9 | 67,6 / 67,1 | 62,3 / 57,7 | 10,6 / 12,3 |
+| P3-b `g8m` scindé (3 époques) | 7,39 M | 300 000 | 48,9 / 45,7 | 27,7 / 23,0 | 29,0 / 22,9 | 38,6 / 34,2 | 69,0 / 69,7 | 65,2 / 59,5 | 12,8 / 13,8 |
 
-(Ligne `g8m` 300 000 : entraînement en cours, voir le journal.) Le `g8m` à 100 000 trous a eu 4 époques (1 190 s chacune), le `g2m` 6 : à
-nombre de pas égal le `g8m` reste sous le `g2m` (dev « pas justes » à l'imitation 51,6 contre 53,2 % ; il montait encore de 1,5 point à la 4ᵉ époque). Coût : 355 ms par trou en
-médiane (`g2m` 141).
+Le `g8m` à 300 000 trous (3 époques, 7 038 s ; dev « pas justes » à l'imitation 55,3 % contre 55,6 pour le `g2m`) **égale le `g2m` sans le
+dépasser** : 27,7 / 23,0 contre 27,9 / 23,5. Le `g8m` à 100 000 trous a eu 4 époques (1 190 s chacune), le `g2m` 6 : à
+nombre de pas égal le `g8m` reste sous le `g2m` (dev « pas justes » à l'imitation 51,6 contre 53,2 % ; il montait encore de 1,5 point à la 4ᵉ époque). Coût : 355 à 414 ms par trou en
+médiane (`g2m` 141 à 155). **Le seuil du `g30m` (le `g8m` 300 000 bat F4 de ≥ 5 points d'arbre identique) n'est pas atteint : +3,5 au dev, +2,6
+au test** ; le `g30m` n'est pas lancé.
 
 Par tranche de taille du trou, `g2m` scindé contre F4 (dev ; test entre parenthèses) — squelette juste : 1–3 nœuds 66,5 contre 62,2 (63,3
 contre 59,7) ; 4–6 nœuds 28,4 contre 25,4 (30,2 contre 24,5) ; 7–12 nœuds 6,8 contre 3,4 (8,4 contre 2,4). Arbre identique : 1–3 41,5 contre
@@ -301,8 +304,11 @@ condition`) ; il le pointe, ce qui pose les 3 nœuds d'un coup, puis pointe au p
   comme le choix des feuilles dans F4.
 - **À quelle taille, quel volume la courbe monte-t-elle ?** Par le volume, pas par la taille (à ce budget de calcul) : `g2m` 100 000 → 300 000 :
   arbre identique 26,0 → 27,9 au dev, 21,0 → 23,5 au test, squelette 47,2 → 49,1 / 45,1 → 46,7, feuilles de portée à l'oracle 65,2 → 68,0 %. Le
-  `g8m` à 100 000 trous (4 époques) reste sous le `g2m` (25,2 / 20,2). Écart train / dev ≤ 2 points partout : aucune mémorisation, la courbe du
-  volume n'est pas saturée. **Condition du `g30m` (300 000 + `g8m` bat F4 de ≥ 5 points)** : voir 3.2 — le meilleur modèle mesuré est à +3,7 / +3,1.
+  `g8m` à 100 000 trous (4 époques) reste sous le `g2m` (25,2 / 20,2), le `g8m` à 300 000 l'égale (27,7 / 23,0) : 4 fois plus de paramètres
+  n'apportent rien à ce volume. Écart train / dev ≤ 2 points partout : aucune mémorisation, la courbe du
+  volume n'est pas saturée. **Condition du `g30m` (300 000 + `g8m` bat F4 de ≥ 5 points)** : non remplie (+3,5 / +2,6) ; le meilleur modèle
+  mesuré, le `g2m` 300 000, est à +3,7 / +3,1. Ce qui ferait monter la courbe, d'après les cas lus : plus de trous (la courbe du volume monte encore de
+  ~2 points par ×3), et des candidats de forme mieux départagés, pas un réseau plus gros.
 - **Les vrais commits** : le bon endroit donné, 1,8 % des valeurs neuves de Cortex et 2,0 % de CommitPackFT sont produites à leur place
   (`g2m` 300 000) ; F4 0,9 et 1,7 %. Ce qui manque n'est pas la forme : c'est la valeur — chaîne, attribut ou nom neuf, que ni la portée ni la copie ne
   contiennent, et le message du commit n'est pas dans le calque du trou. Et 89 % des valeurs neuves de Cortex sont hors de portée d'un trou de ≤ 12
@@ -327,3 +333,4 @@ condition`) ; il le pointe, ce qui pose les 3 nœuds d'un coup, puis pointe au p
 - 22 h 20 — `g8m` 100 000 scindé : 4 époques en 4 758 s ; mesuré (dev 25,2, test 20,2 d'arbres identiques) ; `g8m` 300 000 scindé lancé à 21 h 58.
 - 22 h 30 — `g2m` 300 000 scindé : 3 époques en 6 105 s (dev « pas justes » 50,0 → 54,1 → 55,6 %) ; mesuré : dev 27,9, test 23,5 d'arbres identiques (F4 24,2 / 20,4), squelette 49,1 / 46,7 ; commits lancés avec lui.
 - 22 h 42 — commits au `g2m` 300 000 scindé : Cortex 127 / 6 941 valeurs, 58 trous entièrement produits ; CommitPackFT 52 / 2 651, 24. `g8m` 300 000 : époque 1 en 2 588 s (dev « pas justes » 48,8 %).
+- 00 h 17 (3 novembre) — `g8m` 300 000 scindé : 3 époques en 7 038 s ; mesuré : dev 27,7, test 23,0 (comme le `g2m` 300 000) ; `g30m` non lancé (seuil non atteint). Commits non refaits au `g8m` (il n'est pas meilleur ; machine à charge 42).

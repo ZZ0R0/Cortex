@@ -201,8 +201,8 @@ Chaque pas donne un chiffre avant tout code lourd. Les deux premiers ne dépende
   copié de `_name is not DEFAULT` plus haut dans le fichier, feuilles refaites par pointage. **Plafond : la forme juste est proposée pour 79,7 % des
   trous du dev (79,1 test), existe quelque part pour 97,2 %** ; 25,8 % seulement à 7–12 nœuds. **Courbe (arbre identique dev / test ; F4 `g2m`
   24,2 / 20,4, borne 94,9 / 95,1)** : `g2m` 100 000 trous 26,0 / 21,0 (squelette juste 47,2 / 45,1 contre 43,4 / 40,5), `g2m` 300 000 **27,9 /
-  23,5** (squelette 49,1 / 46,7), `g8m` 100 000 (4 époques) 25,2 / 20,2 ; le volume aide, la taille pas encore ; +3,7 / +3,1 au mieux, sous le seuil de
-  +5 qui déclencherait le `g30m`. Le choix de la forme est le maillon faible : forme juste pointée une fois sur deux quand elle est proposée, l'erreur
+  23,5** (squelette 49,1 / 46,7), `g8m` 100 000 (4 époques) 25,2 / 20,2, `g8m` 300 000 27,7 / 23,0 ; le volume aide, la taille pas ; +3,7 / +3,1 au mieux,
+  sous le seuil de +5 qui déclencherait le `g30m` (non lancé). Le choix de la forme est le maillon faible : forme juste pointée une fois sur deux quand elle est proposée, l'erreur
   est une autre forme du même site du fichier. **Vrais commits, le bon endroit donné** : valeurs neuves produites à leur place Cortex 127 / 6 941
   (1,8 %), CommitPackFT 52 / 2 651 (2,0 %) — F4 0,9 et 1,7 % ; la valeur manquante est une chaîne, un attribut ou un nom neuf, et 89 % des valeurs
   neuves de Cortex sont hors de portée d'un trou (fonctions neuves entières).

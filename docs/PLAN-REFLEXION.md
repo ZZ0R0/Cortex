@@ -2218,7 +2218,7 @@ neuve (Cortex : base des fichiers d'avant à part) ; une insertion devant un nœ
 
 - Plafond : forme juste proposée 79,7 % dev / 79,1 % test (quelque part : 97,2 %).
 - Arbre identique dev / test (F4 `g2m` 24,2 / 20,4 ; règle « premier candidat » 25,1 / 20,5 ; borne 94,9 / 95,1) : `g2m` 100 000 26,1 / 19,8,
-  scindé 26,0 / 21,0, **scindé 300 000 27,9 / 23,5** ; `g8m` scindé 100 000 25,2 / 20,2. Squelette juste : 43,4 / 40,5 (F4) → 47,2 / 45,1 → **49,1 /
+  scindé 26,0 / 21,0, **scindé 300 000 27,9 / 23,5** ; `g8m` scindé 100 000 25,2 / 20,2, 300 000 27,7 / 23,0 (la taille n'aide pas). Squelette juste : 43,4 / 40,5 (F4) → 47,2 / 45,1 → **49,1 /
   46,7**. Feuilles à l'oracle (`g2m` 300 000, dev) : portée 68,0 % (F4 62,6), copie 29,3 (24,0), import 24,2 (19,2), nom nouveau 55,9 (55,9).
 - Choix de la forme : juste pointée une fois sur deux quand elle est proposée ; 306 erreurs sur 333 lues = une autre forme du fichier au même site.
 - Vrais commits, le bon endroit donné : valeurs neuves produites Cortex 127 / 6 941 (F4 64), CommitPackFT 52 / 2 651 (F4 44) ; 11 % des valeurs de
@@ -2226,6 +2226,6 @@ neuve (Cortex : base des fichiers d'avant à part) ; une insertion devant un nœ
 
 ## 27.4 — Ce qui reste `⬜`
 
-Le `g8m` 300 000 (en cours au moment de l'écriture, voir le rapport) ; le `g30m` n'est pas lancé (seuil +5 points non atteint). Des candidats du dépôt et
+Le `g30m` n'est pas lancé (seuil +5 points non atteint : `g8m` 300 000 à +3,5 / +2,6) ; plus de trous (la courbe du volume monte encore). Des candidats du dépôt et
 du corpus classés par ressemblance avec le contexte (le trou de 7 à 12 nœuds : 26 % proposés pour 81 % existants). Pour les commits : lire le message
 dans le calque du trou (`'order'` y est écrit) et écrire une chaîne ou un nom neuf ; un trou plus grand qu'une fonction existante.
