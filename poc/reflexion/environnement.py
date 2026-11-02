@@ -219,7 +219,9 @@ class Journal:
                 noeud = m.intern(str(x))
             roles.append((noms[role], noeud))
         fait, _ = m.version_compound_in(self.v, calque, self.s.types[sorte], roles, 1)
-        self._membres.setdefault((calque, sorte), []).append(fait)
+        membres = self._membres.setdefault((calque, sorte), [])
+        if fait not in membres:            # un fait identique (un second `lancer_tests` qui retrace la même erreur) est le MÊME composé : une fois
+            membres.append(fait)
         return fait
 
     def membres(self, calque: int, sorte: str) -> list[int]:
