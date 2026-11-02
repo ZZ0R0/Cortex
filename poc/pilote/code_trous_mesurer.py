@@ -19,7 +19,8 @@ Les témoins : (a) **sans copie** — le même réseau, le pas 3 joué sur un ca
 (b) **règle** — le squelette et les feuilles visibles du pilote, puis pour chaque feuille vide la valeur du PREMIER candidat de copie à cette
 place (ordre : fichier, puis dépôt, puis corpus ; places ancrées décroissantes), ⟨texte⟩ s'il n'y en a pas.
 
-Lancement : `cd poc && ./lancer.sh ../.venv/bin/python -m pilote.code_trous_mesurer --modele data/modeles/pilote-trous-g2m.pt --cote dev --ouvriers 6`.
+Lancement : `cd poc && ./lancer.sh ../.venv/bin/python -m pilote.code_trous_mesurer mesurer --modele data/modeles/pilote-trous-g2m.pt --cote dev
+--ouvriers 6` ; lire des trous joués : `… code_trous_mesurer lire --nom trous-graphe.pilote-trous-g2m.dev`.
 """
 
 from __future__ import annotations
@@ -335,15 +336,54 @@ def mesurer(chemin_modele: Path, cote: str, ouvriers: int = 6, nombre: int | Non
     return resume
 
 
+def lire(nom: str, reussis: int = 2, echoues: int = 3, graine: int = 20261101, journal=print) -> None:
+    """Imprime des trous joués (depuis `MESURES/<nom>.trous.jsonl`) : le texte à trou, la cible avec les origines, ce que le pilote a écrit
+    feuille par feuille et par quelle voie, le verdict — `reussis` trous strictement justes et `echoues` trous faux, tirés au hasard."""
+    import random
+    from trous.jeu import JeuDeTrous
+    lignes = [json.loads(l) for l in (MESURES / f"{nom}.trous.jsonl").read_text(encoding="utf-8").splitlines()]
+    hasard = random.Random(graine)
+    bons = [r for r in lignes if r["verdicts"]["modèle"]["strict"]]
+    mauvais = [r for r in lignes if not r["verdicts"]["modèle"]["strict"] and r["reconstructible"]]
+    hasard.shuffle(bons)
+    hasard.shuffle(mauvais)
+    jeu = JeuDeTrous()
+    for r in bons[:reussis] + mauvais[:echoues]:
+        t = jeu.lire([r["numéro"]])[0]
+        journal(f"\n── {'RÉUSSI' if r['verdicts']['modèle']['strict'] else 'ÉCHOUÉ'} — {t['id']} ({t['chemin']}, {t['fonction']['nom']} l. {t['trou']['ligne']}), "
+                f"{t['trou']['sorte']}, taille {t['trou']['taille']}, rôle {t['trou']['rôle']} de {t['trou']['type_parent']}")
+        texte = t["texte_avec_trou"]
+        pos = texte.find(t["marque"])
+        debut = texte.rfind("\n", 0, max(0, pos - 160)) + 1
+        fin = texte.find("\n", pos + 160)
+        journal(texte[debut:fin if fin > 0 else None])
+        journal(f"   supprimé : {t['texte_supprimé']!r}")
+        journal("   cible    : " + " ; ".join(f"{n['type']}@{n['rôle']}" + "".join(f" [{fe['clé']}={fe['valeur']!r} ← {fe['origine']}/{fe.get('sous', '')}]" for fe in n["feuilles"])
+                                            for n in t["cible"]))
+        journal(f"   squelette juste : {r['squelette juste']} (strict {r['squelette strict']}) ; feuilles écrites : {r.get('feuilles')}")
+        v = r["verdicts"]
+        journal(f"   verdicts : modèle strict {v['modèle']['strict']} / sans lettre libre {v['modèle']['sans lettre libre']} ; sans copie {v['sans copie']['strict']} ; "
+                f"règle {v['règle']['strict']} ; par origine (modèle) {v['modèle']['par origine']}")
+
+
 def main() -> None:
     p = argparse.ArgumentParser()
-    p.add_argument("--modele", type=Path, required=True)
-    p.add_argument("--cote", default="dev")
-    p.add_argument("--ouvriers", type=int, default=6)
-    p.add_argument("--nombre", type=int, default=None)
-    p.add_argument("--nom", default=None)
+    sp = p.add_subparsers(dest="commande")
+    m = sp.add_parser("mesurer")
+    m.add_argument("--modele", type=Path, required=True)
+    m.add_argument("--cote", default="dev")
+    m.add_argument("--ouvriers", type=int, default=6)
+    m.add_argument("--nombre", type=int, default=None)
+    m.add_argument("--nom", default=None)
+    l = sp.add_parser("lire")
+    l.add_argument("--nom", required=True)
+    l.add_argument("--reussis", type=int, default=2)
+    l.add_argument("--echoues", type=int, default=3)
     a = p.parse_args()
-    mesurer(a.modele, a.cote, a.ouvriers, a.nombre, a.nom)
+    if a.commande == "lire":
+        lire(a.nom, a.reussis, a.echoues)
+    else:
+        mesurer(a.modele, a.cote, a.ouvriers, a.nombre, a.nom)
 
 
 if __name__ == "__main__":
