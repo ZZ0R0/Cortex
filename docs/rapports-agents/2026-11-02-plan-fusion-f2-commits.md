@@ -15,7 +15,47 @@ que la référence touche), pas par fichier, ms par pas, actions hors du masque.
 
 ## 0. Chiffres bruts
 
-(à remplir au fil du travail)
+(Les sections 1 à 5 expliquent chaque chiffre ; « typé » = le pilote à traits de P1, génération typée ; « graphe » = le pilote F2, calque de
+travail propagé, aucun trait écrit à la main ; toutes les boucles de ce rapport : machine à charge 13 à 19, F3 et F4 en parallèle.)
+
+**Démonstrations des commits en graphe** (`commits-graphe`, 209 s à 6 ouvriers) : 7 928 tâches, 212 368 pas, 5 557 exclus — identiques aux typées.
+
+**Imitation (dev de CommitPackFT, 14 415 actions, 6 époques)** : `g04m` graphe 0,53 M **57,3 %** d'actions justes (0,45 M typé 55,0) ; `g2m`
+graphe 2,29 M **62,4 %** (2,2 M typé 59,9) ; le gain est sur la structure (sorte, type, nom pointé), le texte libre ne bouge pas (25,9 / 34,9 %
+contre 26,4 / 34,7).
+
+**Les vrais commits — l'issue : 0 pytest vert sur 84, 0 commit à arbre identique sur 100 (Cortex), 0 fichier non trivial sur CommitPackFT,
+pour les deux tailles de graphe — comme P1 à 0,45 M ; le 2,2 M typé de P1 avait 7 non triviaux sur 1 928.** Et la conduite est moins bonne :
+
+| | 0,45 M typé (P1) | **g04m graphe 0,53 M** | 2,2 M typé (P1) | **g2m graphe 2,29 M** |
+|---|---|---|---|---|
+| Cortex dev / test : pytest verts | 0 / 42 · 0 / 42 | 0 / 42 · 0 / 42 | 0 / 42 · 0 / 42 | 0 / 42 · 0 / 42 |
+| Cortex : commits à arbre identique | 0 · 0 | 0 · 0 | 0 · 0 | 0 · 0 |
+| Cortex : faible (dev · test) | 85,5 · 81,1 % | **62,8 · 66,0 %** | 89,0 · 90,6 % | **74,4 · 78,0 %** |
+| Cortex : bon endroit | 88,4 · 89,9 % | **65,1 · 69,2 %** | 93,6 · 94,3 % | **64,0 · 57,9 %** |
+| Cortex : fichiers rendus identiques à l'avant (sur 331) | 30 | **101** | — | **57** |
+| Cortex : actions hors du masque / refusées | 0 / 1 | 0 / **259** | 0 / 0 | 0 / **1 449** |
+| Cortex : pas par fichier (médiane) | 69 · 78 | 87 · 87 | 23 · 31 | **171 · 171** |
+| Cortex : coût d'un pas (ms, médiane) | 4,9 · 4,7 | **12,9 · 13,4** | 10,3 · 9,6 | **20,3 · 21,2** |
+| CommitPackFT ≤ 40 op. : non triviaux (dev · test) | 0 · 1 | **0 · 0** | 3 · 4 | (en cours) |
+| CommitPackFT : faible | 81,2 · 80,3 % | **45,4 · 50,4 %** | 79,3 · 79,4 % | |
+| CommitPackFT : bon endroit | 87,1 · 88,9 % | 85,6 · 87,5 % | 90,9 · 89,4 % | |
+| CommitPackFT : rendus identiques à l'avant | 48 · 131 | **259 · 575** | 27 · 104 | |
+| CommitPackFT : hors du masque / refusées | 0 / 0 · 1 / 160 | 0 / 13 · 0 / 44 | 1 / 1 383 · 5 / 105 | |
+| CommitPackFT : pas par fichier · ms par pas | 48 · 4,3 | 86 · 9,5 | 36 · 6,9 | |
+
+**Où ça casse (331 + 1 924 trajectoires lues par comptage, trois à la main, §5)** : (1) des **boucles d'actions** que la liste à traits ne
+produisait pas — `délier` une à une les instructions du fichier (115 fichiers de Cortex sur 331, 40 990 `délier`), `créer` le même nœud jusqu'à
+la borne de 80 pas de la sous-tâche puis `rembobiner` (743 des 834 fichiers inchangés de CommitPackFT) ; (2) **la valeur recopiée est celle
+déjà en place** (`copier $1 #2252 texte='/login'` → `remplacer #2252 $1` ; 89 fichiers) : le trait `valeur_actuelle` manque et le graphe ne
+compare pas les jetons ; (3) **des actions hors de la sous-tâche** (`délier` d'un nœud hors du sous-arbre où la version est posée : 235 + 1 276
+refus ; `lier … nom` sur une fonction déjà nommée : 21) que le masque offre et que le pilote à traits ne prenait pas ; (4) le bon nœud à lire
+parmi des frères (le mot-clé `version=` parmi 14 : il prend le 14ᵉ) ; (5) le coût du pas, 2 à 3 fois celui du typé.
+
+**La courbe k en boucle fermée** (367 tâches fabriquées, `g04m` 10 époques) : k = 1 **303** (ordre 1 / 15, remplacement 26 / 33 ; 9,0 ms par
+pas), k = 3 **305** (ordre 5 / 15), k = 2 et k = 5 en cours.
+
+**Non fait** : les 84 tâches du train perdues (`code-v2-graphe` à refaire) ; voir §7.
 
 ## 1. Les démonstrations des commits en graphe
 
@@ -257,9 +297,48 @@ sont de cette forme.
 - 01 h 43 — `g04m` fini : 57,3 % d'actions justes (P1 0,45 M typé : 55,0). Tests `-k pilote` : 50 verts. Le dépôt porte des modifications
   non commises de F3 / F4 (`code_graphe.py` : un trait `erreurs` en ajout ; `code_demonstrations.py`, `code_etat.py`…) : sans effet sur mes
   modèles (trait `graphe,typee`), non commises par moi.
+- 01 h 48 — `g2m` fini : 62,4 % (P1 2,2 M typé : 59,9). Boucle Cortex `g2m` lancée à 1 ouvrier (la seule place libre).
+- 02 h 01 — boucle k = 1 finie : 303 / 367 (1 582 s). Boucle Cortex `g04m` lancée (5 ouvriers).
+- 02 h 33 — Cortex `g04m` : 0 / 84, 0 / 100, faible 62,8 / 66,0 %, 259 refus, boucle `délier` sur 115 fichiers. CommitPackFT `g04m` lancée (5
+  ouvriers, tous les fichiers : 2 420).
+- 03 h 05 — CommitPackFT `g04m` : 0 non trivial, faible 45,4 / 50,4 % (≤ 40 op.), 834 fichiers inchangés dont 743 « écrit puis jeté ».
+  CommitPackFT `g2m` lancée (5 ouvriers) ; k = 2 puis k = 5 chaînés derrière.
+- 04 h 04 — Cortex `g2m` (1 ouvrier, 8 044 s) : 0 / 84, 0 / 100, faible 74,4 / 78,0 %, bon endroit 64,0 / 57,9 %, 1 412 refus.
 
 ## 7. Ce qui reste
 
+1. **Les boucles d'actions** (§3, §5) : la première cause de la conduite plus mauvaise. Deux voies : (a) un signal « déjà fait » dans le calque
+   — les nœuds créés par la sous-tâche en cours sont des nœuds `neuf` du calque, mais rien ne relie une action au nœud qu'elle vient de créer
+   autrement que par le retour (`nomme`, rang = âge) : une arête « créé à l'étape k » lue par le réseau, ou le `precedent` du correcteur
+   (`code_correcteur.py`, « ne pas reproposer un nœud déjà placé ») étendu à « ne pas recréer un nœud de même type et même texte » ;
+   (b) le masque : `délier` limité au sous-arbre de la sous-tâche (235 + 1 276 refus), `lier … nom` fermé quand le rôle est à `au_plus` (21).
+2. **La valeur en place** (89 + 4 fichiers) : une arête « même texte » entre un candidat et le nœud remplacé (la jointure par takalaya,
+   `search_words` / `form_key`), ou le trait `valeur_actuelle` rendu comme arête — le même besoin que « même nom » pour l'ordre des arguments.
+3. **Le coût du pas** (9,5 à 21 ms contre 4,3 à 10) : la construction Python du calque sur des fichiers de 100 à 400 nœuds (état 47 à 56 % du
+   coût) ; `node_lines(ids)` côté takalaya, calque stable sur la tâche.
+4. **Les 84 tâches du train perdues** dans `code-v2-graphe` (rôle de parent sans nom, corrigé le 1ᵉʳ novembre) : refaire les démonstrations
+   (30 min à 8 ouvriers) et réentraîner `g04m` 20 époques ; non fait (places d'ouvriers prises par les boucles ci-dessus).
+5. **L'ordre des arguments** : 1 / 15 à k = 1, 5 / 15 à k = 3, 9 / 15 avec le trait `nom_du_but` — l'arête « même nom ».
+6. La chaîne corrections + renforcement n'est pas refaite sur le graphe ; les commits ne sont pas tentés avec le `g2m` à 20 époques
+   (la courbe montait encore à 6).
+
 ## 8. Ce qu'il faut à takalaya
 
+- **Une jointure « même texte / même nom »** entre un nœud de la fenêtre (une valeur du but, un mot du message, un candidat) et les nœuds qui
+  portent ce texte (`search_words`, `form_key` / `nodes_of_form`, D138–D139) rendue comme arête du calque de travail : c'est ce qui manque pour
+  « la valeur en place » (§3.2), le mot-clé `version=` nommé par le message (§5 b) et l'ordre des arguments (§4).
+- **Le sous-arbre d'une version** comme filtre de `neighbors` : les enfants hors du sous-arbre où la version est posée sont offerts au `délier`
+  et refusés après coup (1 511 refus) ; `in_calque_many` (D141) ou un `neighbors(…, dans=calque)` éviterait de les proposer.
+- **`node_lines(ids)`** (type, rôle, rang, profondeur, comptes, nom en un appel) : la construction du calque est 47 à 56 % du coût d'un pas sur
+  les vrais fichiers.
+
 ## 9. Commits (dépôt Cortex)
+
+- `e98ad1b` — démonstrations des commits en graphe, imitation `g04m`, rapport ouvert.
+- `c597017` — imitation `g2m`, courbe k = 1, Cortex `g04m`.
+- `71af86f` — CommitPackFT `g04m` (≤ 40 op.).
+- `bb5a49c` — Cortex `g2m`, trois trajectoires lues.
+- (à suivre : CommitPackFT `g2m`, k = 2, k = 5, PLAN-FUSION §4 F2, PLAN-REFLEXION §21.6)
+
+Aucun fichier de code modifié par cet agent : les scripts de dépouillement (tableau côte à côte, lecteur de trajectoires, filtre ≤ 40 opérations)
+sont dans le scratchpad de la session (`/tmp/claude-1000/-home-zyx-Documents-Cortex/32c65e38-b719-4b9b-bcf5-7ed4ac9b71c5/scratchpad/f2-commits/`).

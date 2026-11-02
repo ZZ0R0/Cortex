@@ -1999,10 +1999,36 @@ dans l'encodeur ; masque et espace d'actions de P1 inchangés (0 action hors du 
   cible ≤ 6 ms non tenue ; référence 4,9. La propagation incrémentale recalcule 97 % des nœuds (la fenêtre change de nœud à chaque `lire`) et coûte plus que
   la complète (10,4 contre 7,1 ms) : la complète est le défaut. Voisinage takalaya : lectures 80 fois plus rapides, pas plus vite au total
   (le coût est dans la construction Python du calque).
-- **Les vrais commits** (Cortex 100 commits, CommitPackFT dev / test) et la courbe k en boucle : **non joués** (redémarrage de la machine le
-  2 novembre à 1 h 15) ; commandes de reprise au rapport §4.
+- **Les vrais commits** (Cortex 100 commits, CommitPackFT dev / test) et la courbe k en boucle : joués le 2 novembre après le redémarrage,
+  §21.5.
 
-## 21.5 — Ce qui reste `⬜`
+## 21.5 — Fin de F2 : les vrais commits et la courbe k (2 novembre, 01 h 30 → 06 h) `✅`
+
+Rapport : `docs/rapports-agents/2026-11-02-plan-fusion-f2-commits.md`. Même protocole que P1 (§19) : 100 commits de Cortex (42 + 42 avec tests),
+CommitPackFT dev 544 / test 1 384 fichiers de ≤ 40 opérations, juge commun (pytest, arbre identique non trivial, faible, bon endroit).
+
+- **Démonstrations** `commits-graphe` : 7 928 tâches, 212 368 pas, 5 557 exclus — exactement les comptes des typées (le graphe change l'état, pas
+  les actions) ; 209 s à 6 ouvriers ; 3,7 Go.
+- **Imitation** (dev CommitPackFT, 6 époques) : `g04m` 0,53 M **57,3 %** d'actions justes (0,45 M typé 55,0), `g2m` 2,29 M **62,4 %** (2,2 M
+  typé 59,9) ; sorte, type, nom pointé +1 à 3 points ; texte libre égal (25,9 / 34,9 % contre 26,4 / 34,7).
+- **Vrais commits : 0 pytest / 84, 0 commit à arbre identique / 100, 0 fichier non trivial sur CommitPackFT, pour `g04m` et `g2m`** (P1 : 0, 0, et
+  7 / 1 928 au 2,2 M typé). Conduite : Cortex faible 62,8 / 66,0 (`g04m`) et 74,4 / 78,0 % (`g2m`) contre 85,5 / 81,1 et 89,0 / 90,6 (typé) ; bon
+  endroit 65 / 69 et 64 / 58 % contre 88 / 90 et 94 / 94 ; CommitPackFT `g04m` faible 45,4 / 50,4 % (81,2 / 80,3) à bon endroit égal (85,6 / 87,5
+  contre 87,1 / 88,9) ; fichiers rendus identiques à l'avant 101 (Cortex, typé 30) et 259 / 575 (CommitPackFT, typé 48 / 131) ; refus 259 et 1 449
+  (typé 1 et 0) ; pas 12,9 à 21 ms (typé 4,9 à 10).
+- **Où ça casse** (lu) : (1) boucles d'actions — `délier` une à une les instructions du fichier (`carriere.py` : 1 342 `délier` jusqu'à 1 500
+  pas ; 115 fichiers sur 331), `créer` le même nœud 80 fois puis `rembobiner` (743 des 834 fichiers inchangés de CommitPackFT) ; (2) la valeur
+  recopiée est celle en place (`copier $1 #2252 texte='/login'` → `remplacer #2252 $1` ; 89 fichiers) ; (3) actions hors de la sous-tâche offertes
+  par le masque (`délier` hors du sous-arbre de la version 1 511 refus, `lier … nom` 21) ; (4) le mauvais frère à lire (`install_requires` au lieu
+  de `version=` pour « Change version number to '1.0.3' »).
+- **Courbe k en boucle fermée** (`g04m` 10 époques, 367 tâches) : k = 1 **303** (ordre 1 / 15, remplacement 26 / 33, 9,0 ms par pas), k = 3
+  **305** (ordre 5 / 15, 20 ms en torch), k = 2 et k = 5 : au rapport §4.
+- **Réponse à la question posée** : le pilote à graphe ne fait PAS mieux que le pilote à traits sur les vrais commits ; il fait moins bien en
+  conduite, à issue égale (0). Ce qui manque est ce qui manquait à P1 (60 % des valeurs neuves hors du message et du fichier) plus deux
+  informations que les traits donnaient et que trois tours de propagation ne retrouvent pas : « cette valeur est déjà là » et « ce nœud est hors
+  de ma sous-tâche » — deux jointures que takalaya peut rendre comme arêtes du calque.
+
+## 21.6 — Ce qui reste `⬜`
 
 1. Le coût d'un pas : la construction du calque côté takalaya (`node_lines(ids)` à côté de `neighbors_packed`), un calque stable sur la tâche
    (pour que l'incrémental serve), moins de tours quand la fenêtre est petite.

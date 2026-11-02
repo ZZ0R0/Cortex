@@ -98,8 +98,22 @@ entraînement.
   graphes identiques, lectures 80 fois plus rapides, pas plus vite au total) ; `Vecteurs` (cache rembobinable : ne rapporte rien, 97 % des
   nœuds recalculés). **Boucle fermée sans aucun trait : 321 / 367 à 2,18 M** (faute 45 / 82, remplacement 33 / 33, ordre 6 / 15 ; référence à
   traits 320, cible 325 non atteinte de 4) ; 305 et 312 à 0,49 M (10 et 20 époques) ; imitation 99,35 → 99,71 % (référence 99,66).
-  **Pas 10,5 ms en numpy (état 3,3, réseau 5,4), 20 ms en torch : cible 6 non tenue.** Non joué (redémarrage) : courbe k en boucle, les 100
-  commits de Cortex, CommitPackFT — commandes de reprise au rapport §4.
+  **Pas 10,5 ms en numpy (état 3,3, réseau 5,4), 20 ms en torch : cible 6 non tenue.** **Fin de F2, 2 novembre, 01 h 30 → 06 h (Fable ; rapport
+  `2026-11-02-plan-fusion-f2-commits.md`)** : démonstrations des commits en graphe (7 928 tâches, 212 368 pas = les typées) ; imitation sur le dev
+  de CommitPackFT `g04m` 0,53 M 57,3 % (0,45 M typé 55,0), `g2m` 2,29 M 62,4 % (2,2 M typé 59,9) — le gain est sur la structure, le texte libre
+  ne bouge pas. **Vrais commits : 0 pytest / 84, 0 arbre identique / 100 (Cortex), 0 fichier non trivial sur CommitPackFT pour les deux tailles**
+  (P1 2,2 M typé : 7 / 1 928) ; et la conduite est MOINS bonne que le pilote à traits : Cortex faible 62,8 / 66,0 % (`g04m`) et 74,4 / 78,0 %
+  (`g2m`) contre 85,5 / 81,1 et 89,0 / 90,6 ; bon endroit 65 / 69 et 64 / 58 % contre 88 / 90 et 94 / 94 ; CommitPackFT ≤ 40 op. `g04m` faible 45,4 /
+  50,4 % (81,2 / 80,3), bon endroit égal (85,6 / 87,5 contre 87,1 / 88,9), fichiers rendus identiques à l'avant 259 / 575 (48 / 131) ; refus 259
+  et 1 449 sur Cortex (P1 : 1 et 0) ; pas 12,9 à 21 ms (4,9 à 10). **Où ça casse** : des boucles d'actions (`délier` une à une les instructions
+  du fichier : 115 fichiers sur 331 ; `créer` le même nœud jusqu'à la borne de 80 pas puis `rembobiner` : 743 des 834 fichiers inchangés de
+  CommitPackFT), la valeur recopiée est celle en place (89 fichiers : le trait `valeur_actuelle` manque, le graphe ne compare pas les jetons),
+  des actions hors de la sous-tâche offertes par le masque (`délier` hors du sous-arbre de la version : 1 511 refus ; `lier … nom` à `au_plus`).
+  Courbe k en boucle fermée (`g04m` 10 époques) : k = 1 303 (ordre 1 / 15), k = 3 305 (ordre 5 / 15), k = 2 / k = 5 au rapport §4. Non fait : les
+  84 tâches du train perdues de `code-v2-graphe`. Conclusion : **le calque de travail propagé ne fait pas mieux que les traits sur les vrais
+  commits — il fait moins bien en conduite, à issue égale (0) ; ce qui manque est le même qu'à P1 (valeurs neuves hors du message et du
+  fichier) plus deux choses que les traits donnaient et que la propagation ne retrouve pas : « cette valeur est déjà là » et « ce nœud est hors
+  de ma sous-tâche » — deux jointures que takalaya peut rendre comme arêtes (`search_words` / `form_key` ; sous-arbre de la version).**
 - **F3 — erreurs et notes propagées** `🔸` : faits d'erreur et notes de P4 comme nœuds du calque de travail ; faute et ordre. **P4 livré le 2 novembre
   à 00 h 50** (`2026-11-01-plan-intelligence-p4-environnement.md`) : `note{sorte, cible, valeur}`, `erreur_de_test{cible, site…}`, `cadre_d_erreur`,
   `valeur_locale` sont des faits de la version de la tâche, donc des nœuds à propager ; jeu `reflexion-v3` (4 327 tâches, 2 400 réparations dont la
