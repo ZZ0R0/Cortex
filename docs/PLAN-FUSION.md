@@ -151,3 +151,18 @@ Un attribut binaire par nœud (vecteur), lu et écrit par lots, versionnable →
 (sous-ensemble ; la consolidation passe par l'export des opérations) ; `visible_names` avec exclusion d'un sous-arbre (P3) → D146 `✅`.
 D137–D141 (lectures de calque sur `Archives`, index des formes, `search_words`, `parts_ordered`, `in_calque`) sont faits le 1ᵉʳ novembre.
 État et chiffres : `docs/rapports-agents/2026-11-01-plan-fusion-f1-takalaya.md`.
+
+**Les lectures demandées par F2 et F4 (D150 à D154, faites le 2 novembre 2026 au matin ; `2026-11-02-takalaya-lectures-calque.md`) :**
+- D150 `node_lines(ids, structure_roles, attribute_roles, name_roles, depth_type)` → trois `bytes` pour numpy (N × 14 : type, drapeaux, parent de
+  structure, rôle général, rang, profondeur depuis un type, calque, parties, degré entrant, nœud du nom, étendue ; les attributs ; les offsets) +
+  `names(ids)` : ce que `code_graphe.py` relisait par 6 à 12 appels par nœud ; 2 000 nœuds en 1,15 ms (dist) à 1,67 ms (release, machine
+  chargée) — cible < 1 ms non tenue `🔸`.
+- D151 `name_keys`, `same_name_edges(A, B)` (500 × 500 en 0,27 ms), `nodes_with_name(texte, within)` : l'arête « même nom / même texte » (la
+  clé = l'empreinte du texte, la même d'une base à l'autre) `✅`.
+- D152 `neighbors(…, within=calque)` : seules les arêtes dont l'autre bout est dans le sous-arbre (étendues en raccourci) `✅`.
+- D153 `neighbors(…, incoming_limit=k)` + `incoming_counts(ids)` : les k premières entrantes d'un natif à 10 540 entrantes en 1,3 µs, le compte
+  total à côté `✅`.
+- D154 `form_place_values(index, clé, place, rôles_fixés, k, échantillon)` : la feuille la plus fréquente à une place d'une forme (2 000 composés
+  lus en 0,83 ms) `✅`.
+Le module dist n'est pas installé dans le `.venv` (rapport §4) ; le format `.rkyv` ne change pas ; le branchement de `code_graphe.py` et
+`code_trous.py` reste à faire (rapport §3).
