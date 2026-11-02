@@ -172,3 +172,19 @@ D137–D141 (lectures de calque sur `Archives`, index des formes, `search_words`
   lus en 0,83 ms) `✅`.
 Le module dist n'est pas installé dans le `.venv` (rapport §4) ; le format `.rkyv` ne change pas ; le branchement de `code_graphe.py` et
 `code_trous.py` reste à faire (rapport §3).
+
+**Les lectures demandées par F3, F2-corrections et P4 (D155 à D159, faites le 2 novembre 2026 à midi ; `2026-11-02-takalaya-lectures-reflexion.md`) :**
+- D155 `version_neighbors` / `version_node_lines` / `version_names` / `version_incoming_counts` sur la base CHARGÉE (et `version=` sur `names`,
+  `name_keys`, `nodes_with_name`, `incoming_counts`, `short_texts`) : les faits de P4 (ids ≥ 2³¹) vus comme arêtes ; le pli lit la base sans copie pour
+  un nœud non touché ; un pas de réparation (64 nœuds, 2 420 arêtes, 10 faits, `code-cortex` chargée) en **346 µs pour quatre appels** `✅`.
+- D156 les noms vus par une version dans toutes les lectures (`version_name_keys`, `version_nodes_with_name`) et `name_key_of_text(texte)` : un
+  nœud neuf, le texte d'une note et un nœud de la base de même nom ont la même clé `✅`.
+- D157 `node_lines(…, incoming_roles=[appelle])` → quatrième `bytes` N × K (le nombre d'appelants), `short_texts(ids, width=60)` (la règle de
+  `env.court`, 1 µs par texte), drapeaux 64 neuf / 128 remplacé / 256 écrit par la version ; la correspondance avec `ligne_de_noeud` colonne par
+  colonne au rapport §1 `✅`.
+- D158 `fork_version(v)` : une version sur la tête d'une autre, par copie (étapes gelées partagées : 3 µs après `commit_version`) ; la version liée
+  estimée à deux jours, non codée `🔸`.
+- D159 `version_parts_alive` / `version_dead_parts` : une partie de fait suit la vie de sa cible (la plage d'ids dit sa version) ; un fait peut viser
+  un nœud né dans une autre version ouverte `✅`.
+Le point 4 (`in_calque_many` absent du dist) : faux — le dist l'a ; c'est le module gelé `takalaya-b25387d` de la réflexion qui ne l'a pas. Module dist
+reconstruit, NON installé (rapport §5).
