@@ -103,8 +103,12 @@ entraînement.
 - **F3 — erreurs et notes propagées** `🔸` : faits d'erreur et notes de P4 comme nœuds du calque de travail ; faute et ordre. **P4 livré le 2 novembre
   à 00 h 50** (`2026-11-01-plan-intelligence-p4-environnement.md`) : `note{sorte, cible, valeur}`, `erreur_de_test{cible, site…}`, `cadre_d_erreur`,
   `valeur_locale` sont des faits de la version de la tâche, donc des nœuds à propager ; jeu `reflexion-v3` (4 327 tâches, 2 400 réparations dont la
-  ligne fautive est dans les faits pour 41,6 %). F3 n'attend plus que F2.
-- **F4 — le choix de la copie appris** `🔸` : sur les trous de P3, candidats `formes_proches` dans le calque de travail ; borne contre réel.
+  ligne fautive est dans les faits pour 41,6 %). F3 n'attend plus que F2. **Lancé le 2 novembre à 01 h 30 (Fable ; rapport
+  `2026-11-02-plan-fusion-f3-erreurs-notes.md`)** : faits de P4 → nœuds et arêtes du calque de travail, action `noter`, démonstrations depuis le
+  jeu v3 (train), mesure faute / 82 (cible 60), réparations dev + test, ablation sans nœuds d'erreur.
+- **F4 — le choix de la copie appris** `🔸` : sur les trous de P3, candidats `formes_proches` dans le calque de travail ; borne contre réel. **Lancé le
+  2 novembre à 01 h 30 (Fable ; rapport `2026-11-02-plan-fusion-f4-copie-trous.md`)** : 100 000 trous de train d'abord, g04m et g2m, témoins sans
+  candidats de copie et « premier de `formes_proches` », écart train / dev.
 - **F5 — vecteurs de base appris puis gelés** `🔸` : entraînement sur le million de trous, écriture dans les bases, mesure sur les
   100 commits de Cortex et CommitPackFT ; écart train / dev.
 - **F6 — le nombre de tours** `🔸` : courbe réussite / tours sur les familles longues.

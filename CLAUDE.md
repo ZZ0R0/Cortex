@@ -408,7 +408,9 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    démonstrations non refaites), corrections + renforcement sur le graphe. À takalaya : `node_lines(ids)` (type, rôle, rang, profondeur, comptes,
    nom en un appel : premier coût du pas) ; arête « même nom » par `resolve_name` / `search_words` pour l'ordre des arguments. **Suite prévue (en
    pause, décision de l'utilisateur, 2 novembre 01 h 15) : reprise des commits F2, puis F3 (notes et erreurs de P4 propagées, jeu `reflexion-v3`)
-   et F4 (choix de la copie sur les trous).** **M1 et M2 mesurés
+   et F4 (choix de la copie sur les trous).** **Reprise le 2 novembre à 01 h 30 (« tu peux redémarrer le travail ») : trois agents Fable
+   en parallèle, 6 ouvriers chacun — suite de F2 (commits réels au pilote à graphe, courbe k ; `2026-11-02-plan-fusion-f2-commits.md`), F3
+   (`2026-11-02-plan-fusion-f3-erreurs-notes.md`), F4 (`2026-11-02-plan-fusion-f4-copie-trous.md`).** **M1 et M2 mesurés
    (`2026-11-01-mesures-couverture-familles.md`, `poc/mesures/couverture_code.py`, `familles_commits.py`, 9 tests)** : valeurs neuves
    atteignables sans lettre libre (portée, bibliothèque, copie de forme, message, nom nouveau) **80,4 % dev / 81,6 % test / 78,8 % Cortex
    (seuil 85 % non atteint ; copie « ancrée » 75,5 %)** ; l'irréductible (19,6 %) est à 67 % des chaînes, littéraux édités, commentaires et
