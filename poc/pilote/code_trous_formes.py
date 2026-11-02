@@ -767,11 +767,13 @@ def scinder_tout(noms: list[str], ouvriers: int = 4, dossier: Path = DOSSIER_P3B
 
 # ═══════════════════════════════ la boucle fermée avec l'action de forme ═══════════════════════════════
 
-def jouer_trou_formes(monde, reseau, trou: dict, roles_max: int, appareil="cpu", oracle: bool = True, scinde: bool = False) -> dict:
+def jouer_trou_formes(monde, reseau, trou: dict, roles_max: int, appareil="cpu", oracle: bool = True, scinde: bool = False,
+                      apres_formes=None) -> dict:
     """Le pilote joue seul : la décision « forme » (une forme proposée, ou ⟨construire⟩ puis le squelette de F4 décision par décision), puis
     les pas 2 et 3 de F4 (`code_trous_mesurer.jouer_feuilles` : variantes « modèle », « sans copie », « règle ») ; avec `oracle`, les pas 2 et
     3 aussi au squelette du corrigé (la forme juste reliée si elle est proposée). Rend le verdict au format de `code_trous_mesurer`, plus la
-    voie du squelette (« forme » / « construire ») et le témoin « première forme proposée »."""
+    voie du squelette (« forme » / « construire ») et le témoin « première forme proposée ». `apres_formes(c1, cands, racines, ff)` : appelé
+    une fois les formes posées dans le calque du pas 1 (P3-c y ajoute les arêtes de traits)."""
     from pilote.code_trous_mesurer import comparer_squelettes, jouer_decisions, jouer_feuilles, squelette_interactif
     from pilote.code_trous import squelette_de_la_cible
     from pilote.code_trous_reseau import Decodeur
@@ -784,6 +786,8 @@ def jouer_trou_formes(monde, reseau, trou: dict, roles_max: int, appareil="cpu",
     initial = calque.cloner()
     c1 = calque.cloner()
     racines = [l[0] for l in ajouter_formes(c1, cands, ff, spans)]
+    if apres_formes is not None:                       # P3-c : les traits des formes posés dans le calque du pas 1
+        apres_formes(c1, cands, racines, ff)
     t_construction = time.perf_counter() - t0
     cible = trou["cible"]
     forme = formes_de_cible(cible)[0]
