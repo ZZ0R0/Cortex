@@ -133,9 +133,105 @@ la correction rend.
 
 ## 3. Les mesures
 
+### 3.1 — L'imitation (dev forcé : à chaque pas du solveur, le réseau refait-il son choix ?)
+
+Trois réseaux entraînés sur `code-v3-graphe` (96 373 pas de train, 7 familles, 10 époques, 3 tours, carte partagée à 0,3) ; le dev : 22 131
+pas, 75 826 décisions. Le dev de F2 n'avait ni réparation ni notes : les chiffres ne se comparent pas à ses 99,3–99,7 %.
+
+| réseau | paramètres | dev actions justes | dev décisions justes | s / époque | décisions faibles (justes / total) |
+|---|---|---|---|---|---|
+| `g04m` (d 48, 3 tours) | 532 560 | **96,93 %** (époque 9) | 99,04 % | 119 | `partie_lue` 1 955 / 2 135, `valeur / clé:fonction_fautive` 23 / 132, `valeur / clé:argument` 29 / 88, `valeur / attr:nom` 950 / 1 040 |
+| `g2m` (d 128, 3 tours) | 2 288 896 | **97,50 %** (époque 10) | 99,24 % | 117 | `partie_lue` 1 963 / 2 135, `fonction_fautive` 40 / 132, `argument` 32 / 88 |
+| `g2m` ablation `sans_aretes_de_faits` | 2 288 896 | **97,00 %** | 99,08 % | 117 | `cible` 5 614 / 5 677 (g2m : ≥ 5 652), `fonction_fautive` 36 / 132, `argument` 28 / 88 |
+
+Lecture. (1) Les paramètres montent de 2 183 552 (F2) à 2 288 896 : le vocabulaire a 2 232 symboles au lieu de 1 457 (les constantes
+`val:…` des notes et des réparations) et 8 rôles d'arête de plus. (2) Ce que le réseau rate : `partie_lue` (quelle partie ouvrir par `lire` :
+la descente vers le site, 8 % d'erreurs — avant F2 c'était 97 %+ : la réparation descend dans des fonctions jamais vues et le choix de la partie
+n'est pas dicté par le but), et la VALEUR des notes `fonction_fautive=…` (23 à 40 / 132 : le nom de la fonction, une valeur libre parmi des
+centaines de constantes du train et les noms visibles — la décision n'a pas d'importance pour le code, la note n'est qu'un brouillon) et
+`argument#k=…` (le nom de l'argument retiré, 29 à 32 / 88). (3) L'ablation coûte 0,5 point d'actions justes à taille égale, concentrés sur la
+décision `cible` (le nœud que `lire` ou `noter` vise : sans arête but → erreur, l'erreur à lire au pas 1 est moins bien désignée).
+
+### 3.2 — La boucle fermée
+
+**De quoi on parle.** Le pilote joue seul dans l'environnement réel (`code_boucle`, `--jeu v3`, 6 ouvriers, numpy, 600 s par tâche au plus) ;
+le juge relance les vérifications de la racine sur le code que la version rend ; pour une réparation, réussie = les tests cassés repassent,
+aucun autre ne casse, ET le texte redevient l'original (`critere`, comme pour la faute). Tâches : les 367 fabriquées (dev 173 + test 194 : les
+mêmes qu'en F2) et les 673 réparations dev + test du v3 (316 + 358 ; une exclue : le cache de pytest ne rend plus de test cassé pour sa mutation).
+
+**`g04m` (0,53 M, imitation 96,93 %)** — 1 041 tâches en 6 388 s (chaîne en parallèle d'autres agents) ; 0 action hors du masque ; 1 491
+actions refusées par l'environnement sur le test (toutes sur des réparations : `lire` d'une partie déjà ouverte, un `copier` hors de la
+règle).
+
+| famille | dev | test | total | F2 g04m 10 ép. | F2 g04m 20 ép. | F2 g2m |
+|---|---|---|---|---|---|---|
+| paramètre | 58 / 58 | 52 / 52 | **110 / 110** | 109 | 110 | 110 |
+| renommage | 41 / 41 | 45 / 46 | 86 / 87 | 86 | 87 | 87 |
+| remplacement | 12 / 12 | 21 / 21 | **33 / 33** | 28 | 32 | 33 |
+| nom mort | 12 / 12 | 26 / 28 | 38 / 40 | 37 | 40 | 40 |
+| **faute** | 24 / 41 | 12 / 41 | **36 / 82** | 40 | 36 | 45 |
+| ordre | 5 / 9 | 3 / 6 | **8 / 15** | 5 | 7 | 6 |
+| **les 367** | 152 / 173 | 159 / 194 | **311 / 367** | 305 | 312 | 321 |
+| **réparation** | 55 / 316 (17,4 %) | 69 / 357 (19,3 %) | **124 / 673 (18,4 %)** | — | — | — |
+
+Réparation par mutation (dev + test) : condition niée **47 / 105 (44,8 %)**, comparaison 32 / 94 (34,0 %), booléen 8 / 76 (10,5 %), constante
+7 / 67 (10,4 %), renvoi 6 / 63 (9,5 %), **argument supprimé 24 / 268 (9,0 %)**. Selon que la ligne fautive est dans les faits d'erreur :
+**non 90 / 369 (24,4 %), oui 34 / 304 (11,2 %)** — le croisement montre que c'est la mutation qui décide, pas la trace : « oui » est à 80 %
+des arguments supprimés (24 / 243 ; 0 / 25 quand la trace n'y est pas), et les familles qui réussissent (condition niée 47 / 105, comparaison
+32 / 91) n'ont presque jamais la ligne dans la trace (0 / 3 pour les 3 comparaisons tracées). Le pilote joue 13 pas en médiane (le solveur
+12,3) et 2,07 notes par tâche (le solveur 2) : il refait la FORME de la trajectoire du solveur.
+
+**Pourquoi 18 % — le profil des échecs** (549 réparations ratées) : dans 93 % des cas (509) le pilote joue exactement UN essai — descend au
+site qu'il croit fautif, écrit une correction (2 ou 3 opérations), `lancer_tests` échoue, `rembobiner`, `rendre échec` — et n'en tente pas de
+second (les trajectoires du solveur n'ont qu'un essai : il connaît la mutation). Dans 40 cas il tente un 2ᵉ essai (3 `lancer_tests`), 4
+rendent « fait » à tort. La réussite est donc la probabilité de deviner site ET valeur en un coup. Ce que la trace apporte quand elle pointe
+la ligne (`site` de l'erreur → l'appel muté, 89 % des arguments supprimés) ne suffit pas : il faut encore le NOM de l'argument retiré
+(`créer $1 nom nom=…`), qui n'est écrit nulle part dans le code d'après — il n'est visible que si la variable locale du point d'échec le porte
+(`valeur_locale nom`) ou si c'est un paramètre de la fonction ; à l'imitation `valeur / clé:argument` est à 29 / 88 et la valeur du `créer`
+qui suit est la même décision. Pour les mutations de valeur (comparaison, booléen, constante, renvoi), la trace ne dit que le test : le pilote
+doit choisir parmi toutes les comparaisons / opérateurs / littéraux de la fonction.
+
+Le coût d'un pas (§6) : **19,4 ms médiane en boucle (état du pilote 8,8, réseau 5,0, fenêtre 1,8), p95 267 ms** — contre 10,5 ms (p95 22) en
+F2 : l'état du pilote est passé de 3,3 à 8,8 ms en médiane et surtout à 233 ms au p95 ; profilé en §6.
+
 ## 4. L'ablation
 
 ## 5. Cinq trajectoires lues
+
+Toutes du dev, boucle `g04m`, famille réparation (les ids disent la mutation : `…:ligne:sorte:octet`).
+
+**(a) Réussie — `voisinage.py:autre_parente.parente:217:condition_niée:15609`** (11 pas). La condition `if any(…)` avait reçu un `not`. Le
+pilote lance les tests (1 rouge : `test_une_autre_parente_accolee`, `AssertionError assert None == 'brother'`), lit l'erreur, note
+`hypothèse #parente fonction_fautive=analyser` (la VALEUR de la note est fausse — `analyser` n'est pas la fonction ; la note ne change rien au
+code), descend `corps#2` → `condition` (une `opération_unaire`), note `valeur_retenue #opération_unaire négation=retirer` (juste), copie
+l'opérande et remplace l'opération unaire par lui, `lancer_tests` ok, `essayer`, `rendre fait`. Le texte redevient l'original. C'est
+exactement la trajectoire du solveur, décisions comprises.
+
+**(b) Réussie — `entites.py:_titre_approche_en_tete:985:argument_supprimé:68612`** (13 pas). Six tests rouges ; la trace passe par la ligne
+mutée (`site` de l'erreur → l'appel). Le pilote lit l'erreur, note (valeur fausse : `__init__`), descend `condition` → `gauche` → `droite`
+(l'appel), note `valeur_retenue #appel argument#1=mots` (faux : le nom retiré est `nouveaux`), puis `créer $1 nom nom=nouveaux
+contexte=lecture` (JUSTE : la décision `valeur` du `créer` trouve le bon nom alors que la note disait `mots`), `copier +argument#1:$1`,
+`remplacer`, tests verts. Lecture : la note n'est pas lue par le pilote pour décider ; la bonne valeur vient de l'état (ici `nouveaux` est un
+paramètre visible de la fonction).
+
+**(c) Échouée — `voisinage.py:autre_parente.parente:217:comparaison:15613`** (le cas du §1.3 : `==` → `!=`, la trace ne passe que par le
+test). Le pilote descend `corps#2` → `condition` (l'appel `any(…)`), note `négation=ajouter`, COPIE L'APPEL SANS CHANGEMENT (`copier $1
+#210997`, 0 changement) et le remplace par sa copie — une correction qui ne change rien ; `lancer_tests` échoue, `rembobiner`, `rendre échec`.
+Mauvais site (l'appel au lieu de la comparaison deux niveaux plus bas) et mauvaise sorte de correction (la condition niée au lieu de
+l'opérateur), un seul essai.
+
+**(d) Échouée — `…:217:booléen:15613`** (`and` → `or` dans la compréhension). Le pilote va à `corps#3` (le `return`) → `valeur` →
+`condition` (une comparaison `dernier in MOTS…`) et écrit `opérateurs#1="<="` (une comparaison `in` changée en `<=` : la mutation la plus
+fréquente du train, sur un site qui n'est pas le muté) ; échec, rembobine, rend échec. Le pilote a appris la forme « descendre vers une
+comparaison et inverser l'opérateur », pas à lire QUELLE expression le test accuse (la trace ne le dit pas : seul `assert … == 'brother'`).
+
+**(e) Échouée — `…:216:constante:15571`** (`-1` → `-3`… : le littéral `1` du `[-1]` était devenu `3` ; la trace : le test). Le pilote
+descend juste jusqu'au littéral muté (`valeur` → `alors` → `indice` → `opérande` → `littéral`), note `texte=1` (JUSTE : la valeur à
+remettre), puis écrit `copier $1 #littéral texte=3` — la valeur ACTUELLE au lieu de celle qu'il vient de noter (la décision `valeur / attr:texte`
+prend la constante la plus probable, `3` : le défaut `valeur_actuelle` de P1 §15.8, que le trait du même nom corrigeait dans le pilote à
+traits et que le graphe ne porte pas). Un cas où la NOTE avait la bonne réponse et où le pilote ne l'a pas relue : la note est un nœud
+relié au site (`cible`), mais le réseau n'a pas appris à préférer la valeur que porte le texte de la note — 3 450 démonstrations de notes
+de réparation, et dans toutes la valeur notée est aussi celle écrite ensuite.
 
 ## 6. Le coût du pas
 
@@ -153,6 +249,12 @@ la correction rend.
 - 04 h 12 — démonstrations finies (§2) ; 04 h 20 : correction des valeurs de note, 3 entraînements lancés sur la carte (g04m, g2m, g2m
   ablation `sans_aretes_de_faits` ; 10 époques, 3 tours, 7 familles), démonstrations faute / ordre / réparation relancées avec le constructeur
   corrigé (6 ouvriers).
+- 04 h 50 — entraînements finis (§3.1) ; les démonstrations relancées (faute / ordre / réparation, constructeur corrigé) ARRÊTÉES après leur
+  préparation pour laisser les 6 ouvriers à la chaîne des boucles (règle : 6 ouvriers au plus) ; chaîne lancée : g04m (7 familles, 1 041 tâches
+  dev + test), g2m (idem), g2m ablation (faute + réparation). Les tâches de réparation refaites sont gardées en pickle (préparation d'une
+  boucle 820 s → ~3 min).
+- 06 h 22 — boucle g04m finie (1 h 46) : 367 → 311, faute 36 / 82, réparation 124 / 673 (§3.2) ; cinq trajectoires lues (§5) ; profil
+  du coût d'un pas lancé sur une réparation (§6) ; boucle g2m en cours.
 - Constat de départ : le gel des démonstrations F2 (`code-v2-graphe`, HEAD du jeu v2 `43544ba`) ne contient pas P4 (`fc4168d`, 1ᵉʳ
   novembre 20 h 33) ; le jeu v3 (`reflexion-v3`, HEAD `c62cd72`) le contient : F3 se joue sur un gel neuf `gel-c62cd72`. Les lignes du
   jsonl v3 n'ont pas `textes_modifiés` ni `contrôle` (retirés à l'écriture, `jeu.py` l. 130) : le texte muté se refait par
