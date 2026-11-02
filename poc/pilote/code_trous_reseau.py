@@ -40,6 +40,8 @@ CONFIGURATIONS = {
     "g04m": {"d": 48, "tours": 3, "couches_decodeur": 1, "tetes": 4},
     "g1m": {"d": 96, "tours": 3, "couches_decodeur": 1, "tetes": 4},
     "g2m": {"d": 128, "tours": 3, "couches_decodeur": 2, "tetes": 4},
+    "g8m": {"d": 256, "tours": 3, "couches_decodeur": 3, "tetes": 8},           # P3-b
+    "g30m": {"d": 512, "tours": 3, "couches_decodeur": 4, "tetes": 8},          # P3-b
 }
 
 
@@ -48,9 +50,9 @@ class Lignes(nn.Module):
     chacun avec le vecteur de sa place), du rang, de la profondeur, du nombre de parties, des drapeaux, de la moyenne des jetons du nom
     et de celle des jetons du texte ; puis une normalisation."""
 
-    def __init__(self, symboles: int, jetons: int, d: int):
+    def __init__(self, symboles: int, jetons: int, d: int, genres: int = GENRES):
         super().__init__()
-        self.genre = nn.Embedding(GENRES, d)
+        self.genre = nn.Embedding(genres, d)
         self.sym = nn.Embedding(symboles, d, padding_idx=0)
         self.place = nn.Parameter(torch.zeros(3, d))
         self.rang = nn.Embedding(RANGS, d)
@@ -82,12 +84,14 @@ class Lignes(nn.Module):
 
 class PiloteTrous(nn.Module):
     def __init__(self, symboles: int, jetons: int, roles_d_arete: int, d: int = 128, tours: int = 3, couches_decodeur: int = 2, tetes: int = 4,
-                 abandon: float = 0.0):
+                 abandon: float = 0.0, genres: int = GENRES):
         super().__init__()
         self.config = {"symboles": symboles, "jetons": jetons, "roles_d_arete": roles_d_arete, "d": d, "tours": tours,
                        "couches_decodeur": couches_decodeur, "tetes": tetes, "abandon": abandon}
+        if genres != GENRES:                      # P3-b : un genre de nœud de plus (les formes) ; les modèles de F4 gardent leur config
+            self.config["genres"] = genres
         self.d = d
-        self.lignes = Lignes(symboles, jetons, d)
+        self.lignes = Lignes(symboles, jetons, d, genres)
         self.cls = nn.Parameter(torch.randn(d) * 0.02)
         self.SOI, self.RESUME = roles_d_arete, roles_d_arete + 1
         self.tours = nn.ModuleList([Propagation(d, roles_d_arete + 2, tetes) for _ in range(tours)])
@@ -186,11 +190,11 @@ class PiloteTrous(nn.Module):
         return perte, bilan
 
 
-def construire(symboles: int, jetons: int, roles_d_arete: int, taille: str = "g2m", tours: int | None = None) -> PiloteTrous:
+def construire(symboles: int, jetons: int, roles_d_arete: int, taille: str = "g2m", tours: int | None = None, genres: int = GENRES) -> PiloteTrous:
     c = dict(CONFIGURATIONS[taille])
     if tours is not None:
         c["tours"] = tours
-    return PiloteTrous(symboles, jetons, roles_d_arete, **c)
+    return PiloteTrous(symboles, jetons, roles_d_arete, genres=genres, **c)
 
 
 def parametres(r: nn.Module) -> int:
@@ -408,7 +412,7 @@ def main() -> None:
     roles = ["<inconnu>"] + [s for s in voc["symboles"] if s.startswith("arête:")]
     train = Demonstrations(sorted(a.dossier.glob(f"{a.train}-*.npz")))
     dev = Demonstrations(sorted(a.dossier.glob(f"{a.dev}-*.npz")))
-    reseau = construire(len(voc["symboles"]), voc["jetons"], len(roles), a.taille, a.tours).to(appareil)
+    reseau = construire(len(voc["symboles"]), voc["jetons"], len(roles), a.taille, a.tours, voc.get("genres", GENRES)).to(appareil)
     nom = a.nom or f"pilote-trous-{a.taille}"
     print(f"{train.total} pas d'entraînement ({len(train.fichiers)} fichiers), {dev.total} de dev ; {parametres(reseau):,} paramètres ; {appareil}", flush=True)
     optimiseur = torch.optim.AdamW(reseau.parameters(), lr=a.taux, weight_decay=0.01)
