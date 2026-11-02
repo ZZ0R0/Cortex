@@ -118,6 +118,9 @@ Un tuteur dont la couverture à 5 est haute avec une liste courte retire presque
    paires faits → phrase du jeu V2.
 8. **Le mot suivant de la phrase générée** : restreint aux mots des faits, aux mots outils et aux suites attestées. Aujourd'hui l'interface
    générative relit après coup (inventions 7,0 % → 1,9 %) ; le tuteur empêcherait l'invention avant.
+   **Décidé par l'utilisateur le 2 novembre 2026 au soir : la variante « cohérente » (une valeur n'est admise que si un fait la relie à ce
+   qui est déjà écrit) est une PÉNALITÉ DE SCORE, pas un filtre dur** : la valeur non reliée reste dans la liste, rangée plus bas ; mesure G6
+   en filtre dur : 100 inventions sur 375 exclues, mais 31 phrases propres sur 4 890 et 2 % des références rendues impossibles.
 9. **L'accord** : « elle est née » si le fait `sexe` dit féminin.
 10. **La question de clarification** : deux homonymes à comptes proches → « Lequel : le film de 2010 ou le roman ? », options = nœuds.
 11. **Le refus justifié** : aucun chemin → « je ne sais pas » en nommant le fait manquant ; l'option est dans la liste au lieu d'une

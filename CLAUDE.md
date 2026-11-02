@@ -531,6 +531,9 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    type d'instruction), usage d'une variable 39,6 / 66,9 / 81,7, méthode après méthode 37,1 / 61,8 / 79,6 ; l'ordre 2 n'apporte que 0 à 5
    points. C1 = typeshed de Pylance (752 modules stdlib, 4 425 tiers) + 13 091 modules tiers relus, base `types.rkyv` (134 Mo, 665 026 faits) ;
    **appels typés 51,4 / 52,7 % CommitPackFT, 73,6 % Cortex (cible 80 non tenue)** — objets de type inconnu 21–25 %, imports inconnus 8–9 %.
+   **G6 tuteurs texte (génération, dialogue) faits (commit 1d562eb)** : mot suivant restreint 74,6 / 97,0 / 99,3 % (vocabulaire entier 7,6 /
+   28,6 / 48,8), liste 207 mots contre 270 214 ; **décidé par l'utilisateur : la variante « cohérente » (valeur reliée par un fait à ce qui est
+   écrit) est une pénalité de score, pas un filtre dur** (en filtre dur : 100 inventions sur 375 exclues, 2 % des références perdues).
    C0 + C1 quand le type est connu (35–47 % des cas) : attestés puis type 43,8 / 79,9 / 87,8 % (type seul sans ordre 4,2 / 20,1 / 58,8).
    **M1 et M2 mesurés
    (`2026-11-01-mesures-couverture-familles.md`, `poc/mesures/couverture_code.py`, `familles_commits.py`, 9 tests)** : valeurs neuves
