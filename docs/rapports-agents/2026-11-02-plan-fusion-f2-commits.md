@@ -125,6 +125,48 @@ refusées. Pourquoi, lu dans les 331 trajectoires :
 4. **Le coût d'un pas : 12,9 ms** contre 4,9 (P1) : état du pilote 47 % (la construction du calque sur des fichiers de 100 à 400 nœuds),
    réseau 25 %, fenêtre 27 % ; charge 13 à 19 pendant la mesure (P1 : 8).
 
+### 3.2 — CommitPackFT, `g04m` graphe 0,53 M contre P1 (fichiers de ≤ 40 opérations : dev 544, test 1 384)
+
+La boucle a été lancée sans `--ops-max` (tous les fichiers : 665 dev + 1 755 test, 1 919 s à 5 ouvriers) ; les colonnes ci-dessous sont
+recalculées depuis les trajectoires sur les fichiers de ≤ 40 opérations de référence — le jeu de P1 (le filtre reproduit ses chiffres : 544 /
+1 384 fichiers, faible 442 / 1 112). `data/mesures/pilote.commits-commitpackft.commits-graphe-g04m.dev-test.json` (tous les fichiers).
+
+| CommitPackFT ≤ 40 op. | 0,45 M typé (P1) dev | **g04m graphe** dev | 2,2 M typé (P1) dev | 0,45 M typé test | **g04m graphe** test | 2,2 M typé test |
+|---|---|---|---|---|---|---|
+| fichiers | 544 | 542 | 540 | 1 384 | 1 382 | 1 379 |
+| arbre identique · **non trivial** | 4 · 0 | 8 · **0** | 4 · 3 | 9 · 1 | 28 · **0** | 8 · 4 |
+| fichiers triviaux (avant = après) | 21 | 21 | 21 | 55 | 55 | 55 |
+| rendu identique à l'avant | 48 | **259** | 27 | 131 | **575** | 104 |
+| ne compile pas | 54 | 37 | 86 | 142 | 110 | 180 |
+| faible (diffère et compile) | 442 (81,2 %) | **246 (45,4 %)** | 428 (79,3 %) | 1 112 (80,3 %) | **697 (50,4 %)** | 1 095 (79,4 %) |
+| bon endroit | 474 (87,1 %) | 464 (85,6 %) | 491 (90,9 %) | 1 230 (88,9 %) | 1 209 (87,5 %) | 1 233 (89,4 %) |
+| bonne fonction | 377 (69,3 %) | 224 (41,3 %) | 413 (76,5 %) | 967 (69,9 %) | 640 (46,3 %) | 971 (70,4 %) |
+| hors du masque / refusées | 0 / 0 | 0 / 13 | 1 / 1 383 | 1 / 160 | 0 / 44 | 5 / 105 |
+| arrêtées par le temps | 0 | 1 | 0 | 0 | 2 | 2 |
+| fichiers à 1 500 pas · `délier` ≥ 20 fois | 22 · 4 | 9 · 12 | 15 · 8 | 73 · 18 | 28 · 35 | 47 · 11 |
+| pas par fichier (médiane) | 48 | 86 | 36 | 46 | 86 | 32 |
+| coût d'un pas (ms, médiane ; p95) | 4,3 (13,2) | **9,5 (21,7)** | 6,9 (21,7) | 4,3 (12,3) | 9,8 (21,6) | 6,4 (18,3) |
+| réseau / état / fenêtre (% du coût) | 50 / 34 / 14 | 32 / 56 / 11 | 55 / 31 / 13 | 50 / 33 / 14 | 35 / 49 / 14 | 40 / 36 / 23 |
+
+(Les 8 et 28 « arbres identiques » du graphe sont tous des fichiers triviaux laissés tels quels : 0 réussite réelle, contre 1 pour le 0,45 M typé
+et 7 pour le 2,2 M typé.) Le graphe vise le bon endroit aussi souvent que le typé (85,6 / 87,5 % contre 87,1 / 88,9) — la lecture du message et
+le choix de la portée tiennent — mais **il laisse le fichier intact une fois sur deux** (259 / 542 et 575 / 1 382 ; le typé : 48 et 131). La
+cause, lue sur les 834 fichiers inchangés (dev + test ≤ 40) : **743 « tout écrit puis jeté »** — le pilote ouvre une sous-tâche, crée des
+nœuds en boucle (`créer nom lint_log_lint_log` 20 fois de suite sur `commit:0ccb85a:poc/tests/test_log.py` ; `créer littéral ''` 15 fois puis
+`'P'`, `'P_0'` sur `commit:9abce17:poc/pastas/version.py`), atteint la borne de 80 pas de la sous-tâche (« ok : $80 = #… » précède 225 des
+`rembobiner`), rembobine (essai jeté, 80 écritures) et rend « fait » ; **89 « essai gardé mais texte identique »** — la valeur écrite est la
+valeur déjà en place (`copier $1 #2252 texte='/login'` puis `remplacer #2252 $1` sur `commit:bf1f62c:poc/rcamp/rcamp/settings/auth.py` :
+le littéral `'/login'` remplacé par `'/login'`) ; 2 autres. La médiane de 86 pas par fichier (le typé : 48) est cette boucle : 80 écritures +
+ouverture + rembobinage.
+
+**Sur les 7 commits dev que le 2,2 M typé réussissait (littéraux dictés par le message)**, le `g04m` graphe : 3 fichiers inchangés (boucle de
+`créer` jetée), 2 à 1 500 pas (`server.py`, « Change default port to 8080 » : il crée `port_port`, `__port`, des affectations entre eux, sous-tâche
+après sous-tâche), et 2 remplacements du MAUVAIS littéral par lui-même : sur `commit:3073a03:poc/setup.py` (« Change version number to '1.0.3' »),
+`lire mot_clé#14` (`install_requires`) → `lire élément#4` → **`copier $1 #2393 texte="'argparse >= 1.13'"` → `remplacer #2393 $1`** : il descend
+dans la liste des dépendances au lieu de `version=`, et recopie la valeur en place au lieu du `'1.0.3'` du message. Le mot du message est un
+candidat (le trait `message` du constructeur typé) ; le `g04m` graphe ne le prend pas (à l'imitation, `valeur / attr:texte` 63 % comme P1 ;
+mais ici le candidat juste exigeait d'abord le bon `lire`).
+
 ## 4. La courbe k en boucle fermée
 
 **Ce que c'est.** k = le nombre de tours de propagation : à chaque tour, chaque nœud du calque de travail reçoit les messages de ses voisins
