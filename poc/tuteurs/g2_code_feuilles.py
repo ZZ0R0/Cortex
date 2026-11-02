@@ -1731,11 +1731,11 @@ def a_priori_de_feuille(comptes: Comptes, contexte: dict) -> dict[str, float]:
 
 
 # Réglés le 2 novembre 2026 sur 3 000 trous de TRAIN de P3 (`g2_code_feuilles_banc.regler_poids`, descente coordonnée sur la couverture
-# à 1 : 47,6 % au réglage) ; l'a priori par rôle est compté sur 40 000 autres trous de train.
-POIDS_VARIABLE = {"a priori": 0.5, "à définir ici": 0.0, "lié seulement après": -0.5, "proche": -1.0, "lié proche": 3.5, "après": 0.5,
-                  "compte": 0.3, "jamais lu": 1.5, "lié non relu": 1.5, "absent": -0.75, "appelé": -1.0, "lié": 0.0, "suite": 0.5,
-                  "chaîne": 0.0, "attribut": 7.0, "self": 6.0, "ressemblance": 1.5, "répété": 0.0, "appelé lui-même": -5.0,
-                  "fonction appelée": 6.0, "natif appelé": 4.8, "natif non lu": -1.0, "cible déjà liée": 0.0, "cible à définir": 5.0,
+# à 1 : 47,6 % au réglage, 3 tours) ; l'a priori par rôle est compté sur 40 000 autres trous de train.
+POIDS_VARIABLE = {"a priori": 0.5, "à définir ici": -1.0, "lié seulement après": -0.5, "proche": -1.0, "lié proche": 2.5, "après": 0.5,
+                  "compte": 0.3, "jamais lu": 1.5, "lié non relu": 2.5, "absent": -1.5, "appelé": -1.0, "lié": 0.0, "suite": 0.5,
+                  "chaîne": 1.0, "attribut": 7.0, "self": 6.0, "ressemblance": 1.5, "répété": 0.0, "appelé lui-même": -5.0,
+                  "fonction appelée": 7.0, "natif appelé": 4.8, "natif non lu": -1.0, "cible déjà liée": 0.0, "cible à définir": 7.0,
                   "membre fonction": 3.0, "membre fichier": 1.0, "membre privé": 0.3}
 
 
