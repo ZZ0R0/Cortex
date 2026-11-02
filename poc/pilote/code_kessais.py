@@ -257,9 +257,7 @@ def resume_d_une_trajectoire(bilan: dict) -> dict:
 def jouer(tache: dict) -> bytes:
     """Un fichier d'un commit : K trajectoires tirées dans K versions, chacune rendue, filtrée, jugée ; rend le bilan (pickle compressé)."""
     import torch
-    from reflexion.environnement import Environnement, branche
-    from pilote import code_renforcer
-    from pilote.code_boucle import episode
+    from reflexion.environnement import Environnement
     torch.set_num_threads(1)
     warnings.simplefilter("ignore", SyntaxWarning)
     code_commits.installer_controle_neutre()
@@ -283,13 +281,7 @@ def jouer(tache: dict) -> bytes:
             aveugle = filtre_cortex(commit, p["chemin"], p["avant"], apres_des_autres, cache)
         for i in range(K):
             t0 = time.perf_counter()
-            b = branche(env, i)
-            journal_lp: list[float] = []
-            choisir = choix_note(code_renforcer.tireur(code_renforcer.graine(tache["id"], "tirage", i), T), journal_lp) if T else None
-            bilan = episode(b, pilote, pas_max=_ETAT.get("pas_max"), temps_max=_ETAT.get("temps_max", 600.0), choisir=choisir, mesurer_jetons=False)
-            code_renforcer._CIBLES_TIREES.clear()
-            rendu = b.m.render_source(monde.attache, b.v_code)
-            env.m.drop_version(b.v_code)
+            resume, rendu, journal_lp = essai_isole(env, monde, tache, i, pilote, T, p["avant"])
             t1 = time.perf_counter()
             juge = code_commits.juger_fichier(rendu, p["avant"], p["apres"])
             if avec_pytest:
@@ -298,7 +290,7 @@ def jouer(tache: dict) -> bytes:
                 filtre = {"ok": None, "détail": "commit sans tests", "secondes": 0.0, "pytest": False}
             else:
                 filtre = filtre_compile(rendu, p["avant"])
-            essais.append({"i": i, **resume_d_une_trajectoire(bilan), "rendu": rendu, "juge": juge, "filtre": filtre, "log-probas": journal_lp,
+            essais.append({"i": i, **resume, "rendu": rendu, "juge": juge, "filtre": filtre, "log-probas": journal_lp,
                            "secondes jeu": round(t1 - t0, 2), "secondes filtre": round(time.perf_counter() - t1, 2),
                            "bonne fonction": bool(code_commits.unites_changees(p["avant"], rendu) & code_commits.unites_changees(p["avant"], p["apres"]))})
     finally:
@@ -307,6 +299,72 @@ def jouer(tache: dict) -> bytes:
                                        "message": p["message"], "avant": p["avant"], "après": p["apres"], "niveau": preparee["niveau"],
                                        "opérations": preparee["operations"], "avec pytest": avec_pytest, "filtre aveugle": aveugle,
                                        "essais": essais, "secondes": round(time.perf_counter() - debut, 2)}))
+
+
+def _jouer_un_essai(env, monde, tache, i, pilote, T):
+    """Dans le processus fils : la version de l'essai i, la trajectoire tirée, le texte rendu."""
+    from pilote import code_renforcer
+    from pilote.code_boucle import episode
+    from reflexion.environnement import branche
+    b = branche(env, i)
+    journal_lp: list[float] = []
+    choisir = choix_note(code_renforcer.tireur(code_renforcer.graine(tache["id"], "tirage", i), T), journal_lp) if T else None
+    bilan = episode(b, pilote, pas_max=_ETAT.get("pas_max"), temps_max=_ETAT.get("temps_max", 600.0), choisir=choisir, mesurer_jetons=False)
+    code_renforcer._CIBLES_TIREES.clear()
+    rendu = b.m.render_source(monde.attache, b.v_code)
+    return resume_d_une_trajectoire(bilan), rendu, journal_lp
+
+
+def _essai_vide(avant: str, impasse, exception, secondes: float) -> tuple:
+    return ({"actions": [], "retours": [], "sortes": [], "profondeurs": [], "pas": 0, "verdict rendu": None, "hors du masque": 0, "refusées": 0,
+             "impasse": impasse, "exception": exception, "secondes": secondes, "profondeur max": 0}, avant, [])
+
+
+def essai_isole(env, monde, tache, i, pilote, T, avant: str) -> tuple:
+    """Un essai joué dans un processus fils (fork : il hérite du monde, de l'environnement et du réseau ; sa version meurt avec lui) et tué
+    au-delà de `temps_max` + 30 s : un pas de l'environnement peut ne jamais rendre la main (vu le 2 novembre à 19 h : des fichiers à 20 – 57 min
+    malgré `pas_max` 200 et `temps_max` 60, la borne de temps n'étant lue qu'entre deux pas). Un essai tué rend le fichier d'avant, `impasse` =
+    « tué au temps ». Rend (résumé de la trajectoire, rendu, log-probabilités)."""
+    # `os.fork` et non `multiprocessing` : l'ouvrier de `executer_avec_delai` est un processus « démon », qui n'a pas le droit d'en lancer
+    import select
+    import signal
+    lecture, ecriture = os.pipe()
+    pid = os.fork()
+    if pid == 0:                                          # le fils
+        os.close(lecture)
+        try:
+            try:
+                r = _jouer_un_essai(env, monde, tache, i, pilote, T)
+            except Exception as e:  # noqa: BLE001 — l'essai échoue, le fichier continue
+                r = _essai_vide(avant, None, f"{type(e).__name__}: {str(e)[:200]}", 0.0)
+            donnees = zlib.compress(pickle.dumps(r))
+            with os.fdopen(ecriture, "wb") as f:
+                f.write(donnees)
+        finally:
+            os._exit(0)
+    os.close(ecriture)
+    limite = _ETAT.get("temps_max", 600.0) + 30.0
+    fin = time.monotonic() + limite
+    morceaux, r = [], None
+    with os.fdopen(lecture, "rb") as f:
+        while True:
+            reste = fin - time.monotonic()
+            if reste <= 0 or not select.select([f], [], [], reste)[0]:
+                break
+            m = os.read(f.fileno(), 1 << 20)
+            if not m:
+                try:
+                    r = pickle.loads(zlib.decompress(b"".join(morceaux)))
+                except Exception:  # noqa: BLE001 — un fils mort en route
+                    r = None
+                break
+            morceaux.append(m)
+    try:
+        os.kill(pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    os.waitpid(pid, 0)
+    return r if r is not None else _essai_vide(avant, "tué au temps", None, limite)
 
 
 def choix_note(choisir, journal: list[float]):

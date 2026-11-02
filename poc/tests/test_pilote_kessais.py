@@ -55,3 +55,32 @@ def test_garde_et_comptes():
     assert r[4]["plafond filtre parfait (un essai identique parmi K)"] == 2
     # essais joués en s'arrêtant au premier vert : A 3, B 2, C 4
     assert r[4]["essais joués (arrêt au premier vert) : total"] == 9
+
+
+def test_critique_traits_partage_et_ordre():
+    import numpy as np
+    import pytest
+    from pilote.code_critique import N_TRAITS, cote_du_critique, pytest_jusqu_au_vert, traits_d_un_essai, verifier_le_partage
+    avant = "setup(name='a', version='1.0.0')\n"
+    juste = {"i": 0, "rendu": "setup(name='a', version='1.0.3')\n", "sortes": ["lire", "op:copier", "op:remplacer", "rendre"], "pas": 4,
+             "verdict rendu": "fait", "log-probas": [-0.1, -0.2, -0.05]}
+    recopie = {**juste, "i": 1, "rendu": avant, "log-probas": [-0.1, -2.0, -0.3]}
+    essais = [juste, recopie, {**juste, "i": 2}]
+    v = traits_d_un_essai("Change version number to '1.0.3'", avant, juste, essais)
+    assert v.shape == (N_TRAITS,) and v.dtype == np.float32
+    assert v[0] == 1.0 and v[1] == 1.0          # compile, diffère
+    assert v[7] == 1.0                          # le seul jeton neuf ('1.0.3') est un mot du message
+    accord_texte = v[N_TRAITS - 3 - 2]
+    assert abs(accord_texte - 2 / 3) < 1e-6     # deux essais sur trois rendent ce texte
+    sans = traits_d_un_essai(None, None, {"sortes": ["lire"], "pas": 1}, None)
+    assert list(sans[-3:]) == [0.0, 0.0, 1.0]   # ni rendu ni tirage : drapeaux à zéro
+    # le partage : le test reste test, un commit du dev a toujours le même côté
+    assert cote_du_critique("cortex:abc", "test") == "test"
+    assert cote_du_critique("cortex:abc", "dev") == cote_du_critique("cortex:abc", "dev") in ("dev", "entraînement")
+    with pytest.raises(ValueError):
+        verifier_le_partage([{"cle": "c:1", "côté": "dev"}, {"cle": "c:1", "côté": "test"}])
+    # l'ordre des pytest : trois propositions, la troisième verte ; le texte en double et celui qui ne compile pas ne coûtent rien
+    g = [({"compile": True, "texte": "a", "filtre": False}, 0.1), ({"compile": True, "texte": "a", "filtre": False}, 0.2),
+         ({"compile": False, "texte": "b", "filtre": False}, 0.3), ({"compile": True, "texte": "c", "filtre": True}, 0.9)]
+    assert pytest_jusqu_au_vert(g, [0, 1, 2, 3]) == (2, True)
+    assert pytest_jusqu_au_vert(g, sorted(range(4), key=lambda k: -g[k][1])) == (1, True)
