@@ -51,6 +51,7 @@ from __future__ import annotations
 
 import math
 from collections import Counter
+from pathlib import Path
 
 import numpy as np
 import torch
@@ -316,21 +317,42 @@ class LecteurTakalaya:
     def archive_du_monde(cls, monde):
         """L'archive mmap de la base du monde (sauvée une fois par monde dans le dossier de travail, 0,4 s pour 158 Mo ; ouverte en 23 µs,
         0 octet résident), par le module `takalaya` importé."""
+        import atexit
+        import os
         import takalaya
         from pilote.code_gel import RACINE_POC
-        cle = id(monde.m)
-        if cle not in cls.archives:
-            dossier = RACINE_POC / "data" / "jeux" / "pilote" / "code-v2-graphe" / "archives"
-            dossier.mkdir(parents=True, exist_ok=True)
+        try:
+            taille = monde.m.allocated()
+        except Exception:  # noqa: BLE001 — un module sans `allocated`
+            taille = 0
+        # l'archive est accrochée au monde lui-même (une clé `id(monde.m)` renaissait pour un autre monde une fois le premier libéré : le
+        # calque d'un petit projet lu dans la base d'un autre) ; un monde rechargé (`recharger`) change de taille et se resauve
+        garde = getattr(monde, "_archive_du_pilote", None)
+        if garde is not None and garde[0] == taille:
+            return garde[1]
+        dossier = RACINE_POC / "data" / "jeux" / "pilote" / "code-v2-graphe" / "archives"
+        dossier.mkdir(parents=True, exist_ok=True)
+        chemin = dossier / f"base-{os.getpid()}-{len(cls.archives)}.rkyv"       # un fichier par monde et par processus, effacé à la sortie
+        monde.m.save(str(chemin))
+        a = takalaya.Archive.open(str(chemin))
+        if not cls.archives:
+            atexit.register(cls.effacer_les_archives)
+        cls.archives[str(chemin)] = a
+        try:
+            monde._archive_du_pilote = (taille, a)
+        except Exception:  # noqa: BLE001 — un monde qui n'accepte pas d'attribut
+            pass
+        return a
+
+    @classmethod
+    def effacer_les_archives(cls) -> None:
+        """À la sortie du processus : les fichiers d'archive qu'il a écrits (160 Mo chacun) sont effacés."""
+        for chemin in list(cls.archives):
+            cls.archives.pop(chemin, None)
             try:
-                taille = monde.m.allocated()
-            except Exception:  # noqa: BLE001 — un module sans `allocated`
-                taille = 0
-            chemin = dossier / f"base-{taille}-{cle}.rkyv"
-            if not chemin.exists():
-                monde.m.save(str(chemin))
-            cls.archives[cle] = takalaya.Archive.open(str(chemin))
-        return cls.archives[cle]
+                Path(chemin).unlink()
+            except OSError:
+                pass
 
     # ── les nœuds de la base ──
     def precharger(self, ids) -> None:
@@ -458,7 +480,7 @@ class VoisinageTakalaya(VoisinageEnvironnement):
         # les rôles de structure : ceux du schéma, sans les attributs ni les renvois (comme `code_python.convention.parties_de`)
         self.structure = {r for roles in env.grammaire.roles.values() for r in roles if not r.startswith("attribut:")} - RENVOIS
         self.table = self.L.arcs
-        self._roles_de_fait = {v: k for k, v in env.s.roles.items()} if hasattr(env, "s") else {}
+        self.visibles = getattr(env, "visibles", {})                 # les faits de P4 (absents de l'environnement gelé du jeu v2)
 
     @property
     def a(self):
@@ -477,7 +499,7 @@ class VoisinageTakalaya(VoisinageEnvironnement):
         L = self.L
         if L.m_version is None:
             return
-        visibles = getattr(self.env, "visibles", {})
+        visibles = self.visibles
         faits = [f for f in dict.fromkeys(faits) if f in visibles]
         L.precharger_faits(faits)
         L.precharger_faits([s for f in faits for s, _ in L.entrantes_de_fait.get(f, []) if s in visibles])
@@ -503,7 +525,7 @@ class VoisinageTakalaya(VoisinageEnvironnement):
         return p
 
     def parties(self, n: int) -> list[tuple[str, int]]:
-        if n in self.L.parties_de_fait and n in getattr(self.env, "visibles", ()):
+        if n in self.L.parties_de_fait and n in self.visibles:
             return self.parties_de_fait(n)
         if not self._lisible(n):
             return super().parties(n)
@@ -569,7 +591,7 @@ class VoisinageTakalaya(VoisinageEnvironnement):
         base et `cle_de_nom` pour les autres (deux partitions : une empreinte et une chaîne ne se comparent pas)."""
         groupes: dict[object, list[int]] = {}
         if self.L.cles_lues:
-            visibles = getattr(self.env, "visibles", {})
+            visibles = self.visibles
             noeuds = [(k, n) for k, n in lignes if n not in visibles and (self._base(n) or self.env.est_neuf(n))]
             if noeuds:
                 for (k, n), cle in zip(noeuds, self.L.cles_de_nom([n for _, n in noeuds], self.env.v_code)):
@@ -724,9 +746,8 @@ class EtatGraphe(Etat):
     def _ligne_lue(self, n: int) -> LigneLue | None:
         """La ligne de takalaya d'un nœud de la BASE que la version n'a pas touché, ou rien (un nœud neuf, un fait, une partie liée ou déliée
         par la version, un voisinage sans lecteur)."""
-        v = getattr(self, "voisinage", None)
-        L = getattr(v, "L", None)
-        if L is None or n is None or n >= L.seuil or n in self._sources_des_liens or n in getattr(self.env, "visibles", ()):
+        L = self._L
+        if L is None or n is None or n >= L.seuil or n in self._sources_des_liens or n in self._visibles:
             return None
         return L.ligne(n)
 
@@ -735,15 +756,17 @@ class EtatGraphe(Etat):
         appelants, fichier, nom, parties) entre dans `caches_du_pilote(env)["base"]` — `Etat._lire` ne relit alors rien nœud par nœud — et le
         texte court entre dans le cache de l'environnement quand aucune étendue touchée par la version n'est dans la sienne (la règle de
         `Environnement.court`). Un calque renommé par la version garde la lecture Python (son nom est celui de la version)."""
+        env = self.env
+        caches = self._caches
+        courts = self._courts_env
+        if self._L is None or (n in caches["base"] and (courts is None or n in courts)):      # tout est déjà lu : rien à faire ici
+            return super()._lire(n)
         x = self._ligne_lue(n)
         if x is not None and x.type is not None:
-            env = self.env
-            caches = caches_du_pilote(env)
             if n not in caches["base"] and not (x.calque and any(n in getattr(e, "renommes", ()) for e in env.etapes())):
                 appelants = x.appelants if x.appelants is not None else (env.nombre_d_appelants(n) if x.type in ("fonction", "classe") else 0)
                 fichier = x.fichier if x.etendue is not None else self._fichier_lu(n)
                 caches["base"][n] = (x.calque, x.type, appelants, fichier, x.nom, x.parties)
-            courts = getattr(env, "_courts", None)
             touchees = getattr(env, "etendues_touchees", None)
             if x.court is not None and courts is not None and touchees is not None and n not in courts:
                 f, d, fin = x.etendue
@@ -754,6 +777,10 @@ class EtatGraphe(Etat):
     # ── la construction ──
     def _construire(self) -> None:
         self.voisinage = self._voisinage_donne or voisinage_de(self.env, self)
+        self._L = getattr(self.voisinage, "L", None)                 # le lecteur par lots, ou rien (voisinage Python)
+        self._visibles = getattr(self.env, "visibles", {})           # les faits de P4 (absents de l'environnement gelé du jeu v2)
+        self._caches = caches_du_pilote(self.env)
+        self._courts_env = getattr(self.env, "_courts", None)
         self._construire_elements()
         if "controle" in self.traits:
             self._historique()
