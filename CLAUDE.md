@@ -430,7 +430,27 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    littéral (compté texte), copie non ancrée classée par fréquence, `EtatGraphe` de F2 non réutilisé (lié à l'environnement de la réflexion).
    À takalaya : valeur la plus fréquente à chaque place d'une forme, `node_lines(ids)`, `visible_names` avec membres de classe et paramètres,
    borne par nœud sur les entrantes de `neighbors_packed` (14 M d'arêtes pour 60 trous sur un natif). Incident : 6 ouvriers à 8,3 Go (listes de
-   candidats), arrêté par pid, corrigé par tranches de 256 trous. **M1 et M2 mesurés
+   candidats), arrêté par pid, corrigé par tranches de 256 trous.
+   **F2 fin, le pilote à graphe sur les vrais commits (2 novembre, 06 h 35 ; `2026-11-02-plan-fusion-f2-commits.md`, PLAN-FUSION §4 F2 état final,
+   PLAN-REFLEXION §21.5–21.6 ; commits e98ad1b → bfd4e32, aucun fichier de code ; 57 tests `-k pilote` verts ; modèles
+   `pilote-commits-graphe-{g04m,g2m}.pt`)** : démonstrations `commits-graphe` identiques aux typées (7 928 tâches, 212 368 pas : le graphe change
+   l'état, pas les actions) ; imitation dev CommitPackFT g04m 57,3 % (typé 55,0), g2m 62,4 % (typé 59,9), texte libre égal. **Vrais commits : NON,
+   le pilote à graphe ne fait pas mieux** — Cortex 0 pytest / 84 et 0 arbre identique / 100 aux deux tailles (comme les typés) ; conduite moins
+   bonne à taille égale : faible 62,8 · 66,0 % (typé 85,5 · 81,1), bon endroit 65,1 · 69,2 % (88,4 · 89,9), g2m 74,4 · 78,0 / 64,0 · 57,9 ;
+   actions refusées 259 (g04m) et 1 449 (g2m) contre 1 et 0 ; fichiers rendus = avant 101 / 331 (typé 30) ; pas 12,9 et 20,3 ms (4,9 et 10,3).
+   CommitPackFT (≤ 40 opérations) : non triviaux g04m 0 · 0 (typé 0 · 1), g2m 2 · 2 (typé 3 · 4 ; numéros de version dictés par le message) ;
+   bon endroit égal (85–88 %). **Où ça casse** : (1) boucles d'actions que la liste à traits ne produit pas — `délier` une à une les instructions
+   (40 990 contre 1 339 ; 115 fichiers Cortex sur 331), `créer` le même nœud jusqu'à la borne de 80 pas puis `rembobiner` (743 des 834 fichiers
+   inchangés), `lire` sans écrire (531 955 au g2m) : après chaque action l'état ressemble à l'état d'avant et le réseau rechoisit la même sorte ;
+   (2) la valeur recopiée est celle déjà en place (89 fichiers ; trait `valeur_actuelle` absent, la propagation ne compare pas les jetons) ;
+   (3) le masque offre des actions hors de la sous-tâche (`délier` hors du sous-arbre de la version 1 511 refus ; `lier` à `au_plus` 774) ;
+   (4) le bon frère à lire (`install_requires` au lieu de `version`) : le g2m l'apparie, pas le g04m ; (5) 60 % des valeurs neuves hors message et
+   fichier, inchangé. **Courbe k en boucle fermée (g04m 10 époques, 367 tâches)** : k = 1 303 (ordre 1 / 15), k = 2 305, k = 3 305, k = 5 314
+   (faute 42, remplacement 31) ; gain sûr = ordre + remplacement entre k = 1 et k ≥ 2 ; k = 5 reste sous g2m k = 3 (321). Les 84 tâches du train
+   retrouvées : imitation 99,82 %, **boucle 312 inchangée**. À takalaya : jointure « même texte / même nom » rendue comme arête (`search_words` /
+   `form_key`), sous-arbre de la version comme filtre de `neighbors`, `node_lines(ids)` (construction du calque = 47–56 % du pas). Non fait :
+   corrections + renforcement sur le graphe, g2m 20 époques, correction des boucles d'actions et des deux trous de masque ; `code_entrainer.py`
+   sans `--familles` ne garde que paramètre / renommage / remplacement (signalé §7.7). **M1 et M2 mesurés
    (`2026-11-01-mesures-couverture-familles.md`, `poc/mesures/couverture_code.py`, `familles_commits.py`, 9 tests)** : valeurs neuves
    atteignables sans lettre libre (portée, bibliothèque, copie de forme, message, nom nouveau) **80,4 % dev / 81,6 % test / 78,8 % Cortex
    (seuil 85 % non atteint ; copie « ancrée » 75,5 %)** ; l'irréductible (19,6 %) est à 67 % des chaînes, littéraux édités, commentaires et
