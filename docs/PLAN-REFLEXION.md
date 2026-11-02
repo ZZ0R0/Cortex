@@ -2028,7 +2028,8 @@ CommitPackFT dev 544 / test 1 384 fichiers de ≤ 40 opérations, juge commun (p
   **305** (ordre 6 / 15, 10,7 ms), k = 3 **305** (ordre 5 / 15, 20 ms en torch), k = 5 **314** (ordre 4 / 15, remplacement 31 / 33, faute 42 / 82,
   14,2 ms) : monte avec k de 11 tâches au plus, la faute n'est pas monotone (40 / 33 / 40 / 42) ; le gain sûr est ordre + remplacement entre k = 1
   et k ≥ 2 ; k = 5 reste sous le `g2m` k = 3 (321). **Pas 5** : les 84 tâches du train perdues refaites (`code-v2-graphe-84`, 74 275 pas de
-  train, 0 exception, vocabulaire identique) ; `g04m` 20 époques : imitation 99,82 % (99,71 sans elles) ; boucle au rapport §4.
+  train, 0 exception, vocabulaire identique) ; `g04m` 20 époques : imitation 99,82 % (99,71 sans elles) ; **boucle 312 / 367 : 312 ne bouge
+  pas** (faute 40, remplacement 29, ordre 6 : le bruit d'un entraînement).
 - **Réponse à la question posée** : le pilote à graphe ne fait PAS mieux que le pilote à traits sur les vrais commits ; il fait moins bien en
   conduite, à issue égale (0). Ce qui manque est ce qui manquait à P1 (60 % des valeurs neuves hors du message et du fichier) plus deux
   informations que les traits donnaient et que trois tours de propagation ne retrouvent pas : « cette valeur est déjà là » et « ce nœud est hors
@@ -2039,7 +2040,8 @@ CommitPackFT dev 544 / test 1 384 fichiers de ≤ 40 opérations, juge commun (p
 1. Le coût d'un pas : la construction du calque côté takalaya (`node_lines(ids)` à côté de `neighbors_packed`), un calque stable sur la tâche
    (pour que l'incrémental serve), moins de tours quand la fenêtre est petite.
 2. L'ordre des arguments (6 / 15) : une arête « même nom » (jointure par takalaya) entre une valeur du but et les nœuds qui portent ce nom.
-3. Refaire `code-v2-graphe` sans les 84 tâches perdues du train et réentraîner ; la courbe k en boucle fermée ; corrections + renforcement.
+3. ~~Refaire `code-v2-graphe` sans les 84 tâches perdues du train et réentraîner ; la courbe k en boucle fermée~~ (faits, §21.5) ; corrections +
+   renforcement sur le graphe ; les boucles d'actions et les deux jointures (« même texte », « sous-arbre de la version ») de §21.5.
 4. F3 : les faits d'erreur et les notes de P4 comme nœuds du calque (déjà pointables quand la fenêtre les montre) sur le jeu v3.
 
 # 23. PLAN-FUSION F4 : le choix de la copie appris sur les trous de P3 (2 novembre 2026) `✅` fait · rapport `docs/rapports-agents/2026-11-02-plan-fusion-f4-copie-trous.md`

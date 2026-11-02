@@ -58,7 +58,7 @@ pas), k = 2 **305** (ordre 6 / 15, faute 33 / 82 ; 10,7 ms), k = 3 **305** (ordr
 4 / 15, faute 42 / 82, remplacement 31 / 33 ; 14,2 ms) — monte avec k de 11 tâches au plus, sous le `g2m` k = 3 (321).
 
 **Pas 5, les 84 tâches du train perdues** : démonstrations refaites (74 275 pas de train, vocabulaire identique), `g04m` 20 époques réentraîné :
-imitation 99,82 % (99,71 sans elles) ; boucle fermée : voir §4 (en cours).
+imitation 99,82 % (99,71 sans elles) ; **boucle fermée 312 / 367 : 312 ne bouge pas** (faute 40, remplacement 29, ordre 6).
 
 ## 1. Les démonstrations des commits en graphe
 
@@ -292,14 +292,19 @@ but → le but → la cible → ses arguments). Les quatre modèles `g04m` (d 48
 | k = 3 (1ᵉʳ nov., torch) | 493 056 | 99,35 % | **305** (152, 153) | 109 / 110 | 86 / 87 | 28 / 33 | 37 / 40 | 40 / 82 | 5 / 15 | 20,1 | 13,4 |
 | k = 5 | 580 512 | 99,25 % | **314** (dev 147, test 167) | 110 / 110 | 87 / 87 | 31 / 33 | 40 / 40 | 42 / 82 | 4 / 15 | 14,2 | 8,4 |
 | k = 3, 20 époques (référence) | 493 056 | 99,71 % | 312 | 110 / 110 | 87 / 87 | 32 / 33 | 40 / 40 | 36 / 82 | 7 / 15 | 10,5 | 5,4 |
-| k = 3, 20 époques, **jeu complété** (pas 5, §3.5) | 493 056 | 99,82 % | (en cours) | | | | | | | | |
+| k = 3, 20 époques, **jeu complété** (pas 5, §3.5) | 493 056 | 99,82 % | **312** (dev 151, test 161) | 110 / 110 | 87 / 87 | 29 / 33 | 40 / 40 | 40 / 82 | 6 / 15 | 11,8 | 6,2 |
 
 k = 1 : 0 action hors du masque, 0 refusée, 1 arrêtée par le temps ; 1 582 s. k = 2 : 0 hors du masque, 3 refusées, 1 arrêtée par le temps ; 717 s.
 k = 5 : 0 hors du masque, 0 refusée, 4 arrêtées par le temps ; 2 220 s. **La courbe à 10 époques : 303, 305, 305, 314 pour k = 1, 2, 3, 5** — elle
 monte avec k, mais de 11 tâches au plus, sur une boucle où une faute se gagne ou se perd au hasard de la recherche (faute 40 / 33 / 40 / 42 : pas
 monotone) ; le gain sûr de k est sur l'ordre et le remplacement entre k = 1 et k ≥ 2 (ordre 1 → 5-6, remplacement 26 → 28-31), là où la valeur
 du but doit atteindre un argument à deux ou trois arêtes. Le coût du réseau suit k : 3,7 / 5,1 / 5,4 / 8,4 ms. k = 5 à 10 époques (314) reste
-sous le `g2m` k = 3 (321) : la largeur (d 128) compte plus que la profondeur de propagation. Lecture de k = 1 contre k = 3 : la faute est égale (40 / 82 : la
+sous le `g2m` k = 3 (321) : la largeur (d 128) compte plus que la profondeur de propagation.
+
+**Le pas 5 (jeu complété, 20 époques) : 312 / 367 — le même total qu'avant** (558 s à 6 ouvriers, machine libre ; 0 refus, 0 arrêt) : faute 40 / 82
+(36 avant), remplacement 29 / 33 (32), ordre 6 / 15 (7), le reste plein. Les 84 tâches du train retrouvées (+3 718 pas, surtout faute et
+remplacement) améliorent l'imitation (99,71 → 99,82 %) sans bouger la boucle : à cette taille, 312 ± 4 est le bruit d'un entraînement (les
+trois graines de P1 donnaient ± 5 sur le pilote à traits). Lecture de k = 1 contre k = 3 : la faute est égale (40 / 82 : la
 recherche du solveur, pas le réseau), les familles qui demandent de relier la valeur du but à un nœud à deux ou trois arêtes tombent — **l'ordre
 des arguments 5 → 1 / 15** (la valeur `second = depart` est à trois arêtes de l'argument), le remplacement 28 → 26. Le réseau coûte 3,7 ms au
 lieu de 5,4 (k = 3 en numpy) : un tour de moins = 1 ms de moins environ.
@@ -373,6 +378,9 @@ sont de cette forme.
   dev / test d'origine). Premier entraînement lancé sans `--familles` : `code_entrainer.py` ne garde alors que paramètre / renommage /
   remplacement (41 418 pas ; le texte d'aide dit « toutes sauf commit ») — arrêté, relancé à 06 h 08 avec les six familles : 73 473 pas de
   train (= le compte des typées complètes), 18 200 de dev, 48 s par époque.
+- 06 h 22 — imitation du jeu complété : 99,82 % (780 s). 06 h 26 — k = 5 : 314 / 367 (2 220 s). Boucle du `g04m` complété lancée (6 ouvriers :
+  la charge est retombée à 3, F3 et F4 ne calculent plus).
+- 06 h 35 — boucle du jeu complété : 312 / 367 (558 s) — identique au total d'avant. Fin du chantier.
 
 ## 7. Ce qui reste
 
@@ -385,11 +393,13 @@ sont de cette forme.
    `search_words` / `form_key`), ou le trait `valeur_actuelle` rendu comme arête — le même besoin que « même nom » pour l'ordre des arguments.
 3. **Le coût du pas** (9,5 à 21 ms contre 4,3 à 10) : la construction Python du calque sur des fichiers de 100 à 400 nœuds (état 47 à 56 % du
    coût) ; `node_lines(ids)` côté takalaya, calque stable sur la tâche.
-4. **Les 84 tâches du train perdues** dans `code-v2-graphe` (rôle de parent sans nom, corrigé le 1ᵉʳ novembre) : refaire les démonstrations
-   (30 min à 8 ouvriers) et réentraîner `g04m` 20 époques ; non fait (places d'ouvriers prises par les boucles ci-dessus).
+4. ~~Les 84 tâches du train perdues~~ — fait (§3.5, §4) : 312 ne bouge pas. Le jeu complet est `code-v2-graphe-84` (train en lien dur vers
+   `code-v2-graphe-train84/train.pkl`) ; `code-v2-graphe` garde l'ancien train pour la comparaison.
 5. **L'ordre des arguments** : 1 / 15 à k = 1, 5 / 15 à k = 3, 9 / 15 avec le trait `nom_du_but` — l'arête « même nom ».
 6. La chaîne corrections + renforcement n'est pas refaite sur le graphe ; les commits ne sont pas tentés avec le `g2m` à 20 époques
-   (la courbe montait encore à 6).
+   (la courbe montait encore à 6) ; un `g2m` à k = 5 n'est pas entraîné (k = 5 gagne 9 tâches sur le `g04m`).
+7. `code_entrainer.py` : sans `--familles`, trois familles seulement (paramètre, renommage, remplacement) alors que l'aide dit « toutes sauf
+   commit » — à corriger (une ligne) ou à documenter ; non touché ici (fichier modifié en parallèle par F3).
 
 ## 8. Ce qu'il faut à takalaya
 
@@ -407,7 +417,10 @@ sont de cette forme.
 - `c597017` — imitation `g2m`, courbe k = 1, Cortex `g04m`.
 - `71af86f` — CommitPackFT `g04m` (≤ 40 op.).
 - `bb5a49c` — Cortex `g2m`, trois trajectoires lues.
-- (à suivre : CommitPackFT `g2m`, k = 2, k = 5, PLAN-FUSION §4 F2, PLAN-REFLEXION §21.6)
+- `326d58d` — §0, §7, §8 ; PLAN-FUSION §4 F2 ; PLAN-REFLEXION §21.5.
+- `7314cbe`, `7eee33e` — CommitPackFT `g2m` (4 non triviaux), trajectoire réussie ; §3.4 réinséré, §3.5 pas 5.
+- `83c6f71`, `7d69784` — plans : 4 non triviaux, courbe k complète, pas 5.
+- le dernier commit — boucle du jeu complété 312 ; état final des plans.
 
 Aucun fichier de code modifié par cet agent : les scripts de dépouillement (tableau côte à côte, lecteur de trajectoires, filtre ≤ 40 opérations)
 sont dans le scratchpad de la session (`/tmp/claude-1000/-home-zyx-Documents-Cortex/32c65e38-b719-4b9b-bcf5-7ed4ac9b71c5/scratchpad/f2-commits/`).

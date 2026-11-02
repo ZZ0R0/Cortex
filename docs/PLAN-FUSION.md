@@ -114,7 +114,7 @@ entraînement.
   Courbe k en boucle fermée (`g04m` 10 époques) : **303 / 305 / 305 / 314 pour k = 1 / 2 / 3 / 5** (ordre 1 → 4-6 / 15, remplacement 26 → 31 / 33 ;
   réseau 3,7 → 8,4 ms) : monte avec k de 11 tâches au plus, sous le `g2m` k = 3 (321 : la largeur compte plus). Pas 5 fait : les 84 tâches du
   train perdues de `code-v2-graphe` refaites (74 275 pas, 0 exception, vocabulaire identique), `g04m` 20 époques réentraîné : imitation 99,82 %
-  (99,71 sans elles), boucle au rapport §4. Conclusion : **le calque de travail propagé ne fait pas mieux que les traits sur les vrais
+  (99,71 sans elles), **boucle 312 / 367 : 312 ne bouge pas** (faute 40, remplacement 29, ordre 6 — le bruit d'un entraînement). Conclusion : **le calque de travail propagé ne fait pas mieux que les traits sur les vrais
   commits — il fait moins bien en conduite, à issue égale (0) ; ce qui manque est le même qu'à P1 (valeurs neuves hors du message et du
   fichier) plus deux choses que les traits donnaient et que la propagation ne retrouve pas : « cette valeur est déjà là » et « ce nœud est hors
   de ma sous-tâche » — deux jointures que takalaya peut rendre comme arêtes (`search_words` / `form_key` ; sous-arbre de la version).**
