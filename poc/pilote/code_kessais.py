@@ -416,6 +416,8 @@ def resumer_fichiers(bilans: list[dict], k_mesures=K_MESURES) -> dict:
                 "coïncidences (filtre vert, arbre différent)": sum(not e["juge"]["ast identique"] for _, e in verts),
                 "coïncidences hors filtre aveugle": sum(not e["juge"]["ast identique"] and not (b["filtre aveugle"] or {}).get("ok") for b, e in verts),
                 "plafond filtre parfait (un essai identique parmi K)": sum(any(e["juge"]["ast identique"] for e in b["essais"][:k]) for b in bs),
+                "plafond filtre parfait non trivial": sum(any(e["juge"]["ast identique"] and not e["juge"]["trivial"] for e in b["essais"][:k])
+                                                          for b in bs),
                 "faible (diffère et compile)": sum(e["juge"]["faible"] for _, e in gardes),
                 "bonne fonction": sum(e["bonne fonction"] for _, e in gardes),
                 "essais joués (arrêt au premier vert) : total": sum(min(k, garde(b, k) + 1) if b["essais"][garde(b, k)]["filtre"]["ok"] else k for b in bs if b["essais"]),
@@ -473,6 +475,45 @@ def juger_commits(bilans: list[dict], k_mesures=K_MESURES, processus: int = 4) -
     return sortie
 
 
+def relire(chemin: Path, k_mesures=K_MESURES) -> dict:
+    """La lecture d'une mesure (pas 4) : le résumé par fichier refait, puis, croisé avec la borne (`pilote.kessais-borne.json`), où le réessai
+    GAGNE (un fichier non trivial dont l'essai 0 est faux et un autre des K a l'arbre d'après : la valeur était visible, le tirage ne la
+    choisissait pas d'abord) et où il ne PEUT RIEN (fichiers non couverts : une valeur neuve hors des origines pointables), avec la liste des
+    fichiers justes (id, message, essais justes, rang de l'essai juste par la log-probabilité)."""
+    with open(chemin, "rb") as f:
+        bilans = pickle.load(f)
+    borne_json = json.loads((MESURES / "pilote.kessais-borne.json").read_text(encoding="utf-8"))
+    couverts = {}
+    for cle in ("cortex", "commitpackft ≤ 40 opérations", "commitpackft simples"):
+        for x in borne_json[cle]["fichiers"]:
+            couverts.setdefault(x["id"], x)
+    sortie: dict = {"mesure": Path(chemin).name, "fichiers": resumer_fichiers(bilans, k_mesures)}
+    non_triviaux = [b for b in bilans if b["essais"] and not b["essais"][0]["juge"]["trivial"]]
+    for k in k_mesures:
+        justes = [b for b in non_triviaux if any(e["juge"]["ast identique"] for e in b["essais"][:k])]
+        sortie[f"K = {k}"] = {
+            "fichiers non triviaux": len(non_triviaux),
+            "un essai juste parmi K (filtre parfait)": len(justes),
+            "dont l'essai 0 est faux (gagné par le réessai avec un filtre parfait)": sum(not b["essais"][0]["juge"]["ast identique"] for b in justes),
+            "gardé juste avec le filtre de la mesure": sum(b["essais"][garde(b, k)]["juge"]["ast identique"] for b in non_triviaux),
+            "justes parmi les fichiers couverts par la borne": sum(bool(couverts.get(b["id"], {}).get("couvert")) for b in justes),
+            "justes hors borne (la borne se trompe)": [b["id"] for b in justes if b["id"] in couverts and not couverts[b["id"]]["couvert"]]}
+    sortie["fichiers non triviaux couverts par la borne"] = sum(bool(couverts.get(b["id"], {}).get("couvert")) for b in non_triviaux)
+    sortie["fichiers non triviaux non couverts (le réessai ne peut rien)"] = sum(b["id"] in couverts and not couverts[b["id"]]["couvert"]
+                                                                                 for b in non_triviaux)
+    liste = []
+    for b in non_triviaux:
+        bons = [e["i"] for e in b["essais"] if e["juge"]["ast identique"]]
+        if bons:
+            lp = [sum(e.get("log-probas") or [0.0]) for e in b["essais"]]
+            rang = sorted(range(len(lp)), key=lambda i: -lp[i]).index(bons[0]) if lp else None
+            liste.append({"id": b["id"], "split": b["split"], "message": b["message"][:100], "essais justes": bons, "sur": len(b["essais"]),
+                          "rang du premier juste par la log-probabilité": rang,
+                          "textes distincts parmi les K": len({empreinte(e["rendu"]) for e in b["essais"]})})
+    sortie["fichiers justes"] = liste
+    return sortie
+
+
 def _pytest_d_une_demande(demande: tuple[str, dict[str, str]]) -> dict:
     sha, textes = demande
     commit = code_commits.commits_de_cortex()[sha]
@@ -525,9 +566,16 @@ def main() -> None:
     parser.add_argument("--pas-max", type=int, default=None)
     parser.add_argument("--temps-max", type=float, default=600.0)
     parser.add_argument("--sortie", type=Path, default=None)
+    parser.add_argument("--relire", type=Path, default=None, help="refaire le résumé d'une mesure depuis ses trajectoires (.trajectoires.pkl)")
     arguments = parser.parse_args()
     debut = time.perf_counter()
     MESURES.mkdir(parents=True, exist_ok=True)
+    if arguments.relire:
+        lecture = relire(arguments.relire)
+        nom = arguments.sortie or Path(str(arguments.relire).removesuffix(".trajectoires.pkl") + ".lecture.json")
+        Path(nom).write_text(json.dumps(lecture, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
+        print(json.dumps({k: v for k, v in lecture.items() if k.startswith("K =")}, ensure_ascii=False, indent=1, default=str))
+        return
     if arguments.borne:
         resume = {"cortex": borne("cortex", {"dev", "test"}), "commitpackft simples": borne("commitpackft", {"dev", "test"}),
                   "commitpackft ≤ 40 opérations": borne("commitpackft", {"dev", "test"},

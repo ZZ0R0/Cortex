@@ -73,8 +73,80 @@ du même type (`origine:fichier`) et les symboles visibles depuis le calque (`or
 
 ## 2. Pas 2 — K essais filtrés
 
-(en cours : chaîne lancée à 18 h 07, une mesure à la fois, 6 ouvriers ; journal
-`/tmp/claude-1000/-home-zyx-Documents-Cortex/32c65e38-b719-4b9b-bcf5-7ed4ac9b71c5/scratchpad/kessais/journaux/chaine.journal`)
+### 2.1 — Ce qui est joué, sur un cas
+
+Pour un fichier, `code_kessais.jouer` construit le monde du fichier d'avant (`code_commits.monde_de_la_tache`), puis pour i = 0 … K − 1 :
+ouvre la version `branche(env, i)`, joue une trajectoire du pilote dont chaque choix est tiré à la température T (graine (id, « tirage », i)),
+rend le fichier, le juge, le filtre. Chaque essai tourne dans un **processus fils** tué au-delà de 90 s (un pas de l'environnement peut ne
+jamais rendre la main : au premier lancement, quatre fichiers sont restés bloqués 20 à 57 min malgré une borne de 200 pas et de 60 s, la
+borne de temps n'étant lue qu'entre deux pas). Les K essais sont tous joués et tous filtrés ; « K = k » se lit sur la même mesure : l'essai
+gardé est le premier des k premiers dont le filtre est vert, sinon l'essai 0. Bornes : 200 pas par essai (les fichiers justes des boucles c3
+non triviaux tenaient en 8 à 75 pas), 60 s.
+
+Cas : `commit:c744608:poc/ingestion/regles/lieux.py` (« Entités : alias de sortie du titre ; chaînes de lieux et noms sans titre retirés »),
+`g2m`, T = 0,7. Les huit essais : (0) `copier #4839 -élément#41` puis `remplacer` — retire un élément d'une liste ; (2) copie quatre chaînes
+fabriquées (`"4.4.0.4.2.1.4.4"`, `"u.s.2"`…) ; (3) `copier #4878 texte="conjalias"` ; (5) `"countycha"` ; (6) renomme un nom en `Dsel` ;
+(1, 4, 7) 200 pas de créations. Filtre (pytest du commit) : vert pour 0, 2, 3, 5 ; rouge pour 1, 4, 6, 7. Mais le **filtre aveugle** est vert :
+avec le fichier d'avant inchangé, pytest passe déjà. Les tests du commit ne lisent pas ce fichier ; le vert des essais 0, 2, 3, 5 ne dit rien
+de leur justesse. Aucun des huit n'a l'arbre du vrai fichier d'après.
+
+### 2.2 — Cortex, `g2m`, T = 0,7, K = 8 (`pilote.kessais-commits-graphe-c3-g2m.cortex.k8-t0.7.dev-test.json`, 33 min)
+
+331 fichiers (dev 172, test 159), 309 avec pytest, 2 648 essais, 0 exclu, 0 tué. **Pour 114 des 309 fichiers, le filtre est aveugle**
+(pytest vert avec le fichier d'avant inchangé).
+
+- **Arbre identique (fichiers) : 0 à K = 1, 2, 4, 8.** Non trivial parmi les 8 essais, même avec un filtre parfait : **0** (les 2 fichiers où un
+  essai a l'arbre d'après sont des fichiers triviaux, des commits de commentaires : `catalogue_jeux.py` 1172b1e, `lecteur_paragraphe.py`
+  cb6e27f).
+- **Filtre vert (fichiers) : 96 à K = 1, 112 à K = 2, 112 à K = 4, 114 à K = 8 — toutes des coïncidences, et toutes dans des fichiers à
+  filtre aveugle (coïncidences hors filtre aveugle : 0 à tout K).** Ce que le réessai gagne : 18 fichiers où l'essai 0 cassait un test qui
+  passait avec le fichier d'avant, et où un autre essai casse moins. Il répare des dégâts, il n'écrit pas le commit.
+- **Commits (le juge : tous les fichiers gardés posés ensemble) : pytest vert 0 / 84, arbre identique 0 / 100, à K = 1, 2, 4, 8** (98 pytest du
+  juge). C'est ce que la borne annonçait (0 commit couvert ; 7 fichiers couverts, dont les 3 de fb7d096 : « le rôle « temps » devient
+  « moment » » — les essais y écrivent `nom=chetched`, `"\"generer)/r\""`, `renommer … _occurrences` ; aucun n'écrit `moment` à la place de
+  `temps`).
+- Coût : 22 à 24 s par fichier en médiane (p95 71 s ; jeu 0,6 s par essai, filtre 0,7 s, p95 6,6 s) ; **2 380 pytest du filtre** (après
+  dédoublonnage des textes identiques par fichier), 1 877 essais joués si l'on s'arrête au premier vert à K = 8. Pas par essai : médiane 23,
+  p95 200 (la borne). Ne compile pas : 24 fichiers à K = 1, 14 à K = 8 (le filtre écarte les essais qui ne compilent pas).
+
+**Lecture.** Sur Cortex, le réessai ne trouve rien parce qu'il n'y a rien à trouver dans ce que le pilote tire : pas un essai non trivial juste
+sur 2 648. Et le filtre exact n'est exact que sur les fichiers que les tests regardent (195 / 309) : là, 0 vert à tout K.
+
+### 2.3 — CommitPackFT ≤ 40 opérations, `g2m`, T = 0,7, K = 8 (`pilote.kessais-commits-graphe-c3-g2m.commitpackft.k8-t0.7.dev-test.json`, 60 min)
+
+1 928 fichiers (dev 544, test 1 384), dont 1 852 non triviaux ; 15 424 essais, 0 exclu, 0 tué au délai du fichier. **Pas de tests : le filtre
+est « compile et diffère de l'avant ».** Lecture par `code_kessais --relire` (`….lecture.json`).
+
+Un cas d'abord, `commit:cea8c10:setup.py`, « Increment version to 0.2.1 (unreleased) for all further changes. » (vrai changement :
+`version='0.2'` → `version='0.2.1'`). Les huit essais, avec la log-probabilité de la trajectoire (somme des log-probabilités des décisions
+tirées) : (0) −15,5, écrit `'0.1.0'` dans `version` et change une ligne de classifieurs ; (1) −29,7, `'0.2)'` ; (2) −3,0, `'0.1'` ; (3) −2,7 et
+(5) −2,7, recopient `'0.2'` (rendu = avant) ; (4) −23,2, change une dépendance ; **(6) −4,9, `copier #2258 texte='0.2.1'` → arbre identique** ;
+(7) −4,4, `'0.2.2'`. Six essais passent le filtre (0, 1, 2, 4, 6, 7) : le filtre garde l'essai 0, faux. Le bon essai est le 7ᵉ tiré et le
+3ᵉ par la log-probabilité. Un autre cas, `commit:4f903a6:ghtools/command/__init__.py`, « Change default loglevel to INFO »
+(`logging.WARN` → `logging.INFO`) : l'essai 2 (−6,7) écrit `copier #2286 nom=INFO`, juste ; les essais 3, 4, 6, 7 (−2,6 à −57,7) ne changent
+rien ou recopient ; 0 et 1 cassent la ligne `basicConfig` ou ajoutent `import default`. Le filtre garde l'essai 0 (il compile et diffère).
+
+| K | 1 | 2 | 4 | 8 |
+|---|---|---|---|---|
+| arbre identique non trivial, essai gardé par le filtre (dev · test) | 5 · 1 = **6** | 6 | 6 | **6** |
+| un essai non trivial juste parmi les K (filtre parfait) | **6** | 8 | 12 | **18** (dev 9, test 9) |
+| … dont l'essai 0 est faux (ce que le réessai gagnerait) | 0 | 2 | 6 | **12** |
+| filtre vert (fichiers) / coïncidences (vert, arbre faux) | 1 442 / 1 432 | 1 759 / 1 748 | 1 901 / 1 890 | 1 923 / 1 912 |
+| ne compile pas (essai gardé) | 186 | 76 | 14 | 5 |
+| essais joués jusqu'au premier vert | 1 928 | 2 414 | 2 651 | 2 708 |
+
+- **Le filtre « compile » ne sépare rien** : il est vert pour 1 442 essais 0 sur 1 928, et le fichier gardé reste 6 fois juste à tout K (il
+  rattrape les essais qui ne compilent pas : 186 → 5, rien d'autre).
+- **Avec un filtre exact, K = 8 triple les justes non triviaux : 6 → 18.** 15 des 18 sont des fichiers couverts par la borne ; 3 sont hors de la
+  borne (la borne ne compte pas `False` comme natif, ni la composition de deux mots : `87753b0 settings/const.py` « Disable pool generation by
+  default », `8e5854e`, `779bc37`). Les 18 : 11 numéros de version (dont `8e5854e` `"0.0.6"` → `"0.0.8"`, nombre absent du message — « Bring
+  __VERSION__ inline with latest tag » : trouvé par le tirage, pas par la lecture), 4 valeurs dictées par le message (`INFO`, `False`,
+  `MAX_FLIGHTS = 10`, `'mpi4py'` ajouté à `install_requires`), 3 retraits (l'élément `'argparse'`, une classe, un bloc de migration).
+- **Où il ne peut rien : 1 330 des 1 852 fichiers non triviaux ne sont pas couverts par la borne** (une valeur neuve hors des origines
+  pointables) ; 522 sont couverts, et le réessai à K = 8 en rend 15 justes (2,9 %).
+- Rang du premier essai juste par la log-probabilité, parmi les 8 : 0 pour 7 fichiers, 1 pour 6, 2 à 5 pour 5 — le réseau sait déjà
+  souvent que c'est le bon ; c'est le tirage dans l'ordre qui le perd (le critique, §3).
+- Coût : 5,1 s par fichier en médiane (p95 62 s), 0,3 s par essai (médiane ; p95 3,2 s), pas par essai médiane 20.
 
 ## 5. Le journal du travail
 
