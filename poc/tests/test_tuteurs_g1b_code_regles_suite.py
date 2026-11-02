@@ -144,3 +144,38 @@ def test_cas_18_ordre_d_un_commit_definition_avant_lecture():
     assert 0 in [o.valeur for o in s.temoin_ordre_commit({"ops": ops, "faites": set(), "avant": avant})]
     assert s.noms_non_definis("print(readme)\n", {"readme"}) == {"readme"}
     assert s.noms_non_definis("readme = 'a'\nprint(readme)\n", {"readme"}) == set()
+
+
+def test_cas_18_un_corps_n_est_jamais_vide():
+    """Un `délier corps#1` puis un `lier corps#1` dans une fonction à une seule instruction : l'ordre proposé lie d'abord."""
+    ops = [{"op": "créer", "id": "$1", "type": "passer", "calque": 9, "parties": [], "attributs": {}},
+           {"op": "délier", "de": 9, "rôle": "corps#1", "vers": 40},
+           {"op": "lier", "de": 9, "rôle": "corps#1", "vers": "$1"}]
+    info = s.definitions_et_lectures(ops, set())
+    assert s.ordonner(ops, None) == [0, 1, 2] and s.ordonner(ops, info) == [0, 2, 1]
+
+
+def test_cas_8c_renommer_les_usages_lies():
+    avant = "def f(p):\n    x = p + 1\n    return x\n\n\ndef g(p):\n    return p\n\n\ny = f(p=2)\nobj.p = 3\n"
+    apres = "def f(chemin):\n    x = chemin + 1\n    return x\n\n\ndef g(p):\n    return p\n\n\ny = f(chemin=2)\nobj.p = 3\n"
+    (r,) = s.renommages(avant, apres)
+    assert (r["sorte"], r["ancien"], r["nouveau"], r["portée"]) == ("paramètre", "p", "chemin", "f")
+    F = g.Fichier(avant)
+    attendus = [k for k in s.lignes_renommees(avant, apres, "p", "chemin") if k in s.etendue_du_renommage(F, r)]
+    assert attendus == [1, 2, 10]
+    exacts, second = s.usages_lies(F, r)
+    assert exacts == [1, 2, 10]                                       # ni le `p` de g (lignes 6, 7), ni `obj.p`
+    ctx = {"exacts": exacts, "même nom": second, "toutes les lignes du nom": sorted(s.lignes_du_nom(avant, "p"))}
+    assert [o.valeur for o in s.tuteur_renommer(ctx)][:3] == [1, 2, 10]
+    assert len(s.temoin_renommer(ctx)) == 6
+
+
+def test_cas_8d_type_de_retour_appelants_qui_emploient():
+    avant = "def f():\n    return 1\n\n\na = f()\nf()\nprint(f())\n"
+    apres = "def f():\n    return 1, 2\n\n\na, b = f()\nf()\nprint(f()[0])\n"
+    fa, fb = ast.parse(avant).body[0], ast.parse(apres).body[0]
+    assert s.retour_change(fa, fb)
+    emploi, ignore = s.appelants(g.Fichier(avant), "f")
+    assert emploi == [5, 7] and ignore == [6]
+    options = s.tuteur_type_de_retour({"emploi": emploi, "ignoré": ignore})
+    assert [o.valeur for o in sorted(options, key=lambda o: -o.score)] == [5, 7, 6]

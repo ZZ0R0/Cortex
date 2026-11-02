@@ -19,6 +19,7 @@ puis `mesurer` → `data/mesures/tuteurs/code-123.json`, `code-131.json`, `code-
 from __future__ import annotations
 
 import argparse
+import ast
 import json
 import pickle
 import random
@@ -578,6 +579,392 @@ def commande_mesurer_c0(cas_voulus: set[str] | None) -> None:
             "une base (ou la classe) a un contexte C0": r_k, "cas concret (avant = C1 seul, après = C1 + C0)": concret})
 
 
+# ═══════════════════════════════ cas 18 sur les opérations des commits ═══════════════════════════════
+
+OPS_MAX = 400          # au-delà, le rendu après chaque opération coûte trop (2 commits sur 1 000 de CommitPackFT)
+
+
+def sequences_de_commits(cote: str) -> list[dict]:
+    """Les fichiers d'un côté, avec leurs opérations de référence et leurs deux textes : CommitPackFT (`operations_commitpackft.jsonl`,
+    côté du partage du témoin) ou Cortex (`operations_git.jsonl`, les 100 commits de `partage-commits-20261101.json`, textes lus par
+    `git show`)."""
+    jeux = RACINE_POC / "data" / "jeux" / "code"
+    sortie = []
+    if cote.startswith("cpft-"):
+        from connaissance.sources import lignes_commitpackft, partage_commitpackft
+        cotes = partage_commitpackft()
+        with open(jeux / "operations_commitpackft.jsonl", encoding="utf-8") as f:
+            for ligne in f:
+                d = json.loads(ligne)
+                if cotes.get(d["numero"]) == cote[5:] and d.get("operations"):
+                    sortie.append(d)
+        lignes = lignes_commitpackft({d["numero"] for d in sortie})
+        for d in sortie:
+            d["avant"], d["apres"] = lignes[d["numero"]]["old_contents"], lignes[d["numero"]]["new_contents"]
+        return sortie
+    partage = json.loads((jeux / "partage-commits-20261101.json").read_text(encoding="utf-8"))
+    voulus = {x["sha"] for c in ("dev", "test") for x in partage[c]}
+    parents = {json.loads(x)["sha"]: json.loads(x)["parent"] for x in (jeux / "modifications_git.jsonl").open(encoding="utf-8")}
+    with open(jeux / "operations_git.jsonl", encoding="utf-8") as f:
+        for ligne in f:
+            d = json.loads(ligne)
+            if d["sha"] in voulus and d.get("operations"):
+                d["avant"] = gb._git("show", f"{parents[d['sha']]}:{d['chemin']}")
+                d["apres"] = gb._git("show", f"{d['sha']}:{d['chemin']}")
+                sortie.append(d)
+    return sortie
+
+
+def rejouer_sequence(tk, d: dict) -> dict:
+    """Une séquence d'opérations de référence : ses noms neufs, ses violations (lecture créée avant la définition), l'ordre proposé ;
+    puis les deux ordres rejoués dans une version du fichier d'avant, le texte rendu après chaque opération qui change le texte, et
+    les états « qui ne compilent pas » (un nom neuf lu sans être lié nulle part : `NameError`)."""
+    from code_python.differences import Executeur, base_d_avant
+    ops = d["operations"]
+    noms_avant = s.noms_du_texte(d["avant"]) or set()
+    t, fichier, _, _, _ = base_d_avant(tk, d["chemin"], d["avant"], d["apres"])
+    r_ctx = t.role("attribut:contexte")
+
+    def contexte_de(n):
+        if not isinstance(n, int):
+            return None
+        return next((t.m.name(p) for r, p in t.m.parts(n) if r == r_ctx), None)
+    info = s.definitions_et_lectures(ops, noms_avant, contexte_de)
+    origine = list(range(len(ops)))
+    propose = s.ordonner(ops, info)
+    r = {"ops": len(ops), "noms neufs": len(info["neufs"]),
+         "lus avant d'être définis (origine)": len(s.violations_de_creation(origine, info)),
+         "lus avant d'être définis (proposé)": len(s.violations_de_creation(propose, info)) if propose else None,
+         "cycle": propose is None, "déplacées": sum(a != b for a, b in zip(origine, propose)) if propose else None}
+    for nom, seq in (("origine", origine), ("proposé", propose)):
+        if seq is None:
+            continue
+        version = t.m.open_version(fichier)
+        fautifs = rendus = illisibles = 0
+        premier = None
+        try:
+            ex = Executeur(t, version)
+            for i in seq:
+                ex.appliquer_une(ops[i])
+                if ops[i]["op"] not in ("créer", "créer_calque"):
+                    texte = t.m.render_source(fichier, version)
+                    rendus += 1
+                    nd = s.noms_non_definis(texte, info["neufs"])
+                    if nd is None:
+                        illisibles += 1
+                    elif nd:
+                        fautifs += 1
+                        premier = premier or sorted(nd)[0]
+            final = t.m.render_source(fichier, version) == d["apres"]
+            erreur = None
+        except Exception as x:  # noqa: BLE001 — un refus de takalaya est un résultat
+            final, erreur = False, f"{type(x).__name__}: {str(x)[:120]}"
+        finally:
+            t.m.drop_version(version)
+        r[nom] = {"textes rendus": rendus, "états où un nom neuf est lu sans être lié": fautifs, "états illisibles": illisibles,
+                  "texte final identique": final, "erreur": erreur, "premier nom fautif": premier}
+    return r, info, propose
+
+
+def exemples_de_pas(ops: list[dict], info: dict, seq: list[int], provenance: str) -> list[Exemple]:
+    """Un exemple par pas d'une séquence : le contexte (opérations déjà faites ; `avant` = les contraintes du tuteur, `avant témoin` =
+    celles du témoin : nœuds neufs créés et même place dans l'ordre), l'attendu = l'opération suivante de la séquence."""
+    avant, avant_t = s.contraintes_d_ordre(ops, info), s.contraintes_d_ordre(ops, None)
+    sortie, faites = [], set()
+    for i in seq:
+        sortie.append(Exemple({"ops": ops, "faites": frozenset(faites), "info": info, "avant": avant, "avant témoin": avant_t}, i,
+                              provenance))
+        faites.add(i)
+    return sortie
+
+
+def commande_ordre(cotes: list[str], limite: int | None) -> None:
+    from code_python.vers_v3 import charger_takalaya_v3
+    tk = charger_takalaya_v3()
+    resultats = {}
+    for cote in cotes:
+        t0 = time.time()
+        seqs = [d for d in sequences_de_commits(cote) if len(d["operations"]) <= OPS_MAX]
+        if limite:
+            seqs = seqs[:limite]
+        lignes, pas_origine, pas_propose = [], [], []
+        for k, d in enumerate(seqs):
+            try:
+                r, info, propose = rejouer_sequence(tk, d)
+            except (SyntaxError, ValueError, RecursionError) as x:
+                lignes.append({"erreur de base": type(x).__name__})
+                continue
+            r["provenance"] = f"{cote} {d.get('numero', d.get('sha', '')[:7])} {d['chemin']}"
+            lignes.append(r)
+            pas_origine += exemples_de_pas(d["operations"], info, list(range(len(d["operations"]))), r["provenance"])
+            if propose:
+                pas_propose += exemples_de_pas(d["operations"], info, propose, r["provenance"])
+            if k % 200 == 0:
+                journal(f"{cote} : {k} / {len(seqs)} ({time.time() - t0:.0f} s)")
+        resultats[cote] = {"lignes": lignes, "pas origine": pas_origine, "pas proposé": pas_propose}
+        journal(f"{cote} : {len(lignes)} séquences en {time.time() - t0:.0f} s")
+    bilan = {}
+    for cote, R in resultats.items():
+        L = [x for x in R["lignes"] if "ops" in x]
+        avec = [x for x in L if x["noms neufs"]]
+        viol = [x for x in avec if x["lus avant d'être définis (origine)"]]
+
+        def ok(x, nom, analyse=True, noms=True):
+            y = x.get(nom)
+            return bool(y) and y["texte final identique"] and not (noms and y["états où un nom neuf est lu sans être lié"]) \
+                and not (analyse and y["états illisibles"])
+        L_ok = [x for x in L if x["origine"]["texte final identique"]]
+        b = {"séquences": len(R["lignes"]), "rejouables": len(L), "texte final identique (origine)": len(L_ok),
+             "texte final identique (proposé)": sum(1 for x in L if x.get("proposé", {}).get("texte final identique")),
+             "cycles (ordre impossible)": sum(1 for x in L if x["cycle"]),
+             "avec un nom neuf": len(avec),
+             "avec une lecture créée avant sa définition (origine)": len(viol),
+             "lectures créées avant leur définition (origine, somme)": sum(x["lus avant d'être définis (origine)"] for x in avec),
+             "lectures créées avant leur définition (proposé, somme)": sum(x["lus avant d'être définis (proposé)"] or 0 for x in avec),
+             "noms : aucun état ne lit un nom neuf non lié (origine / proposé)":
+                 [sum(1 for x in avec if ok(x, "origine", analyse=False)), sum(1 for x in avec if ok(x, "proposé", analyse=False))],
+             "analyse : tous les états s'analysent (origine / proposé, toutes séquences)":
+                 [sum(1 for x in L if ok(x, "origine", noms=False)), sum(1 for x in L if ok(x, "proposé", noms=False))],
+             "compile : les deux (origine / proposé, toutes séquences)":
+                 [sum(1 for x in L if ok(x, "origine")), sum(1 for x in L if ok(x, "proposé"))],
+             "remis en ordre (origine ne compile pas → proposé compile, même texte final)": sum(
+                 1 for x in L if not ok(x, "origine") and ok(x, "proposé")),
+             "cassé (origine compile → proposé non)": sum(1 for x in L if ok(x, "origine") and not ok(x, "proposé")),
+             "origine ne compile pas": sum(1 for x in L if not ok(x, "origine")),
+             "proposé ne compile pas (exemples)": [(x["provenance"], x.get("proposé")) for x in L if not ok(x, "proposé")][:8],
+             "états où un nom neuf est lu sans être lié (origine / proposé, somme)":
+                 [sum(x["origine"]["états où un nom neuf est lu sans être lié"] for x in L),
+                  sum(x.get("proposé", {}).get("états où un nom neuf est lu sans être lié", 0) for x in L)],
+             "états illisibles (origine / proposé, somme)": [sum(x["origine"]["états illisibles"] for x in L),
+                                                             sum(x.get("proposé", {}).get("états illisibles", 0) for x in L)],
+             "opérations déplacées (médiane)": sorted(x["déplacées"] or 0 for x in L)[len(L) // 2] if L else 0}
+        bilan[cote] = b
+        journal(f"bilan {cote} : {json.dumps({k: v for k, v in b.items() if not isinstance(v, list)}, ensure_ascii=False)}")
+    pas = {}
+    for cote, R in resultats.items():
+        pas[cote] = {"pas de l'ordre proposé (attendu = l'opération suivante corrigée)":
+                     {"tuteur": couverture(s.tuteur_ordre_commit, R["pas proposé"]),
+                      "témoin (toute opération dont les nœuds neufs existent)": couverture(s.temoin_ordre_commit, R["pas proposé"])},
+                     "pas de l'ordre d'origine (présent = l'opération de référence est permise)":
+                     {"tuteur": couverture(s.tuteur_ordre_commit, R["pas origine"]),
+                      "témoin": couverture(s.temoin_ordre_commit, R["pas origine"])}}
+        journal(f"pas {cote} : {json.dumps({k: {t: [round(100 * v['couverture'][x], 1) for x in ('1', '5', '20')] + [round(100 * v['présent dans la liste'], 1), v['taille_liste']['médiane']] for t, v in d.items()} for k, d in pas[cote].items()}, ensure_ascii=False)}")
+    principal = "cpft-test" if "cpft-test" in pas else next(iter(pas))
+    cas = next((x for x in resultats[principal]["lignes"] if "ops" in x and x["lus avant d'être définis (origine)"]
+                and x.get("proposé", {}).get("texte final identique") and x["ops"] <= 20), None)
+    ecrire_mesure("code", 318, "l'ordre des opérations d'un commit (définition avant lecture, import avant appel)",
+                  pas[principal]["pas de l'ordre proposé (attendu = l'opération suivante corrigée)"]["tuteur"],
+                  {"jeu principal": principal, "séquences (bilan par côté)": bilan, "pas (couverture par côté)": pas,
+                   "définition": "une lecture d'un nom NEUF (lié par le commit, absent du fichier d'avant) ne peut être créée ni montrée "
+                                 "avant sa définition ; un état « compile » quand aucun nom neuf n'y est lu sans être lié nulle part",
+                   "cas concret (séquence)": cas, "opérations max par séquence": OPS_MAX})
+    with open(DONNEES / "ordre-commits.pkl", "wb") as f:
+        pickle.dump({c: R["lignes"] for c, R in resultats.items()}, f)
+
+
+# ═══════════════════════════════ cas 8 (suite) : renommer, changer un type de retour ═══════════════════════════════
+
+def appels_changes(avant: str, apres: str, nom_avant: str, nom_apres: str) -> list[int] | None:
+    """L'attendu du cas 8 (d) : les lignes (fichier d'avant) des appels de la fonction dont l'INSTRUCTION qui les contient a changé dans
+    le commit (appariés dans l'ordre du texte ; rien si le nombre d'appels a changé)."""
+    from tuteurs.g1_code_regles_takalaya import appels_par_nom
+    try:
+        A, B = g.Fichier(avant), g.Fichier(apres)
+    except (SyntaxError, ValueError, RecursionError):
+        return None
+    ca, cb = appels_par_nom(A.arbre, nom_avant), appels_par_nom(B.arbre, nom_apres)
+    if len(ca) != len(cb):
+        return None
+
+    def instruction(n):
+        while n is not None and not isinstance(n, ast.stmt):
+            n = n._parent
+        return n
+
+    def forme(n):
+        return ast.dump(instruction(n)).replace(f"'{nom_apres}'", f"'{nom_avant}'")
+    return sorted({x.lineno for x, y in zip(ca, cb) if forme(x) != forme(y) and not isinstance(instruction(x), g.DEFS + (ast.ClassDef,))})
+
+
+def paires_de_fichiers(cote: str) -> list[dict]:
+    """[{provenance, avant, après, chemin, (autres : {chemin: texte d'avant} pour Cortex)}] : CommitPackFT (un fichier par commit) ou les
+    fichiers modifiés des 100 commits de Cortex du partage, avec tous les `.py` de `poc/` au commit parent (pour les usages ailleurs)."""
+    if cote == "cpft-tous":                     # tous les côtés, lus au fil du fichier (le tuteur n'a aucun compte : rien ne fuit)
+        from code_python.jeu_operations import LICENCES_PERMISSIVES
+        from connaissance.sources import DONNEES_COMMITPACKFT
+
+        def flux():
+            with DONNEES_COMMITPACKFT.open(encoding="utf-8") as f:
+                for k, ligne in enumerate(f):
+                    l = json.loads(ligne)
+                    if l["license"] in LICENCES_PERMISSIVES and l["old_file"] == l["new_file"] and l["old_contents"] \
+                            and l["new_contents"]:
+                        yield {"provenance": f"CommitPackFT ligne {k} {l['new_file']}", "avant": l["old_contents"],
+                               "apres": l["new_contents"], "chemin": l["new_file"]}
+        return flux()
+    if cote.startswith("cpft-"):
+        from connaissance.sources import lignes_commitpackft, partage_commitpackft
+        cotes = partage_commitpackft()
+        lignes = lignes_commitpackft({n for n, c in cotes.items() if c == cote[5:]})
+        return [{"provenance": f"CommitPackFT ligne {k} {l['new_file']}", "avant": l["old_contents"], "apres": l["new_contents"],
+                 "chemin": l["new_file"]} for k, l in sorted(lignes.items())
+                if l["old_file"] == l["new_file"] and l["old_contents"] and l["new_contents"]]
+    jeux = RACINE_POC / "data" / "jeux" / "code"
+    partage = json.loads((jeux / "partage-commits-20261101.json").read_text(encoding="utf-8"))
+    sortie = []
+    for c in ("dev", "test"):
+        for fiche in partage[c]:
+            p, sha = fiche["parent"], fiche["sha"]
+            tous = [x for x in gb._git("ls-tree", "-r", "--name-only", p, "poc/").split() if x.endswith(".py")]
+            autres = {}
+            for chemin in fiche["fichiers_M"]:
+                if not chemin.endswith(".py"):
+                    continue
+                sortie.append({"provenance": f"Cortex {sha[:7]} ({c}) {chemin}", "avant": gb._git("show", f"{p}:{chemin}"),
+                               "apres": gb._git("show", f"{sha}:{chemin}"), "chemin": chemin, "commit": sha, "parent": p,
+                               "fichiers_M": fiche["fichiers_M"], "tous": tous, "autres": autres})
+    return sortie
+
+
+def usages_ailleurs(d: dict, r: dict, cache: dict) -> tuple[list, list]:
+    """Cortex, une définition du premier niveau renommée : dans les autres fichiers de `poc/` (au commit parent), les lignes qui
+    l'importent (`from module import ancien`) et ses usages liés à cet import, et les `module.ancien` ; ce que le commit y a renommé
+    (fichiers modifiés seulement). Rend (options, attendus) en (fichier, ligne)."""
+    module = ty.module_du_fichier("cortex", d["chemin"])
+    options, attendus = [], []
+    for y in d["tous"]:
+        if y == d["chemin"]:
+            continue
+        if (d["parent"], y) not in cache:
+            cache[(d["parent"], y)] = gb._git("show", f"{d['parent']}:{y}")
+        texte = cache[(d["parent"], y)]
+        if r["ancien"] not in texte:
+            continue
+        try:
+            F = g.Fichier(texte, y)
+        except (SyntaxError, ValueError, RecursionError):
+            continue
+        lies = False
+        modules = set()
+        for n in ast.walk(F.arbre):
+            if isinstance(n, ast.ImportFrom) and n.module and (n.module == module or n.module.endswith("." + module)):
+                if any(a.name == r["ancien"] and not a.asname for a in n.names):
+                    lies = True
+                    options.append((y, n.lineno))
+            if isinstance(n, ast.Import):
+                modules |= {a.asname or a.name for a in n.names if a.name == module}
+            if isinstance(n, ast.ImportFrom) and n.module and module.startswith(n.module + "."):
+                modules |= {a.asname or a.name for a in n.names if module == n.module + "." + a.name}
+        for n in ast.walk(F.arbre):
+            if lies and isinstance(n, ast.Name) and n.id == r["ancien"]:
+                options.append((y, n.lineno))
+            elif isinstance(n, ast.Attribute) and n.attr == r["ancien"] and g.texte_pointe(n.value) in modules:
+                options.append((y, n.lineno))
+        if y in d["fichiers_M"]:
+            apres = gb._git("show", f"{d['commit']}:{y}")
+            attendus += [(y, k) for k in s.lignes_renommees(texte, apres, r["ancien"], r["nouveau"])]
+    return sorted(set(options)), attendus
+
+
+def commande_cas8(cotes: list[str]) -> None:
+    from tuteurs import g1_code_regles_takalaya as gt
+    rng = random.Random(GRAINE + 8)
+    resultat_r, resultat_t, bilans = {}, {}, {}
+    cache: dict = {}
+    for cote in cotes:
+        t0 = time.time()
+        ex_r, ex_t = [], []
+        b = Counter()
+        for d in paires_de_fichiers(cote):
+            try:
+                F = g.Fichier(d["avant"], d["chemin"])
+                Fb = g.Fichier(d["apres"], d["chemin"])
+            except (SyntaxError, ValueError, RecursionError):
+                continue
+            b["fichiers"] += 1
+            # (c) les renommages
+            for r in s.renommages(d["avant"], d["apres"]):
+                b["renommages " + r["sorte"]] += 1
+                attendus = s.lignes_renommees(d["avant"], d["apres"], r["ancien"], r["nouveau"])
+                etendue = s.etendue_du_renommage(F, r)
+                if etendue is not None:
+                    attendus = [k for k in attendus if k in etendue]
+                exacts, second = s.usages_lies(F, r)
+                tout = sorted(s.lignes_du_nom(d["avant"], r["ancien"]))
+                ctx = {"exacts": exacts, "même nom": second, "toutes les lignes du nom": tout, "renommage": r}
+                multi = "autres" in d
+                if multi:
+                    ctx = {"exacts": [(d["chemin"], k) for k in exacts], "même nom": [(d["chemin"], k) for k in second],
+                           "toutes les lignes du nom": [(d["chemin"], k) for k in tout], "renommage": r}
+                    attendus = [(d["chemin"], k) for k in attendus]
+                    if r["sorte"] == "définition":
+                        o, a = usages_ailleurs(d, r, cache)
+                        ctx["exacts"] += o
+                        attendus += a
+                        b["lignes renommées dans d'autres fichiers"] += len(a)
+                        for y in d["tous"]:
+                            if y != d["chemin"] and r["ancien"] in cache.get((d["parent"], y), ""):
+                                ctx["toutes les lignes du nom"] += [(y, k) for k in s.lignes_du_nom(cache[(d["parent"], y)],
+                                                                                                    r["ancien"])]
+                if not attendus:
+                    b["renommages sans ligne réécrite"] += 1
+                    continue
+                b["précision : options exactes"] += len(ctx["exacts"])
+                b["précision : options exactes réécrites"] += len(set(ctx["exacts"]) & set(attendus))
+                b["précision : lignes du témoin"] += len(ctx["toutes les lignes du nom"])
+                b["précision : lignes du témoin réécrites"] += len(set(ctx["toutes les lignes du nom"]) & set(attendus))
+                for a in attendus:
+                    ex_r.append(Exemple(ctx, a, f"{d['provenance']} : {r['sorte']} {r['ancien']} → {r['nouveau']}"))
+            # (d) le type de retour qui change
+            da, db = s.definitions_qualifiees(F.arbre), s.definitions_qualifiees(Fb.arbre)
+            for q, f in da.items():
+                f2 = db.get(q)
+                if not isinstance(f, g.DEFS) or not isinstance(f2, g.DEFS) or not s.retour_change(f, f2):
+                    continue
+                b["retours changés"] += 1
+                emploi, ignore = s.appelants(F, f.name)
+                if not emploi and not ignore:
+                    b["retours changés sans appel dans le fichier"] += 1
+                    continue
+                attendus = appels_changes(d["avant"], d["apres"], f.name, f.name)
+                if not attendus:
+                    b["retours changés sans appelant réécrit"] += 1
+                    continue
+                ctx = {"emploi": emploi, "ignoré": ignore, "fonction": q, "avant": s.forme_du_retour(f), "après": s.forme_du_retour(f2)}
+                b["précision : appels qui emploient le résultat"] += len(set(emploi))
+                b["précision : … réécrits"] += len(set(emploi) & set(attendus))
+                b["précision : appels ignorés"] += len(set(ignore))
+                b["précision : appels ignorés réécrits"] += len(set(ignore) & set(attendus))
+                for a in attendus:
+                    ex_t.append(Exemple(ctx, a, f"{d['provenance']} : {q} rendait {sorted(ctx['avant'][1])}, "
+                                                f"rend {sorted(ctx['après'][1])}"))
+        resultat_r[cote] = {"tuteur": couverture(s.tuteur_renommer, ex_r), "témoin (chaque ligne où le nom est écrit)":
+                            couverture(s.temoin_renommer, ex_r)} if ex_r else {}
+        resultat_t[cote] = {"tuteur": couverture(s.tuteur_type_de_retour, ex_t), "témoin (chaque appel de la fonction)":
+                            couverture(s.temoin_type_de_retour, ex_t)} if ex_t else {}
+        b["exemples (c)"], b["exemples (d)"] = len(ex_r), len(ex_t)
+        bilans[cote] = dict(b)
+        cr = next((e for e in rng.sample(ex_r, len(ex_r)) if len(e.contexte["toutes les lignes du nom"]) > len(e.contexte["exacts"])), None) \
+            if ex_r else None
+        ct = next((e for e in rng.sample(ex_t, len(ex_t)) if e.contexte["ignoré"]), ex_t[0] if ex_t else None) if ex_t else None
+        bilans[cote]["cas concret (c)"] = {"provenance": cr.provenance, "attendu": cr.attendu, "options exactes": cr.contexte["exacts"][:12],
+                                           "même nom": cr.contexte["même nom"][:8], "témoin": cr.contexte["toutes les lignes du nom"][:12]} \
+            if cr else None
+        bilans[cote]["cas concret (d)"] = {"provenance": ct.provenance, "attendu": ct.attendu, "emploi": ct.contexte["emploi"],
+                                           "ignoré": ct.contexte["ignoré"]} if ct else None
+        journal(f"8 {cote} ({time.time() - t0:.0f} s) : {json.dumps({k: v for k, v in b.items()}, ensure_ascii=False)} ; renommer "
+                f"{json.dumps({k: [round(100 * v['couverture'][x], 1) for x in ('1', '5', '20')] + [round(100 * v['présent dans la liste'], 1), v['taille_liste']['médiane']] for k, v in resultat_r[cote].items()}, ensure_ascii=False)} ; retour "
+                f"{json.dumps({k: [round(100 * v['couverture'][x], 1) for x in ('1', '5', '20')] + [round(100 * v['présent dans la liste'], 1), v['taille_liste']['médiane']] for k, v in resultat_t[cote].items()}, ensure_ascii=False)}")
+    principal = "cpft-test" if resultat_r.get("cpft-test") else next(c for c in resultat_r if resultat_r[c])
+    ecrire_mesure("code", 308, "conséquences obligatoires : renommer une définition (les usages liés à elle)",
+                  resultat_r[principal]["tuteur"], {"jeu principal": principal, "par côté": resultat_r, "bilans": bilans,
+                                                    "attendu": "les lignes du fichier d'avant que le commit a réécrites, le nom remplacé"})
+    principal = "cpft-test" if resultat_t.get("cpft-test") else next(c for c in resultat_t if resultat_t[c])
+    ecrire_mesure("code", 408, "conséquences obligatoires : changer ce que rend une fonction (les appelants qui emploient le résultat)",
+                  resultat_t[principal]["tuteur"], {"jeu principal": principal, "par côté": resultat_t, "bilans": bilans,
+                                                    "attendu": "les appels dont l'instruction a changé dans le commit"})
+
+
 def LECTEUR_CONTEXTES(producteur: str) -> bool:
     """Le producteur a-t-il un contexte d'ordre 2 ou 1 attesté dans C0 (sorte b.) ?"""
     return bool(s.LECTEUR_C0.attestes("b.", 2, producteur) or s.LECTEUR_C0.attestes("b.", 1, producteur.rsplit(".", 1)[-1]))
@@ -585,7 +972,8 @@ def LECTEUR_CONTEXTES(producteur: str) -> bool:
 
 def main() -> None:
     p = argparse.ArgumentParser(description="le banc de G1 b")
-    p.add_argument("commande", choices=["comptes", "exemples", "mesurer", "portee", "mesurer-c0"])
+    p.add_argument("commande", choices=["comptes", "exemples", "mesurer", "portee", "mesurer-c0", "ordre", "cas8"])
+    p.add_argument("--cotes", nargs="*", default=["cpft-test", "cortex"])
     p.add_argument("--ouvriers", type=int, default=2)
     p.add_argument("--limite", type=int, default=None)
     p.add_argument("--cas", nargs="*", default=None)
@@ -598,6 +986,10 @@ def main() -> None:
         commande_portee()
     elif a.commande == "mesurer-c0":
         commande_mesurer_c0(set(a.cas) if a.cas else None)
+    elif a.commande == "ordre":
+        commande_ordre(a.cotes, a.limite)
+    elif a.commande == "cas8":
+        commande_cas8(a.cotes)
     else:
         commande_mesurer(set(a.cas) if a.cas else None)
 

@@ -609,10 +609,21 @@ def references(o: dict) -> list:
     return sortie
 
 
-def cle_de_structure(o: dict):
-    """Deux opérations sur la même place gardent leur ordre relatif (un `délier corps#3` puis un `lier corps#3`)."""
+ROLES_DE_BLOC = ("corps", "sinon", "finalement", "gestionnaire", "cas")
+
+
+def est_role_de_bloc(role: str) -> bool:
+    return role.split("#", 1)[0] in ROLES_DE_BLOC
+
+
+def cle_de_structure(o: dict, ordre_complet: bool = True):
+    """Deux opérations sur la même place gardent leur ordre relatif (un `délier corps#3` puis un `lier corps#3`). Avec
+    `ordre_complet=False`, un `lier` et un `délier` d'un rôle de bloc (`corps#3`) ne sont plus ordonnés entre eux : la règle (5) de
+    `contraintes_d_ordre` met le `lier` d'abord, pour qu'un corps ne soit jamais vide."""
     sorte = o["op"]
     if sorte in ("lier", "délier"):
+        if not ordre_complet and est_role_de_bloc(o["rôle"]):
+            return ("partie", sorte, str(o["de"]), o["rôle"])
         return ("partie", str(o["de"]), o["rôle"])
     if sorte == "remplacer":
         return ("place", str(o["ancien"]))
@@ -692,8 +703,9 @@ def chaines_de_visibilite(ops: list[dict]) -> dict[int, list[int]]:
         while x is not None and x not in vus:
             vus.add(x)
             if ops[createur[x]]["op"] == "renommer":
-                chaine.append(createur[x])
-                break
+                chaine.append(createur[x])         # visible tout de suite (il remplace un nœud du fichier) ; et avec son contenant
+                if x not in contenant and x not in attaches:
+                    break
             if x in contenant:
                 x = contenant[x]
                 continue
@@ -717,22 +729,42 @@ def contraintes_d_ordre(ops: list[dict], info: dict | None) -> list[set[int]]:
         for r in references(o):
             if r in createur and createur[r] != i:
                 avant[i].add(createur[r])
-        cle_ = cle_de_structure(o)
+        cle_ = cle_de_structure(o, ordre_complet=info is None)
         if cle_ is not None:
             if cle_ in derniere_place:
                 avant[i].add(derniere_place[cle_])
             derniere_place[cle_] = i
     if info is not None:
+        # (5) un corps n'est jamais vidé : dans un même calque, les `lier` d'un rôle de bloc avant les `délier` d'un rôle de bloc
+        liers: dict[str, list[int]] = {}
+        for i, o in enumerate(ops):
+            if o["op"] == "lier" and est_role_de_bloc(o["rôle"]):
+                liers.setdefault(str(o["de"]), []).append(i)
+        for i, o in enumerate(ops):
+            if o["op"] == "délier" and est_role_de_bloc(o["rôle"]):
+                for a in liers.get(str(o["de"]), []):
+                    avant[i].add(a)
+        # (4) un nœud neuf est montré complet : chaque `lier` qui attache une partie à un nœud neuf Y passe avant les opérations qui
+        # montrent Y (sa chaîne de visibilité) — sinon un `def f():` sans corps, ou `{: }` sans clé ni valeur, est rendu, et le texte
+        # ne s'analyse plus
         chaines = chaines_de_visibilite(ops)
+        for i, o in enumerate(ops):
+            if o["op"] == "lier" and isinstance(o["de"], str) and o["de"] in createur:
+                for b in chaines.get(createur[o["de"]], []):
+                    if b != i and b not in avant[i]:
+                        avant[b].add(i)
         for x in info["neufs"]:
-            d = min(info["définitions"][x])
             for u in info["lectures"].get(x, []):
+                cu = set(chaines.get(u, []))
+                # la définition qui lie cette lecture : celle qui est montrée avec elle (même instruction : la variable d'une boucle lue
+                # dans son corps), sinon la première écrite ; deux définitions du même nom dans deux portées ne s'ordonnent pas entre elles
+                d = min(info["définitions"][x], key=lambda j: (len(set(chaines.get(j, [])) - cu), j))
                 if u != d:
                     avant[u].add(d)
-                for a in chaines.get(d, []):
-                    for b in chaines.get(u, []):
-                        if a != b:
-                            avant[b].add(a)
+                cd = set(chaines.get(d, []))
+                for a in cd - cu:                   # les opérations communes (le `lier` du calque qui contient les deux) n'ordonnent rien
+                    for b in cu - cd:
+                        avant[b].add(a)
     return avant
 
 
@@ -764,7 +796,8 @@ def tuteur_ordre_commit(contexte: dict) -> list[Option]:
     opération antérieure en attente, et aucune lecture d'un nom neuf dont la définition attend encore. Rang : une définition d'un nom
     neuf qu'une opération restante lit d'abord, puis l'ordre d'origine.
 
-    Contexte : {"ops", "faites" (indices déjà appliqués), "info" (`definitions_et_lectures`), "avant" (`contraintes_d_ordre(ops, None)`)}."""
+    Contexte : {"ops", "faites" (indices déjà appliqués), "info" (`definitions_et_lectures`), "avant" (`contraintes_d_ordre(ops, info)` :
+    les règles (1) à (5)), "avant témoin" (`contraintes_d_ordre(ops, None)`)}."""
     ops, faites, info, avant = contexte["ops"], contexte["faites"], contexte["info"], contexte["avant"]
     attendues = {x for x in info["neufs"] if not any(d in faites for d in info["définitions"][x])}
     lectures_en_attente = {u for x in attendues for u in info["lectures"].get(x, [])}
@@ -780,7 +813,8 @@ def tuteur_ordre_commit(contexte: dict) -> list[Option]:
 
 def temoin_ordre_commit(contexte: dict) -> list[Option]:
     """Le témoin : toute opération dont les nœuds neufs sont déjà créés et la place libre, dans l'ordre d'origine."""
-    ops, faites, avant = contexte["ops"], contexte["faites"], contexte["avant"]
+    ops, faites = contexte["ops"], contexte["faites"]
+    avant = contexte.get("avant témoin", contexte["avant"])
     return [Option(i, -i, "schéma") for i in range(len(ops)) if i not in faites and avant[i] <= faites]
 
 
@@ -875,3 +909,283 @@ def tuteur_attributs_self_successions(contexte: dict) -> list[Option]:
         for k, v in d.items():
             poids[k[1:]] = max(poids[k[1:]], v)
     return [Option(o.valeur, o.score + POIDS["34 C0"] * poids.get(o.valeur, 0.0), o.source) for o in options]
+
+
+# ═══════════════════════════════ cas 8 (suite) : renommer, changer un type de retour ═══════════════════════════════
+# De quoi on parle : une écriture en impose d'autres. (c) RENOMMER une définition (`def charger` → `def charger_base`, un paramètre
+# `p` → `chemin`, une variable locale) impose de réécrire chaque usage du MÊME nom lié à CETTE définition — pas un homonyme d'une autre
+# portée. (d) CHANGER CE QUE REND une fonction (`return x` → `return x, n`) impose de revoir chaque appelant qui EMPLOIE le résultat
+# (`a = f()` → `a, n = f()`), pas ceux qui l'ignorent (`f()` seul). Le tuteur rend la liste des lignes à revisiter, exacte d'abord.
+
+def lignes_du_nom(texte: str, nom: str) -> dict[int, int]:
+    """Les lignes où `nom` est écrit comme identifiant (hors chaînes et commentaires), avec le nombre d'occurrences : lu par `tokenize`."""
+    import io
+    import tokenize
+    sortie: Counter = Counter()
+    try:
+        for tok in tokenize.generate_tokens(io.StringIO(texte).readline):
+            if tok.type == tokenize.NAME and tok.string == nom:
+                sortie[tok.start[0]] += 1
+    except (tokenize.TokenError, IndentationError, SyntaxError):
+        pass
+    return dict(sortie)
+
+
+def remplacer_le_nom(ligne: str, ancien: str, nouveau: str) -> str:
+    """La ligne où chaque identifiant `ancien` devient `nouveau` (les sous-mots ne sont pas touchés : `charger_tout` reste)."""
+    import re
+    return re.sub(rf"(?<![\w.]){re.escape(ancien)}(?!\w)|(?<=\.){re.escape(ancien)}(?!\w)", nouveau, ligne)
+
+
+def definitions_qualifiees(arbre) -> dict[str, ast.AST]:
+    """Chaque `def` et `class` par son nom qualifié (`Classe.methode`, `f.g`)."""
+    sortie = {}
+
+    def visiter(n, chemin):
+        for c in ast.iter_child_nodes(n):
+            if isinstance(c, g.DEFS + (ast.ClassDef,)):
+                q = ".".join(chemin + [c.name])
+                sortie.setdefault(q, c)
+                visiter(c, chemin + [c.name])
+            elif not isinstance(c, ast.Lambda):
+                visiter(c, chemin)
+    visiter(arbre, [])
+    return sortie
+
+
+def noms_lies_dans(f) -> set[str]:
+    """Les noms qu'une fonction lie dans sa propre portée : paramètres, affectations, boucles, `with … as`, `except … as`, imports."""
+    a = f.args
+    noms = {x.arg for x in a.posonlyargs + a.args + a.kwonlyargs} | {x.arg for x in (a.vararg, a.kwarg) if x}
+    for n in g.Fichier.noeuds_de_portee(f):
+        if isinstance(n, ast.Name) and isinstance(n.ctx, (ast.Store, ast.Del)):
+            noms.add(n.id)
+        elif isinstance(n, g.DEFS + (ast.ClassDef,)) and n is not f:
+            noms.add(n.name)
+        elif isinstance(n, ast.ExceptHandler) and n.name:
+            noms.add(n.name)
+        elif isinstance(n, ast.alias):
+            noms.add(n.asname or n.name.split(".")[0])
+    return noms
+
+
+def _ressemble(a, b) -> bool:
+    import difflib
+    ta, tb = ast.unparse(a), ast.unparse(b)
+    return difflib.SequenceMatcher(None, ta, tb, autojunk=False).quick_ratio() >= 0.6
+
+
+def renommages(avant: str, apres: str) -> list[dict]:
+    """Les renommages d'un fichier entre deux versions, trouvés par `ast` : (1) une définition (fonction, classe, méthode) qui disparaît
+    de son parent pendant qu'une autre, de corps ressemblant, y apparaît ; (2) dans une fonction présente des deux côtés, un nom lié
+    (paramètre, variable locale) qui disparaît pendant qu'un seul autre apparaît ; (3) au premier niveau du module, une variable de même.
+    Rend [{sorte, ancien, nouveau, portée (nom qualifié, « <module> » au premier niveau)}]."""
+    try:
+        A, B = ast.parse(avant), ast.parse(apres)
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return []
+    da, db = definitions_qualifiees(A), definitions_qualifiees(B)
+    sortie, renommees = [], {}
+    parents = {q.rpartition(".")[0] for q in list(da) + list(db)}
+    for p in parents:
+        na = {q.rpartition(".")[2]: n for q, n in da.items() if q.rpartition(".")[0] == p}
+        nb = {q.rpartition(".")[2]: n for q, n in db.items() if q.rpartition(".")[0] == p}
+        partis, venus = set(na) - set(nb), set(nb) - set(na)
+        if len(partis) == 1 and len(venus) == 1:
+            x, y = partis.pop(), venus.pop()
+            if type(na[x]) is type(nb[y]) and _ressemble(na[x], nb[y]):
+                parent = da.get(p)
+                sorte = "méthode" if isinstance(parent, ast.ClassDef) and isinstance(na[x], g.DEFS) else \
+                    "locale" if isinstance(parent, g.DEFS) else "définition"          # une fonction imbriquée : un nom local du parent
+                sortie.append({"sorte": sorte, "ancien": x, "nouveau": y, "portée": p or "<module>"})
+                renommees[(p + "." if p else "") + x] = (p + "." if p else "") + y
+    for q, f in da.items():
+        if not isinstance(f, g.DEFS):
+            continue
+        f2 = db.get(renommees.get(q, q))
+        if not isinstance(f2, g.DEFS):
+            continue
+        la, lb = noms_lies_dans(f), noms_lies_dans(f2)
+        partis, venus = la - lb, lb - la
+        if len(partis) == 1 and len(venus) == 1:
+            x, y = partis.pop(), venus.pop()
+            params = {a.arg for a in f.args.posonlyargs + f.args.args + f.args.kwonlyargs}
+            sortie.append({"sorte": "paramètre" if x in params else "locale", "ancien": x, "nouveau": y, "portée": q})
+    ma = {n.id for s_ in A.body for n in ast.walk(s_) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)
+          and not isinstance(s_, g.DEFS + (ast.ClassDef,))}
+    mb = {n.id for s_ in B.body for n in ast.walk(s_) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)
+          and not isinstance(s_, g.DEFS + (ast.ClassDef,))}
+    partis, venus = ma - mb, mb - ma
+    if len(partis) == 1 and len(venus) == 1:
+        sortie.append({"sorte": "variable du module", "ancien": partis.pop(), "nouveau": venus.pop(), "portée": "<module>"})
+    return sortie
+
+
+def lignes_renommees(avant: str, apres: str, ancien: str, nouveau: str) -> list[int]:
+    """L'attendu d'un renommage : les lignes du fichier d'avant qui portent `ancien` et que le commit a réécrites en `nouveau` (la ligne,
+    le nom remplacé, se retrouve telle quelle dans le fichier d'après, et la ligne d'avant n'y est plus)."""
+    apres_lignes = Counter(x.strip() for x in apres.splitlines())
+    lignes = avant.splitlines()
+    sortie = []
+    for k in sorted(lignes_du_nom(avant, ancien)):
+        ligne = lignes[k - 1]
+        neuve = remplacer_le_nom(ligne, ancien, nouveau)
+        if neuve != ligne and apres_lignes.get(neuve.strip()) and not apres_lignes.get(ligne.strip()):
+            sortie.append(k)
+    return sortie
+
+
+def etendue_du_renommage(F: g.Fichier, r: dict) -> set[int] | None:
+    """Les lignes où un renommage peut porter : pour un paramètre ou une locale de f, les lignes de f (décorateurs compris) et, pour un
+    paramètre, celles des appels de f qui le nomment (`f(…, ancien=…)`) ; rien (tout le fichier) pour une définition du premier niveau,
+    une méthode, une variable du module. Sert à l'attendu : une ligne réécrite hors de f appartient à un autre nom."""
+    if r["sorte"] not in ("paramètre", "locale"):
+        return None
+    f = definitions_qualifiees(F.arbre).get(r["portée"])
+    if f is None:
+        return set()
+    debut = min([f.lineno] + [d.lineno for d in f.decorator_list])
+    lignes = set(range(debut, f.end_lineno + 1))
+    if r["sorte"] == "paramètre":
+        for n in ast.walk(F.arbre):
+            if isinstance(n, ast.Call) and g.dernier_nom(n.func) == f.name and any(k.arg == r["ancien"] for k in n.keywords):
+                lignes |= set(range(n.lineno, n.end_lineno + 1))
+    return lignes
+
+
+def usages_lies(F: g.Fichier, r: dict) -> tuple[list[int], list[int]]:
+    """(exacts, même nom) : les lignes des usages de `r["ancien"]` liés à la définition renommée, par la portée ; puis les autres
+    lignes où le même nom est écrit comme attribut d'un objet de type inconnu (`obj.ancien`), en second.
+    - paramètre ou locale de la fonction f : chaque `Name` du nom dans la portée de f et des fonctions imbriquées qui ne le relient pas ;
+      pour un paramètre, en plus les `f(…, ancien=…)` du fichier ;
+    - définition ou variable du premier niveau : chaque `Name` du nom hors des fonctions qui le lient localement, la ligne du `def` ;
+    - méthode d'une classe C : `self.ancien`, `cls.ancien`, `C.ancien` dans le fichier, la ligne du `def` ; les `x.ancien` sur un autre
+      objet viennent en second."""
+    x = r["ancien"]
+    exacts, second = set(), set()
+    defs = definitions_qualifiees(F.arbre)
+    if r["sorte"] in ("paramètre", "locale"):
+        f = defs.get(r["portée"])
+        if f is None:
+            return [], []
+        pile = [f]
+        while pile:
+            h = pile.pop()
+            for n in g.Fichier.noeuds_de_portee(h):
+                if isinstance(n, ast.Name) and n.id == x:
+                    exacts.add(n.lineno)
+                elif isinstance(n, ast.arg) and n.arg == x:
+                    exacts.add(n.lineno)
+                if isinstance(n, g.DEFS + (ast.ClassDef,)) and n is not h and n.name == x:
+                    exacts.add(n.lineno)                         # une fonction imbriquée renommée : la ligne de son `def`
+                if isinstance(n, g.DEFS + (ast.Lambda,)) and n is not h and x not in noms_lies_dans(n):
+                    pile.append(n)
+            if h is f:
+                for a in f.args.posonlyargs + f.args.args + f.args.kwonlyargs + [y for y in (f.args.vararg, f.args.kwarg) if y]:
+                    if a.arg == x:
+                        exacts.add(a.lineno)
+        if r["sorte"] == "paramètre":
+            nom_f = r["portée"].rpartition(".")[2]
+            for n in ast.walk(F.arbre):
+                if isinstance(n, ast.Call) and g.dernier_nom(n.func) == nom_f:
+                    for k in n.keywords:
+                        if k.arg == x:
+                            exacts.add(k.lineno)
+    elif r["sorte"] in ("définition", "variable du module"):
+        locales = {id(f) for f, _ in F.fonctions() if x in noms_lies_dans(f)}
+        for n in ast.walk(F.arbre):
+            if isinstance(n, ast.Name) and n.id == x:
+                h = F.def_englobante(n)
+                while h is not None and not isinstance(h, ast.Module) and id(h) not in locales:
+                    h = F.def_englobante(h)
+                if h is None or isinstance(h, ast.Module):
+                    exacts.add(n.lineno)
+            elif isinstance(n, g.DEFS + (ast.ClassDef,)) and n.name == x and isinstance(n._parent, ast.Module):
+                exacts.add(n.lineno)
+            elif isinstance(n, ast.alias) and (n.asname or n.name) == x:
+                exacts.add(n.lineno if hasattr(n, "lineno") else F.def_englobante(n).lineno)
+            elif isinstance(n, ast.Attribute) and n.attr == x:
+                second.add(n.lineno)
+    else:                                                       # méthode
+        classe = r["portée"].rpartition(".")[2]
+        for n in ast.walk(F.arbre):
+            if isinstance(n, ast.Attribute) and n.attr == x:
+                v = n.value
+                if isinstance(v, ast.Name) and v.id in ("self", "cls", classe) or \
+                        isinstance(v, ast.Call) and isinstance(v.func, ast.Name) and v.func.id == "super":
+                    exacts.add(n.lineno)
+                else:
+                    second.add(n.lineno)
+            elif isinstance(n, g.DEFS) and n.name == x and isinstance(n._parent, ast.ClassDef) and n._parent.name == classe:
+                exacts.add(n.lineno)
+    return sorted(exacts), sorted(second - exacts)
+
+
+def tuteur_renommer(contexte: dict) -> list[Option]:
+    """Cas 8 (c) : une définition est renommée → les lignes à réécrire : les usages liés à cette définition par la portée (exact,
+    `usages_lies`), puis les attributs du même nom sur un objet de type inconnu ; une option est une ligne du fichier d'avant (ou
+    (fichier, ligne) pour un commit de plusieurs fichiers)."""
+    exacts = contexte["exacts"]
+    sortie = [Option(l, 2.0 - i * 1e-4, "schéma") for i, l in enumerate(exacts)]
+    deja = set(exacts)
+    sortie += [Option(l, 1.0 - i * 1e-4, "état") for i, l in enumerate(contexte["même nom"]) if l not in deja]
+    return sortie
+
+
+def temoin_renommer(contexte: dict) -> list[Option]:
+    """Le témoin du cas 8 (c) : chaque ligne où le nom est écrit (une recherche du mot), dans l'ordre du texte."""
+    return [Option(l, -i, "état") for i, l in enumerate(contexte["toutes les lignes du nom"])]
+
+
+def forme_du_retour(f) -> tuple:
+    """Ce qu'une fonction rend, en forme : l'annotation, et la forme de chaque `return` (`return x, n` → « n_uplet:2 », `return {…}` →
+    « Dict », `return` → « rien », `return 3` → « Constant:int »)."""
+    formes = set()
+    for n in g.Fichier.noeuds_de_portee(f):
+        if isinstance(n, ast.Return):
+            v = n.value
+            if v is None or isinstance(v, ast.Constant) and v.value is None:
+                formes.add("rien")
+            elif isinstance(v, ast.Tuple):
+                formes.add(f"n_uplet:{len(v.elts)}")
+            elif isinstance(v, ast.Constant):
+                formes.add(f"Constant:{type(v.value).__name__}")
+            else:
+                formes.add(type(v).__name__)
+        elif isinstance(n, (ast.Yield, ast.YieldFrom)):
+            formes.add("générateur")
+    return (ast.unparse(f.returns) if f.returns is not None else None, frozenset(formes))
+
+
+def retour_change(fa, fb) -> bool:
+    """Le type de retour a-t-il changé ? L'annotation a changé, ou une forme de `return` a changé de famille : le nombre d'éléments d'un
+    n-uplet, une collection pour une autre, une valeur pour `rien` (les variations d'expression ordinaires — un nom pour un appel — ne
+    comptent pas)."""
+    a, b = forme_du_retour(fa), forme_du_retour(fb)
+    if a[0] != b[0] and (a[0] is not None or b[0] is not None):
+        return True
+    fortes = lambda s_: {x for x in s_ if x.startswith(("n_uplet", "rien", "générateur", "Dict", "List", "Set", "Constant"))}
+    return bool(fortes(a[1]) ^ fortes(b[1])) and bool(a[1]) and bool(b[1])
+
+
+def appelants(F: g.Fichier, nom: str) -> tuple[list[int], list[int]]:
+    """(résultat employé, résultat ignoré) : les lignes des appels de `nom` (`nom(…)`, `x.nom(…)`) dont la valeur est employée (affectée,
+    passée, rendue, comparée) ; puis celles dont l'appel est une instruction seule (`nom(…)`)."""
+    from tuteurs.g1_code_regles_takalaya import appels_par_nom
+    emploi, ignore = [], []
+    for n in appels_par_nom(F.arbre, nom):
+        (ignore if isinstance(n._parent, ast.Expr) else emploi).append(n.lineno)
+    return emploi, ignore
+
+
+def tuteur_type_de_retour(contexte: dict) -> list[Option]:
+    """Cas 8 (d) : ce que rend une fonction change → les appelants à revisiter : ceux qui emploient le résultat d'abord (exact : un appel
+    dont la valeur est ignorée n'a pas à changer), puis les autres."""
+    sortie = [Option(l, 2.0 - i * 1e-4, "schéma") for i, l in enumerate(contexte["emploi"])]
+    sortie += [Option(l, 1.0 - i * 1e-4, "état") for i, l in enumerate(contexte["ignoré"]) if l not in set(contexte["emploi"])]
+    return sortie
+
+
+def temoin_type_de_retour(contexte: dict) -> list[Option]:
+    """Le témoin du cas 8 (d) : chaque appel de la fonction, dans l'ordre du texte (sans regarder si le résultat est employé)."""
+    return [Option(l, -i, "état") for i, l in enumerate(sorted(set(contexte["emploi"]) | set(contexte["ignoré"])))]
