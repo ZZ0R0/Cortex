@@ -2,7 +2,9 @@
 
 Proposé le 2 novembre 2026 au soir, à la demande de l'utilisateur : « donner un tuteur tout au long du processus de code et de réflexion à
 Cortex en utilisant takalaya, pour qu'il puisse restreindre son travail de calcul au simple choix parmi les options proposées ». Prolonge
-`docs/PLAN-CODE-CONTRAINTES.md` (grammaire, types, successions comptées, gabarits). État de chaque point : proposé, sauf mention.
+`docs/PLAN-CODE-CONTRAINTES.md` (grammaire, types, successions comptées, gabarits). **Validé par l'utilisateur le 2 novembre 2026 au
+soir** (« trouve-moi deux fois plus de cas … ensuite consigne et lance tous les agents » : code logique, texte cohérent, réflexion créative) :
+92 cas (code 40, texte 26, réflexion 26), répartis entre huit agents (§7). État de chaque cas : décidé (à construire et mesurer).
 
 # 1. Le principe
 
@@ -67,6 +69,40 @@ Un tuteur dont la couverture à 5 est haute avec une liste courte retire presque
     la feuille qui diffère comme trou.
 20. **La fin du travail** : type de retour atteint, chaque paramètre lu (un paramètre jamais lu est rare : à compter), obligations des cas
     8 et 9 soldées, tests verts.
+21. **Le type de retour impose la dernière expression** : `-> bool` → l'expression rendue est une comparaison, un `isinstance`, un `in`,
+    un `not`, un `all` / `any` ; les formes qui ne produisent pas de booléen sortent de la liste.
+22. **L'exhaustivité des cas** : `mode` est comparé à `"a"` et `"b"` ici, et à `"a"`, `"b"`, `"c"` ailleurs dans le projet → proposer la
+    branche manquante `"c"` (valeurs vues pour cette variable dans tout le projet).
+23. **La garde avant usage** : une valeur qui peut être `None` (fonction qui rend `None` sur un chemin, `dict.get`, `re.match`) → avant
+    `.group` ou `[0]`, proposer `if m is None` ou `if m:` (flux de données).
+24. **La variable de boucle et son itérable** : `for ⟨x⟩ in ⟨xs⟩` → itérables = collections visibles ; nom de la variable = singulier de
+    la collection (`fichiers` → `fichier`, `lignes` → `ligne`), forme attestée.
+25. **Le triplet de l'accumulateur** : un `acc.append(…)` dans une boucle impose `acc = []` avant la boucle et un usage de `acc` après
+    (initialiser, accumuler, rendre).
+26. **Les exceptions qu'un appel peut lever** : dans un `try` qui contient `int(s)` et `json.loads(t)`, les `except` proposés sont
+    `ValueError`, `json.JSONDecodeError` (exceptions attestées après ces appels), pas `KeyError`.
+27. **La portée** (exact, D142 `visible_names`) : seuls les noms visibles à cet endroit ; un nom qui en masque un autre est signalé.
+28. **Les unités portées par les noms** : `delai_ms + attente_s` → proposer la conversion (`attente_s * 1000`) ; suffixes `_ms`, `_s`,
+    `_mo`, `_go` lus dans les noms.
+29. **L'opérateur de comparaison selon la valeur** : `x ⟨op⟩ None` → `is` / `is not` ; `len(x) ⟨op⟩ 0` → `==`, `>` ;
+    `isinstance` plutôt que `type(x) ==` (comptes du corpus).
+30. **Les bornes d'indices** : `range(len(x))`, `range(1, len(x))`, `x[-1]`, `x[:-1]` → variantes de bornes proposées ensemble pour une
+    réparation (erreur d'un cran).
+31. **Muter ou rendre** : `x = x.sort()` est faux (`list.sort` rend `None`) → si le résultat est affecté, proposer `sorted(x)` ; si
+    l'instruction est seule, la méthode qui modifie ; `str.replace` rend toujours une nouvelle chaîne.
+32. **La constante nommée du projet** : le littéral `512` alors que le module définit `TAILLE_LOT = 512` → proposer le nom.
+33. **La signature héritée** : redéfinir `run` dans une sous-classe → copier la signature du parent (relation `est→` de takalaya).
+34. **Les attributs de `self`** : dans une méthode, `self.⟨?⟩` → attributs posés dans `__init__` et les autres méthodes, rangés par usage
+    dans la classe.
+35. **La docstring qui suit la signature** : paramètres documentés = paramètres déclarés ; squelette de docstring au style du projet
+    (« À quoi ça sert / Exemple / Ce qu'elle fait » dans takalaya).
+36. **Le format de chaîne du fichier** : f-chaîne, `%` ou `.format` selon le fichier ; les champs = variables visibles.
+37. **Les chemins** : une variable produite par `Path(...)` → méthodes de `Path` (`/`, `.exists()`, `.parent`) ; mélanger `str` et `Path`
+    impose une conversion.
+38. **`await` et les coroutines** : dans un `async def`, un appel à une fonction coroutine impose `await` (exact par le type).
+39. **La symétrie lecture / écriture** : `charger_x` lit les clés `"a"`, `"b"` d'un JSON → `sauver_x` écrit les mêmes clés.
+40. **La factorisation de doublons** : deux blocs de même forme (index des formes) → proposer une fonction dont les feuilles qui diffèrent
+    deviennent les paramètres.
 
 # 3. Les cas de figure — le texte
 
@@ -89,6 +125,26 @@ Un tuteur dont la couverture à 5 est haute avec une liste courte retire presque
 12. **La langue** : la forme d'un symbole dans la langue demandée (symboles par langue de takalaya).
 13. **L'acte de dialogue suivant** : répondre, demander, confirmer, corriger ; une correction (« non, l'autre ») → options = candidats
     écartés au tour précédent.
+14. **La cohérence des dates** : une personne née en 1970 ne meurt pas en 1965 ; une lecture qui contredit un fait déjà en base est
+    marquée, pas écrite telle quelle.
+15. **La cohérence des lieux** : « Paris » chez une personne dont les autres lieux sont au Texas → `Paris, Texas` d'abord (l'englobant
+    `dans` doit s'accorder avec les autres faits).
+16. **La cohérence des types** : l'objet de `director` est une personne, celui de `place of birth` un lieu ; un candidat d'un autre type
+    sort de la liste, à la lecture comme à la réponse.
+17. **L'unicité** : une relation à une seule valeur (`au_plus` 1 : père, lieu de naissance) qui en reçoit une deuxième → conflit,
+    départagé par compte ou signalé.
+18. **Les relations inverses** : lire « X est le père de Y » propose aussi « Y a pour père X » ; une réponse se vérifie par l'inverse.
+19. **Le même nom dans un document** : après « Christopher Nolan », « Nolan » plus loin désigne la même personne, pas un autre Nolan.
+20. **Le connecteur entre deux phrases** : choisi par la relation entre les faits (deux dates qui se suivent → « puis » ; deux valeurs
+    opposées → « mais » ; une cause → « donc »).
+21. **La forme de réponse selon la question** : une question oui / non → « Oui, … » / « Non, … » ; une comparaison → le nom du gagnant puis
+    les deux valeurs ; une question « qui » → un nom de personne.
+22. **La comparaison fermée** : « Lequel est sorti en premier ? » → la réponse est l'un des deux nommés, et la phrase dit les deux dates.
+23. **La négation** : « X n'est pas né à Y » → fait de polarité négative (`schéma:prose`) à la lecture ; le générateur ne laisse jamais
+    tomber le « ne … pas ».
+24. **Les sources en désaccord** : deux articles disent deux dates → « selon A … selon B », la provenance dans les options.
+25. **L'ellipse d'un tour au suivant** : « et sa femme ? » → le sujet est l'entité de la réponse précédente.
+26. **Les titres d'œuvres et les noms propres** : copiés tels quels depuis le nœud, jamais paraphrasés ni traduits (option unique).
 
 # 4. Les cas de figure — la réflexion
 
@@ -110,6 +166,32 @@ Un tuteur dont la couverture à 5 est haute avec une liste courte retire presque
 11. **Le choix entre K essais** : filtre, puis plus forte probabilité, puis critique (réessai filtré : 11 justes contre 6 au filtre seul).
 12. **La décomposition en sous-tâches** : N endroits à changer → une sous-tâche par endroit, liste exacte (cas 8 du code).
 13. **La vérification avant de rendre** : 2Wiki → le chemin inverse ; code → relancer les tests couvrants.
+14. **L'entrée qui sépare deux hypothèses** : deux corrections candidates → proposer l'entrée de test sur laquelle elles donnent des
+    résultats différents, et ne lancer que celle-là.
+15. **L'avocat du contraire** : pour une réponse choisie, takalaya présente la meilleure option concurrente et le fait qui les départage ;
+    ce fait se vérifie avant de rendre.
+16. **Réduire le cas qui échoue** : couper l'entrée en deux, garder la moitié qui échoue, recommencer (réduction par moitiés) jusqu'au plus
+    petit cas.
+17. **Changer de point de vue** : bloqué dans la fonction → regarder ses appelants (avec quelles valeurs ils l'appellent) ou l'intention du
+    test (son nom, `test_rend_vide_si_absent`).
+18. **L'analogie lointaine** : une tâche de même forme résolue dans une autre base (un autre projet, une autre famille) → sa démarche
+    proposée.
+19. **Le raisonnement à rebours** : partir de la valeur attendue par le test (`1`) et proposer les nœuds qui peuvent la produire, en
+    remontant le flux de données.
+20. **La bissection dans l'historique** : le test passait à la version A, échoue à la version B → proposer la version du milieu
+    (versions de takalaya), recommencer.
+21. **Le carnet d'hypothèses** : chaque hypothèse est un fait avec un état (proposée, testée, réfutée, confirmée) et ses preuves ; la
+    suivante est celle qui apporte le plus d'information pour le moindre coût (compte × durée du test).
+22. **La prédiction avant l'action** : écrire ce qu'on attend (« après ce changement, `test_a` passe, `test_b` reste vert ») comme fait,
+    puis comparer ; une surprise invalide l'hypothèse qui la prédisait.
+23. **Les invariants** : propriétés qui doivent tenir (sortie triée, longueur conservée, aller-retour `charger(sauver(x)) == x`) → les
+    proposer comme vérifications.
+24. **La leçon tirée d'une réussite** : après une réparation réussie, la règle « signature → correction » est ajoutée au catalogue, au
+    niveau choisi parmi : cette fonction, cette forme, ce type d'erreur.
+25. **La confiance par sorte de décision** : le tuteur tient le taux de réussite de Cortex par sorte (choix d'argument 62,6 %) ; dans une
+    sorte faible, il ajoute d'office une vérification.
+26. **Le relecteur** : une fois fini, les remarques de relecture attestées pour la forme écrite (variable inutilisée, test manquant,
+    docstring absente) sont proposées comme dernières actions.
 
 # 5. Les techniques de probabilisation, takalaya et au-delà
 
@@ -140,5 +222,24 @@ Chaque échec mesuré a son tuteur :
 | Valeurs neuves des commits | 60 % hors de vue | 4.9, 2.12, 2.13 |
 | Refus injustifiés (2Wiki sans table) | 295 | 3.10, 3.11 |
 
-Premier pas proposé : **le banc des tuteurs** — un script qui mesure, sans réseau, la couverture à 1 / 5 / 20 et la taille de liste de
-chaque tuteur de ce tableau sur des exemples tenus à part. Il range les tuteurs par gain attendu avant tout entraînement.
+Premier pas décidé : **le banc des tuteurs** — chaque tuteur construit, puis mesuré sans réseau (couverture à 1 / 5 / 20, taille de
+liste) sur des exemples tenus à part. Il range les tuteurs par gain attendu avant tout entraînement.
+
+# 7. La répartition entre agents (décidé le 2 novembre 2026 au soir)
+
+Interface commune : `poc/tuteurs/__init__.py` (`Option`, `Exemple`, `couverture`, `ecrire_mesure`) ; chaque mesure écrite dans
+`poc/data/mesures/tuteurs/<partie>-<numéro>.json`. Chaque agent écrit ses propres fichiers (`poc/tuteurs/<groupe>.py`,
+`poc/tests/test_tuteurs_<groupe>.py`, son rapport) ; aucun ne modifie ce plan (consolidé par l'assistant).
+
+| Agent | Cas |
+|---|---|
+| (en cours) C0 + C1 | code 2, 3, 4 ; types |
+| (en cours) P3-b | code 5 |
+| G1 code, règles et flux de données | code 1, 8, 9, 18, 20, 23, 25, 27, 31, 33, 34, 38 |
+| G2 code, remplir les feuilles | code 6, 7, 10, 21, 24, 26, 28, 29, 30, 32, 36, 37 |
+| G3 code, historique des commits | code 11, 12, 13, 14, 17, 40 |
+| G4 code, exécution et tests | code 15, 16, 19, 22, 35, 39 |
+| G5 texte, lecture et cohérence des faits | texte 1, 2, 3, 4, 5, 14, 15, 16, 17, 18, 19, 23, 24 |
+| G6 texte, génération et dialogue | texte 6, 7, 8, 9, 10, 11, 12, 13, 20, 21, 22, 25, 26 |
+| G7 réflexion, diagnostic | réflexion 2, 3, 4, 5, 14, 15, 16, 17, 18, 19, 20 |
+| G8 réflexion, pilotage | réflexion 1, 6, 7, 8, 9, 10, 11, 12, 13, 21, 22, 23, 24, 25, 26 |
