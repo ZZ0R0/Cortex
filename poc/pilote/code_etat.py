@@ -55,6 +55,7 @@ LARGEUR_LIGNE = 1 + SYMBOLES_PAR_ELEMENT + CATEGORIES + 1 + NOM_MAX + TEXTE_MAX
 RETOURS_LUS = 4
 RESULTATS_LUS = 3
 ELEMENTS_MAX = 160
+LIGNES_GARDEES_MAX = 200_000   # lignes gardées par tâche (`Etat.ligne`) : au plus ~60 Mo
 CANDIDATS_MAX = 384        # 256 jusqu'au 1ᵉʳ novembre ; les valeurs typées (`code_typee.py`) s'ajoutent aux 182 à 248 constantes `nom`
 RANGS_D_ATTRIBUT = 4       # les rangs proposés pour changer une valeur d'un attribut ordonné dans une copie
 PARTIES_MAX = 24           # au plus 24 parties (et 24 changements de copie) dans une action : au-delà, seul FIN reste
@@ -291,10 +292,20 @@ class Etat:
 
     # ── une ligne ──
     def ligne(self, genre: int, symboles=(), categories=(), drapeaux: int = 0, nom: str | None = None, texte: str | None = None) -> list[int]:
-        s = [self.v.id(x) for x in symboles][:SYMBOLES_PAR_ELEMENT]
-        c = [min(TAILLE_CATEGORIE - 1, max(0, int(x))) for x in categories][:CATEGORIES]
-        ligne = ([genre] + s + [0] * (SYMBOLES_PAR_ELEMENT - len(s)) + c + [0] * (CATEGORIES - len(c)) + [drapeaux]
-                 + self.j(nom, NOM_MAX) + self.j(texte, TEXTE_MAX))
+        """Une ligne d'entiers (voir l'en-tête). Fonction pure de ses arguments et du vocabulaire : le résultat est gardé sur l'environnement
+        pour toute la tâche (`caches_du_pilote`, clé = les arguments), car la ligne d'un nœud qui n'a pas changé est refaite à chaque pas
+        (12 µs par ligne, 100 à 600 lignes par pas sur le calque de travail : le premier coût de l'état, profil du 2 novembre 2026)."""
+        cle = (genre, tuple(symboles), tuple(categories), drapeaux, nom, texte)
+        lignes = caches_du_pilote(self.env).setdefault("lignes", {})
+        ligne = lignes.get(cle)
+        if ligne is None:
+            s = [self.v.id(x) for x in symboles][:SYMBOLES_PAR_ELEMENT]
+            c = [min(TAILLE_CATEGORIE - 1, max(0, int(x))) for x in categories][:CATEGORIES]
+            ligne = ([genre] + s + [0] * (SYMBOLES_PAR_ELEMENT - len(s)) + c + [0] * (CATEGORIES - len(c)) + [drapeaux]
+                     + self.j(nom, NOM_MAX) + self.j(texte, TEXTE_MAX))
+            if len(lignes) < LIGNES_GARDEES_MAX:
+                lignes[cle] = ligne
+        ligne = list(ligne)                                # une copie : l'appelant peut écrire dedans (`EtatGraphe._historique`)
         return ablater_lignes(ligne, self.ablations) if self.ablations else ligne
 
     def ligne_de_noeud(self, n: int, genre: int = G_NOEUD, position: int = 0, role: str = "", drapeaux: int = 0) -> list[int]:

@@ -222,7 +222,8 @@ def jouer(tache: dict) -> bytes:
 
 # ═══════════════════════════════ la préparation ═══════════════════════════════
 
-def preparer(ops_max: int | None, limite_train: int | None, alphabet_sur: int = 4000, traits: tuple = TRAITS, splits: tuple = ("train", "dev", "test")) -> list[dict]:
+def preparer(ops_max: int | None, limite_train: int | None, alphabet_sur: int = 4000, traits: tuple = TRAITS, splits: tuple = ("train", "dev", "test"),
+             vocabulaire_de_base: Path | None = None) -> list[dict]:
     """Le module takalaya, les tâches (CommitPackFT train / dev / test), le tokeniseur, l'alphabet, le vocabulaire ; rangés dans `_ETAT`.
     Avec le trait `typee`, la base du vocabulaire est celle des tâches fabriquées typées (`VOCABULAIRE_TYPE`) si elle existe."""
     from pilote.code_etat import Jetons
@@ -234,7 +235,8 @@ def preparer(ops_max: int | None, limite_train: int | None, alphabet_sur: int = 
     train_ops = operations_de_reference("commitpackft", {"train"}, ops_max, None)
     textes = [v for _, ops in train_ops[:alphabet_sur] for _, _, v in valeurs_neuves(ops)]
     alphabet = faire_alphabet(tok, textes)
-    base = VOCABULAIRE_GRAPHE if "graphe" in traits else VOCABULAIRE_TYPE if "typee" in traits and VOCABULAIRE_TYPE.exists() else VOCABULAIRE_DE_BASE
+    base = vocabulaire_de_base or (VOCABULAIRE_GRAPHE if "graphe" in traits else VOCABULAIRE_TYPE if "typee" in traits and VOCABULAIRE_TYPE.exists()
+                                   else VOCABULAIRE_DE_BASE)
     vocabulaire = vocabulaire_etendu(base, valeurs_du_train(train_ops), alphabet)
     _ETAT.update(tok=tok, jetons=Jetons(tok), alphabet=alphabet, vocabulaire=vocabulaire, traits=frozenset(traits), base_du_vocabulaire=str(base))
     taches = code_commits.taches("commitpackft", {"train"}, ops_max, limite_train) if "train" in splits else []
@@ -253,11 +255,17 @@ def main() -> None:
     parser.add_argument("--corpus", action="store_true", help="avec le trait `corpus` : les membres d'un module de la base de connaissance (P2)")
     parser.add_argument("--graphe", action="store_true", help="l'état en calque de travail (`code_graphe.EtatDemandeGraphe`, traits typee,graphe ; "
                         "vocabulaire de `code-v2-graphe`) ; sortie `commits-graphe`")
+    parser.add_argument("--traits", default="", help="traits ajoutés à ceux du mode (`code_etat.TRAITS` : controle, noms, valeur_actuelle…), séparés par des virgules")
+    parser.add_argument("--vocabulaire-de-base", type=Path, default=None,
+                        help="le vocabulaire des tâches fabriquées dont partir (par défaut celui du mode : `code-v2-graphe` avec --graphe) ; "
+                             "il doit porter les symboles d'arête des traits demandés (`arête:écrit`… pour `controle`)")
     arguments = parser.parse_args()
     arguments.sortie = arguments.sortie or (DOSSIER_GRAPHE if arguments.graphe else DOSSIER_TYPE if arguments.typee else DOSSIER)
     debut = time.perf_counter()
     traits = TRAITS_GRAPHE if arguments.graphe else (TRAITS_TYPES + (("corpus",) if arguments.corpus else ())) if arguments.typee else TRAITS
-    taches = preparer(arguments.ops_max, arguments.limite_train, traits=traits, splits=tuple(arguments.splits.split(",")))
+    traits = tuple(dict.fromkeys(traits + tuple(x for x in arguments.traits.split(",") if x)))
+    taches = preparer(arguments.ops_max, arguments.limite_train, traits=traits, splits=tuple(arguments.splits.split(",")),
+                      vocabulaire_de_base=arguments.vocabulaire_de_base)
     print(f"{len(taches)} tâches ; alphabet {len(_ETAT['alphabet'])} jetons ; vocabulaire {len(_ETAT['vocabulaire'].symboles)} symboles ; "
           f"préparation {time.perf_counter() - debut:.0f} s", flush=True)
     arguments.sortie.mkdir(parents=True, exist_ok=True)
