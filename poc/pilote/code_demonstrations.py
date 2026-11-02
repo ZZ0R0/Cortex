@@ -460,6 +460,7 @@ def main() -> None:
     parser.add_argument("--sortie", type=Path, default=None, help="data/jeux/pilote/code (v1) ou data/jeux/pilote/code-v2 (v2)")
     parser.add_argument("--jeu", choices=("v1", "v2", "v3"), default="v1")
     parser.add_argument("--splits", default="train,dev,test", help="côtés joués (F3 : train,dev suffisent à l'imitation)")
+    parser.add_argument("--familles", default=None, help="familles jouées, séparées par des virgules (toutes par défaut)")
     parser.add_argument("--traits", default="", help="traits de l'état ajoutés (`code_etat.TRAITS`), séparés par des virgules")
     parser.add_argument("--variantes-ordre", type=int, default=0,
                         help="pour chaque tâche d'ordre du train, jusqu'à N variantes (deux autres appels échangés : `variantes_d_ordre`)")
@@ -470,6 +471,8 @@ def main() -> None:
     splits = tuple(arguments.splits.split(","))
     taches = preparer(arguments.jeu, graphe="graphe" in traits, erreurs="erreurs" in traits, splits=splits)
     taches = [t for t in taches if t["split"] in splits]
+    if arguments.familles:
+        taches = [t for t in taches if t["famille"] in set(arguments.familles.split(","))]
     _ETAT["traits"] = traits
     if arguments.variantes_ordre:
         variantes = variantes_d_ordre(_ETAT["index"], taches, arguments.variantes_ordre)

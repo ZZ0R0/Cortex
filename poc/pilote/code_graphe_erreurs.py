@@ -50,7 +50,8 @@ SORTES_DE_NOTE = ("hypothèse", "étape", "valeur_retenue", "à_vérifier")
 CLES_DE_NOTE = ("nom", "valeur", "ancien", "nouveau", "appelants", "enveloppe", "fichiers", "fonction_fautive", "décision", "premier",
                 "second", "rang", "opérateur", "texte", "argument", "négation")
 RANGS_DE_CLE = 4                                   # argument#1 … argument#4
-PAIRES_MAX = 3                                     # paires clé=valeur au plus dans une note du pilote (les solveurs en écrivent 1 à 4)
+PAIRES_MAX = 4                                     # paires clé=valeur au plus dans une note du pilote (les solveurs en écrivent 1 à 4 ;
+#                                                    l'ordre : `premier=source rang=1 second=cible rang=2`, une clé peut revenir)
 NOTES_LUES = 8                                     # notes d'un cadre reliées à son but (les dernières)
 ERREURS_LUES = 3                                   # erreurs d'un cadre reliées à son but (`controles.TESTS_TRACES` = 3)
 LOCALES_LUES = 12                                  # valeurs locales ajoutées par erreur (20 écrites au plus)
@@ -243,15 +244,32 @@ class ConstructeurErreurs(ConstructeurTypee):
             cands = [Candidat(("fin",), symbole="mot:FIN")]
             if len(m.get("paires", [])) < PAIRES_MAX:
                 for cle in cles_de_note_etendues():
-                    if cle in m.get("cles", []):
-                        continue
                     base, rang = role_et_rang(cle)
-                    if self.valeurs_d_un_mot(cle):
+                    if self.valeurs_de_note(cle):
                         cands.append(Candidat(("clé", cle), symbole=f"clé:{base}", rang=rang))
             return Decision("clé", cands)
         if ph == 3:
-            return Decision("valeur", self.valeurs_d_un_mot(m["cle"]), f"clé:{role_et_rang(m['cle'])[0]}")
+            return Decision("valeur", self.valeurs_de_note(m["cle"]), f"clé:{role_et_rang(m['cle'])[0]}")
         return None
+
+    def valeurs_de_note(self, cle: str) -> list[Candidat]:
+        """Les valeurs qu'une note peut porter pour cette clé, sans blanc, dans l'ordre qui survit à la borne `CANDIDATS_MAX` : les valeurs du
+        but, les NOMS des nœuds visibles (`mot:nom` : la fonction examinée, l'argument retiré…), les constantes du train (`val:clé=valeur`), puis
+        les attributs visibles. (Les constantes d'abord — l'ordre de `Constructeur.valeurs` — poussaient les noms visibles hors des 384 places :
+        444 notes de réparation et 129 de faute exclues des démonstrations du 2 novembre à 04 h.)"""
+        if not hasattr(self, "_valeurs_de_note"):
+            self._valeurs_de_note = {}
+        if cle in self._valeurs_de_note:
+            return self._valeurs_de_note[cle]
+        from pilote.code_etat import CANDIDATS_MAX, _BLANC
+        sortie = [Candidat(("valeur", texte), element=k, texte=texte) for _, texte, k in self.etat.valeurs]
+        visibles = self._valeurs_des_visibles()
+        sortie += [c for c in visibles if c.symbole == "mot:nom"]
+        sortie += [Candidat(("valeur", texte), symbole=f"val:{cle}={texte}", texte=texte) for texte in self.v.constantes.get(cle, [])]
+        sortie += [c for c in visibles if c.symbole != "mot:nom"]
+        sortie = [c for c in sortie if c.texte is not None and not _BLANC.search(c.texte)]
+        self._valeurs_de_note[cle] = sortie[:CANDIDATS_MAX]
+        return self._valeurs_de_note[cle]
 
     def choisir(self, i: int) -> None:
         if not self._en_note():
@@ -266,7 +284,6 @@ class ConstructeurErreurs(ConstructeurTypee):
                 m["phase"] = 4
             else:
                 m["cle"] = c.cle[1]
-                m.setdefault("cles", []).append(c.cle[1])
                 m["phase"] = 3
             return
         if m["phase"] == 3:
