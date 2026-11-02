@@ -475,6 +475,16 @@ def juger_commits(bilans: list[dict], k_mesures=K_MESURES, processus: int = 4) -
     return sortie
 
 
+def garde_log_proba(bilan: dict, k: int) -> dict:
+    """La règle sans apprentissage : parmi les k premiers essais dont le filtre est vert, celui dont la trajectoire a la plus forte
+    log-probabilité (somme des décisions tirées) ; aucun vert → l'essai 0. Exemple (`cea8c10 setup.py`, « Increment version to 0.2.1 ») :
+    verts 0 (−15,5), 1 (−29,7), 2 (−3,0, `'0.1'`), 4, 6 (−4,9, `'0.2.1'`), 7 (−4,4) → l'essai 2, faux."""
+    verts = [e for e in bilan["essais"][:k] if e["filtre"]["ok"]]
+    if not verts:
+        return bilan["essais"][0]
+    return max(verts, key=lambda e: sum(e.get("log-probas") or [0.0]))
+
+
 def relire(chemin: Path, k_mesures=K_MESURES) -> dict:
     """La lecture d'une mesure (pas 4) : le résumé par fichier refait, puis, croisé avec la borne (`pilote.kessais-borne.json`), où le réessai
     GAGNE (un fichier non trivial dont l'essai 0 est faux et un autre des K a l'arbre d'après : la valeur était visible, le tirage ne la
@@ -496,6 +506,7 @@ def relire(chemin: Path, k_mesures=K_MESURES) -> dict:
             "un essai juste parmi K (filtre parfait)": len(justes),
             "dont l'essai 0 est faux (gagné par le réessai avec un filtre parfait)": sum(not b["essais"][0]["juge"]["ast identique"] for b in justes),
             "gardé juste avec le filtre de la mesure": sum(b["essais"][garde(b, k)]["juge"]["ast identique"] for b in non_triviaux),
+            "gardé juste, filtre puis la plus forte log-probabilité": sum(garde_log_proba(b, k)["juge"]["ast identique"] for b in non_triviaux),
             "justes parmi les fichiers couverts par la borne": sum(bool(couverts.get(b["id"], {}).get("couvert")) for b in justes),
             "justes hors borne (la borne se trompe)": [b["id"] for b in justes if b["id"] in couverts and not couverts[b["id"]]["couvert"]]}
     sortie["fichiers non triviaux couverts par la borne"] = sum(bool(couverts.get(b["id"], {}).get("couvert")) for b in non_triviaux)

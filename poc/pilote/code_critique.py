@@ -44,6 +44,7 @@ Lancement : `cd poc && ./lancer.sh ../.venv/bin/python -m pilote.code_critique -
 from __future__ import annotations
 
 import argparse
+import functools
 import glob
 import hashlib
 import json
@@ -69,7 +70,9 @@ def empreinte(texte: str) -> str:
     return hashlib.sha256(texte.encode("utf-8")).hexdigest()[:16]
 
 
+@functools.lru_cache(maxsize=4096)
 def arbre(texte: str) -> str | None:
+    """`code_commits.arbre`, gardé en mémoire (l'accord des K essais relit les mêmes textes K fois)."""
     from pilote.code_commits import arbre as arbre_
     return arbre_(texte)
 
@@ -115,15 +118,16 @@ def traits_du_tirage(e: dict, essais: list[dict]) -> list[float]:
 
 
 N_RENDU, N_TRAJ, N_TIRAGE = 11, 6 + len(SORTES), 6
-N_TRAITS = N_RENDU + N_TRAJ + N_TIRAGE + 3
+N_TRAITS = N_RENDU + N_TRAJ + N_TIRAGE + 4
 
 
-def traits_d_un_essai(message: str | None, avant: str | None, e: dict, essais: list[dict] | None) -> np.ndarray:
-    """Le vecteur d'un essai : rendu, trajectoire, tirage, puis trois drapeaux « présent » (rendu, tirage, trajectoire)."""
+def traits_d_un_essai(message: str | None, avant: str | None, e: dict, essais: list[dict] | None, source: str | None = None) -> np.ndarray:
+    """Le vecteur d'un essai : rendu, trajectoire, tirage, puis trois drapeaux « présent » (rendu, tirage, trajectoire) et la source
+    (1 pour Cortex : l'étiquette y est le filtre pytest, pas l'arbre identique)."""
     a_rendu = message is not None and avant is not None and e.get("rendu") is not None
     a_tirage = essais is not None and "log-probas" in e
     v = (traits_du_rendu(message, avant, e["rendu"]) if a_rendu else [0.0] * N_RENDU) + traits_de_trajectoire(e) + \
-        (traits_du_tirage(e, essais) if a_tirage else [0.0] * N_TIRAGE) + [float(a_rendu), float(a_tirage), 1.0]
+        (traits_du_tirage(e, essais) if a_tirage else [0.0] * N_TIRAGE) + [float(a_rendu), float(a_tirage), 1.0, float(source == "cortex")]
     return np.asarray(v, dtype=np.float32)
 
 
@@ -157,10 +161,11 @@ def exemples_des_kessais(chemins: list[Path]) -> list[dict]:
             cote = cote_du_critique(cle, b["split"])
             for e in b["essais"]:
                 sortie.append({"mesure": mesure, "source": b.get("source"), "cle": cle, "fichier": b["id"], "côté": cote, "i": e["i"],
-                               "x": traits_d_un_essai(b["message"], b["avant"], e, b["essais"]), "y": etiquette(b, e),
+                               "x": traits_d_un_essai(b["message"], b["avant"], e, b["essais"], b.get("source")), "y": etiquette(b, e),
                                "identique": int(bool(e["juge"]["ast identique"])), "trivial": bool(e["juge"].get("trivial")),
                                "filtre": e["filtre"].get("ok"), "pytest": bool(e["filtre"].get("pytest")),
-                               "texte": empreinte(e["rendu"]), "compile": bool(e["juge"]["compile"]), "avec pytest": bool(b.get("avec pytest"))})
+                               "texte": empreinte(e["rendu"]), "compile": bool(e["juge"]["compile"]), "avec pytest": bool(b.get("avec pytest")),
+                               "lp": float(sum(e.get("log-probas") or [0.0]))})
     return sortie
 
 
@@ -180,7 +185,7 @@ def exemples_externes(chemins_commits: list[Path], chemins_p5: list[Path]) -> li
                  "verdict rendu": b.get("verdict rendu"), "refusées": b.get("refusées"), "impasse": b.get("impasse"),
                  "exception": b.get("exception"), "profondeur max": b.get("profondeur max", 0)}
             sortie.append({"mesure": Path(chemin).name, "source": source, "cle": cle, "fichier": b["id"], "côté": cote_du_critique(cle, b["split"]),
-                           "i": 0, "x": traits_d_un_essai(b["message"], b["avant"], e, None), "y": int(bool(b.get("ast identique"))),
+                           "i": 0, "x": traits_d_un_essai(b["message"], b["avant"], e, None, source), "y": int(bool(b.get("ast identique"))),
                            "externe": True})
     for chemin in chemins_p5:
         with open(chemin, "rb") as f:
@@ -273,13 +278,13 @@ def par_fichier(exemples: list[dict], scores: np.ndarray) -> dict[tuple, list[tu
     return groupes
 
 
-def pytest_jusqu_au_vert(essais: list[tuple[dict, float]], ordre: list[int]) -> tuple[int, bool]:
+def pytest_jusqu_au_vert(essais: list[tuple[dict, float]], ordre: list[int], seuil: float | None = None) -> tuple[int, bool]:
     """Les pytest lancés en essayant les propositions dans `ordre` jusqu'au premier filtre vert : un texte déjà essayé ou qui ne compile
-    pas ne coûte rien. Rend (pytest lancés, vert trouvé)."""
+    pas ne coûte rien ; avec `seuil`, une proposition notée sous le seuil n'est pas essayée. Rend (pytest lancés, vert trouvé)."""
     vus, lances = set(), 0
     for k in ordre:
         x = essais[k][0]
-        if not x["compile"] or x["texte"] in vus:
+        if not x["compile"] or x["texte"] in vus or (seuil is not None and essais[k][1] < seuil):
             continue
         vus.add(x["texte"])
         lances += 1
@@ -288,7 +293,17 @@ def pytest_jusqu_au_vert(essais: list[tuple[dict, float]], ordre: list[int]) -> 
     return lances, False
 
 
-def mesurer(exemples: list[dict], scores: np.ndarray, seuil: float | None = None) -> dict:
+def seuil_de_garde(exemples: list[dict], scores: np.ndarray) -> float:
+    """Le plus haut seuil qui garde TOUS les fichiers verts de Cortex de ces exemples (le dev) : pour chaque fichier vert, la meilleure note
+    d'un de ses essais verts ; le seuil est la plus basse de ces notes."""
+    meilleures = {}
+    for x, s in zip(exemples, scores):
+        if x["source"] == "cortex" and x["avec pytest"] and x["filtre"] and x["compile"]:
+            meilleures[x["fichier"]] = max(meilleures.get(x["fichier"], -np.inf), float(s))
+    return min(meilleures.values()) if meilleures else -np.inf
+
+
+def mesurer(exemples: list[dict], scores: np.ndarray, seuil: float | None = None, garde: float | None = None) -> dict:
     """Les mesures d'un côté (voir l'en-tête) ; `seuil` : celui du dev (sinon choisi ici au meilleur F1)."""
     y = np.asarray([x["y"] for x in exemples])
     sortie = {"essais": len(exemples), "positifs": int(y.sum()), "aire ROC": aire_roc(scores, y)}
@@ -319,6 +334,13 @@ def mesurer(exemples: list[dict], scores: np.ndarray, seuil: float | None = None
             premier_compile(g)["identique"] and not premier_compile(g)["trivial"] for g in cpf)
         sortie["CommitPackFT : arbre identique non trivial, critique (le mieux noté)"] = sum(
             max(g, key=lambda t: t[1])[0]["identique"] and not max(g, key=lambda t: t[1])[0]["trivial"] for g in cpf)
+        def meilleur_filtre(g, cle):          # parmi ceux que le filtre « compile et diffère » laisse passer, le meilleur selon `cle`
+            passent = [(x, s) for x, s in g if x["filtre"]] or g
+            return max(passent, key=cle)[0]
+        sortie["CommitPackFT : arbre identique non trivial, critique parmi ceux qui passent le filtre"] = sum(
+            meilleur_filtre(g, lambda t: t[1])["identique"] for g in cpf)
+        sortie["CommitPackFT : arbre identique non trivial, règle log-probabilité parmi ceux qui passent le filtre"] = sum(
+            meilleur_filtre(g, lambda t: t[0]["lp"])["identique"] for g in cpf)
         sortie["CommitPackFT : arbre identique non trivial, un essai parmi K (filtre parfait)"] = sum(
             any(x["identique"] and not x["trivial"] for x, _ in g) for g in cpf)
         sortie["CommitPackFT : fichiers"] = len(cpf)
@@ -330,6 +352,10 @@ def mesurer(exemples: list[dict], scores: np.ndarray, seuil: float | None = None
         sortie["Cortex : verts (ordre des tirages · ordre du critique)"] = [sum(v for _, v in tirage), sum(v for _, v in crit)]
         sortie["Cortex : pytest lancés (ordre des tirages · ordre du critique)"] = [sum(n for n, _ in tirage), sum(n for n, _ in crit)]
         sortie["Cortex : pytest lancés sur les fichiers verts (tirages · critique)"] = [sum(n for n, v in tirage if v), sum(n for n, v in crit if v)]
+        if garde is not None:
+            filtre = [pytest_jusqu_au_vert(g, sorted(range(len(g)), key=lambda k: -g[k][1]), garde) for g in cortex]
+            sortie["Cortex : critique comme garde (seuil du dev)"] = {"seuil": garde, "verts": sum(v for _, v in filtre),
+                                                                     "pytest lancés": sum(n for n, _ in filtre)}
     return sortie
 
 
@@ -355,16 +381,18 @@ def main() -> None:
               "exemples externes à l'entraînement": sum(x["côté"] == "entraînement" for x in externes),
               "commits par côté": partage, "paramètres": sum(p.numel() for p in reseau.parameters()), "traits": N_TRAITS}
     dev = [x for x in exemples if x["côté"] == "dev"]
-    m_dev = mesurer(dev, noter(reseau, moyenne, ecart, dev))
+    notes_dev = noter(reseau, moyenne, ecart, dev)
+    garde = seuil_de_garde(dev, notes_dev)
+    m_dev = mesurer(dev, notes_dev, garde=garde)
     resume["dev"] = m_dev
     for cote in ("entraînement", "test"):
         xs = [x for x in exemples if x["côté"] == cote]
-        resume[cote] = mesurer(xs, noter(reseau, moyenne, ecart, xs), m_dev["seuil"])
+        resume[cote] = mesurer(xs, noter(reseau, moyenne, ecart, xs), m_dev["seuil"], garde)
     for cote in ("dev", "test"):        # par source et par mesure
         for source in ("cortex", "commitpackft"):
             xs = [x for x in exemples if x["côté"] == cote and x["source"] == source]
             if xs:
-                resume[f"{cote} · {source}"] = mesurer(xs, noter(reseau, moyenne, ecart, xs), m_dev["seuil"])
+                resume[f"{cote} · {source}"] = mesurer(xs, noter(reseau, moyenne, ecart, xs), m_dev["seuil"], garde)
     resume["secondes"] = round(time.perf_counter() - debut)
     nom = arguments.sortie or MESURES / f"pilote.kessais-critique{'-externes' if arguments.externes else ''}"
     Path(f"{nom}.json").write_text(json.dumps(resume, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
