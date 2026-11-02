@@ -524,6 +524,14 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    `poc/data/mesures/tuteurs/<partie>-<n>.json` ; huit agents Opus lancés à 22 h 15 (G1–G8, worktrees, ≤ 2 processus, attente si < 10 Go
    libres), plus C0 + C1 (successions, types). Mesuré avant : après `v = re.match(...)` → `.group` 88 % ; `Popen` → `.communicate` 68 % ;
    `.encode()` → `.decode` 74 % (15 805 fichiers).
+   **C0 + C1 faits (2 novembre, 22 h 50 ; `2026-11-02-plan-code-c0-c1-successions-types.md`, commits c2f9bda → 24e6197 ; `poc/connaissance/
+   arbres.py`, `successions.py`, `typage.py`, 7 tests)** : C0 = 3,6 M de successions comptées côté train (46 582 fichiers ; arbres relus par
+   `node_lines` en 28 s), base `poc/data/connaissance/successions/successions.rkyv` (88 Mo, 200 511 contextes, 509 925 liens `suivi_de`) ;
+   couverture top-1 / 5 / 20 sur CommitPackFT test : instruction suivante 41,8 / 78,4 / 92,7 % (grammaire sans ordre 4 / 20 / 80 au niveau du
+   type d'instruction), usage d'une variable 39,6 / 66,9 / 81,7, méthode après méthode 37,1 / 61,8 / 79,6 ; l'ordre 2 n'apporte que 0 à 5
+   points. C1 = typeshed de Pylance (752 modules stdlib, 4 425 tiers) + 13 091 modules tiers relus, base `types.rkyv` (134 Mo, 665 026 faits) ;
+   **appels typés 51,4 / 52,7 % CommitPackFT, 73,6 % Cortex (cible 80 non tenue)** — objets de type inconnu 21–25 %, imports inconnus 8–9 %.
+   C0 + C1 quand le type est connu (35–47 % des cas) : attestés puis type 43,8 / 79,9 / 87,8 % (type seul sans ordre 4,2 / 20,1 / 58,8).
    **M1 et M2 mesurés
    (`2026-11-01-mesures-couverture-familles.md`, `poc/mesures/couverture_code.py`, `familles_commits.py`, 9 tests)** : valeurs neuves
    atteignables sans lettre libre (portée, bibliothèque, copie de forme, message, nom nouveau) **80,4 % dev / 81,6 % test / 78,8 % Cortex
