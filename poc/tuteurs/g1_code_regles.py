@@ -1425,6 +1425,9 @@ def compter_33(F: Fichier, C: Comptes) -> None:
             C.ajouter("33", [("méthode", f.name)], signature(f))
 
 
+SIGNATURES_MAX = 20     # les signatures comptées gardées (`__init__` en a des milliers)
+
+
 def tuteur_signature(contexte: dict) -> list[Option]:
     """Cas 33 : redéfinir `run` dans une sous-classe → la signature du parent d'abord (exact, par l'héritage : la classe du fichier ou
     de la bibliothèque, lue dans takalaya par `hérite→`, de la plus proche à la plus lointaine), puis les signatures que ce nom de
@@ -1433,7 +1436,7 @@ def tuteur_signature(contexte: dict) -> list[Option]:
     for i, s in enumerate(contexte["parents"]):
         sortie[s] = 2.0 - 0.01 * i
     d = melange([_c("33", ("méthode", contexte["méthode"]))])
-    for s, p in d.items():
+    for s, p in sorted(d.items(), key=lambda kv: -kv[1])[:SIGNATURES_MAX]:
         sortie.setdefault(s, p)
     src = "types" if contexte["parents"] else "comptes"
     return options_de(sortie, src)
@@ -1441,7 +1444,8 @@ def tuteur_signature(contexte: dict) -> list[Option]:
 
 def temoin_signature(contexte: dict) -> list[Option]:
     """Le témoin du cas 33 : les signatures du nom de méthode dans le corpus, par compte, sans regarder les parents."""
-    return options_de(melange([_c("33", ("méthode", contexte["méthode"]))]), "comptes")
+    d = melange([_c("33", ("méthode", contexte["méthode"]))])
+    return options_de(dict(sorted(d.items(), key=lambda kv: -kv[1])[:SIGNATURES_MAX]), "comptes")
 
 
 # ═══════════════════════════════ cas 34 : les attributs de self ═══════════════════════════════

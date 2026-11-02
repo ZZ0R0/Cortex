@@ -23,6 +23,8 @@ from tuteurs import Option
 from tuteurs.g1_code_regles import NATIFS, melange, options_de
 
 DEBUT, FIN = "⟨début⟩", "⟨fin⟩"
+RECENTS = 30           # cas 27 : les occurrences de noms juste avant la lecture (la récence)
+NATIFS_GARDES = 60     # cas 27 : les natifs offerts (les plus lus au train), plus ceux déjà écrits dans le fichier
 ROLES_SANS_FIN = ("commentaire", "dans")       # un rôle de mise en forme ou de rangement : pas un pas d'écriture
 
 
@@ -272,25 +274,29 @@ class Portee:
         debuts, textes = self.occurrences_du_fichier(int(A.fichier[n]))
         k = bisect.bisect_left(debuts, int(A.debut[n]))
         avant = Counter(textes[:k])
+        recents = Counter(textes[max(0, k - RECENTS):k])
         fichier = Counter(textes)
         courant = A.nom(int(n))
         fichier[courant] -= 1
-        return {"visibles": noms, "avant": avant, "fichier": +fichier, "natifs": frequences_natifs}
+        return {"visibles": noms, "avant": avant, "récents": recents, "fichier": +fichier, "natifs": frequences_natifs}
 
 
 def tuteur_portee(contexte: dict) -> list[Option]:
     """Cas 27 : quel nom lire ici ? Exact d'abord : seuls les noms que takalaya voit depuis ce nœud (`visible_names` : la portée
     locale, les portées englobantes sans le corps des classes, le fichier, ses imports) et les natifs de Python ; un nom local cache le
-    même nom d'un étage plus loin. Puis les comptes : les noms déjà écrits plus haut dans le fichier, l'étage le plus proche d'abord ;
-    les natifs par leur fréquence dans le corpus d'entraînement."""
+    même nom d'un étage plus loin. Puis les comptes : les noms déjà écrits plus haut dans le fichier,
+    l'étage le plus proche d'abord (la récence — les 30 dernières occurrences — essayée sur le dev, retirée : −1 point à 1) ; les
+    natifs : les 60 plus lus au train et ceux déjà écrits dans le fichier, par leur
+    fréquence."""
     avant = contexte["avant"]
     nat = contexte["natifs"]
     total = sum(nat.values()) or 1
     sortie = {}
     for nom, etage in contexte["visibles"].items():
         sortie[nom] = math.log1p(avant.get(nom, 0)) + 1.0 / (1 + etage)
+    frequents = {x for x, _ in nat.most_common(NATIFS_GARDES)} if nat else NATIFS
     for nom in NATIFS:
-        if nom not in sortie:
+        if nom not in sortie and (nom in frequents or avant.get(nom, 0)):
             sortie[nom] = math.log1p(avant.get(nom, 0)) + 0.05 + 0.5 * nat.get(nom, 0) / total
     return options_de(sortie, "schéma")
 

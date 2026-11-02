@@ -346,11 +346,16 @@ def commande_mesurer(cas_voulus: set[str] | None = None) -> None:
                        egal=_membre)
         r_tout = mesurer_un("9 paires (tout élément)", g.tuteur_paires, {"éléments les plus fréquents": g.temoin_paires}, par,
                             egal=_membre)
+        fortes = cotes("9", filtre=lambda c, a: (c["sorte"], c["élément"]) in cat and cat[(c["sorte"], c["élément"])][0][1] >= 0.3
+                       and cat[(c["sorte"], c["élément"])][0][2] >= 10)
+        r_fortes = mesurer_un("9 paires (paires fortes : P ≥ 0,3 et lift ≥ 10)", g.tuteur_paires,
+                              {"éléments les plus fréquents": g.temoin_paires}, fortes, egal=_membre)
         extraits = {f"{k[0]}:{k[1]}": [(b, round(p, 3), round(l, 1), n) for b, p, l, n in v[:5]] for k, v in cat.items()
                     if k[1] in ("acquire", "setUp", "open", "connect", "start", "begin", "__enter__", "mkdtemp", "Popen", "cursor",
                                 "setUpClass", "urlopen", "socket", "fork", "lock")}
         concrets["9"] = cas_concret(g.tuteur_paires, declencheurs.get("cpft-test", []), rng)
         ecrire(9, "les paires qui vont ensemble", r, {"tout élément (A sans partenaire compris)": r_tout,
+                                                       "paires fortes (premier partenaire P ≥ 0,3 et lift ≥ 10)": r_fortes,
                                                        "déclencheurs au catalogue": len(cat), "cas concret": concrets["9"],
                                                        "extraits du catalogue (B, P(B après A | A), lift, portées)": extraits})
 
@@ -416,6 +421,8 @@ def commande_mesurer(cas_voulus: set[str] | None = None) -> None:
     if voulu("31"):
         r = mesurer_un("31 code réel (fausses alertes)", g.tuteur_muter_ou_rendre, {"tel quel d'abord": g.temoin_muter_ou_rendre},
                        cotes("31"))
+        alertes = Counter(e.contexte["méthode"] + " (" + e.contexte["place"] + ")" for e in cotes("31").get("cpft-test", [])
+                          if max(g.tuteur_muter_ou_rendre(e.contexte), key=lambda o: o.score).valeur != "tel quel")
         r_mut = {}
         for mut in ("sorted→sort", "x = x.m()→x.m()", "x.m()→x = x.m()"):
             r_mut[mut] = mesurer_un(f"31 mutation {mut}", g.tuteur_muter_ou_rendre, {"tel quel d'abord": g.temoin_muter_ou_rendre},
@@ -425,7 +432,8 @@ def commande_mesurer(cas_voulus: set[str] | None = None) -> None:
         concrets["31"] = cas_concret(g.tuteur_muter_ou_rendre, tout_mut.get("cpft-test", []), rng,
                                      filtre=lambda e: e.contexte["mutation"] == "x.m()→x = x.m()")
         ecrire(31, "muter ou rendre (erreurs fabriquées : réparation)", r_tm,
-               {"code réel (attendu « tel quel » : 1 − fausses alertes)": r, "par mutation": r_mut, "cas concret": concrets["31"]})
+               {"code réel (attendu « tel quel » : 1 − fausses alertes)": r, "par mutation": r_mut, "cas concret": concrets["31"],
+                "fausses alertes de cpft-test, par méthode (les 15 premières)": dict(alertes.most_common(15))})
 
     if voulu("33"):
         par = cotes("33", filtre=lambda c, a: bool(c["parents"]))
