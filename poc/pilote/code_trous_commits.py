@@ -113,6 +113,7 @@ def trous_d_un_fichier(monde, base: str, fi: int, paquet: dict, stats: Counter) 
         apres = arbre_du_texte(f["chemin"], paquet["apres"])
     A, P = avant.noeuds, apres.noeuds
     paires = apparier(avant, apres)                      # id d'après → id d'avant
+    vers_apres = {a: p for p, a in paires.items()}       # id d'avant → id d'après
     valeurs = valeurs_situees(avant, apres, paires)
     role_de_p = {e: r for x in apres.prefixe for r, e in P[x].parties}
     role_de_a = {e: r for x in avant.prefixe for r, e in A[x].parties}
@@ -156,6 +157,12 @@ def trous_d_un_fichier(monde, base: str, fi: int, paquet: dict, stats: Counter) 
     for (pa, role, y), vs in groupes.items():
         # le site dans l'avant : le parent apparié, le nœud X au même rôle s'il existe
         x = next((e for r, e in A[pa].parties if r == role), None)
+        if x is not None and vers_apres.get(x, y) != y:
+            # le nœud d'avant à ce rôle (rang compris) est encore dans l'après, apparié à un autre nœud : Y a été INSÉRÉ avant lui (la
+            # liste a glissé d'un rang), il ne le remplace pas. Exemple : une instruction ajoutée en tête d'un corps de fonction ; l'ancienne
+            # première instruction est toujours là, au rang 1. La retirer ferait un trou faux (et lui ferait porter une cible qui n'est pas la sienne).
+            stats["insertion : nœud d'avant au même rang conservé"] += len(vs)
+            x = None
         fonction = pa if A[pa].est_calque else A[pa].calque
         if fonction is None or not (A[fonction].est_calque and A[fonction].type == "fonction"):
             for _ in vs:
@@ -322,6 +329,7 @@ def resumer(enregs: list[dict]) -> dict:
                      "arbre identique": sum(t[modele].get("arbre identique", False) for t in trous),
                      "valeurs dans un trou": len(vals), "produites à leur place": sum(v["à sa place"] for v in vals),
                      "écrites dans le trou": sum(v["écrite"] for v in vals),
+                     "trous dont toutes les valeurs sont produites": sum(1 for t in trous if t[modele]["valeurs"] and all(v["à sa place"] for v in t[modele]["valeurs"])),
                      "fichiers dont toutes les valeurs en trou sont produites": fichiers_tout,
                      "par sorte de valeur (valeurs, à leur place, écrites)": {k: v for k, v in sorted(par_sorte.items(), key=lambda x: -x[1][0])},
                      "voie": dict(Counter(t[modele].get("voie") for t in trous))}

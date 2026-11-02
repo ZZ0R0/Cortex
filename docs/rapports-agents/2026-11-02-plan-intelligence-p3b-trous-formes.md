@@ -133,6 +133,123 @@ tableaux compressés : **5 Ko par trou** (F4 : 76 Ko, non compressé).
 | test | 4 988 | 12 184 | 47 904 | 3 944 (79,1 %) | 46 s | 25 Mo |
 | train-a (les trous de F4) | 99 986 (14 exclus : une décision sans candidat juste, comme F4) | 239 756 | 961 869 | 78 367 (78,4 %) | 29 min (machine chargée) | 538 Mo |
 
+### 2.3 — La variante « scindée »
+
+**Ce qui n'allait pas dans les démonstrations de 2.2.** Dans un pas 1, les décisions de construction de F4 (type de la racine, attributs,
+enfants) ne suivent la décision « forme » que si la démonstration répond ⟨construire⟩, c'est-à-dire pour les 21 % de trous dont la forme juste
+n'est pas proposée — les plus gros. Le constructeur n'apprend donc presque que sur des trous de 7 à 12 nœuds, et en boucle fermée, quand le
+pilote répond ⟨construire⟩ sur un petit trou, il construit mal : **squelette juste par la voie ⟨construire⟩ 2,1 % au dev** (F4 sur les mêmes
+trous : 12,5 %).
+
+**La variante scindée** (`code_trous_formes.scinder`, option `--scinde` de la mesure et des commits) : chaque pas 1 devient deux suites de
+décisions sur le même calque — (1a) la décision « forme » seule ; (1b) les décisions de construction de F4 pour TOUS les trous, comme une
+suite à part (le décodeur repart de zéro). En boucle fermée, si (1a) répond ⟨construire⟩, (1b) est jouée par un décodeur neuf. Les
+démonstrations scindées (`train-as`, `-bs`, `-cs`, `devs`, `tests`) sont réécrites depuis les compactes en 5 min à 4 ouvriers : 339 742 pas
+pour 100 000 trous au lieu de 239 756.
+
+## 3. La courbe : taille du réseau × nombre de trous
+
+### 3.1 — Ce qu'on mesure, sur un cas
+
+Le juge est celui de F4 (`code_trous_mesurer`) : le pilote joue seul les trois pas du trou, puis on compare.
+
+- **squelette juste** : l'arbre posé a les types, attributs et rôles du corrigé. Sur `if ⟨TROU⟩:` dont le corrigé est `geohash is not DEFAULT`,
+  `geohash is not None` a un squelette faux (une `comparaison` dont la droite est un `littéral` au lieu d'un `nom`) ;
+- **arbre identique** : squelette juste ET chaque feuille au bon texte (`geohash`, `DEFAULT`) ;
+- **règle « premier candidat »** : même squelette que le modèle, mais au pas 3 la feuille prend la valeur du premier candidat de copie au lieu du
+  choix appris (le témoin de F4) ;
+- **oracle** : le squelette du corrigé est posé, seul le choix des feuilles est joué — mesure le pas 2 et le pas 3 seuls ;
+- **feuilles par origine** (à l'oracle) : la part des feuilles au bon texte selon d'où vient la valeur du corrigé — **portée** (un nom défini
+  et visible au trou : `geohash`), **copie** (une valeur prise dans un sous-arbre de même forme ailleurs), **import**, **nom nouveau**.
+
+Les témoins (même juge, mêmes 4 466 trous du dev et 4 988 du test) : **F4 `g2m`** (1,96 M paramètres, 100 000 trous, squelette deviné) arbre
+identique **24,2 / 20,4 %**, squelette juste 43,4 / 40,5 % ; règle de F4 25,1 / 20,5 (25,7 / 21,2 est son « sans lettre libre », le chiffre que cite le rapport de F4) ; **borne** (trous reconstructibles sans lettre libre,
+P3) **94,9 / 95,1 %**. Le contrôle : refait trou par trou sur le fichier de F4 (`trous-graphe.pilote-trous-g2m.*.trous.jsonl`), le `g2m` de F4
+donne bien 24,2 / 20,4.
+
+### 3.2 — Les chiffres (dev / test)
+
+| modèle | paramètres | trous d'entraînement | squelette juste | arbre identique | règle | oracle : identique | voie forme | juste par la forme | juste par ⟨construire⟩ |
+|---|---|---|---|---|---|---|---|---|---|
+| F4 `g2m` (témoin) | 1,96 M | 100 000 | 43,4 / 40,5 | 24,2 / 20,4 | 25,1 / 20,5 | 36,2 / 30,2 | — | — | — |
+| P3-b `g2m` | 1,96 M | 100 000 | 44,4 / 40,2 | 26,1 / 19,8 | 26,8 / 20,4 | 38,0 / 31,2 | 71,5 / 70,8 | 61,2 / 55,5 | 2,1 / 2,8 |
+| P3-b `g2m` scindé | 1,96 M | 100 000 | **47,2 / 45,1** | **26,0 / 21,0** | 26,6 / 21,3 | 37,3 / 31,7 | 69,4 / 69,9 | 62,4 / 58,8 | 12,9 / 13,4 |
+
+(Lignes `g2m` 300 000 et `g8m` 100 000 / 300 000 : entraînements en cours, voir le journal.)
+
+Par tranche de taille du trou, `g2m` scindé contre F4 (dev ; test entre parenthèses) — squelette juste : 1–3 nœuds 66,5 contre 62,2 (63,3
+contre 59,7) ; 4–6 nœuds 28,4 contre 25,4 (30,2 contre 24,5) ; 7–12 nœuds 6,8 contre 3,4 (8,4 contre 2,4). Arbre identique : 1–3 41,5 contre
+38,6 (33,4 contre 33,0) ; 4–6 6,8 contre 6,5 (8,2 contre 7,1) ; 7–12 0,9 contre 0,5 (0,9 contre 0,4).
+
+Feuilles justes par origine, à l'oracle (`g2m` scindé, dev ; F4 entre parenthèses) : portée 65,2 % (62,6), copie 28,5 % (24,0 ; règle
+34,7, sans copie 15,8), import 23,0 % (19,2), nom nouveau 55,9 % (55,9). Écart entre train et dev sur les décisions (meilleure époque) : 1,8 point
+(87,3 contre 85,4 %) : pas de mémorisation. Coût : 141 ms par trou en médiane (processeur, un fil), comme F4 (134).
+
+### 3.3 — Ce que ça dit déjà
+
+- **La copie de forme rend le squelette plus souvent juste : +3,8 points au dev, +4,6 au test** (scindé), surtout sur les trous de 4 à 12
+  nœuds, ceux que F4 devinait mal. Mais **l'arbre identique ne suit qu'à moitié : +1,8 au dev, +0,6 au test**. Les squelettes gagnés sont ceux
+  des gros trous, dont les feuilles (3 à 8 par trou) sont rarement toutes justes : à 4–6 nœuds, 28 % de squelettes justes donnent 7 %
+  d'arbres identiques.
+- **Le choix de la forme est le maillon faible de la voie « forme »** : quand la forme juste est parmi les 28 proposées (3 560 trous du dev),
+  le pilote la pointe 1 934 fois (54 %), pointe une autre forme 875 fois, répond ⟨construire⟩ 751 fois (151 justes). Le témoin « première forme
+  proposée » fait 35,2 % de squelettes justes : le choix appris le bat de 12 points, mais reste à 17 points du plafond de 79,7 %.
+- La règle « premier candidat » égale ou bat encore le choix appris au pas 3 (26,6 contre 26,0) : comme dans F4.
+
+## 4. Le transfert vers les vrais commits (le bon endroit donné)
+
+### 4.1 — Ce qu'on mesure, sur un cas
+
+Une **valeur neuve** d'un commit (M1, `mesures.couverture_code.valeurs_situees`) est un texte qui apparaît dans le fichier d'après sur un nœud
+créé ou renommé par le commit. Exemple (CommitPackFT) : `parser.add_argument("--n", type=int)` devient `parser.add_argument("--n", type=int,
+default=10)` ; les valeurs neuves sont `default` et `10`, sur l'`argument_nommé` créé. `code_trous_commits` en fait un trou : on remonte du nœud
+de la valeur vers la racine jusqu'au premier nœud Y dont le parent existait avant le commit (apparié par `differences.apparier`) — ici
+l'`argument_nommé` entier, sous l'`appel` apparié. Le trou est posé dans le fichier d'AVANT (celui de la base `code-commitpackft`, rien du
+commit n'y est) sous cet appel, au rôle de Y ; la cible est Y. Le pilote de trous joue seul ; on compte, par valeur, **produite à sa place**
+(squelette juste et la feuille de cette valeur au bon texte) et **écrite dans le trou** (le texte est une des feuilles écrites, à n'importe
+quelle place).
+
+**Correction faite ici** : quand le nœud d'avant qui occupe le même rôle et le même rang que Y est toujours dans l'après (apparié à un autre
+nœud), Y a été INSÉRÉ devant lui, il ne le remplace pas — exemple : une instruction ajoutée en tête d'un corps de fonction, l'ancienne première
+instruction passe au rang 1. Le code d'avant la retirait (un trou faux, et le nœud était souvent écarté comme « contient un calque ») ; c'est
+maintenant une insertion.
+
+### 4.2 — Les chiffres
+
+`g2m` scindé (100 000 trous) contre le `g2m` de F4, sur les mêmes trous (`code_trous_commits --scinde`, dev + test ; fichiers
+`poc/data/mesures/pilote.trous-p3b-commits.{cortex,commitpackft}.dev+test.pilote-trous-p3b-g2m-100k-s.*`).
+
+**Combien de valeurs neuves deviennent un trou.** Cortex (100 commits, 331 fichiers Python) : 62 290 valeurs neuves, **6 941 dans un trou
+(11,1 %)** ; le reste est hors du périmètre du pilote de trous : 42 075 dans une fonction ou une classe neuve (un commit de Cortex ajoute surtout des
+fonctions entières), 9 752 dans un sous-arbre de plus de 12 nœuds, 2 880 hors d'un corps de fonction, 558 sur le nom d'une définition. CommitPackFT
+≤ 40 opérations (1 928 fichiers) : 8 493 valeurs, **2 651 dans un trou (31,2 %)** ; hors : 3 284 hors d'un corps de fonction, 1 371 dans une
+définition neuve, 975 dans plus de 12 nœuds. La correction des insertions a requalifié 3 864 valeurs de Cortex et 1 951 de CommitPackFT.
+
+| | trous | squelette juste | arbre identique | valeurs produites à leur place | écrites dans le trou | trous dont toutes les valeurs sont produites |
+|---|---|---|---|---|---|---|
+| Cortex — P3-b `g2m` scindé | 3 331 | 987 (29,6 %) | 37 | **101 / 6 941 (1,5 %)** | 499 | 37 |
+| Cortex — F4 `g2m` | 3 331 | 904 (27,1 %) | 38 | 64 (0,9 %) | 487 | 38 |
+| CommitPackFT — P3-b `g2m` scindé | 1 509 | 417 (27,6 %) | 18 | **42 / 2 651 (1,6 %)** | 296 | 18 |
+| CommitPackFT — F4 `g2m` | 1 509 | 382 (25,3 %) | 22 | 44 (1,7 %) | 290 | 22 |
+
+Par sorte de valeur (Cortex, P3-b ; valeurs / produites à leur place) : référence 2 966 / 82, chaîne 1 157 / 1, définition (nom d'une variable
+neuve) 864 / 5, attribut 599 / 2, commentaire 422 / 0, constante 252 / 4, nombre 223 / 6, mot-clé 211 / 1. Sur CommitPackFT : référence 935 / 34,
+attribut 483 / 2, chaîne 427 / 2, nombre 104 / 0.
+
+**Les cas lus.** Les 18 trous de CommitPackFT entièrement produits sont des simplifications où la valeur neuve est un nom déjà visible :
+`isinstance(result, versions.Controller)` → `result` (« Change assertTrue(isinstance()) by optimal assert ») ; `int(row)` → `row` (« Remove useless
+conversion ») ; `metdata` → `metadata` (« Correct bug with metadata ref » : la faute de frappe corrigée en pointant le nom défini). Une valeur non
+produite, typique : « Use order in all sponsors view query » ajoute l'argument `'order'` ; le pilote copie la bonne forme (un `littéral {str}`,
+squelette juste) mais n'écrit aucun texte — la chaîne `'order'` n'est ni dans la portée ni dans un candidat de copie, et le pilote de trous ne lit
+pas le message du commit, où le mot `order` est écrit. Sur Cortex, les 101 valeurs produites sont à 81 % des références déjà visibles (`self`,
+`i`, `mots`) dans un trou dont les autres valeurs ne le sont pas : `roles[i]` à la place de `parties_vec[i]`.
+
+**Ce que ça dit.** Le bon endroit donné, le modèle de trous ne produit presque aucune valeur neuve d'un vrai commit : 1,5 % sur Cortex, 1,6 % sur
+CommitPackFT, comme F4 (0,9 et 1,7 %). La copie de forme y garde son effet sur le squelette (+2,5 points sur Cortex, +2,3 sur CommitPackFT), sans
+effet sur l'arbre. Deux raisons, mesurées : (1) la valeur neuve d'un commit est d'abord une chaîne, un attribut ou un nom neuf (M1 : 60 % hors du
+message et du fichier d'avant) — le pilote de trous ne sait écrire que ce qu'il pointe ; (2) 89 % des valeurs neuves de Cortex sont hors de portée
+d'un trou de 12 nœuds dans une fonction existante.
+
 ## Journal
 
 - 18 h 00 — reprise. L'agent précédent avait lancé une table « site → formes les plus fréquentes » (`prior_sites.py`), jamais écrite : refaite dans
@@ -141,3 +258,11 @@ tableaux compressés : **5 Ko par trou** (F4 : 76 Ko, non compressé).
 - 18 h 12 — l'action `copier_forme` codée ; démonstrations du dev : 4 466 trous en 40 s à 4 ouvriers, **5 Ko par trou** compressé (F4 : 76 Ko non
   compressé), forme juste proposée 3 560 / 4 466 (79,7 %, comme le plafond). Lancées : test, puis le train en trois tranches de 100 000 (le même tirage que
   F4 : les 100 000 premiers sont ses trous).
+- 19 h 20 – 19 h 45 — démonstrations scindées (`scinder`), `train-bs`, `train-cs`, `devs`, `tests` ; entraînements `g2m` 100 000 (8 époques,
+  3 756 s), `g8m` 100 000 (arrêté après 2 époques), `g2m` 100 000 scindé (6 époques, 3 919 s) ; `g8m` 100 000 et 300 000 scindés : mémoire de la
+  carte épuisée (part 0,25 et 0,4, carte partagée avec trois autres entraînements).
+- 20 h 30 — reprise par un nouvel agent (l'agent précédent s'est arrêté sur une expiration d'authentification) ; les deux commits en attente
+  poussés (0414315) ; mesures du `g2m` scindé (dev 222 s, test 274 s) ; `g8m` 100 000 scindé relancé (part de la carte 0,55, 4 époques), puis
+  `g8m` 300 000 scindé (3 époques) ; `g2m` 300 000 scindé en cours (3 époques). Correction des insertions dans `code_trous_commits`.
+- 21 h 15 — commits : Cortex 539 s, CommitPackFT 133 s (4 ouvriers) ; P3-b produit 101 / 6 941 et 42 / 2 651 valeurs (F4 64 et 44). Compte
+  « trous dont toutes les valeurs sont produites » ajouté au résumé.
