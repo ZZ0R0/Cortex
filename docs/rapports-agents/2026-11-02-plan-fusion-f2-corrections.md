@@ -15,7 +15,31 @@ candidats), pas le réseau, et mesure après chaque correction.
 
 ## 0. Chiffres bruts
 
-**État à 09 h 50 (rendu de la main demandé par le coordinateur avant la fin des mesures).** Codé, testé (87 verts, 11 sautés ; 5 tests neufs),
+**Rounds 0 et 1 lus à 11 h 15 (chaîne : round 1 fini à 11 h 07 ; c2 en cours, c3 en file).** Aucune régression nette ; détail en §2.
+
+| | pilote à traits P1 (0,45 M) | graphe F2 `g04m` | **round 0 : F2 + masque (sans réentraînement)** | **round 1 : trait `controle`, `g04m` réentraîné** |
+|---|---|---|---|---|
+| 367 tâches fabriquées | 320 | 312 (`g04m` e20 ; `g2m` 321) | **312** (identique tâche pour tâche) | **318** (faute 46 / 82, remplacement 33 / 33, ordre **2 / 15**, paramètre 110, renommage 87, nom mort 40) |
+| imitation dev (actions justes) | — | 99,82 % · commits 57,3 % | — | 99,50 % · commits **60,1 %** |
+| Cortex : pytest verts / 84 · arbre identique / 100 | 0 · 0 | 0 · 0 | 0 · 0 | **0 · 0** |
+| Cortex faible (dev · test) | 85,5 · 81,6 % | 64,3 · 66,5 % | 65,9 · 65,0 % | **83,1 · 79,2 %** |
+| Cortex bon endroit | 88,4 · 90,5 % | 66,7 · 69,6 % | 66,5 · 69,4 % | **80,2 · 83,6 %** |
+| Cortex bonne fonction | 52,3 · 50,6 % | 38,7 · 43,0 % | 38,3 · 44,6 % | **56,4 · 61,0 %** |
+| Cortex actions refusées | 1 | 259 | **3** | **0** |
+| Cortex `délier` · `lier` · `créer` (331 fichiers) | 1 339 · 1 678 · 7 976 | 40 990 · 23 450 · 11 012 | 38 229 · 21 315 · 10 900 | **2 783 · 37 621 · 2 035** |
+| Cortex fichiers `délier` ≥ 20 · `créer` ≥ 20 · série ≥ 10 | 21 · 179 · 148 | 115 · 208 · 257 | 113 · 206 · 255 | **60 · 57 · 93** |
+| Cortex fichiers à 1 500 pas · rendus = avant | 45 · 29 | 93 · 96 | 90 · 96 | **54 · 15** (écrit puis jeté : 0) |
+| Cortex ne compile pas | 25 | 17 | 16 | **47** |
+| Cortex pas par fichier (médiane) | 69 · 82 | 87 · 87 | 87 · 87 | **22 · 25** |
+| Cortex ms par pas (médiane) | 4,9 · 4,7 | 12,9 · 13,4 | 10,8 · 11,5 | 19,8 · 19,5 (un entraînement sur la carte et 8 ouvriers en parallèle ; réseau 41 % contre 25 %) |
+
+Lecture courte : le masque seul (round 0) ne change ni l'issue ni la conduite — il supprime les refus (259 → 3) ; les boucles restaient. Le trait
+`controle` (round 1) divise `délier` par 15 et `créer` par 5, ramène les rendus identiques de 96 à 15 et les pas par fichier de 87 à 22, et
+remonte la conduite au niveau du pilote à traits (faible −2 points, bon endroit −7, bonne fonction +4 à +10) ; une boucle nouvelle apparaît :
+`lier #fichier corps#k #n` répété (3 fichiers à 1 500 pas avec ~1 300 `lier`), et 47 fichiers ne compilent plus (17). L'issue (pytest, arbre
+identique) ne bouge pas.
+
+**État à 09 h 50 (premier rendu de la main).** Codé, testé (87 verts, 11 sautés ; 5 tests neufs),
 poussé : les cinq corrections (§1). Les MESURES tournent dans une chaîne lancée en fond (scripts et journaux dans
 `/tmp/claude-1000/-home-zyx-Documents-Cortex/32c65e38-b719-4b9b-bcf5-7ed4ac9b71c5/scratchpad/f2c/` : `round1_demos.sh` → `round1_suite.sh` →
 `round.sh c2` → `round.sh c3` ; marqueurs `round1.marque`, `c2.marque`, `c3.marque` ; sorties dans `poc/data/mesures/`) :
@@ -124,6 +148,56 @@ elle n'est qu'un voisin (pas dans la fenêtre).
 antérieure n'en dépendait (journal §4, 08 h 55).
 
 ## 2. Les mesures
+
+### 2.1 — Round 0 : le masque seul (correction 3), modèles de F2 sans réentraînement
+
+`pilote.v2graphe84-g04m-k3-e20.masque.boucle.dev-test` : **312 / 367, tâche pour tâche le total de F2** (faute 40, ordre 6, remplacement 29 ;
+0 refusée avant comme après — les 23 refus `lier … nom` de F0-F2 venaient d'un autre modèle). `pilote.commits-cortex.commits-graphe-g04m.masque`
+: refusées **259 → 3** (dev) et 108 → 0 (test) ; tout le reste à ±2 (faible 110 / 102 contre 108 / 105, bon endroit 111 / 109 contre 112 / 110,
+`délier` 38 229 contre 40 990, 90 fichiers à 1 500 pas contre 93, 96 rendus identiques). Le refus n'était pas la cause des boucles : le pilote
+déliait les parties du fichier qui SONT dans le sous-arbre, une à une ; retirer celles qui n'y sont pas change 3 % des `délier`.
+
+### 2.2 — Round 1 : le trait `controle` (correction 1), `g04m` réentraîné (20 époques ; 0,495 M)
+
+**367 tâches fabriquées** (`pilote.v2graphe-c1-g04m.boucle.dev-test`) : **318 / 367** (dev 148, test 170 ; F2 `g04m` 312, `g2m` 321, traits 320) :
+remplacement 29 → **33 / 33**, faute 40 → **46 / 82** (le meilleur `g04m` ; `g2m` F2 45), ordre 6 → **2 / 15** (régression : 4 tâches), 2 actions
+refusées (F2 : 0). Imitation dev 99,50 % (F2 99,82 : la ligne d'état change à chaque pas, le réseau a plus à lire). Coût du pas 11,5 ms (F2
+11,8 ; état 3,6 ms).
+
+**Cortex, 100 commits (331 fichiers)**, `pilote.commits-cortex.commits-graphe-c1-g04m.dev-test` : pytest **0 / 42 · 0 / 42**, arbre identique
+**0 / 50 · 0 / 50** (comme tout le monde) ; faible **143 (83,1 %) · 126 (79,2 %)** (F2 108 / 105 ; typé 147 / 129) ; bon endroit **138 (80,2 %) ·
+133 (83,6 %)** (F2 112 / 110 ; typé 152 / 143) ; bonne fonction **97 (56,4 %) · 97 (61,0 %)** (F2 65 / 68 ; typé 90 / 80 : le graphe corrigé est
+au-dessus du pilote à traits sur ce critère) ; refusées **0** ; rendus identiques à l'avant **7 · 8** (F2 51 / 45 ; typé 11 / 18), dont « écrit puis
+jeté » 0 (F2 90) ; pas par fichier **22 · 25** (87 ; typé 69 / 82) ; fichiers à 1 500 pas 29 · 25 = **54** (93 ; typé 45) ; **ne compile pas 22 · 25 =
+47** (F2 17 ; typé 25 — le prix des écritures qui aboutissent : un fichier où rien n'a été écrit compile toujours).
+
+**Les répétitions (`repetitions.py`)** : `délier` **2 783** (F2 40 990 ; typé 1 339), fichiers à ≥ 20 `délier` **60** (115 ; 21) ; `créer` **2 035**
+(11 012 ; 7 976), fichiers à ≥ 20 `créer` **57** (208 ; 179) ; fichiers avec une série ≥ 10 de la même sorte **93** (257 ; 148), série la plus longue
+médiane **6** (38–39 ; 8–10) ; `lire` médian par fichier 8 (40 ; 11–17). Mais `lier` **37 621** (F2 23 450 ; typé 1 678) : trois fichiers à 1 500
+pas font ~1 300 `lier` chacun (`commit:4dfe88f:poc/ingestion/vers_takalaya.py`, `commit:1172b1e:poc/jeux/telecharger.py`,
+`commit:8cf0d7e:poc/ingestion/vers_takalaya.py`).
+
+**Le cas concret — `commit:6907193:poc/ingestion/regles/carriere.py` (Cortex test), avant / après.**
+- F2 `g04m` (1 503 pas, 17 refus, rendu « fait », pas faible) : pas 0 `lire #2472 corps#73` ; 1 `ouvrir_sous_tâche modifier_portée #7162` ; 2 à 8
+  trois `créer $k nom … nom=PLAN_15` et trois affectations ; 9 `essayer` (7 écritures gardées) ; 10 `rendre fait` ; 11 à 20 une deuxième sous-tâche
+  (imports `PLAN.PLAN` créés deux fois) ; 21 `ouvrir_sous_tâche modifier_portée #2472` ; **22 à 1 502 : `délier #2472 corps#7 #2542`, `corps#6
+  #2540`, `corps#5 #2535`, `corps#8`, `corps#9`, `corps#11`, … 1 342 fois**, 17 refusés.
+- round 1 `g04m` (104 pas, 0 refus, rendu « fait », faible, bon endroit) : 0 `lire #2472` ; 1 `ouvrir_sous_tâche modifier_portée #2472` ; 2 à 6
+  `lire #2472 corps#52` (fonction `nom_de_l_organisation`) → `corps#6` (boucle) → `corps#2` → `valeur` (appel) → `argument#1` (littéral) ; 7 `copier
+  $1 #4310 texte="96"` ; 8 à 22 : `lire #2472 corps#37` → … → les éléments d'un ensemble de littéraux, chacun `copier $k #… texte='96'` ou
+  `texte="\"mr.'''…96'…\""` ; 23 `essayer` (7 écritures gardées) ; 24 `rendre fait` ; puis trois sous-tâches de la même forme (`lire`, `copier`,
+  `remplacer` : 66 `lire`, 15 `remplacer`, 9 `copier`) et `rendre fait`. **La boucle a disparu** (aucune sorte jouée plus de 6 fois d'affilée) ; ce
+  qui reste faux est la VALEUR écrite (le mot `96` du message recopié dans des littéraux de la bonne fonction) — le cas des 60 % de valeurs neuves
+  hors message et fichier, et la correction 2 (round 2) pour la valeur en place.
+- **La boucle nouvelle — `commit:4dfe88f:poc/ingestion/vers_takalaya.py`** (1 503 pas, faible, bon endroit) : sous-tâche 1 : `renommer`, `créer
+  nom_importé`, `copier`, puis cinq `lire #2633 corps#k` → `délier #2633 corps#k #n` (un commentaire, un import, une ligne vide, une affectation),
+  `essayer` (8 écritures), `rendre fait` ; sous-tâches 2 à 24 : la même forme (`lire` une partie du fichier, la `délier`) ; sous-tâche 25 : **`lier
+  #2633 corps#580 #4011`, `corps#581 #3090`, `corps#582 #2809`… 1 334 `lier`** jusqu'à 78 écritures puis `rembobiner`, `rendre fait`. L'historique
+  dit « `lier` × 1 000 d'affilée » (seau 18) ; le réseau ne l'a pas lu comme un signal d'arrêt — dans les démonstrations, un `lier` est suivi d'un
+  autre `lier` quand le solveur recolle un corps entier (`remplacer_dans_fichier`), jamais au-delà de quelques dizaines. Les 4 tâches d'ordre
+  perdues (2 / 15) sont peut-être de la même famille (ordre = `délier` / `lier` des arguments) : à lire au round 2.
+
+### 2.3 — Rounds 2 et 3 (en cours)
 
 ## 3. Le coût du pas (D150 `node_lines`)
 
