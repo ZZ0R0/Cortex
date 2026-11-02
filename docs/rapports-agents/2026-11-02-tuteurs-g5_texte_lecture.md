@@ -293,4 +293,4 @@ sur des mentions vraies. Les noms « X of Y » (« Isabella I of Jerusalem ») e
 
 ## 6. Commits
 
-Voir la fin du message de remise (le hachage final dépend du rebase).
+4cfcd76 (tuteurs, banc, tests, corrigés lus, ce rapport), poussé sur `main` le 2 novembre 2026.
