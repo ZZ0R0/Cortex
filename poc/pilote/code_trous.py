@@ -540,6 +540,22 @@ class CalqueDeTrou:
                 break
         self.imports: dict[str, str] = table.get("imports", {})
 
+    def cloner(self) -> "CalqueDeTrou":
+        """Une copie indépendante de l'état mutable (nœuds, arêtes, index, squelette, copies), les bases et le monde partagés."""
+        import copy as _copy
+        c = CalqueDeTrou.__new__(CalqueDeTrou)
+        c.__dict__.update(self.__dict__)
+        c.noeuds = [Noeud(list(n.ligne), n.gid, n.valeur, n.type, dict(n.attributs), n.squelette) for n in self.noeuds]
+        c.aretes = list(self.aretes)
+        c._aretes_vues = set(self._aretes_vues)
+        c.par_gid = dict(self.par_gid)
+        c.visibles = list(self.visibles)
+        c.litteraux = list(self.litteraux)
+        c.squelette = _copy.deepcopy(self.squelette)
+        c.copies = _copy.deepcopy(self.copies)
+        c.membres = {k: list(v) for k, v in self.membres.items()}
+        return c
+
     # ── les tableaux que le réseau lit ──
     def lignes(self) -> np.ndarray:
         return np.array([n.ligne for n in self.noeuds], dtype=np.int32)

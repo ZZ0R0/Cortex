@@ -168,7 +168,7 @@ def jouer_trou(monde: Monde, reseau, trou: dict, roles_max: int, appareil="cpu")
     comptes = {"copies": 0, "membres": 0, "nœuds": len(calque.noeuds), "arêtes": len(calque.aretes), "ms_copies": 0.0}
     t2 = time.perf_counter()
     if vides:
-        sans = copy.deepcopy(calque)
+        sans = calque.cloner()
         c = calque.ajouter_copies(avec_copie=True)
         comptes.update({"copies": c["candidats"], "membres": c["membres"], "ms_copies": c["ms_egalites"]})
         calque.poser_squelette(sq)
