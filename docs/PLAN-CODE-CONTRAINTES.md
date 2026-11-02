@@ -31,7 +31,7 @@ liste, les tests tranchent.
 Les règles-nœuds de takalaya (D79–D86 : 1 550 règles pour Python) : après `def` vient un nom, des paramètres, un corps ; `return` seulement
 dans une fonction. Le masque du pilote les applique déjà (0 action hors du masque depuis P1).
 
-## 2.2 Ce qui est permis par les types — décidé (à construire, pas C1)
+## 2.2 Ce qui est permis par les types — décidé (construit en partie, pas C1 : 52 % des appels de CommitPackFT et 74 % de Cortex typés)
 
 Une fonction est un nœud relié par `accepte` aux types de ses paramètres et par `rend` à son type de retour ; une méthode par `méthode_de`
 à son type. Source : typeshed (662 fichiers de la bibliothèque standard présents sur la machine, fournis avec jedi), annotations des
@@ -39,7 +39,7 @@ paquets tiers, valeurs observées à l'exécution des tests (faits `valeur_local
 rendent un `str` ; `def slug(titre: str) -> str` avec le test `slug(" Hello World ") == "hello-world"` se parcourt
 `titre → strip → lower → replace(" ", "-")`, les deux littéraux pris dans le test (comparaison entrée / sortie).
 
-## 2.3 Ce qui est attesté dans le corpus : les successions comptées — décidé (idée de l'utilisateur, à construire, pas C0)
+## 2.3 Ce qui est attesté dans le corpus : les successions comptées — décidé (idée de l'utilisateur, construit, pas C0)
 
 Ce qui suit quoi dans du vrai code, compté, rangé dans takalaya comme des liens comptés entre nœuds (comme les comptes de la prose).
 Mesure faite le 2 novembre au soir sur 15 805 fichiers (bibliothèque standard + 104 paquets tiers, script `successeurs.py`) :
@@ -63,11 +63,24 @@ pointage. P3-b : la forme du corrigé est parmi 28 candidats pour 79,7 % des tro
 
 # 3. Les pas, dans l'ordre, avec la mesure qui décide
 
-- **C0 — calque des successions** (proposé, à lancer) : calculer depuis les bases `code-*.rkyv` (22 M d'ids, arbres déjà ingérés) les trois
-  sortes de successions comptées, les ranger dans takalaya. Mesure : sur du code tenu à part (CommitPackFT dev, fichiers de Cortex), part
-  des éléments suivants qui sont dans les k premiers attestés (k = 1, 5, 20), par sorte ; c'est l'équivalent de la couverture de 2Wiki.
-- **C1 — calque des types** (proposé) : typeshed, annotations des tiers, `valeur_locale` ; relations `accepte`, `rend`, `méthode_de`,
-  opérateurs. Mesure : part des appels du corpus résolus vers un nœud typé (cible 80 %).
+- **C0 — calque des successions** (FAIT le 2 novembre au soir, rapport `docs/rapports-agents/2026-11-02-plan-code-c0-c1-successions-types.md`) :
+  calculer depuis les bases `code-*.rkyv` (22 M d'ids, arbres déjà ingérés) les trois sortes de successions comptées, les ranger dans
+  takalaya. Mesure : sur du code tenu à part (CommitPackFT dev, fichiers de Cortex), part des éléments suivants qui sont dans les k premiers
+  attestés (k = 1, 5, 20), par sorte ; c'est l'équivalent de la couverture de 2Wiki.
+  **Résultat** : 3,6 M de successions comptées sur 46 582 fichiers de train (lecture `node_lines` 28 s, identique à `ast`), base
+  `data/connaissance/successions/successions.rkyv` (200 511 contextes, 509 925 liens comptés, 88 Mo). CommitPackFT test, top-1 / 5 / 20 :
+  (c) instruction après instruction 41,8 / 78,4 / 92,7 % (au niveau du type d'instruction 48,6 / 93,8 / 100, contre 4 / 20 / 80 pour la
+  grammaire sans ordre), (b) usage après producteur 39,6 / 66,9 / 81,7, (b.) premier attribut 29,5 / 49,0 / 55,7, (a) méthode après méthode
+  37,1 / 61,8 / 79,6 ; Cortex (c) 40,9 / 64,7 / 81,5, (b.) 20,9 / 35,1 / 46,0 (la moitié de ses producteurs jamais vus). L'ordre 2 apporte
+  0 à 5 points au top-1 (décidé : repli 2 → 1 → 0 par défaut ; ouvert : seuil à la Katz).
+- **C1 — calque des types** (FAIT en partie le 2 novembre au soir, même rapport) : typeshed, annotations des tiers, `valeur_locale` ;
+  relations `accepte`, `rend`, `méthode_de`, opérateurs. Mesure : part des appels du corpus résolus vers un nœud typé (cible 80 %).
+  **Résultat** : typeshed récent trouvé sur la machine (Pylance 2026.4.1, copié dans `data/connaissance/typeshed/`, rien installé) + 13 091
+  modules tiers relus ; base `data/connaissance/types/types.rkyv` (665 026 faits). **Appels typés : CommitPackFT dev 51,4 %, test 52,7 %,
+  Cortex 73,6 % — cible 80 % non tenue** (objet de type inconnu 21–25 % : paramètres non annotés, variables de boucle, `Any`, objets de
+  takalaya sans talon ; modules du dépôt absents 8–9 %). `valeur_locale` non branché. **C0 + C1** (type du producteur connu 35–47 % du temps) :
+  quand il l'est, (b.) top-20 81,8 → 87,8 % (CommitPackFT test), 75,4 → 82,9 % (Cortex), (a) Cortex 78,2 → 91,7 % ; le type seul sans ordre
+  58 %, rangé par fréquence du corpus 86 %.
 - **C2 — jeu sachable du code** (proposé) : MBPP (licence à vérifier) et fonctions du corpus avec entrées / sorties enregistrées.
   Mesure : part des corps exprimables en ≤ k pas (successions, types, gabarits) avec des littéraux pris dans la spécification.
 - **C3 — solveur sans réseau** (proposé) : énumération ordonnée par les successions, filtrée par les tests. Borne + démonstrations.
