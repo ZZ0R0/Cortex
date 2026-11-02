@@ -83,3 +83,43 @@ def test_confiance_par_sorte():
     taux = g8.TauxParSorte([bonne] * 40 + [mauvaise] * 40)
     assert g8.tuteur_confiance({"famille": "paramètre", "sorte": "créer paramètre"}, taux)[0].valeur == "agir"
     assert g8.tuteur_confiance({"famille": "réparation", "sorte": "copier texte"}, taux)[0].valeur == "vérifier"
+
+
+def _essai(i, lp, empreinte, ajoutes=(), filtre=True, changees=1):
+    return {"i": i, "lp": lp, "décisions": 5, "empreinte": empreinte, "ajoutés": list(ajoutes), "retirés": [], "filtre": filtre,
+            "lignes changées": changees}
+
+
+def test_choix_entre_k_essais():
+    ctx = {"message": "Increment version to 0.2.1", "essais": [
+        _essai(0, -15.5, "a", ["'0.1.0'"]), _essai(2, -3.0, "b", ["'0.1'"]), _essai(3, -2.0, "c", filtre=False),
+        _essai(6, -4.9, "d", ["'0.2.1'"]), _essai(7, -4.4, "e", ["'0.2.2'"])]}
+    assert g8.tuteur_choix_essai(ctx, "ordre de tirage (filtre seul)")[0].valeur == 0
+    assert g8.tuteur_choix_essai(ctx, "log-probabilité")[0].valeur == 2           # l'essai 3 est écarté par le filtre
+    assert g8.tuteur_choix_essai(ctx, "mots du message ajoutés, puis log-probabilité")[0].valeur == 6
+    assert 3 not in [o.valeur for o in g8.tuteur_choix_essai(ctx)]
+
+
+def test_question_a_l_humain():
+    t_vague = g8.traits_de_demande("Fix memory leak in cache", "def f():\n    return 1\n")
+    t_precis = g8.traits_de_demande("Change version number to '1.0.3'", "setup(version='1.0.2')\n")
+    assert t_precis["nombre"] and t_precis["verbe"] == "change" and not t_vague["nombre"]
+    modele = g8.BayesNaif([(t_vague, "demander")] * 10 + [(t_precis, "agir")] * 10)
+    assert g8.tuteur_question({"traits": t_vague}, modele)[0].valeur == "demander"
+    assert g8.tuteur_question({"traits": t_precis}, modele)[0].valeur == "agir"
+    comptes = {"*": {("texte", "littéral"): 5, ("nom", "nom"): 2}}
+    assert g8.tuteur_valeur_a_demander({"traits": t_vague}, comptes)[0].valeur == ("texte", "littéral")
+
+
+def test_test_d_abord_et_sous_taches():
+    ctx = {"atteignants": {"tests/test_a.py::test_loin": 3, "tests/test_a.py::test_parente_proche": 1},
+           "fonction": "autre_parente.parente", "tests des fichiers ciblés": ["tests/test_a.py::test_loin"]}
+    assert g8.tuteur_test_d_abord(ctx, {}, "cran")[0].valeur == "tests/test_a.py::test_parente_proche"
+    assert g8.tuteur_test_d_abord(ctx, {"tests/test_a.py::test_loin": 0.9, "tests/test_a.py::test_parente_proche": 0.0},
+                                  "graphe + historique")[0].valeur == "tests/test_a.py::test_loin"
+    monde = {"famille": "paramètre", "cible": 1, "appelants": [10, 11, 12], "fichiers des appelants": [5], "même nom": [1, 10, 11, 12, 99],
+             "fichiers du projet": 3}
+    assert [o.valeur for o in g8.tuteur_sous_taches({"monde": monde})] == [10, 11, 12]
+    assert [o.valeur for o in g8.tuteur_sous_taches({"monde": monde, "déjà ouvertes": {10}})] == [11, 12]
+    faute = {"famille": "faute", "examinables (cran)": {"7": 2, "8": 1}}
+    assert [o.valeur for o in g8.tuteur_sous_taches({"monde": faute})] == [8, 7]

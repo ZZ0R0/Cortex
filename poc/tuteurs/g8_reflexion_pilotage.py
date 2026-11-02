@@ -850,3 +850,619 @@ def mesurer_r25() -> dict:
                "table des taux (dev, puis test)": table}
     _ecrire(25, "la confiance par sorte de décision", mesures, details)
     return {"mesures": mesures, **details}
+
+
+# ═══════════════════════════════ les K essais des commits (r8, r9, r11) ═══════════════════════════════
+
+KESSAIS = {
+    "commitpackft": "pilote.kessais-commits-graphe-c3-g2m.commitpackft.k8-t0.7.dev-test.trajectoires.pkl",
+    "commitpackft-simples": "pilote.kessais-commits-graphe-c3-g2m.commitpackft-simples.k8-t0.7.dev-test.trajectoires.pkl",
+    "cortex": "pilote.kessais-commits-graphe-c3-g2m.cortex.k8-t0.7.dev-test.trajectoires.pkl",
+}
+_JETON = re.compile(r"[A-Za-z_][A-Za-z0-9_]*|\d+(?:\.\d+)*|'[^'\n]*'|\"[^\"\n]*\"")
+
+
+def jetons(texte: str) -> list[str]:
+    """Les jetons d'un texte de code ou d'un message : identifiants, nombres (avec leurs points : « 0.2.1 »), chaînes entre guillemets."""
+    return _JETON.findall(texte or "")
+
+
+def mots_du_message(message: str) -> set[str]:
+    """Les mots d'un message, nus et sans guillemets, en minuscules et tels quels : « Change version to '1.0.3' » → {change, version,
+    1.0.3, …}."""
+    sortie = set()
+    for j in jetons(message):
+        j = j.strip("'\"")
+        sortie |= {j, j.lower()}
+    return sortie
+
+
+def extraire_kessais() -> dict:
+    """Les K essais résumés, une fois, dans `data/tuteurs/g8_reflexion_pilotage/kessais.jsonl.gz` : une ligne par fichier de commit, avec
+    pour chaque essai son verdict (arbre identique, trivial, compile), son filtre, la somme et le nombre de ses log-probabilités,
+    l'empreinte de son texte rendu, les jetons qu'il ajoute et retire par rapport au fichier d'avant, le nombre de lignes changées."""
+    import difflib
+    import hashlib
+    CACHE.mkdir(parents=True, exist_ok=True)
+    compte = {}
+    with gzip.open(CACHE / "kessais.jsonl.gz", "wt", encoding="utf-8") as f:
+        for source, fichier in KESSAIS.items():
+            with open(MESURES / fichier, "rb") as g:
+                bilans = pickle.load(g)
+            n = 0
+            for b in bilans:
+                if not b.get("essais"):
+                    continue
+                avant = b["avant"]
+                ja = collections.Counter(jetons(avant))
+                lignes_avant = avant.splitlines()
+                essais = []
+                for e in b["essais"]:
+                    rendu = e["rendu"]
+                    jr = collections.Counter(jetons(rendu))
+                    changees = 0
+                    if rendu != avant:
+                        for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, lignes_avant, rendu.splitlines(), autojunk=False).get_opcodes():
+                            if op != "equal":
+                                changees += max(i2 - i1, j2 - j1)
+                    essais.append({"i": e["i"], "juste": bool(e["juge"].get("ast identique")), "trivial": bool(e["juge"].get("trivial")),
+                                   "compile": bool(e["juge"].get("compile")), "filtre": bool(e["filtre"].get("ok")),
+                                   "lp": sum(e.get("log-probas") or [0.0]), "décisions": len(e.get("log-probas") or []),
+                                   "empreinte": hashlib.sha1(rendu.encode()).hexdigest()[:12], "identique à l'avant": rendu == avant,
+                                   "ajoutés": sorted((jr - ja).elements())[:80], "retirés": sorted((ja - jr).elements())[:80],
+                                   "lignes changées": changees, "pas": e.get("pas"), "verdict rendu": e.get("verdict rendu")})
+                f.write(json.dumps({"source": source, "id": b["id"], "split": b["split"], "message": b["message"],
+                                    "avant": avant if len(avant) < 200_000 else avant[:200_000], "octets avant": len(avant),
+                                    "filtre aveugle": bool((b.get("filtre aveugle") or {}).get("ok")), "avec pytest": b.get("avec pytest"),
+                                    "essais": essais}, ensure_ascii=False) + "\n")
+                n += 1
+            compte[source] = n
+            del bilans
+    return compte
+
+
+def kessais(sources: Iterable[str] | None = None) -> list[dict]:
+    sources = set(sources) if sources else None
+    return [r for r in (json.loads(x) for x in gzip.open(CACHE / "kessais.jsonl.gz", "rt", encoding="utf-8"))
+            if sources is None or r["source"] in sources]
+
+
+# ═══════════════════════════════ r11 — le choix entre K essais ═══════════════════════════════
+#
+# Le pilote a tiré K = 8 trajectoires d'un fichier de commit, chacune dans sa version ; le filtre (CommitPackFT : « compile et diffère de
+# l'avant » ; Cortex : pytest du commit) écarte les essais rouges. Le tuteur range les essais verts ; l'attendu est un essai dont l'arbre est
+# celui du vrai fichier d'après. Les critiques comparées (aucune n'apprend : pas de fuite) :
+
+def _accord(essais: list[dict]) -> dict[str, int]:
+    return collections.Counter(e["empreinte"] for e in essais)
+
+
+def score_d_essai(e: dict, critique: str, contexte: dict) -> tuple:
+    """Le score d'un essai selon la critique (plus grand = meilleur ; un tuple, comparé dans l'ordre)."""
+    lp = e["lp"]
+    mots = contexte["mots"]
+    message = sum(1 for j in e["ajoutés"] if j.strip("'\"") in mots or j.strip("'\"").lower() in mots)
+    retires_du_message = sum(1 for j in e["retirés"] if j.strip("'\"") in mots or j.strip("'\"").lower() in mots)
+    accord = contexte["accord"][e["empreinte"]]
+    if critique == "ordre de tirage (filtre seul)":
+        return (-e["i"],)
+    if critique == "log-probabilité":
+        return (lp,)
+    if critique == "log-probabilité par décision":
+        return (lp / max(1, e["décisions"]),)
+    if critique == "accord entre essais, puis log-probabilité":
+        return (accord, lp)
+    if critique == "probabilité du texte rendu (somme sur les essais de même texte)":
+        return (contexte["masse"][e["empreinte"]], lp)
+    if critique == "mots du message ajoutés, puis log-probabilité":
+        return (message, lp)
+    if critique == "plus petit changement, puis log-probabilité":
+        return (-e["lignes changées"], lp)
+    if critique == "mots du message, accord, plus petit changement, log-probabilité":
+        return (message, accord, -e["lignes changées"], lp)
+    if critique == "mots du message (ajoutés − retirés), plus petit changement, log-probabilité":
+        return (message - retires_du_message, -e["lignes changées"], lp)
+    raise ValueError(critique)
+
+
+CRITIQUES = ("ordre de tirage (filtre seul)", "log-probabilité", "log-probabilité par décision", "accord entre essais, puis log-probabilité",
+             "probabilité du texte rendu (somme sur les essais de même texte)",
+             "mots du message ajoutés, puis log-probabilité", "plus petit changement, puis log-probabilité",
+             "mots du message, accord, plus petit changement, log-probabilité",
+             "mots du message (ajoutés − retirés), plus petit changement, log-probabilité")
+
+
+def tuteur_choix_essai(contexte: dict, critique: str = "log-probabilité",
+                       filtre: bool = True) -> list[Option]:
+    """r11 : les essais (leur numéro i) qui passent le filtre, rangés par la critique.
+
+    Exemple : `commit:cea8c10:setup.py`, « Increment version to 0.2.1 (unreleased) … » ; verts 0 (−15,5, écrit '0.1.0'), 1, 2 (−3,0,
+    '0.1'), 4, 6 (−4,9, '0.2.1'), 7 (−4,4, '0.2.2') → la critique « mots du message » met l'essai 6 en tête (il ajoute « 0.2.1 », mot du
+    message) ; « log-probabilité » met l'essai 2.
+    Ce qu'elle fait : contexte = {"essais": [...], "message": str} (une ligne de `kessais`) ; le rang devient un score décroissant.
+    """
+    essais = [e for e in contexte["essais"] if e["filtre"] or not filtre]
+    masse: dict[str, float] = collections.defaultdict(float)
+    for e in essais:
+        masse[e["empreinte"]] += math.exp(max(e["lp"], -700.0))
+    ctx = {"mots": mots_du_message(contexte["message"]), "accord": _accord(essais), "masse": masse}
+    ranges = sorted(essais, key=lambda e: score_d_essai(e, critique, ctx), reverse=True)
+    n = len(ranges)
+    return [Option(e["i"], float(n - k), "état") for k, e in enumerate(ranges)]
+
+
+def mesurer_r11() -> dict:
+    """r11 : les fichiers où au moins un des 8 essais a l'arbre du vrai fichier d'après (non trivial) ; couverture à 1 = le fichier gardé
+    est juste. Par source ; aucune critique n'apprend (les deux côtés, dev et test, sont mesurés)."""
+    mesures, details = {}, {}
+    juste = lambda i, attendu: i in attendu  # noqa: E731
+    for source in ("commitpackft", "commitpackft-simples", "cortex"):
+        fichiers = kessais([source])
+        ex = []
+        for r in fichiers:
+            justes = frozenset(e["i"] for e in r["essais"] if e["juste"] and not e["trivial"])
+            if justes:
+                ex.append(Exemple(r, justes, r["id"]))
+        details[source] = {"fichiers": len(fichiers), "fichiers avec un essai juste non trivial": len(ex)}
+        if not ex:
+            continue
+        for critique in CRITIQUES:
+            mesures[f"{source} · {critique}"] = couverture(lambda c, critique=critique: tuteur_choix_essai(c, critique), ex, ks=(1, 2, 8),
+                                                          egal=juste)
+        mesures[f"{source} · sans filtre, log-probabilité"] = couverture(lambda c: tuteur_choix_essai(c, "log-probabilité", filtre=False),
+                                                                         ex, ks=(1, 2, 8), egal=juste)
+        details[source]["justes gardés à 1 par critique"] = {
+            c: round(mesures[f"{source} · {c}"]["couverture"]["1"] * len(ex)) for c in CRITIQUES}
+        details[source]["cas"] = [{"id": e.provenance, "message": e.contexte["message"][:90], "justes": sorted(e.attendu),
+                                   "gardé (mots du message)": tuteur_choix_essai(e.contexte, "mots du message ajoutés, puis log-probabilité")[0].valeur,
+                                   "gardé (log-probabilité)": tuteur_choix_essai(e.contexte, "log-probabilité")[0].valeur}
+                                  for e in ex]
+    principale = "commitpackft · log-probabilité"
+    mesures = {principale: mesures[principale], **{k: v for k, v in mesures.items() if k != principale}}
+    _ecrire(11, "le choix entre K essais", mesures, details)
+    return {"mesures": mesures, **details}
+
+
+# ═══════════════════════════════ r9 — la question à l'humain ═══════════════════════════════
+#
+# Avant d'agir sur un fichier de commit, le tuteur offre « agir » et « demander ». « Demander » est la bonne option quand une valeur neuve du
+# commit n'est dans aucune liste que le pilote sait pointer (le message, le fichier d'avant, les natifs, la bibliothèque : la borne du
+# réessai, `pilote.kessais-borne.json`). Ce que le tuteur lit avant d'agir : le message et le fichier d'avant ; en variante, aussi les K
+# essais déjà joués (s'ils s'accordent, si l'un ajoute un mot du message). Une seconde liste nomme la sorte de valeur à demander.
+
+MOTS_VIDES = {"the", "a", "an", "to", "of", "in", "for", "and", "on", "with", "from", "by", "is", "it", "this", "that", "as", "at", "be",
+              "le", "la", "les", "de", "des", "du", "un", "une", "et", "à", "en", "dans", "pour", "sur", "par"}
+
+
+def traits_de_demande(message: str, avant: str, essais: list[dict] | None = None) -> dict:
+    """Les traits discrets qu'on lit avant d'agir (et, en variante, après K essais).
+
+    Exemple : « Change version number to '1.0.3' » sur un `setup.py` qui contient `version='1.0.2'` → {"nombre": True, "guillemets": True,
+    "verbe": "change", "mots dans le fichier": "moitié+", "longueur": "≤8", …}.
+    """
+    mots = [j.strip("'\"") for j in jetons(message)]
+    contenu = [m for m in mots if m.lower() not in MOTS_VIDES and len(m) > 2]
+    ja = set(jetons(avant)) | {j.strip("'\"") for j in jetons(avant)}
+    dans = sum(m in ja or m.lower() in ja for m in contenu) / max(1, len(contenu))
+    t = {"nombre": bool(re.search(r"\d", message)), "version": bool(re.search(r"\d+\.\d+", message)),
+         "guillemets": bool(re.search(r"['\"`]", message)),
+         "verbe": (mots[0].lower() if mots else "?") if (mots and mots[0].lower() in VERBES_DE_COMMIT) else "autre",
+         "mots dans le fichier": "aucun" if dans == 0 else ("moitié+" if dans >= 0.5 else "quelques"),
+         "longueur": "≤4" if len(mots) <= 4 else ("≤8" if len(mots) <= 8 else ("≤16" if len(mots) <= 16 else ">16")),
+         "fichier": "≤1k" if len(avant) <= 1000 else ("≤5k" if len(avant) <= 5000 else ">5k")}
+    if essais is not None:
+        verts = [e for e in essais if e["filtre"]]
+        mm = mots_du_message(message)
+        t["essais verts"] = "0" if not verts else ("≤3" if len(verts) <= 3 else ">3")
+        t["textes distincts"] = "≤2" if len({e["empreinte"] for e in essais}) <= 2 else ">2"
+        t["un essai écrit un mot du message"] = any(j.strip("'\"") in mm for e in essais for j in e["ajoutés"])
+    return t
+
+
+VERBES_DE_COMMIT = {"add", "fix", "change", "update", "remove", "bump", "increase", "increment", "use", "make", "set", "rename", "move",
+                    "delete", "refactor", "improve", "allow", "support", "version", "release", "prepare", "advance", "disable", "enable",
+                    "revert", "merge", "drop", "replace", "clean", "ajoute", "corrige", "retire", "phase"}
+
+
+class BayesNaif:
+    """Un classifieur bayésien naïf sur des traits discrets (lissage de Laplace) : P(classe | traits)."""
+
+    def __init__(self, exemples: list[tuple[dict, str]]):
+        self.classes = collections.Counter(c for _, c in exemples)
+        self.comptes: dict = collections.defaultdict(collections.Counter)
+        self.valeurs: dict = collections.defaultdict(set)
+        for t, c in exemples:
+            for k, v in t.items():
+                self.comptes[(c, k)][v] += 1
+                self.valeurs[k].add(v)
+
+    def probas(self, t: dict) -> dict[str, float]:
+        n = sum(self.classes.values())
+        logs = {}
+        for c, nc in self.classes.items():
+            s = math.log((nc + 1) / (n + len(self.classes)))
+            for k, v in t.items():
+                s += math.log((self.comptes[(c, k)][v] + 1) / (nc + len(self.valeurs[k]) + 1))
+            logs[c] = s
+        m = max(logs.values()) if logs else 0.0
+        z = sum(math.exp(x - m) for x in logs.values())
+        return {c: math.exp(x - m) / z for c, x in logs.items()}
+
+
+def tuteur_question(contexte: dict, modele: BayesNaif) -> list[Option]:
+    """r9 : agir ou demander à l'humain, pour un fichier de commit.
+
+    Exemple : « Change version number to '1.0.3' » → [agir 0.7, demander 0.3] (la valeur est dans le message) ; « Fix memory leak in
+    cache » → [demander 0.9, agir 0.1].
+    Ce qu'elle fait : contexte = {"traits": traits_de_demande(...)} ; les probabilités du bayésien naïf.
+    """
+    p = modele.probas(contexte["traits"])
+    return _rangees({"agir": p.get("agir", 0.0), "demander": p.get("demander", 0.0)}, "historique")
+
+
+def tuteur_valeur_a_demander(contexte: dict, comptes: dict) -> list[Option]:
+    """r9, seconde liste : la sorte de la valeur à nommer dans la question (« Quelle valeur pour le littéral … ? »), rangée par les comptes
+    (verbe du message → sorte de la première valeur manquante), repli sur les comptes toutes valeurs confondues.
+
+    Exemple : verbe « add » → [(texte, littéral) 0.45, (nom, nom) 0.12, (nom, attribut) 0.08, …].
+    """
+    c = comptes.get(contexte["traits"]["verbe"]) or comptes.get("*", {})
+    total = sum(c.values()) or 1
+    scores = {k: v / total for k, v in c.items()}
+    for k, v in comptes.get("*", {}).items():
+        scores.setdefault(k, 1e-3 * v / max(1, sum(comptes["*"].values())))
+    return _rangees(scores, "historique")
+
+
+def mesurer_r9() -> dict:
+    """r9 : bayésien naïf compté sur le dev (CommitPackFT ≤ 40 opérations et Cortex), mesuré sur le test. Témoin naïf : toujours la
+    classe majoritaire du dev. L'exemple clé : sur Cortex, 7 / 331 fichiers seulement sont couverts."""
+    borne = json.loads((MESURES / "pilote.kessais-borne.json").read_text(encoding="utf-8"))
+    infos = {}
+    for cle in ("cortex", "commitpackft ≤ 40 opérations"):
+        for x in borne[cle]["fichiers"]:
+            infos[(("cortex" if cle == "cortex" else "commitpackft"), x["id"])] = x
+    lignes = [r for r in kessais(["cortex", "commitpackft"]) if (r["source"], r["id"]) in infos]
+
+    def exemples(avec_essais: bool, split: str, source: str | None = None):
+        sortie = []
+        for r in lignes:
+            if r["split"] != split or (source and r["source"] != source):
+                continue
+            x = infos[(r["source"], r["id"])]
+            t = traits_de_demande(r["message"], r["avant"], r["essais"] if avec_essais else None)
+            t["source"] = r["source"]
+            sortie.append(Exemple({"traits": t, "manquante": tuple(x["manquantes"][0][:2]) if x["manquantes"] else None},
+                                  "agir" if x["couvert"] else "demander", r["id"]))
+        return sortie
+    mesures, details = {}, {}
+
+    def restreint(ex, cles):
+        return [Exemple({**e.contexte, "traits": {k: e.contexte["traits"][k] for k in cles}}, e.attendu, e.provenance) for e in ex]
+
+    def exactitude(modele, ex):
+        return sum(tuteur_question(e.contexte, modele)[0].valeur == e.attendu for e in ex) / max(1, len(ex))
+    for source in ("commitpackft", "cortex"):
+        for avec in (False, True):
+            nom = "après K essais" if avec else "avant d'agir"
+            dev = exemples(avec, "dev", source)
+            test = exemples(avec, "test", source)
+            cles = [k for k in dev[0].contexte["traits"] if k != "source"]
+            modele = BayesNaif([(e.contexte["traits"], e.attendu) for e in restreint(dev, cles)])
+            mesures[f"{source} · bayésien naïf, tous les traits, {nom}"] = couverture(lambda c: tuteur_question(c, modele),
+                                                                                       restreint(test, cles), ks=(1, 2))
+            # les traits retenus : le meilleur sous-ensemble de 1 à 3 traits SUR LE DEV (le test n'est lu qu'après)
+            import itertools
+            choix = max((exactitude(BayesNaif([(e.contexte["traits"], e.attendu) for e in restreint(dev, ks)]), restreint(dev, ks)), ks)
+                        for n in (1, 2, 3) for ks in itertools.combinations(cles, n))
+            retenus = list(choix[1])
+            modele_r = BayesNaif([(e.contexte["traits"], e.attendu) for e in restreint(dev, retenus)])
+            mesures[f"{source} · bayésien naïf, traits retenus sur le dev, {nom}"] = couverture(
+                lambda c: tuteur_question(c, modele_r), restreint(test, retenus), ks=(1, 2))
+            details[f"{source} · {nom} · traits retenus (exactitude dev)"] = [retenus, round(choix[0], 4)]
+            m = collections.Counter(f"attendu {e.attendu}, dit {tuteur_question(e.contexte, modele_r)[0].valeur}"
+                                    for e in restreint(test, retenus))
+            details[f"{source} · {nom} · matrice (traits retenus)"] = dict(m)
+            if not avec:
+                majoritaire = collections.Counter(e.attendu for e in dev).most_common(1)[0][0]
+                mesures[f"{source} · témoin naïf : toujours « {majoritaire} » (majoritaire du dev)"] = couverture(
+                    lambda c: _rangees({majoritaire: 1.0, ("agir" if majoritaire == "demander" else "demander"): 0.0}, "état"),
+                    test, ks=(1, 2))
+        # la seconde liste : la sorte de la valeur à demander (comptes du dev de la même source)
+        comptes: dict = collections.defaultdict(collections.Counter)
+        for e in exemples(False, "dev", source):
+            if e.contexte["manquante"]:
+                comptes[e.contexte["traits"]["verbe"]][e.contexte["manquante"]] += 1
+                comptes["*"][e.contexte["manquante"]] += 1
+        comptes = {k: v for k, v in comptes.items() if k == "*" or sum(v.values()) >= 30}
+        test = [Exemple(e.contexte, e.contexte["manquante"], e.provenance) for e in exemples(False, "test", source) if e.contexte["manquante"]]
+        mesures[f"{source} · sorte de la valeur à demander (par verbe, repli global)"] = couverture(
+            lambda c, comptes=comptes: tuteur_valeur_a_demander(c, comptes), test)
+        naif_global = _rangees(dict(comptes["*"]), "historique")
+        mesures[f"{source} · sorte de la valeur, fréquence du dev de la source"] = couverture(lambda c, n=naif_global: n, test)
+    principale = "commitpackft · bayésien naïf, traits retenus sur le dev, avant d'agir"
+    mesures = {principale: mesures[principale], **{k: v for k, v in mesures.items() if k != principale}}
+    details["comptage"] = "fichiers du dev (CommitPackFT ≤ 40 opérations 544, Cortex 172) ; mesure : ceux du test (1 384 et 159)"
+    _ecrire(9, "la question à l'humain", mesures, details)
+    return {"mesures": mesures, **details}
+
+
+# ═══════════════════════════════ le monde du jeu reflexion-v3, lu une fois (r6, r12) ═══════════════════════════════
+
+def extraire_monde() -> dict:
+    """Lit, dans la base takalaya de `poc/` à l'instantané du jeu v3 (gel `c62cd72`, mêmes ids que les trajectoires), ce que r6 et r12
+    demandent ; l'écrit dans `data/tuteurs/g8_reflexion_pilotage/monde-v3.json`. À lancer dans un processus à part (le gel se met en tête
+    de `sys.path`) : `python -m tuteurs.g8_reflexion_pilotage extraire-monde`.
+
+    Ce qu'on lit :
+    - les fonctions de test (fichiers `poc/tests/`, nom `test…`) et, pour chaque fonction hors des tests, les tests qui l'atteignent par le
+      graphe d'appels de takalaya (liens `appelle`) en au plus trois crans, avec leur cran (`reflexion.recherche.atteintes`) ;
+    - pour chaque tâche paramètre, ordre, remplacement, faute du jeu : la liste exacte que takalaya donne (appelants de la fonction par les
+      liens `appelle` entrants ; fichiers de ces appelants ; fonctions appelées par le test en au plus trois crans), et la liste naïve
+      (tous les nœuds qui portent le nom de la fonction ; tous les fichiers ; toutes les fonctions du projet).
+    Exemple : la tâche `paramètre:poc/code_python/convention.py:valeur_en_texte` → appelants [#20173, #20257, …, #431459] (7), même nom 23.
+    """
+    from pilote import code_gel
+    resume = json.loads((JEU_REFLEXION / "resume.json").read_text(encoding="utf-8"))
+    sha_gel, sha = resume["code de l'analyseur"]["HEAD"], resume["instantané"]
+    code_gel.installer(sha_gel)
+    from reflexion.module import charger
+    tk = code_gel.module_de_la_reflexion(charger)
+    from reflexion.monde import instantane, monde_du_poc
+    from reflexion.recherche import atteintes, graphe_d_appels
+    sha, dossier = instantane(sha)
+    monde = monde_du_poc(tk, dossier, sha)
+    t, m = monde.t, monde.m
+    graphe = graphe_d_appels(monde)
+    chemin_de_calque = {f: c for c, f in monde.fichiers.items()}
+
+    def chemin(n):
+        return chemin_de_calque.get(t.calque_fichier(n) or 0, "?")
+    fonctions, noms = [], collections.defaultdict(list)
+    for c, fichier in sorted(monde.fichiers.items()):
+        for n in sorted(t.noeuds_du_fichier.get(fichier, ())):
+            nom = m.name(n) or t.attribut(n, "nom")
+            if nom:
+                noms[nom].append(n)
+            if t.type_de(n) == "fonction" and not m.is_compound(n):
+                fonctions.append(n)
+    qualifies = {f: monde.repondeur.qualifie(f) for f in fonctions}
+    tests = {f: f"{chemin(f).removeprefix('poc/')}::{qualifies[f].replace('.', '::')}" for f in fonctions
+             if chemin(f).startswith("poc/tests/") and (m.name(f) or "").startswith("test")}
+    atteints: dict[str, dict[str, int]] = collections.defaultdict(dict)
+    for f, ident in tests.items():
+        for g, cran in atteintes(graphe, f).items():
+            if cran > 0 and g in qualifies and not chemin(g).startswith("poc/tests/"):
+                atteints[f"{chemin(g)}::{qualifies[g]}"][ident] = cran
+    taches = {}
+    appelle = t.role("appelle")
+    for split in ("train", "dev", "test"):
+        for ligne in gzip.open(JEU_REFLEXION / f"{split}.jsonl.gz", "rt", encoding="utf-8"):
+            r = json.loads(ligne)
+            if r["famille"] not in ("paramètre", "ordre", "remplacement", "faute"):
+                continue
+            cible = (r.get("but") or {}).get("cible")
+            if cible is None:
+                continue
+            if r["famille"] == "faute":
+                # le monde de la faute est modifié (un opérateur inversé) : ses ids peuvent différer de ceux de ce monde ; on retrouve le
+                # test et la fonction fautive par leur nom
+                ident = _sans_parametres(r["but"]["nom"])
+                test = next((f for f, x in tests.items() if x == ident), None)
+                if test is None:
+                    continue
+                cible = test
+            d = {"famille": r["famille"], "split": split, "cible": cible, "type de la cible": t.type_de(cible), "nom": m.name(cible)}
+            if r["famille"] == "faute":
+                crans = atteintes(graphe, cible)
+                d["examinables (cran)"] = {str(g): c for g, c in crans.items() if c > 0}
+                try:
+                    d["vérité"] = monde.repondeur.calque(r["fichier"], r["fonction"])
+                except Exception:  # noqa: BLE001 — une fonction introuvable par son nom : la tâche est comptée sans vérité
+                    d["vérité"] = None
+                d["fonctions du projet"] = len([f for f in fonctions if not chemin(f).startswith("poc/tests/")])
+            else:
+                sites = sorted(m.sources_in_family(cible, t.stats, appelle),
+                               key=lambda a: (chemin(a), (m.span(a) or (0, 0, 0))[1]))
+                d["appelants"] = sites
+                d["fichiers des appelants"] = list(dict.fromkeys(t.calque_fichier(a) for a in sites))
+                temoin = []
+                for n in noms.get(m.name(cible) or "", []):           # le témoin par le nom : chaque nœud nommé, remonté à son appel
+                    x = n
+                    for _ in range(2):
+                        p = monde.parent(x)
+                        if p is None:
+                            break
+                        if t.type_de(p[0]) == "appel":
+                            x = p[0]
+                            break
+                        if t.type_de(p[0]) != "attribut":
+                            break
+                        x = p[0]
+                    temoin.append(x)
+                d["même nom"] = list(dict.fromkeys(temoin))
+                d["fichiers du projet"] = len(monde.fichiers)
+            taches[r["id"]] = d
+    sortie = {"instantané": sha, "gel": sha_gel, "tests": len(tests), "fonctions": len(fonctions), "liste des tests": sorted(tests.values()),
+              "atteints": atteints, "tâches": taches}
+    CACHE.mkdir(parents=True, exist_ok=True)
+    (CACHE / "monde-v3.json").write_text(json.dumps(sortie, ensure_ascii=False))
+    return {"tests": len(tests), "fonctions": len(fonctions), "fonctions atteintes": len(atteints), "tâches": len(taches)}
+
+
+def monde_v3() -> dict:
+    return json.loads((CACHE / "monde-v3.json").read_text(encoding="utf-8"))
+
+
+# ═══════════════════════════════ r6 — le test à lancer d'abord ═══════════════════════════════
+#
+# Après une modification d'une fonction, quel test lancer d'abord ? Le tuteur offre les tests qui atteignent la fonction par le graphe
+# d'appels de takalaya (en au plus trois crans), rangés. L'attendu : un des tests que la mutation casse (le contrôle du jeu). Mesuré sur les
+# tâches réparation et faute du dev et du test ; l'historique (quels tests cassent quand on mute une fonction qu'ils atteignent) est compté
+# sur les tâches du train.
+
+def _sans_parametres(identifiant: str) -> str:
+    return identifiant.split("[", 1)[0]
+
+
+def _mots(texte: str) -> set[str]:
+    return {m for m in re.split(r"[^a-zA-Zàâäéèêëîïôöùûüç0-9]+", texte.lower()) if len(m) > 2 and m != "test"}
+
+
+def tuteur_test_d_abord(contexte: dict, sensibilite: dict[str, float] | None = None, variante: str = "graphe + historique + nom"
+                        ) -> list[Option]:
+    """r6 : les tests à lancer, le plus utile d'abord.
+
+    Exemple : la fonction `poc/ingestion/regles/voisinage.py::autre_parente.parente` → les 14 tests qui l'atteignent ;
+    `tests/test_voisinage.py::test_une_autre_parente_accolee` (cran 1, cassé dans 60 % des mutations du train qui l'atteignent) en tête.
+    Ce qu'elle fait : contexte = {"atteignants": {test: cran}, "fonction": qualifié, "tests des fichiers ciblés": [...]} ; score selon la
+    variante : « cran » (le plus proche d'abord), « graphe + historique » (la part des mutations du train qu'il a vues), « graphe + nom »
+    (mots communs au nom du test et à celui de la fonction), « graphe + historique + nom » (la somme).
+    """
+    if variante == "témoin : tests des fichiers ciblés, dans l'ordre":
+        n = len(contexte["tests des fichiers ciblés"])
+        return [Option(x, float(n - k), "état") for k, x in enumerate(contexte["tests des fichiers ciblés"])]
+    mots_f = _mots(contexte["fonction"])
+    scores = {}
+    for test, cran in contexte["atteignants"].items():
+        s = -0.1 * cran
+        if "historique" in variante and sensibilite is not None:
+            s += sensibilite.get(test, 0.2)
+        if "nom" in variante:
+            s += 0.3 * len(mots_f & _mots(test.split("::", 1)[1])) / max(1, len(mots_f))
+        scores[test] = s
+    return _rangees(scores, "exécution" if "historique" in variante else "schéma")
+
+
+def mesurer_r6() -> dict:
+    """r6 : sensibilité des tests comptée sur les tâches réparation et faute du train ; mesure sur celles du dev et du test."""
+    monde = monde_v3()
+    atteints = monde["atteints"]
+    tous = monde["liste des tests"]
+    solveur = [r for r in trajectoires(["solveur"], ["réparation", "faute"]) if r.get("but")]
+
+    def rouges_de(r) -> frozenset:
+        noms = {_sans_parametres(r["but"]["nom"])}
+        if r.get("trace"):
+            try:
+                noms |= {_sans_parametres(x["test"]) for x in ast.literal_eval(r["trace"]) if x.get("test")}
+            except (ValueError, SyntaxError):
+                pass
+        return frozenset(noms)
+    vus, casses = collections.Counter(), collections.Counter()
+    for r in solveur:
+        if r["split"] != "train":
+            continue
+        att = atteints.get(f"{r['fichier']}::{r['fonction']}", {})
+        rouges = rouges_de(r)
+        for test in att:
+            vus[test] += 1
+            casses[test] += test in rouges
+    sensibilite = {t: (casses[t] + 0.5) / (vus[t] + 2.5) for t in vus}
+    ex, sans_atteignant = [], 0
+    for r in solveur:
+        if r["split"] == "train":
+            continue
+        att = atteints.get(f"{r['fichier']}::{r['fonction']}", {})
+        rouges = rouges_de(r)
+        sans_atteignant += not att
+        cibles = [c for c in (r.get("cibles_pytest") or [])]
+        ciblés = [t for t in tous if any(t.startswith(c.split("::")[0] + "::") for c in cibles)]
+        ex.append(Exemple({"atteignants": att, "fonction": r["fonction"], "tests des fichiers ciblés": ciblés, "famille": r["famille"]},
+                          rouges, r["id"]))
+    egal = lambda o, attendu: o in attendu  # noqa: E731
+    mesures = {}
+    for variante in ("graphe + historique + nom", "graphe + historique", "graphe + nom", "cran",
+                     "témoin : tests des fichiers ciblés, dans l'ordre"):
+        mesures[variante] = couverture(lambda c, v=variante: tuteur_test_d_abord(c, sensibilite, v), ex, egal=egal)
+    mesures["témoin : tous les tests du projet, dans l'ordre"] = couverture(
+        lambda c: [Option(x, float(len(tous) - k), "grammaire") for k, x in enumerate(tous)], ex, egal=egal)
+    for fam in ("réparation", "faute"):
+        sous = [e for e in ex if e.contexte["famille"] == fam]
+        mesures[f"{fam} · graphe + historique + nom"] = couverture(lambda c: tuteur_test_d_abord(c, sensibilite), sous, egal=egal)
+    details = {"comptage": f"{sum(r['split'] == 'train' for r in solveur)} tâches réparation et faute du train (sensibilité de "
+                           f"{len(sensibilite)} tests)", "mesure": f"{len(ex)} tâches du dev et du test",
+               "tâches dont la fonction n'est atteinte par aucun test (graphe)": sans_atteignant,
+               "tests du projet": len(tous), "note": "aucune durée par test n'est lue : le jeu ne garde que la durée des fichiers"}
+    _ecrire(6, "le test à lancer d'abord", mesures, details)
+    return {"mesures": mesures, **details}
+
+
+# ═══════════════════════════════ r12 — la décomposition en sous-tâches ═══════════════════════════════
+#
+# Une tâche à N endroits s'ouvre en N sous-tâches. Le tuteur rend la liste exacte que takalaya connaît : pour ajouter un paramètre ou
+# vérifier l'ordre des arguments, les appelants de la fonction (liens `appelle` entrants) ; pour remplacer une fonction par une enveloppe,
+# la fonction puis les fichiers de ses appelants ; pour une faute, les fonctions que le test appelle en au plus trois crans, la plus proche
+# d'abord. L'attendu : chaque sous-tâche ouverte par le solveur (pour la faute : la fonction fautive).
+
+def tuteur_sous_taches(contexte: dict, variante: str = "takalaya") -> list[Option]:
+    """r12 : les sous-tâches à ouvrir.
+
+    Exemple : `paramètre:poc/code_python/convention.py:valeur_en_texte` → [#20173, #20257, #20297, #20362, #20493, #20509, #431459] (les 7
+    appels de `valeur_en_texte`, dans l'ordre des fichiers puis du texte) ; témoin : les 23 nœuds nommés `valeur_en_texte`.
+    """
+    d = contexte["monde"]
+    if d["famille"] == "faute":
+        crans = {int(g): c for g, c in d["examinables (cran)"].items()}
+        if variante == "takalaya":
+            return [Option(g, -float(c) - 1e-9 * k, "schéma") for k, (g, c) in enumerate(sorted(crans.items(), key=lambda x: (x[1], x[0])))]
+        return []          # témoin : toutes les fonctions du projet (compté sans liste, voir la mesure)
+    if variante == "takalaya":
+        liste = d["appelants"] if d["famille"] in ("paramètre", "ordre") else [d["cible"]] + d["fichiers des appelants"]
+    else:
+        liste = d["même nom"] if d["famille"] in ("paramètre", "ordre") else [d["cible"]] + list(range(d["fichiers du projet"]))
+    deja = contexte.get("déjà ouvertes", set())
+    liste = [x for x in liste if x not in deja]
+    n = len(liste)
+    return [Option(x, float(n - k), "schéma") for k, x in enumerate(liste)]
+
+
+_CIBLE = re.compile(r"ouvrir_sous_tâche \S+ #(\d+)")
+
+
+def mesurer_r12() -> dict:
+    """r12 : chaque sous-tâche ouverte à la racine par le solveur (dev et test) est un exemple ; la liste exacte de takalaya contre le
+    témoin par le nom. Pour la faute, un exemple par tâche : la fonction fautive parmi les fonctions examinables."""
+    monde = monde_v3()["tâches"]
+    ex: dict[str, list[Exemple]] = collections.defaultdict(list)
+    ensembles: dict[str, list[tuple[set, set]]] = collections.defaultdict(list)
+    for r in trajectoires(["solveur"], ["paramètre", "ordre", "remplacement", "faute"]):
+        d = monde.get(r["id"])
+        if r["split"] == "train" or d is None or not r["réussie"]:
+            continue
+        if r["famille"] == "faute":
+            if d.get("vérité") is not None:
+                ex["faute"].append(Exemple({"monde": d}, d["vérité"], r["id"]))
+            continue
+        cibles = [int(_CIBLE.match(p[1]).group(1)) for p in r["pas_résumés"] if p[0] == "ouvrir_sous_tâche" and p[3] == 0
+                  and _CIBLE.match(p[1])]
+        if r["famille"] == "ordre":       # le monde de l'ordre est modifié (deux arguments échangés) : ses ids diffèrent, on compare le nombre
+            ensembles["ordre"].append(({len(cibles)}, {len(d["appelants"])}))
+            continue
+        for k, c in enumerate(cibles):
+            ex[r["famille"]].append(Exemple({"monde": d, "déjà ouvertes": set(cibles[:k])}, c, r["id"]))
+        liste = {o.valeur for o in tuteur_sous_taches({"monde": d})}
+        ensembles[r["famille"]].append((set(cibles), liste))
+    ordre = ensembles.pop("ordre", [])
+    mesures, details = {}, {}
+    details["ordre · nombre de sous-tâches = nombre d'appelants (ids non comparables : monde modifié)"] = (
+        f"{sum(a == b for a, b in ordre)} / {len(ordre)}")
+    for fam, liste in ex.items():
+        mesures[f"{fam} · takalaya"] = couverture(lambda c: tuteur_sous_taches(c), liste)
+        if fam == "paramètre":
+            mesures[f"{fam} · témoin : par le nom"] = couverture(lambda c: tuteur_sous_taches(c, "témoin"), liste)
+        if fam == "remplacement":
+            n = statistics.median(e.contexte["monde"]["fichiers du projet"] for e in liste)
+            details["remplacement · témoin : la fonction puis tous les fichiers du projet"] = {"taille de la liste": n + 1}
+        if fam != "faute":
+            exactes = sum(c == l for c, l in ensembles[fam])
+            details[f"{fam} · listes exactement égales aux sous-tâches du solveur"] = f"{exactes} / {len(ensembles[fam])}"
+        else:
+            n = statistics.median(e.contexte["monde"]["fonctions du projet"] for e in liste)
+            details["faute · témoin : toutes les fonctions du projet"] = {"taille de la liste": n,
+                                                                         "couverture à 1 (une au hasard)": round(1 / n, 4)}
+    principale = "paramètre · takalaya"
+    mesures = {principale: mesures[principale], **{k: v for k, v in mesures.items() if k != principale}}
+    details["mesure"] = "sous-tâches ouvertes à la racine par le solveur, tâches réussies du dev et du test"
+    _ecrire(12, "la décomposition en sous-tâches", mesures, details)
+    return {"mesures": mesures, **details}
