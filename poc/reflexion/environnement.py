@@ -369,6 +369,7 @@ class Environnement:
         self.visibles: dict[int, tuple[str, int]] = {}
         self.notes: list[int] = []
         self.erreurs_du_cadre: dict[int, list[int]] = {}       # calque d'un cadre → les faits `erreur_de_test` de son dernier lancer_tests
+        self.morts: set[tuple[int, int]] = set()                # (fait, rôle) des parties de faits dont la cible a été rembobinée (D159)
         self.traces_du_pas: list[dict] = []                     # les traces que le lanceur de tests a rendues pendant le `lancer_tests` en cours
         self.avec_traces = tache.get("avec_traces", True)
         but = tache["but"]
@@ -578,12 +579,29 @@ class Environnement:
 
     def parties_visibles(self, n: int) -> list[tuple[str, int]]:
         """Les parties d'un fait visible, relues dans la version de la tâche : `cible` (la fonction, ou le nœud d'une note), `site`
-        (l'instruction à la ligne de l'échec), puis les cadres (`cadre#k`) et les valeurs locales (`locale#k`) d'une erreur."""
+        (l'instruction à la ligne de l'échec), puis les cadres (`cadre#k`) et les valeurs locales (`locale#k`) d'une erreur. Une partie
+        dont la cible a été rembobinée (`morts`, takalaya D159) n'est plus rendue : la note qui visait `$1` reste, sans sa cible."""
         type_ = self.visibles[n][0]
-        sortie = [(r, x) for r in ("cible", "site") if (x := self.journal.partie(n, r)) is not None]
+        sortie = [(r, x) for r in ("cible", "site") if (n, self.s.roles[r]) not in self.morts and (x := self.journal.partie(n, r)) is not None]
         if type_ == "erreur_de_test":
             sortie += [(f"cadre#{k}", f) for k, f in enumerate(self.sous_faits(n, "cadre_d_erreur"), 1)]
             sortie += [(f"locale#{k}", f) for k, f in enumerate(self.sous_faits(n, "valeur_locale"), 1)]
+        return sortie
+
+    def faits_morts(self) -> set[tuple[int, int]]:
+        """Les (fait, rôle) des parties de faits visibles dont la cible ne vit plus — un nœud de la version du code qu'un retour arrière a
+        effacé (takalaya D159 : `version_dead_parts` sur la version de la tâche ; sans cette lecture, chaque partie qui vise un id de version
+        est testée par `version_exists`). Exemple : `noter hypothèse $1 x=1` puis `rembobiner` → {(note, rôle cible)}."""
+        faits = list(self.visibles)
+        if not faits:
+            return set()
+        if hasattr(self.m, "version_dead_parts"):
+            return {(fait, role) for fait, role, _ in self.m.version_dead_parts(self.journal.v, faits)}
+        sortie = set()
+        for fait in faits:
+            for role, cible in self.m.version_parts(self.journal.v, fait):
+                if cible >= PREMIER_ID_DE_VERSION and not self.m.version_exists(self.v_code, cible):
+                    sortie.add((fait, role))
         return sortie
 
     def sous_faits(self, erreur: int, sorte: str) -> list[int]:
@@ -950,7 +968,12 @@ class Environnement:
             return "erreur", f"#{cible} n'est pas un nœud connu"
         t0 = time.perf_counter()
         repere = F.couper(self.repere(cible), 120) if cible is not None else None
-        fait = self.journal.ecrire(self.cadre.calque, "note", sorte=sorte, valeur=F.couper(valeur, LARGEUR_DE_NOTE), cible=cible, repère=repere)
+        try:
+            fait = self.journal.ecrire(self.cadre.calque, "note", sorte=sorte, valeur=F.couper(valeur, LARGEUR_DE_NOTE), cible=cible, repère=repere)
+        except Exception as erreur:  # noqa: BLE001 — un module takalaya d'avant D159 refuse une cible créée par la version du code (`$k`)
+            if cible is None or cible < PREMIER_ID_DE_VERSION:
+                raise
+            return "erreur", f"la cible {mots[2]} est un nœud de la version du code : le module takalaya refuse ({str(erreur)[:80]})"
         cout["faits"] += round((time.perf_counter() - t0) * 1e6)
         self.visibles[fait] = ("note", self.cadre.calque)
         self.notes.append(fait)
@@ -1198,6 +1221,7 @@ class Environnement:
         self._courts.clear()
         self._touchees = None
         self.modifications += 1
+        self.morts |= self.faits_morts()                 # D159 : les parties de faits dont la cible vient d'être effacée
 
     def _garder(self) -> None:
         """L'essai en cours devient une étape gardée de la version du code (`commit_version`)."""
@@ -1375,6 +1399,18 @@ def portee_de(env: Environnement, occurrence: int) -> int:
 
 # ═══════════════════════════════ K versions par tâche (PLAN-INTELLIGENCE §2.4 a, P4) ═══════════════════════════════
 
+def fourche_possible(env: Environnement) -> bool:
+    """La version d'un essai peut-elle partir de la tête de celle de la tâche (takalaya D158 `fork_version`) ? Sans cette lecture (le module
+    gelé b25387d), un essai part d'une version vide : `essais` exige alors une tâche sans rien d'écrit."""
+    return hasattr(env.m, "fork_version")
+
+
+def copier_etape(e: Etape) -> Etape:
+    """Une copie d'une étape (ses compteurs et ses ensembles à elle) pour la version fourchée d'un essai."""
+    return Etape(e.ecritures, list(e.neufs), Counter(e.liens), dict(e.remplaces), set(e.fichiers), set(getattr(e, "renommes", ())),
+                 set(getattr(e, "deplaces", ())))
+
+
 def branche(env: Environnement, i: int) -> Environnement:
     """Un essai de `essais` : un environnement qui partage le monde, la tâche et le journal de `env`, avec SA version du code (posée sur le
     même calque, ids propres) et un cadre racine rangé dans le sous-calque `essai:i` du calque de la tâche ; son but est celui de la tâche
@@ -1382,19 +1418,30 @@ def branche(env: Environnement, i: int) -> Environnement:
     b = object.__new__(Environnement)
     b.__dict__.update({k: v for k, v in env.__dict__.items() if k in (
         "monde", "t", "m", "tache", "grammaire", "journal", "s", "controleur", "lanceur_de_tests", "noms_de_role", "avec_traces")})
-    b.v_code = b.m.open_version(env.monde.attache, own_ids=True)
-    b.executeur = ExecuteurTexte(b.t, b.v_code)
-    b.etape, b.ouvert, b.gelees, b.vus = 0, Etape(), [], list(env.vus)
+    if fourche_possible(env):
+        # takalaya D158 : une version posée sur la tête de celle de la tâche, par copie (les étapes gelées partagées, l'ouvert copié,
+        # sa plage d'ids propres) : l'essai voit ce que la tâche a déjà écrit dans le code ; les étapes et la table des `$k` suivent
+        b.v_code = b.m.fork_version(env.v_code)
+        b.executeur = ExecuteurTexte(b.t, b.v_code)
+        for table in ("neufs", "types_neufs", "parents_neufs"):
+            getattr(b.executeur.executeur, table).update(getattr(env.executeur.executeur, table))
+        b.etape, b.ouvert, b.gelees = env.etape, copier_etape(env.ouvert), [copier_etape(e) for e in env.gelees]
+    else:
+        b.v_code = b.m.open_version(env.monde.attache, own_ids=True)
+        b.executeur = ExecuteurTexte(b.t, b.v_code)
+        b.etape, b.ouvert, b.gelees = 0, Etape(), []
+    b.vus = list(env.vus)
     b.pas_total, b.modifications, b.fini, b.verdict = 0, 0, False, None
     b._courts, b._touchees, b._appelants = {}, None, {}
     b.couts_tests, b.sous_taches_ouvertes = [], 0
     b.visibles = dict(env.visibles)
     b.notes = list(env.notes)
+    b.morts = set(env.morts)
     b.erreurs_du_cadre, b.traces_du_pas = {}, []
     b.calques_parents = {c.calque for c in env.pile}
     but = dict(env.tache["but"])
     calque = env.journal.sous_calque(env.cadre.calque, f"essai:{i}")
-    racine = Cadre(calque, 0, but["sorte"], dict(but), but.get("cible"), 0, f"essai:{i}", site=but.get("cible"))
+    racine = Cadre(calque, 0, but["sorte"], dict(but), but.get("cible"), 0, f"essai:{i}", site=but.get("cible"), repere=len(b.gelees))
     racine.but = b.ecrire_but(calque, but)
     b.pile = [racine]
     b.courant = but.get("cible")
@@ -1410,15 +1457,17 @@ def essais(env: Environnement, joueurs: list, arreter_au_premier: bool = True) -
     (`drop_version`). `arreter_au_premier` : les joueurs suivants ne sont pas joués. Déterministe : les versions s'ouvrent et se jettent
     dans l'ordre des joueurs.
 
-    `env` doit être à la racine, sans rien d'écrit dans sa version (les versions sont des piles qui ne se voient pas : un essai ne verrait
-    pas ce que `env` aurait déjà écrit). Rend {"retenu": i ou rien, "essais": [{"i", "verdict", "détail", "pas", "µs": {"ouvrir",
-    "jouer", "tester", "jeter" ou "garder"}}]}.
+    `env` doit être à la racine. Avec takalaya D158 (`fork_version`, `fourche_possible`), chaque essai part de la TÊTE de la version de
+    `env` : ce que la tâche a déjà écrit dans le code (un essai gardé, l'essai en cours) est vu par chaque essai, et le premier essai gardé
+    remplace la version de `env` étapes comprises ; sans D158, `env` doit n'avoir rien écrit dans sa version (les versions sont des piles qui
+    ne se voient pas). Rend {"retenu": i ou rien, "essais": [{"i", "verdict", "détail", "pas", "µs": {"ouvrir", "jouer", "tester", "jeter"
+    ou "garder"}}]}.
 
     Exemple : `essais(env, [joueur_faux, joueur_juste, joueur_faux])` → {"retenu": 1, …} ; le troisième n'est pas joué ; `env.v_code` est
     la version de l'essai 1, `env.agir("rendre fait")` rend la tâche."""
     from reflexion import controles
-    if len(env.pile) != 1 or env.ouvert.ecritures or env.gelees or env.fini:
-        raise ValueError("essais : la tâche doit être à sa racine, sans rien d'écrit dans sa version du code")
+    if len(env.pile) != 1 or env.fini or (not fourche_possible(env) and (env.ouvert.ecritures or env.gelees)):
+        raise ValueError("essais : la tâche doit être à sa racine" + ("" if fourche_possible(env) else ", sans rien d'écrit dans sa version du code"))
     sortie, retenu = [], None
     for i, joueur in enumerate(joueurs):
         if retenu is not None and arreter_au_premier:
@@ -1444,13 +1493,14 @@ def essais(env: Environnement, joueurs: list, arreter_au_premier: bool = True) -
             retenu = i
             if b.ouvert.ecritures:
                 b._garder()
-            env.m.drop_version(env.v_code)                  # la version de `env`, vide, est remplacée par celle de l'essai
+            env.m.drop_version(env.v_code)                  # la version de `env` (vide, ou la souche de la fourche) est remplacée par celle de l'essai
             for cle in ("v_code", "executeur", "etape", "ouvert", "gelees", "modifications", "_courts", "_touchees"):
                 setattr(env, cle, getattr(b, cle))
             env.modifications += 1
             env.visibles.update(b.visibles)
             env.notes = b.notes
             env.vus = b.vus
+            env.morts |= b.morts
             couts["garder"] = round((time.perf_counter() - t3) * 1e6)
         else:
             env.m.drop_version(b.v_code)

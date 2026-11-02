@@ -50,6 +50,7 @@ roles_d_arete, d=128, tours=3)` ; `H = r.encoder(lignes, masque, aretes)`.
 from __future__ import annotations
 
 import math
+from collections import Counter
 
 import numpy as np
 import torch
@@ -227,31 +228,94 @@ class VoisinageEnvironnement(Voisinage):
         return sites
 
 
-class VoisinageTakalaya(VoisinageEnvironnement):
-    """Le voisinage lu par `neighbors_packed` de takalaya (D148, module du `.venv` depuis le 1ᵉʳ novembre à 23 h 10) sur une archive mmap de
-    la base du monde : UNE lecture par pas pour tous les nœuds de départ (`precharger`), 16 octets par arête, au lieu d'une dizaine d'appels
-    Python par nœud. Les nœuds neufs (ids de la version) et les nœuds dont une étape a lié ou délié une partie passent par l'environnement
-    (`VoisinageEnvironnement`) : la version n'est pas dans l'archive. Ce qu'on lit par nœud dans la table rendue : les arêtes de structure
-    sortantes (famille 1, rôle du schéma sans `attribut:`) → les parties ; l'arête `dans` → le calque ; une arête de structure entrante → le
-    parent ; les `appel` dont il est la `fonction` → les appelants.
+class LigneLue:
+    """Ce que takalaya dit d'un nœud de la BASE en une ligne (D150 + D157), colonne par colonne égal à ce que `Etat._lire`,
+    `EtatGraphe.role_structurel` et `EtatGraphe.profondeur` lisent nœud par nœud : `type` (le nom du type, ou rien), `calque`, `parent` (le
+    parent de structure, ou rien), `role` (le rôle général sous ce parent : « argument ») et `rang` (2 pour `argument#2`), `profondeur` (0 le
+    fichier, 1 dessous… ; rien si le nœud n'est pas sous un fichier : un dossier), `parties` (le nombre de parties de structure),
+    `appelants` (rien si le module ne rend pas les entrantes par rôle), `nom` (celui que `env.nom_de` rend : un calque ou un nœud nommé),
+    `court` (la première ligne de l'étendue, 60 caractères ; rien sans étendue ou sans `short_texts`), `fichier` (le fichier de l'étendue ;
+    rien sans étendue), `etendue` (fichier, début, fin) ou rien.
 
-    L'archive : la base du monde sauvée une fois par monde (`monde.m.save`, 0,4 s pour 158 Mo) dans le dossier de travail, ouverte par le
-    module `takalaya` du `.venv` (`Archive.open`, mmap, 0 octet résident) — l'environnement de la réflexion, lui, tourne sur son module gelé
-    (`reflexion/module.py`), qui n'a pas `neighbors`."""
+    Exemple (`code-cortex`, la fonction `valeur_en_texte`) : LigneLue("fonction", True, 19815, "corps", 12, 1, 7, 3, "valeur_en_texte",
+    "def valeur_en_texte(valeur) -> str:", 19815, (19815, 1240, 1710))."""
+    __slots__ = ("type", "calque", "parent", "role", "rang", "profondeur", "parties", "appelants", "nom", "court", "fichier", "etendue")
 
-    archives: dict[int, object] = {}            # id(monde.m) → Archive (par processus)
+    def __init__(self, type_, calque, parent, role, rang, profondeur, parties, appelants, nom, court, fichier, etendue):
+        self.type, self.calque, self.parent, self.role, self.rang, self.profondeur = type_, calque, parent, role, rang, profondeur
+        self.parties, self.appelants, self.nom, self.court, self.fichier, self.etendue = parties, appelants, nom, court, fichier, etendue
 
-    def __init__(self, env, etat: Etat):
-        super().__init__(env, etat)
-        self.a = self.archive_du_monde(env.monde)
-        self.noms = env.noms_de_role
-        self.dans = env.t.role("dans")
-        # les rôles de structure : ceux du schéma, sans les attributs ni les renvois (comme `code_python.convention.parties_de`)
-        self.structure = {r for roles in env.grammaire.roles.values() for r in roles if not r.startswith("attribut:")} - RENVOIS
-        self.table: dict[int, list] = self.c.setdefault("table", {})       # nœud → ses arêtes (source, rôle, cible, famille), par tâche
+    def role_vu(self) -> str:
+        """Le rôle tel que `Monde.parent` l'écrit : « argument#2 », « corps » (rang 0)."""
+        return f"{self.role}#{self.rang}" if self.rang else self.role
+
+
+class LecteurTakalaya:
+    """Les lectures PAR LOTS de takalaya pour le calque de travail, à la place des six à dix appels Python par nœud et par pas :
+    D148 `neighbors_packed` (les arêtes sortantes : parties, calque), D150 + D157 `node_lines` + `names` + `short_texts` (la ligne d'un nœud,
+    `LigneLue`), D155 `version_neighbors` (les faits de la version de la tâche : notes, erreurs, cadres, valeurs locales — leurs parties et
+    les faits qui les visent), D151 + D156 `name_keys` / `name_key_of_text` (la clé « même nom »). La source : la `Takalaya` CHARGÉE de
+    l'environnement (`env.m`) quand son module a ces lectures — le module D155–D159 chargé à la place du module gelé par
+    `CORTEX_TAKALAYA_REFLEXION` (`reflexion/module.py`, `code_gel.module_de_la_reflexion`) —, sinon une archive mmap de la base du monde
+    ouverte par le module `takalaya` importé (D148 ; sans les faits de la version, sans la clé des nœuds neufs). `disponible(env)` dit si
+    l'une des deux voies existe ; `de(env)` rend le lecteur de la tâche (un par environnement, dans `caches_du_pilote`).
+
+    Ce que `precharger(ids)` fait, en quatre appels pour tout le lot : les arêtes sortantes des nœuds donnés, puis `node_lines` des nœuds,
+    de leurs cibles et de leurs parents (ceux qui ne sont pas encore lus), `names` des nœuds de nom, `short_texts` ; chaque `LigneLue` est
+    gardée pour la tâche (`lignes[n]`) — un nœud de la base ne change pas, sauf ce que la version y touche, que `EtatGraphe` relit en Python
+    (`_sources_des_liens`, `etendues_touchees`). Exemple : `L = LecteurTakalaya.de(env)` ; `L.precharger([19818])` ; `L.lignes[19818].court`
+    → « def valeur_en_texte(valeur) -> str: » ; `L.arcs[19818]` → [(19818, rôle, cible, famille), …]."""
+
+    NOMMABLES = ("nom", "paramètre", "variable", "nom_importé", "natif", "attribut", "argument_nommé")       # `Environnement.nom_de`
+    LARGEUR_DU_COURT = 60
+    archives: dict[int, object] = {}            # id(monde.m) → Archive (par processus) : la voie sans la Takalaya chargée
+
+    @staticmethod
+    def disponible(env) -> str | None:
+        """« chargée » si `env.m` a `node_lines` et `neighbors_packed` (le module D150+ charge la base), « archive » si le module `takalaya`
+        importé les a (l'archive mmap de la base, D148), rien sinon."""
+        if hasattr(env.m, "node_lines") and hasattr(env.m, "neighbors_packed"):
+            return "chargée"
+        try:
+            import takalaya
+        except ImportError:
+            return None
+        return "archive" if hasattr(takalaya.Archive, "node_lines") and hasattr(takalaya.Archive, "neighbors_packed") else None
+
+    @classmethod
+    def de(cls, env) -> "LecteurTakalaya | None":
+        caches = caches_du_pilote(env)
+        if "lecteur" not in caches:
+            voie = cls.disponible(env)
+            caches["lecteur"] = cls(env, voie) if voie else None
+        return caches["lecteur"]
+
+    def __init__(self, env, voie: str):
+        self.env, self.voie = env, voie
+        self.src = env.m if voie == "chargée" else self.archive_du_monde(env.monde)
+        self.m_version = env.m if voie == "chargée" and hasattr(env.m, "version_neighbors") else None     # D155 : les faits de la version
+        self.courts_lus = hasattr(self.src, "short_texts")                                                # D157
+        self.cles_lues = self.m_version is not None and hasattr(env.m, "name_key_of_text")                # D151 + D156
+        t = env.t
+        self.seuil = caches_du_pilote(env)["seuil"]
+        self.noms_de_role = env.noms_de_role
+        self.noms_de_type = t.noms_de_type
+        self.structure = sorted({t.roles[r] for roles in env.grammaire.roles.values() for r in roles
+                                 if not r.startswith("attribut:") and role_et_rang(r)[0] not in RENVOIS and r in t.roles})
+        self.noms = [t.roles["attribut:nom"]]
+        self.fichier_t = t.types["fichier"]
+        self.appelle = t.roles.get("appelle")
+        self.entrantes = self.appelle is not None                        # `incoming_roles` (D157) ; faux si le module rend trois `bytes`
+        self.arcs: dict[int, list] = {}                                   # nœud → ses arêtes sortantes (source, rôle, cible, famille)
+        self.lignes: dict[int, LigneLue] = {}
+        self.parties_de_fait: dict[int, list[tuple[int, int]]] = {}      # fait → [(rôle, cible)] (D155)
+        self.entrantes_de_fait: dict[int, set[tuple[int, int]]] = {}     # fait → {(source, rôle)} : les faits qui le visent
+        self.appels = Counter()                                           # le nombre d'appels à takalaya, par lecture (mesure)
 
     @classmethod
     def archive_du_monde(cls, monde):
+        """L'archive mmap de la base du monde (sauvée une fois par monde dans le dossier de travail, 0,4 s pour 158 Mo ; ouverte en 23 µs,
+        0 octet résident), par le module `takalaya` importé."""
         import takalaya
         from pilote.code_gel import RACINE_POC
         cle = id(monde.m)
@@ -268,41 +332,184 @@ class VoisinageTakalaya(VoisinageEnvironnement):
             cls.archives[cle] = takalaya.Archive.open(str(chemin))
         return cls.archives[cle]
 
-    def precharger(self, ids: list[int]) -> None:
-        """Une lecture par lots des arêtes (sortantes et entrantes) des nœuds de la base donnés qui ne sont pas encore dans la table."""
-        voulus = [n for n in dict.fromkeys(ids) if n not in self.table and self._base(n)]
+    # ── les nœuds de la base ──
+    def precharger(self, ids) -> None:
+        """Les arêtes sortantes des nœuds de la base donnés qui ne sont pas encore lus, et les lignes de ces nœuds, de leurs cibles et de
+        leurs parents."""
+        voulus = [n for n in dict.fromkeys(ids) if n is not None and n < self.seuil and n not in self.arcs]
         if not voulus:
             return
-        brut = np.frombuffer(self.a.neighbors_packed(voulus, None, None, True), dtype=np.uint32).reshape(-1, 4)
+        self.appels["neighbors_packed"] += 1
+        brut = np.frombuffer(self.src.neighbors_packed(voulus, None, None, False), dtype=np.uint32).reshape(-1, 4)
         for n in voulus:
-            self.table[n] = []
+            self.arcs[n] = []
+        for arc in brut.tolist():
+            self.arcs[arc[0]].append(tuple(arc))
+        cibles = {arc[2] for n in voulus for arc in self.arcs[n] if arc[2] < self.seuil}
+        self.lire_lignes(voulus + [c for c in cibles if c not in self.lignes])
+        parents = {x.parent for n in voulus if (x := self.lignes.get(n)) is not None and x.parent is not None}
+        self.lire_lignes([p for p in parents if p not in self.lignes and p < self.seuil])
+
+    def ligne(self, n: int) -> LigneLue | None:
+        """La ligne d'un nœud de la base (lue si elle ne l'est pas encore) ; rien pour un nœud de la version ou un id inconnu."""
+        if n is None or n >= self.seuil:
+            return None
+        if n not in self.lignes:
+            self.lire_lignes([n])
+        return self.lignes.get(n)
+
+    def lire_lignes(self, ids: list[int]) -> None:
+        ids = [n for n in dict.fromkeys(ids) if n not in self.lignes]
+        if not ids:
+            return
+        self.appels["node_lines"] += 1
+        if self.entrantes:
+            try:
+                sortie = self.src.node_lines(ids, structure_roles=self.structure, name_roles=self.noms, depth_type=self.fichier_t,
+                                             incoming_roles=[self.appelle])
+            except TypeError:                                   # le module D150–D154 : trois `bytes`, sans `incoming_roles`
+                self.entrantes = False
+                sortie = None
+        if not self.entrantes:
+            sortie = self.src.node_lines(ids, structure_roles=self.structure, name_roles=self.noms, depth_type=self.fichier_t)
+        L = np.frombuffer(sortie[0], dtype=np.uint32).reshape(-1, 14).tolist()
+        I = np.frombuffer(sortie[3], dtype=np.uint32).reshape(-1, 1).tolist() if self.entrantes and len(sortie) > 3 else None
+        self.appels["names"] += 1
+        noms = self.src.names([ligne[10] for ligne in L])
+        courts = None
+        if self.courts_lus:
+            self.appels["short_texts"] += 1
+            courts = self.src.short_texts(ids, width=self.LARGEUR_DU_COURT)
+        for k, n in enumerate(ids):
+            ligne = L[k]
+            drapeaux = ligne[2]
+            if not drapeaux & 1:                                # un id qui n'existe pas
+                self.lignes[n] = LigneLue(None, False, None, "", 0, None, 0, 0, None, None, None, None)
+                continue
+            type_ = self.noms_de_type.get(ligne[1])
+            calque = bool(drapeaux & 2)
+            etendue = (ligne[11], ligne[12], ligne[13]) if drapeaux & 8 else None
+            self.lignes[n] = LigneLue(
+                type_, calque, ligne[3] or None, self.noms_de_role.get(ligne[4]) or "", ligne[5],
+                min(ligne[6], 15) if drapeaux & 16 else None, ligne[8],
+                (I[k][0] if type_ in ("fonction", "classe") else 0) if I is not None else None,
+                noms[k] if (calque or type_ in self.NOMMABLES) else None,
+                courts[k] if (courts is not None and etendue is not None) else None,
+                (ligne[11] or None) if etendue is not None else None, etendue)
+
+    # ── les faits de la version de la tâche (D155) ──
+    def precharger_faits(self, faits) -> None:
+        """Les parties des faits donnés et les faits qui les visent (`cadre_d_erreur{erreur: X}` est une ENTRANTE de l'erreur X), en une
+        lecture `version_neighbors` de la version de la tâche sur la base chargée ; rien si le module ne l'a pas."""
+        if self.m_version is None:
+            return
+        voulus = [f for f in dict.fromkeys(faits) if f not in self.parties_de_fait]
+        if not voulus:
+            return
+        self.appels["version_neighbors"] += 1
+        brut = np.frombuffer(self.m_version.version_neighbors_packed(self.env.journal.v, voulus, None, None, True), dtype=np.uint32).reshape(-1, 4)
+        for f in voulus:
+            self.parties_de_fait[f] = []
+            self.entrantes_de_fait.setdefault(f, set())
         for s_, r_, c_, f_ in brut.tolist():
-            if s_ in self.table:
-                self.table[s_].append((s_, r_, c_, f_))
-            if c_ in self.table and c_ != s_:
-                self.table[c_].append((s_, r_, c_, f_))
+            if f_ != 0:                                      # la famille structure seule : pas les projections comptées (D44 : `erreur → type`)
+                continue
+            if s_ in self.parties_de_fait and (r_, c_) not in self.parties_de_fait[s_]:
+                self.parties_de_fait[s_].append((r_, c_))
+            if c_ != s_ and c_ >= self.seuil:                # la même arête vue depuis le fait visé et depuis le fait qui le vise : une fois
+                self.entrantes_de_fait.setdefault(c_, set()).add((s_, r_))
+
+    def partie_de_fait(self, fait: int, role: int):
+        """La partie d'un fait sous un rôle (un id de rôle de `schéma:réflexion`), ou rien ; rien aussi si le fait n'est pas lu."""
+        parties = self.parties_de_fait.get(fait)
+        if parties is None:
+            return None
+        return next((c for r, c in parties if r == role), None)
+
+    # ── la clé « même nom » (D151, D156) ──
+    def cles_de_nom(self, noeuds: list[int], version) -> list[int] | None:
+        """Les clés de nom des nœuds (base et version confondues : `name_keys(…, version=)`), ou rien si le module ne l'a pas."""
+        if not self.cles_lues:
+            return None
+        self.appels["name_keys"] += 1
+        roles = [r for r in (self.env.t.roles.get("attribut:nom"), self.env.t.roles.get("attribut:texte")) if r is not None]
+        return list(self.m_version.name_keys(noeuds, roles or None, version=version))
+
+    def cle_du_texte(self, texte: str) -> int:
+        return type(self.m_version).name_key_of_text(texte)
+
+
+class VoisinageTakalaya(VoisinageEnvironnement):
+    """Le voisinage lu par lots dans takalaya (`LecteurTakalaya` : D148 les arêtes, D150 + D157 les lignes, D155 les faits de la version) :
+    une lecture par pas pour tous les nœuds de départ (`precharger`), au lieu d'une dizaine d'appels Python par nœud. Ce qu'on lit par
+    nœud : les arêtes de structure sortantes (rôle du schéma sans `attribut:`) → les parties ; l'arête `dans` → le calque ; la colonne
+    parent de `node_lines` → le parent de structure et son rôle ; les appelants d'une fonction par `sources_in_family` (gardés par tâche,
+    comme le voisinage Python). Les nœuds neufs (ids de la version) et les nœuds dont une étape a lié ou délié une partie passent par
+    l'environnement (`VoisinageEnvironnement`) : ce que la version a changé n'est pas dans la base. Les faits de P4 (`env.visibles`) passent
+    par `version_neighbors` quand la base chargée l'a (`parties_de_fait`), sinon par l'environnement."""
+
+    def __init__(self, env, etat: Etat, lecteur: LecteurTakalaya | None = None):
+        super().__init__(env, etat)
+        self.L = lecteur or LecteurTakalaya.de(env)
+        if self.L is None:
+            raise RuntimeError("VoisinageTakalaya : ni la Takalaya chargée ni le module takalaya importé n'ont node_lines / neighbors_packed")
+        self.noms = env.noms_de_role
+        self.dans = env.t.role("dans")
+        # les rôles de structure : ceux du schéma, sans les attributs ni les renvois (comme `code_python.convention.parties_de`)
+        self.structure = {r for roles in env.grammaire.roles.values() for r in roles if not r.startswith("attribut:")} - RENVOIS
+        self.table = self.L.arcs
+        self._roles_de_fait = {v: k for k, v in env.s.roles.items()} if hasattr(env, "s") else {}
+
+    @property
+    def a(self):
+        """La source des lectures (la `Takalaya` chargée ou l'archive) ; `memes_noms` et les tests la lisent."""
+        return self.L.src
+
+    def precharger(self, ids: list[int]) -> None:
+        """Une lecture par lots des arêtes et des lignes des nœuds de la base donnés (`LecteurTakalaya.precharger`) ; les faits visibles
+        donnés passent par `precharger_faits`."""
+        self.L.precharger([n for n in ids if n is not None and n < self.L.seuil])
+        self.precharger_faits([n for n in ids if n is not None and n >= self.L.seuil])
+
+    def precharger_faits(self, faits: list[int]) -> None:
+        """Les parties des faits visibles donnés, puis celles des faits qui les visent (les `cadre_d_erreur` et `valeur_locale` d'une
+        erreur, par leur partie `erreur`) : deux lectures `version_neighbors` au plus par pas (D155) ; rien sans la base chargée."""
+        L = self.L
+        if L.m_version is None:
+            return
+        visibles = getattr(self.env, "visibles", {})
+        faits = [f for f in dict.fromkeys(faits) if f in visibles]
+        L.precharger_faits(faits)
+        L.precharger_faits([s for f in faits for s, _ in L.entrantes_de_fait.get(f, []) if s in visibles])
 
     def _lisible(self, n: int) -> bool:
         return self._base(n) and n not in self.etat._sources_des_liens
 
     def _arcs(self, n: int) -> list:
         if n not in self.table:
-            self.precharger([n])
-        return self.table[n]
+            self.L.precharger([n])
+        return self.table.get(n, [])
 
     def parent(self, n: int):
         if not self._lisible(n) or self.etat.lu(n)[1]:              # un calque (fonction, classe) n'a pas de parent de structure ici
             return super().parent(n)
-        for s_, r_, c_, f_ in self._arcs(n):
-            nom = self.noms.get(r_)
-            if c_ == n and s_ != n and nom and role_et_rang(nom)[0] in self.structure and not (nom == "fonction" and self.etat.lu(s_)[3] == "appel"
-                                                                                               and self.etat.lu(n)[3] in ("fonction", "classe")):
-                return (s_, nom)
-        return None
+        if n in self.c["parent"]:                                     # gardé par tâche, comme le voisinage Python
+            return self.c["parent"][n]
+        x = self.L.ligne(n)
+        if x is None or x.type is None:
+            return super().parent(n)
+        p = None if x.parent is None else (x.parent, x.role_vu())
+        self.c["parent"][n] = p
+        return p
 
     def parties(self, n: int) -> list[tuple[str, int]]:
+        if n in self.L.parties_de_fait and n in getattr(self.env, "visibles", ()):
+            return self.parties_de_fait(n)
         if not self._lisible(n):
             return super().parties(n)
+        gardees = self.c.setdefault("parties", {})                  # les parties d'un nœud de la base ne changent pas : gardées par tâche
+        if n in gardees:
+            return gardees[n]
         sortie = []
         for s_, r_, c_, f_ in self._arcs(n):
             nom = self.noms.get(r_)
@@ -310,41 +517,74 @@ class VoisinageTakalaya(VoisinageEnvironnement):
                 if nom == "fonction" and self.etat.lu(c_)[3] == "appel":
                     continue                                            # la projection « f est la fonction d'appels » : un appelant, pas une partie
                 sortie.append((nom, c_))
+        gardees[n] = sortie = sorted(sortie, key=self._place)
         return sortie
+
+    def _place(self, paire: tuple[str, int]) -> tuple:
+        """L'ordre du texte, comme `code_python.convention.parties_de` : une partie à étendue par son début, une partie sans étendue après,
+        par rôle et rang."""
+        x = self.L.ligne(paire[1])
+        if x is not None and x.etendue is not None:
+            return (0, x.etendue[1], 0, 0)
+        base, rang = role_et_rang(paire[0])
+        return (1, 0, base, rang)
+
+    def parties_de_fait(self, n: int) -> list[tuple[str, int]]:
+        """Les parties d'un fait visible comme `Environnement.parties_visibles` les rend : `cible`, `site`, puis les `cadre#k` et `locale#k`
+        d'une erreur (les faits `cadre_d_erreur` / `valeur_locale` dont la partie `erreur` est ce fait, dans l'ordre d'écriture = des ids)."""
+        env, L = self.env, self.L
+        roles = env.s.roles
+        morts = getattr(env, "morts", ())                       # D159 : une partie dont la cible a été rembobinée n'est plus rendue
+        sortie = [(r, x) for r in ("cible", "site") if (n, roles[r]) not in morts and (x := L.partie_de_fait(n, roles[r])) is not None]
+        if env.visibles[n][0] == "erreur_de_test":
+            erreur = roles["erreur"]
+            sources = sorted(s for s, r in L.entrantes_de_fait.get(n, []) if r == erreur)
+            for sorte, prefixe in (("cadre_d_erreur", "cadre"), ("valeur_locale", "locale")):
+                faits = [f for f in sources if env.visibles.get(f, (None, None))[0] == sorte]
+                sortie += [(f"{prefixe}#{k}", f) for k, f in enumerate(faits, 1)]
+        return sortie
+
+    def valeur_de_fait(self, n: int, role: str) -> str | None:
+        """La valeur en texte d'une partie d'un fait visible (`Journal.valeur`), lue dans les parties préchargées quand elles le sont."""
+        if n in self.L.parties_de_fait:
+            x = self.L.partie_de_fait(n, self.env.s.roles[role])
+            return None if x is None else self.env.m.name(x)
+        return self.env.journal.valeur(n, role)
 
     def calque(self, n: int) -> int | None:
         if not self._lisible(n):
             return super().calque(n)
-        for s_, r_, c_, f_ in self._arcs(n):
-            if s_ == n and r_ == self.dans:
-                return c_
-        return super().calque(n)
-
-    def appelants(self, f: int) -> list[int]:
-        if not self._lisible(f):
-            return super().appelants(f)
-        sortie = sorted({s_ for s_, r_, c_, f_ in self._arcs(f) if c_ == f and self.noms.get(r_) == "fonction" and self.etat.lu(s_)[3] == "appel"}
-                        | {c_ for s_, r_, c_, f_ in self._arcs(f) if s_ == f and self.noms.get(r_) == "fonction" and self.etat.lu(c_)[3] == "appel"})
-        return sortie[:APPELANTS_MAX]
+        if n in self.c["calque"]:
+            return self.c["calque"][n]
+        c = next((c_ for s_, r_, c_, f_ in self._arcs(n) if s_ == n and r_ == self.dans), None)
+        if c is None:
+            return super().calque(n)
+        self.c["calque"][n] = c
+        return c
 
     def memes_noms(self, etat: "EtatGraphe", lignes: list[tuple[int, int]]) -> list[tuple[int, int]]:
-        """Les paires d'indices de ligne (a < b) de même nom : par takalaya D151 (`name_keys` sur l'archive : l'empreinte du texte de
-        `attribut:nom`, puis `attribut:texte`, puis le nom du nœud) pour les nœuds de la base, par `cle_de_nom` pour les nœuds neufs et les
-        faits ; au plus `MEME_NOM_MAX` lignes par clé. Un nœud de la base et un nœud neuf de même nom ne sont pas reliés par cette voie (les
-        clés ne se comparent pas : une empreinte, une chaîne) — le voisinage Python les relie."""
-        base = [(k, n) for k, n in lignes if self._base(n)]
+        """Les paires d'indices de ligne (a < b) de même nom, au plus `MEME_NOM_MAX` lignes par clé. Par takalaya D151 + D156 quand la base
+        chargée a `name_keys(…, version=)` et `name_key_of_text` : une seule partition pour les nœuds de la base, les nœuds neufs (la clé à
+        travers la version du code) et les faits (la clé de leur texte : `cle_de_nom`) ; sinon `name_keys` sur l'archive pour les nœuds de la
+        base et `cle_de_nom` pour les autres (deux partitions : une empreinte et une chaîne ne se comparent pas)."""
         groupes: dict[object, list[int]] = {}
-        if base:
-            if not hasattr(self, "_roles_de_nom"):
-                self._roles_de_nom = [r for r in (self.env.t.roles.get("attribut:nom"), self.env.t.roles.get("attribut:texte")) if r is not None]
-            for (k, n), cle in zip(base, self.a.name_keys([n for _, n in base], self._roles_de_nom or None)):
-                if cle:
-                    groupes.setdefault(("k", cle), []).append(k)
-        for k, n in lignes:
-            if not self._base(n):
+        if self.L.cles_lues:
+            visibles = getattr(self.env, "visibles", {})
+            noeuds = [(k, n) for k, n in lignes if n not in visibles and (self._base(n) or self.env.est_neuf(n))]
+            if noeuds:
+                for (k, n), cle in zip(noeuds, self.L.cles_de_nom([n for _, n in noeuds], self.env.v_code)):
+                    if cle:
+                        groupes.setdefault(cle, []).append(k)
+            for k, n in lignes:
+                if n in visibles:
+                    cle = etat.cle_de_nom(n)
+                    if cle:
+                        groupes.setdefault(self.L.cle_du_texte(cle), []).append(k)
+        else:                                        # sans la clé à travers la version : la partition Python (`cle_de_nom`), la même que
+            for k, n in lignes:                      # `EtatGraphe._lier_les_memes_noms` sans voisinage takalaya
                 cle = etat.cle_de_nom(n)
                 if cle:
-                    groupes.setdefault(("s", cle), []).append(k)
+                    groupes.setdefault(cle, []).append(k)
         sortie = []
         for ks in groupes.values():
             ks = sorted(ks)[:MEME_NOM_MAX]
@@ -355,10 +595,14 @@ class VoisinageTakalaya(VoisinageEnvironnement):
 
 
 def voisinage_de(env, etat: Etat) -> Voisinage:
-    """Le voisinage choisi par `CORTEX_VOISINAGE` : « takalaya » (`VoisinageTakalaya`, D148) ou, par défaut, « python »
-    (`VoisinageEnvironnement`)."""
+    """Le voisinage choisi par `CORTEX_VOISINAGE` : « python » (`VoisinageEnvironnement`, nœud par nœud), « takalaya » (`VoisinageTakalaya`
+    par la Takalaya chargée ou, à défaut, l'archive mmap de la base) ; sans la variable, « takalaya » si la Takalaya chargée de
+    l'environnement a les lectures par lots (le module D150+ : aucune archive à écrire), « python » sinon."""
     import os
-    if os.environ.get("CORTEX_VOISINAGE") == "takalaya":
+    choix = os.environ.get("CORTEX_VOISINAGE")
+    if choix == "python":
+        return VoisinageEnvironnement(env, etat)
+    if choix == "takalaya" or LecteurTakalaya.disponible(env) == "chargée":
         return VoisinageTakalaya(env, etat)
     return VoisinageEnvironnement(env, etat)
 
@@ -452,20 +696,60 @@ class EtatGraphe(Etat):
         """Le rôle par lequel le parent de structure contient n, et son rang (« argument#2 » → (« argument », 2)) ; à défaut (un nœud
         neuf, un calque), le rôle que la vue donne."""
         if n not in self._roles:
-            if hasattr(self.voisinage, "precharger") and not getattr(self, "_precharge", False):
-                self._precharge = True             # la première ligne : toutes les lignes de la fenêtre en une lecture
-                self.voisinage.precharger([self.env.noeud_du_repere(e["repère"]) for e in self.obs["éléments"]])
+            self._precharger_la_fenetre()
             p = self.voisinage.parent(n)
             self._roles[n] = role_et_rang(p[1]) if p else role_et_rang(role_vu.split("/")[-1] if role_vu else "")
         return self._roles[n]
 
+    def _precharger_la_fenetre(self) -> None:
+        """À la première ligne : les arêtes et les lignes de tous les nœuds de la fenêtre (et les parties de ses faits) en une lecture."""
+        if hasattr(self.voisinage, "precharger") and not getattr(self, "_precharge", False):
+            self._precharge = True
+            self.voisinage.precharger([self.env.noeud_du_repere(e["repère"]) for e in self.obs["éléments"]])
+
     def profondeur(self, n: int | None) -> int:
-        """La profondeur de calque : 0 pour un fichier, 1 pour ce qu'il range, 2 sous une classe ou une fonction du fichier…"""
+        """La profondeur de calque : 0 pour un fichier, 1 pour ce qu'il range, 2 sous une classe ou une fonction du fichier… Lue dans la
+        ligne de takalaya (D150, `depth_type` = fichier) quand elle est ancrée sur un fichier ; par la chaîne des calques sinon (un dossier)."""
         if n is None:
             return 0
         if n not in self._profondeurs:
-            self._profondeurs[n] = 0 if self.lu(n)[3] == "fichier" else 1 + self.profondeur(self.voisinage.calque(n))
+            x = self._ligne_lue(n)
+            if x is not None and x.profondeur is not None:
+                self._profondeurs[n] = x.profondeur
+            else:
+                self._profondeurs[n] = 0 if self.lu(n)[3] == "fichier" else 1 + self.profondeur(self.voisinage.calque(n))
         return min(self._profondeurs[n], 15)
+
+    # ── les lectures par lots de takalaya (D150 + D157, `LecteurTakalaya`) ──
+    def _ligne_lue(self, n: int) -> LigneLue | None:
+        """La ligne de takalaya d'un nœud de la BASE que la version n'a pas touché, ou rien (un nœud neuf, un fait, une partie liée ou déliée
+        par la version, un voisinage sans lecteur)."""
+        v = getattr(self, "voisinage", None)
+        L = getattr(v, "L", None)
+        if L is None or n is None or n >= L.seuil or n in self._sources_des_liens or n in getattr(self.env, "visibles", ()):
+            return None
+        return L.ligne(n)
+
+    def _lire(self, n: int) -> tuple:
+        """`Etat._lire`, précédé de la ligne lue par lots : pour un nœud de la base qu'elle connaît, ce qui ne change jamais (type, calque,
+        appelants, fichier, nom, parties) entre dans `caches_du_pilote(env)["base"]` — `Etat._lire` ne relit alors rien nœud par nœud — et le
+        texte court entre dans le cache de l'environnement quand aucune étendue touchée par la version n'est dans la sienne (la règle de
+        `Environnement.court`). Un calque renommé par la version garde la lecture Python (son nom est celui de la version)."""
+        x = self._ligne_lue(n)
+        if x is not None and x.type is not None:
+            env = self.env
+            caches = caches_du_pilote(env)
+            if n not in caches["base"] and not (x.calque and any(n in getattr(e, "renommes", ()) for e in env.etapes())):
+                appelants = x.appelants if x.appelants is not None else (env.nombre_d_appelants(n) if x.type in ("fonction", "classe") else 0)
+                fichier = x.fichier if x.etendue is not None else self._fichier_lu(n)
+                caches["base"][n] = (x.calque, x.type, appelants, fichier, x.nom, x.parties)
+            courts = getattr(env, "_courts", None)
+            touchees = getattr(env, "etendues_touchees", None)
+            if x.court is not None and courts is not None and touchees is not None and n not in courts:
+                f, d, fin = x.etendue
+                if not any(f == tf and d <= td and tfin <= fin for tf, td, tfin in touchees()):
+                    courts[n] = x.court
+        return super()._lire(n)
 
     # ── la construction ──
     def _construire(self) -> None:
@@ -671,6 +955,8 @@ class EtatGraphe(Etat):
                 for a in v.appelants(n):
                     self._arete(self._ajouter_voisin(a), k, "appelle")
         # la chaîne des calques des voisins ajoutés (une fonction ajoutée comme appelant : son calque, puis le fichier)
+        if hasattr(v, "precharger"):
+            v.precharger([e.noeud for e in self.voisins if e.noeud not in vus])
         for e in list(self.voisins):
             n = e.noeud
             if n in vus:

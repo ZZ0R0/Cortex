@@ -64,9 +64,10 @@ _ETAT: dict = {}
 # ═══════════════════════════════ le module takalaya ═══════════════════════════════
 
 def module_takalaya():
-    """Le module takalaya de l'environnement vivant de la réflexion (`reflexion/module.py`, commit b25387d) ; à défaut celui du `.venv`."""
-    from reflexion.module import charger
-    tk = charger()
+    """Le module takalaya de l'environnement vivant de la réflexion (`reflexion/module.py`, commit b25387d, ou celui que
+    `CORTEX_TAKALAYA_REFLEXION` désigne) ; à défaut celui du `.venv`."""
+    from pilote.code_gel import module_de_la_reflexion
+    tk = module_de_la_reflexion()
     if tk is None:
         import takalaya as tk  # noqa: N813 — le même nom que le module chargé par son chemin
     return tk

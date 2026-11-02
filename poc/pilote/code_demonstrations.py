@@ -388,7 +388,7 @@ def preparer(version: str = "v1", graphe: bool = False, erreurs: bool = False, s
         sha_gel, sha = resume["code de l'analyseur"]["HEAD"], resume["instantané"]
         code_gel.installer(sha_gel)
         from reflexion.module import charger
-        tk = charger()
+        tk = code_gel.module_de_la_reflexion(charger)          # `CORTEX_TAKALAYA_REFLEXION` : le module D155–D159 à la place du gelé
     else:
         code_gel.installer()
         tk = code_gel.takalaya_gele()

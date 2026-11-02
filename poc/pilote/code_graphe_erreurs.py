@@ -44,6 +44,7 @@ from pilote.code_typee import ConstructeurTypee
 TRAIT = "erreurs"                                  # le trait de l'état (gardé avec les démonstrations et le modèle)
 ABLATION = "sans_aretes_de_faits"                  # l'ablation : les faits restent des lignes, aucune arête ne les touche
 TYPES_DE_FAITS = ("note", "erreur_de_test", "cadre_d_erreur", "valeur_locale")
+ROLE_DU_NOM = {"note": "sorte", "erreur_de_test": "test", "cadre_d_erreur": "fonction", "valeur_locale": "nom"}     # `Environnement.nom_de`
 ROLES_DE_FAITS = ("cadre", "locale", "erreur", "note")       # les rôles d'arête ajoutés (`cible` et `site` sont déjà des rôles de tâche)
 SORTES_DE_NOTE = ("hypothèse", "étape", "valeur_retenue", "à_vérifier")
 # les clés qu'une note peut porter (celles des solveurs, rapport P4 §7) ; `argument` prend un rang (`argument#1=nom`)
@@ -93,6 +94,7 @@ class EtatGrapheErreurs(EtatGraphe):
     # ── les lignes ──
     def ligne_de_noeud(self, n: int, genre: int = G_NOEUD, position: int = 0, role: str = "", drapeaux: int = 0) -> list[int]:
         if n in self.env.visibles:
+            self._precharger_la_fenetre()
             return self.ligne_de_fait(n, genre, role, drapeaux)
         return super().ligne_de_noeud(n, genre, position, role, drapeaux)
 
@@ -101,11 +103,10 @@ class EtatGrapheErreurs(EtatGraphe):
         de la locale, de la note), 0, nombre de parties, 0 ; nom et texte (voir l'en-tête)."""
         env = self.env
         type_ = env.visibles[n][0]
-        j = env.journal
-        v = lambda r: j.valeur(n, r)  # noqa: E731
+        v = lambda r: self.valeur_de_fait(n, r)  # noqa: E731
         base, rang = role_et_rang(role)
         second = f"rôle:{base}" if base else None
-        nom, texte = env.nom_de(n), None
+        nom, texte = v(ROLE_DU_NOM[type_]), None
         if type_ == "note":
             second = f"note:{v('sorte')}"
             texte = v("valeur")
@@ -121,8 +122,15 @@ class EtatGrapheErreurs(EtatGraphe):
         elif type_ == "valeur_locale":
             texte = v("valeur")
         self._faits.add(n)
-        parties = len(env.parties(n)) if type_ in ("erreur_de_test", "cadre_d_erreur", "note") else 0
+        parties = len(self.voisinage.parties(n)) if type_ in ("erreur_de_test", "cadre_d_erreur", "note") else 0
         return self.ligne(genre, [f"type:{type_}", second], [rang, 0, seau(parties), 0], drapeaux & D_CACHE, nom, texte)
+
+    def valeur_de_fait(self, n: int, role: str) -> str | None:
+        """La valeur en texte d'une partie d'un fait visible : par les parties préchargées de takalaya (D155 `version_neighbors`, une lecture
+        pour tous les faits du pas : `VoisinageTakalaya.valeur_de_fait`) quand le voisinage les a, par `Journal.valeur` (un appel
+        `version_parts` par fait et par rôle) sinon."""
+        lire = getattr(self.voisinage, "valeur_de_fait", None)
+        return lire(n, role) if lire is not None else self.env.journal.valeur(n, role)
 
     # ── les arêtes ──
     def _arete(self, s: int, t: int, role: str, rang: int = 0) -> None:
@@ -145,6 +153,11 @@ class EtatGrapheErreurs(EtatGraphe):
         cadre#k, locale#k ; celles d'un cadre à son tour), en largeur, jusqu'aux feuilles (valeurs locales)."""
         env = self.env
         buts = [k for k, e in enumerate(self.elements) if e.ligne[0] == G_BUT]
+        precharger = getattr(self.voisinage, "precharger_faits", None)
+        if precharger is not None:              # D155 : les parties de tous les faits du pas (et de leurs cadres, valeurs locales) en deux lectures
+            precharger([f for cadre in env.pile for f in env.notes if env.visibles.get(f, (None, None))[1] == cadre.calque]
+                       + [f for cadre in env.pile for f in env.erreurs_du_cadre.get(cadre.calque, [])[:ERREURS_LUES]]
+                       + [e.noeud for e in self.elements if e.noeud is not None and e.noeud in env.visibles])
         for k_cadre, cadre in enumerate(env.pile):
             if k_cadre >= len(buts):
                 break

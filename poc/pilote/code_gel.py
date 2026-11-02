@@ -91,6 +91,22 @@ def takalaya_gele(sha: str = SHA_DU_JEU_V1):
     return charger_takalaya_v3(chemin if chemin.exists() else MODULE_V3)
 
 
+def module_de_la_reflexion(charger_gele=None):
+    """Le module takalaya de l'environnement de la réflexion : celui que `CORTEX_TAKALAYA_REFLEXION` désigne (un `.so` chargé par son
+    chemin : le module D155–D159 essayé sans l'installer, `reflexion/module.py`), sinon `charger_gele()` — le `charger` du
+    `reflexion/module.py` DU GEL, qui ne connaît pas la variable (gel-43544ba : jeu v2) —, sinon le `reflexion.module.charger` chargé.
+
+    Exemple : `tk = module_de_la_reflexion(charger)` dans `code_demonstrations.preparer`."""
+    import os
+    chemin = os.environ.get("CORTEX_TAKALAYA_REFLEXION")
+    if chemin:
+        from code_python.vers_v3 import charger_takalaya_v3
+        return charger_takalaya_v3(Path(chemin))
+    if charger_gele is None:
+        from reflexion.module import charger as charger_gele
+    return charger_gele()
+
+
 MODULE_DES_TESTS = DOSSIER / "module-des-tests"
 CACHE_PYTEST = DOSSIER / "cache_pytest"
 CHANGEMENT_DU_VENV = "2026-10-28 05:10:33"      # le takalaya.so du `.venv` remplacé (horodatage du fichier) ; l'ancien : `takalaya.so.avant-v3`
