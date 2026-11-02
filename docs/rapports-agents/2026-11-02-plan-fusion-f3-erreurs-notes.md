@@ -102,6 +102,35 @@ est une sorte, se relit, se rejoue, tout choix finit dans le masque ; l'ablation
 
 ## 2. Les démonstrations
 
+**De quoi on parle.** Une démonstration est un pas du solveur écrit à la main, rejoué dans l'environnement gelé du jeu (ici le gel
+`gel-c62cd72`, celui du jeu v3 : il contient P4), et lu en état du pilote (le calque de travail : lignes, arêtes, indices des faits) et en
+décisions (pour chaque décision de l'action, les candidats permis et ceux que le solveur a pris). Un pas est EXCLU quand l'action du solveur
+n'est pas exprimable par le constructeur (une valeur qu'aucun candidat ne porte), ou quand c'est l'erreur injectée elle-même.
+
+`code-v3-graphe` (traits `typee,graphe,erreurs`, train + dev, 6 ouvriers, 2 h 25 dont 820 s de préparation) : 3 642 tâches (les 1 927 du v2
+hors test et hors commits, 56 variantes d'ordre, **2 042 réparations refaites depuis le jsonl : 2 042 / 2 042**, 0 sans texte muté) ;
+**120 801 pas (train 98 076, dev 22 725), 2 297 exclus (1,9 %)**, 1 exception (une réparation dont le cache de pytest ne rend plus de test
+cassé), 10 trajectoires différentes du jeu (des `lancer_tests` dont le détail change avec le cache). Pas par famille (train) : paramètre
+31 434, faute 30 149, réparation 21 211, remplacement 7 807, renommage 4 680, ordre 1 866, nom mort 929. Notes jouées (train) : réparation
+3 450, paramètre 1 110, faute 728, remplacement 300, renommage 291, ordre 83, nom mort 78 ; **5 955 pas `noter` gardés sur 6 040**.
+Le calque d'un pas de réparation : 64 nœuds et 214 arêtes en médiane (229 et au plus), **10 faits en médiane, 67 au plus** (une erreur, ses
+cadres, ses 12 premières valeurs locales, les notes).
+
+Les exclus, par raison : erreur injectée 670 (paramètre, comme avant) ; **`noter` : valeur absente 444 (réparation), 129 (faute), 15
+(paramètre), 8 (ordre) — la liste des valeurs était coupée à 384 et les constantes du train (`val:fonction_fautive=…`, des centaines de noms
+de fonctions) passaient avant les noms visibles : le nom de la fonction examinée n'y tenait plus** ; `noter` : clé `rang` absente 75 (ordre :
+la note `premier=source rang=1 second=cible rang=2` a 4 paires et une clé qui revient ; le constructeur en acceptait 3 et une clé une fois) ;
+`copier` valeur `"1"` / `"0"` absente 217 (la mutation `constante` : la valeur d'un entier n'est ni une constante du vocabulaire ni un nom
+visible — la même limite que P1 sur les nombres, hors de F3) ; `créer` `stirct` 83 + `vebreux` 14 et `renommer` 78 + 33 (les fautes de frappe
+des variantes à erreur injectée, comme avant). Côté dev : 314 des 632 notes de réparation exclues (les noms de fonctions du dev ne sont pas
+des constantes du train : seuls les noms visibles pouvaient les porter).
+
+Correction (04 h 20, commit après dfe1e58) : `ConstructeurErreurs.valeurs_de_note` range les candidats dans l'ordre valeurs du but, noms
+visibles, constantes, attributs visibles (puis coupe à 384) ; 4 paires, une clé peut revenir. Les décisions du réseau se font sur les vecteurs
+des candidats (pas sur leur position) : un modèle entraîné sur les démonstrations déjà faites joue avec le constructeur corrigé. Les
+démonstrations des trois familles à notes (faute, ordre, réparation) sont refaites en parallèle (`code-v3-graphe-notes`) pour mesurer ce que
+la correction rend.
+
 ## 3. Les mesures
 
 ## 4. L'ablation
@@ -121,6 +150,9 @@ est une sorte, se relit, se rejoue, tout choix finit dans le masque ; l'ablation
   `voisinage.py:autre_parente.parente:217` (§1.3) : 0 pas exclu, calque F2 et F3 comparés pas à pas. 3 tests neufs verts. Démonstrations v3
   lancées (train + dev, 6 ouvriers, traits `typee,graphe,erreurs`, variantes d'ordre 4, sortie `code-v3-graphe`) ; tests `-k "pilote or
   reflexion"` lancés à côté. Commit dfe1e58.
+- 04 h 12 — démonstrations finies (§2) ; 04 h 20 : correction des valeurs de note, 3 entraînements lancés sur la carte (g04m, g2m, g2m
+  ablation `sans_aretes_de_faits` ; 10 époques, 3 tours, 7 familles), démonstrations faute / ordre / réparation relancées avec le constructeur
+  corrigé (6 ouvriers).
 - Constat de départ : le gel des démonstrations F2 (`code-v2-graphe`, HEAD du jeu v2 `43544ba`) ne contient pas P4 (`fc4168d`, 1ᵉʳ
   novembre 20 h 33) ; le jeu v3 (`reflexion-v3`, HEAD `c62cd72`) le contient : F3 se joue sur un gel neuf `gel-c62cd72`. Les lignes du
   jsonl v3 n'ont pas `textes_modifiés` ni `contrôle` (retirés à l'écriture, `jeu.py` l. 130) : le texte muté se refait par

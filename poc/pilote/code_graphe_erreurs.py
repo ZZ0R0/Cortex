@@ -322,7 +322,11 @@ def taches_de_reparation_du_jeu(monde, index, jeu: Path = JEU_V3, splits=("train
     l'écriture) ; il se refait par `taches.mutations_de` — la même sorte, la même ligne, le même octet de début donnent la même preuve. Le
     contrôle (les tests cassés) manque aussi : il est refait dans l'ouvrier (`controle_de_reparation`, pytest en cache). Rend (tâches,
     bilan : lignes lues, refaites, sans texte muté)."""
+    import pickle
     from reflexion.taches import definition_de, index_parties, mutations_de
+    garde = jeu.parent / "pilote" / "code-v3-graphe" / f"taches_de_reparation.{'-'.join(splits)}.pkl"    # 2 400 preuves : ~8 min
+    if garde.exists():
+        return pickle.loads(garde.read_bytes())
     m = monde.m
     sortie, bilan = [], {"lignes": 0, "refaites": 0, "sans texte muté": 0, "fonction introuvable": 0}
     for split in splits:
@@ -359,6 +363,8 @@ def taches_de_reparation_du_jeu(monde, index, jeu: Path = JEU_V3, splits=("train
                                "mutation": x, "textes_modifiés": {chemin: mute}, "cibles_pytest": t["cibles_pytest"], "touchés": t["touchés"],
                                "N": t.get("N"), "but": {"sorte": "réparer", "nom": t["but"]["nom"]}, "trace": t.get("trace"),
                                "ligne fautive dans la trace": t.get("ligne fautive dans la trace")})
+    garde.parent.mkdir(parents=True, exist_ok=True)
+    garde.write_bytes(pickle.dumps((sortie, bilan)))
     return sortie, bilan
 
 
