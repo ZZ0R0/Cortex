@@ -450,7 +450,19 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    retrouvées : imitation 99,82 %, **boucle 312 inchangée**. À takalaya : jointure « même texte / même nom » rendue comme arête (`search_words` /
    `form_key`), sous-arbre de la version comme filtre de `neighbors`, `node_lines(ids)` (construction du calque = 47–56 % du pas). Non fait :
    corrections + renforcement sur le graphe, g2m 20 époques, correction des boucles d'actions et des deux trous de masque ; `code_entrainer.py`
-   sans `--familles` ne garde que paramètre / renommage / remplacement (signalé §7.7). **M1 et M2 mesurés
+   sans `--familles` ne garde que paramètre / renommage / remplacement (signalé §7.7).
+   **takalaya D150–D154 faits (2 novembre, 07 h 30 ; takalaya 691670d, 626abd0, 63e1c3e ; Cortex 4f1873f ; `2026-11-02-takalaya-lectures-calque.md`,
+   SPECS partie 26, roadmap pas 24, PLAN-FUSION §5 ; 219 tests Rust, clippy 0, Python 20 / 20 ; format `.rkyv` inchangé)** : D150 `node_lines(nodes,
+   structure_roles, attribute_roles, name_roles, depth_type, version)` → trois `bytes` uint32 (14 colonnes par nœud : id, type, drapeaux, parent,
+   rôle, rang, profondeur, calque, parties, degré entrant, nœud du nom, fichier, début, fin ; attributs (rôle, valeur) ; offsets) + `names(nodes)` :
+   2 000 composés 1,67 ms en Rust, **1,15 ms depuis Python (cible < 1 ms non tenue, mesurée sous charge)** ; D151 `name_keys`, `same_name_edges(_packed)`
+   (500 × 500 : 265 µs), `nodes_with_name(text, within)` (« version » 359 nœuds en 6 µs) ; D152 `neighbors(_packed)(…, within=racine)` et
+   `version_neighbors` (12 fonctions filtrées par leur fichier 6,5 µs ; cas défavorable 2 000 fonctions / un fichier 9,0 ms) ; D153
+   `incoming_limit` par nœud + `incoming_counts` (`NoneType` 10 540 entrantes → 16 en 1,3 µs) ; D154 `form_place_values(index, key, place,
+   fixed_roles, k)` (2 000 composés 0,83 ms). Rétrocompatible. **Module dist construit (`takalaya/code/target/dist/libtakalaya.so`, sha256
+   0df8ab27…), NON installé** : installation (ancien → `takalaya.so.f4f0983`, `mv` atomique, puis pytest 582 et banc 28 559) quand plus rien ne lit
+   `poc/data/takalaya/`. Côté Cortex à brancher : `VoisinageTakalaya` / `ligne_de_noeud` sur `node_lines` + `names`, `code_trous._lire` sur
+   `incoming_limit`, l'arête « même nom » dans `_etendre`. **M1 et M2 mesurés
    (`2026-11-01-mesures-couverture-familles.md`, `poc/mesures/couverture_code.py`, `familles_commits.py`, 9 tests)** : valeurs neuves
    atteignables sans lettre libre (portée, bibliothèque, copie de forme, message, nom nouveau) **80,4 % dev / 81,6 % test / 78,8 % Cortex
    (seuil 85 % non atteint ; copie « ancrée » 75,5 %)** ; l'irréductible (19,6 %) est à 67 % des chaînes, littéraux édités, commentaires et
