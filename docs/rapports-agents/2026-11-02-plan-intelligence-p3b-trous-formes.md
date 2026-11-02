@@ -97,6 +97,42 @@ condition 4–6 64,3 / 99,5 (196). Le test donne les mêmes chiffres à 2 points
   que 26 % : la table du site ne garde que les formes fréquentes (1,4 % dans les 16 premières), et le fichier n'en a que 34 %. Ce qu'il faudrait : des
   candidats du dépôt (+12 points au plus sur 7–12) et du corpus classés par ressemblance avec le contexte, pas par fréquence. Non fait ici.
 
+## 2. L'action `copier_forme` dans les trois pas du trou (`code_trous_formes.pas_du_trou_formes`)
+
+### 2.1 — Ce que le pilote voit et décide, sur le cas de `extract_patches_2d`
+
+**Le pas 1 commence par une décision de plus, « forme ».** Avant, le calque du pas 1 de F4 contenait la fonction à trou (ses nœuds et arêtes lus dans
+la base), les noms visibles au site et la marque `⟨TROU⟩`. Maintenant chaque forme proposée y est posée comme un petit sous-arbre de nœuds d'un genre
+neuf (genre 5, « forme ») : pour `i_w - p_w + 1`, cinq nœuds (`opération_binaire {+}` → `opération_binaire {−}` → `nom`, `nom` ; `littéral {int}`),
+avec les textes de leur source (`i_w`, `p_w`, `1`) quand la forme vient du fichier, reliés entre eux par leurs rôles (`gauche`, `droite`). La marque
+a une arête `forme:fichier` (ou `forme:corpus`) vers la racine de chaque forme, de rang = sa place dans sa provenance ; la racine d'une forme du
+fichier a une arête `forme_de` vers son nœud source quand celui-ci est dans le calque (la même fonction). Le calque passe de 320 à 514 nœuds en
+médiane.
+
+Les candidats de la décision : les 28 racines de forme, et ⟨construire⟩. **Si le pilote pointe une forme, c'est le squelette : le pas 1 s'arrête
+là (une décision au lieu de 9 à 25).** S'il répond ⟨construire⟩, les décisions de F4 suivent, inchangées (type, attributs, enfants jusqu'à FIN).
+En démonstration, les justes sont les formes égales à celle du corrigé ; s'il n'y en a pas, ⟨construire⟩.
+
+**Aux pas 2 et 3, la forme choisie reste dans le calque**, reliée nœud à nœud au squelette posé par une arête `même_forme` : la feuille vide `nom` à
+gauche est voisine du nœud `i_w` de la source. Le reste est le pas 2 et le pas 3 de F4 (pointer une définition visible, puis copier une feuille d'un
+candidat de copie).
+
+**Le réseau** est celui de F4 (`code_trous_reseau.PiloteTrous` : propagation 3 tours, décodeur à pointeur) avec un genre de nœud de plus (paramètre
+`genres`, 6 au lieu de 5) et 8 symboles d'arête de plus ; ses tailles : `g2m` 1 956 224 paramètres, `g8m` (d 256, 3 couches de décodeur, 8 têtes)
+7 390 720, `g30m` (d 512, 4 couches) 30 781 952.
+
+### 2.2 — Les démonstrations
+
+Même tirage que F4 (trous de rang ≤ 3 mélangés à la graine 20261101) : les 100 000 premiers du train sont les trous de F4 (`train-a`), puis
+`train-b` (100 000 à 200 000), `train-c` (200 000 à 300 000). Écrites par 4 ouvriers, trous rangés par fichier (une réanalyse par fichier), en
+tableaux compressés : **5 Ko par trou** (F4 : 76 Ko, non compressé).
+
+| côté | trous | pas | décisions | forme juste proposée | durée (4 ouvriers) | disque |
+|---|---|---|---|---|---|---|
+| dev | 4 466 | 10 564 | 40 783 | 3 560 (79,7 %) | 40 s | 22 Mo |
+| test | 4 988 | 12 184 | 47 904 | 3 944 (79,1 %) | 46 s | 25 Mo |
+| train-a (les trous de F4) | 99 986 (14 exclus : une décision sans candidat juste, comme F4) | 239 756 | 961 869 | 78 367 (78,4 %) | 29 min (machine chargée) | 538 Mo |
+
 ## Journal
 
 - 18 h 00 — reprise. L'agent précédent avait lancé une table « site → formes les plus fréquentes » (`prior_sites.py`), jamais écrite : refaite dans
