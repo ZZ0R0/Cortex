@@ -1951,3 +1951,61 @@ l'enregistreur ne lève plus `IndexError` : solveur guidé sur les 100 commits d
 2. Localiser une valeur fausse (valeurs rendues par les fonctions que le test appelle, ou spectre des lignes exécutées).
 3. Les 45 commits de Cortex au-delà de 1 500 pas : couper la tâche.
 4. Le renforcement sur « tests verts » avec `essais`, sur la faute et la réparation.
+
+# 21. PLAN-FUSION F0 et F2 : l'ablation des traits, l'encodeur par propagation sur le graphe (1ᵉʳ–2 novembre 2026) `✅` fait · mesures en §21.4
+
+`✅` fait · `🔸` proposé · `⬜` ouvert. Codé par un sous-agent de l'assistant (Fable). Rapport complet :
+`docs/rapports-agents/2026-11-01-plan-fusion-f0-f2-propagation.md`. Code : `poc/pilote/code_graphe.py` (neuf) ; `code_etat.py`,
+`code_entrainer.py`, `code_demonstrations.py`, `code_boucle.py`, `code_demande.py`, `code_commits_boucle.py`, `code_commits_demonstrations.py`,
+`code_rapide.py` modifiés ; tests `poc/tests/test_pilote_code_graphe.py` (5). Démonstrations : `poc/data/jeux/pilote/code-v2-graphe/`,
+`commits-graphe/` ; modèles `pilote-code-v2graphe-g04m-k{1,2,3,5}.pt`, `-g04m-k3-e20.pt`, `-g2m-k3.pt`, `pilote-commits-graphe-g04m.pt`.
+
+## 21.1 — De quoi on parle, sur un cas `✅`
+
+Le pilote sur le code (§12) voit, à chaque pas, une LISTE de lignes : une par nœud de la fenêtre, faite de traits écrits à la main (« cible
+du cadre courant », « dans le fichier de la racine », « son nom est une valeur du but »…), sans lien entre les lignes. **F0** mesure ce que
+valent ces traits : le même pilote (0,41 M) réentraîné sans eux. **F2** remplace la liste par un calque de travail : sur la tâche « ajouter
+`strict` à `valeur_en_texte` », les 15 éléments pointables d'avant (10 nœuds, le but et ses 2 valeurs, l'état, un retour) plus 39 voisins lus
+dans takalaya (les 31 instructions du fichier, le dossier, les 7 sites d'appel, le nom du paramètre) et 204 arêtes réelles (`corps#k`,
+`paramètre#1`, `dans`, `fichier`, `appelle`, `cible`, `valeur_de`, `courant`, `nomme`, chacune avec son inverse). Chaque nœud porte seulement
+ce que takalaya dit de lui (type, rôle sous le parent, rang, profondeur, nombre de parties et d'appelants, nom, texte) ; le contexte passe par
+les arêtes. Le réseau : 3 tours de propagation (attention par rôle d'arête, 4 têtes), puis le décodeur et les têtes de §12.4.
+
+## 21.2 — F0, l'ablation `✅`
+
+Sans les traits (type, rôle, position, rang, nom et masque seulement) : **300 / 367** (tel quel 320) — faute 43 → 33, ordre 9 → 5, renommage
+87 → 84, remplacement 31 → 28 ; paramètre et nom mort inchangés. Sans les noms (jetons remplacés par un jeton unique) : **299** (faute 30, ordre
+3 ; renommage 87 / 87 et paramètre 110 / 110 inchangés : rien n'y demande de lire un nom). Les traits ne sont pas le plafond mais portent
+20 tâches, toutes dans la faute et l'ordre.
+
+## 21.3 — F2, ce qui est construit `✅`
+
+`EtatGraphe` (le calque de travail : mêmes éléments pointables, mêmes indices, le `Constructeur` inchangé ; une partie à ouvrir pointe sur sa
+ligne propagée) ; deux voisinages interchangeables — `VoisinageEnvironnement` (les lectures de l'environnement, en cache) et
+`VoisinageTakalaya` (`neighbors_packed`, D148 : une lecture par pas, 34 nœuds → 329 arêtes en 29 µs contre 2 320 µs, graphes identiques) ;
+`Vecteurs` (les vecteurs par nœud et par tour, gardés d'un pas à l'autre, rembobinables) ; `Propagation`, `PiloteGraphe` (0,49 M à d = 48,
+2,18 M à d = 128) ; `RapideGraphe` (torch, complet ou incrémental) et `RapideGrapheNumpy` (numpy, segments triés). Aucun trait écrit à la main
+dans l'encodeur ; masque et espace d'actions de P1 inchangés (0 action hors du masque sur toutes les boucles).
+
+## 21.4 — Les mesures `✅`
+
+- **Imitation** (dev forcé, référence 99,659 %) : `g04m` 3 tours 99,346 % à 10 époques, **99,709 % à 20** ; `g2m` 99,511 % ; courbe k à 10
+  époques : 99,19 / 98,86 / 99,35 / 99,25 (k = 1, 2, 3, 5) — des écarts de l'ordre du bruit d'entraînement.
+- **Boucle fermée, 367 tâches, sans aucun trait** : `g04m` 10 époques **305** (faute 40 / 82, ordre 5 / 15, nom mort 37 / 40) ; **`g2m` 321**
+  (paramètre 110 / 110, renommage 87 / 87, remplacement 33 / 33, nom mort 40 / 40, **faute 45 / 82** — le solveur : 45 —, ordre 6 / 15) :
+  au-dessus du pilote à traits (320), cible 325 non atteinte de 4 ; `g04m` 20 époques (imitation 99,71) : 312 — la taille compte plus que
+  l'imitation sur la faute.
+- **Coût d'un pas** : 20 à 23 ms en boucle en torch (charge 12 à 15), **10,5 ms en numpy** (état du pilote 3,3, réseau 5,4, charge 3 à 5) ;
+  cible ≤ 6 ms non tenue ; référence 4,9. La propagation incrémentale recalcule 97 % des nœuds (la fenêtre change de nœud à chaque `lire`) et coûte plus que
+  la complète (10,4 contre 7,1 ms) : la complète est le défaut. Voisinage takalaya : lectures 80 fois plus rapides, pas plus vite au total
+  (le coût est dans la construction Python du calque).
+- **Les vrais commits** (Cortex 100 commits, CommitPackFT dev / test) et la courbe k en boucle : **non joués** (redémarrage de la machine le
+  2 novembre à 1 h 15) ; commandes de reprise au rapport §4.
+
+## 21.5 — Ce qui reste `⬜`
+
+1. Le coût d'un pas : la construction du calque côté takalaya (`node_lines(ids)` à côté de `neighbors_packed`), un calque stable sur la tâche
+   (pour que l'incrémental serve), moins de tours quand la fenêtre est petite.
+2. L'ordre des arguments (6 / 15) : une arête « même nom » (jointure par takalaya) entre une valeur du but et les nœuds qui portent ce nom.
+3. Refaire `code-v2-graphe` sans les 84 tâches perdues du train et réentraîner ; la courbe k en boucle fermée ; corrections + renforcement.
+4. F3 : les faits d'erreur et les notes de P4 comme nœuds du calque (déjà pointables quand la fenêtre les montre) sur le jeu v3.

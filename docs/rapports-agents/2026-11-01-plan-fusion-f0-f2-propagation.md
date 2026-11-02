@@ -39,17 +39,23 @@ forcé, actions justes ; boucle fermée = 367 tâches, 8 ouvriers, machine charg
 | réseau | paramètres | imitation (référence 99,659 %) | boucle 367 | paramètre | renommage | remplacement | nom mort | faute | ordre |
 |---|---|---|---|---|---|---|---|---|---|
 | `g04m` d 48, 3 tours, 10 époques | 493 056 | 99,346 % | **305** | 109 / 110 | 86 / 87 | 28 / 33 | 37 / 40 | 40 / 82 | 5 / 15 |
-| `g04m` d 48, 3 tours, **20 époques** | 493 056 | **99,709 %** | (en cours) | | | | | | |
+| `g04m` d 48, 3 tours, **20 époques** | 493 056 | **99,709 %** | **312** | 110 / 110 | 87 / 87 | 32 / 33 | 40 / 40 | 36 / 82 | 7 / 15 |
 | `g2m` d 128, 3 tours, 10 époques | 2 183 552 | 99,511 % | **321** | 110 / 110 | 87 / 87 | 33 / 33 | 40 / 40 | **45 / 82** | 6 / 15 |
 | courbe k (`g04m`, 10 époques) : k = 1 | 405 600 | 99,187 % | | | | | | | |
 | k = 2 | 449 328 | 98,863 % | | | | | | | |
 | k = 3 | 493 056 | 99,346 % | 305 | | | | | | |
 | k = 5 | 580 512 | 99,247 % | | | | | | | |
 
-Coût d'un pas (`g04m`, boucle, charge 12 à 15, propagation incrémentale) : **20,0 ms médiane** (p95 35) — réseau 13,4 (65 %), état du pilote 4,1
-(25 %), fenêtre et masque 1,6, exécution 0,4 ; référence P1 (numpy, charge 8) 4,9 ms. Profil d'un pas sur une tâche (§2.5) : propagation
-complète 7,1 ms contre incrémentale 10,4 (elle recalcule 97 % des nœuds et paie la comptabilité) ; état 3,5 ms (voisinage Python) contre 4,7
-(takalaya, `neighbors_packed`). Cible ≤ 6 ms non tenue.
+Coût d'un pas : `g04m` 10 époques en boucle (torch, propagation incrémentale, charge 12 à 15) **20,0 ms médiane** (p95 35) — réseau 13,4
+(65 %), état du pilote 4,1 (25 %), fenêtre et masque 1,6, exécution 0,4 ; `g04m` 20 époques en boucle (**numpy**, propagation complète, charge
+3 à 5) **10,5 ms médiane** (p95 22) — état du pilote 3,3 (67 à 76 %), réseau 5,4, fenêtre 1,2, exécution 0,25 ; référence P1 (numpy, charge
+8) 4,9 ms. Profil d'un pas sur une tâche (§2.5) : propagation torch complète 7,1 ms contre incrémentale 10,4 (elle recalcule 97 % des nœuds et
+paie la comptabilité) ; état 3,5 ms (voisinage Python) contre 4,7 (takalaya, `neighbors_packed`). **Cible ≤ 6 ms non tenue** (10,5 au mieux) :
+ce qui reste est la construction Python du calque (§4).
+
+**Non joué (redémarrage de la machine demandé par l'utilisateur, 2 novembre à 1 h 15)** : la courbe k en boucle fermée (k = 1, 2, 5 : modèles
+entraînés, boucles non jouées), les 100 commits de Cortex et CommitPackFT dev / test (démonstrations `commits-graphe` arrêtées à leur début :
+seuls `vocabulaire.json`, `alphabet.json`, `traits.json` sont écrits) ; la commande de reprise est en §4.
 
 (la suite au fil du travail)
 
@@ -170,6 +176,11 @@ remplacement 3, nom mort 3, paramètre 1, renommage 1), 7 gagnées (faute 5, ord
 imitation égale ou inférieure (99,35 contre 99,66), le calque de travail retrouve une partie de ce que les traits donnaient (faute 40 contre 33
 sans traits et 43 avec).
 
+**La boucle fermée, `g04m` 20 époques (imitation 99,71 %, numpy) : 312 / 367** (dev 149 / 173, test 163 / 194) : paramètre 110 / 110, renommage
+87 / 87, remplacement 32 / 33, nom mort 40 / 40, faute 36 / 82, ordre 7 / 15 ; 1 action refusée, 2 ordres arrêtés par le temps. Une meilleure
+imitation que la référence (99,71 contre 99,66) ne donne pas une meilleure boucle : la faute dépend de la recherche (34 des 39 échecs du pilote
+d'avant étaient aussi ceux du solveur), et la taille compte plus que les époques ici (`g2m` ci-dessous).
+
 **La boucle fermée, `g2m` (2,18 M, d 128, 3 tours, 10 époques) : 321 / 367** (dev 148 / 173, test 173 / 194) — **au-dessus du pilote à traits
 (320) et de la cible (≥ 320), sans aucun trait écrit à la main** : paramètre 110 / 110, renommage 87 / 87, remplacement 33 / 33, nom mort 40 / 40,
 **faute 45 / 82** (43 avec les traits, 33 sans ; le solveur écrit à la main : 45), ordre 6 / 15 (9 avec `nom_du_but`) ; 0 action hors du
@@ -233,6 +244,8 @@ le trait et 3 sans les noms).
 - 0 h 05 — entraînements `g04m` (0,49 M, d 48, 3 tours) et `g2m` (2,18 M) sur la carte : 55 et 75 s par époque (10 époques) ; coût d'un pas
   d'entraînement 5,7 ms (assembler 0,15, avant 3,7, arrière 1,8 ; lot de 128 : 195 nœuds au plus, 77 374 arêtes) ; le dev : 99 nœuds et 390
   arêtes par pas en médiane (195 et 768 au plus).
+- 1 h 14 — boucle `g04m` 20 époques (numpy) : 312 / 367, 10,5 ms par pas (état 3,3, réseau 5,4). 1 h 15 : le coordinateur demande d'arrêter
+  (redémarrage de la machine) : la chaîne des commits est arrêtée au début de ses démonstrations ; rien d'autre n'est lancé.
 - 0 h 55 — boucle `g2m` : **321 / 367** (faute 45 / 82, remplacement 33 / 33) ; `RapideGrapheNumpy` (propagation et décodeur en numpy, test à
   1e-4) ; boucle `g04m` 20 époques lancée (numpy), puis les commits.
 - 0 h 35 — boucle `g04m` 10 époques : 305 / 367, 20 ms par pas. Courbe k en imitation (99,19 / 98,86 / 99,35 / 99,25 pour k = 1, 2, 3, 5) ;
@@ -242,12 +255,60 @@ le trait et 3 sans les noms).
 
 ## 4. Ce qui reste
 
-(au fil du travail)
+0. **La chaîne des commits, reportée après le redémarrage** (arrêtée à 1 h 15 au début des démonstrations, sur demande du coordinateur) ; à
+   reprendre dans l'ordre, depuis `poc/`, 8 ouvriers au plus :
+
+       ../poc/lancer.sh ../.venv/bin/python -m pilote.code_commits_demonstrations --graphe --processus 8
+       ../poc/lancer.sh ../.venv/bin/python -m pilote.code_entrainer --graphe --taille g04m --tours 3 --epoques 6 \
+           --demonstrations data/jeux/pilote/commits-graphe --familles commit --nom pilote-commits-graphe-g04m --part-carte 0.3 --par-decision
+       ../poc/lancer.sh ../.venv/bin/python -m pilote.code_commits_boucle --modele data/modeles/pilote-commits-graphe-g04m.pt --source cortex \
+           --splits dev,test --processus 8 --demonstrations data/jeux/pilote/commits-graphe --temps-max 300
+       ../poc/lancer.sh ../.venv/bin/python -m pilote.code_commits_boucle --modele data/modeles/pilote-commits-graphe-g04m.pt --source commitpackft \
+           --splits dev,test --processus 8 --demonstrations data/jeux/pilote/commits-graphe --temps-max 300
+
+   (le même protocole que P1 : pytest, arbre identique non trivial, faible, bon endroit, 0 hors masque ; comparer à `2026-11-01-plan-intelligence-
+   p1-generation-typee.md` §1.4). Et la courbe k en boucle : `code_boucle --modele data/modeles/pilote-code-v2graphe-g04m-k{1,2,5}.pt --splits
+   dev,test --jeu v2 --processus 8 --sortie data/mesures/pilote.v2graphe-g04m-k{1,2,5}.boucle.dev-test`.
+1. **Le coût d'un pas** : 11 à 23 ms selon la voie et la charge, contre 4,9 ms (P1, numpy) et une cible ≤ 6 ms. Où il est : la construction du
+   calque en Python (3,3 à 4,1 ms : `lu()` par voisin, filtrage des arêtes par rôle, lignes) et le réseau (7 ms en numpy comme en torch : la
+   propagation sur 100 à 500 nœuds et 400 à 1 700 arêtes, trois tours, puis le décodeur). Leviers : (a) le calque construit par takalaya
+   (`node_lines(ids)` : type, rôle, rang, profondeur, comptes, nom en un appel, à côté de `neighbors_packed`) ; (b) la propagation incrémentale
+   ne vaut que si le voisinage modifié est petit — ce n'est pas le cas quand la fenêtre change de nœud (97 % des nœuds recalculés) : il
+   faudrait un calque de travail stable sur la tâche (la fonction, son fichier, ses appelants) plutôt que recentré sur la fenêtre à chaque
+   pas ; (c) moins de tours là où la fenêtre est petite.
+2. **L'ordre des arguments** (5 à 6 / 15, contre 9 avec `nom_du_but`) : une arête « même nom » entre une valeur du but et les nœuds qui portent
+   ce nom (takalaya : `resolve_name` / `search_words` sur le texte de la valeur) — une jointure, pas un trait ; ou un apprentissage plus long
+   du décodeur, qui voit les deux.
+3. **Les 84 tâches du train perdues** dans les démonstrations (`Monde.parent` et un rôle sans nom ; corrigé) : refaire `code-v2-graphe`
+   (30 min) et réentraîner — les chiffres ci-dessus sont sans elles (69 767 pas de train au lieu de 73 473).
+4. **La courbe k en boucle fermée** : seule k = 3 est jouée ; k = 1, 2, 5 ne sont mesurés qu'à l'imitation (99,19 / 98,86 / 99,25 contre 99,35) —
+   à 10 époques les écarts sont de l'ordre du bruit d'entraînement (k = 2 < k = 1).
+5. **Le masque de `lier`** ne compte pas `au_plus` : 23 actions refusées sur une tâche (le pilote d'avant ne les choisissait pas).
+6. **Les faits d'erreur et les notes de P4** (`erreur_de_test`, `cadre_d_erreur`, `valeur_locale`, `note` : `env.visibles`) sont des nœuds du
+   calque dès qu'ils sont dans la fenêtre (leurs parties `cible`, `site`, `cadre#k`, `locale#k` deviennent des arêtes) — F3 : les jouer sur
+   le jeu v3 de P4 avec les démonstrations de réparation.
+7. La chaîne corrections + renforcement (§15.4–15.5) n'est pas refaite sur le graphe.
 
 ## 5. Ce qu'il faut à takalaya
 
-(au fil du travail)
+- **`neighbors_packed`** (D148) fait ce qu'il faut : 34 nœuds → 329 arêtes en 29 µs, graphe identique à celui que l'environnement construit
+  en 2 320 µs ; mais la famille d'une arête ne dit pas « partie de structure » : il faut traduire le rôle par son nom et exclure les attributs
+  et les renvois (`référence`, `appelle`, `importe`…) côté Python (`VoisinageTakalaya.structure`). Une famille ou un filtre « structure »
+  (comme `parties_de`) éviterait ce tri.
+- **Les lignes de base des nœuds en un appel** : type, rôle sous le parent et rang, profondeur de calque, nombre de parties et d'appelants,
+  nom, texte court (`node_lines(ids)` → uint32 × k) — aujourd'hui `Etat.lu()` fait 6 appels par nœud et c'est le premier coût du pas.
+- **Les nœuds d'une version dans `neighbors`** : les nœuds neufs (ids ≥ 2³¹) et les liens / déliés d'une étape passent encore par
+  l'environnement ; `version_neighbors` (D148 sur `Archive`) le permet quand la version est sur l'archive (D149), pas quand elle est sur la
+  `Takalaya` chargée du monde.
+- **`vectors_set` / `version_vectors_*`** (D147) : non branchés — le cache des vecteurs n'a pas rapporté (§2.5) ; ils serviront quand le
+  calque de travail sera stable sur la tâche (F5 : vecteurs de base appris puis écrits dans la base).
 
-## 6. Commits
+## 6. Commits (dépôt Cortex)
 
-(au fil du travail)
+- `58d1d9a` — F0 : `ABLATIONS`, `ablater_lignes`, `--ablation` ; F2 : `code_graphe.py` (calque de travail, `Propagation`, `PiloteGraphe`,
+  `RapideGraphe`, `Vecteurs`), 4 tests ; rapport.
+- `c0f7391` — F0 (c) ; `VoisinageTakalaya` (D148) ; `EtatDemandeGraphe` (commits) ; `--graphe` des démonstrations de commits.
+- `c62cd72` — première boucle `g04m` 305 / 367 ; propagation complète par défaut ; rôle de parent sans nom.
+- `8129db2`, `c62c73a` — `RapideGrapheNumpy` (propagation par segments, test à 1e-4), défaut de la boucle.
+- `e4b271a` — boucle `g2m` 321 / 367 ; trois trajectoires lues.
+- le dernier commit — boucle `g04m` 20 époques 312 / 367 ; rapport §0, §4 ; PLAN-FUSION §4 F2 ; PLAN-REFLEXION §21.

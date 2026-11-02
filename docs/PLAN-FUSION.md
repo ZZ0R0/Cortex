@@ -91,8 +91,15 @@ entraînement.
   posées sur une `Archive` (`Fold` générique ; `open_version` 208 ns ; sous-ensemble : occurrence, dénotation, calque, liens, retrait,
   remplacement, rendu, étapes, vecteurs ; `version_operations` à la place de `fold_into` ; non repris : D78, renommage, règles, `Archives`).
   Module NON installé dans le `.venv` ; 214 tests Rust, Python 19/19.
-- **F2 — l'encodeur par propagation** `🔸` lancé le 1ᵉʳ novembre à 22 h 50 (Fable, `poc/pilote/code_graphe.py`, interfaces `Voisinage` / `Vecteurs` en Python en attendant D147–D149) : remplace l'aplatissement de `code_etat.py` ; tâches fabriquées ; cible 325 / 367 sans
-  aucun trait ; coût par pas ≤ 6 ms.
+- **F2 — l'encodeur par propagation** `✅` fait en partie, 2 novembre à 1 h 15 (Fable ; `poc/pilote/code_graphe.py` ; rapport
+  `docs/rapports-agents/2026-11-01-plan-fusion-f0-f2-propagation.md`) : le calque de travail (éléments d'avant + voisins de takalaya : parent,
+  parties, calque, fichier, appelants ; arêtes réelles avec leurs inverses ; lignes structurelles sans aucun trait), 3 tours de propagation à
+  attention par rôle d'arête, décodeur et masque de P1 inchangés ; `Voisinage` Python et `VoisinageTakalaya` (`neighbors_packed`, D148 :
+  graphes identiques, lectures 80 fois plus rapides, pas plus vite au total) ; `Vecteurs` (cache rembobinable : ne rapporte rien, 97 % des
+  nœuds recalculés). **Boucle fermée sans aucun trait : 321 / 367 à 2,18 M** (faute 45 / 82, remplacement 33 / 33, ordre 6 / 15 ; référence à
+  traits 320, cible 325 non atteinte de 4) ; 305 et 312 à 0,49 M (10 et 20 époques) ; imitation 99,35 → 99,71 % (référence 99,66).
+  **Pas 10,5 ms en numpy (état 3,3, réseau 5,4), 20 ms en torch : cible 6 non tenue.** Non joué (redémarrage) : courbe k en boucle, les 100
+  commits de Cortex, CommitPackFT — commandes de reprise au rapport §4.
 - **F3 — erreurs et notes propagées** `🔸` : faits d'erreur et notes de P4 comme nœuds du calque de travail ; faute et ordre. **P4 livré le 2 novembre
   à 00 h 50** (`2026-11-01-plan-intelligence-p4-environnement.md`) : `note{sorte, cible, valeur}`, `erreur_de_test{cible, site…}`, `cadre_d_erreur`,
   `valeur_locale` sont des faits de la version de la tâche, donc des nœuds à propager ; jeu `reflexion-v3` (4 327 tâches, 2 400 réparations dont la
