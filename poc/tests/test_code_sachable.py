@@ -37,6 +37,21 @@ def test_litteraux_et_types_de_la_specification():
     assert -2 in lit and types == [["list"], ["int"]] and elements[0] == ["int"]
 
 
+def test_protocoles_a_et_b_ne_montrent_que_les_tests_visibles():
+    """A : les 3 assertions sont visibles, les « challenge » jugent ; B : la première seule est visible, ses littéraux seuls entrent
+    dans la spécification, les autres assertions jugent."""
+    from code_sachable.taches import _tache, appliquer_protocole
+    t = _tache("mbpp-full", "test", "mbpp/17", "Write a function to find the perimeter of a square.",
+               "def square_perimeter(a):\n  return 4*a", ["assert square_perimeter(10)==40", "assert square_perimeter(5)==20"],
+               "", None, ["assert square_perimeter(7)==28"])
+    assert set(t["litteraux"]) == {"10", "40", "5", "20"}            # A : jamais 7 ni 28 (tests juges)
+    b = appliquer_protocole(t, "B")
+    assert b["tests"] == ["assert square_perimeter(10)==40"]
+    assert b["tests_caches"] == ["assert square_perimeter(5)==20", "assert square_perimeter(7)==28"]
+    assert set(b["litteraux"]) == {"10", "40"}
+    assert appliquer_protocole(t, "A") is t
+
+
 @pytest.mark.skipif(not (SORTIE / "taches-mbpp-full.jsonl").exists(), reason="tâches non préparées")
 def test_taches_mbpp_preparees():
     """Le fichier de tâches MBPP full : 974 tâches, la référence verte dans le bac pour au moins 970."""

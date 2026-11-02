@@ -57,6 +57,7 @@ POPS_MAX = 600_000     # sorties de file par tâche (borne de mémoire)
 
 PH = re.compile(r"__h(\d+)__")
 PB = re.compile(r"^__b(\d+)__$")
+PA = re.compile(r"\ba(\d+)\b")            # les paramètres neufs d'un lambda (`lambda a1: …`)
 OPS_BIN = {"+": ast.Add, "-": ast.Sub, "*": ast.Mult, "/": ast.Div, "//": ast.FloorDiv, "%": ast.Mod, "**": ast.Pow, "<<": ast.LShift,
            ">>": ast.RShift, "|": ast.BitOr, "^": ast.BitXor, "&": ast.BitAnd, "@": ast.MatMult}
 OPS_UN = {"not": ast.Not, "-u": ast.USub, "+u": ast.UAdd, "~": ast.Invert}
@@ -492,22 +493,38 @@ class Solveur:
                 return n
             return self._instruction(n, t, valeur)
         if t.sorte == "expr":
-            try:
-                spec = self._parse.get(("g", valeur))
-                if spec is None:
-                    spec = self._parse[("g", valeur)] = analyser_gabarit(valeur)
-                c = Constructeur(n.prochain, n.frais, t.profondeur)
-                noeud = c.construire(spec, t.site)
-            except (ValueError, KeyError, AttributeError, TypeError, IndexError):
+            modele = self._modele(valeur, t.site, t.profondeur)
+            if modele is None:
                 return None
-            remplis[t.hid] = ("expr", ast.unparse(ast.fix_missing_locations(noeud)))
-            n.prochain, n.frais = c.prochain, c.frais
-            n.pile = tuple(c.trous) + reste
+            texte, trous, n_ids, n_frais = modele
+            o, f = n.prochain, n.frais
+
+            def renum(s: str) -> str:
+                s = PH.sub(lambda m: f"__h{int(m.group(1)) + o}__", s)
+                return PA.sub(lambda m: f"a{int(m.group(1)) + f}", s) if n_frais else s
+
+            remplis[t.hid] = ("expr", renum(texte))
+            n.prochain, n.frais = o + n_ids, f + n_frais
+            n.pile = tuple(replace(x, hid=x.hid + o, ref=renum(x.ref), ref2=renum(x.ref2),
+                                   noms=tuple(renum(y) for y in x.noms)) for x in trous) + reste
             return n
         if t.sorte == "cible" and valeur.startswith("v") and valeur[1:].isdigit() and int(valeur[1:]) == e.frais + 1:
             n.frais = e.frais + 1
         remplis[t.hid] = ("feuille", valeur)
         return n
+
+    def _modele(self, valeur: str, site: str, profondeur: int):
+        """Le gabarit construit une fois, numéroté à partir de 0 : (texte à trous, trous, nombre d'ids, nombre de noms neufs) ;
+        `appliquer` le renumérote (décalage des `__hK__` et des paramètres `aK` de lambda). None si le gabarit n'est pas constructible."""
+        cle = ("m", valeur, site, profondeur)
+        if cle not in self._parse:
+            try:
+                c = Constructeur(0, 0, profondeur)
+                noeud = c.construire(analyser_gabarit(valeur), site)
+                self._parse[cle] = (ast.unparse(ast.fix_missing_locations(noeud)), tuple(c.trous), c.prochain, c.frais)
+            except (ValueError, KeyError, AttributeError, TypeError, IndexError):
+                self._parse[cle] = None
+        return self._parse[cle]
 
     def _instruction(self, n: Etat, t: Trou, valeur: str) -> Etat | None:
         sinon = valeur.endswith("+sinon")
@@ -763,7 +780,7 @@ def tests_du_filtre(t: dict) -> tuple[list[str], list[str]]:
 def main() -> None:
     import argparse
     from code_sachable.bac import Bac
-    from code_sachable.taches import lire
+    from code_sachable.taches import appliquer_protocole, lire
     p = argparse.ArgumentParser()
     p.add_argument("--jeu", default="mbpp-full")
     p.add_argument("--cote", default="test")
@@ -773,15 +790,17 @@ def main() -> None:
     p.add_argument("--temps", type=float, default=90.0)
     p.add_argument("--limite", type=int, default=None)
     p.add_argument("--sortie", default=None)
+    p.add_argument("--protocole", default="A", choices=("A", "B"))
     args = p.parse_args()
     from code_sachable.couverture import regler
     T = Tuteurs()
     domaine = ComptesDomaine([t["code"] for t in lire("mbpp-full") if t["cote"] == "train"])
     regler(T, args.variante, domaine)
-    taches = [t for t in lire(args.jeu) if t["cote"] == args.cote and t.get("reference_verte", True) and t.get("analysable")]
+    taches = [appliquer_protocole(t, args.protocole) for t in lire(args.jeu)
+              if t["cote"] == args.cote and t.get("reference_verte", True) and t.get("analysable")]
     taches = taches[: args.limite]
     S = Solveur(T, args.ordre, args.budget, args.temps)
-    nom = args.sortie or f"solveur-{args.jeu}-{args.cote}-{args.ordre}-{args.variante}"
+    nom = args.sortie or f"solveur-{args.jeu}-{args.cote}-{args.ordre}-{args.variante}" + ("" if args.protocole == "A" else "-B")
     chemin = SORTIE / f"{nom}.jsonl"
     t0 = time.perf_counter()
     resultats = []
@@ -798,6 +817,8 @@ def main() -> None:
     bilan = {"tâches": len(resultats), "ordre": args.ordre, "variante": args.variante,
              "résolues par budget": {b: sum(1 for r in resultats if r["resolu"] and r["essayes"] <= b) for b in BUDGETS},
              "vertes aussi aux tests cachés": sum(1 for r in resultats if r.get("vert_aux_tests_caches")),
+             "tâches avec des tests cachés": sum(1 for t in taches if tests_du_filtre(t)[1]),
+             "protocole": args.protocole,
              "secondes": round(time.perf_counter() - t0), "secondes par tâche (médiane)":
                  sorted(r["secondes"] for r in resultats)[len(resultats) // 2] if resultats else 0}
     (SORTIE / f"{nom}.bilan.json").write_text(json.dumps(bilan, ensure_ascii=False, indent=1), encoding="utf-8")

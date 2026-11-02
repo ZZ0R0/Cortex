@@ -385,9 +385,10 @@ def agreger(resultats: list[dict]) -> dict:
 
 def main() -> None:
     import argparse
-    from code_sachable.taches import lire
+    from code_sachable.taches import appliquer_protocole, lire
     p = argparse.ArgumentParser()
     p.add_argument("--jeux", nargs="+", default=["mbpp-full", "mbpp-sanitized", "humaneval", "corpus-io"])
+    p.add_argument("--protocole", default="A", choices=("A", "B"))
     args = p.parse_args()
     t0 = time.perf_counter()
     T = Tuteurs()
@@ -399,7 +400,8 @@ def main() -> None:
         bilan[variante] = {}
         for jeu in args.jeux:
             t1 = time.perf_counter()
-            taches = [t for t in lire(jeu) if t.get("analysable") and t.get("reference_verte", True)]
+            taches = [appliquer_protocole(t, args.protocole) for t in lire(jeu) if t.get("analysable") and t.get("reference_verte", True)]
+            suffixe = "" if args.protocole == "A" else "-B"
             M = Mesureur(T)
             resultats = []
             for t in taches:
@@ -407,7 +409,7 @@ def main() -> None:
                     resultats.append(M.mesurer(t))
                 except (SyntaxError, RecursionError) as e:
                     print(f"  {t['id']} : {type(e).__name__}")
-            with (SORTIE / f"couverture-{variante}-{jeu}.jsonl").open("w", encoding="utf-8") as f:
+            with (SORTIE / f"couverture-{variante}{suffixe}-{jeu}.jsonl").open("w", encoding="utf-8") as f:
                 for r in resultats:
                     f.write(json.dumps(r, ensure_ascii=False) + "\n")
             groupes = {"tout": resultats}
@@ -417,12 +419,12 @@ def main() -> None:
                 groupes["tenu à part"] = [r for r in resultats if r["cote"] != "train"]
             bilan[variante][jeu] = {g: agreger(v) for g, v in groupes.items()}
             sachable = {c: sorted(r["id"] for r in resultats if r["exprimable"][c]) for c in ("20", "100", "∞")}
-            (SORTIE / f"sachable-{variante}-{jeu}.json").write_text(json.dumps(sachable, ensure_ascii=False, indent=0),
+            (SORTIE / f"sachable-{variante}{suffixe}-{jeu}.json").write_text(json.dumps(sachable, ensure_ascii=False, indent=0),
                                                                   encoding="utf-8")
             b = bilan[variante][jeu]["tout"]["couverture par k"]["tous"]
             print(f"{variante} / {jeu} : {len(resultats)} tâches en {time.perf_counter() - t1:.0f} s ; exprimables N = 5 / 20 / 100 / ∞ : "
                   + " / ".join(f"{b[f'exprimable à N = {c}']:.1%}" for c in ("5", "20", "100", "∞")))
-    (SORTIE / "couverture.bilan.json").write_text(json.dumps(bilan, ensure_ascii=False, indent=1), encoding="utf-8")
+    (SORTIE / ("couverture.bilan.json" if args.protocole == "A" else "couverture-B.bilan.json")).write_text(json.dumps(bilan, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
 VARIANTES = ("corpus", "corpus+demande", "corpus+demande+mbpp-train")

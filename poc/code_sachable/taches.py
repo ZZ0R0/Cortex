@@ -187,6 +187,29 @@ def charger_humaneval() -> list[dict]:
     return sortie
 
 
+PROTOCOLES = ("A", "B")
+
+
+def appliquer_protocole(t: dict, protocole: str) -> dict:
+    """Ce que la tâche montre (la spécification) et ce qui juge, selon le protocole.
+
+    - **A** (le protocole de MBPP, Austin et al. 2021 : les 3 assertions sont dans la demande) : visibles = l'énoncé, la signature et les
+      3 assertions `test_list` ; juges = les assertions « challenge » quand il y en a. HumanEval : visibles = les exemples de la
+      docstring ; juge = `check`. Le champ `litteraux` ne contient que des littéraux visibles (vérifié : 0 / 974, 0 / 164 tâches ont un
+      littéral qui n'est que dans les tests juges).
+    - **B** (strict, demandé le 2 novembre après le constat de l'agent G4b) : visibles = l'énoncé, la signature et la PREMIÈRE assertion ;
+      juges = les assertions 2 et suivantes, puis les « challenge ». Les littéraux et les types d'entrée sont relus dans ce qui est visible
+      seulement. HumanEval : identique à A. Jeu du corpus : la première assertion enregistrée visible, les autres juges.
+    Exemple (MBPP 17) : A montre `square_perimeter(10)==40`, `(5)==20`, `(4)==16` (littéraux 10, 40, 5, 20, 4, 16) ; B montre seulement
+    `square_perimeter(10)==40` (littéraux 10, 40) et juge sur les deux autres."""
+    if protocole == "A" or t["jeu"] == "humaneval":
+        return t
+    visibles = t["tests"][:1]
+    lit, types, elements = litteraux_et_types(visibles, t["entree"], t["enonce"])
+    return {**t, "tests": visibles, "tests_caches": t["tests"][1:] + list(t.get("tests_caches") or []),
+            "litteraux": [repr(v) for v in lit], "types_parametres": types, "types_elements": elements}
+
+
 def verifier(taches: list[dict], journal=print) -> Counter:
     """Exécute chaque référence avec ses tests dans le bac ; écrit `reference_verte` (et `reference_etat`) dans chaque tâche."""
     from code_sachable.bac import Bac
