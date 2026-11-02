@@ -191,6 +191,38 @@ la ligne (`site` de l'erreur → l'appel muté, 89 % des arguments supprimés) n
 qui suit est la même décision. Pour les mutations de valeur (comparaison, booléen, constante, renvoi), la trace ne dit que le test : le pilote
 doit choisir parmi toutes les comparaisons / opérateurs / littéraux de la fonction.
 
+**`g2m` (2,29 M, imitation 97,50 %)** — 1 041 tâches en 3 335 s ; 0 action hors du masque, 0 refusée.
+
+| famille | dev | test | total | F2 g2m (321) | g04m F3 |
+|---|---|---|---|---|---|
+| paramètre | 58 / 58 | 52 / 52 | **110 / 110** | 110 | 110 |
+| renommage | 41 / 41 | 46 / 46 | **87 / 87** | 87 | 86 |
+| remplacement | 12 / 12 | 21 / 21 | **33 / 33** | 33 | 33 |
+| nom mort | 12 / 12 | 28 / 28 | **40 / 40** | 40 | 38 |
+| **faute** | 26 / 41 | 18 / 41 | **44 / 82** | 45 | 36 |
+| ordre | 0 / 9 | 0 / 6 | **0 / 15** | 6 | 8 |
+| **les 367** | 149 / 173 | 165 / 194 | **314 / 367** | 321 | 311 |
+| **réparation** | 80 / 316 (25,3 %) | 74 / 357 (20,7 %) | **154 / 673 (22,9 %)** | — | 124 |
+
+Réparation par mutation (g2m) : condition niée 40 / 105 (38,1 %), comparaison 35 / 94 (37,2 %), renvoi 14 / 63 (22,2 %), booléen 15 / 76
+(19,7 %), **argument supprimé 50 / 268 (18,7 %)** (g04m : 9,0 %), **constante 0 / 67** (g04m 7 : le g2m écrit toujours la valeur actuelle ou
+une constante voisine) ; ligne fautive dans les faits : oui 59 / 304 (19,4 %), non 95 / 369 (25,7 %). 1,99 note par tâche, 12 pas en médiane.
+
+**La faute : 44 / 82 — cible du plan 60 / 82 non atteinte** (F2 g2m 45, le solveur 45) : les faits d'erreur ne changent rien à la faute, et pour
+une raison lisible : sur 300 fautes du v3, la ligne fautive n'est dans la trace que pour les fautes qui lèvent une exception ; les fautes
+fabriquées (opérateur inversé, `+` ↔ `-`, `and` ↔ `or`) rendent une valeur fausse, et la trace s'arrête au `assert` du test. Ce que le réseau
+voit de l'erreur, c'est le test et ses locales — ce qu'il voyait déjà, en texte, dans le retour de `lancer_tests`. Le solveur à la main (45) n'y
+arrive pas mieux : il examine les fonctions appelées une à une (34 des 39 échecs du pilote d'avant sont les siens, rapport F2 §2.6).
+
+**L'ordre : 0 / 15 — une régression de F3** (F2 g2m 6 / 15, g04m F3 8 / 15). Deux lectures (dev) : `ordre:poc/cortex/marche.py:_voisins` —
+`lancer_tests` échoue (le contrôle : « 2 sur 3 dans le mauvais ordre » ; pytest aussi : 1 test cassé → P4 écrit une `erreur_de_test`) ; le pilote
+LIT L'ERREUR, note `hypothèse … fonction_fautive=…`, descend à un appel, note `argument#2=f`, et joue la correction d'un ARGUMENT SUPPRIMÉ
+(`créer $1 nom … copier +argument#2:$1 … remplacer`) : la forme de la réparation (1 726 tâches de train) a recouvert celle de l'ordre (27 tâches
++ 56 variantes) dès qu'un nœud d'erreur est dans le calque. `ordre:…modification.py:essayer` — pas d'erreur de test (pytest vert), le pilote
+renomme le même nom, teste, rembobine, 500 fois jusqu'à la borne de 1 500 pas. Le `g04m`, moins ajusté, garde 8 / 15. C'est un effet du
+déséquilibre des familles dans le train (réparation 21 211 pas, ordre 1 866) que F2 n'avait pas : à corriger par le poids des familles ou par
+des démonstrations d'ordre qui ont vu une erreur de test (le solveur d'ordre ne lit jamais l'erreur).
+
 Le coût d'un pas (§6) : **19,4 ms médiane en boucle (état du pilote 8,8, réseau 5,0, fenêtre 1,8), p95 267 ms** — contre 10,5 ms (p95 22) en
 F2 : l'état du pilote est passé de 3,3 à 8,8 ms en médiane et surtout à 233 ms au p95 ; profilé en §6.
 
@@ -235,6 +267,19 @@ de réparation, et dans toutes la valeur notée est aussi celle écrite ensuite.
 
 ## 6. Le coût du pas
 
+Deux mesures, à ne pas confondre. **(a) En boucle fermée** (6 ouvriers, en parallèle d'un entraînement sur la carte et de deux autres agents,
+charge 12 à 20) : `g04m`, 1 041 tâches, pas hors `lancer_tests` — **total 19,4 ms médiane (dev) / 18,2 (test), p95 267 / 250 ms** ; état du
+pilote 8,8 ms médiane (78 % du total), réseau 5,0, fenêtre et masque 1,8, exécution 0,3. F2 mesurait 10,5 ms (p95 22) en numpy à charge 3–5 sur
+les seules tâches fabriquées : la charge et les tâches diffèrent, les deux chiffres ne se comparent pas directement. **(b) Sur UNE tâche,
+profilée** (`cProfile`, un processus `nice`, la réparation `voisinage.py:parente:217:comparaison`, 11 pas, 46 à 49 nœuds, 160 à 184 arêtes,
+6 faits) : **total 8,9 ms médiane, p95 14,3, max 14,6** ; fenêtre et masque 1,3, **état du pilote 4,6 (p95 7,7)**, réseau 3,2 (p95 4,6),
+exécution 0,2. Où va l'état (54 ms sur 11 pas) : `_etendre` 34 ms (les parties de chaque nœud : `env.parties` 18 ms, `parties_de` de
+`code_python.convention` 14 ms pour 162 appels), `_ajouter_voisin` 26 ms dont `ligne_de_noeud` 24 ms (`lu` 21 ms : 3 005 appels, 504
+`_lire`), les décisions du constructeur 16 ms (`sortes_permises` 10 ms : la première décision des 17 sortes) ; les faits eux-mêmes
+(`ligne_de_fait`, `_lier_les_faits_de_p4`) ne pèsent pas plus qu'un nœud de code chacun. Lecture : sur une tâche de réparation, le pas F3 coûte
+ce que coûtait le pas F2 (10,5 ms médiane, état 3,3) à ± 2 ms — les nœuds de faits sont 6 à 10 sur 50 à 70 ; le p95 de la boucle (250 ms)
+vient des fenêtres de la faute (fonctions de 60 lignes et 16 appelants, 400 à 500 nœuds, comme en F2) et de la charge, pas des faits.
+
 ## 7. Le journal du travail
 
 - 01 h 30 — lecture : PLAN-FUSION §2.3, §2.4, §4 F3 ; rapport F2 (§2, §4 point 6) ; rapport P4 (§2, §3, §4, §7) ; `code_graphe.py`,
@@ -255,6 +300,8 @@ de réparation, et dans toutes la valeur notée est aussi celle écrite ensuite.
   boucle 820 s → ~3 min).
 - 06 h 22 — boucle g04m finie (1 h 46) : 367 → 311, faute 36 / 82, réparation 124 / 673 (§3.2) ; cinq trajectoires lues (§5) ; profil
   du coût d'un pas lancé sur une réparation (§6) ; boucle g2m en cours.
+- 07 h 18 — boucle g2m finie (56 min) : 367 → 314, faute 44 / 82, ordre 0 / 15 (régression lue), réparation 154 / 673 ; boucle de
+  l'ablation (faute + réparation) en cours.
 - Constat de départ : le gel des démonstrations F2 (`code-v2-graphe`, HEAD du jeu v2 `43544ba`) ne contient pas P4 (`fc4168d`, 1ᵉʳ
   novembre 20 h 33) ; le jeu v3 (`reflexion-v3`, HEAD `c62cd72`) le contient : F3 se joue sur un gel neuf `gel-c62cd72`. Les lignes du
   jsonl v3 n'ont pas `textes_modifiés` ni `contrôle` (retirés à l'écriture, `jeu.py` l. 130) : le texte muté se refait par
