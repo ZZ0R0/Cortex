@@ -127,6 +127,24 @@ Les démonstrations sont écrites compactes (`compacter` : lignes int16, arêtes
 tranches de 256 trous dans chaque ouvrier — un premier essai qui gardait les listes Python de candidats a monté chaque ouvrier à 8,3 Go
 (50 Go pour six : arrêté à 01 h 56, la machine à 2,5 Go libres) ; en tableaux, 76 Ko par trou sur le disque (91 Mo pour 1 200 trous).
 
+## 2. Les démonstrations (`code_trous demonstrations`, 6 ouvriers, `poc/lancer.sh`)
+
+Tirage : les trous du jeu principal (rang ≤ 3) mélangés à la graine 20261101, les 100 000 premiers côté train (deux tranches de 50 000 :
+`train-a`, `train-b`), tout le dev (4 466) et tout le test (4 988). Chaque trou donne 2 ou 3 pas (le pas 3 seulement si une feuille n'est pas
+visible). Ce qui est écrit par pas : les lignes (int16), les arêtes (int32, indices de ligne, rôle d'arête, rang), les décisions (genre,
+contexte, nœud) et leurs candidats (ligne ou −1, symbole, rang, juste).
+
+| côté | trous demandés | gardés | exclus | pas | décisions | avec un pas 3 | candidats de copie | membres de module | nœuds / trou | arêtes / trou | ms / trou / ouvrier | durée |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| train | 100 000 | **99 978** | 22 | **239 736** | 1 613 189 | 40 778 (40,8 %) | 554 260 | 273 691 | 345 | 384 | 8,0–8,3 | 2 × 228 s |
+| dev | 4 466 | 4 465 | 1 | 10 562 | 70 134 | 1 669 (37,4 %) | 23 150 | 17 117 | 344 | 382 | 6,8–7,3 | 19 s |
+| test | 4 988 | 4 988 | 0 | 12 184 | 81 477 | 2 245 (45,0 %) | 31 662 | 13 180 | 340 | 381 | 6,9–7,4 | 23 s |
+
+Les 23 trous exclus : une décision sans candidat juste — le type de la cible n'est pas dans la famille que `FAMILLE_VISEE` donne au rôle
+(un `nom` au rôle `cible` d'un `for` est bien une expression ; les cas exclus sont des rôles de structure hors table), ou un rôle d'enfant que
+`parties_du_schema` ne donne pas au type. 8,3 Go sur le disque (≈ 76 Ko par trou : les 345 nœuds × 22 colonnes, et les ~200 candidats de
+chaque décision de feuille). Mémoire d'un ouvrier : ≈ 2,5 Go (les six bases en mmap, l'index du jeu, les tableaux de sa tranche).
+
 ## Journal
 
 - 01 h 25 — lecture du contexte (PLAN-FUSION, rapports P3 et F2, `trous/jeu.py`, `code_graphe.py`, `recherche.py`). Machine libre (charge 0,15,
@@ -140,3 +158,5 @@ tranches de 256 trous dans chaque ouvrier — un premier essai qui gardait les l
   trous ; relancées en deux tranches de 50 000.
 - 02 h 05 — les candidats de copie sans ancre ne venaient que du fichier et du dépôt (donc rien pour `"\n".join`) : échantillon de 400 nœuds
   par base ajouté (par id : pas un choix) ; démonstrations relancées (train-a, train-b, dev, test).
+- 02 h 19 — démonstrations faites (train 99 978 trous / 239 736 pas, dev 4 465, test 4 988 ; 8,3 Go) ; entraînements g2m et g04m lancés
+  ensemble sur la carte (8 époques, lot 64, 0,4 de la carte chacun ; 6,3 Go occupés, 97 % d'utilisation).
