@@ -167,7 +167,34 @@ dans la liste des dépendances au lieu de `version=`, et recopie la valeur en pl
 candidat (le trait `message` du constructeur typé) ; le `g04m` graphe ne le prend pas (à l'imitation, `valeur / attr:texte` 63 % comme P1 ;
 mais ici le candidat juste exigeait d'abord le bon `lire`).
 
-## 4. La courbe k en boucle fermée
+### 3.3 — Cortex, `g2m` graphe 2,29 M contre le 2,2 M typé de P1
+
+Conditions : 1 ouvrier (les 5 autres places étaient prises par les boucles `g04m`), charge 13 à 19, 8 044 s (P1 : 75 s à 8 ouvriers).
+`data/mesures/pilote.commits-cortex.commits-graphe-g2m.dev-test.json`.
+
+| Cortex | 2,2 M typé (P1) dev | **g2m graphe** dev | g04m graphe dev | 2,2 M typé test | **g2m graphe** test | g04m graphe test |
+|---|---|---|---|---|---|---|
+| pytest verts / lancés | 0 / 42 | **0 / 42** | 0 / 42 | 0 / 42 | **0 / 42** | 0 / 42 |
+| commits à arbre identique | 0 / 50 | 0 / 50 | 0 / 50 | 0 / 50 | 0 / 50 | 0 / 50 |
+| fichiers à arbre identique · non triviaux | 0 · 0 | 0 · 0 | 0 · 0 | 0 · 0 | 0 · 0 | 2 · 0 |
+| faible | 153 (89,0 %) | **128 (74,4 %)** | 108 (62,8 %) | 144 (90,6 %) | **124 (78,0 %)** | 105 (66,0 %) |
+| bon endroit | 161 (93,6 %) | **110 (64,0 %)** | 112 (65,1 %) | 150 (94,3 %) | **92 (57,9 %)** | 110 (69,2 %) |
+| bonne fonction | 116 (67,4 %) | 84 (48,8 %) | 65 (37,8 %) | 99 (62,3 %) | 72 (45,3 %) | 68 (42,8 %) |
+| bon fichier / bonne fonction sur tous | 45 / 13 | 31 / 9 | 19 / 7 | 48 / 12 | 27 / 5 | 24 / 6 |
+| hors du masque / refusées | 0 / 0 | **0 / 1 412** | 0 / 151 | 0 / 0 | 0 / 37 | 0 / 108 |
+| arrêtées par le temps · tuées au délai | 0 | 2 · 3 | 7 · 5 | 0 | 4 | 1 |
+| fichiers à 1 500 pas · `délier` ≥ 20 fois | — | 86 · 114 (sur 331) | 93 · 115 | | | |
+| pas par fichier (médiane) | 23 | **171** | 87 | 31 | 171 | 87 |
+| coût d'un pas (ms, médiane ; p95) | 10,3 (28,1) | **20,3 (37,7)** | 12,9 (23,4) | 9,6 (24,1) | 21,2 (41,8) | 13,4 (23,3) |
+| réseau / état / fenêtre (% du coût) | 60 / 25 / 13 | 52 / 33 / 14 | 25 / 47 / 27 | 62 / 23 / 14 | 45 / 37 / 17 | 47 / 39 / 12 |
+
+La taille aide (faible 63 → 74 %, fichiers inchangés 101 → 57, fichiers qui ne compilent plus 17 → 22) mais le `g2m` reste sous le 2,2 M typé
+de 15 points de « faible » et de 30 à 36 points de « bon endroit », et il tourne plus longtemps : 171 pas en médiane (le typé 2,2 M : 23), 86
+fichiers sur 331 à la borne des 1 500 pas. Les actions : `lire` 80 150, **`lier` 30 284, `délier` 23 140** (le typé 2,2 M sur les mêmes fichiers :
+quelques milliers), `créer` 10 819, `essayer` 4 087. Les 1 412 refus : **1 237 sont le même `délier #2485` hors du sous-arbre du calque
+`#2551`** — un fichier où il rechoisit l'action refusée à chaque pas jusqu'à la borne — plus 325 `lancer_tests` « compilation : échec » (le
+fichier ne compile plus et il continue). Sur Cortex, le pilote à graphe de 2,29 M fait donc MOINS bien que le pilote à traits de 2,2 M sur
+toutes les colonnes de conduite, à issue égale (0 / 84, 0 / 100).
 
 **Ce que c'est.** k = le nombre de tours de propagation : à chaque tour, chaque nœud du calque de travail reçoit les messages de ses voisins
 directs ; après k tours, un nœud « voit » à k arêtes de distance (k = 1 : seulement son parent, ses parties, son fichier ; k = 3 : la valeur du
@@ -189,6 +216,36 @@ des arguments 5 → 1 / 15** (la valeur `second = depart` est à trois arêtes d
 lieu de 5,4 (k = 3 en numpy) : un tour de moins = 1 ms de moins environ.
 
 ## 5. Trois trajectoires de commits réels, lues
+
+**(a) Une échouée par la boucle `délier` — `commit:6907193:poc/ingestion/regles/carriere.py`** (Cortex test, `g04m`, 1 503 pas, 17 refus,
+rendu « fait »). Message : « Ingestion (PLAN §8.15) : le score d'ingestion exact, et 60 faits dits récupérés… ». Pas 0 : `lire #2472
+corps#73` (une affectation du fichier) ; pas 1 : `ouvrir_sous_tâche modifier_portée #7162 partie=neuf` ; pas 2 à 8 : il crée trois `nom
+PLAN_15` (un mot du message, « PLAN », collé à « 15 ») et trois affectations entre eux et deux nœuds du fichier (`valeur:#7160`, `#7157`) ;
+pas 9 `essayer` → essai gardé (7 écritures) ; pas 10 `rendre fait`. Pas 11 à 20 : une deuxième sous-tâche identique (7 écritures gardées).
+**Pas 21 : `ouvrir_sous_tâche modifier_portée #2472 partie=carriere.py`, puis du pas 22 au pas 1 502 : `délier #2472 corps#7 #2542`, `corps#6`,
+`corps#5`, `corps#8`, … — il délie une à une les instructions du fichier**, 1 342 fois, jusqu'à la borne des 1 500 pas ; 17 de ces `délier`
+visent un nœud hors du sous-arbre de la sous-tâche (refusés). Où ça casse : au pas 21, le choix de la SORTE (`délier` au lieu de `rendre` ou
+`lire`) ; puis la boucle, parce qu'après chaque `délier` le calque de travail est « le même fichier avec une instruction de moins » et le
+réseau rechoisit `délier`. Rien du commit (des règles d'ingestion à ajouter, 60 faits) n'est tenté : les valeurs neuves (noms de règles,
+chaînes) ne sont ni dans le message ni dans le fichier — le cas des 60 % de valeurs neuves irréductibles de M1.
+
+**(b) Une échouée au bon endroit, par la mauvaise valeur — `commit:3073a03:poc/setup.py`** (CommitPackFT dev, `g04m`, 11 pas, « faible », bon
+endroit). Message : « Change version number to '1.0.3' » ; référence : 2 opérations (le littéral de `version=` remplacé). Pas 0 `lire #2250`
+(le fichier) ; pas 1 `ouvrir_sous_tâche modifier_portée #2250 partie=setup.py` (bon endroit : le fichier) ; **pas 2 `lire #2399 mot_clé#14` → c'est
+`install_requires`, pas `version`** ; pas 3 `lire #2398 valeur` (la liste) ; pas 4 `lire #2395 élément#4` (un littéral) ; pas 5 `copier $1 #2393
+texte="'argparse >= 1.13'"` — la copie du littéral en place, avec son propre texte ; pas 6 `remplacer #2393 $1` ; `essayer` gardé, `rendre fait`,
+`lancer_tests` (compilation seule : ok), `rendre fait`. Où ça casse : au pas 2, le choix du NŒUD à lire parmi les 14 mots-clés de l'appel
+`setup(…)` : le nom `version` est dans le message (« version number ») et dans le nœud `mot_clé version=` — le typé 2,2 M les apparie ; le `g04m`
+graphe prend le 14ᵉ. Puis au pas 5, la VALEUR : `'1.0.3'` est un candidat (mot du message) ; il recopie le texte en place. Le 2,2 M typé de
+P1 réussit ce commit en 8 à 14 pas ; voir le `g2m` graphe en §3.3.
+
+**(c) Une « réussie » qui ne change rien — `commit:bf1f62c:poc/rcamp/rcamp/settings/auth.py`** (CommitPackFT dev, `g04m`, 9 pas, rendu « fait »,
+fichier identique à l'avant). Message : « Change PAM stack back to login ». `lire #2215` → `ouvrir_sous_tâche … auth.py` → `lire #2253 valeur`
+(un littéral : le bon nœud, celui que la référence change) → **`copier $1 #2252 texte='/login'` → `remplacer #2252 $1`** : le littéral `'/login'`
+est remplacé par un littéral `'/login'` ; essai gardé (2 écritures), « fait », contrôle ok. Où ça casse : au pas 3, la VALEUR copiée est celle
+déjà en place — le candidat juste (`'login'`, un mot du message, ou le texte d'avant du commit) n'est pas pris. Le pilote à traits avait le
+trait `valeur_actuelle` qui marquait ce candidat comme « déjà là » ; le graphe ne compare pas les jetons. 89 fichiers inchangés de CommitPackFT
+sont de cette forme.
 
 ## 6. Le journal du travail
 
