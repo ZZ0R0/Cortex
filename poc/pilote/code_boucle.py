@@ -65,6 +65,10 @@ class Pilote:
     les mêmes poids en numpy, moins cher par appel), « torch » (les mêmes opérations que le modèle), ou rien (l'ancienne voie) ; mêmes
     choix aux arrondis près (PLAN-REFLEXION §15)."""
 
+    # un a priori ajouté au score du réseau à certaines décisions (`code_tuteurs.PrioriOuModifier.ajuster(constructeur, décision, scores)`) ;
+    # rien par défaut : les choix sont ceux du réseau seul
+    ajuster = None
+
     def __init__(self, reseau, vocabulaire, jetons, rapide: str | bool | None = "numpy", alphabet: dict | None = None, tok=None):
         self.r, self.v, self.j = reseau, vocabulaire, jetons
         self.traits = getattr(reseau, "traits", frozenset())
@@ -205,6 +209,8 @@ class Pilote:
                 trace["forcées"] = trace.get("forcées", 0) + 1
             else:
                 scores, V = pas.scorer(rangees)
+                if self.ajuster is not None:
+                    scores = self.ajuster(c, d, scores)
                 i = int(np.argmax(np.asarray(scores))) if choisir is None else choisir(scores)
             # le vecteur qui entre dans la décision suivante est celui du PREMIER candidat de même clé (ce que l'imitation a vu :
             # `code_entrainer.assembler`, `cibles[0]`) — correctif « precedent » du 1ᵉʳ novembre (PLAN-REFLEXION §15.7), reporté ici ;

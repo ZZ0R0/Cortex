@@ -201,6 +201,10 @@ def jouer(tache: dict) -> bytes:
     except Exception as e:  # noqa: BLE001 — un rejeu sans texte d'après, une portée sans clé : la tâche est écartée, comptée
         return zlib.compress(pickle.dumps({"id": tache["id"], "split": tache["split"], "pas": [], "actions": [], "verdict": None,
                                            "exception": f"préparation : {type(e).__name__}: {str(e)[:200]}"}))
+    ordre = None
+    if _ETAT.get("ordre_tuteur"):                    # l'ordre du tuteur du cas 18 (`code_tuteurs.ordre_du_tuteur`) : définition avant lecture
+        from pilote.code_tuteurs import ordre_du_tuteur
+        preparee["morceaux"], ordre = ordre_du_tuteur(monde, preparee, tache["paquet"]["avant"])
     preparee["morceaux"] = [(p, [attributs_ordonnes(o) for o in ops]) for p, ops in preparee["morceaux"]]
     if "typee" in _ETAT["traits"]:                   # la prose (commentaires) en dernier dans chaque portée (`code_typee.reordonner_prose`)
         from pilote.code_typee import renumeroter, reordonner_prose
@@ -217,7 +221,7 @@ def jouer(tache: dict) -> bytes:
     verdict = env.verdict
     env.fermer()
     return zlib.compress(pickle.dumps({"id": tache["id"], "split": tache["split"], "pas": rec.pas, "actions": rec.actions,
-                                       "verdict": verdict, "exception": erreur, "ast identique": juge["ast identique"]}))
+                                       "verdict": verdict, "exception": erreur, "ast identique": juge["ast identique"], "ordre": ordre}))
 
 
 # ═══════════════════════════════ la préparation ═══════════════════════════════
@@ -255,6 +259,8 @@ def main() -> None:
     parser.add_argument("--corpus", action="store_true", help="avec le trait `corpus` : les membres d'un module de la base de connaissance (P2)")
     parser.add_argument("--graphe", action="store_true", help="l'état en calque de travail (`code_graphe.EtatDemandeGraphe`, traits typee,graphe ; "
                         "vocabulaire de `code-v2-graphe`) ; sortie `commits-graphe`")
+    parser.add_argument("--ordre-tuteur", action="store_true", help="les opérations de chaque commit dans l'ordre du tuteur du cas 18 "
+                        "(`code_tuteurs.ordre_du_tuteur` : définition avant lecture, nœud montré complet, corps jamais vidé)")
     parser.add_argument("--traits", default="", help="traits ajoutés à ceux du mode (`code_etat.TRAITS` : controle, noms, valeur_actuelle…), séparés par des virgules")
     parser.add_argument("--vocabulaire-de-base", type=Path, default=None,
                         help="le vocabulaire des tâches fabriquées dont partir (par défaut celui du mode : `code-v2-graphe` avec --graphe) ; "
@@ -266,6 +272,7 @@ def main() -> None:
     traits = tuple(dict.fromkeys(traits + tuple(x for x in arguments.traits.split(",") if x)))
     taches = preparer(arguments.ops_max, arguments.limite_train, traits=traits, splits=tuple(arguments.splits.split(",")),
                       vocabulaire_de_base=arguments.vocabulaire_de_base)
+    _ETAT["ordre_tuteur"] = arguments.ordre_tuteur
     print(f"{len(taches)} tâches ; alphabet {len(_ETAT['alphabet'])} jetons ; vocabulaire {len(_ETAT['vocabulaire'].symboles)} symboles ; "
           f"préparation {time.perf_counter() - debut:.0f} s", flush=True)
     arguments.sortie.mkdir(parents=True, exist_ok=True)
@@ -285,6 +292,13 @@ def main() -> None:
                 bilan["exceptions"] += 1
                 exceptions.append((t["id"], t["exception"]))
             bilan["ast identique (solveur)"] += bool(t.get("ast identique"))
+            if t.get("ordre"):
+                o = t["ordre"]
+                bilan["ordre : tâches remises en ordre"] += bool(o["déplacées"])
+                bilan["ordre : opérations déplacées"] += o["déplacées"]
+                bilan["ordre : cycles"] += bool(o["cycle"])
+                bilan["ordre : lus avant d'être définis (origine)"] += o["lus avant d'être définis (origine)"]
+                bilan["ordre : lus avant d'être définis (proposé)"] += o["lus avant d'être définis (proposé)"]
             for p in t["pas"]:
                 bilan["pas"] += 1
                 bilan["décisions de texte"] += p.get("décisions de texte", 0)

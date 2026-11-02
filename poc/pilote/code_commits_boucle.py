@@ -27,6 +27,7 @@ import numpy as np
 from pilote import code_commits
 from pilote.code_boucle import Pilote, charger_reseau, episode, executer_avec_delai, quantiles
 from pilote.code_commits import DOSSIER, MESURES
+from pilote.code_tuteurs import noms_non_lies
 
 _ETAT: dict = {}
 
@@ -84,7 +85,9 @@ def jouer(tache: dict) -> bytes:
                   "sous-tâches": endroits["sous-tâches"],
                   "bon endroit": bool(set(endroits["portées visées"]) & set(reference["ids"] + [reference["fichier"]])),
                   "bonne fonction": bool(code_commits.unites_changees(p["avant"], rendu) & code_commits.unites_changees(p["avant"], p["apres"])),
-                  "actions": Counter(x["sorte"] for x in bilan["trajectoire"] if x.get("sorte"))})
+                  "actions": Counter(x["sorte"] for x in bilan["trajectoire"] if x.get("sorte")),
+                  "noms non liés": sorted(noms_non_lies(rendu, p["avant"]) or ()),
+                  "tuteurs": dict(getattr(env, "stats_tuteurs", None) or {})})
     return zlib.compress(pickle.dumps(bilan))
 
 
@@ -103,6 +106,9 @@ def resumer(bilans: list[dict], source: str, avec_pytest: bool) -> dict:
             "bonne fonction (lignes changées dans une unité de la référence)": sum(bool(b.get("bonne fonction")) for b in bs),
             "rendues fait": sum(b.get("verdict rendu") == "fait" for b in bs),
             "impasses": sum(bool(b.get("impasse")) for b in bs), "arrêtées par le temps": sum(b.get("impasse") == "temps" for b in bs),
+            "ne compile pas": sum(not b["compile"] for b in bs),
+            "lit un nom non lié (NameError, neuf par rapport à l'avant)": sum(bool(b.get("noms non liés")) for b in bs),
+            "tuteurs (somme)": dict(sum((Counter(b.get("tuteurs") or {}) for b in bs), Counter())),
             "actions refusées par l'environnement": sum(b.get("refusées", 0) for b in bs),
             "pas par tâche": quantiles([b["pas"] for b in bs]),
             "coût d'un pas (µs, hors lancer_tests)": {k: quantiles([c[k] for c in couts]) for k in couts[0]} if couts else {},
@@ -128,6 +134,12 @@ def main() -> None:
     parser.add_argument("--sans-pytest", action="store_true")
     parser.add_argument("--demonstrations", type=Path, default=DOSSIER, help="le dossier du vocabulaire et de l'alphabet")
     parser.add_argument("--sortie", type=Path, default=None)
+    parser.add_argument("--masque", default="", help="les tuteurs exacts de G1 comme masque (`code_tuteurs.MasqueG1`) : "
+                        "grammaire,bloc,lié,appels (séparés par des virgules) ; rien par défaut")
+    parser.add_argument("--priori-lambda", type=float, default=0.0, help="λ de l'a priori « où modifier » (G3 cas 11, `code_tuteurs."
+                        "PrioriOuModifier`) ; 0 = le réseau seul")
+    parser.add_argument("--priori-decisions", default="sous_tâche,partie_lue", help="les décisions jugées par l'a priori : sous_tâche, "
+                        "partie_lue, cible_lue")
     arguments = parser.parse_args()
     debut = time.perf_counter()
     from pilote.code_commits_demonstrations import TOKENISEUR
@@ -141,7 +153,14 @@ def main() -> None:
     vocabulaire = Vocabulaire.lire(dossier / "vocabulaire.json")
     alphabet = {int(k): v for k, v in json.loads((dossier / "alphabet.json").read_text(encoding="utf-8")).items()}
     tok = charger(TOKENISEUR)
-    _ETAT["pilote"] = PiloteCommits(reseau, vocabulaire, Jetons(tok), alphabet, tok)
+    if arguments.masque or arguments.priori_lambda:
+        from pilote.code_tuteurs import MasqueG1, PrioriOuModifier, pilote_avec_tuteurs
+        masque = MasqueG1([x for x in arguments.masque.split(",") if x]) if arguments.masque else None
+        priori = PrioriOuModifier(arguments.priori_lambda, [x for x in arguments.priori_decisions.split(",") if x]) \
+            if arguments.priori_lambda else None
+        _ETAT["pilote"] = pilote_avec_tuteurs(reseau, vocabulaire, Jetons(tok), alphabet, tok, masque=masque, priori=priori)
+    else:
+        _ETAT["pilote"] = PiloteCommits(reseau, vocabulaire, Jetons(tok), alphabet, tok)
     _ETAT["pas_max"], _ETAT["temps_max"] = arguments.pas_max, arguments.temps_max
     print(f"{len(liste)} fichiers ({arguments.source}, {arguments.splits}) ; préparation {time.perf_counter() - debut:.0f} s", flush=True)
     bilans, exclues = [], []
@@ -162,6 +181,7 @@ def main() -> None:
             print(f"  {k + 1}/{len(liste)} · {time.perf_counter() - debut:.0f} s · ast identiques {sum(x['ast identique'] for x in bilans)} · "
                   f"faibles {sum(x['faible'] for x in bilans)}", flush=True)
     resume = {"modèle": str(arguments.modele), "paramètres": sum(p.numel() for p in reseau.parameters()), "source": arguments.source,
+              "masque": arguments.masque, "priori λ": arguments.priori_lambda, "priori décisions": arguments.priori_decisions,
               "secondes": round(time.perf_counter() - debut), "exclues": exclues, **resumer(bilans, arguments.source, not arguments.sans_pytest)}
     nom = arguments.sortie or MESURES / f"pilote.commits-{arguments.source}.{arguments.modele.stem.removeprefix('pilote-')}.{arguments.splits.replace(',', '-')}"
     MESURES.mkdir(parents=True, exist_ok=True)
