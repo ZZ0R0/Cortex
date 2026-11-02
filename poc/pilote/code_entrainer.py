@@ -160,6 +160,13 @@ def evaluer_par_decision(reseau, pas: list[dict], appareil, vocabulaire: dict, l
     return dict(sorted(comptes.items(), key=lambda x: -x[1][1]))
 
 
+def familles_demandees(argument: str | None) -> set[str] | None:
+    """Les familles gardées à l'entraînement : celles de `--familles`, ou toutes (rien) sans l'option. Jusqu'au 2 novembre 2026, le défaut était
+    {paramètre, renommage, remplacement} — les trois familles du jeu v1 — alors que l'aide disait « toutes » (rapport F2 §7.7) ; aucune mesure
+    n'en a dépendu (tout entraînement sur les jeux v2 / v3 passait l'option), mais un lancement de F2 a été perdu."""
+    return set(x for x in argument.split(",") if x) if argument else None
+
+
 def main() -> None:
     from pilote.code_modele import construire, parametres
     parser = argparse.ArgumentParser(description="l'imitation du pilote sur le code")
@@ -173,7 +180,8 @@ def main() -> None:
     parser.add_argument("--nom", default=None, help="le nom du modèle (pilote-code-<taille> par défaut)")
     parser.add_argument("--appareil", default=None, help="cuda (par défaut s'il y en a une) ou cpu")
     parser.add_argument("--fils", type=int, default=None, help="fils de calcul sur le processeur")
-    parser.add_argument("--familles", default=None, help="familles gardées, séparées par des virgules (toutes sauf commit par défaut)")
+    parser.add_argument("--familles", default=None, help="familles gardées, séparées par des virgules (toutes par défaut — y compris commit : "
+                        "un jeu de démonstrations ne mêle jamais les tâches fabriquées et les commits)")
     parser.add_argument("--corrections", type=Path, nargs="*", default=[],
                         help="des dossiers de corrections (`code_correcteur.py`) : leurs pas s'ajoutent à ceux du train")
     parser.add_argument("--repeter-corrections", type=int, default=1, help="chaque pas de correction compté autant de fois")
@@ -196,7 +204,7 @@ def main() -> None:
         torch.set_num_threads(arguments.fils)
     if appareil.type == "cuda":
         torch.cuda.set_per_process_memory_fraction(arguments.part_carte)
-    familles = set(arguments.familles.split(",")) if arguments.familles else {"paramètre", "renommage", "remplacement"}
+    familles = familles_demandees(arguments.familles)
     debut = time.perf_counter()
     train = charger("train", arguments.demonstrations, familles, ablations)
     dev = charger("dev", arguments.demonstrations, familles, ablations)
@@ -235,7 +243,7 @@ def main() -> None:
         traits_du_modele.append("graphe")
     journal = {"taille": arguments.taille, "paramètres": parametres(reseau), "pas d'entraînement": len(train), "pas de dev": len(dev),
                "ablations": sorted(ablations),
-               "familles": sorted(familles), "corrections": [str(c) for c in arguments.corrections], "pas de correction": len(corrections),
+               "familles": sorted(familles) if familles else "toutes", "corrections": [str(c) for c in arguments.corrections], "pas de correction": len(corrections),
                "répétées": arguments.repeter_corrections, "départ": str(arguments.depart) if arguments.depart else None, "époques": []}
     meilleur = -1.0
     ordre = list(range(len(train)))

@@ -539,7 +539,10 @@ class Etat:
 # les lignes des nœuds sont structurelles, sans aucun des traits ci-dessus)
 # `erreurs` (PLAN-FUSION F3, `code_graphe_erreurs.py` : les faits de P4 — notes, erreurs de test, cadres, valeurs locales — sont des nœuds du
 # calque de travail avec leurs arêtes ; l'action `noter` est écrite)
-TRAITS = ("nom_du_but", "sous_tests", "valeur_actuelle", "typee", "corpus", "graphe", "erreurs")
+# `controle` (corrections de F2, 2 novembre 2026, `code_graphe.py` : la ligne d'un nœud écrit par la version porte `D_ECRIT`, l'état porte la
+# dernière sorte jouée et sa série, des arêtes `écrit` et `vu`) ; `noms` (arêtes `même_nom` entre nœuds de même nom ou même texte, arêtes
+# `message` vers tous les nœuds du calque — takalaya D151)
+TRAITS = ("nom_du_but", "sous_tests", "valeur_actuelle", "typee", "corpus", "graphe", "erreurs", "controle", "noms")
 
 # ═══════════════════════════════ les ablations (PLAN-FUSION F0, 1ᵉʳ novembre 2026) ═══════════════════════════════
 # Une ablation retire de chaque ligne de l'état ce que l'on veut mesurer ; elle s'applique aux démonstrations déjà faites (en colonnes,
@@ -896,7 +899,7 @@ class Constructeur:
         ph = m["phase"]
         if verbe in ("créer", "créer_calque"):
             if ph == 0:
-                return Decision("calque", self.noeuds_du_permis(p.get(verbe, [])))
+                return Decision("calque", [c for c in self.noeuds_du_permis(p.get(verbe, [])) if self.dans_la_version(c.cle[1])])
             calque = self.choix[0].cle[1]
             type_calque = env.type_de(calque)
             if ph == 1:
@@ -938,8 +941,9 @@ class Constructeur:
                 return Decision("valeur", self._valeurs_d_attribut(type_, m["attr"]), f"attr:{m['attr']}")
             return None
         if verbe == "lier":
-            if ph == 0:                # seules les sources qui ont au moins un rôle dont la cible est visible
-                return Decision("source", [c for c in self.noeuds_du_permis(p.get("lier", [])) if self._roles_a_lier(c.cle[1])])
+            if ph == 0:                # seules les sources qui ont au moins un rôle dont la cible est visible, et où la version peut écrire
+                return Decision("source", [c for c in self.noeuds_du_permis(p.get("lier", []))
+                                           if self.dans_la_version(c.cle[1]) and self._roles_a_lier(c.cle[1])])
             de = self.choix[0].cle[1]
             roles = g.roles.get(env.type_de(de), {})
             if ph == 1:
@@ -957,21 +961,21 @@ class Constructeur:
                 return Decision("noeud", self._cibles_du_role(role), f"rôle:{role}")
             return None
         if verbe == "délier":
-            if ph == 0:
-                return Decision("source", self.noeuds_du_permis([int(k) for k in p.get("délier", {})]))
+            if ph == 0:            # les sources où la version peut écrire, et qui gardent au moins un lien à retirer
+                cands = self.noeuds_du_permis([int(k) for k in p.get("délier", {})])
+                return Decision("source", [c for c in cands if self.dans_la_version(c.cle[1]) and self._liens_a_delier(c.cle[1])])
             de = self.choix[0].cle[1]
-            k = self._index[f"#{de}"]
-            liens = p["délier"].get(k, p["délier"].get(str(k), []))
             if ph == 1:
                 cands = []
-                for role, j in liens:
+                for role, j in self._liens_a_delier(de):
                     base, rang = role_et_rang(role)
                     cands.append(Candidat(("lien", role, self.etat.visibles[j]), element=j, symbole=f"rôle:{base}", rang=rang))
                 return Decision("lien", cands)
             return None
         if verbe == "remplacer":
             if ph == 0:
-                return Decision("source", self.noeuds_du_permis([int(k) for k in p.get("remplacer", {})]))
+                return Decision("source", [c for c in self.noeuds_du_permis([int(k) for k in p.get("remplacer", {})])
+                                           if self.dans_la_version(c.cle[1])])
             ancien = self.choix[0].cle[1]
             k = self._index[f"#{ancien}"]
             if ph == 1:
@@ -1017,7 +1021,7 @@ class Constructeur:
             return None
         if verbe == "renommer":
             if ph == 0:
-                return Decision("source", self.noeuds_du_permis(p.get("renommer", [])))
+                return Decision("source", [c for c in self.noeuds_du_permis(p.get("renommer", [])) if self.dans_la_version(c.cle[1])])
             if ph == 1:
                 return Decision("valeur", self.valeurs("nom_neuf"), "clé:nom_neuf")
             return None
@@ -1032,7 +1036,10 @@ class Constructeur:
             return valeurs
         from code_python.convention import valeur_en_texte
         cle = attr.partition("#")[0]
-        actuelles = {valeur_en_texte(x) for a, x in self.attributs(source) if a == cle}
+        # la valeur en place sous ses deux écritures : `valeur_en_texte("3")` donne `"3"` (du JSON : la chaîne se relit comme un nombre) alors
+        # qu'un candidat typé de littéral porte `3` — jusqu'au 2 novembre 2026, le trait ne marquait jamais la valeur actuelle d'un littéral
+        # entier (F3 : constante 0 / 67, « il écrit la valeur actuelle » ; F2 : 89 fichiers de CommitPackFT rendus identiques à l'avant)
+        actuelles = {valeur_en_texte(x) for a, x in self.attributs(source) if a == cle} | {str(x) for a, x in self.attributs(source) if a == cle}
         if not actuelles:
             return valeurs
         return [Candidat(c.cle, c.element, c.symbole, 1, c.noeud_hors, c.role_hors, c.texte, c.ligne_hors)
@@ -1064,7 +1071,49 @@ class Constructeur:
         return n
 
     def _roles_a_lier(self, de: int) -> list[str]:
-        return [r for r in self.g.roles.get(self.env.type_de(de), {}) if not r.startswith("attribut:") and self._cibles_du_role(r)]
+        """Les rôles qu'un `lier` peut encore ajouter à ce nœud : ceux du type, hors attributs, qui ont une cible visible et qui ne sont pas
+        déjà à `au_plus` parties (« le type fonction accepte le rôle nom 1 fois au plus » : 21 refus sur Cortex, 23 sur les tâches fabriquées)."""
+        roles = self.g.roles.get(self.env.type_de(de), {})
+        pleins = self._roles_pleins(de, roles)
+        return [r for r in roles if not r.startswith("attribut:") and r not in pleins and self._cibles_du_role(r)]
+
+    def _roles_pleins(self, de: int, roles: dict) -> set[str]:
+        """Les rôles de ce nœud dont la règle `au_plus` est atteinte par ses parties actuelles (`nom` d'une fonction déjà nommée)."""
+        comptes: dict[str, int] = {}
+        for r, _ in self.parties_de(de):
+            base = role_et_rang(r)[0]
+            comptes[base] = comptes.get(base, 0) + 1
+        return {r for r, regle in roles.items() if regle.get("au_plus") is not None and comptes.get(r, 0) >= regle["au_plus"]}
+
+    def _liens_a_delier(self, de: int) -> list:
+        """Les liens (rôle, indice d'élément) qu'un `délier` peut retirer de ce nœud : ceux du masque dont la cible est dans le sous-arbre où la
+        version est posée (takalaya refuse les autres : 1 511 `délier` refusés en F2)."""
+        p = self.permis
+        k = self._index.get(f"#{de}")
+        if k is None:
+            return []
+        liens = p["délier"].get(k, p["délier"].get(str(k), []))
+        return [(role, j) for role, j in liens if j < len(self.etat.visibles) and self.dans_la_version(self.etat.visibles[j])]
+
+    def dans_la_version(self, n: int) -> bool:
+        """Le nœud est-il dans le sous-arbre du calque où la version du code est posée (`monde.attache` : le fichier d'un commit) ? Takalaya
+        refuse toute écriture ailleurs (D69 : « #n est hors du sous-arbre du calque #c, où la version est posée ») ; un nœud neuf y est par
+        construction ; un nœud de la base y est s'il y est rangé ou si son fichier y est. Gardé pour toute la tâche."""
+        env = self.env
+        attache = getattr(getattr(env, "monde", None), "attache", None)
+        if attache is None or n == attache or env.est_neuf(n):
+            return True
+        cache = caches_du_pilote(env).setdefault("dans_la_version", {})
+        if n not in cache:
+            try:
+                dedans = bool(env.m.is_in_calque(n, attache))
+                if not dedans:
+                    fichier = self.etat.lu(n)[8]
+                    dedans = fichier is not None and (fichier == attache or bool(env.m.is_in_calque(fichier, attache)))
+            except Exception:  # noqa: BLE001 — un module sans `is_in_calque`, une notion : on laisse l'environnement juger
+                dedans = True
+            cache[n] = dedans
+        return cache[n]
 
     def _cibles_du_role(self, role: str) -> list[Candidat]:
         """Les éléments visibles qu'un rôle peut viser : ceux dont le type est dans sa règle `vers` (tout nœud typé s'il n'en a pas), moins

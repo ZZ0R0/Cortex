@@ -25,6 +25,20 @@ séparés. Ici :
    l'autre ; un nœud dont la ligne et les arêtes entrantes n'ont pas changé et dont aucune source n'a changé au tour d'avant garde son
    vecteur) ; `rembobiner` oublie les vecteurs des nœuds d'une étape jetée.
 
+**Les corrections de la boucle de contrôle (2 novembre 2026, rapport `2026-11-02-plan-fusion-f2-corrections.md`)**, chacune derrière un
+trait de l'état pour que les modèles d'avant (F2, F3, F4) voient exactement ce qu'ils ont appris :
+- trait `controle` : (a) un drapeau `D_ECRIT` sur la ligne de tout nœud que la version a écrit (créé, remplacé, lié ou délié — une partie ou son
+  porteur, renommé, déplacé) ; (b) des arêtes `écrit` (rang 1 : l'étape ouverte, 2 : une étape gardée) de la ligne d'état vers ces nœuds et des
+  arêtes `vu` (rang = âge, 1 à 12) vers les derniers nœuds visités ; (c) l'historique du cadre sur la ligne d'état : le symbole de la dernière
+  sorte jouée (`sorte:op:délier`), le nombre de fois qu'elle vient d'être jouée d'affilée et son total dans le cadre (catégories 8 et 9) — après
+  quatre `délier` identiques, l'état d'avant était un point fixe (les quatre retours lus ne changeaient plus) ;
+- trait `noms` : (d) des arêtes `même_nom` entre les nœuds du calque qui portent le même nom (ou, pour un littéral, le même texte) — au plus
+  `MEME_NOM_MAX` nœuds par nom — ; pour les commits, les arêtes `message` d'un mot du message vont vers TOUS les nœuds du calque qui portent ce
+  nom (plus seulement ceux de la fenêtre : le mot-clé `version=` d'un appel `setup(…)` est une partie, pas un élément) ; la jointure est celle
+  de takalaya D151 (`name_keys` / `same_name_edges`, par `VoisinageTakalaya.memes_noms`) ou son équivalent Python sur le nom et le texte court.
+Le masque (`code_etat.Constructeur` : sources de `lier` / `délier` / `remplacer` / `renommer` et calque de `créer` dans le sous-arbre où la version
+est posée ; rôles déjà à `au_plus` retirés de `lier`) n'est derrière aucun trait : il ne retire que ce que l'environnement refusait après coup.
+
 Interfaces (en Python aujourd'hui ; takalaya D147–D149 — `vectors_get` / `vectors_set`, `neighbors(ids, …)` par lots — les remplaceront
 sans toucher au reste) : `Voisinage.arcs(ids)` → les arêtes structurelles de ces nœuds ; `Vecteurs.get / set / rembobiner`.
 
@@ -42,8 +56,9 @@ import torch
 from torch import nn
 
 from pilote.code_demande import EtatDemande
-from pilote.code_etat import (CATEGORIES, D_CACHE, D_CALQUE, D_NEUF, D_REMPLACE, G_AFAIRE, G_BUT, G_CACHE, G_ETAT, G_NOEUD, G_RESULTAT,
-                              G_RETOUR, G_VALEUR, RESULTATS_LUS, SYMBOLES_PAR_ELEMENT, Element, Etat, caches_du_pilote, role_et_rang, seau)
+from pilote.code_etat import (CATEGORIES, D_CACHE, D_CALQUE, D_DANS_LA_TACHE, D_NEUF, D_REMPLACE, G_AFAIRE, G_BUT, G_CACHE, G_ETAT, G_NOEUD,
+                              G_RESULTAT, G_RETOUR, G_VALEUR, RESULTATS_LUS, SYMBOLES_PAR_ELEMENT, Element, Etat, caches_du_pilote, neufs_par_nom,
+                              role_et_rang, seau, sorte_d_une_action)
 from pilote.code_modele import RANGS, PiloteCode
 
 NOEUDS_MAX = 600               # nœuds du calque de travail (éléments compris) ; au-delà, les voisins ne sont plus ajoutés
@@ -51,10 +66,62 @@ APPELANTS_MAX = 16             # sites d'appel ajoutés par fonction visible
 PARTIES_MAX_PAR_NOEUD = 64     # parties ajoutées par nœud visible (toutes celles que `lire` peut ouvrir : un fichier en a 30 à 60)
 # les arêtes de la tâche (lues dans le calque de la tâche) et de la structure hors des rôles du schéma
 ROLES_DE_TACHE = ("dans", "fichier", "appelle", "cible", "site", "symbole", "valeur_de", "sous_but", "courant", "nomme", "échec",
-                  "à_faire", "résultat", "remplace", "message")
+                  "à_faire", "résultat", "remplace", "message", "écrit", "vu", "même_nom")
+# les corrections de la boucle de contrôle (en-tête) : le drapeau « la version a écrit ce nœud » (un bit libre des lignes du calque : les
+# drapeaux de contexte d'avant y sont tous à zéro), les derniers nœuds visités reliés à l'état, la borne des nœuds reliés par un même nom
+D_ECRIT = D_DANS_LA_TACHE
+VUS_LUS = 12
+MEME_NOM_MAX = 8
+C_REPETITIONS, C_TOTAL_SORTE = 8, 9       # les catégories de la ligne d'état qui portent l'historique du cadre (les 8 premières sont prises)
 INVERSE = "⁻¹"
 RENVOIS = {"référence", "appelle", "attribut_de", "importe", "hérite"}      # des liens, pas des parties (`convention.parties_de`)
 SOI, RESUME = "arête:soi", "arête:résumé"           # ajoutées par l'encodeur, jamais stockées
+
+
+def ecrits_de_la_version(env) -> dict[int, int]:
+    """Les nœuds que la version du code a écrits, avec 1 pour l'étape ouverte (l'essai en cours) et 2 pour une étape gardée : les nœuds créés
+    (`$k` vivants), les deux bouts d'un lien lié ou délié (le fichier dont on retire une instruction est écrit, l'instruction aussi), l'ancien
+    et le nouveau d'un remplacement, les calques renommés ou déplacés.
+
+    Exemple : après `<op> délier #2472 corps#7 #2542 </op>` dans l'essai en cours → {2472: 1, 2542: 1}."""
+    sortie: dict[int, int] = {}
+    neufs = neufs_par_nom(env)
+    for etape in env.etapes():                         # les gardées d'abord, l'ouverte en dernier : elle l'emporte
+        rang = 1 if etape is env.ouvert else 2
+        for (de, _, vers), n in etape.liens.items():
+            if n:
+                sortie[de] = rang
+                sortie[vers] = rang
+        for ancien, nouveau in etape.remplaces.items():
+            sortie[ancien] = rang
+            sortie[nouveau] = rang
+        for nom in etape.neufs:
+            n = neufs.get(nom)
+            if n is not None:
+                sortie[n] = rang
+        for n in (*etape.renommes, *etape.deplaces):
+            sortie[n] = rang
+    return sortie
+
+
+def historique_du_cadre(env) -> tuple[str | None, int, int]:
+    """(la sorte de la dernière action du cadre courant, le nombre de fois qu'elle vient d'être jouée d'affilée, son total dans le cadre),
+    lus dans les faits `retour` du calque du cadre ; incrémental (gardé sur l'environnement, seuls les retours nouveaux sont lus).
+
+    Exemple : après `lire #12`, `délier …`, `délier …`, `délier …` → ("op:délier", 3, 3)."""
+    cadre = env.cadre
+    caches = caches_du_pilote(env).setdefault("historique", {})
+    h = caches.setdefault(cadre.calque, {"lus": 0, "dernière": None, "série": 0, "comptes": {}})
+    faits = env.journal.membres(cadre.calque, "retour")
+    if h["lus"] > len(faits):                          # un retour arrière a effacé des retours : on relit tout
+        h.update(lus=0, dernière=None, série=0, comptes={})
+    for fait in faits[h["lus"]:]:
+        sorte = sorte_d_une_action(env.journal.valeur(fait, "action") or "")
+        h["série"] = h["série"] + 1 if sorte == h["dernière"] else 1
+        h["dernière"] = sorte
+        h["comptes"][sorte] = h["comptes"].get(sorte, 0) + 1
+    h["lus"] = len(faits)
+    return h["dernière"], h["série"], h["comptes"].get(h["dernière"], 0)
 
 
 def amorcer_graphe(vocabulaire, env) -> None:
@@ -260,6 +327,32 @@ class VoisinageTakalaya(VoisinageEnvironnement):
                         | {c_ for s_, r_, c_, f_ in self._arcs(f) if s_ == f and self.noms.get(r_) == "fonction" and self.etat.lu(c_)[3] == "appel"})
         return sortie[:APPELANTS_MAX]
 
+    def memes_noms(self, etat: "EtatGraphe", lignes: list[tuple[int, int]]) -> list[tuple[int, int]]:
+        """Les paires d'indices de ligne (a < b) de même nom : par takalaya D151 (`name_keys` sur l'archive : l'empreinte du texte de
+        `attribut:nom`, puis `attribut:texte`, puis le nom du nœud) pour les nœuds de la base, par `cle_de_nom` pour les nœuds neufs et les
+        faits ; au plus `MEME_NOM_MAX` lignes par clé. Un nœud de la base et un nœud neuf de même nom ne sont pas reliés par cette voie (les
+        clés ne se comparent pas : une empreinte, une chaîne) — le voisinage Python les relie."""
+        base = [(k, n) for k, n in lignes if self._base(n)]
+        groupes: dict[object, list[int]] = {}
+        if base:
+            if not hasattr(self, "_roles_de_nom"):
+                self._roles_de_nom = [r for r in (self.env.t.roles.get("attribut:nom"), self.env.t.roles.get("attribut:texte")) if r is not None]
+            for (k, n), cle in zip(base, self.a.name_keys([n for _, n in base], self._roles_de_nom or None)):
+                if cle:
+                    groupes.setdefault(("k", cle), []).append(k)
+        for k, n in lignes:
+            if not self._base(n):
+                cle = etat.cle_de_nom(n)
+                if cle:
+                    groupes.setdefault(("s", cle), []).append(k)
+        sortie = []
+        for ks in groupes.values():
+            ks = sorted(ks)[:MEME_NOM_MAX]
+            for i, a in enumerate(ks):
+                for b in ks[i + 1:]:
+                    sortie.append((a, b))
+        return sortie
+
 
 def voisinage_de(env, etat: Etat) -> Voisinage:
     """Le voisinage choisi par `CORTEX_VOISINAGE` : « takalaya » (`VoisinageTakalaya`, D148) ou, par défaut, « python »
@@ -334,6 +427,7 @@ class EtatGraphe(Etat):
         self._aretes: list[tuple[int, int, str, int]] = []
         self._aretes_vues: set = set()
         self._cles_de_faits: dict[int, tuple] = {}         # indice d'élément → clé d'un fait identifié (retour, résultat)
+        self._ecrits = ecrits_de_la_version(env) if "controle" in traits else {}
         super().__init__(env, obs, vocabulaire, jetons, traits)
 
     # ── la ligne structurelle d'un nœud ──
@@ -348,6 +442,8 @@ class EtatGraphe(Etat):
             d |= D_CALQUE
         if remplace:
             d |= D_REMPLACE
+        if n in self._ecrits:
+            d |= D_ECRIT
         base, rang = self.role_structurel(n, role)
         return self.ligne(genre, [f"type:{type_}" if type_ else None, f"rôle:{base}" if base else None],
                           [rang, self.profondeur(n), seau(nombre_de_parties), seau(appelants)], d, nom, court)
@@ -375,8 +471,15 @@ class EtatGraphe(Etat):
     def _construire(self) -> None:
         self.voisinage = self._voisinage_donne or voisinage_de(self.env, self)
         self._construire_elements()
+        if "controle" in self.traits:
+            self._historique()
         self._lier_les_faits()
+        if "controle" in self.traits:
+            self._lier_l_etat()
         self._etendre()
+        if "noms" in self.traits:
+            self._lier_les_memes_noms()
+            self._lier_la_demande()
         # un candidat qui désigne un voisin (une partie à ouvrir par `lire`) pointe sur sa ligne propagée, plus sur une ligne à part
         for n, k in self.index_du_voisin.items():
             self.index_du_noeud.setdefault(n, len(self.elements) + k)
@@ -384,6 +487,78 @@ class EtatGraphe(Etat):
     def _construire_elements(self) -> None:
         """Les éléments pointables (ceux de `Etat`) ; `EtatDemandeGraphe` y ajoute les mots du message."""
         super()._construire()
+
+    # ── les corrections de la boucle de contrôle (en-tête) ──
+    def _indice_de_l_etat(self) -> int:
+        return next((k for k, e in enumerate(self.elements) if e.ligne[0] == G_ETAT), -1)
+
+    def _historique(self) -> None:
+        """La ligne d'état porte la dernière sorte jouée dans le cadre, sa série et son total (`historique_du_cadre`)."""
+        k = self._indice_de_l_etat()
+        if k < 0:
+            return
+        derniere, serie, total = historique_du_cadre(self.env)
+        ligne = self.elements[k].ligne
+        ligne[1] = self.v.id(f"sorte:{derniere}") if derniere else 0
+        ligne[1 + SYMBOLES_PAR_ELEMENT + C_REPETITIONS] = seau(serie)
+        ligne[1 + SYMBOLES_PAR_ELEMENT + C_TOTAL_SORTE] = seau(total)
+
+    def _vivant(self, n: int) -> bool:
+        """Un nœud de la base, ou un nœud neuf encore vivant (un id de version rendu par un retour arrière n'est plus lisible)."""
+        return n < caches_du_pilote(self.env)["seuil"] or self.env.est_neuf(n)
+
+    def _lier_l_etat(self) -> None:
+        """L'état → les nœuds écrits par la version (`écrit`, rang 1 ouvert / 2 gardé) et les derniers nœuds visités (`vu`, rang = âge)."""
+        k = self._indice_de_l_etat()
+        if k < 0:
+            return
+        for n, rang in self._ecrits.items():
+            if self._vivant(n):
+                self._arete(k, self._ajouter_voisin(n), "écrit", rang)
+        for age, n in enumerate(reversed(self.env.vus[-VUS_LUS:]), 1):
+            if self._vivant(n):
+                self._arete(k, self._ajouter_voisin(n), "vu", age)
+
+    def cle_de_nom(self, n: int) -> str | None:
+        """Ce qui fait « le même nom » entre deux nœuds du calque : le nom d'un nœud nommé (calque, `nom`, paramètre, variable, mot-clé) ; le
+        texte d'un littéral (`'/login'`) ; rien sinon. La clé de takalaya D151 (`name_keys` : l'empreinte du texte de `attribut:nom`, puis de
+        `attribut:texte`) partage cette partition (`VoisinageTakalaya.memes_noms`, vérifié par le test)."""
+        lu = self.lu(n)
+        if lu[6]:
+            return lu[6]
+        if lu[3] == "littéral" and lu[7]:
+            return lu[7]
+        return None
+
+    def noeuds_du_calque(self) -> list[int]:
+        """Les nœuds de takalaya des lignes du calque (éléments puis voisins), avec leur indice de ligne : [(k, n)]."""
+        sortie = [(k, e.noeud) for k, e in enumerate(self.elements) if e.noeud is not None]
+        n0 = len(self.elements)
+        sortie += [(n0 + k, e.noeud) for k, e in enumerate(self.voisins)]
+        return sortie
+
+    def _lier_les_memes_noms(self) -> None:
+        """Des arêtes `même_nom` entre les nœuds du calque de même clé de nom (au plus `MEME_NOM_MAX` par clé : `self` relierait tout) ; par
+        takalaya D151 quand le voisinage le sait (`memes_noms`), par `cle_de_nom` sinon."""
+        lignes = self.noeuds_du_calque()
+        paires = getattr(self.voisinage, "memes_noms", None)
+        if paires is not None:
+            for a, b in paires(self, lignes):
+                self._arete(a, b, "même_nom")
+            return
+        groupes: dict[str, list[int]] = {}
+        for k, n in lignes:
+            cle = self.cle_de_nom(n)
+            if cle:
+                groupes.setdefault(cle, []).append(k)
+        for ks in groupes.values():
+            ks = ks[:MEME_NOM_MAX]
+            for i, a in enumerate(ks):
+                for b in ks[i + 1:]:
+                    self._arete(a, b, "même_nom")
+
+    def _lier_la_demande(self) -> None:
+        """Rien ici : `EtatDemandeGraphe` relie les mots du message aux nœuds du calque."""
 
     def noeud_de_la_ligne(self, k: int) -> int | None:
         """Le nœud de takalaya qu'une ligne désigne (rien pour un fait de la tâche)."""
@@ -551,6 +726,7 @@ class EtatDemandeGraphe(EtatDemande, EtatGraphe):
         self._voisinage_donne = voisinage
         self._roles, self._profondeurs = {}, {None: 0}
         self.voisins, self.index_du_voisin, self._aretes, self._aretes_vues, self._cles_de_faits = [], {}, [], set(), {}
+        self._ecrits = ecrits_de_la_version(env) if "controle" in traits else {}
         EtatDemande.__init__(self, env, obs, vocabulaire, jetons, traits)
 
     def ligne_de_noeud(self, n: int, *args, **kwargs) -> list[int]:
@@ -565,7 +741,7 @@ class EtatDemandeGraphe(EtatDemande, EtatGraphe):
 
     def _lier_les_faits(self) -> None:
         super()._lier_les_faits()
-        if not self.pieces:
+        if not self.pieces or "noms" in self.traits:        # avec le trait `noms`, après l'extension : `_lier_la_demande`
             return
         noms = {}
         for n in self.visibles:
@@ -580,6 +756,29 @@ class EtatDemandeGraphe(EtatDemande, EtatGraphe):
                 self._arete(k, self._ajouter_voisin(n), "message", 0)
             for x in noms.get(e.texte, []):
                 self._arete(k, self._rang(x), "message", 1)
+
+    def _lier_la_demande(self) -> None:
+        """Les arêtes `message` d'un mot du message vers le nœud que `resolve_name` lui trouve (rang 0) et vers TOUS les nœuds du calque — la
+        fenêtre et ses voisins — qui portent ce nom ou ce texte (rang 1 ; un littéral `'1.0.3'` s'apparie au mot `1.0.3` sans ses guillemets).
+        Au plus `MEME_NOM_MAX` nœuds par mot."""
+        if not self.pieces:
+            return
+        cles: dict[str, list[int]] = {}
+        for k, n in self.noeuds_du_calque():
+            cle = self.cle_de_nom(n)
+            if cle:
+                cles.setdefault(cle, []).append(k)
+                nu = cle.strip("'\"")
+                if nu != cle and nu:
+                    cles.setdefault(nu, []).append(k)
+        for k, e in enumerate(self.elements):
+            if e.cle != "message":
+                continue
+            n = self.resolues.get(e.texte)
+            if n is not None:
+                self._arete(k, self._ajouter_voisin(n), "message", 0)
+            for x in (cles.get(e.texte) or cles.get(e.texte.strip("'\"")) or [])[:MEME_NOM_MAX]:
+                self._arete(k, x, "message", 1)
 
 
 def etat_de(env, obs: dict, vocabulaire, jetons, traits: frozenset = frozenset(), demande: bool = False) -> Etat:
