@@ -16,7 +16,22 @@ solveur 2 383 / 2 400. Cibles : réparation > 40 % (> 269 / 673), faute ≥ 60 /
 
 ## 0. Chiffres bruts
 
-(à compléter au fil des pas ; les sections 1 à 4 expliquent chaque chiffre)
+(les sections 1 à 4 expliquent chaque chiffre ; réparation = dev + test, 673 tâches ; les 367 = les tâches fabriquées dev + test)
+
+**Démonstrations** `essais-v3` (§1.3) : 2 042 réparations, **983 bruitées (48,1 %), toutes à deux essais** (825 « mauvaise correction au bon
+site », 187 « mauvais site »), 28 écartées (l'essai faux passait les tests) ; 31 540 pas, 293 exclus (0,9 %) ; longueur médiane 19 actions
+bruitée, 12 non bruitée ; 24,1 % des décisions « valeur » d'une écriture pointent une note ou une locale.
+
+**Imitation** (dev forcé, 23 357 pas) : `g04m` plafond 93,80 % (réparation 87,4, faute 92,7) ; `g04m` aucun 97,10 % (réparation 89,4, faute
+98,8) ; `g2m` plafond 95,19 % (réparation 88,0, faute 95,1).
+
+**Boucle fermée `g04m` plafond** (§3.2) : **réparation 103 / 673 (15,3 %)** (F3 `g04m` 124) ; faute **9 / 82** (36) ; ordre **3 / 15** (8) ;
+**les 367 : 277** (311). Tâches à ≥ 2 essais écrits 445 / 673 (F3 66) ; réussies après un essai raté 47 (F3 0) ; tests verts au premier essai
+66 (F3 132) ; second essai identique au premier 118 / 445 ; borne de 1 500 pas 157 (F3 43) ; « rendu fait » à tort 119 (F3 8). **Relecture des
+notes : 81 / 83 = 97,6 %** (F3 70,8 %), mais 84 notes justes au lieu de 108. Pas : 20,0 ms médiane (dev), 35,1 (test), état du pilote 78 à
+82 % ; 10 228 s la boucle (F3 6 388).
+
+**Boucle fermée `g2m` plafond, `g04m` aucun, K essais** : §3.3, §3.4, §4.
 
 ## 1. Pas 1 — les démonstrations à essais ratés
 
@@ -53,11 +68,59 @@ rejouées (leurs démonstrations `code-v3-graphe` restent valables : mêmes ids 
 
 ### 1.2 — Un cas concret, avant / après
 
-(à écrire : une fonction mutée réelle du dev, la trajectoire F3 du pilote, la démonstration bruitée)
+La tâche du dev v3 `réparation:poc/ingestion/regles/voisinage.py:autre_parente.parente:216:constante:15571` : dans `parente(k)`, le littéral
+`1` de `[-1]` a été changé en `3` ; deux tests de `tests/test_voisinage.py` deviennent rouges (`test_le_pere_de_la_mere_n_est_pas_le_pere`…) ;
+la trace s'arrête au test (la ligne mutée n'est pas dans les faits).
+
+**Avant — le pilote F3 `g2m` en boucle fermée (14 pas, rendu « échec »)** :
+
+    lancer_tests → échec : contrôle : échec — 2 sur 2 échouent encore
+    lire #2147483660 → ok : erreur_de_test tests/test_voisinage.py::test_le_pere_de_la_mere_n_est_pas_le_pere
+    noter hypothèse #210952 fonction_fautive=champ_ordonne          (valeur fausse, sans effet sur le code)
+    lire #210980 valeur → lire #210979 alors → lire #210977 indice → lire #210976 opérande → littéral   (la descente est JUSTE)
+    noter valeur_retenue #210975 texte=1                            (la valeur à remettre est JUSTE)
+    <op> créer $1 nom dans=#210952 nom=m contexte=lecture </op>      (un nom inutile)
+    <op> copier $2 #210975 multiligne="2" </op>                      (le mauvais attribut : `multiligne` au lieu de `texte`)
+    <op> remplacer #210975 $2 </op>
+    lancer_tests → échec : 2 sur 2 échouent encore
+    rembobiner → rendre échec                                        (UN essai, puis l'abandon)
+
+Le pilote avait tout : le site et la valeur, dans sa propre note. Il a écrit autre chose, le test a dit non, et il n'a rien retenté : aucune de
+ses 3 450 démonstrations de notes ne montrait un second essai.
+
+**Après — la démonstration du solveur bruité pour cette tâche** (tirée « bruitée » par sha256 de son id ; relevé exact de
+`data/jeux/pilote/essais-v3/trajectoires.jsonl`, 19 actions, deux essais) :
+
+    lancer_tests ; lire #2147483660 (l'erreur) ; noter hypothèse #210952 fonction_fautive=parente
+    lire #210980 valeur → #210979 alors → #210977 indice → #210976 opérande        (la descente jusqu'au littéral muté)
+    <op> copier $1 #210975 texte=3 </op> ; <op> remplacer #210975 $1 </op>           (ESSAI FAUX : « mauvaise correction » = la valeur actuelle 3)
+    lancer_tests (échec) ; lire #2147483696 (la nouvelle erreur) ; rembobiner
+    lire #210975 ; noter valeur_retenue #210975 texte=1                              (la note de la valeur juste)
+    <op> copier $4 #210975 texte=1 </op> ; <op> remplacer #210975 $4 </op>           (ESSAI JUSTE : la valeur lue dans la note)
+    lancer_tests (ok) ; essayer ; rendre fait
+
+Et le pilote `g04m` P5 en boucle fermée sur la même tâche (13 pas, réussie) : la même descente, `noter valeur_retenue #210975 texte=1`, puis
+`copier $1 #210975 texte=1` — la valeur de SA note —, tests verts au premier essai. C'est l'effet du pas 2 (§2) sur ce cas ; le pas 1 n'a pas
+servi ici.
 
 ### 1.3 — Les mesures
 
-(part des démonstrations à ≥ 2 essais, longueur, pas exclus)
+**Les démonstrations** (`data/jeux/pilote/essais-v3/resume.json` ; 6 ouvriers, 8 018 s, finies à 14 h 33) : les 2 042 réparations du train +
+dev du v3, rejouées une à une dans le gel `c62cd72` ; **983 tirées bruitées (48,1 % ; part demandée 0,5), toutes à 2 essais** ; 1 012 essais
+faux joués : **825 « mauvaise correction au bon site »** (799 rouges, 26 verts par coïncidence) et **187 « mauvais site »** (185 rouges, 2
+verts) — le mauvais site n'existe que si la fonction a un autre nœud du même type que le site muté, d'où la part faible ; **28 tâches écartées
+parce que l'essai faux passait les tests** (exemple du type : `borne(10, 2)` et `borne(2, 10)` donnent le même total) ; 19 échecs du solveur,
+1 exception (le cache de pytest ne rend plus de test cassé). **31 540 pas (train 26 702, dev 4 838), 293 exclus (0,9 %)** — presque tous une
+valeur hors de la grammaire du pilote (un nom de natif `str`, `dict`, `len` à `créer`, un nom local à `noter` absent des candidats) ; F3 excluait
+2 297 pas sur 120 801 (1,9 %), dont 217 copies d'entier que l'écriture nue de la constante rend maintenant exprimables. **Longueur médiane :
+19 actions pour une trajectoire bruitée, 12 pour une non bruitée.** Sur les 7 324 décisions « valeur » d'une écriture, **1 765 (24,1 %) visent
+une note ou une locale** (`note:argument` 728, `note:opérateur` 520, `note:texte` 245, `note:nom` 178, `locale:nom` 91, `locale:valeur` 3) :
+c'est la part des écritures où la démonstration « pointe la note » (§2.2).
+
+**Ce que l'imitation en retient** (dev forcé, 23 357 pas, toutes familles) : la réparation est la famille la moins bien imitée — **87,4 %
+d'actions justes au `g04m`, 88,0 % au `g2m`, 89,4 % au `g04m` sans poids** (F3 : ~97 % toutes familles confondues). Ce n'est pas un défaut
+d'apprentissage : sur une tâche bruitée, l'essai faux (son site, sa valeur) est tiré par sha256 de l'id, donc rien dans l'état ne le prédit ;
+le réseau apprend une MOYENNE — au premier essai, « parfois une correction fausse ». La boucle fermée (§3) montre ce que coûte cette moyenne.
 
 ## 2. Pas 2 — la relecture des notes
 
@@ -89,7 +152,22 @@ avec la note ; le réseau prenait la constante la plus probable, `3`.
 
 ### 2.3 — Les mesures
 
-(part des écritures qui reprennent la note, démonstrations et boucle fermée)
+**La mesure.** Sur les réparations du dev + test (673) où le pilote a écrit une note `valeur_retenue` qui porte la BONNE valeur (celle que la
+mutation a retirée : l'opérateur, l'entier, le nom), la part des tâches dont la PREMIÈRE écriture qui suit la note (`copier … texte=` /
+`opérateurs#1=` / `opérateur=`, `créer nom nom=`, `renommer`) écrit cette valeur (`scratchpad/essais/relecture_notes.py`, sur les
+`trajectoires.pkl` des boucles).
+
+**Avant (F3)** : `g04m` — 108 tâches avec une note juste, 106 suivies d'une écriture, **75 (70,8 %)** écrivent la valeur notée ; `g2m` — 138,
+136, **102 (75,0 %)**. Un quart des fois, le pilote note la bonne valeur et écrit autre chose (le cas §1.2).
+
+**Après — `g04m` P5 (plafond 8 000)** : **84 tâches avec une note juste, 83 suivies d'une écriture, 81 (97,6 %)** écrivent la valeur notée
+(F3 `g04m` : 75 / 106, 70,8 %). La relecture est réglée : quand le pilote a la bonne valeur dans sa note, il l'écrit. Exemple (§1.2) :
+`noter valeur_retenue #210975 texte=1` puis `copier $1 #210975 texte=1`, tests verts au premier essai, là où F3 écrivait `texte=3`.
+
+Mais le nombre de tâches où la note est JUSTE baisse : 84 au lieu de 108. La relecture ne crée pas la bonne valeur ; elle la transmet. Et
+le pilote P5 note beaucoup plus (19,3 notes par réparation au lieu de 2,07) parce qu'il refait la même note à chaque essai répété (§3.2).
+Sur l'ensemble de la boucle, 26 730 des 60 139 décisions « valeur » d'une écriture (44 %) ont pris une note ou une locale, dont 23 135 la clé
+`note:argument` (la note `argument#k=…` d'un argument supprimé).
 
 ## 3. Pas 3 — le poids des familles
 
@@ -98,7 +176,81 @@ avec la note ; le réseau prenait la constante la plus probable, `3`.
 (`ordre_par_famille`) : `aucun` (tout, mélangé : `code_entrainer`), `plafond:N` (au plus N pas par famille, sans remise, tirés à neuf à
 chaque époque), `egal` (chaque famille le même nombre de pas, avec remise pour les petites). Aucune tâche retirée.
 
-(mesures : les 367 par famille, la réparation / 673, g04m puis g2m)
+**Ce que `plafond:8000` fait concrètement.** Le train compte 102 295 pas : paramètre 30 728, faute 30 020, réparation 26 459, remplacement
+7 774, renommage 4 602, ordre 1 783, nom mort 929. Avec `aucun`, une époque voit les 102 295 pas. Avec `plafond:8000`, une époque en voit
+38 088 : 8 000 de paramètre, 8 000 de faute, 8 000 de réparation (tirés à neuf à chaque époque), et tous ceux des quatre petites familles.
+La part de l'ordre passe de 1,7 % à 4,7 % des pas d'une époque ; celle de la faute de 29 % à 21 %, et chaque pas de faute est vu 2,7 fois moins.
+
+### 3.1 — L'imitation (dev forcé, 23 357 pas, 10 époques)
+
+Le `g04m` plafond : **93,80 %** d'actions justes (époque 9) — faute 92,7, ordre 89,1, réparation 87,4, paramètre 98,9, remplacement 99,5,
+renommage 100, nom mort 98,4 ; 407 s. Le `g04m` aucun : **97,10 %** — **faute 98,8**, ordre 85,7, réparation 89,4 ; 739 s. Le `g2m` plafond :
+**95,19 %** — faute 95,1, ordre 90,9, réparation 88,0 ; 482 s. Lecture : le plafond achète +3,4 points d'imitation sur l'ordre (85,7 → 89,1)
+et en coûte 6,1 sur la faute (98,8 → 92,7) ; à 10 époques, voir 2,7 fois moins chaque pas de faute ne suffit plus à l'apprendre (les fautes
+sont les trajectoires les plus longues : 200 pas en médiane en boucle).
+
+### 3.2 — La boucle fermée, `g04m` plafond (1 040 tâches dev + test, 6 ouvriers, 10 228 s, finie à 17 h 51)
+
+| famille | dev | test | total | F3 `g04m` | cible |
+|---|---|---|---|---|---|
+| paramètre | 58 / 58 | 52 / 52 | 110 / 110 | 110 | |
+| renommage | 41 / 41 | 46 / 46 | 87 / 87 | 86 | |
+| remplacement | 11 / 12 | 17 / 21 | 28 / 33 | 33 | |
+| nom mort | 12 / 12 | 28 / 28 | 40 / 40 | 38 | |
+| **faute** | 4 / 41 | 5 / 41 | **9 / 82** | 36 | ≥ 60 |
+| **ordre** | 3 / 9 | 0 / 6 | **3 / 15** | 8 | ≥ 6 |
+| **les 367** | 129 / 173 | 148 / 194 | **277 / 367** | 311 | ≥ 321 |
+| **réparation** | 50 / 316 (15,8 %) | 53 / 357 (14,8 %) | **103 / 673 (15,3 %)** | 124 (18,4 %) | > 269 |
+
+Réparation par mutation (dev + test ; entre parenthèses F3 `g04m`) : condition niée 35 / 105 (47), comparaison 17 / 94 (32), argument
+supprimé 30 / 268 (24), constante 10 / 67 (7), booléen 7 / 76 (8), renvoi 4 / 63 (6). Ligne fautive dans les faits : oui 43 / 304 (14,1 %),
+non 60 / 369 (16,3 %). 0 action hors du masque ; 5 actions refusées par l'environnement.
+
+**Résultat : tout recule sauf la relecture des notes.** Réparation 124 → 103, faute 36 → 9, ordre 8 → 3, les 367 311 → 277. Trois causes,
+lues dans les trajectoires (`scratchpad/essais/profil.py`, `essais_repetes.py`, `comparer.py`, sur les `trajectoires.pkl` de F3 et de P5) :
+
+1. **Le premier essai est deux fois moins souvent juste : tests verts au premier essai 132 / 673 en F3, 66 / 673 en P5.** Le pilote a appris
+   la moyenne des démonstrations (§1.3) : au premier essai, une fois sur deux, une correction fausse. Exemple : `voisinage.py:normaliser:67:
+   booléen:6738` (un `or` muté en `and`). F3 descend à l'`opération_booléenne`, note `opérateur=or`, écrit `or` : vert. P5 fait la même
+   descente, note `opérateur=and` — la valeur ACTUELLE, une « copie sans changement », l'essai faux le plus fréquent des démonstrations
+   (825 « mauvaises corrections au bon site ») —, écrit `and`, rouge, `rembobiner`, `rendre échec`. Les pas des essais faux sont dans la perte
+   d'imitation : `code_essais_entrainer` ne les distingue pas des pas justes.
+2. **Le second essai existe, mais il est souvent le même : 445 réparations (66 %) ont au moins deux essais écrits (F3 : 66) ; sur les 445 dont
+   le premier essai a échoué, 118 refont au second exactement les mêmes opérations, 327 font autre chose, et 38 de ces 327 rendent les tests
+   verts au second essai.** Rien dans l'état ne marque « cette correction a déjà échoué » : après `rembobiner`, le texte redevient celui
+   d'avant l'essai, la note `valeur_retenue` reste (elle n'est jamais rembobinée), et le réseau rechoisit la même correction — 157 tâches vont
+   ainsi jusqu'à la borne de 1 500 pas (F3 : 43). Exemple : `interface_generative.py:valeur_normalisee:71:condition_niée:3721` — le pilote
+   descend à un littéral `1` qui n'est pas le site, `copier texte=1` (inchangé), rouge, `rembobiner`, puis rejoue `lire #261344`, `noter
+   texte=1`, `copier texte=1`… cinq fois au moins, jusqu'à la borne.
+3. **« Rendu fait » à tort : 119 réparations (F3 : 8), dont 103 avec les tests encore rouges** (55 avant la borne, 48 à la borne). Dans les
+   démonstrations, `rembobiner` est suivi d'un second essai qui finit par `rendre fait` ; le réseau a appris `rembobiner … rendre fait` sans
+   l'essai vert entre les deux.
+
+Plus deux défauts d'exécution neufs : **38 réparations finies en exception** (F3 : 2), dont 30 `noeud inexistant` — le pilote lit un nœud créé
+dans un essai (`lire #2164260870`, le `$1` d'un `créer`), puis `rembobiner` le détruit et l'état du pas suivant le relit (à corriger côté
+`EtatGrapheEssais` : retirer du calque les nœuds d'un essai jeté) ; 3 « état trop grand » (161 éléments).
+
+**Ce qui progresse, et sur quoi.** Tâche par tâche contre F3 `g04m` : 50 réparations réussies par les deux, 74 par F3 seul, **53 par P5
+seul** ; des 103 réussites P5, **47 viennent après au moins un essai raté** (36 au deuxième essai, 5 au troisième, 6 au-delà) — 24 des 53
+« P5 seul », 23 des 50 communes. Ce sont les tâches que le pas 1 visait ; F3 n'en réussissait aucune ainsi (93 % de ses échecs étaient un
+seul essai). Les 29 autres « P5 seul » passent au premier essai (la relecture de la note, §2.3, ou un autre choix du réseau). Un cas réel, `poc/mesures/audit_banc.py:etiquette`, ligne 152 : `return m.group(1) if m else ""`, la mutation a changé
+`group(1)` en `group(2)` ; deux tests de `tests/test_audit_banc.py` deviennent rouges ; la trace s'arrête au test.
+
+    F3 g04m (11 pas, échec) :
+      lire #348963 alors → lire #348961 argument#1 → littéral          (le bon site : le 2 de group(2))
+      noter valeur_retenue #348960 texte=1                              (la bonne valeur)
+      copier $1 #348960 texte=2 ; remplacer                             (écrit la valeur actuelle : la note n'est pas relue)
+      lancer_tests → échec ; rembobiner ; rendre échec                  (un seul essai)
+
+    P5 g04m (20 pas, réussie) :
+      lire #348963 autrement → littéral ""                              (le mauvais site : la branche else)
+      noter valeur_retenue #348962 texte=1 ; copier $1 #348962 texte="1" ; remplacer     (essai 1 : "" devient "1")
+      lancer_tests → échec ; lire #2147483686 (la nouvelle erreur) ; rembobiner
+      lire #348939 corps#3 → valeur → alors → argument#1 → littéral    (redescend, par l'autre branche)
+      noter valeur_retenue #348960 texte=1 ; copier $1 #348960 texte=1 ; remplacer       (essai 2 : group(1))
+      lancer_tests → ok ; essayer ; rendre fait
+
+Les deux pas de P5 sont visibles : le second essai (pas 1) et la valeur notée écrite (pas 2).
 
 ## 4. Pas 4 — la boucle fermée avec K essais
 
@@ -122,6 +274,14 @@ l. 1246) : les faits du nouvel essai sont ceux du calque au pas suivant (la fen�
   juste, texte d'origine retrouvé ; deux défauts corrigés (l'opérande d'une négation hors du masque après `rembobiner` → `aller_au_site` ;
   la constante écrite en JSON `"2"` hors de la grammaire typée → nue).
 - 12 h 20 — `code_essais.py`, `code_essais_demonstrations.py`, `code_essais_entrainer.py`, `code_essais_boucle.py`, 4 tests verts.
+- 12 h 30 → 14 h 33 — démonstrations `essais-v3` (6 ouvriers). Chaîne en fond (`scratchpad/essais/chaine.sh`) : entraînements `g04m`
+  plafond (14 h 40), `g04m` aucun (14 h 52), `g2m` plafond (15 h 00) ; boucle `g04m` plafond 15 h 00 → 17 h 51 ; puis boucle `g2m`, puis
+  `g04m` aucun (réparation, ordre, faute). Arrêt de l'agent précédent (limite d'usage) ; reprise par un nouvel agent à 18 h 00.
+- 18 h 00 → 18 h 30 — lecture de la boucle `g04m` (§2.3, §3.2) : `code_graphe_erreurs` par mutation, `relecture_notes.py`, et trois scripts
+  de lecture neufs dans le scratchpad (`profil.py` : issue de chaque tâche ; `essais_repetes.py` : essais identiques au précédent, essai du
+  premier vert ; `comparer.py` : deux boucles tâche par tâche). Pendant la chaîne, rien n'est tiré d'`origin/main` (6 commits d'avance qui
+  touchent `code_graphe.py`, `code_graphe_erreurs.py`, `environnement.py`, `module.py`, importés par la chaîne) : le rapport est poussé sur la
+  branche `p5-rapport`.
 
 ## 6. Ce qui n'a pas été fait
 
