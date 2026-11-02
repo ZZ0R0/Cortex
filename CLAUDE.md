@@ -533,7 +533,8 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    **appels typés 51,4 / 52,7 % CommitPackFT, 73,6 % Cortex (cible 80 non tenue)** — objets de type inconnu 21–25 %, imports inconnus 8–9 %.
    **G6 tuteurs texte (génération, dialogue) faits (commit 1d562eb)** : mot suivant restreint 74,6 / 97,0 / 99,3 % (vocabulaire entier 7,6 /
    28,6 / 48,8), liste 207 mots contre 270 214 ; **décidé par l'utilisateur : la variante « cohérente » (valeur reliée par un fait à ce qui est
-   écrit) est une pénalité de score, pas un filtre dur** (en filtre dur : 100 inventions sur 375 exclues, 2 % des références perdues).
+   écrit) est une pénalité de score, pas un filtre dur** (en filtre dur, recompté : 76 inventions sur 375 exclues, 19 phrases propres sur 4 890 refusées) ;
+   facteur par défaut 0,01 (commit 4b0565e) : 0 des 46 inventions restantes dans les 5 premières options (33 sans pénalité), couverture −0,08 point.
    C0 + C1 quand le type est connu (35–47 % des cas) : attestés puis type 43,8 / 79,9 / 87,8 % (type seul sans ordre 4,2 / 20,1 / 58,8).
    **M1 et M2 mesurés
    (`2026-11-01-mesures-couverture-familles.md`, `poc/mesures/couverture_code.py`, `familles_commits.py`, 9 tests)** : valeurs neuves
