@@ -546,6 +546,14 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    qui oriente (G2b) : le tuteur des feuilles combiné au réseau F4 (produit, coupe) ne change pas l'arbre identique (24,2 → 24,1 %) — les deux
    se trompent aux mêmes endroits (le tuteur n'a raison seul que sur 6,4 % des feuilles) ; un tuteur aide le réseau seulement s'il apporte une
    information que le réseau ne voit pas (types : signe « nom compatible » +7 à +11 points sur la forme rendue ; exécution ; historique).**
+   **P3-b fait (3 novembre ; `2026-11-02-plan-intelligence-p3b-trous-formes.md`, PLAN-REFLEXION §27 ; dernier commit ca606c7 ; modèles
+   `pilote-trous-p3b-*.pt`)** : copie de forme = pointer un sous-arbre déjà écrit de même squelette (plafond : bon squelette parmi 28 proposés
+   79,7 % dev, 97,2 % quelque part, 25,8 % pour 7–12 nœuds). Courbe arbre identique dev / test : F4 g2m 24,2 / 20,4 ; g2m scindé 100 k 26,0 /
+   21,0 ; **g2m scindé 300 k 27,9 / 23,5 (squelette 49,1 / 46,7)** ; g8m scindé 300 k 27,7 / 23,0 — **le volume aide, la taille non** (g30m
+   non lancé) ; pas de mémorisation (écart ≤ 2 points). Maillon faible : le choix de la forme (pointée une fois sur deux quand elle est
+   proposée ; 306 / 333 erreurs = une autre forme du même fichier). Commits, bon endroit donné : valeurs neuves produites Cortex 127 / 6 941
+   (F4 64), CommitPackFT 52 / 2 651 (F4 44) — ce qui manque est la valeur (chaîne, attribut, nom neuf ; le pilote de trous ne lit pas le
+   message), pas la forme.
    C0 + C1 quand le type est connu (35–47 % des cas) : attestés puis type 43,8 / 79,9 / 87,8 % (type seul sans ordre 4,2 / 20,1 / 58,8).
    **M1 et M2 mesurés
    (`2026-11-01-mesures-couverture-familles.md`, `poc/mesures/couverture_code.py`, `familles_commits.py`, 9 tests)** : valeurs neuves
