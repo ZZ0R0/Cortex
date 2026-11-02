@@ -2143,3 +2143,55 @@ réparation du jeu v3 refaites depuis le jsonl (texte muté par `mutations_de`, 
 2. La valeur à écrire : une arête « même nom / même valeur » rendue par takalaya entre valeurs locales / notes et nœuds du code.
 3. Le poids des familles (ordre 0 / 15) ; les démonstrations à notes refaites ; une seconde graine ; l'ablation sur g04m.
 4. La faute : les valeurs rendues par les fonctions appelées par le test (P4 §9.2) — la trace d'une valeur fausse ne porte pas la ligne.
+
+# 24. PLAN-FUSION « F2 corrections » : la boucle de contrôle du pilote à graphe (2 novembre 2026) `✅` fait · rapport `2026-11-02-plan-fusion-f2-corrections.md`
+
+## 24.1 — De quoi on parle, sur un cas `✅`
+
+F2 (§21) avait montré que le pilote à graphe se conduit MOINS bien que le pilote à traits sur les vrais commits, par des boucles d'actions.
+Cas : `commit:6907193:poc/ingestion/regles/carriere.py` — au pas 21 le pilote ouvre `modifier_portée carriere.py`, puis joue `<op> délier #2472
+corps#7 #2542 </op>`, `corps#6`, `corps#5`… 1 342 fois jusqu'à la borne de 1 500 pas. Après le 4ᵉ `délier`, l'état ne change plus (les quatre
+derniers retours lus sont les mêmes, le seau du nombre de parties aussi) : un point fixe, le réseau rechoisit la même sorte. Même famille : `créer`
+le même nœud jusqu'à la borne de 80 puis `rembobiner` (90 fichiers « écrit puis jeté »), la valeur en place recopiée (`copier $1 #2252 texte='/login'`
+sur un littéral `'/login'`), des `délier` hors du sous-arbre de la version refusés (1 511), le mauvais frère lu (`install_requires` pour `version=`).
+
+## 24.2 — Ce qui est construit `✅`
+
+Dans `poc/pilote/code_graphe.py`, `code_etat.py`, `code_entrainer.py`, `code_commits_demonstrations.py` ; 5 tests
+(`test_pilote_code_graphe_corrections.py`). Chaque correction est derrière un trait de l'état (gardé avec le modèle), pour que F2, F3 et F4 voient
+ce qu'ils ont appris : **`controle`** — `D_ECRIT` sur la ligne d'un nœud écrit par la version (créé, remplacé, bout d'un lien lié ou délié, renommé,
+déplacé) ; la ligne d'état porte la dernière sorte jouée dans le cadre, sa série d'affilée et son total (en seaux : l'état n'est plus un point fixe
+avant 1 024 répétitions) ; arêtes `écrit` (état → nœuds écrits, rang 1 ouvert / 2 gardé) et `vu` (état → 12 derniers visités, rang = âge) ;
+**`valeur_actuelle`** (le trait de P1 §15.8, réparé : il ne marquait jamais un littéral entier) ; **`noms`** — arêtes `même_nom` entre nœuds de même
+nom ou même texte de littéral (≤ 8 par clé ; takalaya D151 `name_keys` par `VoisinageTakalaya.memes_noms`, ou le nom / texte court), arêtes
+`message` d'un mot vers TOUS les nœuds du calque. Le masque, sans trait : sources de `lier` / `délier` / `remplacer` / `renommer` et calque de `créer`
+dans le sous-arbre où la version est posée, liens de `délier` idem, rôles à `au_plus` retirés de `lier`. `Etat.ligne` gardée par tâche (−10 % de
+construction). Démonstrations refaites par round (`code-v2-graphe-c1..c3`, `commits-graphe-c1..c3`), modèles `pilote-code-v2graphe-c{1,2,3}-g04m`,
+`pilote-code-v2graphe-c3-g2m`, `pilote-commits-graphe-c{1,2,3}-g04m`, `pilote-commits-graphe-c3-g2m`.
+
+## 24.3 — Les mesures `✅`
+
+Round par round (une correction de plus à chaque round ; `g04m` 0,50 M ; détail et tableau au rapport §0) :
+- **masque seul** (modèles F2 sans réentraînement) : 367 → 312 (identique), Cortex refusées 259 → 3, conduite inchangée — le refus n'était pas la cause.
+- **`controle`** : 367 → 318 ; Cortex `délier` 40 990 → 2 783, `créer` 11 012 → 2 035, « écrit puis jeté » 90 → 0, rendus identiques 96 → 15, pas par
+  fichier 87 → 22, faible 64 / 66 → 83 / 79 %, bon endroit 67 / 70 → 80 / 84 %, bonne fonction 39 / 43 → 56 / 61 % (typé 52 / 51) ; une boucle `lier`
+  apparaît (3 fichiers à 1 300) ; `carriere.py` : 104 pas, `lire` jusqu'au littéral, `copier` / `remplacer`, 0 refus — mais la valeur écrite est le mot
+  `96` du message.
+- **+ `valeur_actuelle`** : 367 → 317 ; fichiers identiques par une valeur recopiée 15 → 9 (`entrainer_marcheur.py` : `copier $1 #3077` sans changement
+  → `copier $1 #3040 texte="0"`), à 1 500 pas 54 → 35, la boucle `lier` disparaît.
+- **+ `noms`** : 367 `g04m` 316 (ordre 9 / 15), **`g2m` 326 / 367 (faute 46, ordre 10 / 15, remplacement 33 / 33 ; cible 325 atteinte, F2 321, traits
+  320)** ; Cortex `g2m` : refusées 1 449 → 0, `délier` 23 140 → 674, pas 171 → 16, faible 75 / 79 → 84 / 86 %, **bon endroit 64 / 59 → 38 / 45 %**
+  (il ouvre une fonction que le message ne nomme pas) ; CommitPackFT ≤ 40 op. `g2m` **5 non triviaux** (F2 4, typé 2,2 M 7 : des littéraux dictés
+  par le message), `g04m` bonne fonction 76 / 79 % (typé 69 / 70), rendus identiques 834 → 59 ; `setup.py 3073a03` : le `g04m` lit maintenant
+  `mot_clé#2 version` (F2 : `#14 install_requires`) mais recopie `'1.0.0'` ; le `g2m` écrit `'1.0.3'` (arbre identique).
+- **Cortex : pytest 0 / 84 et arbre identique 0 / 100 à tous les rounds et pour toutes les tailles.** Prix : les fichiers qui ne compilent plus montent
+  (Cortex `g04m` 17 → 61 ; CommitPackFT 147 → 462) — avant, un fichier bouclait ou était rembobiné, il restait compilable.
+- Coût du pas : 11,5 ms sur les 367 (F2 11,8) ; 19 à 23 ms sur Cortex sous charge (un entraînement et 8 ouvriers en parallèle).
+
+## 24.4 — Ce qui reste `⬜`
+
+La boucle de contrôle n'était pas ce qui sépare 0 de 1 sur les vrais commits : la conduite du graphe est au niveau du pilote à traits (au-dessus sur
+« bonne fonction »), l'issue ne bouge pas. Ce qui reste faux : les valeurs neuves hors message / fichier (60 %, M1) ; la copie SANS changement (`copier`
+puis FIN ; 9 fichiers) et la valeur en place encore prise par le `g04m` malgré le rang 1 ; le choix du nœud ou du rang au `copier` (ordre) et de la
+portée quand le message ne nomme rien (`g2m` : bon endroit 38 %) ; la boucle `lier` du `g04m`. D150 `node_lines` non branché (il manque une colonne
+« appelants » et le texte court). Mesure suivante qui sépare : les commits simples (valeurs dans le message ou le fichier), où le `g2m` fait 5 / 1 923.

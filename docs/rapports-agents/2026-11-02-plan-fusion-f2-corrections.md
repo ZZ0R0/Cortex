@@ -15,7 +15,30 @@ candidats), pas le réseau, et mesure après chaque correction.
 
 ## 0. Chiffres bruts
 
-**Rounds 0 et 1 lus à 11 h 15 (chaîne : round 1 fini à 11 h 07 ; c2 en cours, c3 en file).** Aucune régression nette ; détail en §2.
+**Chaîne finie à 14 h 27 ; lue à 14 h 45.** Les colonnes : P1 = le pilote à traits (typé, 0,45 M ; 2,2 M entre parenthèses) ; F2 = le graphe
+sans correction ; round 0 = F2 + masque seul (sans réentraînement) ; c1 = trait `controle` ; c2 = + `valeur_actuelle` ; c3 = + `noms`, en `g04m`
+(0,50 M) et `g2m` (2,19 M). Détail en §2.
+
+| | P1 typé 0,45 M (2,2 M) | F2 `g04m` (`g2m`) | round 0 | c1 `g04m` | c2 `g04m` | **c3 `g04m`** | **c3 `g2m`** |
+|---|---|---|---|---|---|---|---|
+| 367 tâches fabriquées | 320 | 312 (321) | 312 | 318 | 317 | **316** (faute 41, ordre **9 / 15**, remplacement 29) | **326** (faute 46, ordre **10 / 15**, remplacement 33 ; cible 325 atteinte) |
+| imitation dev : 367 · commits | — | 99,82 · 57,3 % (99,51 · 62,4) | — | 99,50 · 60,1 | 99,62 · 60,0 | 99,74 · 59,9 | 99,62 · **65,2** |
+| Cortex pytest / 84 · arbre identique / 100 | 0 · 0 | 0 · 0 | 0 · 0 | 0 · 0 | 0 · 0 | **0 · 0** | **0 · 0** |
+| Cortex faible (dev · test) | 85,5 · 81,6 (89,0 · 90,6) | 64,3 · 66,5 (74,9 · 79,0) | 65,9 · 65,0 | 83,1 · 79,2 | 78,9 · 87,4 | 80,1 · 77,7 | **84,3 · 86,2** |
+| Cortex bon endroit | 88,4 · 90,5 (93,6 · 94,3) | 66,7 · 69,6 (64,3 · 58,6) | 66,5 · 69,4 | 80,2 · 83,6 | 78,9 · 81,8 | 78,9 · 82,8 | **38,4 · 44,7** (régression : la mauvaise fonction ouverte) |
+| Cortex bonne fonction | 52,3 · 50,6 (67,4 · 62,3) | 38,7 · 43,0 (49,1 · 45,9) | 38,3 · 44,6 | 56,4 · 61,0 | 56,7 · 61,0 | 56,1 · 55,4 | 22,7 · 28,9 |
+| Cortex refusées | 1 (0) | 259 (1 449) | 3 | 0 | 0 | 0 | 0 |
+| Cortex `délier` · `lier` · `créer` | 1 339 · 1 678 · 7 976 | 40 990 · 23 450 · 11 012 (23 140 · 30 284 · 10 819) | 38 229 · 21 315 · 10 900 | 2 783 · 37 621 · 2 035 | 2 424 · 25 598 · 2 139 | 3 778 · 36 328 · 1 061 | **674 · 1 481 · 806** |
+| Cortex fichiers : série ≥ 10 · à 1 500 pas · rendus = avant | 148 · 45 · 29 | 257 · 93 · 96 (205 · 86 · 54) | 255 · 90 · 96 | 93 · 54 · 15 | 84 · 35 · 10 | 112 · 44 · 8 | **28 · 6 · 41** |
+| Cortex ne compile pas · pas par fichier | 25 · 69 / 82 | 17 · 87 (22 · 171) | 16 · 87 | 47 · 22 / 25 | 47 · 40 / 17 | 61 · 34 / 17 | **8 · 16 / 15** |
+| Cortex ms par pas | 4,9 (10,3) | 12,9 (20,3) | 10,8 | 19,8 | 19,3 | 21,5 | 23,5 · 32,7 (réseau 72 %) |
+| CommitPackFT ≤ 40 op. : non triviaux (dev · test) | 0 · 1 (3 · 4) | 0 · 0 (2 · 2) | — | — | — | **0 · 1** | **4 · 1** |
+| CommitPackFT faible · bon endroit · bonne fonction (dev) | 81,2 · 87,1 · 69,3 (79,3 · 90,9 · 76,5) | 45,4 · 85,6 · 41,3 (73,4 · 88,0 · 65,1) | — | — | — | 72,5 · 87,9 · **76,1** | 75,5 · 88,2 · 62,1 |
+| CommitPackFT rendus = avant · ne compile pas · à 1 500 pas (dev + test) | 179 · 196 · 95 (131 · 266 · 62) | 834 · 147 · 37 (323 · 183 · 371) | — | — | — | 59 · 462 · 104 | 367 · 123 · 200 |
+| CommitPackFT refusées · ms par pas | 160 · 4,3 (1 488 · 6,9) | 57 · 9,5 (2 651 · 13,5) | — | — | — | 0 · 9,1 | 0 · 15,7 |
+
+(Toutes les boucles de ce chantier : un entraînement sur la carte et 8 ouvriers en parallèle, charge 10 à 14 ; les ms par pas ne se comparent qu'entre
+elles : F2 avait 13 à 19 de charge, P1 une machine libre.)
 
 | | pilote à traits P1 (0,45 M) | graphe F2 `g04m` | **round 0 : F2 + masque (sans réentraînement)** | **round 1 : trait `controle`, `g04m` réentraîné** | **round 2 : + `valeur_actuelle`, `g04m`** |
 |---|---|---|---|---|---|
@@ -33,7 +56,7 @@ candidats), pas le réseau, et mesure après chaque correction.
 | Cortex pas par fichier (médiane) | 69 · 82 | 87 · 87 | 87 · 87 | **22 · 25** | **40 · 17** |
 | Cortex ms par pas (médiane) | 4,9 · 4,7 | 12,9 · 13,4 | 10,8 · 11,5 | 19,8 · 19,5 (un entraînement sur la carte et 8 ouvriers en parallèle ; réseau 41 % contre 25 %) | 19,3 · 18,4 (même charge) |
 
-Lecture courte : le masque seul (round 0) ne change ni l'issue ni la conduite — il supprime les refus (259 → 3) ; les boucles restaient. Le trait
+Lecture courte (la lecture finale est en §2.5) : le masque seul (round 0) ne change ni l'issue ni la conduite — il supprime les refus (259 → 3) ; les boucles restaient. Le trait
 `controle` (round 1) divise `délier` par 15 et `créer` par 5, ramène les rendus identiques de 96 à 15 et les pas par fichier de 87 à 22, et
 remonte la conduite au niveau du pilote à traits (faible −2 points, bon endroit −7, bonne fonction +4 à +10) ; une boucle nouvelle apparaît :
 `lier #fichier corps#k #n` répété (3 fichiers à 1 500 pas avec ~1 300 `lier`), et 47 fichiers ne compilent plus (17). L'issue (pytest, arbre
@@ -234,7 +257,66 @@ même** ; c2 réussit ce site mais rate le premier (`argument#1:#119620 argument
 l'ordre est un choix de NŒUD ou de RANG au `copier`, pas un effet de la boucle de contrôle — la famille a 1 866 pas de démonstration (le
 déséquilibre signalé par F3 §8.3) et varie d'un entraînement à l'autre (F2 : 1 / 15 à k = 1, 6 à k = 3).
 
-### 2.4 — Round 3 (en cours : trait `noms`, g04m et g2m, Cortex et CommitPackFT)
+### 2.4 — Round 3 : + trait `noms` (correction 4), `g04m` et `g2m` ; Cortex et CommitPackFT (lu à 14 h 45)
+
+Démonstrations c3 identiques en comptes à c1 / c2 (108 825 pas ; commits 212 368 pas, 5 557 exclus) : les traits ne changent que les lignes et les
+arêtes. Imitation : 367 `g04m` 99,74 %, `g2m` 99,62 % ; commits `g04m` 59,9 %, **`g2m` 65,2 %** (F2 62,4 ; typé 2,2 M 59,9).
+
+**367 tâches** : `g04m` **316** (faute 41, **ordre 9 / 15** — c2 3, F2 6 —, remplacement 29, renommage 87) ; **`g2m` 326 / 367** (dev 152, test 174 ;
+faute 46 / 82, **ordre 10 / 15**, remplacement 33 / 33, renommage 87, paramètre 110, nom mort 40 ; 0 refusée ; 21,7 ms par pas dont réseau 14,8) :
+**au-dessus de la cible 325, du `g2m` F2 (321) et du pilote à traits (320)** ; l'ordre, 6 → 2–3 aux rounds 1 et 2, remonte à 9–10 avec les arêtes
+`même_nom` (le trait `nom_du_but` de P1 donnait 9 / 15 : la jointure par le nom est bien ce qui manquait à l'ordre des arguments).
+
+**Cortex, 100 commits.** `g04m` c3 : faible 80,1 · 77,7 %, bon endroit 78,9 · 82,8 %, bonne fonction 56,1 · 55,4 %, rendus identiques 8, à 1 500 pas
+44, `lier` 36 328 (la boucle `lier` revient : 3 778 `délier`, 112 séries ≥ 10), ne compile pas 61. **`g2m` c3** : faible **84,3 · 86,2 %** (F2 `g2m`
+74,9 · 79,0 ; typé 2,2 M 89,0 · 90,6), **bon endroit 38,4 · 44,7 %** (F2 `g2m` 64,3 · 58,6 ; typé 93,6 · 94,3), bonne fonction 22,7 · 28,9 %, refusées
+0 (F2 1 449), `délier` **674** (F2 23 140), `lier` **1 481** (30 284), `créer` 806 (10 819), séries ≥ 10 : **28** (205), à 1 500 pas **6** (86), pas par
+fichier **16** (171), ne compile pas **8** (22), rendus identiques 41 (54, dont écrit puis jeté 1). pytest **0 / 84**, arbre identique **0 / 100** pour
+les deux. Pourquoi le bon endroit tombe au `g2m` : sur 194 fichiers hors du bon endroit (167 faibles), le pilote lit le fichier, descend dans UNE
+fonction (`lire #2447 corps#40` → `ouvrir_sous_tâche modifier_portée #2760 exporter_corpus`) et y change un littéral ou un nom (`copier $1 #2968
+texte=" événements"`, `renommer $2 #2490 forme_jeux`), alors que la référence touche `main` — le message (« Phase 5 : jeux/generer.py … ») ne nomme
+aucune fonction du fichier ; le `g04m` c3 sur le même commit ouvre le fichier (bon endroit). Le `g2m` c3 a appris une conduite courte et sûre (16 pas,
+8 fichiers ne compilent pas, 6 à la borne) mais choisit la portée sans appui : la décision « quelle fonction » est sous-déterminée quand le
+message ne nomme rien.
+
+**CommitPackFT ≤ 40 opérations (dev 544, test 1 384).** `g04m` c3 : non triviaux **0 · 1** (F2 0 · 0 ; typé 0,45 M 0 · 1), faible 72,5 · 73,1 % (F2
+45,4 · 50,4 ; typé 81,2 · 80,3), bon endroit 87,9 · 88,3 (égal), **bonne fonction 76,1 · 79,2 %** (F2 41,3 · 46,3 ; typé 69,3 · 69,9 : au-dessus du typé),
+rendus identiques 24 · 35 (F2 259 · 575 ; typé 48 · 131), **ne compile pas 125 · 337** (F2 37 · 110 ; typé 54 · 142), à 1 500 pas 38 · 66 (F2 9 · 28),
+refusées 0, 9,1 · 8,3 ms. **`g2m` c3 : non triviaux 4 · 1 = 5** (F2 `g2m` 2 · 2 = 4 ; typé 2,2 M 3 · 4 = 7) — `ad54fa1 settings.py` (« Reduce
+MAX_FLIGHTS on screen to 10 »), `3073a03 setup.py` (« Change version number to '1.0.3' »), `16d77ff setup.py` (« Advance PyPI version to 2.5 »),
+`2036e97 activeusers/__init__.py` (« Increment version to 0.1.2 »), `9abce17 pastas/version.py` : tous des littéraux dictés par le message, 8 à
+10 pas ; faible 75,5 · 74,3 % (F2 73,4 · 73,5), bon endroit 88,2 · 88,5, bonne fonction 62,1 · 61,9 (F2 65,1 · 63,3), rendus identiques 105 · 262
+(F2 86 · 237), ne compile pas 30 · 93 (F2 56 · 127), à 1 500 pas 45 · 155 (F2 100 · 271), refusées 0 (F2 929 · 1 722), 15,7 · 15,0 ms.
+
+**Le cas `commit:3073a03:poc/setup.py` (« Change version number to '1.0.3' »), le bon frère à lire.** F2 `g04m` : `lire #2399 mot_clé#14` →
+`install_requires`, copie en place `'argparse >= 1.13'`. **c3 `g04m` : `lire #2399 mot_clé#2` → `argument_nommé version`** (l'arête `message` du mot
+`version` vers le mot-clé, un voisin du calque, a suffi au 0,5 M) → `lire #2284 valeur` → **`copier $1 #2281 texte='1.0.0'`** : la valeur EN PLACE
+recopiée malgré son rang 1 (faible, pas d'arbre identique). **c3 `g2m` : les mêmes quatre premiers pas, puis `copier $1 #2281 texte='1.0.3'`** →
+arbre identique en 10 pas. Le frère est trouvé par les deux tailles ; la valeur n'est prise que par la grande.
+
+### 2.5 — La lecture finale
+
+1. **Chaque correction a fait ce qu'elle visait, mesurable sur la conduite, et rien sur l'issue.** Masque (round 0) : refusées 259 → 3, le reste
+   inchangé. `controle` (c1) : `délier` ÷ 15, `créer` ÷ 5, « écrit puis jeté » 90 → 0, pas par fichier 87 → 22, faible et bon endroit +15 points ;
+   une boucle `lier` apparaît. `valeur_actuelle` réparé (c2) : fichiers identiques par une valeur recopiée 15 → 9, à 1 500 pas 54 → 35, la boucle
+   `lier` de c1 disparaît. `noms` (c3) : ordre 2–3 → 9–10 / 15, 367 `g2m` 326 (cible 325), le mot-clé `version=` lu par le `g04m`, CommitPackFT
+   `g2m` 5 non triviaux (F2 4, typé 7), bonne fonction du `g04m` au-dessus du typé sur CommitPackFT (76 / 79 % contre 69 / 70). pytest 0 / 84 et arbre
+   identique 0 / 100 sur Cortex pour tous : **la boucle de contrôle n'était pas ce qui sépare 0 de 1 sur les vrais commits.**
+2. **Ce qui reste faux, et pourquoi.** (a) Les valeurs neuves hors du message et du fichier (60 % des valeurs d'un commit, M1) : le pilote
+   corrigé va au bon endroit et écrit un mot du message (`96`, `_160`, `5.questions.questions`) — c'est faux par construction, pas par conduite.
+   (b) La copie SANS changement (`copier $1 #n` puis FIN, `remplacer`) : 9 fichiers de Cortex au c2, la forme restante de « la valeur en place » que
+   ni le rang 1 ni l'historique ne marquent ; et la valeur en place encore prise par le `g04m` malgré le rang 1 (`setup.py`). (c) Le choix du
+   nœud ou du rang au `copier` (ordre : `#445649` le voisin au lieu de l'appel ; `argument#3` sur un appel à deux arguments) et le choix de la
+   PORTÉE quand le message ne nomme rien (`g2m` c3 : bon endroit 38 % sur Cortex) : des décisions sous-déterminées par ce que l'état montre.
+3. **Le prix d'écrire** : les fichiers qui ne compilent plus montent (17 → 47 → 61 au `g04m` sur Cortex ; 147 → 462 sur CommitPackFT) à mesure que les
+   boucles disparaissent — avant, un fichier bouclait ou était rembobiné, il restait compilable ; maintenant il est modifié et faux. Le `g2m` c3
+   écrit peu et juste du point de vue de la syntaxe (8 et 123).
+4. **Le coût du pas** n'a pas baissé (19 à 23 ms sous charge ; 11,5 ms sur les 367 comme F2) : le cache des lignes gagne 10 % de la construction ; le
+   reste est du Python par nœud ; D150 non branché (§3).
+5. **Ce que ça dit pour la suite** : la conduite du graphe est au niveau du pilote à traits (ou au-dessus : bonne fonction) ; ce qui manque est en
+   amont de la boucle — produire la valeur (P3 / F4 : copie de forme, trous), et une décision de portée appuyée sur autre chose que le message
+   (les tests qui couvrent, les appelants). La prochaine mesure qui sépare : les commits SIMPLES (valeurs toutes dans le message ou le fichier),
+   où le `g2m` c3 fait 5 / 1 923 ; là, la copie sans changement et la valeur en place sont les deux défauts à zéro.
 
 ## 3. Le coût du pas (D150 `node_lines`)
 
@@ -275,8 +357,12 @@ une ligne différente de celle des démonstrations. Non fait ici (§5) ; ce qu'i
 
 ## 5. Ce qui n'a pas été fait
 
-- **Les mesures des rounds 0 à 3** ne sont pas lues ni écrites ici : la chaîne tourne (§0) ; le coordinateur ou un agent suivant les lit dans
-  `poc/data/mesures/` avec les scripts du scratchpad, puis complète §0, §2, PLAN-FUSION §4 et PLAN-REFLEXION §24.
+- Le candidat FIN d'un `copier` sans changement n'est pas marqué « ne change rien » (9 fichiers de Cortex, §2.3) ; le rang 1 de la valeur en place
+  n'est pas appris par le `g04m` sur CommitPackFT (`setup.py` : `'1.0.0'` recopié).
+- La boucle `lier` du `g04m` (c1 : 3 fichiers à 1 300 `lier` ; c3 : 36 328 `lier`) n'est pas traitée à part : l'historique la montre (seau 18), le réseau
+  ne s'arrête pas ; un masque « au plus k `lier` d'affilée sans `essayer` » serait une règle à la main — non fait.
+- Le `g2m` c3 sur Cortex ouvre la mauvaise fonction (bon endroit 38 %) : non analysé au-delà de deux trajectoires (§2.4).
+- Une seule graine par round : les écarts de 1 à 5 tâches sur les 367 (316 / 317 / 318) sont du bruit d'entraînement (P1 §15.9 : ± 5,3).
 - D150 `node_lines` non branché (§3 : gain attendu ~0,5 ms sur 5, deux colonnes manquent pour une ligne identique).
 - Les 100 commits de Cortex et CommitPackFT au `g2m` ne sont joués qu'au round 3 (coût : 2 h 15 pour Cortex `g2m` à 1 ouvrier en F2).
 - La chaîne corrections + renforcement sur le graphe ; les démonstrations à notes de F3 avec les traits (jeu v3).

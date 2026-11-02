@@ -146,6 +146,21 @@ entraînement.
   Coût : 134 ms par trou en boucle fermée (g2m, processeur ; squelette 43, feuilles 22) ; calque 320 nœuds / 355 arêtes en médiane.
   **Non fait** : 500 000 trous (le choix appris ne dépasse pas les témoins : condition du plan non remplie), l'édition de littéral, le classement
   des candidats non ancrés par fréquence, les méthodes des types natifs.
+- **F2 corrections — la boucle de contrôle du pilote à graphe** `✅` fait le 2 novembre 2026 (Fable, 08 h 55 → 14 h 45 ;
+  `docs/rapports-agents/2026-11-02-plan-fusion-f2-corrections.md`). Cinq corrections, chacune derrière un trait de l'état (F2 / F3 / F4 inchangés) :
+  (1) trait `controle` — `D_ECRIT` sur la ligne de tout nœud écrit par la version, l'historique du cadre sur la ligne d'état (dernière sorte, série
+  d'affilée, total : après quatre `délier` l'état F2 était un point fixe), arêtes `écrit` et `vu` ; (2) trait `valeur_actuelle` réparé (il ne marquait
+  jamais un littéral entier : `valeur_en_texte("3")` = `"3"`) ; (3) masque : sources dans le sous-arbre où la version est posée, rôles à `au_plus`
+  retirés de `lier` ; (4) trait `noms` — arêtes `même_nom` (takalaya D151 `name_keys` ou le nom / texte court) et `message` vers tout le calque ;
+  (5) `code_entrainer` sans `--familles` = toutes (aucune mesure antérieure faussée). Mesuré round par round (§0 du rapport) : masque seul →
+  refusées 259 → 3, rien d'autre ; `controle` (`g04m`) → Cortex `délier` 40 990 → 2 783, `créer` 11 012 → 2 035, rendus identiques 96 → 15, pas par
+  fichier 87 → 22, faible 64 / 66 → 83 / 79 %, bon endroit 67 / 70 → 80 / 84 % ; + `valeur_actuelle` → fichiers identiques par une valeur recopiée
+  15 → 9, à 1 500 pas 54 → 35 ; + `noms` → **367 : `g2m` 326 / 367 (cible 325 atteinte ; F2 321, traits 320), ordre 2 → 10 / 15** ; le mot-clé
+  `version=` lu par le `g04m` ; CommitPackFT ≤ 40 op. `g2m` **5 non triviaux** (F2 4, typé 2,2 M 7), bonne fonction `g04m` 76 / 79 % (typé 69 / 70) ;
+  **Cortex : pytest 0 / 84 et arbre identique 0 / 100 pour tous** ; `g2m` c3 sur Cortex : refusées 1 449 → 0, `délier` 23 140 → 674, pas 171 → 16,
+  faible 75 / 79 → 84 / 86 %, mais bon endroit 64 / 59 → 38 / 45 % (il ouvre une fonction que le message ne nomme pas). Prix : les fichiers qui ne
+  compilent plus montent (17 → 61 sur Cortex `g04m`). Ce qui reste : les valeurs neuves hors message / fichier, la copie sans changement, le choix
+  du nœud au `copier` et de la portée. Coût du pas inchangé (D150 non branché).
 - **F5 — vecteurs de base appris puis gelés** `🔸` : entraînement sur le million de trous, écriture dans les bases, mesure sur les
   100 commits de Cortex et CommitPackFT ; écart train / dev.
 - **F6 — le nombre de tours** `🔸` : courbe réussite / tours sur les familles longues.
