@@ -517,6 +517,13 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    **Lecture : la boucle de contrôle n'était pas ce qui sépare 0 de 1 sur les vrais commits** ; reste faux : valeurs neuves hors message / fichier,
    copie sans changement (9 fichiers), choix du nœud au `copier`, portée quand le message ne nomme rien. Coût du pas 11,5 ms (367). Non fait :
    `node_lines` branché (→ agent branchement D155), marquage de la copie sans changement, boucle `lier` du g04m, seconde graine.
+   **Décidé par l'utilisateur le 2 novembre au soir : le tuteur** (`docs/PLAN-CODE-CONTRAINTES.md`, `docs/PLAN-TUTEUR.md`) : à chaque pas,
+   takalaya rend une liste fermée d'options avec un score (schéma, types, comptes du corpus, historique, exécution, état de la tâche), le
+   réseau choisit, une vérification confirme ; juge de chaque tuteur sans réseau = couverture à 1 / 5 / 20 et taille de liste. 92 cas (code 40
+   « logique », texte 26 « cohérent », réflexion 26 « créatif ») ; interface commune `poc/tuteurs/__init__.py`, mesures dans
+   `poc/data/mesures/tuteurs/<partie>-<n>.json` ; huit agents Opus lancés à 22 h 15 (G1–G8, worktrees, ≤ 2 processus, attente si < 10 Go
+   libres), plus C0 + C1 (successions, types). Mesuré avant : après `v = re.match(...)` → `.group` 88 % ; `Popen` → `.communicate` 68 % ;
+   `.encode()` → `.decode` 74 % (15 805 fichiers).
    **M1 et M2 mesurés
    (`2026-11-01-mesures-couverture-familles.md`, `poc/mesures/couverture_code.py`, `familles_commits.py`, 9 tests)** : valeurs neuves
    atteignables sans lettre libre (portée, bibliothèque, copie de forme, message, nom nouveau) **80,4 % dev / 81,6 % test / 78,8 % Cortex
