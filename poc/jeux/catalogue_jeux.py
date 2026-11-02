@@ -160,6 +160,34 @@ JEUX: dict[str, dict] = {
         "compte": "parquet",
         "attendu": 5_810,
     },
+    # ---- Le code spécifié (ajouté le 2 novembre 2026, PLAN-CODE-CONTRAINTES C2 : le jeu « sachable » du code) : une tâche = un
+    # ---- énoncé, une signature et des tests ; la réponse est déterminée par la spécification. Données NON FIABLES : le code des
+    # ---- solutions et des tests ne s'exécute que dans un processus fils borné en temps, sans réseau (`poc/code_sachable/bac.py`).
+    "mbpp": {
+        "source": "huggingface",
+        "depot": "google-research-datasets/mbpp",
+        "motifs": ["full/*", "sanitized/*", "README.md"],
+        "licence": "CC BY 4.0 (fiche HF google-research-datasets/mbpp : « license: cc-by-4.0 » ; dépôt d'origine "
+                   "google-research/google-research, dossier mbpp, même licence ; vérifié le 2 novembre 2026)",
+        "description": "MBPP, Mostly Basic Python Problems (Austin et al. 2021, Google) : 974 problèmes écrits à la main, chacun un "
+                       "énoncé d'une phrase, une solution de référence et 3 assertions (full : train 374, validation 90, test 500, "
+                       "prompt 10) ; version « sanitized » relue à la main (427 : train 120, validation 43, test 257, prompt 7). "
+                       "Champs : task_id, text / prompt, code, test_list, test_setup_code, challenge_test_list. Parquet, 0,35 Mo.",
+        "compte": "parquet",
+        "attendu": 1_401,
+    },
+    "humaneval": {
+        "source": "huggingface",
+        "depot": "openai/openai_humaneval",
+        "motifs": ["openai_humaneval/*", "README.md"],
+        "licence": "MIT (fiche HF openai/openai_humaneval : « license: mit » ; dépôt openai/human-eval, fichier LICENSE MIT ; vérifié "
+                   "le 2 novembre 2026)",
+        "description": "HumanEval (Chen et al. 2021, OpenAI) : 164 problèmes écrits à la main, chacun une signature avec docstring "
+                       "(prompt), une solution de référence (canonical_solution), une fonction de test `check(candidate)` (test) et "
+                       "le point d'entrée (entry_point). Second jeu de test de C2 / C3. Parquet, 0,08 Mo.",
+        "compte": "parquet",
+        "attendu": 164,
+    },
     # ---- Wikidata (ajouté le 26 octobre 2026, PLAN-INTELLECT §8.12 « Le jeu V2 Wikipédia × Wikidata ») : le corrigé
     # ---- d'ingestion fabriqué par alignement des faits Wikidata sur le texte de Wikipédia anglais.
     "wikidata": {
