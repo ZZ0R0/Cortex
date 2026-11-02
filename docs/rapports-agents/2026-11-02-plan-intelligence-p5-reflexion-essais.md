@@ -31,7 +31,15 @@ bruitée, 12 non bruitée ; 24,1 % des décisions « valeur » d'une écriture p
 notes : 81 / 83 = 97,6 %** (F3 70,8 %), mais 84 notes justes au lieu de 108. Pas : 20,0 ms médiane (dev), 35,1 (test), état du pilote 78 à
 82 % ; 10 228 s la boucle (F3 6 388).
 
-**Boucle fermée `g2m` plafond, `g04m` aucun, K essais** : §3.3, §3.4, §4.
+**Boucle fermée `g2m` plafond** (§3.3) : réparation **105 / 673** (F3 `g2m` 154) ; faute **27 / 82** (44) ; ordre **8 / 15** (0) ; les 367 :
+**295** (314) ; tests verts au premier essai 64 (F3 170) ; 56 réussites au second essai ; second essai identique 31 / 282 ; borne 24 ; rendu
+fait à tort 25 (16) ; 0 exception ; relecture des notes 92 / 92.
+
+**Boucle fermée `g04m` aucun** (§3.4 ; réparation, ordre, faute) : réparation **145 / 673 (21,5 %)** (F3 `g04m` 124) ; faute **43 / 82**
+(36) ; ordre **1 / 15** (8) ; tests verts au premier essai 95 ; 68 réussites après un essai raté ; second essai identique 94 / 434 ; borne 57 ;
+rendu fait à tort 99 ; exceptions 26 (16 « état trop grand », 7 `noeud inexistant`).
+
+**Corrections (a)(b)(c)(d)** : §5 ; **K essais** : §4.
 
 ## 1. Pas 1 — les démonstrations à essais ratés
 
@@ -292,6 +300,34 @@ Un cas qui montre ce que la correction (b) doit éviter, lu chez F3 `g2m` sur `o
 jusqu'à la borne de 1 500 pas. P5 `g2m` réussit cette tâche en 21 pas (quatre sous-tâches `vérifier_appel`, deux réécritures, tests verts).
 
 Coût du pas (dev, médiane) : 30,3 ms (état du pilote 8,5, réseau 13,5) ; médiane des tâches 49,9 ms par pas.
+
+### 3.4 — La boucle fermée, `g04m` aucun (réparation, ordre, faute : 770 tâches, 6 ouvriers, 6 505 s, finie à 21 h 58)
+
+Le `g04m` « aucun » est le même réseau de 0,5 M entraîné sur les mêmes démonstrations (`essais-v3`) SANS poids de famille : chaque époque
+voit les 102 295 pas, la faute 2,7 fois plus souvent qu'avec `plafond:8000` (imitation dev 97,10 %, faute 98,8 %). Seules les trois familles
+que le poids touche sont rejouées (les quatre autres sont à 110 / 87 / 33 / 40 ou presque à toutes les tailles).
+
+| famille | dev | test | total | F3 `g04m` | P5 `g04m` plafond | P5 `g2m` plafond |
+|---|---|---|---|---|---|---|
+| **faute** | 27 / 41 | 16 / 41 | **43 / 82** | 36 | 9 | 27 |
+| **ordre** | 1 / 9 | 0 / 6 | **1 / 15** | 8 | 3 | 8 |
+| **réparation** | 73 / 316 | 72 / 357 | **145 / 673 (21,5 %)** | 124 (18,4 %) | 103 | 105 |
+
+**C'est la meilleure réparation au `g04m`, et au-dessus de F3 `g04m` (124)** ; la faute aussi (43 contre 36). Le poids `plafond:8000` est
+donc la cause du recul de la faute (43 → 9 au `g04m`) et d'une grande part de celui de la réparation (145 → 103) ; il ne sert que l'ordre
+(1 → 3 au `g04m`, 8 au `g2m`). Réparation par mutation (F3 `g04m` entre parenthèses) : comparaison 36 / 94 (32), condition niée 40 / 105 (47),
+argument supprimé 34 / 268 (24), constante 13 / 67 (7), booléen 6 / 76 (8), renvoi 16 / 63 (6). Tâche par tâche contre F3 `g04m` : 71 réussies
+par les deux, 74 par P5 aucun seul, 53 par F3 seul ; faute 33 / 10 / 3.
+
+Les essais : tests verts au premier essai **95** (F3 132, P5 plafond 66) ; **68 réussites après un essai raté** (60 au deuxième, 3 au
+troisième, 5 au-delà) ; 434 réparations à deux essais ou plus, dont 94 où le second est identique au premier ; 57 à la borne de 1 500 pas ;
+relecture des notes 103 / 104 (99,0 %). Les trois causes du §3.2 sont là, plus faibles : **« rendu fait » à tort 99** (F3 8) — la cause (c) ne
+vient donc pas du poids ; **26 exceptions** : 7 `noeud inexistant` (la note sur un `$k`, §5.4), **16 « état trop grand : 161 éléments »** —
+un essai qui crée des nœuds sans les placer (`copier $141 $12 nom=mots`, `copier $142 $12 nom=mots`… jusqu'à `$145`) : chaque `$k` vivant est
+une ligne de l'état, la borne de 160 est dépassée ; 1 tuée au délai, 1 argument illisible.
+
+Lecture : sans poids, la répétition d'une faute (200 pas en médiane) est assez vue pour être imitée ; l'ordre, 1,7 % des pas, ne l'est pas.
+Les modèles corrigés (§5.5) sont donc entraînés avec les deux poids, `aucun` et `plafond:8000`.
 
 ## 4. Pas 4 — la boucle fermée avec K essais
 
