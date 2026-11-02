@@ -54,7 +54,7 @@ refus ; `lier … nom` sur une fonction déjà nommée : 21) que le masque offre
 parmi des frères (le mot-clé `version=` parmi 14 : il prend le 14ᵉ) ; (5) le coût du pas, 2 à 3 fois celui du typé.
 
 **La courbe k en boucle fermée** (367 tâches fabriquées, `g04m` 10 époques) : k = 1 **303** (ordre 1 / 15, remplacement 26 / 33 ; 9,0 ms par
-pas), k = 3 **305** (ordre 5 / 15), k = 2 et k = 5 en cours.
+pas), k = 2 **305** (ordre 6 / 15, faute 33 / 82 ; 10,7 ms), k = 3 **305** (ordre 5 / 15, faute 40 / 82), k = 5 en cours.
 
 **Non fait** : les 84 tâches du train perdues (`code-v2-graphe` à refaire) ; voir §7.
 
@@ -237,6 +237,46 @@ quelques milliers), `créer` 10 819, `essayer` 4 087. Les 1 412 refus : **1 237 
 fichier ne compile plus et il continue). Sur Cortex, le pilote à graphe de 2,29 M fait donc MOINS bien que le pilote à traits de 2,2 M sur
 toutes les colonnes de conduite, à issue égale (0 / 84, 0 / 100).
 
+### 3.4 — CommitPackFT, `g2m` graphe 2,29 M contre le 2,2 M typé (fichiers de ≤ 40 opérations)
+
+5 ouvriers, 8 927 s (tous les fichiers : 2 420 ; 28 tués au délai de 900 s sous la charge, comptés comme inchangés) ; colonnes recalculées sur
+les ≤ 40 opérations (533 / 1 372 fichiers : les 7 + 7 de moins que P1 sont des tués au délai ou des bilans sans compte d'opérations).
+`data/mesures/pilote.commits-commitpackft.commits-graphe-g2m.dev-test.json`.
+
+| CommitPackFT ≤ 40 op. | 2,2 M typé (P1) dev | **g2m graphe** dev | g04m graphe dev | 2,2 M typé test | **g2m graphe** test | g04m graphe test |
+|---|---|---|---|---|---|---|
+| fichiers | 540 | 533 | 542 | 1 379 | 1 372 | 1 382 |
+| arbre identique · **non trivial** | 4 · **3** | 8 · **2** | 8 · 0 | 8 · **4** | 13 · **2** | 28 · 0 |
+| rendu identique à l'avant | 27 | 86 | 259 | 104 | 237 | 575 |
+| ne compile pas | 86 | 56 | 37 | 180 | 127 | 110 |
+| faible | 428 (79,3 %) | **391 (73,4 %)** | 246 (45,4 %) | 1 095 (79,4 %) | **1 008 (73,5 %)** | 697 (50,4 %) |
+| bon endroit | 491 (90,9 %) | 469 (88,0 %) | 464 (85,6 %) | 1 233 (89,4 %) | 1 202 (87,6 %) | 1 209 (87,5 %) |
+| bonne fonction | 413 (76,5 %) | 347 (65,1 %) | 224 (41,3 %) | 971 (70,4 %) | 869 (63,3 %) | 640 (46,3 %) |
+| hors du masque / refusées | 1 / 1 383 | 1 / 929 | 0 / 13 | 5 / 105 | 2 / 1 722 | 0 / 44 |
+| fichiers à 1 500 pas | 15 | **100** | 9 | 47 | **271** | 28 |
+| pas par fichier (médiane) | 36 | 35 | 86 | 32 | 50 | 86 |
+| coût d'un pas (ms, médiane ; p95) | 6,9 (21,7) | **13,5 (30,7)** | 9,5 (21,7) | 6,4 (18,3) | 13,9 (29,7) | 9,8 (21,6) |
+
+**4 réussites réelles non triviales** (2 dev + 2 test ; le 2,2 M typé : 3 + 4 = 7 ; le `g04m` graphe : 0) : `commit:3073a03:poc/setup.py` (« Change
+version number to '1.0.3' », 10 pas), `commit:b5a049b:poc/setup.py` (« Update do version 0.1.1 … », 12 pas), `commit:9abce17:poc/pastas/version.py`
+(« Prepare update Master to 0.12.0 », 8 pas), `commit:e275ed3:poc/django_orm/__init__.py` (« Increment version to candidate 9 », 10 pas) — toutes
+de la même famille que celles de P1 : un littéral de version dicté par le message, 8 à 12 pas. La taille rend donc au graphe ce que le `g04m` perdait
+(le bon frère à lire, la valeur du message), sans le porter au-dessus du typé. En revanche **371 fichiers atteignent la borne de 1 500 pas** (le
+typé 2,2 M : 62 ; le `g04m` graphe : 37) : ces trajectoires sont faites de `lire` (531 955 `lire` sur les 491 fichiers longs de tout le jeu, pour
+56 927 `lier` et 27 956 `créer`) — le pilote relit le fichier nœud après nœud sans écrire : une troisième boucle, après le `délier` et le `créer`
+du `g04m`. Les refus : 3 681 `lancer_tests` « compilation : échec » (il continue après avoir cassé le fichier), 753 `lier élément` sur une
+compréhension qui n'accepte qu'un élément (`au_plus`), 1 415 `délier` / `lier` hors du sous-arbre de la version.
+
+### 3.5 — Le pas 5 : le jeu des tâches fabriquées complété (les 84 tâches du train perdues)
+
+Les démonstrations `code-v2-graphe` du 1ᵉʳ novembre avaient perdu 84 tâches du train sur une exception (`Monde.parent` rend l'id d'un rôle sans
+nom), corrigée depuis ; les chiffres de F2 (312 / 367 à 20 époques) étaient sans elles (69 767 pas de train au lieu de 73 473). Refait ici
+(`code-v2-graphe-train84`, train seul, 1 ouvrier, 6 940 s) : 1 375 tâches, 74 275 pas, 802 exclus, 0 exception ; vocabulaire identique ; jeu
+`code-v2-graphe-84` = ce train + les dev / test d'origine. **Imitation du `g04m` (d 48, 3 tours, 20 époques, 780 s) : 99,82 % d'actions justes
+sur le dev** (sans les 84 : 99,71 % ; référence à traits 99,66 %) ; boucle fermée : §4 (dernière ligne).
+
+## 4. La courbe k en boucle fermée
+
 **Ce que c'est.** k = le nombre de tours de propagation : à chaque tour, chaque nœud du calque de travail reçoit les messages de ses voisins
 directs ; après k tours, un nœud « voit » à k arêtes de distance (k = 1 : seulement son parent, ses parties, son fichier ; k = 3 : la valeur du
 but → le but → la cible → ses arguments). Les quatre modèles `g04m` (d 48, 10 époques, même recette) ont été entraînés le 1ᵉʳ novembre
@@ -246,12 +286,12 @@ but → le but → la cible → ses arguments). Les quatre modèles `g04m` (d 48
 | `g04m` 10 époques | paramètres | imitation | boucle 367 | paramètre | renommage | remplacement | nom mort | faute | ordre | pas (ms, médiane) | réseau |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | k = 1 | 405 600 | 99,19 % | **303** (dev 143, test 160) | 110 / 110 | 86 / 87 | 26 / 33 | 40 / 40 | 40 / 82 | **1 / 15** | 9,0 | 3,7 |
-| k = 2 | 449 328 | 98,86 % | (en cours) | | | | | | | | |
+| k = 2 | 449 328 | 98,86 % | **305** (dev 145, test 160) | 110 / 110 | 87 / 87 | 29 / 33 | 40 / 40 | 33 / 82 | 6 / 15 | 10,7 | 5,1 |
 | k = 3 (1ᵉʳ nov., torch) | 493 056 | 99,35 % | **305** (152, 153) | 109 / 110 | 86 / 87 | 28 / 33 | 37 / 40 | 40 / 82 | 5 / 15 | 20,1 | 13,4 |
 | k = 5 | 580 512 | 99,25 % | (en cours) | | | | | | | | |
 | k = 3, 20 époques (référence) | 493 056 | 99,71 % | 312 | 110 / 110 | 87 / 87 | 32 / 33 | 40 / 40 | 36 / 82 | 7 / 15 | 10,5 | 5,4 |
 
-k = 1 : 0 action hors du masque, 0 refusée, 1 arrêtée par le temps ; 1 582 s. Lecture de k = 1 contre k = 3 : la faute est égale (40 / 82 : la
+k = 1 : 0 action hors du masque, 0 refusée, 1 arrêtée par le temps ; 1 582 s. k = 2 : 0 hors du masque, 3 refusées, 1 arrêtée par le temps ; 717 s. Lecture de k = 1 contre k = 3 : la faute est égale (40 / 82 : la
 recherche du solveur, pas le réseau), les familles qui demandent de relier la valeur du but à un nœud à deux ou trois arêtes tombent — **l'ordre
 des arguments 5 → 1 / 15** (la valeur `second = depart` est à trois arêtes de l'argument), le remplacement 28 → 26. Le réseau coûte 3,7 ms au
 lieu de 5,4 (k = 3 en numpy) : un tour de moins = 1 ms de moins environ.
@@ -318,6 +358,13 @@ sont de cette forme.
   (`code-v2-graphe-train84`, pas 5) sur la place libre.
 - 05 h 37 — CommitPackFT `g2m` (5 ouvriers, 8 927 s) : 4 non triviaux (versions dictées), faible 73,4 / 73,5 %, 371 fichiers à 1 500 pas
   (boucle de `lire`). k = 2 lancée (5 ouvriers), k = 5 à suivre.
+- 05 h 49 — k = 2 : 305 / 367 (717 s). k = 5 lancée.
+- 06 h 05 — démonstrations du train refaites (`code-v2-graphe-train84`, 1 ouvrier, 6 940 s dont 608 de préparation) : 1 375 tâches (train +
+  56 variantes d'ordre), **74 275 pas** (70 557 avant), 802 exclus, 0 exception, 1 trajectoire différente du jeu (un compte pytest) ;
+  `vocabulaire.json` et `traits.json` identiques octet pour octet à `code-v2-graphe`. Jeu `code-v2-graphe-84` assemblé (train neuf en lien dur,
+  dev / test d'origine). Premier entraînement lancé sans `--familles` : `code_entrainer.py` ne garde alors que paramètre / renommage /
+  remplacement (41 418 pas ; le texte d'aide dit « toutes sauf commit ») — arrêté, relancé à 06 h 08 avec les six familles : 73 473 pas de
+  train (= le compte des typées complètes), 18 200 de dev, 48 s par époque.
 
 ## 7. Ce qui reste
 
