@@ -2195,3 +2195,37 @@ La boucle de contrôle n'était pas ce qui sépare 0 de 1 sur les vrais commits 
 puis FIN ; 9 fichiers) et la valeur en place encore prise par le `g04m` malgré le rang 1 ; le choix du nœud ou du rang au `copier` (ordre) et de la
 portée quand le message ne nomme rien (`g2m` : bon endroit 38 %) ; la boucle `lier` du `g04m`. D150 `node_lines` non branché (il manque une colonne
 « appelants » et le texte court). Mesure suivante qui sépare : les commits simples (valeurs dans le message ou le fichier), où le `g2m` fait 5 / 1 923.
+
+# 27. PLAN-INTELLIGENCE P3-b : la copie de forme sur les trous, puis sur les vrais commits (2 novembre 2026) `✅` fait · rapport `docs/rapports-agents/2026-11-02-plan-intelligence-p3b-trous-formes.md`
+
+## 27.1 — De quoi on parle, sur un cas `✅`
+
+Un trou (P3) est un sous-arbre de 1 à 12 nœuds retiré du corps d'une fonction. Le pilote de F4 refait son **squelette** (l'arbre sans les textes)
+décision par décision, puis pointe les **feuilles** (les textes). Exemple : dans `GeoHashLocation.__init__` (elasticsearch), `if ⟨TROU⟩:` dont le
+corrigé est `geohash is not DEFAULT` ; F4 construit `geohash is not None` (squelette faux : un littéral au lieu d'un nom). P3-b ajoute une décision
+« forme » : le pilote pointe un sous-arbre déjà écrit de même forme — ici `_name is not DEFAULT`, plus haut dans le fichier, au même site — qui pose
+les trois nœuds d'un coup ; les feuilles `geohash`, `DEFAULT` sont ensuite pointées comme dans F4.
+
+## 27.2 — Ce qui est construit `✅`
+
+`code_trous_formes.py` : la table des sites (73 sites, 1 014 046 trous du train), les candidats de forme (≤ 28 : 12 du fichier, 16 de la table), la
+décision « forme » dans le calque du pas 1 (genre de nœud « forme », arêtes `forme:fichier|corpus`, `forme_de`, `même_forme`), la variante
+**scindée** (la construction de F4 apprise sur tous les trous, comme une suite à part), les démonstrations compactes (5 Ko par trou ; 300 000 trous
+du train) et la boucle fermée. `code_trous_commits.py` : le trou posé dans le fichier d'AVANT d'un vrai commit, au sous-arbre qui porte la valeur
+neuve (Cortex : base des fichiers d'avant à part) ; une insertion devant un nœud conservé n'est pas un remplacement.
+
+## 27.3 — Les mesures `✅`
+
+- Plafond : forme juste proposée 79,7 % dev / 79,1 % test (quelque part : 97,2 %).
+- Arbre identique dev / test (F4 `g2m` 24,2 / 20,4 ; règle « premier candidat » 25,1 / 20,5 ; borne 94,9 / 95,1) : `g2m` 100 000 26,1 / 19,8,
+  scindé 26,0 / 21,0, **scindé 300 000 27,9 / 23,5** ; `g8m` scindé 100 000 25,2 / 20,2. Squelette juste : 43,4 / 40,5 (F4) → 47,2 / 45,1 → **49,1 /
+  46,7**. Feuilles à l'oracle (`g2m` 300 000, dev) : portée 68,0 % (F4 62,6), copie 29,3 (24,0), import 24,2 (19,2), nom nouveau 55,9 (55,9).
+- Choix de la forme : juste pointée une fois sur deux quand elle est proposée ; 306 erreurs sur 333 lues = une autre forme du fichier au même site.
+- Vrais commits, le bon endroit donné : valeurs neuves produites Cortex 127 / 6 941 (F4 64), CommitPackFT 52 / 2 651 (F4 44) ; 11 % des valeurs de
+  Cortex et 31 % de CommitPackFT tombent dans un trou.
+
+## 27.4 — Ce qui reste `⬜`
+
+Le `g8m` 300 000 (en cours au moment de l'écriture, voir le rapport) ; le `g30m` n'est pas lancé (seuil +5 points non atteint). Des candidats du dépôt et
+du corpus classés par ressemblance avec le contexte (le trou de 7 à 12 nœuds : 26 % proposés pour 81 % existants). Pour les commits : lire le message
+dans le calque du trou (`'order'` y est écrit) et écrire une chaîne ou un nom neuf ; un trou plus grand qu'une fonction existante.

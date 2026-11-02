@@ -195,6 +195,17 @@ Chaque pas donne un chiffre avant tout code lourd. Les deux premiers ne dépende
 - **P3 — le remplissage de trous à grande échelle** `🔸` validé le 1ᵉʳ novembre, attend P2 (le corpus) : générateur de tâches depuis le corpus (cible 1 M de tâches), entraînement à
   2 / 8 / 30 M, mesure du plateau (§3).
   **Données faites le 1ᵉʳ novembre** (`2026-11-01-plan-intelligence-p3-donnees.md`, `poc/trous/`, 6 tests) : 1 023 500 trous (444 700 à ≤ 3 par fonction, 148 540 fonctions) en 268 s, 236 Mo, contrôle octet pour octet 10 000 / 10 000 ; borne **94,8 %** des trous reconstructibles sans lettre libre (ancrée 89,9 %, sans copie 62,1 %, CommitPackFT 85,8 %) ; dev 4 466 / test 4 988 sans fuite ; lecteur 10 200 trous/s ; l'entraînement (P3-b) attend P1.
+  **P3-b, la copie de forme, fait le 2 novembre** (`2026-11-02-plan-intelligence-p3b-trous-formes.md`, `poc/pilote/code_trous_formes.py`,
+  `code_trous_commits.py`) : au lieu de deviner le squelette d'un trou décision par décision (F4), le pilote POINTE un sous-arbre déjà écrit de même
+  forme (12 du fichier, 16 de la table « site → formes fréquentes » du train) — exemple : `if ⟨TROU⟩:` dont le corrigé est `geohash is not DEFAULT`,
+  copié de `_name is not DEFAULT` plus haut dans le fichier, feuilles refaites par pointage. **Plafond : la forme juste est proposée pour 79,7 % des
+  trous du dev (79,1 test), existe quelque part pour 97,2 %** ; 25,8 % seulement à 7–12 nœuds. **Courbe (arbre identique dev / test ; F4 `g2m`
+  24,2 / 20,4, borne 94,9 / 95,1)** : `g2m` 100 000 trous 26,0 / 21,0 (squelette juste 47,2 / 45,1 contre 43,4 / 40,5), `g2m` 300 000 **27,9 /
+  23,5** (squelette 49,1 / 46,7), `g8m` 100 000 (4 époques) 25,2 / 20,2 ; le volume aide, la taille pas encore ; +3,7 / +3,1 au mieux, sous le seuil de
+  +5 qui déclencherait le `g30m`. Le choix de la forme est le maillon faible : forme juste pointée une fois sur deux quand elle est proposée, l'erreur
+  est une autre forme du même site du fichier. **Vrais commits, le bon endroit donné** : valeurs neuves produites à leur place Cortex 127 / 6 941
+  (1,8 %), CommitPackFT 52 / 2 651 (2,0 %) — F4 0,9 et 1,7 % ; la valeur manquante est une chaîne, un attribut ou un nom neuf, et 89 % des valeurs
+  neuves de Cortex sont hors de portée d'un trou (fonctions neuves entières).
 - **P4 — hypothèse, tests, retour** `🔸` validé le 1ᵉʳ novembre, lancé : K versions par tâche, tests comme faits, rembobinage ; démonstrations de mutation et de
   réparation ; puis renforcement sur « tests verts ». Mesure : pytest vert sur les 84 commits de Cortex avec tests (plafond 54).
   **Volet environnement fait le 2 novembre** (`2026-11-01-plan-intelligence-p4-environnement.md`, `poc/reflexion/`, jeu `reflexion-v3`) :

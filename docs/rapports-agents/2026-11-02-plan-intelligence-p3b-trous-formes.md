@@ -264,6 +264,50 @@ effet sur l'arbre. Deux raisons, mesurées : (1) la valeur neuve d'un commit est
 message et du fichier d'avant) — le pilote de trous ne sait écrire que ce qu'il pointe ; (2) 89 % des valeurs neuves de Cortex sont hors de portée
 d'un trou de 12 nœuds dans une fonction existante.
 
+## 5. Lecture
+
+### 5.1 — Deux cas concrets
+
+**Un trou rempli par copie de forme** (dev, elasticsearch, `dsl/types.py`, `GeoHashLocation.__init__`, l. 1160) :
+
+```python
+    def __init__(self, *, geohash: Union[str, DefaultType] = DEFAULT, **kwargs: Any):
+        if ⟨TROU⟩:
+            kwargs["geohash"] = geohash
+        super().__init__(kwargs)
+```
+
+Le corrigé est `geohash is not DEFAULT` (3 nœuds : une `comparaison {is not}` dont la gauche et la droite sont des `nom`). F4, qui devine le
+squelette décision par décision, construit `geohash is not None` : la droite devient un `littéral`, la forme la plus fréquente à cette place dans le
+corpus — squelette faux. P3-b voit parmi ses candidats, en n° 0, `_name is not DEFAULT`, écrit plus haut dans le même fichier au même site (`si |
+condition`) ; il le pointe, ce qui pose les 3 nœuds d'un coup, puis pointe au pas 2 les deux noms visibles `geohash` et `DEFAULT` : arbre identique
+(aux `g2m` 100 000 et 300 000). Le texte copié n'est pas le texte voulu (`_name` ≠ `geohash`) : seule la forme est reprise, les feuilles sont refaites.
+
+**Une valeur neuve de commit, produite puis non produite** (CommitPackFT, le bon endroit donné) :
+- produite — « Correct bug with metadata ref », `playa/web/templatetags.py` : `'%s - %s' % (metdata['artist'], metadata['title'])` devient
+  `(metadata['artist'], …)`. Le trou est le `nom` `metdata` ; le pilote pointe le paramètre visible `metadata` : valeur produite à sa place ;
+- non produite — « Use order in all sponsors view query », `wafer/sponsors/views.py` : `order_by('packages', 'id')` devient
+  `order_by('packages', 'order', 'id')`. Le trou est l'argument inséré ; le pilote choisit la bonne forme (un `littéral {str}` : squelette juste)
+  mais n'écrit aucun texte : `'order'` n'est ni un nom visible ni dans un candidat de copie. Le mot `order` est dans le message du commit, que le
+  pilote de trous ne lit pas.
+
+### 5.2 — Les réponses
+
+- **La copie de forme bat-elle le squelette deviné ?** Oui pour le squelette, à volume égal : `g2m` 100 000 scindé 47,2 / 45,1 % contre F4 43,4 /
+  40,5 (+3,8 / +4,6 points), surtout sur les trous de 4 à 12 nœuds. **À peine pour l'arbre identique** : 26,0 / 21,0 contre 24,2 / 20,4 (+1,8 /
+  +0,6). Le plafond de la copie de forme (forme juste parmi les ≤ 28 proposées) est **79,7 % au dev, 79,1 % au test** ; quand la forme juste est
+  proposée, le pilote la pointe une fois sur deux (50 % sur 1 194 trous lus, `g2m` 100 000 scindé), et quand il pointe une forme elle est juste
+  62 à 65 % du temps : le choix entre deux formes du même site du fichier est sous-déterminé,
+  comme le choix des feuilles dans F4.
+- **À quelle taille, quel volume la courbe monte-t-elle ?** Par le volume, pas par la taille (à ce budget de calcul) : `g2m` 100 000 → 300 000 :
+  arbre identique 26,0 → 27,9 au dev, 21,0 → 23,5 au test, squelette 47,2 → 49,1 / 45,1 → 46,7, feuilles de portée à l'oracle 65,2 → 68,0 %. Le
+  `g8m` à 100 000 trous (4 époques) reste sous le `g2m` (25,2 / 20,2). Écart train / dev ≤ 2 points partout : aucune mémorisation, la courbe du
+  volume n'est pas saturée. **Condition du `g30m` (300 000 + `g8m` bat F4 de ≥ 5 points)** : voir 3.2 — le meilleur modèle mesuré est à +3,7 / +3,1.
+- **Les vrais commits** : le bon endroit donné, 1,8 % des valeurs neuves de Cortex et 2,0 % de CommitPackFT sont produites à leur place
+  (`g2m` 300 000) ; F4 0,9 et 1,7 %. Ce qui manque n'est pas la forme : c'est la valeur — chaîne, attribut ou nom neuf, que ni la portée ni la copie ne
+  contiennent, et le message du commit n'est pas dans le calque du trou. Et 89 % des valeurs neuves de Cortex sont hors de portée d'un trou de ≤ 12
+  nœuds dans une fonction existante (fonctions neuves entières).
+
 ## Journal
 
 - 18 h 00 — reprise. L'agent précédent avait lancé une table « site → formes les plus fréquentes » (`prior_sites.py`), jamais écrite : refaite dans
