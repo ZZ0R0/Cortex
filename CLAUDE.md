@@ -390,7 +390,25 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    + `op:déplacer`), `TYPES_VISIBLES` (`note`, `erreur_de_test`, `cadre_d_erreur`, `valeur_locale`), `env.notes`, `env.erreurs_du_cadre`, but
    `réparer`, joueur `solveurs.joueur_de_correction`. À takalaya : version posée sur la tête d'une autre (un essai ne voit pas les notes de la
    tâche), partie de fait qui suit la vie de sa cible après rembobinage ; D137–D149 non branchés (`Archive.open_version` éviterait de réanalyser
-   `poc/` à chaque tâche mutée : 15–20 s, la moitié de la génération). **F3 (erreurs et notes propagées) n'attend plus que F2.** **M1 et M2 mesurés
+   `poc/` à chaque tâche mutée : 15–20 s, la moitié de la génération). **F3 (erreurs et notes propagées) n'attend plus que F2.**
+   **F0 + F2 faits en partie (2 novembre, 01 h 20, arrêt propre pour redémarrage de la machine ; `2026-11-01-plan-fusion-f0-f2-propagation.md`,
+   PLAN-FUSION §4, PLAN-REFLEXION §21, commits 58d1d9a → 72a008e ; `poc/pilote/code_graphe.py` neuf, 5 tests ; 50 tests `-k pilote` verts)** :
+   **F0 l'ablation** sur les 367 tâches fabriquées (pilote 0,41 M typé, imitation seule) : (a) tel quel 320 ; (b) sans les traits à la main 300
+   (faute 43 → 33, ordre 9 → 5) ; (c) sans les noms 299 (faute 30, ordre 3) — les traits portent 20 tâches, toutes dans la faute et l'ordre.
+   **F2 l'encodeur par propagation** (calque de travail = voisinage réel de takalaya, 99 nœuds / 390 arêtes par pas en médiane, 3 tours, attention
+   par rôle, aucun trait écrit à la main) : g04m 0,49 M 305 (10 époques) → 312 (20 époques, imitation 99,71 %) ; **g2m 2,18 M : 321 / 367
+   (faute 45 / 82 = le solveur, remplacement 33 / 33, ordre 6 / 15), au-dessus du pilote à traits (320) ; cible 325 manquée de 4** ; 0 action hors
+   du masque. **Coût du pas 10,5 ms en numpy** (état du pilote 3,3 = construction Python du calque, réseau 5,4, fenêtre 1,2 ; 20–23 ms en torch
+   sous charge) contre 4,9 de référence : **cible ≤ 6 ms non tenue**. La propagation incrémentale recalcule 97 % des nœuds (la fenêtre change de
+   nœud à chaque `lire`) et coûte plus que la complète (10,4 vs 7,1 ms) → complète par défaut. `neighbors_packed` (D148) : lectures 80× plus
+   rapides (29 µs vs 2 320) mais pas de gain au total (le coût est côté Python) ; D147 `vectors_*` non branché. Courbe k à l'imitation seulement
+   (k = 1 / 2 / 3 / 5 : 99,19 / 98,86 / 99,35 / 99,25 %, bruit). **NON FAIT (reprise après redémarrage, commandes exactes au rapport §4
+   point 0)** : les 100 commits de Cortex et CommitPackFT avec le pilote à graphe (code prêt : `EtatDemandeGraphe`,
+   `code_commits_demonstrations --graphe`), la courbe k en boucle fermée, les 84 tâches du train perdues (rôle de parent sans nom, corrigé,
+   démonstrations non refaites), corrections + renforcement sur le graphe. À takalaya : `node_lines(ids)` (type, rôle, rang, profondeur, comptes,
+   nom en un appel : premier coût du pas) ; arête « même nom » par `resolve_name` / `search_words` pour l'ordre des arguments. **Suite prévue (en
+   pause, décision de l'utilisateur, 2 novembre 01 h 15) : reprise des commits F2, puis F3 (notes et erreurs de P4 propagées, jeu `reflexion-v3`)
+   et F4 (choix de la copie sur les trous).** **M1 et M2 mesurés
    (`2026-11-01-mesures-couverture-familles.md`, `poc/mesures/couverture_code.py`, `familles_commits.py`, 9 tests)** : valeurs neuves
    atteignables sans lettre libre (portée, bibliothèque, copie de forme, message, nom nouveau) **80,4 % dev / 81,6 % test / 78,8 % Cortex
    (seuil 85 % non atteint ; copie « ancrée » 75,5 %)** ; l'irréductible (19,6 %) est à 67 % des chaînes, littéraux édités, commentaires et
