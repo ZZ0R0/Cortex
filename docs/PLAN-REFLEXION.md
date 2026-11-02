@@ -2024,8 +2024,11 @@ CommitPackFT dev 544 / test 1 384 fichiers de ≤ 40 opérations, juge commun (p
   par le masque (`délier` hors du sous-arbre de la version 1 511 refus, `lier … nom` 21) ; (4) le mauvais frère à lire (`install_requires` au lieu
   de `version=` pour « Change version number to '1.0.3' » au `g04m` ; le `g2m` lit `mot_clé#2 version` et réussit en 10 pas : la taille rend
   l'appariement nom du nœud ↔ mot du message).
-- **Courbe k en boucle fermée** (`g04m` 10 époques, 367 tâches) : k = 1 **303** (ordre 1 / 15, remplacement 26 / 33, 9,0 ms par pas), k = 3
-  **305** (ordre 5 / 15, 20 ms en torch), k = 2 et k = 5 : au rapport §4.
+- **Courbe k en boucle fermée** (`g04m` 10 époques, 367 tâches) : k = 1 **303** (ordre 1 / 15, remplacement 26 / 33, 9,0 ms par pas), k = 2
+  **305** (ordre 6 / 15, 10,7 ms), k = 3 **305** (ordre 5 / 15, 20 ms en torch), k = 5 **314** (ordre 4 / 15, remplacement 31 / 33, faute 42 / 82,
+  14,2 ms) : monte avec k de 11 tâches au plus, la faute n'est pas monotone (40 / 33 / 40 / 42) ; le gain sûr est ordre + remplacement entre k = 1
+  et k ≥ 2 ; k = 5 reste sous le `g2m` k = 3 (321). **Pas 5** : les 84 tâches du train perdues refaites (`code-v2-graphe-84`, 74 275 pas de
+  train, 0 exception, vocabulaire identique) ; `g04m` 20 époques : imitation 99,82 % (99,71 sans elles) ; boucle au rapport §4.
 - **Réponse à la question posée** : le pilote à graphe ne fait PAS mieux que le pilote à traits sur les vrais commits ; il fait moins bien en
   conduite, à issue égale (0). Ce qui manque est ce qui manquait à P1 (60 % des valeurs neuves hors du message et du fichier) plus deux
   informations que les traits donnaient et que trois tours de propagation ne retrouvent pas : « cette valeur est déjà là » et « ce nœud est hors

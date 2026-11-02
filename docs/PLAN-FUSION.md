@@ -111,8 +111,10 @@ entraînement.
   du fichier : 115 fichiers sur 331 ; `créer` le même nœud jusqu'à la borne de 80 pas puis `rembobiner` : 743 des 834 fichiers inchangés de
   CommitPackFT), la valeur recopiée est celle en place (89 fichiers : le trait `valeur_actuelle` manque, le graphe ne compare pas les jetons),
   des actions hors de la sous-tâche offertes par le masque (`délier` hors du sous-arbre de la version : 1 511 refus ; `lier … nom` à `au_plus`).
-  Courbe k en boucle fermée (`g04m` 10 époques) : k = 1 303 (ordre 1 / 15), k = 3 305 (ordre 5 / 15), k = 2 / k = 5 au rapport §4. Non fait : les
-  84 tâches du train perdues de `code-v2-graphe`. Conclusion : **le calque de travail propagé ne fait pas mieux que les traits sur les vrais
+  Courbe k en boucle fermée (`g04m` 10 époques) : **303 / 305 / 305 / 314 pour k = 1 / 2 / 3 / 5** (ordre 1 → 4-6 / 15, remplacement 26 → 31 / 33 ;
+  réseau 3,7 → 8,4 ms) : monte avec k de 11 tâches au plus, sous le `g2m` k = 3 (321 : la largeur compte plus). Pas 5 fait : les 84 tâches du
+  train perdues de `code-v2-graphe` refaites (74 275 pas, 0 exception, vocabulaire identique), `g04m` 20 époques réentraîné : imitation 99,82 %
+  (99,71 sans elles), boucle au rapport §4. Conclusion : **le calque de travail propagé ne fait pas mieux que les traits sur les vrais
   commits — il fait moins bien en conduite, à issue égale (0) ; ce qui manque est le même qu'à P1 (valeurs neuves hors du message et du
   fichier) plus deux choses que les traits donnaient et que la propagation ne retrouve pas : « cette valeur est déjà là » et « ce nœud est hors
   de ma sous-tâche » — deux jointures que takalaya peut rendre comme arêtes (`search_words` / `form_key` ; sous-arbre de la version).**

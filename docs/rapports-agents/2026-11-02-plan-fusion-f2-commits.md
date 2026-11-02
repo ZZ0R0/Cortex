@@ -54,9 +54,11 @@ refus ; `lier … nom` sur une fonction déjà nommée : 21) que le masque offre
 parmi des frères (le mot-clé `version=` parmi 14 : il prend le 14ᵉ) ; (5) le coût du pas, 2 à 3 fois celui du typé.
 
 **La courbe k en boucle fermée** (367 tâches fabriquées, `g04m` 10 époques) : k = 1 **303** (ordre 1 / 15, remplacement 26 / 33 ; 9,0 ms par
-pas), k = 2 **305** (ordre 6 / 15, faute 33 / 82 ; 10,7 ms), k = 3 **305** (ordre 5 / 15, faute 40 / 82), k = 5 en cours.
+pas), k = 2 **305** (ordre 6 / 15, faute 33 / 82 ; 10,7 ms), k = 3 **305** (ordre 5 / 15, faute 40 / 82 ; 20 ms en torch), k = 5 **314** (ordre
+4 / 15, faute 42 / 82, remplacement 31 / 33 ; 14,2 ms) — monte avec k de 11 tâches au plus, sous le `g2m` k = 3 (321).
 
-**Non fait** : les 84 tâches du train perdues (`code-v2-graphe` à refaire) ; voir §7.
+**Pas 5, les 84 tâches du train perdues** : démonstrations refaites (74 275 pas de train, vocabulaire identique), `g04m` 20 époques réentraîné :
+imitation 99,82 % (99,71 sans elles) ; boucle fermée : voir §4 (en cours).
 
 ## 1. Les démonstrations des commits en graphe
 
@@ -288,10 +290,16 @@ but → le but → la cible → ses arguments). Les quatre modèles `g04m` (d 48
 | k = 1 | 405 600 | 99,19 % | **303** (dev 143, test 160) | 110 / 110 | 86 / 87 | 26 / 33 | 40 / 40 | 40 / 82 | **1 / 15** | 9,0 | 3,7 |
 | k = 2 | 449 328 | 98,86 % | **305** (dev 145, test 160) | 110 / 110 | 87 / 87 | 29 / 33 | 40 / 40 | 33 / 82 | 6 / 15 | 10,7 | 5,1 |
 | k = 3 (1ᵉʳ nov., torch) | 493 056 | 99,35 % | **305** (152, 153) | 109 / 110 | 86 / 87 | 28 / 33 | 37 / 40 | 40 / 82 | 5 / 15 | 20,1 | 13,4 |
-| k = 5 | 580 512 | 99,25 % | (en cours) | | | | | | | | |
+| k = 5 | 580 512 | 99,25 % | **314** (dev 147, test 167) | 110 / 110 | 87 / 87 | 31 / 33 | 40 / 40 | 42 / 82 | 4 / 15 | 14,2 | 8,4 |
 | k = 3, 20 époques (référence) | 493 056 | 99,71 % | 312 | 110 / 110 | 87 / 87 | 32 / 33 | 40 / 40 | 36 / 82 | 7 / 15 | 10,5 | 5,4 |
+| k = 3, 20 époques, **jeu complété** (pas 5, §3.5) | 493 056 | 99,82 % | (en cours) | | | | | | | | |
 
-k = 1 : 0 action hors du masque, 0 refusée, 1 arrêtée par le temps ; 1 582 s. k = 2 : 0 hors du masque, 3 refusées, 1 arrêtée par le temps ; 717 s. Lecture de k = 1 contre k = 3 : la faute est égale (40 / 82 : la
+k = 1 : 0 action hors du masque, 0 refusée, 1 arrêtée par le temps ; 1 582 s. k = 2 : 0 hors du masque, 3 refusées, 1 arrêtée par le temps ; 717 s.
+k = 5 : 0 hors du masque, 0 refusée, 4 arrêtées par le temps ; 2 220 s. **La courbe à 10 époques : 303, 305, 305, 314 pour k = 1, 2, 3, 5** — elle
+monte avec k, mais de 11 tâches au plus, sur une boucle où une faute se gagne ou se perd au hasard de la recherche (faute 40 / 33 / 40 / 42 : pas
+monotone) ; le gain sûr de k est sur l'ordre et le remplacement entre k = 1 et k ≥ 2 (ordre 1 → 5-6, remplacement 26 → 28-31), là où la valeur
+du but doit atteindre un argument à deux ou trois arêtes. Le coût du réseau suit k : 3,7 / 5,1 / 5,4 / 8,4 ms. k = 5 à 10 époques (314) reste
+sous le `g2m` k = 3 (321) : la largeur (d 128) compte plus que la profondeur de propagation. Lecture de k = 1 contre k = 3 : la faute est égale (40 / 82 : la
 recherche du solveur, pas le réseau), les familles qui demandent de relier la valeur du but à un nœud à deux ou trois arêtes tombent — **l'ordre
 des arguments 5 → 1 / 15** (la valeur `second = depart` est à trois arêtes de l'argument), le remplacement 28 → 26. Le réseau coûte 3,7 ms au
 lieu de 5,4 (k = 3 en numpy) : un tour de moins = 1 ms de moins environ.
