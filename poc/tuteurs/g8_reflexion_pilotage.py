@@ -1301,6 +1301,19 @@ def monde_v3() -> dict:
 # tâches réparation et faute du dev et du test ; l'historique (quels tests cassent quand on mute une fonction qu'ils atteignent) est compté
 # sur les tâches du train.
 
+def entrees_de_trace(trace) -> list[dict]:
+    """Les entrées d'une trace de tests rouges (une par test : exception, message, cadres, point, locales), qu'elle soit déjà une liste
+    (le jeu v3) ou son texte."""
+    if not trace:
+        return []
+    if isinstance(trace, list):
+        return trace
+    try:
+        return ast.literal_eval(trace)
+    except (ValueError, SyntaxError):
+        return []
+
+
 def _sans_parametres(identifiant: str) -> str:
     return identifiant.split("[", 1)[0]
 
@@ -1343,11 +1356,7 @@ def mesurer_r6() -> dict:
 
     def rouges_de(r) -> frozenset:
         noms = {_sans_parametres(r["but"]["nom"])}
-        if r.get("trace"):
-            try:
-                noms |= {_sans_parametres(x["test"]) for x in ast.literal_eval(r["trace"]) if x.get("test")}
-            except (ValueError, SyntaxError):
-                pass
+        noms |= {_sans_parametres(x["test"]) for x in entrees_de_trace(r.get("trace")) if x.get("test")}
         return frozenset(noms)
     vus, casses = collections.Counter(), collections.Counter()
     for r in solveur:
@@ -1466,3 +1475,865 @@ def mesurer_r12() -> dict:
     details["mesure"] = "sous-tâches ouvertes à la racine par le solveur, tâches réussies du dev et du test"
     _ecrire(12, "la décomposition en sous-tâches", mesures, details)
     return {"mesures": mesures, **details}
+
+
+# ═══════════════════════════════ r21 — le carnet d'hypothèses ═══════════════════════════════
+#
+# Une hypothèse est une correction possible de la fonction rouge : (sorte, ligne, détail) — « la comparaison de la ligne 216 doit être
+# `<=` », « la constante 2 de la ligne 216 doit valoir 1 », « l'appel de la ligne 88 a perdu l'argument `mots` au rang 2 ». Le carnet les
+# énumère toutes sur le texte muté (ce que voit le pilote), puis les range par information ÷ coût : chaque hypothèse coûte un `lancer_tests`
+# (le même pour toutes dans une tâche), donc l'ordre est celui de la probabilité, et une hypothèse testée et réfutée sort du carnet. Le rang
+# de la bonne hypothèse est le nombre de `lancer_tests` qu'il faut pour réparer.
+
+INSTANTANE_V3 = DONNEES / "reflexion" / "instantanes"
+
+
+def _qualifies(arbre: ast.AST) -> dict[str, ast.AST]:
+    """Les définitions de fonction d'un module par nom qualifié (« Classe.methode », « f.<locals> » écrit « f.g » comme takalaya)."""
+    sortie: dict[str, ast.AST] = {}
+
+    def visiter(n, pile):
+        for x in ast.iter_child_nodes(n):
+            if isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                sortie.setdefault(".".join(pile + [x.name]), x)
+                visiter(x, pile + [x.name])
+            elif isinstance(x, ast.ClassDef):
+                visiter(x, pile + [x.name])
+            else:
+                visiter(x, pile)
+    visiter(arbre, [])
+    return sortie
+
+
+def texte_mute(tache: dict) -> tuple[str, str] | None:
+    """(texte d'origine, texte muté) du fichier d'une tâche réparation, refait depuis l'instantané du jeu et `reflexion.taches.mutations_de`
+    (la même clé de tirage : même mutation, mêmes octets). Rien si la mutation n'est pas retrouvée."""
+    from reflexion.taches import mutations_de
+    dossier = next(INSTANTANE_V3.glob(f"{json.loads((JEU_REFLEXION / 'resume.json').read_text())['instantané'][:12]}*"))
+    texte = (dossier / tache["fichier"]).read_text(encoding="utf-8")
+    definition = _qualifies(ast.parse(texte)).get(tache["fonction"])
+    if definition is None:
+        return None
+    x = tache["mutation"]
+    for m in mutations_de(texte, definition, f"réparation:{tache['fichier']}:{tache['fonction']}"):
+        if m["sorte"] == x["sorte"] and m["ligne"] == x["ligne"] and m.get("début") == x["début"]:
+            mute = m["preuve"]()
+            return (texte, mute) if mute else None
+    return None
+
+
+def hypotheses(texte: str, fonction: str) -> list[tuple]:
+    """Toutes les corrections d'une fonction qu'une des six sortes de mutation aurait pu casser, sur le texte que voit le pilote.
+
+    Exemple : `return m.group(2) if m else ""` → ("constante", 152, "1"), ("constante", 152, "3"), ("condition_niée", …)… ; un appel
+    `f(a)` dans une fonction aux locales {a, b} → ("argument_supprimé", l, (1, "a")), (1, "b"), (2, "a"), (2, "b").
+    Ce qu'elle fait : rend des clés (sorte, ligne, détail) sans doublon, dans l'ordre du texte.
+    """
+    from reflexion.taches import COMPARAISONS, PRIMAIRES, TEXTE_DE_COMPARAISON, _locales, _noeuds_de_la_fonction
+    arbre = ast.parse(texte)
+    definition = _qualifies(arbre).get(fonction)
+    if definition is None:
+        return []
+    noms = list(dict.fromkeys(_locales(definition) + [n.id for n in _noeuds_de_la_fonction(definition)
+                                                      if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)]))
+    sortie = []
+    for n in _noeuds_de_la_fonction(definition):
+        if isinstance(n, ast.Compare) and len(n.ops) == 1 and type(n.ops[0]) in COMPARAISONS:
+            sortie.append(("comparaison", n.lineno, TEXTE_DE_COMPARAISON[COMPARAISONS[type(n.ops[0])]]))
+        elif isinstance(n, ast.BoolOp) and len(n.values) == 2:
+            sortie.append(("booléen", n.lineno, "or" if isinstance(n.op, ast.And) else "and"))
+        elif isinstance(n, ast.Constant) and type(n.value) is int:
+            sortie.append(("constante", n.lineno, str(n.value + 1)))
+            if n.value >= 1:
+                sortie.append(("constante", n.lineno, str(n.value - 1)))
+        elif isinstance(n, ast.Return) and isinstance(n.value, ast.Name):
+            sortie += [("renvoi", n.value.lineno, y) for y in noms if y != n.value.id]
+        elif isinstance(n, ast.Call) and not any(isinstance(x, ast.Starred) for x in n.args) and not any(k.arg is None for k in n.keywords):
+            for rang in range(1, len(n.args) + 2):
+                sortie += [("argument_supprimé", n.lineno, (rang, y)) for y in noms]
+        if isinstance(n, (ast.If, ast.While)):
+            c = n.test
+            if isinstance(c, ast.UnaryOp) and isinstance(c.op, ast.Not) and isinstance(c.operand, PRIMAIRES):
+                sortie.append(("condition_niée", n.lineno, "retirer not"))
+            elif isinstance(c, PRIMAIRES):
+                sortie.append(("condition_niée", n.lineno, "ajouter not"))
+    return list(dict.fromkeys(sortie))
+
+
+def hypothese_juste(mutation: dict) -> tuple:
+    """La clé de la bonne correction d'une mutation du jeu."""
+    s = mutation["sorte"]
+    if s == "condition_niée":
+        return (s, mutation["ligne"], "retirer not" if mutation["nouveau"] == "not" else "ajouter not")
+    if s == "argument_supprimé":
+        return (s, mutation["ligne"], (mutation["rang"], mutation["nom"]))
+    return (s, mutation["ligne"], mutation["ancien"])
+
+
+def signature_d_erreur(trace: str | None) -> dict:
+    """La signature de l'erreur lue dans la trace du premier test rouge : le type d'exception, la forme du message (nombres → N, chaînes
+    → S), les lignes du fichier fautif citées par la trace.
+
+    Exemple : IndexError « list index out of range », cadre `voisinage.py` l. 216 → {"exception": "IndexError", "forme": "list index
+    out of range", "lignes": {216, 221, 229}}.
+    """
+    entrees = entrees_de_trace(trace)
+    if not entrees:
+        return {"exception": "?", "forme": "?", "lignes": {}}
+    e = entrees[0]
+    forme = re.sub(r"'[^']*'|\"[^\"]*\"", "S", e.get("message") or "")
+    forme = re.sub(r"\d+(\.\d+)?", "N", forme)[:60]
+    lignes: dict[str, set] = collections.defaultdict(set)
+    for x in entrees:
+        for c in (x.get("cadres") or []) + ([x["point"]] if x.get("point") else []):
+            lignes[c.get("fichier", "")].add(c.get("ligne"))
+    mots = set()
+    for x in entrees:
+        mots |= set(re.findall(r"[A-Za-z_][A-Za-z0-9_]*", x.get("message") or ""))
+    return {"exception": e.get("exception") or "?", "forme": forme, "lignes": {k: sorted(v) for k, v in lignes.items()},
+            "mots du message": sorted(mots)}
+
+
+class APrioriDesSortes:
+    """P(sorte de mutation | type d'exception), compté sur les tâches réparation du train, repli sur P(sorte)."""
+
+    def __init__(self, taches: list[dict]):
+        self.par_exception: dict = collections.defaultdict(collections.Counter)
+        for r in taches:
+            sig = signature_d_erreur(r.get("trace"))
+            self.par_exception[sig["exception"]][r["mutation"]["sorte"]] += 1
+            self.par_exception["*"][r["mutation"]["sorte"]] += 1
+
+    def proba(self, exception: str, sorte: str) -> float:
+        c = self.par_exception.get(exception)
+        if not c or sum(c.values()) < 20:
+            c = self.par_exception["*"]
+        return (c[sorte] + 0.5) / (sum(c.values()) + 3.0)
+
+
+def tuteur_carnet(contexte: dict, a_priori: APrioriDesSortes | None = None, variante: str = "a priori + trace",
+                  refutees: Iterable[tuple] = ()) -> list[Option]:
+    """r21 : les hypothèses ouvertes du carnet, la plus probable d'abord (toutes coûtent un `lancer_tests`).
+
+    Exemple : `réparation:…voisinage.py:autre_parente.parente:216:constante:15571` (IndexError, ligne 216 dans la trace) → [("constante",
+    216, "1") 0.21, ("constante", 216, "3") 0.21, …] : les constantes de la ligne citée par la trace d'abord, l'IndexError venant le plus
+    souvent d'une constante au train.
+    Ce qu'elle fait : contexte = {"hypothèses": [...], "signature": signature_d_erreur(...), "fichier": chemin} ; probabilité d'une
+    hypothèse = P(sa sorte | exception) ÷ nombre d'hypothèses de sa sorte, × 8 si sa ligne est citée par la trace ; les réfutées sortent.
+    """
+    hyps = [h for h in contexte["hypothèses"] if h not in set(refutees)]
+    if variante == "ordre du texte":
+        n = len(hyps)
+        return [Option(h, float(n - k), "grammaire") for k, h in enumerate(hyps)]
+    par_sorte = collections.Counter(h[0] for h in hyps)
+    lignes = set(contexte["signature"]["lignes"].get(contexte["fichier"], []))
+    mots_du_message = set(contexte["signature"].get("mots du message", ()))
+    scores = {}
+    for k, h in enumerate(hyps):
+        p = (a_priori.proba(contexte["signature"]["exception"], h[0]) if a_priori else 1.0) / par_sorte[h[0]]
+        if "trace" in variante and h[1] in lignes:
+            p *= 8.0
+        if "message" in variante and h[0] in ("argument_supprimé", "renvoi"):
+            nom = h[2][1] if h[0] == "argument_supprimé" else h[2]
+            if nom in mots_du_message:
+                p *= 8.0
+        scores[h] = p - 1e-12 * k
+    total = sum(scores.values()) or 1.0
+    return [Option(h, s / total, "historique") for h, s in sorted(scores.items(), key=lambda x: -x[1])]
+
+
+def exemples_de_reparation(splits: tuple[str, ...]) -> tuple[list[Exemple], dict]:
+    """Les tâches réparation des côtés demandés, chacune avec son carnet (hypothèses sur le texte muté) et la bonne hypothèse."""
+    bilan = collections.Counter()
+    ex = []
+    for r in trajectoires(["solveur"], ["réparation"]):
+        if r["split"] not in splits:
+            continue
+        bilan["tâches"] += 1
+        textes = texte_mute(r)
+        if textes is None:
+            bilan["mutation non retrouvée"] += 1
+            continue
+        hyps = hypotheses(textes[1], r["fonction"])
+        juste = hypothese_juste(r["mutation"])
+        bilan["bonne hypothèse dans le carnet"] += juste in hyps
+        ex.append(Exemple({"hypothèses": hyps, "signature": signature_d_erreur(r.get("trace")), "fichier": r["fichier"],
+                           "sorte": r["mutation"]["sorte"], "fonction": r["fonction"], "id": r["id"]}, juste, r["id"]))
+    return ex, dict(bilan)
+
+
+def mesurer_r21() -> dict:
+    """r21 : a priori compté sur les réparations du train ; mesure sur celles du dev et du test. Couverture à k = la réparation trouvée en
+    au plus k `lancer_tests` (le carnet retire chaque hypothèse réfutée, donc le rang est le nombre d'essais)."""
+    train = [r for r in trajectoires(["solveur"], ["réparation"]) if r["split"] == "train"]
+    a_priori = APrioriDesSortes(train)
+    ex, bilan = exemples_de_reparation(("dev", "test"))
+    mesures = {
+        "a priori + trace": couverture(lambda c: tuteur_carnet(c, a_priori), ex),
+        "a priori + trace + message (noms cités par le message d'erreur)": couverture(
+            lambda c: tuteur_carnet(c, a_priori, "a priori + trace + message"), ex),
+        "a priori seul": couverture(lambda c: tuteur_carnet(c, a_priori, "a priori"), ex),
+        "trace seule": couverture(lambda c: tuteur_carnet(c, None, "trace"), ex),
+        "témoin naïf : ordre du texte": couverture(lambda c: tuteur_carnet(c, None, "ordre du texte"), ex),
+    }
+    par_sorte = {s: couverture(lambda c: tuteur_carnet(c, a_priori), [e for e in ex if e.contexte["sorte"] == s])
+                 for s in sorted({e.contexte["sorte"] for e in ex})}
+    details = {"comptage": f"{len(train)} réparations du train (P(sorte | exception))", "mesure": bilan,
+               "par sorte (a priori + trace)": par_sorte,
+               "a priori P(sorte | exception), exceptions vues ≥ 20 fois": {
+                   k: dict(v.most_common()) for k, v in a_priori.par_exception.items() if sum(v.values()) >= 20},
+               "note": "coût égal pour toutes les hypothèses d'une tâche (un lancer_tests) : l'ordre information ÷ coût est celui de la "
+                       "probabilité ; l'économie du carnet sur les essais rejoués est mesurée par r22 (55 767 lancer_tests d'un essai déjà "
+                       "testé au test des boucles, 99,7 % au même verdict)"}
+    _ecrire(21, "le carnet d'hypothèses", mesures, details)
+    return {"mesures": mesures, **details, "exemples": ex, "a priori": a_priori}
+
+
+# ═══════════════════════════════ r24 — la leçon tirée d'une réussite ═══════════════════════════════
+#
+# Après une réparation réussie, la règle « signature → sorte de correction » entre au catalogue, à un niveau : cette fonction (fichier et
+# nom qualifié), cette forme d'erreur (exception et forme du message), ce type d'erreur (l'exception seule). On mesure en flux : les tâches
+# du dev et du test passent une à une (ordre des ids : les mutations d'une même fonction se suivent) ; avant chacune, le catalogue propose ;
+# après chacune réussie, la règle est apprise. Le catalogue part des réussites du train (les niveaux forme et type seulement servent d'un
+# fichier à l'autre ; le jeu est partagé par fichier).
+
+class Catalogue:
+    """Le catalogue de leçons : niveau → clé → compte des sortes de correction."""
+
+    NIVEAUX = ("fonction", "forme", "type")
+
+    def __init__(self):
+        self.regles: dict = {n: collections.defaultdict(collections.Counter) for n in self.NIVEAUX}
+        self.total: collections.Counter = collections.Counter()
+
+    @staticmethod
+    def cles(contexte: dict) -> dict:
+        sig = contexte["signature"]
+        return {"fonction": f"{contexte['fichier']}::{contexte['fonction']}", "forme": f"{sig['exception']}|{sig['forme']}",
+                "type": sig["exception"]}
+
+    def apprendre(self, contexte: dict, sorte: str) -> None:
+        for niveau, cle in self.cles(contexte).items():
+            self.regles[niveau][cle][sorte] += 1
+        self.total[sorte] += 1
+
+
+def tuteur_lecon(contexte: dict, catalogue: Catalogue, niveaux: tuple[str, ...] = ("fonction", "forme", "type")) -> list[Option]:
+    """r24 : les sortes de correction que le catalogue propose pour cette signature, du niveau le plus précis qui a une règle au plus
+    général, puis le reste par fréquence.
+
+    Exemple : une 2ᵉ mutation de `voisinage.py::autre_parente.parente` avec IndexError → le niveau « fonction » propose la sorte de la
+    1ʳᵉ (« constante ») ; sinon le niveau « forme » (IndexError | list index out of range) → constante 0.6, argument_supprimé 0.3.
+    """
+    cles = catalogue.cles(contexte)
+    scores: dict[str, float] = {}
+    poids = 1.0
+    for niveau in niveaux:
+        c = catalogue.regles[niveau].get(cles[niveau])
+        if not c:
+            continue
+        total = sum(c.values())
+        for s, v in c.items():
+            scores.setdefault(s, 0.0)
+            scores[s] += poids * v / total
+        poids *= 0.01
+    total = sum(catalogue.total.values()) or 1
+    for s, v in catalogue.total.items():
+        scores[s] = scores.get(s, 0.0) + 1e-6 * v / total
+    return _rangees(scores, "historique")
+
+
+def mesurer_r24() -> dict:
+    """r24 : mesure en flux (voir l'en-tête), pour chaque choix de niveaux ; deux sources de leçons : toutes les réparations réussies du
+    solveur, ou seulement celles que le pilote a réussies lui-même (F3 g2m, P5 g2m, P5 g04m aucun : ce que Cortex apprendrait seul)."""
+    train = [r for r in trajectoires(["solveur"], ["réparation"]) if r["split"] == "train"]
+    flux = sorted((r for r in trajectoires(["solveur"], ["réparation"]) if r["split"] in ("dev", "test")), key=lambda r: r["id"])
+    reussies_pilote = {r["id"] for r in trajectoires(["F3-g2m", "P5-g2m", "P5-g04m-aucun"], ["réparation"]) if r["réussie"]}
+
+    def ctx(r):
+        return {"signature": signature_d_erreur(r.get("trace")), "fichier": r["fichier"], "fonction": r["fonction"]}
+    mesures, details = {}, {}
+    for source in ("solveur", "pilote"):
+        for niveaux in (("forme", "type"), ("fonction", "forme", "type"), ("fonction",), ("forme",), ("type",)):
+            cat = Catalogue()
+            for r in train:
+                cat.apprendre(ctx(r), r["mutation"]["sorte"])
+            ex_flux = []
+            rangs = []
+            for r in flux:
+                c = ctx(r)
+                options = tuteur_lecon(c, cat, niveaux)
+                ex_flux.append(Exemple(c, r["mutation"]["sorte"], r["id"]))
+                rangs.append(options)
+                if source == "solveur" or r["id"] in reussies_pilote:
+                    cat.apprendre(c, r["mutation"]["sorte"])
+            it = iter(rangs)
+            nom = f"leçons du {source} · niveaux {' → '.join(niveaux)}"
+            mesures[nom] = couverture(lambda c, it=it: next(it), ex_flux, ks=(1, 2, 3))
+    cat = Catalogue()
+    for r in train:
+        cat.apprendre(ctx(r), r["mutation"]["sorte"])
+    naif = _rangees(dict(cat.total), "historique")
+    mesures["témoin naïf : fréquence des sortes au train"] = couverture(lambda c: naif, [Exemple(ctx(r), r["mutation"]["sorte"]) for r in flux],
+                                                                       ks=(1, 2, 3))
+    details["flux"] = f"{len(flux)} réparations du dev et du test, dans l'ordre des ids ; catalogue initial : {len(train)} réussites du train"
+    details["réussies par le pilote dans le flux (F3 g2m, P5 g2m, P5 g04m aucun)"] = len(reussies_pilote)
+    _ecrire(24, "la leçon tirée d'une réussite", mesures, details)
+    return {"mesures": mesures, **details}
+
+
+# ═══════════════════════════════ r8 — explorer ou agir ═══════════════════════════════
+#
+# Le tuteur lit la liste d'options d'un autre tuteur (ici le carnet r21 : les corrections d'une réparation, avec leur probabilité) et
+# offre trois options : « agir » (essayer la première, un `lancer_tests`), « essayer K » (les K premières, K `lancer_tests`), « demander »
+# (la liste est trop plate). L'attendu : « agir » si la première est juste, « essayer K » si la juste est parmi les K premières, sinon
+# « demander ». Les seuils sur la probabilité de tête et la masse des K premières sont choisis sur le dev, mesurés sur le test.
+
+K_ESSAIS = 5
+
+
+def decision_attendue(options: list[Option], attendu, k: int = K_ESSAIS) -> str:
+    rang = next((i for i, o in enumerate(options) if o.valeur == attendu), None)
+    if rang == 0:
+        return "agir"
+    if rang is not None and rang < k:
+        return f"essayer {k}"
+    return "demander"
+
+
+def tuteur_explorer_ou_agir(contexte: dict, seuils: tuple[float, float], k: int = K_ESSAIS) -> list[Option]:
+    """r8 : agir, essayer K, ou demander, d'après la forme de la liste d'options reçue.
+
+    Exemple : carnet [0.62, 0.08, 0.05, …] → tête 0.62 ≥ 0.5 → [agir, essayer 5, demander] ; carnet plat [0.02 × 50] → masse des 5
+    premières 0.1 < 0.3 → [demander, essayer 5, agir].
+    Ce qu'elle fait : contexte = {"options": [Option…]} (rangées) ; seuils = (tête minimale pour agir, masse minimale des K pour essayer).
+    """
+    ps = [o.score for o in contexte["options"]]
+    tete = ps[0] if ps else 0.0
+    masse = sum(ps[:k])
+    if tete >= seuils[0]:
+        ordre = ["agir", f"essayer {k}", "demander"]
+    elif masse >= seuils[1]:
+        ordre = [f"essayer {k}", "agir", "demander"]
+    else:
+        ordre = ["demander", f"essayer {k}", "agir"]
+    return [Option(x, float(3 - i), "état") for i, x in enumerate(ordre)]
+
+
+def mesurer_r8() -> dict:
+    """r8 : sur les carnets r21 des réparations ; seuils choisis sur le dev (exactitude), mesurés sur le test ; témoins : une décision
+    constante. Bilan : réparations trouvées et `lancer_tests` dépensés par politique."""
+    train = [r for r in trajectoires(["solveur"], ["réparation"]) if r["split"] == "train"]
+    a_priori = APrioriDesSortes(train)
+    ex, _ = exemples_de_reparation(("dev", "test"))
+    split = {r["id"]: r["split"] for r in trajectoires(["solveur"], ["réparation"])}
+    lignes = []
+    for e in ex:
+        options = tuteur_carnet(e.contexte, a_priori)
+        lignes.append((split[e.provenance], {"options": options}, decision_attendue(options, e.attendu)))
+    dev = [(c, a) for s, c, a in lignes if s == "dev"]
+    test = [(c, a) for s, c, a in lignes if s == "test"]
+    grille = [(a, b) for a in (0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 1.01) for b in (0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 1.01)]
+
+    def exactitude(seuils, donnees):
+        return sum(tuteur_explorer_ou_agir(c, seuils)[0].valeur == a for c, a in donnees) / max(1, len(donnees))
+    seuils = max(grille, key=lambda s: (exactitude(s, dev), -s[0]))
+    mesures = {f"seuils du dev (tête ≥ {seuils[0]}, masse des {K_ESSAIS} ≥ {seuils[1]})": couverture(
+        lambda c: tuteur_explorer_ou_agir(c, seuils), [Exemple(c, a) for c, a in test], ks=(1, 2))}
+    for constante in ("agir", f"essayer {K_ESSAIS}", "demander"):
+        mesures[f"témoin : toujours « {constante} »"] = couverture(
+            lambda c, x=constante: [Option(x, 1.0, "état")], [Exemple(c, a) for c, a in test], ks=(1, 2))
+
+    def bilan(politique):
+        trouvees, tests, demandes = 0, 0, 0
+        for c, a in test:
+            d = politique(c)
+            if d == "agir":
+                tests += 1
+                trouvees += a == "agir"
+            elif d.startswith("essayer"):
+                rang = {"agir": 1}.get(a)
+                # avec un carnet, on s'arrête au premier vert : on paie le rang de la juste si elle est dans les K, sinon K
+                if a == "agir":
+                    tests += 1
+                    trouvees += 1
+                elif a.startswith("essayer"):
+                    tests += K_ESSAIS            # majorant : le rang exact n'est pas gardé ici
+                    trouvees += 1
+                else:
+                    tests += K_ESSAIS
+                del rang
+            else:
+                demandes += 1
+        return {"réparations trouvées": trouvees, "lancer_tests (majorant)": tests, "questions": demandes, "tâches": len(test)}
+    details = {"seuils choisis sur le dev": seuils, "exactitude dev": round(exactitude(seuils, dev), 4),
+               "attendus au test": dict(collections.Counter(a for _, a in test)),
+               "bilan au test": {"tuteur": bilan(lambda c: tuteur_explorer_ou_agir(c, seuils)[0].valeur),
+                                 "toujours agir": bilan(lambda c: "agir"), f"toujours essayer {K_ESSAIS}": bilan(lambda c: f"essayer {K_ESSAIS}")},
+               "liste lue": "le carnet r21 (a priori + trace)"}
+    _ecrire(8, "explorer ou agir", mesures, details)
+    return {"mesures": mesures, **details}
+
+
+# ═══════════════════════════════ r10 — ce qu'il faut noter ═══════════════════════════════
+#
+# Au moment où une trajectoire réussie prend une note `valeur_retenue`, quelles valeurs de la fenêtre noter ? L'attendu : les valeurs de la
+# note que la trajectoire écrit plus tard (dans une opération). Le tuteur range les valeurs lisibles dans la fenêtre (citations « … »,
+# valeurs d'attributs `clé=valeur`, nombres, identifiants, opérateurs), par la part de leur (section, sorte) qui a été notée puis écrite
+# dans les trajectoires du train.
+
+_SECTION = re.compile(r"^([A-ZÀÂÉÈÊÎÔÛÇŒ][A-ZÀÂÉÈÊÎÔÛÇŒ ]+?)(?:\s|$)")
+_OPERATEURS = {"==", "!=", "<", "<=", ">", ">=", "and", "or", "not", "is", "in", "+", "-", "*", "/"}
+
+
+def candidats_de_fenetre(fenetre: str) -> list[tuple[str, str, str]]:
+    """Les valeurs lisibles d'une fenêtre, sans doublon, dans l'ordre : (valeur, section, sorte).
+
+    Exemple : « TÂCHE\\n  0 ajouter le paramètre « strict » (mot-clé seul, sans défaut) à #19818 … » → ("strict", "TÂCHE", "citation"),
+    ("ajouter", "TÂCHE", "identifiant"), … ; « NŒUD\\n#210975 littéral « 2 » …\\n  attributs : sorte=int, texte=2 » → ("2", "NŒUD",
+    "citation"), ("int", "NŒUD", "attribut"), …
+    """
+    sortie, vus, section = [], set(), "?"
+    for ligne in fenetre.splitlines():
+        m = _SECTION.match(ligne)
+        if m and not ligne.startswith(" "):
+            section = m.group(1).strip()
+        morceaux = [(x.strip(), "citation") for x in re.findall(r"«\s*([^»]*?)\s*»", ligne)]
+        morceaux += [(v.strip('",'), "attribut") for _, v in re.findall(r"([\w#]+)=(\"[^\"]*\"|[^\s,]+)", ligne)]
+        for j in re.findall(r"[^\W\d]\w*|\d+|==|!=|<=|>=|[<>+\-*/]", re.sub(r"#\d+", " ", ligne)):
+            morceaux.append((j, "opérateur" if j in _OPERATEURS else ("nombre" if j.isdigit() else "identifiant")))
+        for v, sorte in morceaux:
+            if v and (v, section) not in vus:
+                vus.add((v, section))
+                sortie.append((v, section, sorte))
+    return sortie
+
+
+def valeurs_a_noter(pas: list[dict], i: int) -> set[str]:
+    """Les valeurs de la note du pas i (sauf `fonction_fautive`) que la trajectoire écrit plus tard dans une opération."""
+    valeurs = {v.strip('"') for k, v in _PAIRE.findall(pas[i]["action"]) if k != "fonction_fautive" and not k.startswith("#")}
+    plus_tard = " ".join(p["action"] for p in pas[i + 1:] if p["action"].startswith("<op>"))
+    ecrites = {v.strip('"') for _, v in _PAIRE.findall(plus_tard)} | set(re.findall(r"[A-Za-z_][A-Za-z0-9_]*|\d+", plus_tard))
+    return {v for v in valeurs if v in ecrites}
+
+
+def tuteur_a_noter(contexte: dict, parts: dict | None = None) -> list[Option]:
+    """r10 : les valeurs de la fenêtre à noter, la plus souvent notée-puis-écrite d'abord.
+
+    Exemple : la fenêtre du pas 0 de `paramètre:poc/code_python/convention.py:valeur_en_texte` → [« strict » (TÂCHE, citation) 0.5,
+    False (TÂCHE, identifiant) 0.4, …] ; attendu {strict, False} (la note `nom=strict valeur=False`, écrite ensuite par `créer`).
+    Ce qu'elle fait : contexte = {"candidats": candidats_de_fenetre(...)} ; score = part de (section, sorte) au train, puis l'ordre.
+    """
+    cands = contexte["candidats"]
+    n = len(cands)
+    if parts is None:
+        return [Option(v, float(n - k), "état") for k, (v, _, _) in enumerate(cands)]
+    scores: dict[str, float] = {}
+    famille = contexte.get("famille", "*")
+    for k, (v, section, sorte) in enumerate(cands):
+        s = parts.get((famille, section, sorte), parts.get(("*", section, sorte), 0.0)) - 1e-6 * k
+        scores[v] = max(scores.get(v, -1.0), s)
+    return _rangees(scores, "historique")
+
+
+def _pas_de_note(split: str):
+    for ligne in gzip.open(JEU_REFLEXION / f"{split}.jsonl.gz", "rt", encoding="utf-8"):
+        r = json.loads(ligne)
+        if r["verdict"] != "fait":
+            continue
+        for i, p in enumerate(r["pas"]):
+            if p["action"].startswith("noter valeur_retenue"):
+                attendu = valeurs_a_noter(r["pas"], i)
+                if attendu:
+                    yield r, candidats_de_fenetre(p.get("fenêtre") or ""), frozenset(attendu)
+
+
+def mesurer_r10() -> dict:
+    """r10 : parts comptées sur les notes du train, mesure sur celles du dev et du test (chaque note `valeur_retenue` dont une valeur est
+    écrite plus tard)."""
+    vus, notes = collections.Counter(), collections.Counter()
+    for r, cands, attendu in _pas_de_note("train"):
+        for v, section, sorte in cands:
+            for cle in ((r["famille"], section, sorte), ("*", section, sorte)):
+                vus[cle] += 1
+                notes[cle] += v in attendu
+    parts = {k: (notes[k] + 0.1) / (vus[k] + 1.0) for k in vus}
+    parts_sans_famille = {("*",) + k[1:]: v for k, v in parts.items() if k[0] == "*"}
+    ex = [Exemple({"candidats": cands, "famille": r["famille"]}, attendu, r["id"])
+          for split in ("dev", "test") for r, cands, attendu in _pas_de_note(split)]
+    egal = lambda o, attendu: o in attendu  # noqa: E731
+    mesures = {"parts (famille, section, sorte) du train": couverture(lambda c: tuteur_a_noter(c, parts), ex, egal=egal),
+               "parts (section, sorte) du train, sans la famille": couverture(lambda c: tuteur_a_noter(c, parts_sans_famille), ex, egal=egal),
+               "témoin naïf : les valeurs de la fenêtre dans l'ordre": couverture(lambda c: tuteur_a_noter(c), ex, egal=egal)}
+    for fam in sorted({e.contexte["famille"] for e in ex}):
+        sous = [e for e in ex if e.contexte["famille"] == fam]
+        mesures[f"{fam} · parts du train"] = couverture(lambda c: tuteur_a_noter(c, parts), sous, egal=egal)
+    details = {"comptage": f"notes valeur_retenue du train ({sum(vus.values())} candidats vus)",
+               "mesure": f"{len(ex)} notes du dev et du test dont une valeur est écrite plus tard",
+               "parts les plus hautes (famille, section, sorte)": {" · ".join(k): round(v, 3) for k, v in
+                                                          sorted(parts.items(), key=lambda x: -x[1])[:15] if vus[k] >= 20}}
+    _ecrire(10, "ce qu'il faut noter", mesures, details)
+    return {"mesures": mesures, **details}
+
+
+# ═══════════════════════════════ r23 — les invariants ═══════════════════════════════
+#
+# Une propriété qu'un résultat doit tenir, vérifiable sans connaître la bonne valeur : sortie triée, longueur, aller-retour
+# `charger(sauver(x)) == x`, idempotence `f(f(x)) == f(x)`, appartenance, type, booléen, absence (`is None`)… Le tuteur propose, pour une
+# fonction, les sortes d'invariant à vérifier. L'attendu : les sortes que les tests de `poc/tests/` écrivent vraiment pour cette fonction
+# (chaque `assert` qui l'appelle, classé). Comptes sur les fonctions des fichiers du train (partage du jeu par fichier), mesure sur le dev
+# et le test.
+
+def sorte_d_assertion(test: ast.AST) -> str:
+    """La sorte d'invariant d'une expression `assert`.
+
+    Exemple : `assert charger(sauver(x)) == x` → « aller-retour » ; `assert sorted(r) == r` → « tri » ; `assert len(r) == 3` → « longueur » ;
+    `assert est_date("1990")` → « booléen » ; `assert f(2) == 1` → « valeur attendue ».
+    """
+    if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
+        return "booléen"
+    if isinstance(test, ast.Call):
+        nom = test.func.id if isinstance(test.func, ast.Name) else (test.func.attr if isinstance(test.func, ast.Attribute) else "")
+        return "type" if nom == "isinstance" else ("tous / un" if nom in ("all", "any") else "booléen")
+    if isinstance(test, ast.BoolOp):
+        return "conjonction"
+    if not isinstance(test, ast.Compare):
+        return "autre"
+    op, gauche, droite = test.ops[0], test.left, test.comparators[0]
+    texte = ast.dump(test)
+    if isinstance(op, (ast.In, ast.NotIn)):
+        return "appartenance"
+    if isinstance(op, (ast.Is, ast.IsNot)):
+        return "absence (None)" if isinstance(droite, ast.Constant) and droite.value is None else "identité"
+    if "approx" in texte:
+        return "approché"
+    if isinstance(op, (ast.Lt, ast.LtE, ast.Gt, ast.GtE)):
+        return "borne"
+    if "id='sorted'" in texte:
+        return "tri"
+    if "id='len'" in texte:
+        return "longueur"
+    if isinstance(gauche, ast.Call) and isinstance(droite, ast.Call) and ast.dump(gauche) == ast.dump(droite):
+        return "déterminisme"
+    for a, b in ((gauche, droite), (droite, gauche)):
+        if isinstance(a, ast.Call) and a.args and isinstance(a.args[0], ast.Call):
+            interne = a.args[0]
+            if ast.dump(interne.func) == ast.dump(a.func):
+                return "idempotence"
+            if isinstance(b, (ast.Name, ast.Attribute, ast.Subscript)):
+                return "aller-retour"
+    if isinstance(droite, (ast.Constant, ast.List, ast.Tuple, ast.Dict, ast.Set)) or isinstance(gauche, (ast.Constant, ast.List,
+                                                                                                         ast.Tuple, ast.Dict, ast.Set)):
+        return "valeur attendue"
+    return "égalité entre expressions"
+
+
+def _nom_appele(c: ast.Call) -> str | None:
+    return c.func.id if isinstance(c.func, ast.Name) else (c.func.attr if isinstance(c.func, ast.Attribute) else None)
+
+
+def invariants_des_tests(dossier: Path) -> tuple[dict, dict]:
+    """(fonction → compte des sortes d'invariant de ses tests, fonction → traits), lus dans `poc/` de l'instantané. Une fonction est
+    désignée par son nom quand ce nom n'est défini qu'une fois hors des tests (sinon l'appel est ambigu et écarté)."""
+    defs: dict[str, list] = collections.defaultdict(list)
+    for chemin in sorted((dossier / "poc").rglob("*.py")):
+        rel = str(chemin.relative_to(dossier))
+        if rel.startswith("poc/tests/") or "/data/" in rel:
+            continue
+        try:
+            arbre = ast.parse(chemin.read_text(encoding="utf-8"))
+        except (SyntaxError, UnicodeDecodeError):
+            continue
+        for n in ast.walk(arbre):
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and not n.name.startswith("_"):
+                retour = ast.unparse(n.returns) if n.returns else "∅"
+                defs[n.name].append({"fichier": rel, "retour": retour.split("[")[0].split(" ")[0],
+                                     "paramètres": min(3, len(n.args.args) - (1 if n.args.args and n.args.args[0].arg == "self" else 0))})
+    uniques = {nom: d[0] for nom, d in defs.items() if len(d) == 1}
+    invariants: dict[str, collections.Counter] = collections.defaultdict(collections.Counter)
+    for chemin in sorted((dossier / "poc" / "tests").glob("test_*.py")):
+        try:
+            arbre = ast.parse(chemin.read_text(encoding="utf-8"))
+        except (SyntaxError, UnicodeDecodeError):
+            continue
+        for test in ast.walk(arbre):
+            if not isinstance(test, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            # les variables du test qui portent le résultat d'une fonction du projet : `r = charger(x)` puis `assert len(r) == 3`
+            porteuses: dict[str, set] = collections.defaultdict(set)
+            for n in ast.walk(test):
+                if isinstance(n, ast.Assign):
+                    appelees = {_nom_appele(c) for c in ast.walk(n.value) if isinstance(c, ast.Call) and _nom_appele(c) in uniques}
+                    for cible in n.targets:
+                        for x in ast.walk(cible):
+                            if isinstance(x, ast.Name):
+                                porteuses[x.id] |= appelees
+            for n in ast.walk(test):
+                if isinstance(n, ast.Assert):
+                    morceaux = n.test.values if isinstance(n.test, ast.BoolOp) and isinstance(n.test.op, ast.And) else [n.test]
+                    for m in morceaux:
+                        sorte = sorte_d_assertion(m)
+                        fonctions = {_nom_appele(c) for c in ast.walk(m) if isinstance(c, ast.Call) and _nom_appele(c) in uniques}
+                        fonctions |= {f for x in ast.walk(m) if isinstance(x, ast.Name) for f in porteuses.get(x.id, ())}
+                        for f in fonctions:
+                            invariants[f][sorte] += 1
+                elif isinstance(n, ast.With) and any("raises" in ast.unparse(i.context_expr) for i in n.items):
+                    for c in ast.walk(n):
+                        if isinstance(c, ast.Call) and _nom_appele(c) in uniques:
+                            invariants[_nom_appele(c)]["exception"] += 1
+    return dict(invariants), uniques
+
+
+def traits_de_fonction(nom: str, info: dict) -> dict:
+    """Les traits d'une fonction qui orientent ses invariants : l'annotation de retour, le premier mot du nom, le nombre de paramètres.
+
+    Exemple : `est_date(texte: str) -> bool` → {"retour": "bool", "premier mot": "est", "paramètres": 1}.
+    """
+    return {"retour": info["retour"], "premier mot": nom.split("_")[0].lower(), "paramètres": info["paramètres"]}
+
+
+class ComptesDInvariants:
+    def __init__(self, exemples: list[tuple[dict, set]]):
+        self.par_trait: dict = collections.defaultdict(collections.Counter)
+        self.n_trait: collections.Counter = collections.Counter()
+        self.total: collections.Counter = collections.Counter()
+        self.n = 0
+        for traits, sortes in exemples:
+            self.n += 1
+            self.total.update(sortes)
+            for k, v in traits.items():
+                self.n_trait[(k, v)] += 1
+                self.par_trait[(k, v)].update(sortes)
+
+    def scores(self, traits: dict) -> dict[str, float]:
+        """P(sorte | trait) moyennée sur les traits assez vus (≥ 5 fonctions), repli sur P(sorte)."""
+        sortie = {}
+        for s in self.total:
+            parts = [(self.par_trait[(k, v)][s] + 0.1) / (self.n_trait[(k, v)] + 1) for k, v in traits.items() if self.n_trait[(k, v)] >= 5]
+            sortie[s] = (sum(parts) / len(parts)) if parts else self.total[s] / max(1, self.n)
+        return sortie
+
+
+def tuteur_invariants(contexte: dict, comptes: ComptesDInvariants, naif: bool = False) -> list[Option]:
+    """r23 : les sortes d'invariant à vérifier pour une fonction, la plus probable d'abord.
+
+    Exemple : `est_jour(texte) -> bool` → [booléen 0.9, valeur attendue 0.4, …] ; `charger_jeu(chemin) -> list` → [valeur attendue,
+    longueur, appartenance, …].
+    """
+    if naif:
+        return _rangees({s: v for s, v in comptes.total.items()}, "historique")
+    return _rangees(comptes.scores(contexte["traits"]), "historique")
+
+
+def mesurer_r23() -> dict:
+    from reflexion.taches import partage
+    resume = json.loads((JEU_REFLEXION / "resume.json").read_text(encoding="utf-8"))
+    dossier = next(INSTANTANE_V3.glob(f"{resume['instantané'][:12]}*"))
+    invariants, uniques = invariants_des_tests(dossier)
+    lignes = [(nom, traits_de_fonction(nom, uniques[nom]), set(c), partage(uniques[nom]["fichier"])) for nom, c in invariants.items()]
+    comptes = ComptesDInvariants([(t, s) for _, t, s, cote in lignes if cote == "train"])
+    ex = [Exemple({"traits": t, "nom": nom}, frozenset(s), nom) for nom, t, s, cote in lignes if cote != "train"]
+    egal = lambda o, attendu: o in attendu  # noqa: E731
+    mesures = {"P(sorte | traits) du train": couverture(lambda c: tuteur_invariants(c, comptes), ex, ks=(1, 3, 5), egal=egal),
+               "témoin naïf : fréquence des sortes au train": couverture(lambda c: tuteur_invariants(c, comptes, naif=True), ex,
+                                                                        ks=(1, 3, 5), egal=egal)}
+    # les propriétés seules : sans les assertions qui demandent la valeur exacte (ce qu'un invariant ne connaît pas)
+    exactes = {"valeur attendue", "égalité entre expressions", "autre", "conjonction"}
+    comptes_p = ComptesDInvariants([(t, s - exactes) for _, t, s, cote in lignes if cote == "train" and s - exactes])
+    ex_p = [Exemple(e.contexte, e.attendu - exactes, e.provenance) for e in ex if e.attendu - exactes]
+    mesures["propriétés seules (sans « valeur attendue ») · P(sorte | traits)"] = couverture(
+        lambda c: tuteur_invariants(c, comptes_p), ex_p, ks=(1, 3, 5), egal=egal)
+    mesures["propriétés seules · témoin naïf"] = couverture(lambda c: tuteur_invariants(c, comptes_p, naif=True), ex_p, ks=(1, 3, 5),
+                                                           egal=egal)
+
+    # rappel : part des sortes attendues d'une fonction couvertes par les 3 premières options
+    def rappel(naif):
+        r = [len({o.valeur for o in tuteur_invariants(e.contexte, comptes, naif)[:3]} & e.attendu) / len(e.attendu) for e in ex]
+        return round(statistics.fmean(r), 4) if r else 0.0
+    details = {"fonctions testées (nom unique hors des tests)": len(lignes), "comptage": f"{sum(c == 'train' for *_, c in lignes)} fonctions du train",
+               "mesure": f"{len(ex)} fonctions du dev et du test",
+               "rappel moyen des sortes attendues dans les 3 premières (tuteur, témoin)": [rappel(False), rappel(True)],
+               "sortes au train": dict(comptes.total.most_common())}
+    _ecrire(23, "les invariants", mesures, details)
+    return {"mesures": mesures, **details}
+
+
+# ═══════════════════════════════ r26 — le relecteur ═══════════════════════════════
+#
+# Une remarque de relecture est un défaut qu'un relecteur signale sur un fichier : un import inutilisé, une variable jamais lue, une
+# fonction publique sans docstring, un `except:` nu, `== None`, un `print`, une f-chaîne sans champ, un défaut mutable, une ligne de plus de
+# 79 caractères, des espaces en fin de ligne, `type(x) ==`, un natif masqué (`list = …`), un alias de unittest périmé (`assertEquals`).
+# Le relecteur détecte les remarques du fichier ; il range leurs sortes par la part des fichiers où cette sorte, présente, a été soldée par
+# le commit (comptée sur CommitPackFT train). L'attendu : les sortes qu'un vrai commit du dev ou du test solde (présentes avant, en moins
+# après).
+
+NATIFS_MASQUABLES = {"list", "dict", "str", "id", "type", "input", "file", "max", "min", "sum", "len", "filter", "map", "set", "object",
+                     "bytes", "format", "hash", "iter", "next", "range", "vars", "dir", "all", "any"}
+ALIAS_PERIMES = {"assertEquals", "assertNotEquals", "assert_", "failUnless", "failIf", "assertItemsEqual", "assertRegexpMatches"}
+
+
+def remarques(texte: str, chemin: str = "") -> collections.Counter:
+    """Les remarques de relecture d'un fichier Python : un compte par (sorte, clé). Rien si le fichier ne se lit pas.
+
+    Exemple : « import os\\nimport sys\\nprint(sys.argv)\\n » → {(import inutilisé, os): 1, (print, print(sys.argv)): 1}.
+    """
+    import warnings
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            arbre = ast.parse(texte)
+    except (SyntaxError, ValueError):
+        return collections.Counter()
+    r: collections.Counter = collections.Counter()
+    lus = {n.id for n in ast.walk(arbre) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)}
+    lus |= {n.value.id for n in ast.walk(arbre) if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name)}
+    a_all = any(isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "__all__" for t in n.targets) for n in arbre.body)
+    if not chemin.endswith("__init__.py") and not a_all:
+        for n in arbre.body:
+            if isinstance(n, (ast.Import, ast.ImportFrom)):
+                for a in n.names:
+                    nom = (a.asname or a.name).split(".")[0]
+                    if nom != "*" and nom not in lus and not (isinstance(n, ast.ImportFrom) and n.module == "__future__"):
+                        r[("import inutilisé", nom)] += 1
+    for n in ast.walk(arbre):
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            charges = {x.id for x in ast.walk(n) if isinstance(x, ast.Name) and isinstance(x.ctx, ast.Load)}
+            declares = {x for g in ast.walk(n) if isinstance(g, (ast.Global, ast.Nonlocal)) for x in g.names}
+            for x in ast.walk(n):
+                if isinstance(x, ast.Assign) and len(x.targets) == 1 and isinstance(x.targets[0], ast.Name):
+                    v = x.targets[0].id
+                    if v not in charges and v not in declares and not v.startswith("_"):
+                        r[("variable inutilisée", f"{n.name}:{v}")] += 1
+            if any(isinstance(d, (ast.List, ast.Dict, ast.Set)) for d in n.args.defaults + n.args.kw_defaults if d is not None):
+                r[("défaut mutable", n.name)] += 1
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and not n.name.startswith("_") \
+                and ast.get_docstring(n) is None:
+            r[("docstring absente", n.name)] += 1
+        elif isinstance(n, ast.ExceptHandler) and n.type is None:
+            r[("except nu", "")] += 1
+        elif isinstance(n, ast.Compare) and any(isinstance(o, (ast.Eq, ast.NotEq)) for o in n.ops) and \
+                any(isinstance(c, ast.Constant) and c.value is None for c in n.comparators):
+            r[("== None", ast.unparse(n)[:60])] += 1
+        elif isinstance(n, ast.Compare) and isinstance(n.left, ast.Call) and _nom_appele(n.left) == "type":
+            r[("type(x) ==", ast.unparse(n)[:60])] += 1
+        elif isinstance(n, ast.Call) and _nom_appele(n) == "print" and isinstance(n.func, ast.Name):
+            r[("print", ast.unparse(n)[:60])] += 1
+        elif isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr in ALIAS_PERIMES:
+            r[("alias de unittest périmé", n.func.attr)] += 1
+        elif isinstance(n, ast.JoinedStr) and not any(isinstance(v, ast.FormattedValue) for v in n.values):
+            r[("f-chaîne sans champ", ast.unparse(n)[:60])] += 1
+        elif isinstance(n, ast.Assign):
+            for t in n.targets:
+                if isinstance(t, ast.Name) and t.id in NATIFS_MASQUABLES:
+                    r[("natif masqué", t.id)] += 1
+    for ligne in texte.splitlines():
+        if len(ligne) > 79:
+            r[("ligne de plus de 79 caractères", ligne.strip()[:60])] += 1
+        if ligne != ligne.rstrip():
+            r[("espaces en fin de ligne", ligne.strip()[:60])] += 1
+    return r
+
+
+def sortes_soldees(avant: collections.Counter, apres: collections.Counter) -> set[str]:
+    """Les sortes de remarque qu'un commit solde : une clé dont le compte baisse."""
+    return {sorte for (sorte, cle), n in avant.items() if apres.get((sorte, cle), 0) < n}
+
+
+MOTS_DE_RELECTURE = {"import inutilisé": ("unused", "import"), "variable inutilisée": ("unused", "variable"),
+                     "docstring absente": ("docstring", "doc"), "except nu": ("except", "bare"), "== None": ("none", "pep8"),
+                     "print": ("print", "debug"), "ligne de plus de 79 caractères": ("pep8", "line", "long", "flake8", "lint"),
+                     "espaces en fin de ligne": ("whitespace", "trailing", "pep8", "flake8"), "alias de unittest périmé": ("deprecat", "assert"),
+                     "f-chaîne sans champ": ("f-string", "fstring"), "défaut mutable": ("mutable", "default"), "type(x) ==": ("isinstance",),
+                     "natif masqué": ("shadow", "builtin")}
+
+
+def tuteur_relecteur(contexte: dict, parts: dict, variante: str = "comptes") -> list[Option]:
+    """r26 : les sortes de remarque présentes dans le fichier, la plus souvent soldée d'abord.
+
+    Exemple : un fichier avec 3 imports inutilisés, 40 lignes longues, une docstring absente, message « Remove unused imports » → [import
+    inutilisé (part 0.31 × mots du message), ligne de plus de 79 caractères 0.12, docstring absente 0.04].
+    Ce qu'elle fait : contexte = {"remarques": Counter, "message": str} ; « comptes » : la part du train ; « + message » : ×10 quand un mot
+    du message nomme la sorte ; « témoin » : les sortes présentes par nombre de remarques.
+    """
+    presentes = collections.Counter(s for (s, _), n in contexte["remarques"].items() for _ in range(n))
+    if variante == "témoin":
+        return _rangees(dict(presentes), "grammaire")
+    message = (contexte.get("message") or "").lower()
+    scores = {}
+    for s, n in presentes.items():
+        p = parts.get(s, 0.01) + 1e-6 * n
+        if "message" in variante and any(m in message for m in MOTS_DE_RELECTURE.get(s, ())):
+            p *= 10
+        scores[s] = p
+    return _rangees(scores, "historique")
+
+
+def mesurer_r26(train_max: int = 8000) -> dict:
+    """r26 : parts comptées sur `train_max` fichiers de CommitPackFT train (les premiers numéros du partage), mesure sur tout le dev et le
+    test (partage par dépôt) ; exemples = fichiers dont le commit solde au moins une remarque."""
+    partage = json.loads((DONNEES / "jeux" / "temoin" / "partage-commitpackft-20261101.json").read_text(encoding="utf-8"))
+    cotes = {n: "train" for n in partage["train"][:train_max]}
+    cotes.update({n: "dev" for n in partage["dev"]})
+    cotes.update({n: "test" for n in partage["test"]})
+    vus, soldes = collections.Counter(), collections.Counter()
+    ex = []
+    bilan = collections.Counter()
+    with open(DONNEES / "jeux" / "code" / "commitpackft" / "data.jsonl", encoding="utf-8") as f:
+        for numero, ligne in enumerate(f):
+            cote = cotes.get(numero)
+            if cote is None:
+                continue
+            d = json.loads(ligne)
+            avant, apres = remarques(d["old_contents"], d["new_file"]), remarques(d["new_contents"], d["new_file"])
+            if not avant:
+                continue
+            soldees = sortes_soldees(avant, apres)
+            bilan[f"{cote} · fichiers avec remarques"] += 1
+            if cote == "train":
+                for s in {s for s, _ in avant}:
+                    vus[s] += 1
+                    soldes[s] += s in soldees
+            elif soldees:
+                bilan[f"{cote} · fichiers dont le commit solde une remarque"] += 1
+                ex.append(Exemple({"remarques": avant, "message": d.get("message") or d.get("subject") or ""}, frozenset(soldees),
+                                  f"commitpackft {numero}"))
+    parts = {s: soldes[s] / vus[s] for s in vus}
+    egal = lambda o, attendu: o in attendu  # noqa: E731
+    mesures = {"parts du train + mots du message": couverture(lambda c: tuteur_relecteur(c, parts, "comptes + message"), ex, ks=(1, 3, 5),
+                                                              egal=egal),
+               "parts du train": couverture(lambda c: tuteur_relecteur(c, parts), ex, ks=(1, 3, 5), egal=egal),
+               "témoin naïf : sortes présentes par nombre de remarques": couverture(lambda c: tuteur_relecteur(c, parts, "témoin"), ex,
+                                                                                   ks=(1, 3, 5), egal=egal)}
+    details = {"comptage": f"{train_max} fichiers de CommitPackFT train", "mesure": f"{len(ex)} fichiers du dev et du test", "bilan": dict(bilan),
+               "part des fichiers où la sorte présente est soldée (train)": {s: f"{soldes[s]} / {vus[s]} = {parts[s]:.3f}"
+                                                                          for s in sorted(parts, key=lambda s: -parts[s])}}
+    _ecrire(26, "le relecteur", mesures, details)
+    return {"mesures": mesures, **details}
+
+
+# ═══════════════════════════════ la ligne de commande ═══════════════════════════════
+
+MESUREURS = {"r1": mesurer_r1, "r6": mesurer_r6, "r7": mesurer_r7, "r8": mesurer_r8, "r9": mesurer_r9, "r10": mesurer_r10,
+             "r11": mesurer_r11, "r12": mesurer_r12, "r13": mesurer_r13, "r21": mesurer_r21, "r22": mesurer_r22, "r23": mesurer_r23,
+             "r24": mesurer_r24, "r25": mesurer_r25, "r26": mesurer_r26}
+
+
+def main(arguments: list[str]) -> None:
+    """`extraire` (trajectoires, K essais), `extraire-monde` (dans son propre processus : le gel), `mesurer r1 r7 …` (ou `mesurer tout`)."""
+    if not arguments:
+        print(main.__doc__)
+        return
+    if arguments[0] == "extraire":
+        print(extraire(), extraire_kessais())
+    elif arguments[0] == "extraire-monde":
+        print(extraire_monde())
+    elif arguments[0] == "mesurer":
+        cas = list(MESUREURS) if arguments[1:] in ([], ["tout"]) else arguments[1:]
+        for c in cas:
+            r = MESUREURS[c]()
+            principale = next(iter(r["mesures"].items()))
+            print(c, principale[0], json.dumps(principale[1]["couverture"]), flush=True)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

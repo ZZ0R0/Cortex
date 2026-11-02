@@ -123,3 +123,90 @@ def test_test_d_abord_et_sous_taches():
     assert [o.valeur for o in g8.tuteur_sous_taches({"monde": monde, "déjà ouvertes": {10}})] == [11, 12]
     faute = {"famille": "faute", "examinables (cran)": {"7": 2, "8": 1}}
     assert [o.valeur for o in g8.tuteur_sous_taches({"monde": faute})] == [8, 7]
+
+
+TEXTE_MUTE = '''def f(xs, n):
+    total = 0
+    for x in xs:
+        if x <= n:
+            total = total + 2
+    return total
+'''
+
+
+def test_carnet_d_hypotheses():
+    hyps = g8.hypotheses(TEXTE_MUTE, "f")
+    assert ("comparaison", 4, "<") in hyps and ("constante", 5, "1") in hyps and ("constante", 2, "1") in hyps
+    assert ("renvoi", 6, "x") in hyps
+    sig = {"exception": "AssertionError", "forme": "assert N == N", "lignes": {"poc/x.py": [5]}}
+    ctx = {"hypothèses": hyps, "signature": sig, "fichier": "poc/x.py"}
+    options = g8.tuteur_carnet(ctx, None, "trace")
+    assert options[0].valeur[1] == 5                       # la ligne citée par la trace d'abord
+    reste = g8.tuteur_carnet(ctx, None, "trace", refutees=[options[0].valeur])
+    assert options[0].valeur not in [o.valeur for o in reste] and len(reste) == len(options) - 1
+    assert g8.hypothese_juste({"sorte": "constante", "ligne": 5, "ancien": "1", "nouveau": "2"}) == ("constante", 5, "1")
+    assert g8.hypothese_juste({"sorte": "condition_niée", "ligne": 4, "ancien": "", "nouveau": "not"}) == ("condition_niée", 4,
+                                                                                                          "retirer not")
+
+
+def test_signature_d_erreur():
+    trace = [{"test": "tests/test_a.py::test_b", "exception": "IndexError", "message": "list index out of range 3",
+              "cadres": [{"fichier": "poc/a.py", "ligne": 216}], "point": {"fichier": "poc/a.py", "ligne": 216}}]
+    sig = g8.signature_d_erreur(trace)
+    assert sig["exception"] == "IndexError" and sig["forme"] == "list index out of range N" and sig["lignes"]["poc/a.py"] == [216]
+
+
+def test_explorer_ou_agir():
+    from tuteurs import Option
+    pointue = {"options": [Option("a", 0.7, "x"), Option("b", 0.1, "x"), Option("c", 0.1, "x")]}
+    plate = {"options": [Option(i, 0.02, "x") for i in range(50)]}
+    assert g8.tuteur_explorer_ou_agir(pointue, (0.5, 0.3))[0].valeur == "agir"
+    assert g8.tuteur_explorer_ou_agir(plate, (0.5, 0.3))[0].valeur == "demander"
+    assert g8.decision_attendue(pointue["options"], "b") == "essayer 5"
+    assert g8.decision_attendue(pointue["options"], "z") == "demander"
+
+
+def test_lecon_tiree_d_une_reussite():
+    cat = g8.Catalogue()
+    ctx = {"signature": {"exception": "IndexError", "forme": "list index out of range"}, "fichier": "poc/a.py", "fonction": "f"}
+    cat.apprendre(ctx, "constante")
+    autre = {**ctx, "fonction": "g"}
+    assert g8.tuteur_lecon(autre, cat)[0].valeur == "constante"            # la forme d'erreur sert d'une fonction à l'autre
+    assert g8.tuteur_lecon(autre, cat, ("fonction",))[0].valeur == "constante"   # repli sur la fréquence
+
+
+def test_a_noter():
+    fenetre = ("TÂCHE\n  0 ajouter le paramètre « strict » (mot-clé seul, sans défaut) à #19818 fonction f\n"
+               "NŒUD\n#19818 fonction f « def f(valeur) -> str: »\n  attributs : asynchrone=False\n")
+    cands = g8.candidats_de_fenetre(fenetre)
+    assert ("strict", "TÂCHE", "citation") in cands and ("False", "NŒUD", "attribut") in cands
+    parts = {("*", "TÂCHE", "citation"): 0.9}
+    assert g8.tuteur_a_noter({"candidats": cands}, parts)[0].valeur == "strict"
+    pas = [{"action": "noter valeur_retenue #3 nom=strict valeur=False"}, {"action": "<op> créer $1 nom dans=#3 nom=strict </op>"}]
+    assert g8.valeurs_a_noter(pas, 0) == {"strict"}
+
+
+def test_invariants():
+    import ast
+    sorte = lambda s: g8.sorte_d_assertion(ast.parse(s).body[0].test)  # noqa: E731
+    assert sorte("assert charger(sauver(x)) == x") == "aller-retour"
+    assert sorte("assert sorted(r) == r") == "tri"
+    assert sorte("assert len(r) == 3") == "longueur"
+    assert sorte("assert est_date('1990')") == "booléen"
+    assert sorte("assert f(2) == 1") == "valeur attendue"
+    assert sorte("assert f(f(x)) == f(x)") == "idempotence"
+    comptes = g8.ComptesDInvariants([({"retour": "bool", "premier mot": "est", "paramètres": 1}, {"booléen"})] * 6
+                                    + [({"retour": "list", "premier mot": "lire", "paramètres": 1}, {"longueur"})] * 6)
+    ctx = {"traits": {"retour": "bool", "premier mot": "est", "paramètres": 1}}
+    assert g8.tuteur_invariants(ctx, comptes)[0].valeur == "booléen"
+
+
+def test_relecteur():
+    avant = g8.remarques("import os\nimport sys\n\ndef f(x=[]):\n    y = 1\n    print(sys.argv)\n    return x\n")
+    sortes = {s for s, _ in avant}
+    assert {"import inutilisé", "défaut mutable", "variable inutilisée", "print", "docstring absente"} <= sortes
+    apres = g8.remarques("import sys\n\ndef f(x=[]):\n    y = 1\n    print(sys.argv)\n    return x\n")
+    assert g8.sortes_soldees(avant, apres) == {"import inutilisé"}
+    options = g8.tuteur_relecteur({"remarques": avant, "message": "Remove unused import"}, {"print": 0.3, "import inutilisé": 0.25},
+                                  "comptes + message")
+    assert options[0].valeur == "import inutilisé"
