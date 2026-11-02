@@ -73,3 +73,25 @@ def test_corpus_io_prepare():
     taches = [json.loads(l) for l in (SORTIE / "taches-corpus-io.jsonl").open(encoding="utf-8")]
     assert len(taches) >= 200
     assert all(t["tests"] and t["tests"][0].startswith(f"assert {t['entree']}(") for t in taches)
+
+
+@pytest.mark.skipif(not (SORTIE / "gabarits.pkl").exists(), reason="gabarits non comptés")
+def test_couverture_rejoue_une_solution_choix_par_choix():
+    """C2 pas 3 : `def f(s): t = s.strip() ; return t.upper()` — 2 pas ; l'attribut `.strip` vient des membres de `builtins.str`
+    (C1 : les tests donnent des `str`), `.upper` aussi (la variable `t` est typée par le retour de `str.strip`) ; la variable `t` est
+    lue au rang 1 ; tout est dans la liste à N = ∞, donc la tâche est exprimable en 2 pas."""
+    from code_sachable.couverture import Mesureur
+    from code_sachable.listes import Tuteurs
+    tache = {"id": "essai/1", "jeu": "essai", "cote": "test", "entree": "f", "enonce": "Strip and upper the string.",
+             "code": "def f(s):\n    t = s.strip()\n    return t.upper()\n", "litteraux": ["' a '", "'A'"],
+             "types_parametres": [["str"]], "types_elements": [["str"]], "setup": ""}
+    T = Tuteurs()
+    r = Mesureur(T).mesurer(tache)
+    assert r["pas"] == 2
+    assert r["exprimable"]["∞"]
+    sortes = [e[0] for e in r["evenements"]]
+    assert sortes.count("attribut") == 2 and sortes.count("instruction") == 2 and sortes.count("fin de bloc") == 1
+    attributs = [e for e in r["evenements"] if e[0] == "attribut"]
+    assert all(e[1] is not None and e[1] <= 20 for e in attributs)
+    noms = [e for e in r["evenements"] if e[0] == "nom lu"]
+    assert noms[-1][1] == 1                                        # `t`, la variable la plus récente

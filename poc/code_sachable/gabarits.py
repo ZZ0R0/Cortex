@@ -202,6 +202,18 @@ def gabarits_du_sous_arbre(racine: ast.AST, site: str, sortie_entiers: list, sor
     return visiter(racine, site)
 
 
+def etage(n: ast.AST) -> str:
+    """L'étage d'un nœud : son gabarit à un seul nœud, enfants en trous. `a + b` → `BinOp[+](left=?,right=?)` ; `x` → `Name`."""
+    f = feuille(n)
+    if f is not None:
+        return f
+    cls = type(n).__name__ + _ctx(n) + _op(n)
+    if isinstance(n, ast.keyword) and n.arg is None:
+        cls = "keyword**"
+    morceaux = [f"{champ}={'~' if e is None else '?'}" for champ, e in _champs_expr(n)]
+    return cls + ("(" + ",".join(morceaux) + ")" if morceaux else "")
+
+
 def gabarit(e: ast.AST, maximum: int = NOEUDS_MAX) -> str | None:
     """Le gabarit entier d'une expression (None au-delà de `maximum` nœuds). `len(set(xs))` → `Call(func=Name,args=Call(func=Name,args=Name))`."""
     return gabarits_du_sous_arbre(e, "?", [], [], maximum)[0]
