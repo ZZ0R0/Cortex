@@ -260,4 +260,4 @@ annoté `Path` → `/` (0,25), `parent`, `name`, `exists`, `suffix` ; attendu `w
 
 ## 5. Commits
 
-`15a1a71` (code, banc, 12 tests), puis celui de ce rapport.
+`b4d35be` (code, banc, 12 tests), `29662e3` (rapport, poids finals), puis celui de cette ligne.
