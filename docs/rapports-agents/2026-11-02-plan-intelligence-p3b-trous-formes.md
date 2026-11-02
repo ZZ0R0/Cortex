@@ -174,8 +174,12 @@ donne bien 24,2 / 20,4.
 | F4 `g2m` (témoin) | 1,96 M | 100 000 | 43,4 / 40,5 | 24,2 / 20,4 | 25,1 / 20,5 | 36,2 / 30,2 | — | — | — |
 | P3-b `g2m` | 1,96 M | 100 000 | 44,4 / 40,2 | 26,1 / 19,8 | 26,8 / 20,4 | 38,0 / 31,2 | 71,5 / 70,8 | 61,2 / 55,5 | 2,1 / 2,8 |
 | P3-b `g2m` scindé | 1,96 M | 100 000 | **47,2 / 45,1** | **26,0 / 21,0** | 26,6 / 21,3 | 37,3 / 31,7 | 69,4 / 69,9 | 62,4 / 58,8 | 12,9 / 13,4 |
+| P3-b `g2m` scindé (3 époques) | 1,96 M | 300 000 | **49,1 / 46,7** | **27,9 / 23,5** | 29,2 / 23,9 | 38,8 / 34,6 | 68,6 / 69,0 | 65,4 / 61,7 | 13,5 / 13,2 |
+| P3-b `g8m` scindé (4 époques) | 7,39 M | 100 000 | 45,5 / 42,8 | 25,2 / 20,2 | 25,9 / 20,1 | 36,1 / 29,9 | 67,6 / 67,1 | 62,3 / 57,7 | 10,6 / 12,3 |
 
-(Lignes `g2m` 300 000 et `g8m` 100 000 / 300 000 : entraînements en cours, voir le journal.)
+(Ligne `g8m` 300 000 : entraînement en cours, voir le journal.) Le `g8m` à 100 000 trous a eu 4 époques (1 190 s chacune), le `g2m` 6 : à
+nombre de pas égal le `g8m` reste sous le `g2m` (dev « pas justes » à l'imitation 51,6 contre 53,2 % ; il montait encore de 1,5 point à la 4ᵉ époque). Coût : 355 ms par trou en
+médiane (`g2m` 141).
 
 Par tranche de taille du trou, `g2m` scindé contre F4 (dev ; test entre parenthèses) — squelette juste : 1–3 nœuds 66,5 contre 62,2 (63,3
 contre 59,7) ; 4–6 nœuds 28,4 contre 25,4 (30,2 contre 24,5) ; 7–12 nœuds 6,8 contre 3,4 (8,4 contre 2,4). Arbre identique : 1–3 41,5 contre
@@ -195,6 +199,13 @@ Feuilles justes par origine, à l'oracle (`g2m` scindé, dev ; F4 entre parenth�
   le pilote la pointe 1 934 fois (54 %), pointe une autre forme 875 fois, répond ⟨construire⟩ 751 fois (151 justes). Le témoin « première forme
   proposée » fait 35,2 % de squelettes justes : le choix appris le bat de 12 points, mais reste à 17 points du plafond de 79,7 %.
 - La règle « premier candidat » égale ou bat encore le choix appris au pas 3 (26,6 contre 26,0) : comme dans F4.
+- **Où le choix de la forme se trompe** (`g2m` scindé, 1 194 trous du dev dont la forme juste est proposée, parmi les 1 500 premiers ; script
+  `choix_forme.py` du dossier de travail) : forme juste pointée 600 (50 %), ⟨construire⟩ 261, autre forme 333. Des 333 erreurs, **306 pointent
+  une forme du fichier au même site** (la bonne y est aussi pour 241) : le pilote hésite entre deux sous-arbres voisins du même rôle ; la forme
+  pointée est plus petite que la juste 172 fois, plus grande 98 fois ; la juste est classée 2ᵉ par le réseau 134 fois. Exemple (networkx,
+  `Graph.add_edges_from`, `datadict = ⟨TROU⟩(v, self.edge_attr_dict_factory())`, retiré `self._adj[u].get`) : la forme juste est le candidat
+  n° 2 du fichier ; le pilote prend une forme plus petite du même site (deux feuilles, `self` et rien), pas `self._adj[u].get`. Comme pour les
+  feuilles dans F4, le contexte du trou ne suffit pas à départager deux formes plausibles.
 
 ## 4. Le transfert vers les vrais commits (le bon endroit donné)
 
@@ -216,7 +227,7 @@ maintenant une insertion.
 
 ### 4.2 — Les chiffres
 
-`g2m` scindé (100 000 trous) contre le `g2m` de F4, sur les mêmes trous (`code_trous_commits --scinde`, dev + test ; fichiers
+`g2m` scindé (100 000 puis 300 000 trous) contre le `g2m` de F4, sur les mêmes trous (`code_trous_commits --scinde`, dev + test ; fichiers
 `poc/data/mesures/pilote.trous-p3b-commits.{cortex,commitpackft}.dev+test.pilote-trous-p3b-g2m-100k-s.*`).
 
 **Combien de valeurs neuves deviennent un trou.** Cortex (100 commits, 331 fichiers Python) : 62 290 valeurs neuves, **6 941 dans un trou
@@ -228,8 +239,10 @@ définition neuve, 975 dans plus de 12 nœuds. La correction des insertions a re
 | | trous | squelette juste | arbre identique | valeurs produites à leur place | écrites dans le trou | trous dont toutes les valeurs sont produites |
 |---|---|---|---|---|---|---|
 | Cortex — P3-b `g2m` scindé | 3 331 | 987 (29,6 %) | 37 | **101 / 6 941 (1,5 %)** | 499 | 37 |
+| Cortex — P3-b `g2m` scindé, 300 000 trous | 3 331 | 1 048 (31,5 %) | 58 | **127 (1,8 %)** | 526 | 58 |
 | Cortex — F4 `g2m` | 3 331 | 904 (27,1 %) | 38 | 64 (0,9 %) | 487 | 38 |
 | CommitPackFT — P3-b `g2m` scindé | 1 509 | 417 (27,6 %) | 18 | **42 / 2 651 (1,6 %)** | 296 | 18 |
+| CommitPackFT — P3-b `g2m` scindé, 300 000 trous | 1 509 | 434 (28,8 %) | 24 | **52 (2,0 %)** | 310 | 24 |
 | CommitPackFT — F4 `g2m` | 1 509 | 382 (25,3 %) | 22 | 44 (1,7 %) | 290 | 22 |
 
 Par sorte de valeur (Cortex, P3-b ; valeurs / produites à leur place) : référence 2 966 / 82, chaîne 1 157 / 1, définition (nom d'une variable
@@ -245,7 +258,8 @@ pas le message du commit, où le mot `order` est écrit. Sur Cortex, les 101 val
 `i`, `mots`) dans un trou dont les autres valeurs ne le sont pas : `roles[i]` à la place de `parties_vec[i]`.
 
 **Ce que ça dit.** Le bon endroit donné, le modèle de trous ne produit presque aucune valeur neuve d'un vrai commit : 1,5 % sur Cortex, 1,6 % sur
-CommitPackFT, comme F4 (0,9 et 1,7 %). La copie de forme y garde son effet sur le squelette (+2,5 points sur Cortex, +2,3 sur CommitPackFT), sans
+CommitPackFT au `g2m` 100 000 (1,8 et 2,0 % au `g2m` 300 000), comme F4 (0,9 et 1,7 %). Le seul gain qui suit le volume est sur Cortex : trous
+entièrement produits 37 → 58 (F4 38), presque tous des références déjà visibles. La copie de forme y garde son effet sur le squelette (+2,5 points sur Cortex, +2,3 sur CommitPackFT), sans
 effet sur l'arbre. Deux raisons, mesurées : (1) la valeur neuve d'un commit est d'abord une chaîne, un attribut ou un nom neuf (M1 : 60 % hors du
 message et du fichier d'avant) — le pilote de trous ne sait écrire que ce qu'il pointe ; (2) 89 % des valeurs neuves de Cortex sont hors de portée
 d'un trou de 12 nœuds dans une fonction existante.
@@ -264,5 +278,8 @@ d'un trou de 12 nœuds dans une fonction existante.
 - 20 h 30 — reprise par un nouvel agent (l'agent précédent s'est arrêté sur une expiration d'authentification) ; les deux commits en attente
   poussés (0414315) ; mesures du `g2m` scindé (dev 222 s, test 274 s) ; `g8m` 100 000 scindé relancé (part de la carte 0,55, 4 époques), puis
   `g8m` 300 000 scindé (3 époques) ; `g2m` 300 000 scindé en cours (3 époques). Correction des insertions dans `code_trous_commits`.
-- 21 h 15 — commits : Cortex 539 s, CommitPackFT 133 s (4 ouvriers) ; P3-b produit 101 / 6 941 et 42 / 2 651 valeurs (F4 64 et 44). Compte
+- 20 h 55 — commits : Cortex 539 s, CommitPackFT 133 s (4 ouvriers) ; P3-b produit 101 / 6 941 et 42 / 2 651 valeurs (F4 64 et 44). Compte
   « trous dont toutes les valeurs sont produites » ajouté au résumé.
+- 22 h 20 — `g8m` 100 000 scindé : 4 époques en 4 758 s ; mesuré (dev 25,2, test 20,2 d'arbres identiques) ; `g8m` 300 000 scindé lancé à 21 h 58.
+- 22 h 30 — `g2m` 300 000 scindé : 3 époques en 6 105 s (dev « pas justes » 50,0 → 54,1 → 55,6 %) ; mesuré : dev 27,9, test 23,5 d'arbres identiques (F4 24,2 / 20,4), squelette 49,1 / 46,7 ; commits lancés avec lui.
+- 22 h 42 — commits au `g2m` 300 000 scindé : Cortex 127 / 6 941 valeurs, 58 trous entièrement produits ; CommitPackFT 52 / 2 651, 24. `g8m` 300 000 : époque 1 en 2 588 s (dev « pas justes » 48,8 %).
