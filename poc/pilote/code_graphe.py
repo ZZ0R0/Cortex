@@ -99,7 +99,7 @@ def ecrits_de_la_version(env) -> dict[int, int]:
             n = neufs.get(nom)
             if n is not None:
                 sortie[n] = rang
-        for n in (*etape.renommes, *etape.deplaces):
+        for n in (*getattr(etape, "renommes", ()), *getattr(etape, "deplaces", ())):      # absents de l'environnement gelé du jeu v2
             sortie[n] = rang
     return sortie
 
