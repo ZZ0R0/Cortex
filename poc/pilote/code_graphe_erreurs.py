@@ -363,3 +363,53 @@ def retirer_les_aretes_de_faits(aretes, faits) -> object:
     a = np.asarray(aretes)
     f = np.isin(a[:, 0], list(faits)) | np.isin(a[:, 1], list(faits))
     return a[~f]
+
+
+# ═══════════════════════════════ le bilan d'une boucle fermée sur la réparation ═══════════════════════════════
+
+def bilan_reparation(trajectoires: Path, jeu: Path = JEU_V3) -> dict:
+    """La réussite d'une boucle fermée (`code_boucle`, `<nom>.trajectoires.pkl`) sur les tâches de réparation, découpée par sorte de mutation
+    (l'avant-dernier champ de l'id : `…:217:comparaison:15613`) et selon que la ligne fautive est dans les faits d'erreur (`ligne fautive dans
+    la trace` du jeu v3 : un cadre de la trace a le fichier et la ligne de la mutation). Rend aussi les pas par tâche et les `noter` joués."""
+    import pickle
+    bilans = pickle.load(open(trajectoires, "rb"))
+    ligne_dans_la_trace = {}
+    for split in ("train", "dev", "test"):
+        with gzip.open(jeu / f"{split}.jsonl.gz", "rt", encoding="utf-8") as f:
+            for ligne in f:
+                if '"famille": "réparation"' in ligne:
+                    t = json.loads(ligne)
+                    ligne_dans_la_trace[t["id"]] = bool(t.get("ligne fautive dans la trace"))
+    sortie: dict = {"tâches": 0, "réussies": 0, "par mutation": {}, "par ligne fautive dans les faits": {}, "par split": {},
+                    "noter joués": 0, "notes par tâche": 0.0, "pas par tâche (médiane)": 0}
+    pas = []
+    for b in bilans:
+        if b["famille"] != "réparation":
+            continue
+        sorte = b["id"].split(":")[-2]
+        dans = ligne_dans_la_trace.get(b["id"])
+        cle_ligne = "oui" if dans else "non" if dans is not None else "?"
+        for groupe, cle in (("par mutation", sorte), ("par ligne fautive dans les faits", cle_ligne), ("par split", b["split"])):
+            c = sortie[groupe].setdefault(cle, {"tâches": 0, "réussies": 0})
+            c["tâches"] += 1
+            c["réussies"] += int(b["réussie"])
+        sortie["tâches"] += 1
+        sortie["réussies"] += int(b["réussie"])
+        sortie["noter joués"] += sum(1 for p in b["trajectoire"] if p.get("sorte") == "noter")
+        pas.append(b["pas"])
+    if sortie["tâches"]:
+        sortie["notes par tâche"] = round(sortie["noter joués"] / sortie["tâches"], 2)
+        sortie["pas par tâche (médiane)"] = sorted(pas)[len(pas) // 2]
+    for groupe in ("par mutation", "par ligne fautive dans les faits", "par split"):
+        for c in sortie[groupe].values():
+            c["%"] = round(100 * c["réussies"] / max(1, c["tâches"]), 1)
+    return sortie
+
+
+if __name__ == "__main__":
+    import argparse
+    parser = argparse.ArgumentParser(description="F3 : le bilan d'une boucle fermée sur la réparation, par mutation et par ligne fautive")
+    parser.add_argument("trajectoires", type=Path)
+    parser.add_argument("--jeu", type=Path, default=JEU_V3)
+    arguments = parser.parse_args()
+    print(json.dumps(bilan_reparation(arguments.trajectoires, arguments.jeu), ensure_ascii=False, indent=1))
