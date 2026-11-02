@@ -32,6 +32,10 @@ Machine à charge 12 à 28 (deux chaînes de mesures d'autres agents à côté) 
   fonction) −14 % en moyenne et −23 % au p90. Appels takalaya par tâche : 28,8 `node_lines` + 28,8 `names` + 28,8 `short_texts` + 13,4
   `neighbors_packed` (contre 6 à 10 appels Python PAR NŒUD avant). Cible « ≤ 6 ms le pas » : non tenue, et non tenable par l'état seul — au
   round 2 le pas se décompose en état 3,6 ms, réseau 6,0 ms, fenêtre + masque 1,3 ms (médianes, 8 ouvriers) : le réseau est le premier coût.
+- **Le module D155–D159 à la place du gelé** (`CORTEX_TAKALAYA_REFLEXION`), 220 tâches de réparation du jeu v3 (une sur onze, les trois
+  partages) préparées par chaque module : texte rendu du fichier muté, but préparé (cible, site, nom), fenêtre du premier pas, nombre
+  d'éléments, nombre d'ids de la base — **220 / 220 identiques** sur les cinq colonnes (`scratchpad/branchement/texte_reparations.py`,
+  `comparer_textes.py`) : le module lit les mêmes bases et refait les mêmes mondes modifiés.
 - **Tests** : `-k "pilote or reflexion"` **96 verts + 12 sautés** avec le module gelé (91 + 11 au départ : 5 tests neufs, 1 sauté : D159
   impossible sans le module), **97 verts + 11 sautés** avec le module D155–D159 (`CORTEX_TAKALAYA_REFLEXION`).
 - **Les 367 du jeu v2** (modèle du round 2, 2 ouvriers) : témoin (module gelé + Python) **317 / 367** ; branchement (module D155–D159 +
@@ -213,6 +217,17 @@ l'une après l'autre sur les mêmes états. Fichiers : `poc/data/mesures/pilote.
 - 13 h 57 → 14 h 41 — les 367 : A témoin (317, 367 / 367 mêmes actions), B branchement (317, 367 / 367 mêmes actions, 29 539 pas) ; les deux
   empreintes de réparation (gelé / D155–D159, 220 tâches chacune) tournent depuis 13 h 44.
 
-## 7. Commits
+- 14 h 41 → 15 h 00 — les deux empreintes finies : 220 / 220 identiques ; rebase sur `origin/main` (trois commits de rapports et de PLAN,
+  aucun conflit), suite 96 verts + 12 sautés, poussé.
 
-(à remplir)
+## 7. Commits (dépôt Cortex, branche de l'arbre de travail rebasée sur `main`, poussés sur `main`)
+
+- `bdec614` — pas 1 à 4 : `LecteurTakalaya`, `VoisinageTakalaya` réécrit, `EtatGraphe._lire` / `profondeur`, les faits par `version_neighbors`
+  (`code_graphe_erreurs.py`), `memes_noms` par la clé de takalaya, `CORTEX_TAKALAYA_REFLEXION` (`reflexion/module.py`, `code_gel.module_de_la_reflexion`,
+  `code_demonstrations.preparer`, `code_commits`), `branche()` par `fork_version`, `faits_morts` / `morts`, `noter` refusé proprement ;
+  `tests/test_pilote_branchement.py` (6 tests).
+- `30f081e` — le pas chaud allégé ; l'archive de la base accrochée au monde (un `id()` renaissant) ; ce rapport ouvert.
+- `c455446` — `Journal.ecrire` ne range pas deux fois un fait identique.
+- `74276ee`, `bd2c256` — ce rapport, `PLAN-FUSION.md` §5 ; le dernier commit : les empreintes 220 / 220 et ce §7.
+- Données : `poc/data/mesures/pilote.branchement-{temoin-gele-python,d155-takalaya}.boucle.dev-test.{json,trajectoires.pkl}` ; harnais et
+  journaux dans `scratchpad/branchement/` (`equivalence_etats.py`, `sonde_lignes.py`, `texte_reparations.py`, `comparer_367.py`, `boucles_367.sh`).
