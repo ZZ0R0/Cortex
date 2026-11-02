@@ -24,8 +24,9 @@ travail propagé, aucun trait écrit à la main ; toutes les boucles de ce rappo
 graphe 2,29 M **62,4 %** (2,2 M typé 59,9) ; le gain est sur la structure (sorte, type, nom pointé), le texte libre ne bouge pas (25,9 / 34,9 %
 contre 26,4 / 34,7).
 
-**Les vrais commits — l'issue : 0 pytest vert sur 84, 0 commit à arbre identique sur 100 (Cortex), 0 fichier non trivial sur CommitPackFT,
-pour les deux tailles de graphe — comme P1 à 0,45 M ; le 2,2 M typé de P1 avait 7 non triviaux sur 1 928.** Et la conduite est moins bonne :
+**Les vrais commits — l'issue : 0 pytest vert sur 84 et 0 commit à arbre identique sur 100 (Cortex) pour les deux tailles de graphe ; sur
+CommitPackFT, 0 fichier non trivial au `g04m` et 4 au `g2m` (le 2,2 M typé de P1 : 7, le 0,45 M typé : 1) — des numéros de version dictés par le
+message, 8 à 12 pas.** Et la conduite est moins bonne :
 
 | | 0,45 M typé (P1) | **g04m graphe 0,53 M** | 2,2 M typé (P1) | **g2m graphe 2,29 M** |
 |---|---|---|---|---|
@@ -37,12 +38,12 @@ pour les deux tailles de graphe — comme P1 à 0,45 M ; le 2,2 M typé de P1 av
 | Cortex : actions hors du masque / refusées | 0 / 1 | 0 / **259** | 0 / 0 | 0 / **1 449** |
 | Cortex : pas par fichier (médiane) | 69 · 78 | 87 · 87 | 23 · 31 | **171 · 171** |
 | Cortex : coût d'un pas (ms, médiane) | 4,9 · 4,7 | **12,9 · 13,4** | 10,3 · 9,6 | **20,3 · 21,2** |
-| CommitPackFT ≤ 40 op. : non triviaux (dev · test) | 0 · 1 | **0 · 0** | 3 · 4 | (en cours) |
-| CommitPackFT : faible | 81,2 · 80,3 % | **45,4 · 50,4 %** | 79,3 · 79,4 % | |
-| CommitPackFT : bon endroit | 87,1 · 88,9 % | 85,6 · 87,5 % | 90,9 · 89,4 % | |
-| CommitPackFT : rendus identiques à l'avant | 48 · 131 | **259 · 575** | 27 · 104 | |
-| CommitPackFT : hors du masque / refusées | 0 / 0 · 1 / 160 | 0 / 13 · 0 / 44 | 1 / 1 383 · 5 / 105 | |
-| CommitPackFT : pas par fichier · ms par pas | 48 · 4,3 | 86 · 9,5 | 36 · 6,9 | |
+| CommitPackFT ≤ 40 op. : non triviaux (dev · test) | 0 · 1 | **0 · 0** | 3 · 4 | **2 · 2** |
+| CommitPackFT : faible | 81,2 · 80,3 % | **45,4 · 50,4 %** | 79,3 · 79,4 % | **73,4 · 73,5 %** |
+| CommitPackFT : bon endroit | 87,1 · 88,9 % | 85,6 · 87,5 % | 90,9 · 89,4 % | 88,0 · 87,6 % |
+| CommitPackFT : rendus identiques à l'avant | 48 · 131 | **259 · 575** | 27 · 104 | 86 · 237 |
+| CommitPackFT : hors du masque / refusées | 0 / 0 · 1 / 160 | 0 / 13 · 0 / 44 | 1 / 1 383 · 5 / 105 | 1 / 929 · 2 / 1 722 |
+| CommitPackFT : pas par fichier · ms par pas | 48 · 4,3 | 86 · 9,5 | 36 · 6,9 | 35 · 13,5 ; **371 fichiers à 1 500 pas** (typé 62) |
 
 **Où ça casse (331 + 1 924 trajectoires lues par comptage, trois à la main, §5)** : (1) des **boucles d'actions** que la liste à traits ne
 produisait pas — `délier` une à une les instructions du fichier (115 fichiers de Cortex sur 331, 40 990 `délier`), `créer` le même nœud jusqu'à
@@ -257,6 +258,15 @@ lieu de 5,4 (k = 3 en numpy) : un tour de moins = 1 ms de moins environ.
 
 ## 5. Trois trajectoires de commits réels, lues
 
+**(a') Une réussie, et la même ratée par le petit — `commit:3073a03:poc/setup.py`** (CommitPackFT dev, « Change version number to '1.0.3' »,
+référence : 2 opérations). Le `g2m` graphe, 10 pas, arbre identique : `lire #2250` (le fichier) → `ouvrir_sous_tâche modifier_portée #2250
+partie=setup.py` → **`lire #2399 mot_clé#2` → « argument_nommé version »** → `lire #2284 valeur` (le littéral) → **`copier $1 #2281 texte='1.0.3'`**
+(le mot du message, candidat du constructeur typé) → `remplacer #2281 $1` → `essayer` (gardé, 2 écritures) → `rendre fait` → `lancer_tests` (ok)
+→ `rendre fait`. Le `g04m` graphe sur le même commit (b ci-dessous) prend `mot_clé#14` (`install_requires`) puis recopie la valeur en place.
+Ce qui sépare les deux : la décision du NŒUD à lire parmi 14 frères `mot_clé#k` dont un seul porte le nom « version » écrit dans le message — à
+0,53 M le réseau ne l'apparie pas, à 2,29 M il le fait ; c'est la même comparaison de jetons (nom du nœud ↔ mot du message) que celle qui manque
+pour « valeur en place » et pour l'ordre des arguments.
+
 **(a) Une échouée par la boucle `délier` — `commit:6907193:poc/ingestion/regles/carriere.py`** (Cortex test, `g04m`, 1 503 pas, 17 refus,
 rendu « fait »). Message : « Ingestion (PLAN §8.15) : le score d'ingestion exact, et 60 faits dits récupérés… ». Pas 0 : `lire #2472
 corps#73` (une affectation du fichier) ; pas 1 : `ouvrir_sous_tâche modifier_portée #7162 partie=neuf` ; pas 2 à 8 : il crée trois `nom
@@ -304,6 +314,10 @@ sont de cette forme.
 - 03 h 05 — CommitPackFT `g04m` : 0 non trivial, faible 45,4 / 50,4 % (≤ 40 op.), 834 fichiers inchangés dont 743 « écrit puis jeté ».
   CommitPackFT `g2m` lancée (5 ouvriers) ; k = 2 puis k = 5 chaînés derrière.
 - 04 h 04 — Cortex `g2m` (1 ouvrier, 8 044 s) : 0 / 84, 0 / 100, faible 74,4 / 78,0 %, bon endroit 64,0 / 57,9 %, 1 412 refus.
+- 04 h 10 — PLAN-FUSION §4 F2 et PLAN-REFLEXION §21.5 écrits ; démonstrations du train des tâches fabriquées relancées à 1 ouvrier
+  (`code-v2-graphe-train84`, pas 5) sur la place libre.
+- 05 h 37 — CommitPackFT `g2m` (5 ouvriers, 8 927 s) : 4 non triviaux (versions dictées), faible 73,4 / 73,5 %, 371 fichiers à 1 500 pas
+  (boucle de `lire`). k = 2 lancée (5 ouvriers), k = 5 à suivre.
 
 ## 7. Ce qui reste
 
