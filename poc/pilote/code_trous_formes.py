@@ -697,9 +697,77 @@ def demonstrations(cote: str, nombre: int, ouvriers: int, nom: str, debut: int =
     return resume
 
 
+# ═══════════════════════════════ la variante « scindée » : la forme et la construction en deux suites ═══════════════════════════════
+#
+# Dans les démonstrations ci-dessus, la construction (les décisions de F4) ne suit la décision « forme » que pour les trous dont la forme n'est
+# pas proposée (21 %) : le constructeur n'apprend que sur les trous les plus gros. La variante scindée (trait `scinde`) pose deux suites de
+# décisions sur le même calque du pas 1 : (1a) la décision « forme » seule ; (1b) les décisions de F4, pour TOUS les trous, comme une suite à
+# part (le décodeur repart de zéro). En boucle fermée : si la forme pointée est ⟨construire⟩, la suite (1b) est jouée par un décodeur neuf.
+
+def scinder(fichier_entree: Path, fichier_sortie: Path, monde) -> dict:
+    """Réécrit un fichier de démonstrations (`compacter`) en variante scindée : chaque pas 1 devient deux pas 1 (mêmes lignes et arêtes) —
+    la décision « forme » seule, puis les décisions de construction de F4 (recalculées depuis la cible du trou : elles ne dépendent que des
+    règles et de la ligne de la marque)."""
+    from pilote.code_trous import C_DRAP, C_GENRE, D_RACINE, G_SQUELETTE, compacter, decisions_du_squelette, squelette_de_la_cible
+    from pilote.code_trous_reseau import Demonstrations
+    z = dict(np.load(fichier_entree))
+    n_pas = len(z["phases"])
+    trous = sorted({int(x) for x in z["trous"]})
+    cibles = {}
+    for k in range(0, len(trous), 4096):
+        for t in monde.jeu.lire(trous[k:k + 4096]):
+            cibles[int(t["numéro"])] = t
+    v = monde.vocabulaire
+    morceaux, tampon = [], []
+    for i in range(n_pas):
+        p = Demonstrations.pas(z, i)
+        decs = [{"sorte": int(d[0]), "contexte": int(d[1]), "noeud": int(d[2]),
+                 "candidats": [(int(c[0]), int(c[1]), int(c[2])) for c in cs], "corrects": [j for j, c in enumerate(cs) if c[3]]}
+                for d, cs in p["decisions"]]
+        sortie = []
+        if p["phase"] == 1:
+            t = cibles[p["trou"]]
+            lignes = p["lignes"]
+            marque = int(np.flatnonzero((lignes[:, C_GENRE] == G_SQUELETTE) & ((lignes[:, C_DRAP] & D_RACINE) > 0))[0])
+            construction = decisions_du_squelette(monde.regles, v, t["trou"]["rôle"], marque, squelette_de_la_cible(t["cible"]))
+            sortie.append({"phase": 1, "lignes": lignes, "aretes": p["aretes"], "decisions": decs[:1]})
+            sortie.append({"phase": 1, "lignes": lignes, "aretes": p["aretes"], "decisions": construction})
+        else:
+            sortie.append({"phase": p["phase"], "lignes": p["lignes"], "aretes": p["aretes"], "decisions": decs})
+        tampon.append((p["trou"], sortie))
+        if len(tampon) >= 2048:
+            morceaux.append(compacter(tampon))
+            tampon = []
+    if tampon:
+        morceaux.append(compacter(tampon))
+    from pilote.code_trous import concatener
+    tableaux = concatener(morceaux)
+    np.savez_compressed(fichier_sortie, **tableaux)
+    return {"entrée": str(fichier_entree), "pas avant": n_pas, "pas après": int(len(tableaux["phases"]))}
+
+
+def _ouvrier_scinder(args):
+    entree, sortie = args
+    return scinder(Path(entree), Path(sortie), monde_p3b())
+
+
+def scinder_tout(noms: list[str], ouvriers: int = 4, dossier: Path = DOSSIER_P3B, journal=print) -> list[dict]:
+    """`<nom>-k.npz` → `<nom>s-k.npz` (ex. `train-a-0` → `train-as-0`, `dev-0` → `devs-0`) pour chaque fichier des noms donnés."""
+    import multiprocessing as mp
+    taches = []
+    for nom in noms:
+        for f in sorted(Path(dossier).glob(f"{nom}-[0-9]*.npz")):
+            k = f.stem.rsplit("-", 1)[1]
+            taches.append((str(f), str(Path(dossier) / f"{nom}s-{k}.npz")))
+    with mp.get_context("spawn").Pool(min(ouvriers, len(taches))) as pool:
+        r = pool.map(_ouvrier_scinder, taches)
+    journal(json.dumps(r, ensure_ascii=False, indent=1))
+    return r
+
+
 # ═══════════════════════════════ la boucle fermée avec l'action de forme ═══════════════════════════════
 
-def jouer_trou_formes(monde, reseau, trou: dict, roles_max: int, appareil="cpu", oracle: bool = True) -> dict:
+def jouer_trou_formes(monde, reseau, trou: dict, roles_max: int, appareil="cpu", oracle: bool = True, scinde: bool = False) -> dict:
     """Le pilote joue seul : la décision « forme » (une forme proposée, ou ⟨construire⟩ puis le squelette de F4 décision par décision), puis
     les pas 2 et 3 de F4 (`code_trous_mesurer.jouer_feuilles` : variantes « modèle », « sans copie », « règle ») ; avec `oracle`, les pas 2 et
     3 aussi au squelette du corrigé (la forme juste reliée si elle est proposée). Rend le verdict au format de `code_trous_mesurer`, plus la
@@ -731,6 +799,8 @@ def jouer_trou_formes(monde, reseau, trou: dict, roles_max: int, appareil="cpu",
         calque.forme_choisie = ajouter_formes(calque, [cands[k]], ff, spans)[0]
     else:
         voie = "construire"
+        if scinde:                                      # variante scindée : la construction est une suite à part, décodeur neuf
+            dec = Decodeur(reseau, c1.lignes(), c1.aretes_tableau(), roles_max, appareil)
         sq = jouer_decisions(dec, squelette_interactif(regles, v, role_site, calque.marque))
     t_pas1 = time.perf_counter() - t1
     sq_juste, sq_strict = comparer_squelettes(sq, cible, regles)
@@ -755,7 +825,7 @@ def jouer_trou_formes(monde, reseau, trou: dict, roles_max: int, appareil="cpu",
 
 
 def _ouvrier_mesure(args) -> list[dict]:
-    chemin_modele, numeros, oracle = args
+    chemin_modele, numeros, oracle, scinde = args
     import torch
     torch.set_num_threads(1)
     from pilote.code_trous_mesurer import VARIANTES
@@ -770,7 +840,7 @@ def _ouvrier_mesure(args) -> list[dict]:
     sortie = []
     for trou in trous:
         try:
-            r = jouer_trou_formes(monde, reseau, trou, roles_max, "cpu", oracle)
+            r = jouer_trou_formes(monde, reseau, trou, roles_max, "cpu", oracle, scinde)
         except Exception as e:  # noqa: BLE001
             r = {"id": trou["id"], "sorte": trou["trou"]["sorte"], "taille": trou["trou"]["taille"], "base": trou["base"], "erreur": repr(e)[:200],
                  "reconstructible": trou["reconstructible"], "squelette juste": False, "squelette strict": False, "voie": "erreur",
@@ -808,7 +878,7 @@ def resumer_mesure(resultats: list[dict]) -> dict:
     return s
 
 
-def mesurer(chemin_modele: Path, cote: str, ouvriers: int = 4, nombre: int | None = None, nom: str | None = None, oracle: bool = True,
+def mesurer(chemin_modele: Path, cote: str, ouvriers: int = 4, nombre: int | None = None, nom: str | None = None, oracle: bool = True, scinde: bool = False,
             journal=print) -> dict:
     import multiprocessing as mp
     from trous.jeu import JeuDeTrous
@@ -819,7 +889,7 @@ def mesurer(chemin_modele: Path, cote: str, ouvriers: int = 4, nombre: int | Non
     parts = [numeros[k::ouvriers].tolist() for k in range(ouvriers)]
     t0 = time.perf_counter()
     with mp.get_context("spawn").Pool(ouvriers) as pool:
-        morceaux = pool.map(_ouvrier_mesure, [(str(chemin_modele), p, oracle) for p in parts if p])
+        morceaux = pool.map(_ouvrier_mesure, [(str(chemin_modele), p, oracle, scinde) for p in parts if p])
     resultats = sorted((r for m in morceaux for r in m), key=lambda r: r["numéro"])
     resume = resumer_mesure(resultats)
     resume["secondes"] = round(time.perf_counter() - t0, 1)
@@ -861,6 +931,10 @@ def main() -> None:
     me.add_argument("--nombre", type=int, default=None)
     me.add_argument("--nom", default=None)
     me.add_argument("--sans-oracle", action="store_true")
+    me.add_argument("--scinde", action="store_true", help="modèle entraîné sur les démonstrations scindées (forme, puis construction à part)")
+    sc = sp.add_parser("scinder")
+    sc.add_argument("noms", nargs="+")
+    sc.add_argument("--ouvriers", type=int, default=4)
     a = p.parse_args()
     if a.commande == "sites":
         from trous.jeu import JeuDeTrous
@@ -870,7 +944,9 @@ def main() -> None:
     elif a.commande == "demonstrations":
         demonstrations(a.cote, a.nombre, a.ouvriers, a.nom, a.debut)
     elif a.commande == "mesurer":
-        mesurer(a.modele, a.cote, a.ouvriers, a.nombre, a.nom, not a.sans_oracle)
+        mesurer(a.modele, a.cote, a.ouvriers, a.nombre, a.nom, not a.sans_oracle, a.scinde)
+    elif a.commande == "scinder":
+        scinder_tout(a.noms, a.ouvriers)
 
 
 if __name__ == "__main__":

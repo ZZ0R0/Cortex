@@ -127,3 +127,25 @@ def test_reseau_six_genres_et_boucle_fermee(monde, trous):
     r.eval()
     res = F.jouer_trou_formes(monde, r, trous[0], len(roles) - 1, "cpu", oracle=True)
     assert res["voie"] in ("forme", "construire") and "oracle : modèle" in res["verdicts"]
+    res = F.jouer_trou_formes(monde, r, trous[1], len(roles) - 1, "cpu", oracle=False, scinde=True)
+    assert res["voie"] in ("forme", "construire")
+
+
+def test_variante_scindee(monde, trous, tmp_path):
+    """Chaque pas 1 devient deux pas 1 sur le même calque : la décision « forme » seule, puis la construction de F4 pour TOUS les trous."""
+    import numpy as np
+    from pilote.code_trous import compacter
+    from pilote.code_trous_reseau import Demonstrations
+    v = monde.vocabulaire
+    pas = [(t["numéro"], F.pas_du_trou_formes(monde, t)[0]) for t in trous[:16]]
+    np.savez_compressed(tmp_path / "x-0.npz", **compacter(pas))
+    r = F.scinder(tmp_path / "x-0.npz", tmp_path / "xs-0.npz", monde)
+    assert r["pas après"] == r["pas avant"] + 16
+    z = dict(np.load(tmp_path / "xs-0.npz"))
+    tous = [Demonstrations.pas(z, i) for i in range(len(z["phases"]))]
+    uns = [p for p in tous if p["phase"] == 1]
+    assert len(uns) == 32
+    for a, b in zip(uns[0::2], uns[1::2]):
+        assert a["trou"] == b["trou"] and len(a["decisions"]) == 1 and int(a["decisions"][0][0][0]) == v.id("décision:forme")
+        assert (a["lignes"] == b["lignes"]).all() and int(b["decisions"][0][0][0]) == v.id("décision:type")
+        assert all(cs[:, 3].any() for _, cs in b["decisions"])

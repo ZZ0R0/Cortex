@@ -238,7 +238,7 @@ def compter(trou: dict, resultat: dict) -> dict:
 
 
 def _ouvrier(args) -> list[dict]:
-    source, paquets, chemin_p3b, chemin_f4 = args
+    source, paquets, chemin_p3b, chemin_f4, scinde = args
     import torch
     torch.set_num_threads(1)
     from pilote.code_trous import Monde
@@ -285,7 +285,7 @@ def _ouvrier(args) -> list[dict]:
             r = {"id": t["id"], "nature": t["nature"], "taille": t["trou"]["taille"], "sorte": t["trou"]["sorte"], "avant": t["texte_avant"][:200],
                  "après": t["texte_apres"][:200]}
             try:
-                res = jouer_trou_formes(monde, reseau, t, rmax, "cpu", oracle=False)
+                res = jouer_trou_formes(monde, reseau, t, rmax, "cpu", oracle=False, scinde=scinde)
                 r["p3b"] = compter(t, res)
                 r["p3b"]["écrit"] = [(fe["clé"], fe.get("valeur")) for n in res["squelette"] for fe in n["feuilles"]]
             except Exception as e:  # noqa: BLE001
@@ -338,6 +338,7 @@ def main() -> None:
     p.add_argument("--ouvriers", type=int, default=4)
     p.add_argument("--limite", type=int, default=None)
     p.add_argument("--construire-base-cortex", action="store_true")
+    p.add_argument("--scinde", action="store_true")
     a = p.parse_args()
     if a.construire_base_cortex:
         print(json.dumps(construire_base_cortex(a.ouvriers), ensure_ascii=False, indent=1, default=str))
@@ -352,7 +353,7 @@ def main() -> None:
     parts = [paquets[k::a.ouvriers] for k in range(a.ouvriers)]
     t0 = time.perf_counter()
     with mp.get_context("spawn").Pool(a.ouvriers) as pool:
-        enregs = [e for m in pool.map(_ouvrier, [(a.source, part, str(a.modele), str(a.temoin_f4) if a.temoin_f4 else None) for part in parts if part])
+        enregs = [e for m in pool.map(_ouvrier, [(a.source, part, str(a.modele), str(a.temoin_f4) if a.temoin_f4 else None, a.scinde) for part in parts if part])
                   for e in m]
     s = resumer(enregs)
     s["secondes"] = round(time.perf_counter() - t0, 1)
