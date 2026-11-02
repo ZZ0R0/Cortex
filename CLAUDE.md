@@ -481,7 +481,26 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    refaites avec `valeurs_de_note` corrigé (596 notes exclues en moins) et réentraînement, seconde graine, politique d'essai (K essais de P4),
    poids des familles. À takalaya : `version_neighbors` sur la `Takalaya` chargée (les faits vivent dans la version, l'archive mmap ne les voit
    pas : 3 à 30 appels Python par fait et par pas), arête « même nom / même valeur » entre valeurs locales / notes et nœuds du code, `node_lines`
-   pour les faits (26 des 54 ms d'état sur 11 pas). **M1 et M2 mesurés
+   pour les faits (26 des 54 ms d'état sur 11 pas).
+   **takalaya D155–D159 faits (2 novembre, 13 h ; takalaya f8d7501, 53c28e0, 0b04f67 ; Cortex 1d47954 ; `2026-11-02-takalaya-lectures-reflexion.md`,
+   SPECS partie 27, roadmap pas 25, PLAN-FUSION §5 ; 224 tests Rust, clippy 0, Python 21 / 21 ; format `.rkyv` inchangé)** : D155 voisinage et
+   lignes d'une version de la base CHARGÉE, faits de P4 compris (`version_neighbors(_packed)`, `version_node_lines`, `version_names`,
+   `version_name_keys`, `version_nodes_with_name`, mot-clé `version=`) — un pas du pilote en quatre appels : **346 µs** (avant les deux corrections
+   du moteur trouvées en mesurant, le pli lisait toute la table entrante et recopiait la sortante : 7,0 + 16,9 ms) ; D156 noms vus par une version
+   et `name_key_of_text` (44 ns) ; D157 `node_lines` complété (`incoming_roles` = QUATRIÈME `bytes`, `short_texts`, drapeaux NEW / REPLACED /
+   TOUCHED ; tableau de correspondance avec `ligne_de_noeud` au rapport §1) ; D158 `fork_version` par copie (3 µs après `commit_version` ; la
+   version liée estimée deux jours, non codée) ; D159 `version_parts_alive` / `version_dead_parts` (une partie de fait suit la vie de sa cible
+   après `rembobiner`, 4 µs pour 10 faits). `in_calque_many` EST dans le module dist ; c'est le module gelé `poc/data/reflexion/takalaya-b25387d/`
+   chargé par `poc/reflexion/module.py` qui n'a ni `neighbors` ni `node_lines`. **Module dist construit (sha256 e44438c9…), NON installé** : à
+   installer quand les chaînes c3 (F2 corrections) et P5 (essais) ne lisent plus les bases, puis pytest et banc 28 559 ; côté Cortex à brancher :
+   `VoisinageTakalaya` sur `version_neighbors` de la base chargée, `ligne_de_noeud` par le tableau §1, `memes_noms` par `name_keys(version=)`,
+   `branche()` par `fork_version`, faits morts retirés par `version_dead_parts` à chaque `rembobiner`, et le commit gelé de la réflexion.
+   **P5 réflexion par essais, code fait (2 novembre, 12 h 55 ; commit a9d972f ; `poc/reflexion/solveur_bruite.py`, `poc/pilote/code_essais*.py`
+   neufs, 4 tests ; `-k "pilote or reflexion"` 91 verts)** : solveur bruité (un essai FAUX plausible d'abord, `lancer_tests`, `lire #erreur2`,
+   `rembobiner`, essai juste), notes pointables (la valeur d'une note n'était PAS un candidat : « texte=1 » entier, jamais « 1 » ; relecture avant
+   correction 70,8 % g04m, 75,0 % g2m des écritures qui suivent une note juste), constante écrite nue (`texte=2`, pas `"2"` : 217 pas de F3 exclus
+   pour cela), poids des familles (`plafond:N` / `egal`), boucle à K essais (`--essais-max`, `--k-versions`). Mesures en cours (fin 18–20 h).
+   **M1 et M2 mesurés
    (`2026-11-01-mesures-couverture-familles.md`, `poc/mesures/couverture_code.py`, `familles_commits.py`, 9 tests)** : valeurs neuves
    atteignables sans lettre libre (portée, bibliothèque, copie de forme, message, nom nouveau) **80,4 % dev / 81,6 % test / 78,8 % Cortex
    (seuil 85 % non atteint ; copie « ancrée » 75,5 %)** ; l'irréductible (19,6 %) est à 67 % des chaînes, littéraux édités, commentaires et
