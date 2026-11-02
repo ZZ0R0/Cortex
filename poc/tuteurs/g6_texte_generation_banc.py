@@ -733,13 +733,75 @@ def cas_26() -> None:
         "inventions de nom dans la première phrase du faisceau": dict(deformes), "objets non retrouvés, à lire": lus}, concret)
 
 
-CAS = {6: cas_6, 7: cas_7, 8: cas_8, 9: cas_9, 10: cas_10, 11: cas_11, 12: cas_12, 13: cas_13, 20: cas_20, 21: cas_21, 22: cas_22,
+FACTEURS = (1.0, 0.3, 0.1, 0.03, 0.01, 0.0)
+
+
+def cas_108() -> None:
+    """La cohérence du cas 8 en pénalité (décision de l'utilisateur, 2 novembre 2026) : pour chaque facteur, la couverture du mot suivant
+    sur les références du test, et le rang du premier mot non relié des inventions que le filtre dur excluait."""
+    # les pas des références
+    pas = []
+    for p in paires_test():
+        faits = [tuple(f) for f in p["faits"]]
+        V = g.Valeurs(faits)
+        admis = g._mots_admis({r for _, r, _ in faits}, None)
+        js = g.jetons(p["sortie"])
+        for i in range(len(js) + 1):
+            att = js[i].lower() if i < len(js) else g.FIN
+            pas.append(Exemple({"faits": faits, "prefixe": js[:i], "valeurs": V, "admis": admis}, att, f"interface test, {p['titre']}"))
+    # les inventions que le filtre dur excluait : le premier jeton hors de la liste cohérente (et dans la liste simple)
+    inventions = []
+    for x in g.charger_jsonl(SORTIES_MODELE):
+        if not x["inventions_premiere"]:
+            continue
+        e = g.lire_entree(x["entree"])
+        V = g.Valeurs(e["faits"])
+        admis = g._mots_admis({r for _, r, _ in e["faits"]}, None)
+        js = g.jetons(x["premiere"])
+        for i in range(len(js)):
+            if js[i].lower() not in permises(V, admis, js[:i], True):
+                inventions.append((Exemple({"faits": e["faits"], "prefixe": js[:i], "valeurs": V, "admis": admis}, js[i].lower(),
+                                           x["premiere"]), js[i].lower() in permises(V, admis, js[:i])))
+                break
+    tableau = {}
+    for f in FACTEURS:
+        m = couverture(lambda c: g.tuteur_mot_suivant({**c, "pénalité_cohérence": f}), pas)
+        rangs = Counter()
+        for ex, dans_la_liste in inventions:
+            if not dans_la_liste:
+                rangs["hors de la liste simple (nom abîmé)"] += 1
+                continue
+            opts = sorted(g.tuteur_mot_suivant({**ex.contexte, "pénalité_cohérence": f}), key=lambda o: -o.score)
+            r = next(k + 1 for k, o in enumerate(opts) if o.valeur == ex.attendu)
+            rangs["rang 1"] += r == 1
+            rangs["rang 2 à 5"] += 1 < r <= 5
+            rangs["rang 6 à 20"] += 5 < r <= 20
+            rangs["au-delà du rang 20"] += r > 20
+        tableau[str(f)] = {"couverture": m["couverture"], "présent": m["présent dans la liste"], "inventions": dict(rangs)}
+        c = m["couverture"]
+        print(f"facteur {f} : {c['1']:.4f}/{c['5']:.4f}/{c['20']:.4f} ; inventions {dict(rangs)}", flush=True)
+    # le cas concret : Tebrau River / Johor
+    concret = None
+    for ex, dans in inventions:
+        if ex.attendu == "johor":
+            concret = {str(f): cas_concret(lambda c: g.tuteur_mot_suivant({**c, "pénalité_cohérence": f}), ex, 6) for f in (1.0, g.PENALITE_COHERENCE)}
+            concret["phrase"] = ex.provenance
+            break
+    defaut = str(g.PENALITE_COHERENCE)
+    ecrire_mesure("texte", 108, "mot suivant, cohérence en pénalité", couverture(g.tuteur_mot_suivant, pas),
+                  {"facteur par défaut": g.PENALITE_COHERENCE, "par facteur": tableau, "inventions retenues": len(inventions),
+                   "jeu": "test de l'interface (références, 74 802 pas) ; inventions : premières phrases du faisceau que le filtre dur "
+                          "excluait, rang du premier mot non relié", "partage": PARTAGE})
+    RESULTATS["108"] = {"nom": "mot suivant, cohérence en pénalité", "par facteur": tableau, "défaut": defaut, "cas concret": concret}
+
+
+CAS = {108: cas_108, 6: cas_6, 7: cas_7, 8: cas_8, 9: cas_9, 10: cas_10, 11: cas_11, 12: cas_12, 13: cas_13, 20: cas_20, 21: cas_21, 22: cas_22,
        25: cas_25, 26: cas_26}
 
 
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(description="Le banc du groupe G6.")
-    p.add_argument("--cas", type=int, nargs="*", default=sorted(CAS))
+    p.add_argument("--cas", type=int, nargs="*", default=sorted(n for n in CAS if n != 108))
     a = p.parse_args(argv)
     if SORTIE_CAS.exists():
         RESULTATS.update(json.load(open(SORTIE_CAS, encoding="utf-8")))

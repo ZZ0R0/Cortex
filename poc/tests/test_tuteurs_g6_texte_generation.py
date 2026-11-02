@@ -151,6 +151,19 @@ def test_nom_propre_copie_ou_reduction_sure():
     assert all("Man" in v for v in valeurs)
 
 
+def test_coherence_en_penalite_garde_la_valeur_plus_bas():
+    # (Tebrau River, country, Malaysia), (Malaysia, contains…, Johor) : après « … a river in », Johor n'est relié à rien d'écrit
+    faits = [("Tebrau River", "country", "Malaysia"), ("Malaysia", "contains the administrative territorial entity", "Johor"),
+             ("Tebrau River", "instance of", "river")]
+    base = {"faits": faits, "prefixe": ["Tebrau", "River", "is", "a", "river", "in"], "tables": T}
+    sans = {o.valeur: o.score for o in g.tuteur_mot_suivant({**base, "pénalité_cohérence": 1.0})}
+    avec = {o.valeur: o.score for o in g.tuteur_mot_suivant({**base, "pénalité_cohérence": 0.1})}
+    dur = {o.valeur for o in g.tuteur_mot_suivant({**base, "cohérent": True})}
+    assert "johor" in avec and "johor" not in dur                     # la pénalité garde Johor dans la liste, le filtre dur l'ôte
+    assert abs(avec["johor"] - 0.1 * sans["johor"]) < 1e-12           # son score est multiplié par le facteur
+    assert avec["malaysia"] == sans["malaysia"]                        # une valeur reliée n'est pas touchée
+
+
 def test_lire_entree_et_resultat():
     e = g.lire_entree("<q> Who? <a> X <m> nom <f> A <r> director <o> X")
     assert e["question"] == "Who?" and e["reponse"] == "X" and e["faits"] == [("A", "director", "X")]

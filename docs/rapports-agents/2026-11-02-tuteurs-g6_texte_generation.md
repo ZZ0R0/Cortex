@@ -28,7 +28,7 @@ Ce tableau résume les sections qui suivent (chaque ligne y est expliquée avec 
 | 6 | faits à dire, dans l'ordre | 7 015 pas | 95,0 / 100 / 100 % | 3 | 39,4 / 99,4 / 100 % (ordre d'entrée) | 3 |
 | 7 | gabarit d'une phrase d'un fait | 1 290 | 69,7 / 91,6 / 98,4 % | 50 | 36,0 / 58,5 / 76,9 % (toutes relations) | 1 780 |
 | 7 b | fragment devant l'objet | 15 764 | 54,2 / 85,7 / 95,7 % | 50 | 15,7 / 50,2 / 80,9 % | 10 480 |
-| 8 | mot suivant | 74 802 jetons | 74,6 / 97,0 / 99,3 % | 207 | 7,6 / 28,6 / 48,8 % (vocabulaire) | 270 214 |
+| 8 | mot suivant (cohérence en pénalité, facteur 0,01) | 74 802 jetons | 74,8 / 97,0 / 99,2 % | 207 | 7,6 / 28,6 / 48,8 % (vocabulaire) | 270 214 |
 | 9 | accord au sexe | 705 | 98,3 / 100 / 100 % | 3 | 76,5 / 100 / 100 % (toujours masculin) | 2 |
 | 10 | clarification (homonymes) | 696 | 99,9 / 100 / 100 % | 2 | 99,9 / 100 / 100 % (ordre de resolve) | 2 |
 | 11 | refus justifié | 6 753 | 82,4 / 99,9 / 100 % | 2 | 78,6 / 99,3 / 100 % (répondre toujours) | 2 |
@@ -43,10 +43,13 @@ Ce tableau résume les sections qui suivent (chaque ligne y est expliquée avec 
 
 **Le résultat qui compte pour le cas 8** (le mot suivant, l'invention empêchée avant l'écriture) : sur les 375 premières phrases du
 faisceau où la relecture trouve une invention (6,8 % des 5 481 phrases du test ; le 7,0 % de PLAN-INTELLECT §8.6.7.3 compte aussi les
-défauts), **la liste restreinte aux mots des faits en exclut 30 (8 %)** ; **la variante cohérente (une valeur ne commence que si un fait
-la rattache à ce qui est déjà écrit) en exclut 100 (27 %)**, au prix de 31 phrases propres sur 4 890 (0,6 %) refusées à tort. Le reste est
-de l'ordre du fait, pas du mot : 58 « genre non donné » (cas 9 : 52 seraient justes si le sexe était dans les faits), 26 métiers prêtés,
-4 agents prêtés, 201 faits relus par le lecteur V2 qui relient deux valeurs de l'entrée par une relation qu'aucun fait ne porte.
+défauts), **la liste restreinte aux mots des faits en exclut 30 (8 %)** ; **la cohérence (une valeur doit être rattachée par un fait à
+ce qui est déjà écrit) en touche 46 de plus** : en filtre dur elle les exclurait (76 en tout, au prix de 19 phrases propres sur 4 890
+refusées à tort) ; en pénalité de score (décision de l'utilisateur, section « Cas 8, la cohérence en pénalité ») au facteur 0,01, les 46
+restent dans la liste mais aucune n'est dans les 5 premières et 39 sont au-delà du rang 20, pour une perte de couverture de 0,08 point à 5
+et à 20. Le reste est de l'ordre du fait, pas du mot : 58 « genre non donné » (cas 9 : 52 seraient justes si le sexe était dans les faits),
+26 métiers prêtés, 4 agents prêtés, et des faits relus par le lecteur V2 qui relient deux valeurs de l'entrée par une relation qu'aucun fait
+ne porte.
 
 ## Cas 6 — les faits à dire, dans l'ordre
 
@@ -99,7 +102,8 @@ comptée sur le train (cas 26 dans le cas 8).
 « on » 0,035 ; « at » 0,025 ; « and » 0,016 ; fin 0,010 ; « . » 0,010 ; « lothar » 0,008 ; « is » 0,007 — 199 options. Attendu : « in ».
 « Paris », « 1950 » ou « politician » ne sont pas dans la liste.
 
-**Mesure.** Chaque jeton des 5 481 références du test (74 802 pas) : 74,6 / 97,0 / 99,3 %, liste de 207 en médiane. Témoin (tout le
+**Mesure.** Chaque jeton des 5 481 références du test (74 802 pas) : 74,8 / 97,0 / 99,2 % avec la cohérence en pénalité (facteur
+0,01, le défaut), 74,8 / 97,1 / 99,3 % sans pénalité ; liste de 207 en médiane. Témoin (tout le
 vocabulaire du train par fréquence, 270 214 mots) : 7,6 / 28,6 / 48,8 %. La liste est 1 300 fois plus courte et contient le bon mot à 99,98 %
 des pas (9 références sur 5 481 ont un jeton hors liste).
 
@@ -107,22 +111,61 @@ des pas (9 références sur 5 481 ont un jeton hors liste).
 
 | sorte d'invention | phrases | hors de la liste | hors de la liste cohérente |
 |---|---|---|---|
-| fait relu par le lecteur V2 | 249 | 16 | 48 |
-| lieu non donné | 76 | 0 | 62 |
+| fait relu par le lecteur V2 | 249 | 16 | 44 |
+| lieu non donné | 76 | 0 | 42 |
 | genre non donné | 58 | 1 | 1 |
 | nom ou nombre hors de l'entrée | 29 | 29 | 29 |
 | métier prêté | 26 | 0 | 0 |
 | nom composé | 5 | 0 | 0 |
 | agent prêté | 4 | 0 | 0 |
-| **phrases (une phrase peut avoir plusieurs sortes)** | **375** | **30** | **100** |
+| **phrases (une phrase peut avoir plusieurs sortes)** | **375** | **30** | **76** |
 
 Ce que dit ce tableau : la liste restreinte empêche toutes les inventions de mot (les 29 noms abîmés : « Cogie Domingoado », « Sheffield
-Wednes », « Inaqu ») et rien d'autre ; elle refuse à tort 1 phrase propre sur 4 890. La **variante cohérente** (`valeurs_atteignables`) ne
-laisse commencer une valeur que si un fait la rattache au sujet ou à une valeur déjà écrite : « The Tebrau River is a river in Johor,
-Malaysia » est bloquée à « Johor » (aucun fait ne met le fleuve dans Johor). Elle bloque 62 des 76 lieux non donnés, mais refuse 31 phrases
-propres et 109 références sur 5 481 (2,0 %) : des phrases qui nomment une valeur avant ce qui la rattache (ces 109 ne sont pas lues
-une à une). Sa couverture est la même (74,6 / 97,0 / 99,1 %, présent 99,84 %). À trancher : variante stricte (moins d'inventions, 2 % de
-références hors liste) ou la relecture après coup pour ces cas.
+Wednes », « Inaqu ») et rien d'autre ; elle refuse à tort 1 phrase propre sur 4 890. La **variante cohérente en filtre dur**
+(`valeurs_atteignables`) ne laisse commencer une valeur que si un fait la rattache au sujet ou à une valeur déjà écrite : « The Tebrau River
+is a river in Johor, Malaysia » est bloquée à « Johor » (aucun fait ne met le fleuve dans Johor). Elle bloque 42 des 76 lieux non donnés,
+mais refuse 19 phrases propres et 76 références sur 5 481 (1,4 %) : des phrases qui nomment une valeur avant ce qui la rattache (ces 76 ne
+sont pas lues une à une). **L'utilisateur a choisi la pénalité de score plutôt que le filtre dur** : voir la section suivante.
+
+**Correction de ce rapport (après le premier rendu).** La première version disait 100 inventions bloquées, 62 lieux, 31 phrases propres
+et 109 références. Ces chiffres venaient d'une erreur sur le sujet principal : à égalité de faits, le premier sujet écrit était pris, si
+bien que pour le Tebrau River le sujet était « Johor » (deux faits de lieu ajoutés pour situer Johor), et Johor passait pour « relié ».
+Correction (`sujet_principal`) : un sujet qui n'est l'objet d'aucun fait passe devant. Les tables ont été recomptées et tout le banc
+rejoué ; les autres cas n'ont pas bougé au dixième de point près (cas 8 sans pénalité : 74,6 → 74,8 % au rang 1).
+
+## Cas 8, la cohérence en pénalité (texte-108)
+
+**De quoi on parle.** Décision de l'utilisateur (2 novembre 2026, PLAN-TUTEUR §3 cas 8) : une valeur qu'aucun fait ne rattache à ce qui
+est déjà écrit **reste dans la liste**, son score multiplié par un facteur (`contexte["pénalité_cohérence"]`, défaut
+`PENALITE_COHERENCE`). Le score de chaque valeur dans sa classe est calculé avant la pénalité : une classe dont aucune valeur n'est reliée
+perd sa masse, elle n'est pas renormalisée.
+
+**Cas concret** (test, Tebrau River ; faits (Johor, located in, Malaysia), (Tebrau River, instance of, river), (Tebrau River, country,
+Malaysia), (Malaysia, contains, Johor), (Johor, country, Malaysia) ; préfixe « The Tebrau River is a river in »). Rien ne met le fleuve dans
+Johor ; Johor n'est relié qu'à Malaysia, pas encore écrit.
+- Sans pénalité : « malaysia » 0,215 ; « malaysian » 0,215 ; « the » 0,102 ; « tebrau » 0,039 ; **« johor » 0,023, rang 5** — le modèle
+  v2 l'a écrit (« … a river in Johor, Malaysia », invention « lieu non donné »).
+- Facteur 0,01 : « malaysia » 0,215 ; « malaysian » 0,215 ; « the » 0,102 ; « tebrau » 0,039 ; « . » 0,010 ; fin 0,010… **« johor »
+  0,00023, rang 28** sur 206. Il reste dans la liste : si un fait le reliait plus tard, il remonterait.
+
+**Mesure.** Pour six facteurs : la couverture du mot suivant sur les 74 802 pas des références du test, et le rang du premier mot non
+relié des 76 inventions que le filtre dur excluait (30 sont hors de la liste simple quel que soit le facteur : les noms abîmés ; restent
+46 à classer).
+
+| facteur | à 1 / 5 / 20 (références) | rang 1 | rang 2 à 5 | rang 6 à 20 | au-delà de 20 |
+|---|---|---|---|---|---|
+| 1 (sans pénalité) | 74,79 / 97,09 / 99,29 % | 7 | 26 | 8 | 5 |
+| 0,3 | 74,78 / 97,06 / 99,29 % | 1 | 15 | 24 | 6 |
+| 0,1 | 74,78 / 97,05 / 99,27 % | 1 | 7 | 25 | 13 |
+| 0,03 | 74,77 / 97,03 / 99,24 % | 0 | 2 | 17 | 27 |
+| **0,01 (défaut)** | **74,77 / 97,01 / 99,21 %** | **0** | **0** | **7** | **39** |
+| 0 (filtre dur, la valeur gardée au score 0) | 74,77 / 97,01 / 99,20 % | 0 | 0 | 0 | 46 |
+
+**Lecture et choix du défaut.** La couverture des références ne bouge presque pas d'un facteur à l'autre (−0,08 point à 5 et à 20 entre
+1 et 0,01) : les valeurs non reliées sont rarement le bon mot. Les inventions, elles, descendent : sans pénalité, 33 des 46 sont dans les 5
+premières options ; à 0,1, encore 8 ; à 0,01, aucune, et 39 au-delà du rang 20. **Défaut retenu : 0,01** — le gain sur les inventions est
+entier dès 0,01 (aucune dans les 5 premières), le coût sur les références est le même qu'au filtre dur (0), et la valeur reste dans la
+liste. Mesure : `poc/data/mesures/tuteurs/texte-108.json` ; test : `test_coherence_en_penalite_garde_la_valeur_plus_bas`.
 
 ## Cas 9 — l'accord
 
@@ -286,7 +329,7 @@ les rend impossibles.
 - Cas 10 et 25 : mesures sans pouvoir de séparation sur les jeux existants (2Wiki ne demande jamais l'autre homonyme ; les dialogues ne
   renvoient qu'à la réponse précédente) ; jeu fabriqué pour 25 seulement.
 - Cas 6 : le choix des faits à dire (sous-ensemble) n'est pas mesuré, seulement leur ordre.
-- Cas 8 : la variante cohérente n'est pas décidée (2 % de références hors liste) ; aucun branchement dans l'interface générative (pas de
+- Cas 8 : la cohérence est une pénalité (facteur 0,01, décidé par l'utilisateur, réglé ici) ; aucun branchement dans l'interface générative (pas de
   réseau dans ce chantier).
 - Cas 9 : la borne « 52 / 58 » prend le sexe de n'importe quelle personne des faits ; le référent exact du mot n'est pas résolu.
 

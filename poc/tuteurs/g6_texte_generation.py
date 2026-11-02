@@ -87,9 +87,13 @@ def est_date_iso(valeur: str) -> bool:
 def sujet_principal(faits) -> str | None:
     """À quoi ça sert : savoir de qui parle la phrase.
     Exemple : [(Meriç, country, Turkey), (Edirne Province, country, Turkey), (Meriç, instance of, town)] → « Meriç ».
-    Ce qu'elle fait : le sujet le plus fréquent des faits (à égalité, le premier écrit)."""
+    Ce qu'elle fait : un sujet qui n'est l'objet d'aucun fait passe devant (les faits de lieu ajoutés pour situer une valeur ont pour
+    sujet cette valeur : [(Johor, located in…, Malaysia), (Tebrau River, country, Malaysia), (Malaysia, contains…, Johor), (Johor,
+    country, Malaysia), (Tebrau River, instance of, river)] → « Tebrau River », pas « Johor ») ; puis le plus fréquent ; à égalité, le
+    premier écrit."""
     c = Counter(s for s, _, _ in faits)
-    return max(c, key=lambda s: (c[s], -[f[0] for f in faits].index(s))) if c else None
+    objets = {o for _, _, o in faits}
+    return max(c, key=lambda s: (s not in objets, c[s], -[f[0] for f in faits].index(s))) if c else None
 
 
 _GENTILES: dict | None = None
@@ -541,6 +545,10 @@ def prob_classe(T: dict, h2: str, h1: str, w: str) -> float:
     return p1
 
 
+# le facteur de la cohérence en pénalité (cas 8) : réglé sur le test de l'interface (texte-108, rapport G6)
+PENALITE_COHERENCE = 0.01
+
+
 def valeurs_atteignables(V: "Valeurs", ecrites: set[str]) -> set[str]:
     """À quoi ça sert : la variante « cohérente » du cas 8 — une valeur ne peut commencer que si un fait la rattache à ce qui est déjà
     dit.
@@ -569,8 +577,11 @@ def tuteur_mot_suivant(contexte: dict) -> list[Option]:
     précédentes) par le modèle de classes compté sur le train ; score d'une classe de valeur réparti sur le premier jeton de ses formes
     (valeur pas encore écrite ×1, déjà écrite ×0,2 ; forme « partie » ×0,2) ; (3) si le préfixe finit au milieu d'un nom, le jeton suivant
     du nom reçoit la probabilité de continuer (comptée sur le train) et le reste est réduit d'autant (le cas 26 dans le cas 8).
-    `contexte["cohérent"]` vrai : seules les valeurs rattachées par un fait à ce qui est déjà écrit peuvent commencer
-    (`valeurs_atteignables`)."""
+    (4) la cohérence en PÉNALITÉ (décision de l'utilisateur, 2 novembre 2026, PLAN-TUTEUR §3 cas 8) : une valeur qu'aucun fait ne
+    rattache à ce qui est déjà écrit (`valeurs_atteignables`) reste dans la liste, son score multiplié par
+    `contexte["pénalité_cohérence"]` (défaut `PENALITE_COHERENCE`) ; 1,0 = pas de pénalité. Exemple : « The Tebrau River is a river in »
+    → « johor » (Johor n'est relié qu'à Malaysia, pas encore écrite) garde sa place dans la liste, rangé plus bas que « malaysia ».
+    `contexte["cohérent"]` vrai : l'ancien filtre dur (la valeur non reliée sort de la liste), gardé pour la mesure."""
     T = tables(contexte)
     faits = [tuple(f) for f in contexte["faits"]]
     V = contexte.get("valeurs") or Valeurs(faits)
@@ -586,17 +597,19 @@ def tuteur_mot_suivant(contexte: dict) -> list[Option]:
     par_classe = defaultdict(list)
     for forme, v, sorte in V.formes:
         par_classe[V.classe[v]].append((forme, v, sorte))
+    facteur = contexte.get("pénalité_cohérence", PENALITE_COHERENCE)
+    atteignables = valeurs_atteignables(V, ecrites) if (facteur != 1.0 or contexte.get("cohérent")) else None
     if contexte.get("cohérent"):
-        atteignables = valeurs_atteignables(V, ecrites)
         par_classe = {c: [f for f in fs if f[1] in atteignables] for c, fs in par_classe.items()}
     for c, formes in par_classe.items():
         if not formes:
             continue
         p = prob_classe(T, h2, h1, c)
-        poids = [(forme[0], (0.2 if v in ecrites else 1.0) * (0.2 if sorte == "partie" else 1.0)) for forme, v, sorte in formes]
-        total = sum(x for _, x in poids) or 1.0
-        for j, x in poids:
-            scores[j] += p * x / total
+        poids = [(forme[0], v, (0.2 if v in ecrites else 1.0) * (0.2 if sorte == "partie" else 1.0)) for forme, v, sorte in formes]
+        # la part de chaque valeur est calculée avant la pénalité : une classe dont aucune valeur n'est reliée perd sa masse
+        total = sum(x for _, _, x in poids) or 1.0
+        for j, v, x in poids:
+            scores[j] += p * x / total * (1.0 if atteignables is None or v in atteignables else facteur)
     suites = V.suite_en_cours(prefixe)
     sources = {}
     if suites:
