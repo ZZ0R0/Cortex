@@ -80,6 +80,20 @@ def test_l_ordre_du_tuteur_met_la_definition_avant_la_lecture():
     finally:
         env.fermer()
     assert ast.dump(ast.parse(rendu)) == ast.dump(ast.parse(APRES_SALUER))
+    # sans la règle (5) : les `délier` / `lier` du corps de `saluer` gardent leur ordre d'origine, la définition passe toujours d'abord
+    monde, preparee = code_commits.monde_de_la_tache(tk, t)
+    morceaux5, bilan5 = ordre_du_tuteur(monde, preparee, T.AVANT, regle_5=False)
+    assert bilan5["lus avant d'être définis (proposé)"] == 0 and not bilan5["cycle"]
+    sortes = [(o["op"], o.get("rôle")) for _, suite in morceaux5 for o in suite if o["op"] in ("lier", "délier")]
+    assert sortes[0] == ("délier", "corps#1")
+    preparee["morceaux"] = morceaux5
+    env = Environnement(monde, preparee)
+    try:
+        code_commits.solveur_commit_demande(Enregistreur(env), preparee)
+        rendu = env.m.render_source(monde.attache, env.v_code)
+    finally:
+        env.fermer()
+    assert ast.dump(ast.parse(rendu)) == ast.dump(ast.parse(APRES_SALUER))
 
 
 def test_l_a_priori_ou_modifier_s_ajoute_au_score_du_reseau(outils):  # noqa: F811

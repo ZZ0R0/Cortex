@@ -70,7 +70,47 @@ _TABLES: dict | None = None
 
 # ═══════════════════════════════ 1. l'ordre d'un commit (G1 b, cas 18) ═══════════════════════════════
 
-def ordre_du_tuteur(monde, preparee: dict, texte_avant: str) -> tuple[list, dict]:
+def ordonner_sans_regle_5(ops: list[dict], info: dict) -> list[int] | None:
+    """`g1b_code_regles_suite.ordonner` sans la règle (5) (« dans un calque, les `lier` d'un rôle de bloc avant les `délier` ») : les
+    `lier` / `délier` d'une même place gardent leur ordre d'origine (`contraintes_d_ordre(ops, None)`), les règles (1) à (4) restent.
+
+    À quoi ça sert : la règle (5) déplace les `lier corps#k` avant les `délier` ; le rang `k` des opérations de référence est celui de
+    l'ordre d'origine, et le réseau ne le retrouve plus (imitation du rang d'un `lier corps` : 90,1 % → 36,0 %, rapport §1).
+    Exemple : [délier #f corps#1 #9, lier #f corps#1 $2] reste dans cet ordre ; une lecture de `x` neuf passe toujours après sa définition.
+    Rend un tri topologique qui garde l'ordre d'origine partout où rien n'oblige (le plus petit indice d'abord) ; rien s'il y a un cycle."""
+    import heapq
+    from tuteurs.g1b_code_regles_suite import contraintes_d_ordre, est_role_de_bloc
+    avant = contraintes_d_ordre(ops, info)
+    liers: dict[str, list[int]] = {}
+    for i, o in enumerate(ops):
+        if o["op"] == "lier" and est_role_de_bloc(o["rôle"]):
+            liers.setdefault(str(o["de"]), []).append(i)
+    for i, o in enumerate(ops):
+        if o["op"] == "délier" and est_role_de_bloc(o["rôle"]):
+            for a in liers.get(str(o["de"]), []):
+                if a > i:
+                    avant[i].discard(a)
+    for b, a_s in enumerate(contraintes_d_ordre(ops, None)):
+        avant[b] |= a_s
+    apres: list[list[int]] = [[] for _ in ops]
+    degre = [len(a) for a in avant]
+    for b, a_s in enumerate(avant):
+        for a in a_s:
+            apres[a].append(b)
+    tas = [i for i, d in enumerate(degre) if d == 0]
+    heapq.heapify(tas)
+    sortie = []
+    while tas:
+        i = heapq.heappop(tas)
+        sortie.append(i)
+        for b in apres[i]:
+            degre[b] -= 1
+            if degre[b] == 0:
+                heapq.heappush(tas, b)
+    return sortie if len(sortie) == len(ops) else None
+
+
+def ordre_du_tuteur(monde, preparee: dict, texte_avant: str, regle_5: bool = True) -> tuple[list, dict]:
     """À quoi ça sert : refaire les morceaux (portée, opérations) d'une tâche de commit dans l'ordre proposé par le tuteur du cas 18.
 
     Exemple : opérations [créer $1 nom{key, lecture}, renommer #9 key (la définition)] → ordre [1, 0] ; les morceaux sont recoupés par
@@ -79,7 +119,7 @@ def ordre_du_tuteur(monde, preparee: dict, texte_avant: str) -> tuple[list, dict
     Ce qu'elle fait : relit les opérations de la tâche (concaténation des morceaux = l'ordre d'origine), calcule les noms neufs, les
     définitions et les lectures (`definitions_et_lectures`, le contexte d'un nœud existant lu dans la base pour `renommer`), trie
     (`ordonner`) ; rend (morceaux, bilan : opérations, déplacées, lectures avant définition avant / après, cycle). Un cycle laisse
-    l'ordre d'origine."""
+    l'ordre d'origine. `regle_5=False` : `ordonner_sans_regle_5` (les `lier` / `délier` d'un corps gardent leur ordre)."""
     from reflexion.taches import decouper, portees_des_operations
     from pilote.code_typee import renumeroter
     from tuteurs.g1b_code_regles_suite import definitions_et_lectures, noms_du_texte, ordonner, violations_de_creation
@@ -95,7 +135,7 @@ def ordre_du_tuteur(monde, preparee: dict, texte_avant: str) -> tuple[list, dict
             return None
         return next((t.m.name(p) for r, p in t.m.parts(n) if r == r_ctx), None)
     info = definitions_et_lectures(ops, noms_du_texte(texte_avant) or set(), contexte_de)
-    ordre = ordonner(ops, info)
+    ordre = ordonner(ops, info) if regle_5 else ordonner_sans_regle_5(ops, info)
     origine = list(range(len(ops)))
     bilan = {"opérations": len(ops), "noms neufs": len(info["neufs"]),
              "lus avant d'être définis (origine)": len(violations_de_creation(origine, info)), "cycle": ordre is None}

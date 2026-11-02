@@ -204,7 +204,7 @@ def jouer(tache: dict) -> bytes:
     ordre = None
     if _ETAT.get("ordre_tuteur"):                    # l'ordre du tuteur du cas 18 (`code_tuteurs.ordre_du_tuteur`) : définition avant lecture
         from pilote.code_tuteurs import ordre_du_tuteur
-        preparee["morceaux"], ordre = ordre_du_tuteur(monde, preparee, tache["paquet"]["avant"])
+        preparee["morceaux"], ordre = ordre_du_tuteur(monde, preparee, tache["paquet"]["avant"], regle_5=_ETAT["ordre_tuteur"] != "sans_regle_5")
     preparee["morceaux"] = [(p, [attributs_ordonnes(o) for o in ops]) for p, ops in preparee["morceaux"]]
     if "typee" in _ETAT["traits"]:                   # la prose (commentaires) en dernier dans chaque portée (`code_typee.reordonner_prose`)
         from pilote.code_typee import renumeroter, reordonner_prose
@@ -259,8 +259,9 @@ def main() -> None:
     parser.add_argument("--corpus", action="store_true", help="avec le trait `corpus` : les membres d'un module de la base de connaissance (P2)")
     parser.add_argument("--graphe", action="store_true", help="l'état en calque de travail (`code_graphe.EtatDemandeGraphe`, traits typee,graphe ; "
                         "vocabulaire de `code-v2-graphe`) ; sortie `commits-graphe`")
-    parser.add_argument("--ordre-tuteur", action="store_true", help="les opérations de chaque commit dans l'ordre du tuteur du cas 18 "
-                        "(`code_tuteurs.ordre_du_tuteur` : définition avant lecture, nœud montré complet, corps jamais vidé)")
+    parser.add_argument("--ordre-tuteur", nargs="?", const="complet", default=None, choices=("complet", "sans_regle_5"),
+                        help="les opérations de chaque commit dans l'ordre du tuteur du cas 18 (`code_tuteurs.ordre_du_tuteur` : définition "
+                        "avant lecture, nœud montré complet, corps jamais vidé) ; « sans_regle_5 » : les lier / délier d'un corps gardent leur ordre")
     parser.add_argument("--traits", default="", help="traits ajoutés à ceux du mode (`code_etat.TRAITS` : controle, noms, valeur_actuelle…), séparés par des virgules")
     parser.add_argument("--vocabulaire-de-base", type=Path, default=None,
                         help="le vocabulaire des tâches fabriquées dont partir (par défaut celui du mode : `code-v2-graphe` avec --graphe) ; "
