@@ -148,6 +148,35 @@ rien ou recopient ; 0 et 1 cassent la ligne `basicConfig` ou ajoutent `import de
   souvent que c'est le bon ; c'est le tirage dans l'ordre qui le perd (le critique, §3).
 - Coût : 5,1 s par fichier en médiane (p95 62 s), 0,3 s par essai (médiane ; p95 3,2 s), pas par essai médiane 20.
 
+### 2.4 — Une règle sans apprentissage : le filtre, puis la plus forte log-probabilité
+
+Le réseau a déjà une note pour chaque essai : la log-probabilité de sa trajectoire. Règle (`code_kessais.garde_log_proba`) : parmi les essais
+que le filtre laisse passer, garder celui dont la trajectoire est la plus probable. Sur `cea8c10` elle garde l'essai 2 (−3,0, `'0.1'`, faux) ;
+sur `4f903a6` elle garde l'essai 2 (−6,7, `INFO`, juste : les essais plus probables ne changent rien et sont écartés par « diffère »).
+
+Fichiers non triviaux justes (arbre identique), CommitPackFT ≤ 40 opérations, `g2m` (dev 523 + test 1 329 = 1 852 non triviaux) :
+
+| mesure | K = 1 | K = 2 | K = 4 | K = 8 |
+|---|---|---|---|---|
+| T = 0 (le choix le plus probable, sans tirage ; témoin) | **5** (4 + 1) | — | — | — |
+| T = 0,7 — filtre « compile et diffère », premier vert | 6 | 6 | 6 | 6 |
+| T = 0,7 — filtre puis plus forte log-probabilité | 6 | 7 | 10 | **11** (6 + 5) |
+| T = 0,7 — filtre parfait (un essai juste parmi les K) | 6 | 8 | 12 | **18** (8 + 10) |
+| T = 1,0 — filtre, premier vert | 6 | 6 | 6 | 6 |
+| T = 1,0 — filtre puis log-probabilité | 6 | 6 | 7 | **11** (6 + 5) |
+| T = 1,0 — filtre parfait | 6 | 7 | 11 | **15** (8 + 7) |
+
+- **Sans aucun test, K = 8 et la règle log-probabilité doublent les justes non triviaux : 5 (T = 0) → 11.** Le filtre parfait en donnerait 18
+  (T = 0,7) ou 15 (T = 1,0) : la règle prend 11 des 18.
+- T = 1,0 tire plus large mais pas mieux : 15 justes parmi 8 contre 18 à T = 0,7 ; essais joués jusqu'au premier vert 2 794 contre 2 558.
+
+**Les fichiers « simples » de CommitPackFT (dev 102, test 318 ; toutes les valeurs neuves dans le message ou le fichier d'avant ; `g2m`,
+T = 0,7)** : justes non triviaux au test **0 à K = 1, 0 au filtre à K = 8, 1 à la règle log-probabilité, 3 au filtre parfait** ; au dev 3 / 3 / 3 / 3.
+Simple ne veut pas dire facile : 126 des 318 n'ont aucune valeur neuve (des lignes retirées ou déplacées, que le pilote ne sait pas désigner),
+et une valeur « du fichier » reste à choisir parmi tous les identifiants et littéraux du fichier.
+
+**Cortex, règle log-probabilité** : 0 à tout K (il n'y a pas d'essai juste à choisir).
+
 ## 5. Le journal du travail
 
 - 18 h 00 : reprise ; module du premier agent copié ; `tmp=` retiré (l'argument n'existe pas dans `pytest_du_commit`) ; lien `.venv` dans le
