@@ -535,6 +535,17 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    28,6 / 48,8), liste 207 mots contre 270 214 ; **décidé par l'utilisateur : la variante « cohérente » (valeur reliée par un fait à ce qui est
    écrit) est une pénalité de score, pas un filtre dur** (en filtre dur, recompté : 76 inventions sur 375 exclues, 19 phrases propres sur 4 890 refusées) ;
    facteur par défaut 0,01 (commit 4b0565e) : 0 des 46 inventions restantes dans les 5 premières options (33 sans pénalité), couverture −0,08 point.
+   **Tuteurs, premiers résultats (2 – 3 novembre ; rapports `2026-11-02-tuteurs-g*.md`, mesures `poc/data/mesures/tuteurs/`)** :
+   forts — relation d'une question 97,2 % en tête (sans tuteur 38,2), suite des relations sachant le saut précédent 97,8 % (5,6), pronom
+   94,2 % (la personne de l'article, pas la plus récente : règle du plan fausse), mot suivant 74,6 / 97,0 / 99,3 % sur 207 mots, appels à
+   revisiter 81,0 / 99,0 %, ordre d'un commit (G1b : lectures avant définition 2 185 → 0, séquences dont chaque état compile 1 331 → 1 725
+   / 1 755), où modifier sur Cortex 39,3 / 80,4 % (ordre du fichier 10,3 / 37,2), budget (les 157 tâches P5 à la borne repérées au pas 200),
+   vérification avant de rendre (271 / 445 « fait » à tort attrapés), plan pas à pas 90,1 % (15,1), valeur attendue d'un test par exécution
+   99,7 % (12,9). Faibles — noms neufs (fonction 1,7 %), chaînes (59 % absentes de la liste), cohérence des faits (+75 « juste et lu » sur
+   26 966 ; les « écrit faux » échappent aux alertes), choix entre K essais (rien ne bat « filtre puis log-probabilité »). **Résultat négatif
+   qui oriente (G2b) : le tuteur des feuilles combiné au réseau F4 (produit, coupe) ne change pas l'arbre identique (24,2 → 24,1 %) — les deux
+   se trompent aux mêmes endroits (le tuteur n'a raison seul que sur 6,4 % des feuilles) ; un tuteur aide le réseau seulement s'il apporte une
+   information que le réseau ne voit pas (types : signe « nom compatible » +7 à +11 points sur la forme rendue ; exécution ; historique).**
    C0 + C1 quand le type est connu (35–47 % des cas) : attestés puis type 43,8 / 79,9 / 87,8 % (type seul sans ordre 4,2 / 20,1 / 58,8).
    **M1 et M2 mesurés
    (`2026-11-01-mesures-couverture-familles.md`, `poc/mesures/couverture_code.py`, `familles_commits.py`, 9 tests)** : valeurs neuves
