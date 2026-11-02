@@ -81,8 +81,18 @@ pointage. P3-b : la forme du corrigé est parmi 28 candidats pour 79,7 % des tro
   takalaya sans talon ; modules du dépôt absents 8–9 %). `valeur_locale` non branché. **C0 + C1** (type du producteur connu 35–47 % du temps) :
   quand il l'est, (b.) top-20 81,8 → 87,8 % (CommitPackFT test), 75,4 → 82,9 % (Cortex), (a) Cortex 78,2 → 91,7 % ; le type seul sans ordre
   58 %, rangé par fréquence du corpus 86 %.
-- **C2 — jeu sachable du code** (proposé) : MBPP (licence à vérifier) et fonctions du corpus avec entrées / sorties enregistrées.
+- **C2 — jeu sachable du code** (FAIT le 2 novembre dans la nuit, rapport `docs/rapports-agents/2026-11-02-plan-code-c2-c3-sachable-solveur.md`) :
+  MBPP (licence vérifiée : CC BY 4.0) et fonctions du corpus avec entrées / sorties enregistrées.
   Mesure : part des corps exprimables en ≤ k pas (successions, types, gabarits) avec des littéraux pris dans la spécification.
+  **Résultat** : MBPP full 974 + sanitized 427 + HumanEval 164 (MIT) téléchargés (`poc/data/jeux/mbpp/`, `humaneval/`), références vertes
+  dans le bac (processus fils sous `unshare -rn`, sans réseau) 972 / 974 ; jeu du corpus 255 fonctions ≤ 15 lignes, entrées tirées de leurs
+  doctests et fichiers de test, sorties enregistrées (466 attendus en accord, 4 en désaccord ; 248 côté train). Un pas = une instruction ;
+  un pas = des choix (forme C0, gabarit d'expression compté sur 1,66 M instructions du corpus — 95 356 gabarits vus ≥ 2 fois —, noms
+  visibles, attributs C0 + C1, littéraux de la spécification puis du corpus). **MBPP test (499), tous choix dans la liste : 87,6 % à N = ∞,
+  69,7 % à N = 100, 19,8 % à N = 20** (comptes du corpus + mots de la demande + comptes de MBPP train) ; corpus seul 84,6 / 57,3 / 4,4 % ;
+  au plus 2 pas 28,3 % (∞), au plus 8 pas 71,5 %. HumanEval 84,1 / 67,1 / 11,6 %. Ce qui manque à N = ∞ : un littéral 54 fois sur 62
+  (expressions régulières, `3.1415`) ; à N = 20 : le gabarit (153) et l'instruction (146). Jeux sachables :
+  `poc/data/connaissance/c2c3/sachable-<variante>-<jeu>.json` (MBPP test : 99 à N = 20, 348 à N = 100, 437 à N = ∞).
 - **C3 — solveur sans réseau** (proposé) : énumération ordonnée par les successions, filtrée par les tests. Borne + démonstrations.
 - **C4 — marcheur sur le code** (proposé) : le réseau de 2Wiki / du pilote sur ces listes ; imitation puis récompense par les tests ;
   mesure MBPP test contre le témoin texte de même taille.

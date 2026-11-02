@@ -1,0 +1,230 @@
+# C2 et C3 de PLAN-CODE-CONTRAINTES : le jeu « sachable » du code et le solveur sans réseau (2 novembre 2026, nuit)
+
+Agent : C2 puis C3 de `docs/PLAN-CODE-CONTRAINTES.md` (Opus). Code : `poc/code_sachable/` (`bac.py`, `fils_bac.py`, `taches.py`,
+`corpus_io.py`, `gabarits.py`, `listes.py`, `couverture.py`, `solveur.py`) ; tests `poc/tests/test_code_sachable.py` (6),
+`poc/tests/test_code_solveur.py` (2). Données : `poc/data/jeux/mbpp/`, `poc/data/jeux/humaneval/` (téléchargées),
+`poc/data/connaissance/c2c3/` (tâches, comptes, couvertures, résultats du solveur, démonstrations). Rien dans `takalaya/`, les bases
+`code-*.rkyv`, `successions.rkyv`, `types.rkyv` n'a été modifié ; ces bases sont seulement lues (mmap).
+
+## 0. De quoi il s'agit, sur un cas
+
+**Une tâche spécifiée** est une fonction à écrire dont on donne trois choses : un énoncé, une signature, des tests. Cas réel (MBPP,
+tâche 17 du test) :
+
+```
+énoncé     « Write a function to find the perimeter of a square. »
+signature  def square_perimeter(a):
+tests      assert square_perimeter(10)==40 ; assert square_perimeter(5)==20 ; assert square_perimeter(4)==16
+```
+
+La solution de référence (`return 4*a`) ne sert qu'à mesurer ; le solveur ne la voit jamais. La **spécification** — ce qu'un système a le
+droit de lire — est l'énoncé, la signature et les tests. Les **littéraux de la spécification** sont les constantes qu'on y lit : ici
+`10, 40, 5, 20, 4, 16` (le `4` de la solution y est, par chance : c'est une entrée du troisième test).
+
+**Écrire un corps = une suite de choix**, chacun dans une liste fermée que donne un tuteur (`docs/PLAN-TUTEUR.md`). Pour `return 4*a` :
+
+1. la **forme courte** de l'instruction (C0, la sorte (c) des successions : le type de l'instruction et le type de ses enfants directs) :
+   `renvoi{valeur:opération_binaire}`, choisie dans la liste de C0 pour le contexte « début d'un corps de fonction » ;
+2. le **gabarit** de l'expression rendue — l'expression dont on a vidé les feuilles : `4*a` a le gabarit
+   `BinOp[*](left=Constant:int,right=Name)`, écrit en code `⟨int⟩ * ⟨nom⟩` ; il est choisi dans la liste des gabarits comptés à la
+   place `Return.value` (la place = le type du parent et le champ) ;
+3. chaque **feuille** : le littéral `4` (liste : les entiers de la spécification, puis les entiers fréquents du corpus), le nom `a`
+   (liste : les noms visibles — paramètres, variables déjà liées, natifs comme `len`) ;
+4. la **fin du bloc** (`⟨fin⟩`, dans la liste de C0).
+
+Un **pas** est une instruction (à toute profondeur de bloc ; la ligne `def` est donnée). `return 4*a` fait 1 pas et 5 choix.
+
+**La couverture** (C2) : pour chaque solution de référence, on rejoue ses choix et on cherche le **rang** de chacun dans la liste de son
+tuteur (rang 1 = premier). Une solution est **exprimable à N** quand tous ses choix sont dans les N premiers de leur liste ; **en au plus
+k pas** quand elle a de plus au plus k instructions. C'est l'équivalent, pour le code, de « le fait est écrit dans la base » pour 2Wiki
+(76,8 % puis 91,8 % des faits) : si le choix juste n'est pas dans la liste, aucun réseau qui choisit dans la liste ne peut écrire la
+solution. Le **jeu sachable** est l'ensemble des tâches exprimables (fichiers `sachable-<variante>-<jeu>.json`, aux coupes 20, 100, ∞).
+
+**Le solveur** (C3) : il énumère les corps en prenant chaque choix dans la liste du tuteur, du plus probable au moins probable (produit
+des scores des choix), exécute chaque programme complet avec les tests dans un processus fils, et s'arrête au premier vert. Le
+**budget** est le nombre de programmes essayés.
+
+## 1. Les jeux (C2, pas 1 et 2)
+
+### 1.1 MBPP et HumanEval
+
+- **Provenance et licence, vérifiées le 2 novembre 2026 avant le téléchargement** : MBPP (*Mostly Basic Python Problems*, Austin et al.
+  2021, Google Research) — dépôt Hugging Face `google-research-datasets/mbpp`, révision `4bb6404f`, fiche « license: cc-by-4.0 », section
+  « Licensing Information : CC-BY-4.0 » ; même licence dans le dépôt d'origine `google-research/google-research/mbpp`. HumanEval (Chen et
+  al. 2021, OpenAI) — `openai/openai_humaneval`, révision `7dce6050`, fiche « license: mit », section « MIT License ». Entrées ajoutées
+  au catalogue (`poc/jeux/catalogue_jeux.py`), téléchargées par `poc/jeux/telecharger.py mbpp humaneval` dans `poc/data/jeux/mbpp/` et
+  `poc/data/jeux/humaneval/` avec leur `MANIFEST.json` (sommes SHA-256). 0,35 Mo et 0,08 Mo.
+- **Tailles** : MBPP full 974 tâches (train 374, validation 90, test 500, prompt 10), chacune avec 3 assertions visibles et, pour une
+  partie, des assertions « challenge » (cachées) ; MBPP sanitized 427 (train 120, validation 43, test 257, prompt 7), relue à la main par
+  les auteurs ; HumanEval 164 (une fonction `check` par tâche ; les exemples de la docstring `>>> f(…)` forment la spécification, `check`
+  le contrôle).
+- **Les données sont traitées comme non fiables** : aucune ligne téléchargée ne s'exécute dans le processus qui la lit. Le **bac**
+  (`bac.py`) lance un fils `python -s -P fils_bac.py` sous `unshare -rn` (nouvel espace de noms réseau : aucune interface ; vérifié par le
+  test : `socket.create_connection(("1.1.1.1", 80))` lève `OSError`), dans un dossier temporaire vide, mémoire bornée à 2 Go, fichiers à
+  10 Mo, `PYTHONHASHSEED=0`, un minuteur par programme et par test ; le protocole passe par un tube à part (ce que le code écrit sur
+  stdout / stderr va à `/dev/null`). Un fils qui ne répond pas est tué et le lot rejoué programme par programme. Débit : 20 000
+  programmes / s sur des fonctions triviales.
+- **Références vérifiées dans le bac** : MBPP full 972 / 974 vertes (les 2 rouges, tâches 367 et 927, ont des tests qui lisent une
+  variable `root` jamais définie : défaut du jeu), sanitized 427 / 427, HumanEval 164 / 164. Fichiers `taches-<jeu>.jsonl` : énoncé,
+  entrée, paramètres, tests, tests cachés, littéraux de la spécification, types des paramètres lus dans les entrées des tests
+  (`remove_Occ("hello","l")` → `s : str`, `ch : str`).
+
+### 1.2 Le jeu tiré du corpus (fonctions courtes avec entrées / sorties enregistrées)
+
+**Ce qu'on prend** : les fonctions de premier niveau d'un module (pas les méthodes), au plus 15 lignes de corps (docstring, lignes vides
+et commentaires non comptés), sans `yield` / `global`, sans décorateur, avec au moins un paramètre positionnel, des bases stdlib,
+tiers-1 à 4 et CommitPackFT. **Les entrées viennent de leurs propres tests** : les exemples de doctest de la fonction ou du module
+(`>>> f(3)` puis `9`), et les appels `f(…)` à arguments littéraux des fichiers de test du même projet — ceux des bases et, pour les
+paquets tiers, ceux du disque (roues extraites `poc/data/corpus/paquets/<projet>/`, `site-packages` : 5 286 fichiers de test lus). La
+fonction est exécutée dans le bac sur chaque entrée, avec un mini-module (les imports qu'elle lit, les constantes de premier niveau, les
+fonctions du module qu'elle appelle) ; la sortie est gardée si c'est un littéral relisible ; l'attendu écrit dans le test, quand il y en
+a un, sert de contrôle.
+
+**Résultat** (`taches-corpus-io.jsonl`, 107 s) : 846 fonctions candidates ont au moins une entrée ; **255 tâches gardées** (doublons de
+texte retirés), 1 385 entrées tirées des tests (315 de doctests, 1 070 de fichiers de test) ; **466 attendus écrits en accord avec la
+sortie enregistrée, 4 en désaccord** (paire écartée). Une fonction sur 3,3 seulement est gardée : 253 mini-modules ne s'exécutent pas
+(96 modules absents, 46 `ImportError`, 93 `NameError` sur un nom du module non repris, 18 autres) ; 336 fonctions n'ont aucune sortie
+littérale (791 entrées lèvent une exception — des appels écrits dans un `assertRaises` —, 209 rendent un objet non littéral). Par côté : **248 côté train, 7 tenues à part** (p3-dev 3, p3-test 4) : le partage de P3 est par
+fichier, et les fichiers de test qui donnent les entrées sont presque tous dans des paquets du côté train. Paires par fonction : 1 → 95
+fonctions, 2 → 51, 3 → 34, 4 → 20, 5 et plus → 55.
+
+Trois tâches du jeu, telles qu'écrites :
+
+- `twisted/python/compat.py::cmp` (7 entrées du fichier de test) : `if a < b: return -1 / elif a == b: return 0 / else: return 1` ;
+  `assert cmp('a', 'a') == 0`, `assert cmp(1, 1) == 0` ;
+- `sklearn/tree/_export.py::_rgb_to_hexstring` : `return '#%02x%02x%02x' % tuple(rgb)` ; `assert _rgb_to_hexstring((0, 255, 0)) == '#00ff00'` ;
+- `stdlib/_pydecimal.py::_decimal_lshift_exact` (doctest) : `assert _decimal_lshift_exact(3, 4) == 30000`.
+
+**Limite** : 255 tâches dont 7 tenues à part : ce jeu sert d'entraînement (démonstrations pour C4), pas de mesure honnête — ses gabarits
+ont été comptés sur les mêmes fichiers.
+
+## 2. La couverture (C2, pas 3)
+
+### 2.1 Les listes des tuteurs
+
+Chaque sorte de choix a sa liste (`listes.py`, classe `Tuteurs`). Les comptes viennent du **côté train du corpus** (46 570 fichiers : la
+bibliothèque standard, les paquets tiers et CommitPackFT train, le même côté que C0), sauf mention.
+
+- **instruction** : la liste de C0 (`Successions.attestes("c", …)`, base `successions.rkyv`), repli contexte 2 → 1 → 0 ;
+- **gabarit** : comptés par `ast` sur les 1 658 703 instructions des 273 003 fonctions du corpus (`gabarits.py`, 92 s, 2 processus) :
+  270 216 gabarits distincts de 16 nœuds au plus, **95 356 vus au moins deux fois** (les seuls gardés), à 71 places. Contrôle : la forme
+  courte calculée par `ast` est identique à celle de C0 pour les 77 116 instructions de Cortex. Quand le gabarit entier n'est pas dans la
+  liste, l'**étage** (le gabarit d'un seul nœud, enfants en trous : `BinOp[+](left=?,right=?)`, 4 817 distincts) puis un gabarit par
+  trou ;
+- **nom lu** : paramètres et variables liées avant (le plus récent d'abord), noms globaux (imports, fonctions de la solution, noms du
+  contexte donné), natifs rangés par leur compte à cette place ; la part de chaque groupe à une place est comptée (à `Call.func`, les
+  natifs et les globaux dominent ; à `Call.args`, les locaux) ;
+- **attribut** : C0 (b.) si la valeur vient d'un appel (`m = re.match(…)` → `.group` d'abord), C0 (a) après une méthode, les attributs
+  comptés d'un module (`math.⟨?⟩`), puis C1 (`types.rkyv` : les membres du type de la valeur, hérités compris, rangés par leur fréquence
+  dans le corpus) ; le type d'un paramètre vient des entrées des tests (`s` reçoit `"hello"` → `builtins.str`), celui d'une variable de
+  l'expression qui la produit (`t = s.strip()` → `builtins.str`, par le `rend` de `str.strip`) ;
+- **littéral** : ceux de la spécification de la sorte demandée (score 0,5 partagé), puis les 30 plus fréquents du corpus ;
+- **mot-clé**, **opérateur augmenté**, **module importé** (les modules de la bibliothèque standard, comptés), **nom importé** ;
+- **nom écrit** : une variable neuve, toujours permise (rang 1).
+
+Trois **variantes** : `corpus` (ce qui précède) ; `corpus+demande` (un nom qui ressemble à un mot de l'énoncé ou du nom de la fonction
+passe devant : « maximum » ou `max_of_nth` → `max` ; « reverse » → `reversed`) ; `corpus+demande+mbpp-train` (les mêmes comptes faits
+aussi sur les 374 solutions de MBPP train, mêlés à moitié : MBPP n'écrit pas comme Django). **Pour cette dernière, seule la partie test
+de MBPP est une mesure honnête** (les solutions de train sont dans les comptes) ; tous les chiffres MBPP ci-dessous sont sur le test.
+
+### 2.2 Chiffres bruts
+
+**Par k, MBPP full test (499 tâches à référence verte), variante `corpus+demande+mbpp-train`.** Lecture de la ligne k = 2 : 30,7 % des
+solutions ont au plus 2 instructions ; 8,6 % ont au plus 2 instructions ET tous leurs choix dans les 20 premiers de leur liste ; 28,3 %
+ont au plus 2 instructions et tous leurs choix quelque part dans la liste.
+
+| k | au plus k pas | exprimable à N = 5 | N = 20 | N = 100 | N = ∞ |
+|---|---|---|---|---|---|
+| 1 | 6,2 | 0,0 | 1,8 | 5,2 | 6,0 |
+| 2 | 30,7 | 0,2 | 8,6 | 22,2 | 28,3 |
+| 3 | 44,1 | 0,6 | 12,4 | 33,3 | 40,7 |
+| 4 | 51,7 | 1,0 | 14,2 | 38,3 | 46,5 |
+| 5 | 63,3 | 1,2 | 17,4 | 45,7 | 55,3 |
+| 6 | 69,9 | 1,2 | 18,0 | 50,3 | 61,3 |
+| 7 | 75,6 | 1,2 | 18,6 | 54,1 | 66,1 |
+| 8 | 81,6 | 1,2 | 19,2 | 57,7 | 71,5 |
+| tous | 100 | 1,2 | **19,8** | **69,7** | **87,6** |
+
+(Une solution exprimable compte 17 choix en médiane ; 4 pas en médiane.)
+
+**Toutes les variantes et tous les jeux, k quelconque** (exprimable à N = 20 / 100 / ∞, en %) :
+
+| jeu (côté) | tâches | corpus | corpus+demande | corpus+demande+mbpp-train |
+|---|---|---|---|---|
+| MBPP full (test) | 499 | 4,4 / 57,3 / 84,6 | 5,0 / 58,1 / 84,6 | **19,8 / 69,7 / 87,6** |
+| MBPP sanitized (test) | 257 | 6,2 / 61,1 / 84,4 | 6,6 / 61,1 / 84,4 | 25,3 / 70,8 / 87,5 |
+| HumanEval | 164 | 4,3 / 54,3 / 79,3 | 5,5 / 56,1 / 79,3 | 11,6 / 67,1 / 84,1 |
+| corpus (toutes) | 255 | 7,5 / 33,7 / 41,6 | 7,5 / 33,7 / 41,6 | 9,4 / 31,8 / 42,7 |
+
+**Les jeux sachables** (MBPP full test, variante principale) : **99 tâches à N = 20, 348 à N = 100, 437 à N = ∞** sur 499 (fichier
+`sachable-corpus+demande+mbpp-train-mbpp-full.json`, qui liste aussi les tâches de train).
+
+**Par sorte de choix** (MBPP full test ; rang du choix de la référence ; « taille » = taille médiane de la liste offerte). Lecture de la
+ligne « nom lu » : 5 013 noms lus dans les 499 solutions ; le nom de la référence est le premier de la liste 28,8 % du temps, dans les 5
+premiers 79,9 %, dans les 20 premiers 98,1 %, quelque part 99,9 % ; la liste compte 127 noms en médiane.
+
+| sorte | choix | top-1 | top-5 | top-20 | dans la liste | taille | top-1 / 5 / 20, variante `corpus` |
+|---|---|---|---|---|---|---|---|
+| instruction (C0) | 2 731 | 22,6 | 59,9 | 89,6 | 100 | 516 | 10,3 / 44,3 / 79,3 |
+| fin de bloc (C0) | 1 364 | 96,5 | 99,9 | 100 | 100 | 462 | 94,9 / 99,0 / 99,9 |
+| gabarit (entier) | 3 996 | 62,7 | 74,0 | 79,7 | 89,5 | — | 55,7 / 68,6 / 75,9 |
+| nom lu | 5 013 | 28,8 | 79,9 | 98,1 | 99,9 | 127 | 35,7 / 84,4 / 95,8 |
+| nom écrit | 1 472 | 100 | 100 | 100 | 100 | 1 | — |
+| attribut (C0 + C1) | 222 | 30,6 | 64,4 | 91,0 | 98,2 | 345 | 32,4 / 64,4 / 89,2 |
+| littéral | 1 836 | 35,2 | 78,5 | 92,3 | 94,0 | 41 | 32,5 / 72,1 / 91,9 |
+| mot-clé | 15 | 80,0 | 100 | 100 | 100 | 111 | 80,0 / 100 / 100 |
+| opérateur augmenté | 150 | 76,7 | 88,7 | 100 | 100 | 13 | 76,7 / 88,7 / 100 |
+| module importé | 90 | 24,4 | 68,9 | 88,9 | 100 | 500 | 0,0 / 2,2 / 50,0 |
+| nom importé | 28 | 28,6 | 78,6 | 92,9 | 100 | 26 | 25,0 / 75,0 / 92,9 |
+
+(« gabarit » : la part des expressions dont le gabarit ENTIER est à ce rang ; une expression dont le gabarit entier manque peut encore
+passer par l'étage — d'où 89,5 % « dans la liste » pour le gabarit entier, mais 2 solutions seulement sur 499 dont le premier manque
+à N = ∞ est un gabarit.)
+
+**Le premier choix qui manque** quand la solution n'est pas exprimable (MBPP full test, variante principale) : **à N = ∞, 62 solutions
+sur 499 ; 54 fois un littéral**, 3 un attribut, 2 un gabarit, 2 un nom lu, 1 une classe (non prise en charge). **À N = 20, 400
+solutions : 153 fois un gabarit, 146 une instruction**, 51 un littéral, 35 un nom, 9 un module, 6 un attribut. Les littéraux manquants
+sont des expressions régulières (`'[a-z][^a-z]*'`, `'^[a-z]+_[a-z]+$'`), des approximations de π (`3.1415`), des constantes de
+l'énoncé écrites autrement (`26` lettres, `180` degrés) : ni dans la spécification, ni parmi les 30 constantes fréquentes du corpus.
+
+### 2.3 Trois cas concrets (MBPP test, variante principale)
+
+**Cas 1 — un littéral absent (le cas le plus fréquent).** Tâche 15, « Write a function to split a string at lowercase letters. » ;
+référence (2 pas) : `import re` puis `return re.findall('[a-z][^a-z]*', text)`. Tous les choix sont dans leurs listes sauf la chaîne
+`'[a-z][^a-z]*'` : la spécification ne contient que les mots des tests (`'AbCd'`, `'bC'`, `'d'`, `'Python'`, `'y'`…) et le corpus n'a pas
+cette expression régulière parmi ses chaînes fréquentes. Aucun tuteur de comptes ne la donnera : il faut la composer (lettre à lettre ou
+par un tuteur des expressions régulières).
+
+**Cas 2 — un attribut d'un module mal connu.** Tâche 124, « get the angle of a complex number » ; référence : `import cmath`,
+`cn=complex(a,b)`, `angle=cmath.phase(a+b)`, `return angle`. Le module `cmath` est rare dans le corpus : ses attributs comptés
+(`attributs_de_module["cmath"]`) ne contiennent pas `phase`, et la liste des attributs ne lit pas encore les fonctions d'un module dans
+C1 (`types.rkyv` a `cmath.phase`, mais pas de lien « membre de module »). `phase` manque.
+
+**Cas 3 — un nom jamais défini (défaut de la référence).** Tâche 218, « minimum operations required to make two numbers equal » ; la
+référence appelle `swap(A,B)`, défini nulle part (la branche n'est jamais exécutée par les tests). Le nom n'est dans aucune liste : le
+tuteur des noms ne propose que ce qui est visible, et c'est juste.
+
+Un cas exprimable, pour comparaison : tâche 14, « find the volume of a triangular prism », `return ((l * b * h) / 2)` : 1 pas, choix
+aux rangs instruction 10 / 516, noms 3, 2, 1 / 126, littéral `2` au rang 4 / 40, fin de bloc 1 ; le gabarit entier de
+`(l*b*h)/2` n'est pas dans la liste, l'étage `BinOp[/](left=?,right=?)` l'est : 9 choix à N = ∞, 11 à N = 20.
+
+### 2.4 Lecture
+
+1. **Le plafond est haut, la liste est longue.** 87,6 % des solutions de MBPP test sont faites de choix offerts (84,6 % sans aucun compte
+   de MBPP) — le pendant des 91,8 % de faits écrits de 2Wiki. Mais à 20 options par choix, il n'en reste que 19,8 % (4,4 % sans MBPP
+   train) : une solution compte ~17 choix, et il suffit d'un seul hors des 20 premiers. 2Wiki avait ~13 relations puis ~3,5 cibles par
+   pas sur 2 pas ; ici il y a 17 choix dont les listes font 40 à 500 options.
+2. **Les deux maillons faibles à N = 20 sont l'instruction et le gabarit**, pas les feuilles : noms 98,1 %, littéraux 92,3 %, attributs
+   91,0 % au top-20 ; instruction 89,6 %, gabarit entier 79,7 %. Les comptes de MBPP train (374 solutions seulement) font passer
+   l'instruction au top-5 de 44,3 à 59,9 % et la couverture à N = 20 de 4,4 à 19,8 % : le style du domaine compte plus que la taille du
+   corpus.
+3. **Ce qui manque à N = ∞ est du texte neuf**, comme pour les commits (60 % des valeurs neuves hors de vue) mais beaucoup plus rare :
+   54 solutions sur 499 ont un littéral absent, surtout des expressions régulières et des constantes physiques.
+4. **Les mots de la demande aident peu** (+0,6 point à N = 20 et N = 100) : ils font monter `max`, `sorted`, `heapq`, mais font aussi
+   descendre les paramètres (nom lu top-1 35,7 → 28,8 %).
+5. **Le jeu du corpus est plus dur** (41,6 % à N = ∞) : ses fonctions lisent des attributs d'objets de type inconnu (`.splitext`,
+   `.as_posix`), des noms d'exception de leur paquet (`StatisticsError`), des littéraux propres (`'!L'`, `'ascii'`).
+
+## 3. Le solveur sans réseau (C3)
+
+(rempli à la fin des exécutions)

@@ -802,6 +802,27 @@ def main() -> None:
                  sorted(r["secondes"] for r in resultats)[len(resultats) // 2] if resultats else 0}
     (SORTIE / f"{nom}.bilan.json").write_text(json.dumps(bilan, ensure_ascii=False, indent=1), encoding="utf-8")
     print(json.dumps(bilan, ensure_ascii=False))
+    if args.cote == "train":
+        ecrire_demonstrations(resultats, taches, SORTIE / f"demonstrations-{args.jeu}-train.jsonl")
+
+
+def ecrire_demonstrations(resultats: list[dict], taches: list[dict], chemin: Path) -> int:
+    """Les démonstrations de C4 : pour chaque tâche résolue, le premier programme vert trouvé (le plus probable sous les tuteurs) et
+    le chemin des choix — à chaque pas, la sorte du trou, l'option prise, son rang dans la liste offerte et la taille de la liste."""
+    par_id = {t["id"]: t for t in taches}
+    n = 0
+    with chemin.open("w", encoding="utf-8") as f:
+        for r in resultats:
+            if not r["resolu"]:
+                continue
+            t = par_id[r["id"]]
+            f.write(json.dumps({"id": r["id"], "enonce": t["enonce"], "entree": t["entree"], "parametres": t["parametres"],
+                                "tests": t["tests"], "programme": r["programme"], "essayes": r["essayes"], "logp": r["logp"],
+                                "vert_aux_tests_caches": r.get("vert_aux_tests_caches"),
+                                "choix": [{"sorte": c[0], "option": c[1], "rang": c[2], "taille_liste": c[3]} for c in r["choix"]]},
+                               ensure_ascii=False) + "\n")
+            n += 1
+    return n
 
 
 if __name__ == "__main__":
