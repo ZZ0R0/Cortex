@@ -101,10 +101,12 @@ entraînement.
   **Pas 10,5 ms en numpy (état 3,3, réseau 5,4), 20 ms en torch : cible 6 non tenue.** **Fin de F2, 2 novembre, 01 h 30 → 06 h (Fable ; rapport
   `2026-11-02-plan-fusion-f2-commits.md`)** : démonstrations des commits en graphe (7 928 tâches, 212 368 pas = les typées) ; imitation sur le dev
   de CommitPackFT `g04m` 0,53 M 57,3 % (0,45 M typé 55,0), `g2m` 2,29 M 62,4 % (2,2 M typé 59,9) — le gain est sur la structure, le texte libre
-  ne bouge pas. **Vrais commits : 0 pytest / 84, 0 arbre identique / 100 (Cortex), 0 fichier non trivial sur CommitPackFT pour les deux tailles**
-  (P1 2,2 M typé : 7 / 1 928) ; et la conduite est MOINS bonne que le pilote à traits : Cortex faible 62,8 / 66,0 % (`g04m`) et 74,4 / 78,0 %
+  ne bouge pas. **Vrais commits : 0 pytest / 84, 0 arbre identique / 100 (Cortex) pour les deux tailles ; CommitPackFT ≤ 40 op. : 0 fichier non
+  trivial au `g04m`, 4 au `g2m`** (P1 : 1 au 0,45 M typé, 7 au 2,2 M typé ; tous des numéros de version dictés par le message, 8 à 12 pas) ; et
+  la conduite est MOINS bonne que le pilote à traits : Cortex faible 62,8 / 66,0 % (`g04m`) et 74,4 / 78,0 %
   (`g2m`) contre 85,5 / 81,1 et 89,0 / 90,6 ; bon endroit 65 / 69 et 64 / 58 % contre 88 / 90 et 94 / 94 ; CommitPackFT ≤ 40 op. `g04m` faible 45,4 /
-  50,4 % (81,2 / 80,3), bon endroit égal (85,6 / 87,5 contre 87,1 / 88,9), fichiers rendus identiques à l'avant 259 / 575 (48 / 131) ; refus 259
+  50,4 % (81,2 / 80,3) et `g2m` 73,4 / 73,5 % (79,3 / 79,4), bon endroit égal (85,6 / 87,5 et 88,0 / 87,6 contre 87,1 / 88,9 et 90,9 / 89,4),
+  fichiers rendus identiques à l'avant 259 / 575 (48 / 131) ; `g2m` : 371 fichiers à la borne de 1 500 pas (typé 62 : une boucle de `lire`) ; refus 259
   et 1 449 sur Cortex (P1 : 1 et 0) ; pas 12,9 à 21 ms (4,9 à 10). **Où ça casse** : des boucles d'actions (`délier` une à une les instructions
   du fichier : 115 fichiers sur 331 ; `créer` le même nœud jusqu'à la borne de 80 pas puis `rembobiner` : 743 des 834 fichiers inchangés de
   CommitPackFT), la valeur recopiée est celle en place (89 fichiers : le trait `valeur_actuelle` manque, le graphe ne compare pas les jetons),
