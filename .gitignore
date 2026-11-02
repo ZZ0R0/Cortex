@@ -12,3 +12,6 @@ takalaya/
 
 # données volumineuses (~45 Go : corpus, analyse, graph) — régénérables par le pipeline
 poc/data/
+
+# worktrees temporaires des agents (créés par l'outil Agent)
+.claude/worktrees/
