@@ -410,7 +410,27 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    pause, décision de l'utilisateur, 2 novembre 01 h 15) : reprise des commits F2, puis F3 (notes et erreurs de P4 propagées, jeu `reflexion-v3`)
    et F4 (choix de la copie sur les trous).** **Reprise le 2 novembre à 01 h 30 (« tu peux redémarrer le travail ») : trois agents Fable
    en parallèle, 6 ouvriers chacun — suite de F2 (commits réels au pilote à graphe, courbe k ; `2026-11-02-plan-fusion-f2-commits.md`), F3
-   (`2026-11-02-plan-fusion-f3-erreurs-notes.md`), F4 (`2026-11-02-plan-fusion-f4-copie-trous.md`).** **M1 et M2 mesurés
+   (`2026-11-02-plan-fusion-f3-erreurs-notes.md`), F4 (`2026-11-02-plan-fusion-f4-copie-trous.md`).**
+   **F4 fait (2 novembre, 03 h 15 ; `2026-11-02-plan-fusion-f4-copie-trous.md`, PLAN-FUSION §4 F4 ✅, PLAN-REFLEXION §23 ; commits 4fe6dd8 →
+   9ade83e ; `poc/pilote/code_trous.py`, `code_trous_reseau.py`, `code_trous_mesurer.py`, 4 tests ; démonstrations `poc/data/jeux/pilote/trous-graphe/`
+   7,8 Go sur 99 978 trous de train / 239 736 pas ; modèles `pilote-trous-{g04m,g2m}.pt`)** : un trou = trois pas du pilote à graphe (squelette sous
+   le masque du schéma, feuilles par pointage, candidats de copie comme nœuds avec arêtes `copie:fichier|dépôt|corpus`, calque 320 nœuds / 355
+   arêtes en médiane, ≤ 24 candidats). **Plafond des candidats sans réseau : dev 79,0 %, test 77,4 % (borne P3 94,9 / 95,1 ; règle « premier
+   candidat » 74,6 / 70,8)** : l'écart à la borne est dans l'ENSEMBLE des candidats (copie non ancrée, chaînes d'attributs, méthodes des natifs),
+   la marge laissée au choix appris est de 4 à 7 points. **Boucle fermée g2m 1,95 M : arbre identique dev 24,2 % / test 20,4 %** ; sans lettre
+   libre 25,5 / 21,4 (témoin sans copie 24,8 / 20,0 ; témoin règle 25,7 / 21,2) ; au squelette du corrigé (choix des feuilles seul) 38,3 / 32,4
+   (sans copie 35,7 / 28,8 ; **règle 39,2 / 33,8**) ; g04m 21,5 / 17,2. Feuilles justes par origine (g2m dev, squelette du corrigé) : portée 62,6 %
+   (plafond 97,2), **copie 24,0 % (règle 32,3, sans copie 14,4, plafond 69,5)**, import 19,2 (plafond 73,6), nom nouveau 55,9. Imitation 8 époques :
+   g2m décisions justes 86,3 %, pas justes 50,0 ; écart train / dev +2,8 / +5,5 (g04m +0,8 / +1,2) : pas de mémorisation, courbes encore montantes.
+   **Lecture : la copie dans le calque apporte +2,6 à +3,6 points de trous, mais le choix appris ne bat pas la règle du premier candidat (−0,9
+   point) ; le maillon faible est le squelette deviné (43 % justes, ≤ 8 % dès 7 nœuds) et QUELLE définition visible va à une feuille (62,6 % pour
+   un plafond de 97) — sous-déterminé par le contexte, ce que la borne de P3 ne mesure pas.** Par sorte (squelette juste g2m dev) : expression
+   68,2, argument 63,6, retour 37,0, condition 28,6, appel 26,6, affectation 25,1, boucle 11,1. Coût : 6 ms la construction, 134 ms le trou en
+   boucle fermée (g2m, processeur), 355 s l'époque. Non fait : 500 000 trous (condition « bat nettement les témoins » non remplie), ⟨éditer⟩ de
+   littéral (compté texte), copie non ancrée classée par fréquence, `EtatGraphe` de F2 non réutilisé (lié à l'environnement de la réflexion).
+   À takalaya : valeur la plus fréquente à chaque place d'une forme, `node_lines(ids)`, `visible_names` avec membres de classe et paramètres,
+   borne par nœud sur les entrantes de `neighbors_packed` (14 M d'arêtes pour 60 trous sur un natif). Incident : 6 ouvriers à 8,3 Go (listes de
+   candidats), arrêté par pid, corrigé par tranches de 256 trous. **M1 et M2 mesurés
    (`2026-11-01-mesures-couverture-familles.md`, `poc/mesures/couverture_code.py`, `familles_commits.py`, 9 tests)** : valeurs neuves
    atteignables sans lettre libre (portée, bibliothèque, copie de forme, message, nom nouveau) **80,4 % dev / 81,6 % test / 78,8 % Cortex
    (seuil 85 % non atteint ; copie « ancrée » 75,5 %)** ; l'irréductible (19,6 %) est à 67 % des chaînes, littéraux édités, commentaires et
