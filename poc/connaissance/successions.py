@@ -88,8 +88,10 @@ def charger_preparation() -> dict:
 
 class Extracteur:
     """Les successions d'une base : `evenements()` rend, pour chaque fichier gardé, des tuples
-    `(sorte, ctx2, ctx1, ctx0, successeur, fichier, nœud)` — `nœud` est l'id dans la base de l'élément qui suit (l'appel `split`, l'usage
-    de `v`, l'instruction), 0 pour `⟨fin⟩`."""
+    `(sorte, ctx2, ctx1, ctx0, successeur, fichier, nœud, producteur)` — `nœud` est l'id dans la base de l'élément qui suit (l'appel
+    `split`, l'usage de `v`, l'instruction ; 0 pour `⟨fin⟩`), `producteur` l'appel dont la valeur reçoit la méthode ou la variable
+    (a : `x.strip()` dans `x.strip().split()` ; b : `re.match(…)` dans `m = re.match(…)` ; c : 0) — C1 en lit le type ; un fichier
+    tenu à part reçoit en plus l'empreinte de son texte."""
 
     def __init__(self, A: ArbreDeBase):
         self.A = A
@@ -186,7 +188,7 @@ class Extracteur:
             m2, m1 = A.nom(g2) or "?", A.nom(g1) or "?"
             r = int(self.objet_de[g1])
             avant = self.avant_methode(r) if r else "?"
-            sortie.append(("a", f"{avant}|{m1}", m1, "*", m2, int(A.fichier[a2]), a2))
+            sortie.append(("a", f"{avant}|{m1}", m1, "*", m2, int(A.fichier[a2]), a2, int(self.objet_de[g2])))
         return sortie
 
     def usages(self, garder: np.ndarray) -> list[tuple]:
@@ -222,13 +224,13 @@ class Extracteur:
             f = int(self.fonction_de[v[k]])
             producteur = self.ecrit(f) if f else "?"
             dernier = producteur.rsplit(".", 1)[-1]
-            sortie.append(("b", producteur, dernier, "*", suivant, int(A.fichier[aff[k]]), o))
+            sortie.append(("b", producteur, dernier, "*", suivant, int(A.fichier[aff[k]]), o, int(v[k])))
             # (b.) : le premier usage PAR ATTRIBUT (`if m: m.group(1)` → `.group`), ce que le type permet de comparer
             for jj in range(j, min(hi[k], j + 50)):
                 o = int(occ[jj])
                 p = int(A.parent[o])
                 if p and A.type[p] == self.t_attribut and A.role[o] == self.r_objet:
-                    sortie.append(("b.", producteur, dernier, "*", "." + (A.nom(p) or "?"), int(A.fichier[aff[k]]), o))
+                    sortie.append(("b.", producteur, dernier, "*", "." + (A.nom(p) or "?"), int(A.fichier[aff[k]]), o, int(v[k])))
                     break
         return sortie
 
@@ -277,9 +279,9 @@ class Extracteur:
             fichier = int(A.fichier[groupe[0]])
             for s in groupe.tolist():
                 f = self.forme(s)
-                sortie.append(("c", f"{f2}|{f1}|{place}", f"{f1}|{place}", place, f, fichier, s))
+                sortie.append(("c", f"{f2}|{f1}|{place}", f"{f1}|{place}", place, f, fichier, s, 0))
                 f2, f1 = f1, f
-            sortie.append(("c", f"{f2}|{f1}|{place}", f"{f1}|{place}", place, FIN, fichier, 0))
+            sortie.append(("c", f"{f2}|{f1}|{place}", f"{f1}|{place}", place, FIN, fichier, 0, 0))
         return sortie
 
     def evenements(self, garder: np.ndarray) -> list[tuple]:
@@ -330,7 +332,7 @@ def traiter_base(base: str, dossier: Path = SORTIE, journal=print, chemin: Path 
         evs = ex.evenements(masque)
         bilan[f"événements {cote}"] = dict(Counter(e[0] for e in evs))
         if cote == "train":
-            for s_, c2, c1, c0, succ, _, _ in evs:
+            for s_, c2, c1, c0, succ, *_ in evs:
                 comptes[(s_, 2, c2)][succ] += 1
                 comptes[(s_, 1, c1)][succ] += 1
                 comptes[(s_, 0, c0)][succ] += 1
@@ -522,7 +524,7 @@ def charger_evenements(dossier: Path = SORTIE, bases=BASES_DU_CORPUS, journal=pr
         for nom, cotes in ENSEMBLES.items():
             for cote in cotes:
                 for e in par_cote.get(cote, []):
-                    if len(e) > 7 and e[7] in train:
+                    if len(e) > 8 and e[8] in train:
                         retires[nom] += 1
                         continue
                     sortie[nom].append(e)
@@ -571,6 +573,10 @@ def mesurer(lecteur: Successions, evenements: dict[str, list], n_types_grammaire
             plus_precis = [x2 if x2 else (x1 if x1 else len(lecteur.attestes(sorte, 0, e[3]))) for x2, x1, e in zip(ctx2, ctx1, sel)]
             d["taille moyenne de la liste au contexte le plus précis"] = round(float(np.mean(plus_precis)), 1)
             d["taille médiane"] = float(np.median(plus_precis))
+            precis = [x2 if x2 else x1 for x2, x1 in zip(ctx2, ctx1) if x2 or x1]
+            d["repli jusqu'à l'ordre 0 (%)"] = round(100 * (len(sel) - len(precis)) / len(sel), 1)
+            d["taille moyenne au contexte d'ordre 2 ou 1 trouvé"] = round(float(np.mean(precis)), 1) if precis else None
+            d["taille médiane au contexte d'ordre 2 ou 1 trouvé"] = float(np.median(precis)) if precis else None
             d["taille moyenne de la liste avec repli (tout)"] = round(float(np.mean([rangs(sorte, e[1:4], 2)["taille"] for e in sel])), 1)
             if sorte == "c":
                 touches = Counter()

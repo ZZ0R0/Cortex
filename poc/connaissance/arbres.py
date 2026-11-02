@@ -26,7 +26,8 @@ from connaissance.sources import BASES
 
 LOT = 200_000
 RENVOIS = ("référence", "appelle", "attribut_de", "importe", "hérite")
-ATTRIBUTS_LUS = ("attribut:nom", "attribut:contexte", "attribut:sorte", "attribut:texte")
+ATTRIBUTS_LUS = ("attribut:nom", "attribut:contexte", "attribut:sorte", "attribut:texte", "attribut:module", "attribut:alias",
+                 "attribut:résolution", "attribut:niveau")
 TYPES_DE_PORTEE = ("fichier", "classe", "fonction")                  # un nom lu dans une lambda ou une compréhension vient d'ici
 TYPES_CALQUE_EN_PLACE = ("fonction", "classe", "lambda", "compréhension")
 
