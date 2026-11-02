@@ -191,6 +191,9 @@ class CandidatsDuMessage:
                 ajouter("chaîne", self.citer(n_), 5.0)
         self.par_sorte = {s: dict(sorted(d.items(), key=lambda p: -p[1])) for s, d in par_sorte.items()}
         self.mots_du_fichier = set(RE_MOT.findall(texte_avant)) if texte_avant else set()
+        self.chaines_du_fichier = set(re.findall(r"[\"']([^\"'\n]{1,40})[\"']", texte_avant)) if texte_avant else set()
+        premier = RE_MOT.search(premiere)
+        self.premier_mot = premier.group(0) if premier else None
 
     def citer(self, texte: str) -> str:
         g = self.guillemet
@@ -201,8 +204,20 @@ class CandidatsDuMessage:
     def options(self, sorte: str, type_noeud: str | None = None) -> list[tuple[str, float]]:
         """Les candidats d'une sorte, par score décroissant. Pour une feuille vide (M2), deux corrections : un nom déjà écrit dans le
         fichier d'avant compte ×0,6 (s'il était visible, le pilote l'aurait pointé) ; sous un `attribut`, un nom en majuscule (une classe)
-        compte ×0,3. Exemple : « Store a timeout value on the TaskWrapper », feuille `self.⟨?⟩` → `timeout` passe devant `TaskWrapper`."""
+        compte ×0,3. Exemple : « Store a timeout value on the TaskWrapper », feuille `self.⟨?⟩` → `timeout` passe devant `TaskWrapper`.
+        Pour une chaîne : un mot déjà écrit entre guillemets ailleurs dans le fichier (une clé du vocabulaire du code : `"alias"`, `"pays"`)
+        compte ×2 ; le premier mot du message (souvent le composant ou le verbe : « Extracteur, … », « Use … ») ×0,5."""
         d = self.par_sorte.get(sorte, {})
+        if sorte == "chaîne" and d:
+            sortie = []
+            for x, sc in d.items():
+                nu = x[1:-1]
+                if sc < 5.0 and nu in self.chaines_du_fichier:
+                    sc *= 2.0
+                if self.premier_mot and nu.lower() == self.premier_mot.lower():
+                    sc *= 0.5
+                sortie.append((x, sc))
+            return sorted(sortie, key=lambda p: -p[1])
         if sorte != "nom" or not d:
             return list(d.items())
         sortie = []
@@ -458,7 +473,7 @@ def main() -> None:
     p.add_argument("--ops-max", type=int, default=40)
     p.add_argument("--ouvriers", type=int, default=4)
     p.add_argument("--limite", type=int, default=None)
-    p.add_argument("--variante", default="m1m3", choices=("base", "m1", "m3", "m1m3"),
+    p.add_argument("--variante", default="base", choices=("base", "m1", "m3", "m1m3"),
                    help="base : le pilote seul ; m1 : feuilles pointées favorisées ; m3 : chaînes du message en littéraux ; m2 est toujours mesuré en plus")
     p.add_argument("--lambda", dest="lam", type=float, default=1.0)
     p.add_argument("--scinde", action="store_true", default=True)
