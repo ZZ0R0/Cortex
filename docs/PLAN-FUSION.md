@@ -118,12 +118,18 @@ entraînement.
   commits — il fait moins bien en conduite, à issue égale (0) ; ce qui manque est le même qu'à P1 (valeurs neuves hors du message et du
   fichier) plus deux choses que les traits donnaient et que la propagation ne retrouve pas : « cette valeur est déjà là » et « ce nœud est hors
   de ma sous-tâche » — deux jointures que takalaya peut rendre comme arêtes (`search_words` / `form_key` ; sous-arbre de la version).**
-- **F3 — erreurs et notes propagées** `🔸` : faits d'erreur et notes de P4 comme nœuds du calque de travail ; faute et ordre. **P4 livré le 2 novembre
-  à 00 h 50** (`2026-11-01-plan-intelligence-p4-environnement.md`) : `note{sorte, cible, valeur}`, `erreur_de_test{cible, site…}`, `cadre_d_erreur`,
-  `valeur_locale` sont des faits de la version de la tâche, donc des nœuds à propager ; jeu `reflexion-v3` (4 327 tâches, 2 400 réparations dont la
-  ligne fautive est dans les faits pour 41,6 %). F3 n'attend plus que F2. **Lancé le 2 novembre à 01 h 30 (Fable ; rapport
-  `2026-11-02-plan-fusion-f3-erreurs-notes.md`)** : faits de P4 → nœuds et arêtes du calque de travail, action `noter`, démonstrations depuis le
-  jeu v3 (train), mesure faute / 82 (cible 60), réparations dev + test, ablation sans nœuds d'erreur.
+- **F3 — erreurs et notes propagées** `✅` fait le 2 novembre (01 h 30 – 08 h 50 ; `docs/rapports-agents/2026-11-02-plan-fusion-f3-erreurs-notes.md`) :
+  `poc/pilote/code_graphe_erreurs.py` — chaque fait de P4 (`note`, `erreur_de_test`, `cadre_d_erreur`, `valeur_locale`) est un nœud du calque
+  de travail avec une ligne typée (type, sorte de note, rang du cadre, nom, texte = exception / message / obtenu-attendu / valeur en jetons) et
+  des arêtes nommées (`cible`, `site`, `cadre#k`, `locale#k` ; but → `note#k`, `erreur#k`), même hors de la fenêtre ; action `noter` écrite par
+  le pilote (sorte, cible pointée, paires clé = valeur pointée ou constante) ; jeu v3 côté pilote (2 042 réparations refaites depuis le jsonl).
+  Démonstrations 120 801 pas (2 297 exclus) ; imitation g04m 96,9 %, g2m 97,5 %. **Boucle fermée : faute 44 / 82 au g2m (F2 : 45 ; cible 60
+  non atteinte — la trace d'une faute fabriquée s'arrête au `assert` du test), les 367 → 314 (ordre 0 / 15 : la forme de la réparation
+  recouvre celle de l'ordre, 1 726 tâches contre 27), réparation dev + test 154 / 673 (22,9 % ; solveur 99,3 % ; argument supprimé 18,7 %,
+  constante 0) ; 93 % des échecs = un seul essai.** Ablation (mêmes lignes, aucune arête vers un fait) : 42 / 82 et 143 / 673, mais 43 « rendues
+  fait » à tort contre 16 : les arêtes portent « ce cadre a encore une erreur », pas la valeur à écrire. Coût du pas 8,9 ms médiane sur une
+  réparation (F2 10,5). Reste : la politique d'essai (K essais de P4), la valeur (arête « même nom / même valeur » par takalaya), le poids des
+  familles, les démonstrations à notes refaites avec le constructeur corrigé.
 - **F4 — le choix de la copie appris** `✅` fait le 2 novembre 2026 (Fable, 01 h 25 → 03 h 30 ; `docs/rapports-agents/2026-11-02-plan-fusion-f4-copie-trous.md` ;
   `poc/pilote/code_trous.py`, `code_trous_reseau.py`, `code_trous_mesurer.py`, 4 tests). Un trou de P3 = trois pas du pilote à graphe : le squelette
   (types, attributs, enfants sous le masque du schéma), les feuilles visibles (pointer une définition, un littéral, ou ⟨ailleurs⟩), la copie (les

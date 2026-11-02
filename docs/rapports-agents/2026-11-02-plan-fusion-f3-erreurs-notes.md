@@ -17,7 +17,33 @@ cadre est relié à ses notes et à ses erreurs (`note`, `erreur`), et le pilote
 
 ## 0. Chiffres bruts
 
-(remplis au fil du travail ; les sections 1 à 6 expliquent chaque chiffre)
+(les sections 1 à 6 expliquent chaque chiffre)
+
+**Démonstrations** `code-v3-graphe` (gel `c62cd72` = le jeu v3 de P4, traits `typee,graphe,erreurs`, train + dev, 6 ouvriers, 2 h 25) : 3 642
+tâches dont **2 042 / 2 042 réparations refaites** depuis le jsonl ; **120 801 pas, 2 297 exclus (1,9 %)** — erreur injectée 670, `noter` valeur
+absente 596 (la liste des valeurs coupée à 384 : corrigé après coup, §2), `noter` clé `rang` 75 (4 paires : corrigé), `copier` d'un entier 217
+(limite de P1), fautes de frappe des variantes 208. Calque d'un pas de réparation : 64 nœuds, 214 arêtes, **10 faits en médiane (67 au plus)**.
+
+**Imitation** (dev forcé, 22 131 pas) : `g04m` 0,53 M **96,93 %** ; `g2m` 2,29 M **97,50 %** ; `g2m` ablation `sans_aretes_de_faits` **97,00 %**.
+
+**Boucle fermée** (dev + test, 6 ouvriers, numpy ; réussite = juge ET texte d'origine) :
+
+| | faute / 82 (cible 60, F2 g2m 45) | les 367 (F2 g2m 321) | réparation dev / 316 | réparation test / 357 | réparation total / 673 (solveur 99,3 %) |
+|---|---|---|---|---|---|
+| `g04m` F3 | **36** | **311** (ordre 8 / 15) | 55 (17,4 %) | 69 (19,3 %) | **124 (18,4 %)** |
+| `g2m` F3 | **44** | **314** (ordre **0 / 15**, le reste 270 / 270) | 80 (25,3 %) | 74 (20,7 %) | **154 (22,9 %)** |
+| `g2m` ablation (faits sans arêtes) | **42** | — | 75 (23,7 %) | 68 (19,0 %) | **143 (21,2 %)** |
+
+Réparation `g2m` par mutation : condition niée 40 / 105, comparaison 35 / 94, renvoi 14 / 63, booléen 15 / 76, argument supprimé 50 / 268,
+constante 0 / 67 ; ligne fautive dans les faits : oui 59 / 304 (19,4 %), non 95 / 369 (25,7 %). 93 % des échecs : un seul essai puis
+`rendre échec`. **Ce que les arêtes des faits apportent (ablation, même réseau, mêmes démonstrations) : +2 fautes, +11 réparations (+1,6
+point), et 16 « rendues fait mais fausses » au lieu de 43** — l'ordre de grandeur du bruit d'une graine d'entraînement (F2 : ± 2,6 sur 367).
+
+**Coût du pas** : sur une réparation profilée (un processus) **8,9 ms médiane, p95 14,3** (état 4,6, réseau 3,2, fenêtre 1,3) — comme F2 (10,5) ;
+en boucle sous charge (6 ouvriers + entraînement + deux agents) 18 à 19 ms médiane, p95 250 à 270 (les fenêtres de la faute).
+
+**Non fait** : les démonstrations des familles à notes refaites avec le constructeur corrigé (lancées puis arrêtées : les 6 ouvriers à la
+chaîne des boucles) ; le réentraînement sur ces démonstrations ; une seconde graine ; l'ablation sur `g04m` et sur les autres familles.
 
 ## 1. Le branchement (ce qui est codé)
 
@@ -228,6 +254,26 @@ F2 : l'état du pilote est passé de 3,3 à 8,8 ms en médiane et surtout à 233
 
 ## 4. L'ablation
 
+**De quoi on parle.** Le même réseau `g2m`, les mêmes démonstrations, mais à l'entraînement comme en boucle toute arête qui touche un fait de
+P4 est retirée (`sans_aretes_de_faits` : `compacter` retire les arêtes dont une extrémité est dans `faits` ; `EtatGrapheErreurs._arete` les
+refuse). Les faits restent des lignes du calque (type, nom, texte en jetons) reliées seulement au résumé : « le fait comme texte, sans
+propagation ». Sur le cas du §1.3, le calque passe de 168 à 158 arêtes au pas 8 (les 5 arêtes de l'erreur, celle de la note, celles du but,
+avec leurs inverses) ; les 46 lignes sont identiques.
+
+| | imitation (dev actions justes) | faute / 82 | réparation / 673 | rendues « fait » mais fausses (réparation) | ligne fautive dans les faits : oui / non |
+|---|---|---|---|---|---|
+| `g2m` avec les arêtes | 97,50 % | 44 | 154 (22,9 %) | 16 | 59 / 304 (19,4 %) · 95 / 369 (25,7 %) |
+| `g2m` sans les arêtes des faits | 97,00 % | 42 | 143 (21,2 %) | **43** | 54 / 304 (17,8 %) · 89 / 369 (24,1 %) |
+
+Lecture. (1) Les arêtes des faits valent +11 réparations et +2 fautes : un écart de l'ordre du bruit d'une graine (le renforcement de P1
+mesurait ± 2,6 tâches sur 367 entre graines) ; la mesure ne prouve pas un gain. (2) Un effet net et lisible : sans les arêtes, le pilote rend
+« fait » 43 fois alors que ses tests sont rouges (16 avec) — ce que l'arête `erreur#k` du but vers l'erreur du dernier `lancer_tests` porte,
+c'est l'information « ce cadre a encore une erreur », et le réseau la lit mieux par l'arête que par la ligne de texte. (3) Par mutation,
+l'écart est sur la comparaison (35 → 27) et le booléen (15 → 13), les mutations de VALEUR où la trace ne pointe pas la ligne ; sur l'argument
+supprimé (la trace pointe le site) 50 → 47. Donc : l'arête `site` de l'erreur vers l'instruction fautive n'est pas ce qui manque — quand elle est
+là (304 tâches), le pilote réussit 19 % avec et 18 % sans ; ce qui manque est la VALEUR à écrire (le nom de l'argument retiré : `valeur /
+clé:argument` 32 / 88 à l'imitation) et la politique (un seul essai).
+
 ## 5. Cinq trajectoires lues
 
 Toutes du dev, boucle `g04m`, famille réparation (les ids disent la mutation : `…:ligne:sorte:octet`).
@@ -302,6 +348,8 @@ vient des fenêtres de la faute (fonctions de 60 lignes et 16 appelants, 400 à 
   du coût d'un pas lancé sur une réparation (§6) ; boucle g2m en cours.
 - 07 h 18 — boucle g2m finie (56 min) : 367 → 314, faute 44 / 82, ordre 0 / 15 (régression lue), réparation 154 / 673 ; boucle de
   l'ablation (faute + réparation) en cours.
+- 08 h 42 — boucle de l'ablation finie (1 h 24, sous charge) : faute 42 / 82, réparation 143 / 673, 43 « fait » à tort (§4). Rapport
+  complété (§0, §4, §8, §9, §10), PLAN-FUSION §4 F3, PLAN-REFLEXION §22. Fin du chantier à 08 h 50.
 - Constat de départ : le gel des démonstrations F2 (`code-v2-graphe`, HEAD du jeu v2 `43544ba`) ne contient pas P4 (`fc4168d`, 1ᵉʳ
   novembre 20 h 33) ; le jeu v3 (`reflexion-v3`, HEAD `c62cd72`) le contient : F3 se joue sur un gel neuf `gel-c62cd72`. Les lignes du
   jsonl v3 n'ont pas `textes_modifiés` ni `contrôle` (retirés à l'écriture, `jeu.py` l. 130) : le texte muté se refait par
@@ -309,6 +357,50 @@ vient des fenêtres de la faute (fonctions de 60 lignes et 16 appelants, 400 à 
 
 ## 8. Ce qui reste
 
+1. **La politique d'essai** : 93 % des réparations ratées sont un seul essai puis `rendre échec`. Les trajectoires du solveur n'ont qu'un essai
+   (il connaît la mutation) ; un pilote qui, après un `lancer_tests` rouge, revient au site ou en essaie un autre n'a aucune démonstration. Ce
+   que P4 a préparé : `essais(env, joueurs)` (K versions, la première verte gardée) — à brancher sur le pilote (K tirages à température), ou
+   des démonstrations à solveur bruité (`solveur_reparation(corrections=[False, True])` existe : une correction fausse, l'échec, la juste).
+2. **La valeur à écrire** : le nom de l'argument retiré (`argument#k=…`, 32 / 88 à l'imitation ; `créer nom nom=…` idem), l'entier d'une
+   constante (0 / 67 au `g2m` : il écrit la valeur actuelle ; le trait `valeur_actuelle` de P1 §15.8 n'existe pas dans le graphe — une arête
+   « même valeur » entre le candidat et l'attribut actuel du site la remplacerait), l'opérateur inverse. La trace d'erreur n'y aide que si la
+   valeur locale la porte (`valeur_locale nom`) : à relier par une arête « même nom » (takalaya `search_words`), comme pour l'ordre (F2 §4.2).
+3. **La régression de l'ordre (0 / 15 au `g2m`)** : le déséquilibre des familles (réparation 21 211 pas, ordre 1 866) ; poids par famille à
+   l'entraînement, ou des démonstrations d'ordre où le solveur lit l'erreur de test au lieu de l'ignorer. Le `g04m` garde 8 / 15.
+4. **Les démonstrations refaites avec le constructeur corrigé** (`valeurs_de_note` : 596 notes exclues en moins) : lancées puis arrêtées
+   (`code-v3-graphe-notes`, `--familles faute,ordre,réparation`), à relancer (≈ 2 h à 6 ouvriers) puis réentraîner ; une seconde graine pour
+   borner le bruit des écarts de l'ablation.
+5. **La faute (44 / 82, cible 60)** : les faits d'erreur ne portent la ligne fautive que pour une exception ; pour une valeur fausse il faut les
+   valeurs rendues par les fonctions que le test appelle (P4 §9.2 : `sys.setprofile` dans le greffon) ou la localisation par spectre.
+6. Le `copier` d'un littéral entier (`"1"`, `"0"` absents : 217 + 30 pas exclus) : l'édition de littéral de P1 n'est pas branchée dans le
+   `copier` des tâches fabriquées.
+7. 1 491 actions refusées par l'environnement au `g04m` (test) : `lire` d'une partie déjà ouverte, `copier` hors règle — le masque de `lire
+   #fait rôle` et de `copier` ne tient pas compte de ce qui est déjà ouvert.
+
 ## 9. Ce qu'il faut à takalaya
 
-## 10. Commits
+Rien n'a bloqué ; consigné :
+- **Les faits d'une version dans `neighbors_packed`** : les faits de P4 vivent dans la version de la tâche (ids ≥ 2³¹) ; `VoisinageTakalaya`
+  (D148, archive mmap de la base) ne les voit pas et tout passe par l'environnement (`env.parties` → `parties_visibles` : 3 à 30 appels Python
+  par fait et par pas). `version_neighbors(v, ids)` sur la `Takalaya` chargée (pas seulement sur une `Archive`, D149) rendrait les parties
+  `cible` / `site` / `cadre#k` / `locale#k` et la ligne du fait en une lecture.
+- **Une arête « même nom » / « même valeur »** rendue par takalaya (`search_words` / `resolve_name` sur le texte d'une valeur locale ou d'une
+  note, `nodes_of_form` sur un littéral) : c'est ce qui relierait `valeur_locale nom = 'a'` au paramètre `nom`, et la note `texte=1` au
+  littéral à remettre — les deux valeurs que le pilote rate (§8.2).
+- **`node_lines(ids)`** (déjà au rapport F2 §5) : les lignes de base des nœuds ET des faits (type, rôle, rang, nom, texte) en un appel —
+  `_ajouter_voisin` + `lu` sont 26 ms sur 54 ms d'état pour 11 pas (§6).
+
+## 10. Commits (dépôt Cortex, tous poussés)
+
+- `dfe1e58` — pas 1 : `code_graphe_erreurs.py` (`EtatGrapheErreurs`, `ConstructeurErreurs`, `cles_de_noter`, tâches de réparation du jeu v3,
+  `controle_de_reparation`, ablation), ajouts dans `code_etat`, `code_graphe`, `code_demonstrations`, `code_entrainer`, `code_boucle` ; 3 tests.
+- `13a611e` — `bilan_reparation` (par mutation, par ligne fautive) ; rapport §1 ; tests `-k "pilote or reflexion"` 78 verts, 11 sautés.
+- `abe9d16` — démonstrations v3 faites ; `valeurs_de_note` (noms visibles avant les constantes), 4 paires, clé répétable ; `--familles`.
+- `924f555` — tâches de réparation refaites gardées en pickle ; rapport §2 ; g04m entraîné.
+- `4dbc01f` — boucle g04m : 311 / 367, réparation 124 / 673 ; cinq trajectoires ; rapport §3.1, §3.2, §5.
+- `309b817` — boucle g2m : 314 / 367, réparation 154 / 673, régression de l'ordre ; coût du pas ; rapport §6.
+- le dernier commit — l'ablation (143 / 673, 42 / 82), §0, §4, §8, §9 ; PLAN-FUSION §4 F3 ; PLAN-REFLEXION §22.
+
+Données (non versionnées) : `poc/data/jeux/pilote/code-v3-graphe/` (train.pkl 3,3 Go, dev.pkl 1,0 Go, vocabulaire 2 232 symboles,
+`taches_de_reparation.*.pkl`) ; modèles `poc/data/modeles/pilote-code-v3graphe-{g04m,g2m,g2m-sansfaits}.pt` ; mesures
+`poc/data/mesures/pilote.v3graphe-*.boucle.dev-test.{json,trajectoires.pkl}`, `pilote.code-v3graphe-*.entrainement.json`.

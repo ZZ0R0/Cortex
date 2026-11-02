@@ -2098,3 +2098,48 @@ squelette du corrigé, plafond des candidats, lecture de trous. 6 ms par trou po
 3. La mesure séparée du choix de copie : les 1 998 feuilles de copie du dev, candidats du corrigé, modèle contre règle, par nombre de candidats.
 4. 500 000 trous et F5 (vecteurs de base appris puis gelés) : non lancés — la condition du plan (le choix appris dépasse nettement les témoins)
    n'est pas remplie.
+
+# 22. PLAN-FUSION F3 : les faits d'erreur et les notes de P4 comme nœuds du calque de travail (2 novembre 2026) `✅` fait · mesures en §22.3
+
+Rapport : `docs/rapports-agents/2026-11-02-plan-fusion-f3-erreurs-notes.md`. Code : `poc/pilote/code_graphe_erreurs.py` (neuf), ajouts dans
+`code_graphe.py`, `code_etat.py`, `code_demonstrations.py`, `code_entrainer.py`, `code_boucle.py` ; `poc/tests/test_pilote_code_graphe_erreurs.py` (3).
+
+## 22.1 — De quoi on parle, sur un cas `✅`
+
+Réparation du dev v3 `voisinage.py:autre_parente.parente:217` (`==` muté en `!=`) : après `lancer_tests`, l'environnement de P4 a écrit dans le
+calque de la tâche un fait `erreur_de_test` (`AssertionError assert None == 'brother'`, obtenu `None`, attendu `'brother'`, point d'échec
+`test_voisinage.py l. 51`), un `cadre_d_erreur` et trois `valeur_locale` (`titre = 'Robin Gibb'`, `mots = […]`, `k = 10`). En F2, ce fait était
+une ligne de la fenêtre au type inconnu, au texte = le chemin du test, aux parties de rôle inconnu. En F3 : un nœud à ligne typée (type, nom = le
+test, texte = l'exception, le message, l'obtenu et l'attendu en 16 jetons) relié par `cible` à la fonction du point d'échec, `site` à
+l'assertion, `cadre#1`, `locale#1…3`, et le but `réparer` relié à lui par `erreur#1` ; la note du pilote `hypothèse : fonction_fautive=parente`
+est un nœud relié au but (`note#1`) et à la fonction (`cible`). Au pas 8 : 46 nœuds, 168 arêtes (F2 : 46 et 160), 6 faits.
+
+## 22.2 — Ce qui est construit `✅`
+
+`EtatGrapheErreurs` (lignes de faits, arêtes des faits, notes et erreurs des cadres de la pile même hors fenêtre, `indices_de_faits`) ;
+`ConstructeurErreurs` (`noter` en 4 décisions : sorte, cible, paires clé = valeur, FIN ; les 22 sortes du jeu v3) ; `cles_de_noter` ; les tâches de
+réparation du jeu v3 refaites depuis le jsonl (texte muté par `mutations_de`, tests cassés par `recherche.tuer`) ; ablation
+`sans_aretes_de_faits`. Démonstrations `code-v3-graphe` : 3 642 tâches, 120 801 pas, 2 297 exclus (dont 596 notes dont la valeur était hors des
+384 candidats : corrigé par `valeurs_de_note`, démonstrations non refaites).
+
+## 22.3 — Les mesures `✅`
+
+- **Imitation** (dev 22 131 pas, réparation et notes compris) : g04m 96,93 %, g2m 97,50 %, g2m sans arêtes de faits 97,00 %.
+- **Boucle fermée** : g2m — les 367 : **314** (F2 321 ; paramètre, renommage, remplacement, nom mort 270 / 270 ; **faute 44 / 82**, cible
+  60 non atteinte, F2 45, solveur 45 ; **ordre 0 / 15**, régression : la forme de la réparation recouvre celle de l'ordre dès qu'un nœud
+  d'erreur est dans le calque) ; **réparation 154 / 673 (22,9 %)**, solveur 99,3 % ; par mutation : condition niée 40 / 105, comparaison
+  35 / 94, renvoi 14 / 63, booléen 15 / 76, argument supprimé 50 / 268, constante 0 / 67 ; ligne fautive dans les faits : 19,4 % avec,
+  25,7 % sans — c'est la mutation qui décide. g04m : 311 / 367, faute 36, ordre 8, réparation 124 / 673.
+- **Ablation** (g2m, mêmes lignes, aucune arête vers un fait) : faute 42, réparation 143 / 673 (−11, de l'ordre du bruit d'une graine), mais
+  43 « rendues fait » à tort contre 16 : l'arête but → erreur porte « ce cadre a encore une erreur ».
+- **Pourquoi 23 %** : 93 % des échecs sont UN essai (site + correction devinés, test rouge, `rembobiner`, `rendre échec`) ; le solveur n'a
+  qu'un essai dans ses démonstrations ; la valeur à écrire (nom de l'argument retiré 32 / 88 à l'imitation, entier d'une constante) n'est
+  pas dans le code et la trace ne la porte qu'en valeur locale.
+- **Coût du pas** : 8,9 ms médiane (p95 14,3) sur une réparation profilée (état 4,6, réseau 3,2) — comme F2 ; 18 à 19 ms en boucle sous charge.
+
+## 22.4 — Ce qui reste `⬜`
+
+1. La politique d'essai : brancher `essais` de P4 (K tirages) ou des démonstrations à solveur bruité (`corrections=[False, True]`).
+2. La valeur à écrire : une arête « même nom / même valeur » rendue par takalaya entre valeurs locales / notes et nœuds du code.
+3. Le poids des familles (ordre 0 / 15) ; les démonstrations à notes refaites ; une seconde graine ; l'ablation sur g04m.
+4. La faute : les valeurs rendues par les fonctions appelées par le test (P4 §9.2) — la trace d'une valeur fausse ne porte pas la ligne.
