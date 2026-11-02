@@ -462,7 +462,26 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    fixed_roles, k)` (2 000 composés 0,83 ms). Rétrocompatible. **Module dist construit (`takalaya/code/target/dist/libtakalaya.so`, sha256
    0df8ab27…), NON installé** : installation (ancien → `takalaya.so.f4f0983`, `mv` atomique, puis pytest 582 et banc 28 559) quand plus rien ne lit
    `poc/data/takalaya/`. Côté Cortex à brancher : `VoisinageTakalaya` / `ligne_de_noeud` sur `node_lines` + `names`, `code_trous._lire` sur
-   `incoming_limit`, l'arête « même nom » dans `_etendre`. **M1 et M2 mesurés
+   `incoming_limit`, l'arête « même nom » dans `_etendre`.
+   **F3 fait, les erreurs et les notes propagées (2 novembre, 08 h 50 ; `2026-11-02-plan-fusion-f3-erreurs-notes.md`, PLAN-FUSION §4 F3,
+   PLAN-REFLEXION §22 ; commits dfe1e58 → 4766407 ; `poc/pilote/code_graphe_erreurs.py` neuf, 3 tests ; `-k "pilote or reflexion"` 82 verts ;
+   jeu `poc/data/jeux/pilote/code-v3-graphe/` 4,3 Go, modèles `pilote-code-v3graphe-{g04m,g2m,g2m-sansfaits}.pt`)** : chaque fait de P4 (`note`,
+   `erreur_de_test`, `cadre_d_erreur`, `valeur_locale`) est un nœud du calque de travail avec une ligne typée et des arêtes nommées (`cible`, `site`,
+   `cadre#k`, `locale#k`, but → `note#k` / `erreur#k`) ; le pilote écrit `noter` (2 notes par tâche, comme le solveur). Démonstrations 120 801 pas
+   (2 297 exclus), imitation g04m 96,9 %, g2m 97,5 %. **Boucle fermée g2m (2,29 M) : faute 44 / 82 (F2 45 ; CIBLE 60 NON ATTEINTE), les 367 → 314
+   (F2 321 ; ordre 0 / 15 : dès qu'une erreur est dans le calque le pilote joue la forme de la réparation, 21 211 pas de réparation contre 1 866
+   d'ordre au train), réparation 154 / 673 (22,9 % ; dev 80 / 316, test 74 / 357 ; solveur 99,3 %) ; g04m 36 / 82, 311, 124 / 673.** Par mutation
+   : condition niée 40 / 105, comparaison 35 / 94, renvoi 14 / 63, booléen 15 / 76, argument supprimé 50 / 268, constante 0 / 67 (il écrit la
+   valeur actuelle) ; la ligne fautive dans les faits ne change rien (19,4 % avec, 25,7 % sans). Ablation (mêmes démonstrations, aucune arête vers
+   un fait) : 42 / 82 et 143 / 673 (−2, −11 : dans le bruit d'une graine), mais 43 « rendu fait » à tort contre 16 — l'arête but → erreur porte
+   « ce cadre a encore une erreur », pas la valeur à écrire. **Pourquoi 23 %** : 93 % des échecs sont UN essai (les démonstrations du solveur
+   n'ont qu'un essai, il connaît la mutation) ; la valeur à écrire n'est pas dans le code, la trace ne la porte qu'en valeur locale ; la trace
+   d'une faute fabriquée s'arrête au `assert` du test ; une note juste n'est pas relue (`texte=1` noté, `texte=3` écrit). Coût du pas 8,9 ms
+   médiane (état 4,6, réseau 3,2, fenêtre 1,3 ; p95 250 ms sous charge sur les fenêtres de 400–500 nœuds). Non fait : démonstrations à notes
+   refaites avec `valeurs_de_note` corrigé (596 notes exclues en moins) et réentraînement, seconde graine, politique d'essai (K essais de P4),
+   poids des familles. À takalaya : `version_neighbors` sur la `Takalaya` chargée (les faits vivent dans la version, l'archive mmap ne les voit
+   pas : 3 à 30 appels Python par fait et par pas), arête « même nom / même valeur » entre valeurs locales / notes et nœuds du code, `node_lines`
+   pour les faits (26 des 54 ms d'état sur 11 pas). **M1 et M2 mesurés
    (`2026-11-01-mesures-couverture-familles.md`, `poc/mesures/couverture_code.py`, `familles_commits.py`, 9 tests)** : valeurs neuves
    atteignables sans lettre libre (portée, bibliothèque, copie de forme, message, nom nouveau) **80,4 % dev / 81,6 % test / 78,8 % Cortex
    (seuil 85 % non atteint ; copie « ancrée » 75,5 %)** ; l'irréductible (19,6 %) est à 67 % des chaînes, littéraux édités, commentaires et
