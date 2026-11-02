@@ -46,6 +46,7 @@ NOEUDS_MAX_SQUELETTE = 16
 ENFANTS_MAX = 12
 ORIGINES_POINTEES = ("portée", "import", "copie", "littéral égal")
 MESURES = RACINE_POC / "data" / "mesures"
+VARIANTES = ("modèle", "sans copie", "règle", "oracle : modèle", "oracle : sans copie", "oracle : règle")
 
 
 def origine_fine(fe: dict) -> str:
@@ -135,20 +136,13 @@ def comparer_squelettes(sq: list[dict], cible: list[dict], regles) -> tuple[bool
     return juste, juste and strict
 
 
-def jouer_trou(monde: Monde, reseau, trou: dict, roles_max: int, appareil="cpu") -> dict:
-    """Les trois pas joués par le réseau, puis les témoins ; rend le verdict et les détails (squelette, feuilles, temps)."""
+def jouer_feuilles(monde: Monde, reseau, calque: CalqueDeTrou, sq: list[dict], cible: list[dict], roles_max: int, appareil, sq_juste: bool,
+                   sq_strict: bool, comptes: dict) -> tuple[dict, dict]:
+    """Les pas 2 et 3 joués sur un squelette donné (celui du réseau, ou celui du corrigé) : les feuilles visibles par le réseau, puis les
+    trois variantes du pas 3 (réseau avec copies, réseau sans copies, règle du premier candidat) ; rend (verdicts par variante, temps)."""
     from pilote.code_trous_reseau import Decodeur
-    v, regles = monde.vocabulaire, monde.regles
-    t0 = time.perf_counter()
-    calque = CalqueDeTrou(monde, trou)
-    t_construction = time.perf_counter() - t0
-    cible = trou["cible"]
-    # pas 1
+    v = monde.vocabulaire
     t1 = time.perf_counter()
-    dec = Decodeur(reseau, calque.lignes(), calque.aretes_tableau(), roles_max, appareil)
-    sq = jouer_decisions(dec, squelette_interactif(regles, v, trou["trou"]["rôle"], calque.marque))
-    sq_juste, sq_strict = comparer_squelettes(sq, cible, regles)
-    # pas 2 : les feuilles visibles, candidats à chaque feuille, valeur = celle du nœud pointé
     calque.poser_squelette(sq)
     dec = Decodeur(reseau, calque.lignes(), calque.aretes_tableau(), roles_max, appareil)
     remplies: list[int] = []
@@ -162,10 +156,9 @@ def jouer_trou(monde: Monde, reseau, trou: dict, roles_max: int, appareil="cpu")
             fe["ligne"] = cands_lignes[k]
             fe["voie"] = "visible"
             remplies.append(sq[i]["ligne"])
-    t_pas12 = time.perf_counter() - t1
+    t_pas2 = time.perf_counter() - t1
     vides = [(i, fe) for i, fe in feuilles if fe.get("valeur") is None]
     variantes = {"modèle": copy.deepcopy(sq), "sans copie": copy.deepcopy(sq), "règle": copy.deepcopy(sq)}
-    comptes = {"copies": 0, "membres": 0, "nœuds": len(calque.noeuds), "arêtes": len(calque.aretes), "ms_copies": 0.0}
     t2 = time.perf_counter()
     if vides:
         sans = calque.cloner()
@@ -173,22 +166,21 @@ def jouer_trou(monde: Monde, reseau, trou: dict, roles_max: int, appareil="cpu")
         comptes.update({"copies": c["candidats"], "membres": c["membres"], "ms_copies": c["ms_egalites"]})
         calque.poser_squelette(sq)
         dec = Decodeur(reseau, calque.lignes(), calque.aretes_tableau(), roles_max, appareil)
-        for (i, fe), fe_m, fe_r in zip(vides, [variantes["modèle"][i]["feuilles"][sq[i]["feuilles"].index(fe)] for i, fe in vides],
-                                       [variantes["règle"][i]["feuilles"][sq[i]["feuilles"].index(fe)] for i, fe in vides]):
+        for i, fe in vides:
+            j = sq[i]["feuilles"].index(fe)
+            fe_m, fe_r = variantes["modèle"][i]["feuilles"][j], variantes["règle"][i]["feuilles"][j]
             paires = calque.candidats_de_copie(i, fe["clé"])
             cands = [(k, 0, min(e, 63)) for k, e in paires] + [(-1, TEXTE, 0)]
             k = dec.choisir(v.id("décision:copie"), v.id(f"clé:{fe['clé']}"), sq[i]["ligne"], cands)
             if k < len(paires):
                 fe_m["valeur"] = calque.noeuds[paires[k][0]].valeur
                 fe_m["voie"] = "copie" if calque.noeuds[paires[k][0]].ligne[0] == 2 else "membre"
-            # la règle : le premier candidat de copie (hors membres de module)
             premiers = [(kk, e) for kk, e in paires if calque.noeuds[kk].ligne[0] == 2]
             if premiers:
                 fe_r["valeur"] = calque.noeuds[premiers[0][0]].valeur
                 fe_r["voie"] = "règle"
         comptes["nœuds"] = len(calque.noeuds)
         comptes["arêtes"] = len(calque.aretes)
-        # le témoin sans copie : le calque d'avant les copies, membres de module seuls
         sans.ajouter_copies(avec_copie=False)
         sans.poser_squelette(sq)
         dec = Decodeur(reseau, sans.lignes(), sans.aretes_tableau(), roles_max, appareil)
@@ -201,14 +193,40 @@ def jouer_trou(monde: Monde, reseau, trou: dict, roles_max: int, appareil="cpu")
                 fe_s["valeur"] = sans.noeuds[paires[k][0]].valeur
                 fe_s["voie"] = "membre"
     t_pas3 = time.perf_counter() - t2
-    # le verdict de chaque variante
-    verdicts = {}
-    for nom, sq_v in variantes.items():
-        verdicts[nom] = verdict(sq_v, cible, sq_juste, sq_strict)
+    verdicts = {nom: verdict(sq_v, cible, sq_juste, sq_strict) for nom, sq_v in variantes.items()}
+    return verdicts, {"pas 2": t_pas2 * 1e3, "pas 3 (trois variantes)": t_pas3 * 1e3}, variantes["modèle"]
+
+
+def jouer_trou(monde: Monde, reseau, trou: dict, roles_max: int, appareil="cpu") -> dict:
+    """Le pas 1 joué par le réseau (son squelette), puis les pas 2 et 3 sur CE squelette (variantes « modèle », « sans copie », « règle »),
+    et les pas 2 et 3 sur le squelette du CORRIGÉ (variantes « oracle : … » : le choix des feuilles seul, comparable à la borne de P3, qui
+    suppose la structure connue) ; rend le verdict et les détails (squelette, feuilles, temps)."""
+    from pilote.code_trous_reseau import Decodeur
+    v, regles = monde.vocabulaire, monde.regles
+    t0 = time.perf_counter()
+    calque = CalqueDeTrou(monde, trou)
+    t_construction = time.perf_counter() - t0
+    cible = trou["cible"]
+    initial = calque.cloner()
+    t1 = time.perf_counter()
+    dec = Decodeur(reseau, calque.lignes(), calque.aretes_tableau(), roles_max, appareil)
+    sq = jouer_decisions(dec, squelette_interactif(regles, v, trou["trou"]["rôle"], calque.marque))
+    t_pas1 = time.perf_counter() - t1
+    sq_juste, sq_strict = comparer_squelettes(sq, cible, regles)
+    comptes = {"copies": 0, "membres": 0, "nœuds": len(calque.noeuds), "arêtes": len(calque.aretes), "ms_copies": 0.0}
+    verdicts, temps, sq_final = jouer_feuilles(monde, reseau, calque, sq, cible, roles_max, appareil, sq_juste, sq_strict, comptes)
+    sq_oracle = squelette_de_la_cible(cible)
+    for n in sq_oracle:
+        for fe in n["feuilles"]:
+            fe.pop("cible", None)                      # le réseau ne voit pas la valeur ; le verdict la relit dans la cible
+    comptes_o = dict(comptes)
+    verdicts_o, temps_o, _ = jouer_feuilles(monde, reseau, initial, sq_oracle, cible, roles_max, appareil, True, True, comptes_o)
+    for nom, vd in verdicts_o.items():
+        verdicts[f"oracle : {nom}"] = vd
     return {"id": trou["id"], "sorte": trou["trou"]["sorte"], "taille": trou["trou"]["taille"], "base": trou["base"],
             "reconstructible": trou["reconstructible"], "squelette juste": sq_juste, "squelette strict": sq_strict,
-            "verdicts": verdicts, "squelette": variantes["modèle"], "comptes": comptes,
-            "ms": {"construction": t_construction * 1e3, "pas 1-2": t_pas12 * 1e3, "pas 3 (trois variantes)": t_pas3 * 1e3,
+            "verdicts": verdicts, "squelette": sq_final, "comptes": comptes,
+            "ms": {"construction": t_construction * 1e3, "pas 1": t_pas1 * 1e3, **temps, "oracle pas 2 + 3": (temps_o["pas 2"] + temps_o["pas 3 (trois variantes)"]),
                    "total": (time.perf_counter() - t0) * 1e3}}
 
 
@@ -260,7 +278,7 @@ def _ouvrier(args) -> list[dict]:
                 r = {"id": trou["id"], "sorte": trou["trou"]["sorte"], "taille": trou["trou"]["taille"], "base": trou["base"], "erreur": repr(e)[:200],
                      "reconstructible": trou["reconstructible"], "squelette juste": False, "squelette strict": False,
                      "verdicts": {k: {"strict": False, "sans lettre libre": False, "feuilles justes": 0, "feuilles": 0, "par origine": {}}
-                                  for k in ("modèle", "sans copie", "règle")}, "comptes": {}, "ms": {}}
+                                  for k in VARIANTES}, "comptes": {}, "ms": {}}
             r["numéro"] = int(trou["numéro"])
             sortie.append(r)
     return sortie
@@ -278,10 +296,11 @@ def resumer(resultats: list[dict]) -> dict:
         rec = sum(1 for r in rs if r["reconstructible"])
         d = {"trous": n, "reconstructibles (borne)": pourcent(rec, n), "squelette juste": pourcent(sum(r["squelette juste"] for r in rs), n),
              "squelette strict": pourcent(sum(r["squelette strict"] for r in rs), n)}
-        for var in ("modèle", "sans copie", "règle"):
+        for var in VARIANTES:
             d[f"{var} : arbre identique"] = pourcent(sum(r["verdicts"][var]["strict"] for r in rs), n)
             d[f"{var} : sans lettre libre"] = pourcent(sum(r["verdicts"][var]["sans lettre libre"] for r in rs), n)
-        d["modèle : sans lettre libre parmi les reconstructibles"] = pourcent(sum(r["verdicts"]["modèle"]["sans lettre libre"] for r in rs if r["reconstructible"]), rec)
+        for var in ("modèle", "oracle : modèle"):
+            d[f"{var} : sans lettre libre parmi les reconstructibles"] = pourcent(sum(r["verdicts"][var]["sans lettre libre"] for r in rs if r["reconstructible"]), rec)
         return d
     sortie = {"tout": bloc(resultats)}
     for cle_, nom in (("sorte", "par sorte"), ("taille", "par taille"), ("base", "par base")):
@@ -289,14 +308,14 @@ def resumer(resultats: list[dict]) -> dict:
         for r in resultats:
             groupes[r[cle_]].append(r)
         sortie[nom] = {str(k): bloc(v) for k, v in sorted(groupes.items(), key=lambda x: str(x[0]) if cle_ != "taille" else int(x[0]))}
-    for var in ("modèle", "sans copie", "règle"):
+    for var in VARIANTES:
         orig = defaultdict(lambda: [0, 0])
         for r in resultats:
-            if r["squelette juste"]:
+            if r["squelette juste"] or var.startswith("oracle"):
                 for o, (a, b) in r["verdicts"][var]["par origine"].items():
                     orig[o][0] += a
                     orig[o][1] += b
-        sortie[f"feuilles par origine ({var}, trous au squelette juste)"] = {o: {"feuilles": a, "justes %": pourcent(b, a)} for o, (a, b) in sorted(orig.items(), key=lambda x: -x[1][0])}
+        sortie[f"feuilles par origine ({var}{'' if var.startswith('oracle') else ', trous au squelette juste'})"] = {o: {"feuilles": a, "justes %": pourcent(b, a)} for o, (a, b) in sorted(orig.items(), key=lambda x: -x[1][0])}
     ms = [r["ms"] for r in resultats if r.get("ms")]
     if ms:
         sortie["coût (ms par trou, médiane / p90)"] = {k: [round(float(np.median([m[k] for m in ms])), 1), round(float(np.percentile([m[k] for m in ms], 90)), 1)] for k in ms[0]}
@@ -363,7 +382,8 @@ def lire(nom: str, reussis: int = 2, echoues: int = 3, graine: int = 20261101, j
         journal(f"   squelette juste : {r['squelette juste']} (strict {r['squelette strict']}) ; feuilles écrites : {r.get('feuilles')}")
         v = r["verdicts"]
         journal(f"   verdicts : modèle strict {v['modèle']['strict']} / sans lettre libre {v['modèle']['sans lettre libre']} ; sans copie {v['sans copie']['strict']} ; "
-                f"règle {v['règle']['strict']} ; par origine (modèle) {v['modèle']['par origine']}")
+                f"règle {v['règle']['strict']} ; squelette du corrigé : modèle {v['oracle : modèle']['strict']}, sans copie {v['oracle : sans copie']['strict']}, "
+                f"règle {v['oracle : règle']['strict']} ; par origine (modèle) {v['modèle']['par origine']}")
 
 
 def main() -> None:
