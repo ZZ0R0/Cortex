@@ -500,6 +500,23 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    `rembobiner`, essai juste), notes pointables (la valeur d'une note n'était PAS un candidat : « texte=1 » entier, jamais « 1 » ; relecture avant
    correction 70,8 % g04m, 75,0 % g2m des écritures qui suivent une note juste), constante écrite nue (`texte=2`, pas `"2"` : 217 pas de F3 exclus
    pour cela), poids des familles (`plafond:N` / `egal`), boucle à K essais (`--essais-max`, `--k-versions`). Mesures en cours (fin 18–20 h).
+   **F2 corrections fait (2 novembre, 14 h 45 ; `2026-11-02-plan-fusion-f2-corrections.md`, PLAN-FUSION §4 « F2 corrections » ✅, PLAN-REFLEXION §24 ;
+   commits 2becade → 7ccab97 ; 5 tests ; modèles `pilote-code-v2graphe-c{1,2,3}-g04m.pt`, `-c3-g2m.pt`, `pilote-commits-graphe-c*.pt` ; démonstrations
+   `code-v2-graphe-c1..c3`, `commits-graphe-c1..c3`, 3,6 Go chacune)** : cinq corrections de la boucle de contrôle, chacune derrière un trait de
+   l'état — `controle` (bit D_ECRIT sur les nœuds écrits par la version, historique du cadre sur la ligne d'état, arêtes `écrit` / `vu` ; après
+   4 `délier` identiques l'état F2 était un point fixe), `valeur_actuelle` réparé (ne marquait jamais un littéral entier : « 3 » contre 3), masque
+   filtré au sous-arbre de la version et aux rôles non pleins, `noms` (arêtes `même_nom` par D151 et `message` d'un mot vers tout le calque),
+   `code_entrainer` sans `--familles` = toutes (aucune mesure antérieure faussée). **Résultat par round (g04m 0,5 M) : 367 → 312 (F2) / 312 (masque
+   seul) / 318 (c1) / 317 (c2) / 316 (c3) ; g2m c3 326 / 367 (F2 321, traits 320, CIBLE 325 ATTEINTE ; ordre 10 / 15, faute 46 / 82).** Cortex
+   100 commits : **pytest 0 / 84 et arbre identique 0 / 100 à tous les rounds et aux deux tailles** ; conduite g04m : faible 64 → 80 %, bon endroit
+   67 → 79–83 %, bonne fonction 39 → 56 % (au-dessus du typé 52), refus 259 → 0, `délier` 40 990 → 2 783 (c1) / 3 778 (c3), `créer` 11 012 →
+   2 035, rendus = avant 96 → 8, fichiers à 1 500 pas 93 → 44 ; prix : ne compile pas 17 → 61 (les écritures aboutissent, la valeur est fausse).
+   g2m c3 : refus 1 449 → 0, `délier` 23 140 → 674, à 1 500 pas 86 → 6, ne compile pas 22 → 8, mais bon endroit 64 → 38 % (il ouvre une fonction
+   que le message ne nomme pas). CommitPackFT ≤ 40 ops non triviaux : g2m c3 5 / 1 923 (F2 4, typé 2,2 M 7), littéraux dictés par le message ;
+   cas `setup.py 3073a03` : F2 lisait `install_requires`, c3 g04m lit `version` mais recopie « 1.0.0 » (valeur en place), c3 g2m écrit « 1.0.3 ».
+   **Lecture : la boucle de contrôle n'était pas ce qui sépare 0 de 1 sur les vrais commits** ; reste faux : valeurs neuves hors message / fichier,
+   copie sans changement (9 fichiers), choix du nœud au `copier`, portée quand le message ne nomme rien. Coût du pas 11,5 ms (367). Non fait :
+   `node_lines` branché (→ agent branchement D155), marquage de la copie sans changement, boucle `lier` du g04m, seconde graine.
    **M1 et M2 mesurés
    (`2026-11-01-mesures-couverture-familles.md`, `poc/mesures/couverture_code.py`, `familles_commits.py`, 9 tests)** : valeurs neuves
    atteignables sans lettre libre (portée, bibliothèque, copie de forme, message, nom nouveau) **80,4 % dev / 81,6 % test / 78,8 % Cortex
