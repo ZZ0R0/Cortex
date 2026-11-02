@@ -17,27 +17,28 @@ candidats), pas le réseau, et mesure après chaque correction.
 
 **Rounds 0 et 1 lus à 11 h 15 (chaîne : round 1 fini à 11 h 07 ; c2 en cours, c3 en file).** Aucune régression nette ; détail en §2.
 
-| | pilote à traits P1 (0,45 M) | graphe F2 `g04m` | **round 0 : F2 + masque (sans réentraînement)** | **round 1 : trait `controle`, `g04m` réentraîné** |
-|---|---|---|---|---|
-| 367 tâches fabriquées | 320 | 312 (`g04m` e20 ; `g2m` 321) | **312** (identique tâche pour tâche) | **318** (faute 46 / 82, remplacement 33 / 33, ordre **2 / 15**, paramètre 110, renommage 87, nom mort 40) |
-| imitation dev (actions justes) | — | 99,82 % · commits 57,3 % | — | 99,50 % · commits **60,1 %** |
-| Cortex : pytest verts / 84 · arbre identique / 100 | 0 · 0 | 0 · 0 | 0 · 0 | **0 · 0** |
-| Cortex faible (dev · test) | 85,5 · 81,6 % | 64,3 · 66,5 % | 65,9 · 65,0 % | **83,1 · 79,2 %** |
-| Cortex bon endroit | 88,4 · 90,5 % | 66,7 · 69,6 % | 66,5 · 69,4 % | **80,2 · 83,6 %** |
-| Cortex bonne fonction | 52,3 · 50,6 % | 38,7 · 43,0 % | 38,3 · 44,6 % | **56,4 · 61,0 %** |
-| Cortex actions refusées | 1 | 259 | **3** | **0** |
-| Cortex `délier` · `lier` · `créer` (331 fichiers) | 1 339 · 1 678 · 7 976 | 40 990 · 23 450 · 11 012 | 38 229 · 21 315 · 10 900 | **2 783 · 37 621 · 2 035** |
-| Cortex fichiers `délier` ≥ 20 · `créer` ≥ 20 · série ≥ 10 | 21 · 179 · 148 | 115 · 208 · 257 | 113 · 206 · 255 | **60 · 57 · 93** |
-| Cortex fichiers à 1 500 pas · rendus = avant | 45 · 29 | 93 · 96 | 90 · 96 | **54 · 15** (écrit puis jeté : 0) |
-| Cortex ne compile pas | 25 | 17 | 16 | **47** |
-| Cortex pas par fichier (médiane) | 69 · 82 | 87 · 87 | 87 · 87 | **22 · 25** |
-| Cortex ms par pas (médiane) | 4,9 · 4,7 | 12,9 · 13,4 | 10,8 · 11,5 | 19,8 · 19,5 (un entraînement sur la carte et 8 ouvriers en parallèle ; réseau 41 % contre 25 %) |
+| | pilote à traits P1 (0,45 M) | graphe F2 `g04m` | **round 0 : F2 + masque (sans réentraînement)** | **round 1 : trait `controle`, `g04m` réentraîné** | **round 2 : + `valeur_actuelle`, `g04m`** |
+|---|---|---|---|---|---|
+| 367 tâches fabriquées | 320 | 312 (`g04m` e20 ; `g2m` 321) | **312** (identique tâche pour tâche) | **318** (faute 46 / 82, remplacement 33 / 33, ordre **2 / 15**, paramètre 110, renommage 87, nom mort 40) | **317** (faute 45, remplacement 33, ordre 3 / 15, renommage 86 / 87) |
+| imitation dev (actions justes) | — | 99,82 % · commits 57,3 % | — | 99,50 % · commits **60,1 %** | 99,62 % · commits 60,0 % |
+| Cortex : pytest verts / 84 · arbre identique / 100 | 0 · 0 | 0 · 0 | 0 · 0 | **0 · 0** | **0 · 0** |
+| Cortex faible (dev · test) | 85,5 · 81,6 % | 64,3 · 66,5 % | 65,9 · 65,0 % | **83,1 · 79,2 %** | **78,9 · 87,4 %** |
+| Cortex bon endroit | 88,4 · 90,5 % | 66,7 · 69,6 % | 66,5 · 69,4 % | **80,2 · 83,6 %** | **78,9 · 81,8 %** |
+| Cortex bonne fonction | 52,3 · 50,6 % | 38,7 · 43,0 % | 38,3 · 44,6 % | **56,4 · 61,0 %** | **56,7 · 61,0 %** |
+| Cortex actions refusées | 1 | 259 | **3** | **0** | **0** |
+| Cortex `délier` · `lier` · `créer` (331 fichiers) | 1 339 · 1 678 · 7 976 | 40 990 · 23 450 · 11 012 | 38 229 · 21 315 · 10 900 | **2 783 · 37 621 · 2 035** | **2 424 · 25 598 · 2 139** |
+| Cortex fichiers `délier` ≥ 20 · `créer` ≥ 20 · série ≥ 10 | 21 · 179 · 148 | 115 · 208 · 257 | 113 · 206 · 255 | **60 · 57 · 93** | **47 · 56 · 84** |
+| Cortex fichiers à 1 500 pas · rendus = avant | 45 · 29 | 93 · 96 | 90 · 96 | **54 · 15** (écrit puis jeté : 0) | **35 · 10** (dont valeur en place recopiée : 9, c1 15) |
+| Cortex ne compile pas | 25 | 17 | 16 | **47** | **47** |
+| Cortex pas par fichier (médiane) | 69 · 82 | 87 · 87 | 87 · 87 | **22 · 25** | **40 · 17** |
+| Cortex ms par pas (médiane) | 4,9 · 4,7 | 12,9 · 13,4 | 10,8 · 11,5 | 19,8 · 19,5 (un entraînement sur la carte et 8 ouvriers en parallèle ; réseau 41 % contre 25 %) | 19,3 · 18,4 (même charge) |
 
 Lecture courte : le masque seul (round 0) ne change ni l'issue ni la conduite — il supprime les refus (259 → 3) ; les boucles restaient. Le trait
 `controle` (round 1) divise `délier` par 15 et `créer` par 5, ramène les rendus identiques de 96 à 15 et les pas par fichier de 87 à 22, et
 remonte la conduite au niveau du pilote à traits (faible −2 points, bon endroit −7, bonne fonction +4 à +10) ; une boucle nouvelle apparaît :
 `lier #fichier corps#k #n` répété (3 fichiers à 1 500 pas avec ~1 300 `lier`), et 47 fichiers ne compilent plus (17). L'issue (pytest, arbre
-identique) ne bouge pas.
+identique) ne bouge pas. Round 2 (trait `valeur_actuelle` réparé) : 317 (−1, bruit), Cortex à ±5 points de c1, fichiers à 1 500 pas 54 → 35,
+la boucle `lier` de c1 disparue (37 621 → 25 598), les fichiers rendus identiques par une valeur recopiée 15 → 9 ; l'issue ne bouge pas.
 
 **État à 09 h 50 (premier rendu de la main).** Codé, testé (87 verts, 11 sautés ; 5 tests neufs),
 poussé : les cinq corrections (§1). Les MESURES tournent dans une chaîne lancée en fond (scripts et journaux dans
@@ -197,7 +198,43 @@ pas font ~1 300 `lier` chacun (`commit:4dfe88f:poc/ingestion/vers_takalaya.py`, 
   autre `lier` quand le solveur recolle un corps entier (`remplacer_dans_fichier`), jamais au-delà de quelques dizaines. Les 4 tâches d'ordre
   perdues (2 / 15) sont peut-être de la même famille (ordre = `délier` / `lier` des arguments) : à lire au round 2.
 
-### 2.3 — Rounds 2 et 3 (en cours)
+### 2.3 — Round 2 : trait `controle` + `valeur_actuelle` (correction 2), `g04m` réentraîné (lu à 12 h 15)
+
+Vérification demandée : la boucle des 367 a bien tourné en entier — lancée à 11 h 49 (en parallèle de l'entraînement des commits, selon
+`round.sh`), finie à 11 h 57 : 453 s, 367 tâches, journal complet ; le marqueur « fini » n'est écrit qu'après. Imitation : 367 dev 99,62 %
+(c1 99,50, F2 99,82), commits dev 60,0 % (c1 60,1, F2 57,3) ; `valeur / attr:texte` 600 / 600 justes au dev (le candidat au rang 1 est appris).
+
+**367 tâches** (`pilote.v2graphe-c2-g04m.boucle.dev-test`) : **317 / 367** (dev 152, test 165 ; c1 318, F2 312) : faute 45 / 82 (c1 46), ordre **3 / 15**
+(c1 2, F2 6), remplacement 33 / 33, renommage 86 / 87 (−1 : une tâche arrêtée par le temps), paramètre 110, nom mort 40 ; 0 refusée.
+
+**Cortex 100 commits** (`pilote.commits-cortex.commits-graphe-c2-g04m.dev-test`) : pytest **0 / 42 · 0 / 42**, arbre identique **0 · 0** ; faible **135
+(78,9 %) · 139 (87,4 %)** (c1 143 / 126 ; typé 147 / 129) ; bon endroit **135 (78,9 %) · 130 (81,8 %)** (c1 138 / 133) ; bonne fonction **97 · 97**
+(c1 97 / 97) ; refusées 0 ; rendus identiques à l'avant **7 · 3 = 10** (c1 15, F2 96) ; ne compile pas 30 · 17 = **47** (c1 47) ; pas par fichier 40
+· 17 (c1 22 / 25) ; fichiers à 1 500 pas **21 · 14 = 35** (c1 54, F2 93, typé 45) ; `délier` **2 424** (c1 2 783), `lier` **25 598** (c1 37 621 ; les trois
+fichiers à 1 300 `lier` de c1 n'y sont plus, 35 fichiers restent à la borne), `créer` 2 139 ; fichiers avec une série ≥ 10 : **84** (c1 93, F2 257),
+série maximale médiane 5–6 ; ms par pas 19,3 · 18,4 (même charge qu'au round 1).
+
+**La valeur en place, mesurée par un indice** (le fichier rendu identique à l'avant AVEC au moins un `remplacer` et sans `rembobiner` : la seule
+façon d'écrire sans rien changer est de remplacer un nœud par une copie qui porte la même valeur) : F2 2 (ses 96 identiques étaient surtout
+« écrit puis jeté »), **c1 15, c2 9**. Les six fichiers passés de « identique » (c1) à « changé » (c2) sont tous `poc/intellect/entrainer_marcheur.py`
+(cinq commits) — le cas concret : **`commit:6d1a6c3:…/entrainer_marcheur.py`**, c1 : `lire #2741 corps#37` (une affectation annotée) → `lire #3078
+valeur` (un dictionnaire) → **`copier $1 #3077`** (une copie SANS changement) → `remplacer #3077 $1` → `essayer` (2 écritures gardées) → « fait » :
+rendu = avant, pas faible ; c2 : `lire #2741 corps#29` → `lire #3041 valeur` (un littéral) → **`copier $1 #3040 texte="0"`** → `remplacer` → « fait » :
+faible (le littéral a changé). Le candidat au rang 1 (la valeur en place) n'est plus pris pour un littéral ; la copie sans changement d'un
+dictionnaire (c1) est une autre forme du même défaut — `copier` avec FIN tout de suite — que ni le trait ni l'historique ne marquent (le
+candidat FIN d'un `copier` sans changement devrait porter « ne change rien »). Il reste 9 fichiers de cette forme.
+
+**Les tâches d'ordre (2 → 3 / 15 ; F2 6 / 15).** Relues tâche par tâche : F2 réussit `ramener_nom_de_famille`, `ramener_parents`,
+`ramener_sujet_au_titre`, `ramener_type`, `_morceau_du_titre`, `_nom_x` ; c1 `ramener_sujet_au_titre` et `_porteur` ; c2 ces deux plus `ramener_type`.
+Ce ne sont pas des boucles (17 à 39 pas, « fait » rendu ; une seule à 413 pas en c1). Cas `ordre:poc/ingestion/entites.py:ramener_parents` : les
+trois pilotes jouent la même ouverture (`appelants #117248` → 3 sites ; `vérifier_appel #119621` ; `copier $1 #119621 argument#1:#119618
+argument#2:#119616` ; `remplacer` ; contrôle ok) ; au troisième site, F2 copie le bon appel `#445650` avec les deux arguments échangés (contrôle ok,
+réussi) ; **c1 copie `#445649` (le nœud voisin, pas l'appel) → contrôle « 1 sur 1 dans le mauvais ordre », `rembobiner`, rend « fait » quand
+même** ; c2 réussit ce site mais rate le premier (`argument#1:#119620 argument#3:#119616` : un rang 3 sur un appel à deux arguments). La perte sur
+l'ordre est un choix de NŒUD ou de RANG au `copier`, pas un effet de la boucle de contrôle — la famille a 1 866 pas de démonstration (le
+déséquilibre signalé par F3 §8.3) et varie d'un entraînement à l'autre (F2 : 1 / 15 à k = 1, 6 à k = 3).
+
+### 2.4 — Round 3 (en cours : trait `noms`, g04m et g2m, Cortex et CommitPackFT)
 
 ## 3. Le coût du pas (D150 `node_lines`)
 
