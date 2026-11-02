@@ -617,12 +617,20 @@ class MasqueG1:
 
 
 def fonctions_qui_gagnent_un_parametre(env) -> list[int]:
-    """Les fonctions de la base auxquelles la version a lié un paramètre de plus (un `lier #f paramètre#k …`)."""
-    sortie = []
+    """Les fonctions de la base dont la version a AUGMENTÉ le nombre de paramètres (un `lier #f paramètre#k …` qui n'est pas le retour
+    d'un paramètre délié : déplacer ou remplacer un paramètre n'impose rien aux appels)."""
+    from code_python.convention import parties_de
+    vues = []
     for etape in env.etapes():
         for (de, role, _), n in etape.liens.items():
-            if n > 0 and role.startswith("paramètre") and not env.est_neuf(de) and env.type_de(de) == "fonction" and de not in sortie:
-                sortie.append(de)
+            if n and role.startswith("paramètre") and de not in vues and not env.est_neuf(de) and env.type_de(de) == "fonction":
+                vues.append(de)
+    sortie = []
+    for f in vues:
+        avant = sum(1 for r, _ in parties_de(env.t, f) if r.startswith("paramètre"))
+        apres = sum(1 for r, _ in env.parties(f) if r.startswith("paramètre"))
+        if apres > avant:
+            sortie.append(f)
     return sortie
 
 
