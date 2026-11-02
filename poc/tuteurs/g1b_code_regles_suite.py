@@ -304,7 +304,9 @@ class Typage:
             noms = set()
             for x in self.ix.mro(q):
                 if x != "builtins.object":          # `__class__`, `__dict__`, `__eq__`… de `object` : 23 noms que toute classe a
-                    noms |= {m for m in self.ix.classes[x].membres if not m.startswith("<")}
+                    # ni les `__dunder__` des bases (`__call__`, `__hash__` de `unittest.TestCase`) : on ne les lit pas par `self.`
+                    noms |= {m for m in self.ix.classes[x].membres if not m.startswith("<")
+                             and not (m.startswith("__") and m.endswith("__") and x != q)}
             return frozenset(noms)
         except RecursionError:
             return frozenset()
