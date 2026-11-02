@@ -236,4 +236,4 @@ Washington, D.C. ; « Plainfield » → Vermont au lieu du New Jersey ; « Fores
 
 ## 6. Commits
 
-Voir la fin de la remise (commit des tuteurs, du banc, des tests et de ce rapport).
+0140b8b (tuteurs, banc, tests, rapport), poussé sur `main` le 2 novembre 2026 ; tests `-k tuteurs` : 93 verts.
