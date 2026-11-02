@@ -77,6 +77,7 @@ COPIES_PAR_FORME = {"fichier": 6, "projet": 6, "corpus": 8}
 COPIES_MAX = 24                  # candidats de copie au plus par trou
 MEMBRES_MAX = 96                 # membres d'un module importé ajoutés
 PLAFOND_EGALITES = 5000
+PLAFOND_SANS_ANCRE = 400         # nœuds lus par base quand aucune feuille n'est connue (le corpus n'est alors qu'un échantillon, par id)
 
 SPECIAUX = ["<pad>", "<inconnu>", "FIN", "⟨ailleurs⟩", "⟨texte⟩", "⟨absent⟩"]
 PAD, INCONNU, FIN, AILLEURS, TEXTE, ABSENT = range(6)
@@ -651,7 +652,7 @@ class CalqueDeTrou:
 
     def _candidats_de_forme(self, forme: str, vecteur: tuple, connues: int, L: int) -> list[dict]:
         """Les nœuds de même forme « s » dans les bases d'entraînement : avec au moins `connues` places égales (sans place connue : les
-        nœuds de la forme dans le fichier et le dépôt du trou seulement), hors du trou, hors des fichiers non autorisés (dev, test, talons,
+        premiers nœuds de la forme par id, `PLAFOND_SANS_ANCRE` par base — un échantillon, pas un choix), hors du trou, hors des fichiers non autorisés (dev, test, talons,
         autre version du fichier), rangés par (provenance : fichier, projet, corpus ; places égales décroissantes ; nœud) et bornés par
         provenance (`COPIES_PAR_FORME`)."""
         m, t = self.m, self.trou
@@ -666,9 +667,7 @@ class CalqueDeTrou:
         for b in c.bases:
             if "places" not in b.index or b.nom not in prep:
                 continue
-            if connues == 0 and b.nom != t["base"]:
-                continue
-            cand, compte, fich = c.egalites(b, "s", forme, vecteur, max(connues, 0), plafond=PLAFOND_EGALITES)
+            cand, compte, fich = c.egalites(b, "s", forme, vecteur, max(connues, 0), plafond=PLAFOND_EGALITES if connues else PLAFOND_SANS_ANCRE)
             if not len(cand):
                 continue
             fich = fich.astype(np.int64)
@@ -680,10 +679,6 @@ class CalqueDeTrou:
             if b.nom == t["base"]:
                 garde &= ~np.isin(cand, list(trou_ids))
             cand, compte, fich = cand[garde], compte[garde], fich[garde]
-            if connues == 0:
-                dans_projet = np.array([b.fichiers[int(f)]["projet"] == mon_projet for f in fich], dtype=bool) if len(fich) else np.zeros(0, bool)
-                garde = (fich == soi) | dans_projet
-                cand, compte, fich = cand[garde], compte[garde], fich[garde]
             for n, k, f in zip(cand.tolist(), compte.tolist(), fich.tolist()):
                 if b.nom == t["base"] and f == mon_fi:
                     prov = "fichier"
@@ -1050,7 +1045,7 @@ def _ouvrier_demonstrations(args) -> dict:
 
 
 def demonstrations(cote: str, nombre: int, ouvriers: int, dossier: Path = DOSSIER, rang_max: int | None = 3, sans_copie: bool = False,
-                   graine: int = 20261101, nom: str | None = None, journal=print) -> dict:
+                   graine: int = 20261101, nom: str | None = None, debut: int = 0, journal=print) -> dict:
     """Les démonstrations d'un côté du jeu : `nombre` trous (lots mélangés du jeu, rang ≤ `rang_max`), traités par `ouvriers` processus,
     chacun écrivant son fichier `<nom>-<k>.npz` ; rend le résumé (écrit aussi dans `<nom>.resume.json`)."""
     import multiprocessing as mp
@@ -1060,7 +1055,7 @@ def demonstrations(cote: str, nombre: int, ouvriers: int, dossier: Path = DOSSIE
     numeros = jeu.selection(cote, rang_max=rang_max)
     hasard = np.random.RandomState(graine)
     hasard.shuffle(numeros)
-    numeros = numeros[:nombre]
+    numeros = numeros[debut:debut + nombre]
     nom = nom or f"{cote}{'-sans-copie' if sans_copie else ''}"
     parts = [numeros[k::ouvriers].tolist() for k in range(ouvriers)]
     taches = [(cote, parts[k], dossier / f"{nom}-{k}.npz", sans_copie) for k in range(ouvriers) if parts[k]]
@@ -1124,6 +1119,7 @@ def main() -> None:
     d.add_argument("--rang-max", type=int, default=3)
     d.add_argument("--sans-copie", action="store_true")
     d.add_argument("--nom", default=None)
+    d.add_argument("--debut", type=int, default=0, help="décalage dans l'ordre mélangé (une seconde tranche : --debut 50000)")
     d.add_argument("--dossier", default=str(DOSSIER))
     mo = sp.add_parser("montrer")
     mo.add_argument("--cote", default="dev")
@@ -1131,7 +1127,8 @@ def main() -> None:
     mo.add_argument("--id", default=None)
     args = p.parse_args()
     if args.commande == "demonstrations":
-        demonstrations(args.cote, args.nombre, args.ouvriers, Path(args.dossier), rang_max=args.rang_max, sans_copie=args.sans_copie, nom=args.nom)
+        demonstrations(args.cote, args.nombre, args.ouvriers, Path(args.dossier), rang_max=args.rang_max, sans_copie=args.sans_copie, nom=args.nom,
+                       debut=args.debut)
     elif args.commande == "montrer":
         monde = Monde()
         if args.id:

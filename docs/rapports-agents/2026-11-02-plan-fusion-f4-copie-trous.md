@@ -15,7 +15,128 @@ ancrée, 62,1 % sans copie) et deux témoins.
 
 (à remplir au fil du travail)
 
+## 1. Un trou comme tâche du pilote à graphe (`poc/pilote/code_trous.py`)
+
+### 1.1 — Le cas réel, de bout en bout
+
+Trou du dev `commitpackft:1941:1209:appel` : CommitPackFT, dépôt `EmilStenstrom__nephele`, fichier `providers/output/terminal.py`, méthode
+`Provider.output`, ligne 33. La fonction avec le trou (extrait) :
+
+```python
+            plot = data.get("plot", None)
+            if plot:
+                text = textwrap.wrap('Plot: "' + data.get("plot", "-") + '"', width=80, initial_indent="  ", subsequent_indent="  ")
+                ⟨TROU⟩
+            print()
+```
+
+Le texte retiré est `print("\n".join(text))` : un `appel` au rôle `valeur` d'une `instruction_expression`, 6 nœuds, 4 feuilles de texte.
+La cible de P3, nœud par nœud : `appel@valeur` → `nom@fonction {contexte=lecture}` [nom=`print`, origine portée / natif] ;
+`appel@argument#1` → `attribut@fonction {lecture}` [nom=`join`, origine import / méthode d'un type natif] → `littéral@objet {sorte=str}`
+[texte=`"\n"`, origine copie / corpus] ; `nom@argument#1 {lecture}` [nom=`text`, origine portée / fonction].
+
+**Le calque de travail au pas 1 : 275 nœuds, 300 arêtes (600 avec les inverses).** Ce qu'il y a dedans :
+
+- **268 nœuds de la base** (`genre 0`) : les 107 nœuds de la fonction `output` hors du trou (ses instructions, appels, noms, littéraux —
+  lus par `calque_members` puis UNE lecture `neighbors_packed` des arêtes sortantes), la fonction, sa classe `Provider`, le fichier ; puis les
+  **noms visibles au site** (`visible_names(fonction, nœuds du trou exclus)`, D142 / D146) : 5 de la fonction (`data`, `movie_data`, `plot`,
+  `self`, `text`), 2 de la classe (`output`, `process_data`), 5 du fichier (`IDENTIFIER`, `OutputProvider`, `Provider`, `print_function`,
+  `textwrap`), **159 natifs** (le calque `python:natifs` du dépôt : `print`, `len`, `None`…) ;
+- **6 pseudo-nœuds littéraux** (`genre 4`) : les littéraux du fichier hors de la fonction (leur texte est leur valeur) ;
+- **1 marque `⟨TROU⟩`** (`genre 1`), attachée à l'`instruction_expression` parent par l'arête `valeur` (le rôle du site) et par `site`.
+
+Chaque nœud porte une ligne de 22 entiers : genre, type, rôle de structure sous son parent, un attribut (contexte, opérateur, sorte…), rang
+dans le rôle, profondeur (fichier 0, classe 1, fonction 2, instruction 3…), nombre de parties (en tranches), 8 drapeaux (calque, neuf, rempli,
+hors base, natif, parent du site, racine du squelette, la fonction), 6 jetons du nom, 8 jetons du texte. Aucun trait de contexte écrit à
+la main : ce qu'un nœud est pour le trou passe par les arêtes (`visible:fonction`, `visible:natif`, `site`…). Les arêtes : les rôles de
+structure du schéma (`corps#k`, `argument#1`, `fonction`, `objet`, `valeur`, `cible#1`…) avec leur rang, `dans` (vers le calque), `référence`
+(d'un `nom` vers sa définition), `appelle`, et les arêtes propres au trou (`site`, `visible:<provenance>`, `copie:<provenance>`,
+`même_place`, `rempli`, `module`, `membre`) ; chacune avec son inverse.
+
+**Pas 1, le squelette : 21 décisions**, toutes avec un candidat juste (le masque = les règles du schéma : `FAMILLE_VISEE` pour les types
+qu'un rôle accepte, `parties_du_schema` pour les rôles d'un type) :
+
+| # | décision | contexte | candidats | attendu |
+|---|---|---|---|---|
+| 1 | type | rôle `valeur` | les 22 types d'expression (hors calques) | `appel` |
+| 2 | enfant | type `appel` | `fonction`, `argument`, `mot_clé`, `commentaire`, FIN | `fonction` |
+| 3 | type | rôle `fonction` | 22 types | `nom` |
+| 4 | attr | clé `contexte` | `lecture`, `écriture`, `importation`, `capture`, `annotation`, `déclaration`, `suppression`, ⟨absent⟩ | `lecture` |
+| 5 | enfant | type `nom` | FIN | FIN |
+| 6 | enfant | type `appel` | `argument`, `mot_clé`, `commentaire`, FIN (`fonction` est pris : non ordonné) | `argument` |
+| 7–14 | … | | le second `appel`, son `attribut` {lecture} → `littéral` {sorte : 9 valeurs + ⟨absent⟩} … | |
+| 15–20 | … | | `argument` → `nom` {lecture}, FIN | |
+| 21 | enfant | type `appel` | `argument`, `mot_clé`, `commentaire`, FIN | FIN |
+
+Les attributs décidés sont ceux que ≥ 2 % des nœuds d'un type portent et qui ont ≤ 40 valeurs (inventaire sur 50 000 trous du train) :
+`contexte` (nom, attribut, accès_indicé, liste, n_uplet, étoilé), `sorte` (littéral), `opérateur` (opérations), `opérateurs` (comparaison, la
+liste entière comme une valeur), `parenthèses`, `simple`, `conversion`, `guillemet`, `préfixe`. `texte_fstring` (46 textes longs),
+`multiligne` (1,5 %) ne sont pas décidés : un trou qui en a un ne peut pas être strictement identique (compté).
+
+**Pas 2, les feuilles visibles : 4 décisions, 202 candidats chacune** (159 natifs + 12 définitions + 25 littéraux de la fonction + 6 du
+fichier + ⟨ailleurs⟩). `print` → le natif `print` (juste) ; `join` → ⟨ailleurs⟩ (juste : rien de visible ne s'appelle `join`) ; `"\n"` →
+⟨ailleurs⟩ (juste) ; `text` → la variable `text` de la fonction (juste). Le squelette est posé dans le calque (6 nœuds neufs, arêtes
+`fonction`, `argument#1`, `objet`…), la racine remplace la marque.
+
+**Pas 3, la copie : 2 décisions.** Les feuilles `print` et `text` étant connues, la forme du squelette entier (`appel{fonction: nom,
+argument#1: appel{fonction: attribut{objet: littéral}, argument#1: nom}}`, empreinte `18ca6bd8f90bc196`, 4 places) est cherchée dans les six
+bases avec au moins 2 places égales (`Corpus.egalites`) ; la forme du sous-arbre `attribut{objet: littéral}` (2 places, aucune connue) est
+cherchée sans ancre (un échantillon de 400 nœuds par base, par id). 17 candidats sont ajoutés (34 nœuds de genre 2 avec leurs arêtes), chacun
+relié au nœud du squelette par `copie:corpus` (rang = places égales) et feuille à feuille par `même_place`. La décision `join` a 18
+candidats : 11 portent `join` (justes), 7 `format` ; la décision `"\n"` a 18 candidats : `''`, `" "`, `""`, `", "`, `"+"`, `'.'`…, **aucun
+`"\n"`** → ⟨texte⟩ attendu. C'est le cas que la borne de P3 compte « copie non ancrée » : le générateur a trouvé `"\n".join` dans
+`0compute__xtraceback/setup.py` parce qu'il connaissait la valeur ; sans la valeur, l'échantillon de 400 `X.Y` à littéral ne le contient pas.
+Ce que ça dit : la copie non ancrée (94,8 − 89,9 = 4,9 points de la borne) demande un classement des candidats par fréquence de leurs
+feuilles, que l'index des formes de P2 ne donne pas (§7).
+
+Calque final : 335 nœuds, 404 arêtes ; 847 ms pour ce trou à froid (pages de l'archive), **6,0 ms en médiane à chaud sur 200 trous de dev
+(p90 20 ms)**, dont `egalites` 1 à 3 ms par forme.
+
+### 1.2 — Les trois pas, en général
+
+- **Pas 1 (squelette)** : décisions `type` / `attr` / `feuilles` (si le type a plusieurs variantes de clés : `argument_nommé` avec ou sans nom) /
+  `enfant` en profondeur d'abord, rôle par rôle jusqu'à FIN ; les enfants dans l'ordre du texte ; un rôle non ordonné déjà pris sort des
+  candidats. Le nœud de chaque décision est le parent du site (le squelette n'existe pas encore dans le calque : la suite causale des décisions
+  porte la structure).
+- **Pas 2 (feuilles visibles)** : pour chaque feuille (ordre préfixe), candidats = définitions visibles + littéraux + feuilles déjà remplies du
+  squelette (`for x in xs: f(x)` : le `x` lu pointe le `x` créé) + ⟨ailleurs⟩ ; est juste tout candidat dont la valeur (nom de la définition,
+  texte du littéral) est celle de la cible ; ⟨ailleurs⟩ est juste quand aucun ne la porte. La décision porte le vecteur propagé du nœud du
+  squelette qu'elle remplit.
+- **Pas 3 (copie)** : seulement si une feuille est ⟨ailleurs⟩. Candidats de copie pour chaque nœud composé du squelette qui a une feuille vide
+  (≤ 12 feuilles) : `egalites` ancrées sur les feuilles connues, hors du trou, hors des fichiers non autorisés (dev / test de P3, talons, autre
+  version du fichier : le même masque `preparation.npz` que le générateur — donc **aucune fuite** : un candidat vient toujours d'un fichier côté
+  train, ou du fichier du trou), au plus 6 du fichier, 6 du dépôt, 8 du corpus par forme, 24 par trou ; plus, pour la feuille `nom` d'un
+  `attribut` dont l'objet est un nom importé (`textwrap.wrap`), les membres du module (`Corpus.module`, `calque_members`, ≤ 96). Décision par
+  feuille vide : la feuille d'un candidat à la même place, un membre, ou ⟨texte⟩.
+
+Ce que le pilote ne fait pas ici (compté comme ⟨texte⟩) : écrire ou éditer des lettres (nom nouveau, littéral édité, chaînes neuves), les
+méthodes des types natifs (`", ".join` : la cible dit « import / méthode d'un type natif »), les paramètres nommés d'une fonction du fichier.
+
+### 1.3 — Le réseau (`code_trous_reseau.py`)
+
+`PiloteTrous` : plongement des lignes (genre, 3 symboles avec vecteur de place, rang, profondeur, parties, drapeaux, moyenne des jetons du
+nom et du texte) → k = 3 tours de `code_graphe.Propagation` (attention par rôle d'arête, un nœud « résumé » qui reçoit tout) → décodeur
+causal (1 ou 2 couches, attention croisée sur le calque) dont l'entrée d'une décision est : son genre (type / attr / enfant / feuilles /
+feuille / copie), son contexte (le rôle à remplir, la clé de la feuille, le type dont on choisit l'enfant), le vecteur propagé du nœud
+concerné, le vecteur du candidat choisi à la décision d'avant, la position → une requête ; score d'un candidat = requête · (vecteur du nœud
+désigné + plongement du symbole + plongement du rang). Perte : −log de la probabilité totale des candidats justes (plusieurs définitions
+peuvent porter la même valeur). Tailles : **g04m d = 48, 1 couche de décodeur : 408 816 paramètres ; g2m d = 128, 2 couches : 1 948 672**
+(vocabulaire de 344 symboles, 131 rôles d'arête, 6 000 jetons).
+
+Les démonstrations sont écrites compactes (`compacter` : lignes int16, arêtes int32, candidats int32 avec le drapeau « juste », décalages) par
+tranches de 256 trous dans chaque ouvrier — un premier essai qui gardait les listes Python de candidats a monté chaque ouvrier à 8,3 Go
+(50 Go pour six : arrêté à 01 h 56, la machine à 2,5 Go libres) ; en tableaux, 76 Ko par trou sur le disque (91 Mo pour 1 200 trous).
+
 ## Journal
 
 - 01 h 25 — lecture du contexte (PLAN-FUSION, rapports P3 et F2, `trous/jeu.py`, `code_graphe.py`, `recherche.py`). Machine libre (charge 0,15,
   39 Go libres, carte 246 Mo occupés).
+- 01 h 45 — `code_trous.py` écrit ; le cas réel montré (§1.1). Trois défauts corrigés : le natif `print` au-delà du plafond de 160 noms visibles
+  (plafonds par provenance : 400 fonction, 160 classe / fichier / natifs) ; `texte_fstring` décidé comme un attribut (exclu : un attribut est
+  décidé s'il est porté par ≥ 2 % des nœuds du type et a ≤ 40 valeurs) ; `neighbors_packed` avec les arêtes entrantes (14 millions d'arêtes
+  pour 60 trous : un natif reçoit toutes les `référence` du dépôt) → sortantes seulement : 108 → 6 ms par trou.
+- 01 h 52 — `code_trous_reseau.py` : 3 époques sur 300 trous de dev (processeur) : perte 1,73 → 1,07, décisions justes 63 → 69 %.
+- 01 h 56 — démonstrations arrêtées : 8,3 Go par ouvrier (listes Python de candidats gardées jusqu'à la fin) ; compaction par tranches de 256
+  trous ; relancées en deux tranches de 50 000.
+- 02 h 05 — les candidats de copie sans ancre ne venaient que du fichier et du dépôt (donc rien pour `"\n".join`) : échantillon de 400 nœuds
+  par base ajouté (par id : pas un choix) ; démonstrations relancées (train-a, train-b, dev, test).
