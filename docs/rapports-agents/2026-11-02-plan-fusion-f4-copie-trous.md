@@ -145,6 +145,53 @@ Les 23 trous exclus : une décision sans candidat juste — le type de la cible 
 `parties_du_schema` ne donne pas au type. 8,3 Go sur le disque (≈ 76 Ko par trou : les 345 nœuds × 22 colonnes, et les ~200 candidats de
 chaque décision de feuille). Mémoire d'un ouvrier : ≈ 2,5 Go (les six bases en mmap, l'index du jeu, les tableaux de sa tranche).
 
+## 3. Le plafond des candidats, sans réseau (`code_trous_mesurer plafond`)
+
+**De quoi il s'agit.** Avant de regarder ce que le réseau apprend, on mesure ce que les candidats PERMETTENT : avec le squelette du
+corrigé et les feuilles visibles du corrigé, pour chaque feuille, un candidat porte-t-il la valeur ? C'est le plafond de la boucle fermée ;
+la borne de P3 (94,8 %) dit qu'une source existe quelque part dans le corpus, pas qu'elle est parmi les ≤ 24 candidats que le pilote voit.
+Et le témoin **règle** (le premier candidat de copie : fichier avant dépôt avant corpus, places ancrées décroissantes) mesure ce qu'un choix
+sans apprentissage donne.
+
+| | dev (4 466 trous) | test (4 988) |
+|---|---|---|
+| borne P3 (reconstructibles) | 94,9 % | 95,1 % |
+| **plafond des candidats, sans lettre libre** | **79,0 %** | **77,4 %** |
+| règle « premier candidat », sans lettre libre | 74,6 % | 70,8 % |
+
+Lecture : sur le dev, 79,0 % des trous ont toutes leurs feuilles pointables atteignables (visibles au pas 2, ou dans un candidat de copie ou
+un membre de module au pas 3) et aucune feuille irréductible ; la règle en obtient 74,6 %. **La marge laissée au choix appris est de 4,4 points
+(dev) à 6,6 points (test) ; l'écart à la borne (16 à 18 points) est dans l'ensemble des candidats, pas dans le choix.**
+
+Par origine de feuille (dev ; test entre parenthèses) :
+
+| origine | feuilles | visible au pas 2 | copiable ou membre au pas 3 | atteignable | règle juste |
+|---|---|---|---|---|---|
+| portée | 8 090 | 96,0 % (93,2) | 1,2 % | **97,2 %** (96,4) | 96,9 % |
+| copie | 1 998 | 36,9 % (38,5) | 32,6 % (33,4) | **69,5 %** (71,9) | 60,5 % (63,8) |
+| import | 504 | 12,5 % | 61,1 % (66,4) | **73,6 %** (79,3) | 52,8 % |
+| littéral égal | 165 | 89,1 % (78,3) | 0,6 % | 89,7 % (78,3) | 89,1 % |
+| littéral édité | 187 | 0 | 0 | 0 (hors de ce pas : il faut éditer) | 0 |
+| nom nouveau | 59 | 64,4 % (le nom est aussi lu ailleurs) | 0 | 64,4 % | 64,4 % |
+| irréductible | 258 | 3,5 % | 0 | 3,5 % | 3,5 % |
+
+Ce que ça dit, cas par cas :
+- **portée, 2,8 % non atteignables** : les sous-origines « paramètre d'une fonction du fichier » (`f(k=…)` : le mot-clé `k`, 47 feuilles du dev),
+  « lu ailleurs dans la fonction » sans nœud de définition, et des membres de classe que `calque_members` ne liste pas (attributs posés par
+  `self.x = …` dans une autre méthode : la variable est dans la méthode, pas dans la classe).
+- **copie, 30 % non atteignables** : 36,9 % des feuilles que P3 classe « copie » sont en fait visibles (la valeur existe aussi dans la portée ou
+  les littéraux — P3 classe par la première voie pour la feuille dans SON ordre, et sa portée exclut ce que la nôtre inclut) ; 32,6 % sont dans
+  un candidat ancré ; les 30 % restants sont le cas `"\n".join` du §1.1 : la forme n'a pas d'ancre, et l'échantillon de 400 nœuds par base ne
+  contient pas la valeur. **La règle est juste pour 60,5 % des feuilles de copie, le plafond est 69,5 % : 9 points pour l'apprentissage.**
+- **import, 26 % non atteignables** : les membres d'un module ne sont cherchés que pour `attribut{objet: nom importé}` ; `os.path.join`
+  (chaîne d'attributs), `from x import y` suivi d'un appel, les méthodes des types natifs (`", ".join`) ne le sont pas. **Règle 52,8 %,
+  plafond 73,6 % : 21 points pour l'apprentissage** (le premier candidat de copie donne souvent un autre membre : `format` pour `join`).
+- **littéral égal, 10 % non atteignables** : les littéraux du fichier sont bornés à 48 (les plus proches du trou en octets).
+
+Par sorte de trou (dev, plafond / borne) : affectation 71,5 / 93,6 ; appel 69,3 / 92,3 ; argument 82,1 / 92,9 ; boucle 55,6 / 96,3 (27 trous) ;
+condition 80,3 / 97,6 ; expression 86,3 / 97,1 ; retour 87,5 / 96,9. Les appels et les affectations (les trous à feuilles de copie et d'import)
+sont les plus loin de la borne.
+
 ## Journal
 
 - 01 h 25 — lecture du contexte (PLAN-FUSION, rapports P3 et F2, `trous/jeu.py`, `code_graphe.py`, `recherche.py`). Machine libre (charge 0,15,
@@ -160,3 +207,5 @@ chaque décision de feuille). Mémoire d'un ouvrier : ≈ 2,5 Go (les six bases 
   par base ajouté (par id : pas un choix) ; démonstrations relancées (train-a, train-b, dev, test).
 - 02 h 19 — démonstrations faites (train 99 978 trous / 239 736 pas, dev 4 465, test 4 988 ; 8,3 Go) ; entraînements g2m et g04m lancés
   ensemble sur la carte (8 époques, lot 64, 0,4 de la carte chacun ; 6,3 Go occupés, 97 % d'utilisation).
+- 02 h 35 — plafond des candidats sans réseau : dev 79,0 % (règle 74,6), test 77,4 % (règle 70,8), borne 94,9 / 95,1 (§3). Époque 1 :
+  g2m 355 s, dev décisions justes 83,1 %, pas justes 41,5 % (pas 1 : 35,1, pas 2 : 38,5, pas 3 : 66,3) ; g04m 291 s, 82,1 / 38,6.

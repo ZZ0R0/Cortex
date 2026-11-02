@@ -379,11 +379,93 @@ def main() -> None:
     l.add_argument("--nom", required=True)
     l.add_argument("--reussis", type=int, default=2)
     l.add_argument("--echoues", type=int, default=3)
+    pl = sp.add_parser("plafond")
+    pl.add_argument("--cote", default="dev")
+    pl.add_argument("--nombre", type=int, default=None)
     a = p.parse_args()
     if a.commande == "lire":
         lire(a.nom, a.reussis, a.echoues)
+    elif a.commande == "plafond":
+        plafond_des_candidats(a.cote, a.nombre)
     else:
         mesurer(a.modele, a.cote, a.ouvriers, a.nombre, a.nom)
+
+
+
+# ═══════════════════════════════ le plafond des candidats (sans réseau) ═══════════════════════════════
+
+def plafond_des_candidats(cote: str = "dev", nombre: int | None = None, journal=print) -> dict:
+    """Ce que les candidats permettent, sans réseau, avec le squelette et les feuilles visibles du corrigé : pour chaque feuille, par origine
+    fine, (a) un candidat visible porte la valeur (pas 2) ; (b) sinon, un candidat de copie ou un membre la porte (pas 3) ; (c) la règle « premier
+    candidat de copie » la donne ; et par trou : toutes les feuilles pointables sont atteignables (« plafond sans lettre libre »), et le témoin
+    règle. Écrit `MESURES/trous-graphe.plafond.<cote>.json`."""
+    from pilote.code_trous import decisions_de_copie, decisions_des_feuilles, decisions_du_squelette
+    monde = Monde()
+    v = monde.vocabulaire
+    numeros = monde.jeu.selection(cote)
+    if nombre:
+        numeros = numeros[:nombre]
+    par_origine = defaultdict(lambda: Counter())
+    trous = Counter()
+    par_sorte = defaultdict(Counter)
+    t0 = time.perf_counter()
+    for debut in range(0, len(numeros), 256):
+        for trou in monde.jeu.lire(numeros[debut:debut + 256]):
+            trous["trous"] += 1
+            sorte = trou["trou"]["sorte"]
+            par_sorte[sorte]["trous"] += 1
+            calque = CalqueDeTrou(monde, trou)
+            sq = squelette_de_la_cible(trou["cible"])
+            calque.poser_squelette(sq)
+            d2 = decisions_des_feuilles(calque, v, forcer=True)
+            visibles = {d["feuille"]: d["corrects"][0] < len(d["candidats"]) - 1 for d in d2}
+            copiables, regle_juste = {}, {}
+            if any(fe.get("valeur") is None for n in sq for fe in n["feuilles"]):
+                calque.ajouter_copies()
+                calque.poser_squelette(sq)
+                for d in decisions_de_copie(calque, v):
+                    copiables[d["feuille"]] = d["corrects"][0] < len(d["candidats"]) - 1
+                    premiers = [k for k, _ in calque.candidats_de_copie(*d["feuille"]) if calque.noeuds[k].ligne[0] == 2]
+                    regle_juste[d["feuille"]] = bool(premiers) and calque.noeuds[premiers[0]].valeur == d["attendu"]
+            tout_ok, regle_ok, irreductible = True, True, False
+            for i, n in enumerate(sq):
+                for fe in n["feuilles"]:
+                    o = origine_fine(fe)
+                    c = par_origine[o]
+                    c["feuilles"] += 1
+                    k = (i, fe["clé"])
+                    vis = visibles.get(k, False)
+                    cop = copiables.get(k, False)
+                    c["visible"] += vis
+                    c["copiable ou membre"] += (not vis) and cop
+                    c["atteignable"] += vis or cop
+                    c["règle juste"] += vis or regle_juste.get(k, False)
+                    if o in ORIGINES_POINTEES:
+                        tout_ok &= vis or cop
+                        regle_ok &= vis or regle_juste.get(k, False)
+                    elif o == "irréductible":
+                        irreductible = True
+            ok = tout_ok and not irreductible
+            trous["plafond sans lettre libre"] += ok
+            trous["règle sans lettre libre"] += regle_ok and not irreductible
+            trous["reconstructibles (borne)"] += trou["reconstructible"]
+            par_sorte[sorte]["plafond"] += ok
+            par_sorte[sorte]["borne"] += trou["reconstructible"]
+    n = trous["trous"]
+    sortie = {"trous": n, "plafond sans lettre libre %": pourcent(trous["plafond sans lettre libre"], n),
+              "règle (premier candidat) sans lettre libre %": pourcent(trous["règle sans lettre libre"], n),
+              "borne P3 %": pourcent(trous["reconstructibles (borne)"], n),
+              "par origine": {o: {"feuilles": c["feuilles"], "visible %": pourcent(c["visible"], c["feuilles"]),
+                                  "copiable ou membre %": pourcent(c["copiable ou membre"], c["feuilles"]),
+                                  "atteignable %": pourcent(c["atteignable"], c["feuilles"]), "règle juste %": pourcent(c["règle juste"], c["feuilles"])}
+                              for o, c in sorted(par_origine.items(), key=lambda x: -x[1]["feuilles"])},
+              "par sorte": {s: {"trous": c["trous"], "plafond %": pourcent(c["plafond"], c["trous"]), "borne %": pourcent(c["borne"], c["trous"])}
+                            for s, c in sorted(par_sorte.items())},
+              "secondes": round(time.perf_counter() - t0, 1)}
+    MESURES.mkdir(parents=True, exist_ok=True)
+    (MESURES / f"trous-graphe.plafond.{cote}.json").write_text(json.dumps(sortie, ensure_ascii=False, indent=1), encoding="utf-8")
+    journal(json.dumps(sortie, ensure_ascii=False, indent=1))
+    return sortie
 
 
 if __name__ == "__main__":
