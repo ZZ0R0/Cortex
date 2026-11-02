@@ -460,8 +460,8 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    `version_neighbors` (12 fonctions filtrées par leur fichier 6,5 µs ; cas défavorable 2 000 fonctions / un fichier 9,0 ms) ; D153
    `incoming_limit` par nœud + `incoming_counts` (`NoneType` 10 540 entrantes → 16 en 1,3 µs) ; D154 `form_place_values(index, key, place,
    fixed_roles, k)` (2 000 composés 0,83 ms). Rétrocompatible. **Module dist construit (`takalaya/code/target/dist/libtakalaya.so`, sha256
-   0df8ab27…), NON installé** : installation (ancien → `takalaya.so.f4f0983`, `mv` atomique, puis pytest 582 et banc 28 559) quand plus rien ne lit
-   `poc/data/takalaya/`. Côté Cortex à brancher : `VoisinageTakalaya` / `ligne_de_noeud` sur `node_lines` + `names`, `code_trous._lire` sur
+   0df8ab27…) INSTALLÉ dans le `.venv` le 2 novembre à 08 h 55** (ancien gardé en `site-packages/takalaya.so.f4f0983`, `mv` atomique ; après
+   échange : pytest 677 verts / 11 sautés, banc 28 559 identique, 97,3 % / 95,8 % symétrique). Côté Cortex à brancher : `VoisinageTakalaya` / `ligne_de_noeud` sur `node_lines` + `names`, `code_trous._lire` sur
    `incoming_limit`, l'arête « même nom » dans `_etendre`.
    **F3 fait, les erreurs et les notes propagées (2 novembre, 08 h 50 ; `2026-11-02-plan-fusion-f3-erreurs-notes.md`, PLAN-FUSION §4 F3,
    PLAN-REFLEXION §22 ; commits dfe1e58 → 4766407 ; `poc/pilote/code_graphe_erreurs.py` neuf, 3 tests ; `-k "pilote or reflexion"` 82 verts ;
