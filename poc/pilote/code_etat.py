@@ -537,7 +537,9 @@ class Etat:
 # `corpus` (les bases de connaissance de code de P2, `connaissance/recherche.py` : les membres d'un module tiers ou du dépôt comme origine)
 # `graphe` (PLAN-FUSION F2, `code_graphe.py` : l'état est un calque de travail — nœuds de takalaya et arêtes réelles — encodé par propagation ;
 # les lignes des nœuds sont structurelles, sans aucun des traits ci-dessus)
-TRAITS = ("nom_du_but", "sous_tests", "valeur_actuelle", "typee", "corpus", "graphe")
+# `erreurs` (PLAN-FUSION F3, `code_graphe_erreurs.py` : les faits de P4 — notes, erreurs de test, cadres, valeurs locales — sont des nœuds du
+# calque de travail avec leurs arêtes ; l'action `noter` est écrite)
+TRAITS = ("nom_du_but", "sous_tests", "valeur_actuelle", "typee", "corpus", "graphe", "erreurs")
 
 # ═══════════════════════════════ les ablations (PLAN-FUSION F0, 1ᵉʳ novembre 2026) ═══════════════════════════════
 # Une ablation retire de chaque ligne de l'état ce que l'on veut mesurer ; elle s'applique aux démonstrations déjà faites (en colonnes,
@@ -550,7 +552,9 @@ TRAITS = ("nom_du_but", "sous_tests", "valeur_actuelle", "typee", "corpus", "gra
 #     d'appelants, `nom_du_but`, et les drapeaux cible / calque du courant / parent du courant / remplaçant / symbole du but / dans un
 #     échec / site du cadre / fichier du cadre / fichier de la racine ; sur les candidats d'une décision `valeur`, le rang `valeur_actuelle`.
 #   `sans_noms` : tous les jetons de nom et de texte (de toutes les lignes) remplacés par le jeton 1 (`</say>`, jamais dans un nom).
-ABLATIONS = ("sans_traits", "sans_noms")
+#   `sans_aretes_de_faits` (PLAN-FUSION F3, `code_graphe_erreurs.py`) : les faits de P4 (notes, erreurs) restent des lignes, aucune arête
+#     ne les touche (appliquée aux arêtes, pas aux lignes : `ablater_lignes` l'ignore).
+ABLATIONS = ("sans_traits", "sans_noms", "sans_aretes_de_faits")
 DRAPEAUX_STRUCTURELS = D_NEUF | D_CALQUE | D_REMPLACE | D_COURANT | D_CACHE
 GENRES_DE_NOEUD = (G_NOEUD, G_CACHE)
 C_SYMBOLES = slice(1, 1 + SYMBOLES_PAR_ELEMENT)
@@ -1277,6 +1281,9 @@ def cles_de_l_action(env, action: str) -> tuple[str, list[tuple]]:
         return sorte, []
     if sorte == "rendre":
         return sorte, [("verdict", mots[1] if len(mots) > 1 else "fait")]
+    if sorte == "noter":                                   # PLAN-FUSION F3 (`code_graphe_erreurs.ConstructeurErreurs`)
+        from pilote.code_graphe_erreurs import cles_de_noter
+        return sorte, cles_de_noter(env, action)
     if sorte == "lire":
         cles = [noeud(mots[1])]
         cles.append(("partie", mots[2]) if len(mots) > 2 else ("fin",))

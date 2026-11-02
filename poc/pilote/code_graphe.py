@@ -587,6 +587,9 @@ def etat_de(env, obs: dict, vocabulaire, jetons, traits: frozenset = frozenset()
     `EtatDemande`."""
     if demande:
         return (EtatDemandeGraphe if "graphe" in traits else EtatDemande)(env, obs, vocabulaire, jetons, traits)
+    if "graphe" in traits and "erreurs" in traits:        # PLAN-FUSION F3 : les faits de P4 (notes, erreurs) comme nœuds du calque
+        from pilote.code_graphe_erreurs import EtatGrapheErreurs
+        return EtatGrapheErreurs(env, obs, vocabulaire, jetons, traits)
     if "graphe" in traits:
         return EtatGraphe(env, obs, vocabulaire, jetons, traits)
     return Etat(env, obs, vocabulaire, jetons, traits)

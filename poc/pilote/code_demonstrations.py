@@ -84,12 +84,17 @@ def valeurs_du_jeu(jeu: Path = JEU_V1) -> tuple[Counter, dict]:
                     for mot in mots[3:]:
                         k, _, v = mot.partition("=")
                         comptes[(k, v)] += 1
+                elif mots[0] == "noter":                  # jeu v3 (P4) : les paires clé=valeur des notes (PLAN-FUSION F3)
+                    for mot in mots[3:]:
+                        k, _, v = mot.partition("=")
+                        comptes[(k, v)] += 1
     return comptes, attributs_de_calque
 
 
-def vocabulaire_du_jeu(env, jeu: Path = JEU_V1, seuil: int = 2, graphe: bool = False):
+def vocabulaire_du_jeu(env, jeu: Path = JEU_V1, seuil: int = 2, graphe: bool = False, erreurs: bool = False):
     """Le vocabulaire gelé du pilote : les symboles que l'environnement connaît (`amorcer`), toutes les clés de valeur, et les valeurs
-    du train vues au moins `seuil` fois (les constantes) ; avec `graphe`, les symboles des arêtes du calque de travail (`code_graphe`)."""
+    du train vues au moins `seuil` fois (les constantes) ; avec `graphe`, les symboles des arêtes du calque de travail (`code_graphe`) ;
+    avec `erreurs` (F3), ceux des faits de P4 et de l'action `noter` (`code_graphe_erreurs`)."""
     from pilote.code_etat import Vocabulaire, amorcer
     from reflexion.environnement import ROLES
     v = Vocabulaire()
@@ -97,6 +102,9 @@ def vocabulaire_du_jeu(env, jeu: Path = JEU_V1, seuil: int = 2, graphe: bool = F
     if graphe:
         from pilote.code_graphe import amorcer_graphe
         amorcer_graphe(v, env)
+    if erreurs:
+        from pilote.code_graphe_erreurs import amorcer_erreurs
+        amorcer_erreurs(v, env)
     comptes, attributs_de_calque = valeurs_du_jeu(jeu)
     v.attributs_de_calque = attributs_de_calque
     for cle in ["nom_neuf", "nom_cherché", *ROLES]:
@@ -146,6 +154,8 @@ def en_tableaux(etat, sortes: list[str], sorte: str | None, decisions, vocabulai
     if hasattr(etat, "aretes_tableau"):                # le calque de travail (PLAN-FUSION F2, `code_graphe.EtatGraphe`) : ses arêtes
         pas["aretes"] = etat.aretes_tableau(vocabulaire.id)
         pas["éléments"] = len(etat.elements)
+    if hasattr(etat, "indices_de_faits"):              # F3 : les lignes qui sont des faits de P4 (pour l'ablation `sans_aretes_de_faits`)
+        pas["faits"] = etat.indices_de_faits
     return pas
 
 
@@ -153,6 +163,9 @@ def constructeur_de(env, etat, traits: frozenset, alphabet: dict | None = None, 
     """Le constructeur des actions pour ces traits : `ConstructeurTypee` (les valeurs typées, `code_typee.py`) avec le trait `typee` —
     avec la tête texte si l'alphabet et le tokeniseur sont donnés (les commits), sans texte libre sinon (les tâches fabriquées) ;
     `Constructeur` autrement."""
+    if "erreurs" in traits:                            # F3 : `noter` et les sortes du jeu v3 (`code_graphe_erreurs`)
+        from pilote.code_graphe_erreurs import ConstructeurErreurs
+        return ConstructeurErreurs(env, etat, alphabet, tok)
     if "typee" in traits:
         from pilote.code_typee import ConstructeurTypee
         return ConstructeurTypee(env, etat, alphabet, tok)
@@ -198,6 +211,11 @@ class EnregistreurDuPilote:
         self.etat_tache: dict = {}
         self.temoin = True
 
+    def noter(self, sorte: str, cible: int | str | None, valeur: str) -> None:
+        """Une note du plan du solveur (P4, `reflexion.solveurs.Enregistreur.noter`) : jouée comme une action `noter`."""
+        rep = "-" if cible is None else (cible if isinstance(cible, str) else f"#{cible}")
+        self.faire(f"noter {sorte} {rep} {valeur}")
+
     def faire(self, action: str) -> str:
         from pilote.code_etat import cles_de_l_action, suivre
         from pilote.code_graphe import etat_de
@@ -239,12 +257,22 @@ def monde_de_la_tache(tache: dict):
     le texte a la faute, et la tâche préparée par `recherche.py`."""
     from reflexion.controles import lanceur
     tk, monde, index = _ETAT["tk"], _ETAT["monde"], _ETAT["index"]
-    if tache["famille"] in ("faute", "ordre"):
+    if tache["famille"] in ("faute", "ordre", "réparation"):
         from reflexion import recherche as R
         from reflexion.controles import DELAI_DE_RECHERCHE
         from reflexion.monde import monde_modifie
+        if tache["famille"] == "réparation":               # jeu v3 (P4) : le contrôle refait (pytest en cache), puis la base mutée
+            from reflexion.taches import preparer_reparation
+            from pilote.code_graphe_erreurs import controle_de_reparation
+            if "contrôle" not in tache:
+                tache = {**tache, "contrôle": controle_de_reparation(tache, _ETAT["dossier"], index)}
+            if not tache["contrôle"]["cassés"]:
+                raise ValueError("réparation : aucun test cassé par la mutation (cache de pytest)")
         monde = monde_modifie(tk, _ETAT["dossier"], _ETAT["sha"], tache["textes_modifiés"])
-        tache = (R.preparer_faute if tache["famille"] == "faute" else R.preparer_ordre)(monde, tache)
+        if tache["famille"] == "réparation":
+            tache = preparer_reparation(monde, tache)
+        else:
+            tache = (R.preparer_faute if tache["famille"] == "faute" else R.preparer_ordre)(monde, tache)
         tests = lanceur(_ETAT["dossier"], tache["cibles_pytest"], {**{c: index.textes[c] for c in tache["touchés"]}, **tache["textes_modifiés"]},
                         {c: index.textes[c] for c in tache["touchés"]}, delai=DELAI_DE_RECHERCHE)
         return monde, tache, tests
@@ -323,6 +351,7 @@ def jouer(tache: dict) -> bytes:
 
 
 JEU_V2 = code_gel.RACINE_POC / "data" / "jeux" / "reflexion-v2"
+JEU_V3 = code_gel.RACINE_POC / "data" / "jeux" / "reflexion-v3"       # le jeu de P4 : notes, erreurs en faits, famille réparation
 
 
 def variantes_d_ordre(index, taches: list[dict], par_tache: int) -> list[dict]:
@@ -348,18 +377,18 @@ def variantes_d_ordre(index, taches: list[dict], par_tache: int) -> list[dict]:
     return sorted(sortie, key=lambda t: t["id"])
 
 
-def preparer(version: str = "v1", graphe: bool = False):
+def preparer(version: str = "v1", graphe: bool = False, erreurs: bool = False, splits=("train", "dev", "test")):
     """Le monde gelé de l'instantané, l'index, les tâches (celles du jeu), le tokeniseur, le vocabulaire ; rangés dans `_ETAT` (les
     ouvriers en héritent par fork). `version` : « v1 » (le jeu `data/jeux/reflexion/`, gel 9f51f22) ou « v2 » (le jeu des tâches de
     recherche, `data/jeux/reflexion-v2/`, gel au commit que son résumé donne, avec son propre module takalaya `reflexion/module.py`)."""
     from pilote.code_etat import Jetons
-    if version == "v2":
-        resume = json.loads((JEU_V2 / "resume.json").read_text(encoding="utf-8"))
+    if version in ("v2", "v3"):                       # v3 (F3) : le gel du jeu de P4 (HEAD c62cd72, notes et erreurs en faits), même module
+        jeu_dir = JEU_V2 if version == "v2" else JEU_V3
+        resume = json.loads((jeu_dir / "resume.json").read_text(encoding="utf-8"))
         sha_gel, sha = resume["code de l'analyseur"]["HEAD"], resume["instantané"]
         code_gel.installer(sha_gel)
         from reflexion.module import charger
         tk = charger()
-        jeu_dir = JEU_V2
     else:
         code_gel.installer()
         tk = code_gel.takalaya_gele()
@@ -386,7 +415,7 @@ def preparer(version: str = "v1", graphe: bool = False):
     taches = jeu.selection(index)
     if hasattr(monde, "indexer_les_parents"):
         monde.indexer_les_parents()
-    if version == "v2":
+    if version in ("v2", "v3"):
         jeu._ETAT.update(tk=tk, monde=monde, index=index, dossier=dossier, sha=sha, fautes=None)
         garde = DOSSIER.with_name("code-v2") / "taches_de_recherche.pkl"      # la fabrique des fautes : 26 min (pytest par candidate)
         if garde.exists():
@@ -396,6 +425,12 @@ def preparer(version: str = "v1", graphe: bool = False):
             garde.parent.mkdir(parents=True, exist_ok=True)
             garde.write_bytes(pickle.dumps(recherche))
         taches += recherche
+        if version == "v3":                           # les tâches de réparation du jeu v3, refaites depuis ses lignes (F3)
+            from pilote.code_graphe_erreurs import taches_de_reparation_du_jeu
+            reparations, bilan = taches_de_reparation_du_jeu(monde, index, jeu_dir, splits)
+            _ETAT["réparations refaites"] = bilan
+            print(f"réparations du jeu v3 : {bilan}", flush=True)
+            taches += reparations
     # les cibles pytest d'une tâche dépendent des durées des fichiers de test mesurées à la préparation (seuil de 15 s), qui varient avec
     # la charge de la machine : on reprend celles du jeu, tâche par tâche (sinon autres tests, autres retours, cache de pytest manqué)
     du_jeu = {}
@@ -409,7 +444,7 @@ def preparer(version: str = "v1", graphe: bool = False):
             t["cibles_pytest"] = du_jeu[t["id"]]
     _ETAT["cibles du jeu"] = sum(t["id"] in du_jeu for t in taches)
     env = Environnement(monde, taches[0])
-    vocabulaire = vocabulaire_du_jeu(env, jeu_dir, graphe=graphe)
+    vocabulaire = vocabulaire_du_jeu(env, jeu_dir, graphe=graphe, erreurs=erreurs)
     env.fermer()
     if hasattr(monde, "recharger"):
         monde.recharger(tk)
@@ -423,7 +458,8 @@ def main() -> None:
     parser.add_argument("--processus", type=int, default=12)
     parser.add_argument("--limite", type=int, default=None)
     parser.add_argument("--sortie", type=Path, default=None, help="data/jeux/pilote/code (v1) ou data/jeux/pilote/code-v2 (v2)")
-    parser.add_argument("--jeu", choices=("v1", "v2"), default="v1")
+    parser.add_argument("--jeu", choices=("v1", "v2", "v3"), default="v1")
+    parser.add_argument("--splits", default="train,dev,test", help="côtés joués (F3 : train,dev suffisent à l'imitation)")
     parser.add_argument("--traits", default="", help="traits de l'état ajoutés (`code_etat.TRAITS`), séparés par des virgules")
     parser.add_argument("--variantes-ordre", type=int, default=0,
                         help="pour chaque tâche d'ordre du train, jusqu'à N variantes (deux autres appels échangés : `variantes_d_ordre`)")
@@ -431,7 +467,9 @@ def main() -> None:
     arguments.sortie = arguments.sortie or (DOSSIER if arguments.jeu == "v1" else DOSSIER.with_name("code-v2"))
     debut = time.perf_counter()
     traits = frozenset(x for x in arguments.traits.split(",") if x)
-    taches = preparer(arguments.jeu, graphe="graphe" in traits)
+    splits = tuple(arguments.splits.split(","))
+    taches = preparer(arguments.jeu, graphe="graphe" in traits, erreurs="erreurs" in traits, splits=splits)
+    taches = [t for t in taches if t["split"] in splits]
     _ETAT["traits"] = traits
     if arguments.variantes_ordre:
         variantes = variantes_d_ordre(_ETAT["index"], taches, arguments.variantes_ordre)

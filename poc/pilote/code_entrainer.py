@@ -47,13 +47,17 @@ def compacter(p: dict, ablations: frozenset = frozenset()) -> dict:
     sortes = [(K["sorte"], 0, np.array([[-1, s, 0, -1] for s in p["sortes"]], dtype=np.int32), [p["sorte"]])]
     decisions = sortes + p["decisions"]
     lignes, hors = p["lignes"], p["hors"]
+    aretes = p.get("aretes")
+    if "sans_aretes_de_faits" in ablations:          # PLAN-FUSION F3 : les faits de P4 gardent leur ligne, perdent leurs arêtes
+        from pilote.code_graphe_erreurs import retirer_les_aretes_de_faits
+        aretes = retirer_les_aretes_de_faits(aretes, p.get("faits"))
     if ablations:
         from pilote.code_etat import ablater_lignes
         lignes, hors = ablater_lignes(lignes, ablations), ablater_lignes(hors, ablations)
         if "sans_traits" in ablations:      # le rang `valeur_actuelle` des candidats d'une décision `valeur` (voir `code_etat.ABLATIONS`)
             decisions = [(s, c, (np.concatenate([cands[:, :2], np.zeros_like(cands[:, 2:3]), cands[:, 3:]], 1) if s == K["valeur"] else cands), t)
                          for s, c, cands, t in decisions]
-    return {"lignes": lignes, "hors": hors, "decisions": decisions, "famille": p["famille"], "tâche": p["tâche"], "aretes": p.get("aretes")}
+    return {"lignes": lignes, "hors": hors, "decisions": decisions, "famille": p["famille"], "tâche": p["tâche"], "aretes": aretes}
 
 
 def assembler(pas: list[dict], appareil) -> dict:

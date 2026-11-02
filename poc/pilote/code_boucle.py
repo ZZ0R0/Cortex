@@ -246,7 +246,7 @@ def dossier_du_vocabulaire(reseau, jeu: str) -> Path:
         return RACINE_POC / d
     if d and (Path(d) / "vocabulaire.json").exists():
         return Path(d)
-    return DOSSIER if jeu == "v1" else DOSSIER.with_name("code-v2")
+    return DOSSIER if jeu == "v1" else DOSSIER.with_name("code-v2" if jeu == "v2" else "code-v3-graphe")
 
 
 def alphabet_du_dossier(dossier: Path) -> tuple[dict | None, object]:
@@ -498,7 +498,7 @@ def main() -> None:
     parser.add_argument("--avec-variantes", action="store_true", help="jouer aussi les variantes à erreur injectée (le même but)")
     parser.add_argument("--limite", type=int, default=None)
     parser.add_argument("--sortie", type=Path, default=None)
-    parser.add_argument("--jeu", choices=("v1", "v2"), default="v1")
+    parser.add_argument("--jeu", choices=("v1", "v2", "v3"), default="v1")
     parser.add_argument("--delai", type=float, default=900.0, help="secondes au plus par tâche (le processus est tué au-delà)")
     parser.add_argument("--commits", action="store_true", help="seulement les tâches tirées des commits (jamais vues à l'imitation)")
     parser.add_argument("--lent", action="store_true", help="l'inférence d'avant (`PiloteCode.scorer`), pour comparer")
@@ -550,7 +550,7 @@ def main() -> None:
     if arguments.tirer:
         _ETAT["température"] = arguments.temperature
         taches = [{**t, "tirage": k} for t in taches for k in range(arguments.tirer)]
-    if arguments.jeu == "v2":
+    if arguments.jeu in ("v2", "v3"):
         taches = [t for t in taches if t["famille"] != "commit"]
     reseau = charger_reseau(arguments.modele)
     dossier = dossier_du_vocabulaire(reseau, arguments.jeu)
