@@ -203,3 +203,18 @@ Le module dist n'est pas installé dans le `.venv` (rapport §4) ; le format `.r
   un nœud né dans une autre version ouverte `✅`.
 Le point 4 (`in_calque_many` absent du dist) : faux — le dist l'a ; c'est le module gelé `takalaya-b25387d` de la réflexion qui ne l'a pas. Module dist
 reconstruit, NON installé (rapport §5).
+
+**Le branchement côté Cortex (2 novembre 2026, après-midi ; `2026-11-02-plan-fusion-branchement-d155.md`) :**
+- Pas 1, D150 + D157 : `LecteurTakalaya` (`poc/pilote/code_graphe.py`) lit par lots `neighbors_packed` + `node_lines` + `names` + `short_texts`
+  sur la `Takalaya` chargée quand son module les a, sinon sur l'archive mmap ; `VoisinageTakalaya` et `EtatGraphe._lire` / `profondeur` dessus ;
+  voisinage takalaya par défaut quand la base chargée a les lectures. Lignes et arêtes identiques au voisinage Python : **270 / 270 états** du jeu v2
+  (deux voies), **162 / 162** états de réparation du jeu v3 une fois corrigé le Journal (un fait identique rangé deux fois). Coût de l'état : médiane
+  1,90 → 2,04 ms (pas chaud +7 %), moyenne 4,26 → 3,66 ms, p90 12,0 → 9,2 ms ; le réseau (6 ms) reste le premier coût du pas `✅`.
+- Pas 2, D155 : les faits de P4 par `version_neighbors_packed` (deux lectures par pas pour tous les faits nouveaux), parties et valeurs égales à
+  `parties_visibles` / `Journal.valeur` ; le module courant à la place du gelé par `CORTEX_TAKALAYA_REFLEXION` (`reflexion/module.py`,
+  `code_gel.module_de_la_reflexion`, `code_demonstrations.preparer`) `✅`.
+- Pas 3, D151 + D156 : `memes_noms` par `name_keys(…, version=)` + `name_key_of_text` — une partition pour la base, les neufs et les faits, celle de
+  `cle_de_nom` ; sans la base chargée, la partition Python `✅`.
+- Pas 4, D158 + D159 : `branche()` par `fork_version` (étapes et table des `$k` copiées ; `essais` accepte une tâche qui a déjà écrit) ; `faits_morts`
+  par `version_dead_parts` à chaque retour arrière, `parties_visibles` et le voisinage du pilote les retirent `✅`.
+- Pas 5 (`code_trous._lire` sur `incoming_limit`, `form_place_values`) : non fait `🔸`. Les 367 du jeu v2 : (en cours, rapport §3).

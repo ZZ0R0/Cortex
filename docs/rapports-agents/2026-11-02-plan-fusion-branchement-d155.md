@@ -12,7 +12,29 @@ pour `import takalaya` ; `CORTEX_TAKALAYA_REFLEXION` pour la `Takalaya` de l'env
 
 ## 0. Chiffres bruts
 
-(à remplir : équivalences n / n, coût du pas avant / après, 367.)
+Machine à charge 12 à 28 (deux chaînes de mesures d'autres agents à côté) ; mes calculs à 4 processus au plus.
+
+- **Équivalence du calque de travail** (voisinage Python nœud par nœud contre lectures par lots, lignes ET arêtes dans l'ordre, sur les états
+  des trajectoires du round 2 rejouées ; harnais `scratchpad/branchement/equivalence_etats.py`) :
+  - jeu v2, 12 tâches × ≤ 30 pas, modèle `pilote-code-v2graphe-c2-g04m` (traits `typee, graphe, controle, valeur_actuelle`) : **270 / 270 états
+    identiques** (lignes, arêtes ordre compris, voisins) par la voie archive (module gelé 8792818 pour `env.m`, module D155–D159 importé) ET
+    par la base chargée (`CORTEX_TAKALAYA_REFLEXION`) ; 110 lignes et 432 arêtes par état en médiane ;
+  - jeu v3, 10 tâches de réparation × ≤ 30 pas, modèle `pilote-code-v3graphe-g04m` (traits `typee, graphe, erreurs`), base chargée, faits par
+    `version_neighbors` : **124 / 162 identiques ; les 38 écarts sont tous un défaut de la voie Python** — après un second `lancer_tests` qui
+    retrace la même erreur, `Journal.ecrire` rangeait une seconde fois le même fait hash-consé et `sous_faits` rendait `cadre#2 = cadre#1`,
+    `locale#4..6 = locale#1..3` (§1.2) ; corrigé dans l'environnement vivant (commit `39a72a7`) ; avec la même correction appliquée au Journal du
+    gel (le harnais la greffe) : **162 / 162 identiques** (lignes, arêtes, voisins, faits), 55 lignes, 187 arêtes et 17 faits par état en médiane ;
+    7,4 lectures `version_neighbors` par tâche ;
+  - sonde colonne par colonne avant le code : 79 états, 7 364 lectures, 0 écart sur type, calque, parties, appelants, parent, nom (§1.1).
+- **Coût de la construction de l'état** (`etat_de`, une construction par état comme en boucle fermée, caches de la tâche persistants ; 270 états
+  du jeu v2, base chargée) : Python médiane **1,905 ms**, moyenne 4,26, p90 12,0 ; takalaya par lots médiane **2,039 ms**, moyenne **3,66**, p90
+  **9,18** — le pas chaud (rien de nouveau à lire) coûte +7 % (la couche de garde), le pas froid (des nœuds nouveaux : `lire` qui ouvre une
+  fonction) −14 % en moyenne et −23 % au p90. Appels takalaya par tâche : 28,8 `node_lines` + 28,8 `names` + 28,8 `short_texts` + 13,4
+  `neighbors_packed` (contre 6 à 10 appels Python PAR NŒUD avant). Cible « ≤ 6 ms le pas » : non tenue, et non tenable par l'état seul — au
+  round 2 le pas se décompose en état 3,6 ms, réseau 6,0 ms, fenêtre + masque 1,3 ms (médianes, 8 ouvriers) : le réseau est le premier coût.
+- **Tests** : `-k "pilote or reflexion"` **96 verts + 12 sautés** avec le module gelé (91 + 11 au départ : 5 tests neufs, 1 sauté : D159
+  impossible sans le module), **97 verts + 11 sautés** avec le module D155–D159 (`CORTEX_TAKALAYA_REFLEXION`).
+- **Les 367** : (à remplir).
 
 ## 1. Ce qui est branché, pas par pas (un cas réel, l'ancien appel, le nouveau)
 
@@ -95,7 +117,25 @@ désormais « erreur : la cible $1 est un nœud de la version du code » au lieu
 
 ## 2. Le coût du pas
 
-(à remplir)
+**Ce qui est mesuré.** `etat_de(env, obs, …)` seul (la construction du calque de travail : lignes + arêtes), une fois par état, sur les 270
+états de 12 tâches du jeu v2 rejouées le long des trajectoires du round 2, les caches de la tâche persistant d'un état au suivant comme en
+boucle fermée ; même machine, même charge, les deux voies l'une après l'autre (`equivalence_etats.py cout python|takalaya v2 12 30`).
+
+| | Python nœud par nœud | takalaya par lots | écart |
+|---|---|---|---|
+| médiane | 1,905 ms | 2,039 ms | +7 % |
+| moyenne | 4,26 ms | 3,66 ms | −14 % |
+| p90 | 12,0 ms | 9,18 ms | −23 % |
+
+**Lecture.** La médiane est un pas CHAUD : rien de nouveau n'entre dans le calque (le pilote relit, écrit, rembobine sur les mêmes nœuds) et
+les deux voies lisent leurs caches ; la voie par lots paie une couche de garde par nœud (le lecteur, les faits visibles, les parties à
+retrier). La moyenne et le p90 sont les pas FROIDS : `lire #f` ouvre une fonction de 40 parties, chacune avec son parent, son calque, ses
+appelants — Python fait alors 6 à 10 appels takalaya par nœud nouveau, la voie par lots 4 appels pour tous (28,8 `node_lines` par tâche de 20 à
+30 pas). C'est là que le temps part, et c'est là que le gain est : −2,8 ms au p90. **La cible « ≤ 6 ms le pas » n'est pas tenue** : au round 2
+(8 ouvriers, `coûts` des trajectoires), le pas médian est 11,5 ms = état 3,6 + réseau 6,0 + fenêtre et masque 1,3 + exécution 0,2 ; l'état par
+lots en enlève au plus ~1 ms en moyenne, le réseau (le `g04m` en numpy sur 110 nœuds et 432 arêtes) reste le premier coût et n'est pas dans
+cette commande. Le pas chaud pourrait regagner ses 7 % en gardant la ligne entière d'un nœud entre deux états (la `ligne` d'`Etat` l'est déjà ;
+ce qui reste est la décision par nœud de la relire ou non) — non fait.
 
 ## 3. Les 367 tâches du jeu v2
 
@@ -103,11 +143,31 @@ désormais « erreur : la cible $1 est un nœud de la version du code » au lieu
 
 ## 4. Ce qui n'a pas été fait
 
-(à remplir)
+- **Pas 5** (`code_trous._lire` sur `incoming_limit` D153, la copie non ancrée par `form_place_values` D154) : non fait, faute de temps.
+- **La version liée** (D158) : la fourche est une copie ; un essai ne voit pas ce que la tâche écrit APRÈS la fourche (sans conséquence pour
+  `essais`, qui joue les essais l'un après l'autre et jette ou garde).
+- **Le pas chaud** : +7 % en médiane (§2), non regagné.
+- **Les gels** (jeux v2 et v3) gardent leur environnement d'avant : la correction du Journal (un fait identique rangé deux fois), la fourche et
+  les faits morts ne s'appliquent qu'à l'environnement vivant (`poc/reflexion/`) ; les boucles fermées sur les jeux gelés lisent le pilote du
+  dépôt (`poc/pilote/`, non gelé) et donc le lecteur par lots.
+- **L'installation du module** dans le `.venv` : non faite (interdite tant que les chaînes lisent les bases) ; tout passe par `PYTHONPATH` et
+  `CORTEX_TAKALAYA_REFLEXION`. Sans le module : `node_lines` à trois `bytes` et sans `short_texts` (le `.venv` d'aujourd'hui, 0df8ab27), le lecteur
+  s'en accommode (le texte court et le nombre d'appelants reviennent à l'environnement) ; sans `node_lines` du tout, le voisinage Python.
+- La variable `CORTEX_VOISINAGE=takalaya` sur un environnement dont la base n'a pas les lectures écrit une archive de la base (160 Mo) par monde
+  et par processus (effacée à la sortie) : utile pour une mesure, pas pour une boucle sur 367 mondes modifiés — le défaut ne l'emploie que si la
+  base chargée a les lectures.
 
 ## 5. Ce qu'il faut à takalaya
 
-(à remplir)
+- Rien n'a bloqué. Consigné : `version_neighbors(…, incoming=True)` rend, pour un fait, les projections comptées D44 (`erreur →erreur→ type
+  cadre_d_erreur`, famille stats) mêlées aux parties : le lecteur filtre la famille structure ; un drapeau « parties seulement » éviterait de
+  les construire.
+- `node_lines` ne dit pas le fichier d'un nœud SANS étendue (une `variable`, un symbole : colonne fichier à 0) ni la profondeur d'un nœud hors
+  de tout fichier (un dossier : non ancrée) : deux retours à Python par tâche, peu coûteux ; une colonne « calque fichier par `calque_path` »
+  les supprimerait.
+- `short_texts` égale `env.court` sur tous les nœuds à étendue des 270 + 162 états (strip, première ligne, 59 + « … ») ; pour un nœud sans
+  étendue, `env.court` passe par `court_convention` (le gabarit) et `short_texts` rend le nom : le lecteur n'emploie `short_texts` qu'avec une
+  étendue.
 
 ## 6. Journal
 
