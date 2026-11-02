@@ -1,0 +1,44 @@
+# Cas 4 (G5) : 40 phrases du dev de 2Wiki tirées au hasard (graine 20261102) qui commencent par He / She / His / Her, lues à la main le
+# 2 novembre 2026 avec les deux phrases qui les précèdent (pronoms.echantillon.tsv). Le référent : « sujet » (la personne de l article),
+# « autre:<nom> », « aucun ». Les 40 désignent le sujet de l article.
+# Colonnes : rang dans l échantillon, référent.
+0	sujet
+1	sujet
+2	sujet
+3	sujet
+4	sujet
+5	sujet
+6	sujet
+7	sujet
+8	sujet
+9	sujet
+10	sujet
+11	sujet
+12	sujet
+13	sujet
+14	sujet
+15	sujet
+16	sujet
+17	sujet
+18	sujet
+19	sujet
+20	sujet
+21	sujet
+22	sujet
+23	sujet
+24	sujet
+25	sujet
+26	sujet
+27	sujet
+28	sujet
+29	sujet
+30	sujet
+31	sujet
+32	sujet
+33	sujet
+34	sujet
+35	sujet
+36	sujet
+37	sujet
+38	sujet
+39	sujet
