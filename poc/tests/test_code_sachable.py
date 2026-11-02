@@ -44,3 +44,32 @@ def test_taches_mbpp_preparees():
     assert len(taches) == 974
     assert sum(t["cote"] == "test" for t in taches) == 500
     assert sum(t["reference_verte"] for t in taches) >= 970
+
+
+def test_corpus_io_entrees_tirees_des_tests_et_mini_module():
+    """C2 pas 2 : les entrées viennent des doctests et des fichiers de test (appels à littéraux, attendu quand il est écrit) ; le
+    mini-module ne garde que les imports lus par la fonction et ses aides ; le bac enregistre les sorties."""
+    import ast as ast_
+    from code_sachable.corpus_io import appels_dans_un_test, entrees_de_doctest, est_candidate, mini_module
+    doc = "Carré.\n\n>>> carre(3)\n9\n>>> carre(x)\n4\n"
+    assert entrees_de_doctest(doc, "carre") == [("3", "9")]
+    test = ("from paquet.outils import carre\nimport paquet.outils as po\n"
+            "def test_a():\n    assert carre(2) == 4\n    self.assertEqual(po.carre(5), 25)\n    carre(y)\n")
+    appels = appels_dans_un_test(test)
+    assert appels[("paquet.outils", "carre")] == [("2", "4"), ("5", "25")]
+    texte = ("import os\nimport math\nK = 2\ndef aide(x):\n    return math.sqrt(x)\n"
+             "def carre(x):\n    '''Doc.'''\n    return aide(x) ** K\n")
+    arbre = ast_.parse(texte)
+    f = arbre.body[-1]
+    assert est_candidate(f, texte.splitlines())
+    m = mini_module(arbre, f)
+    assert "import math" in m and "import os" not in m and "K = 2" in m and "def aide" in m
+    with Bac() as bac:
+        assert bac.appels(m, ["carre(9)", "carre(-1)"]) == [("valeur", "9.0"), ("exception", "ValueError")]
+
+
+@pytest.mark.skipif(not (SORTIE / "taches-corpus-io.jsonl").exists(), reason="jeu du corpus non préparé")
+def test_corpus_io_prepare():
+    taches = [json.loads(l) for l in (SORTIE / "taches-corpus-io.jsonl").open(encoding="utf-8")]
+    assert len(taches) >= 200
+    assert all(t["tests"] and t["tests"][0].startswith(f"assert {t['entree']}(") for t in taches)

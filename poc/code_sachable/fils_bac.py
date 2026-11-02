@@ -96,8 +96,11 @@ def _tests(req):
 
 def _appels(req):
     glob = {"__name__": "__bac__"}
+    for chemin in req.get("chemins") or []:          # le paquet extrait d'une roue téléchargée (corpus), importable
+        if chemin not in sys.path:
+            sys.path.append(chemin)
     try:
-        _executer(compile(req["programme"], "<programme>", "exec"), glob, req["delai"])
+        _executer(compile(req["programme"], "<programme>", "exec"), glob, req.get("delai_programme", req["delai"]))
     except Delai:
         return {"erreur": "délai"}
     except BaseException as e:  # noqa: BLE001

@@ -142,11 +142,16 @@ class Bac:
                 break
         return sortie
 
-    def appels(self, programme: str, appels: list[str]) -> list[tuple[str, str]] | str:
+    def appels(self, programme: str, appels: list[str], chemins: list[str] | None = None,
+               delai_programme: float | None = None) -> list[tuple[str, str]] | str:
         """Les valeurs rendues par des expressions d'appel après `exec(programme)` : [(« valeur », repr) | (« exception », type) |
-        (« non_littéral », type) | (« délai », «»)] ; une chaîne d'erreur si le programme lui-même échoue."""
-        rep = self._requete({"op": "appels", "programme": programme, "appels": appels, "delai": self.delai},
-                            5.0 + self.delai * (len(appels) + 2))
+        (« non_littéral », type) | (« délai », «»)] ; une chaîne d'erreur si le programme lui-même échoue. `chemins` : dossiers
+        ajoutés à `sys.path` du fils (un paquet du corpus extrait d'une roue) ; `delai_programme` : la borne de l'`exec` du programme
+        (ses imports)."""
+        dp = delai_programme or self.delai
+        rep = self._requete({"op": "appels", "programme": programme, "appels": appels, "delai": self.delai,
+                             "chemins": chemins or [], "delai_programme": dp},
+                            5.0 + dp + self.delai * (len(appels) + 2))
         if rep is None:
             return "délai"
         if "erreur" in rep:
