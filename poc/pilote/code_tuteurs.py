@@ -446,6 +446,38 @@ class MasqueG1:
         t = self._texte_du_noeud(env, n)
         return categorie_du_texte(t) if t is not None else None
 
+    @staticmethod
+    def _types_de_place(type_parent: str | None, role: str) -> set | None:
+        """Les types qu'admet la place (type du parent, rôle) au sens de Python, rien si la règle `vers` de takalaya suffit."""
+        if (type_parent, role) in PLACES_DE_NOM:
+            return {"nom"}
+        if (type_parent, role) in PLACES_DE_CIBLE:
+            return TYPES_DE_CIBLE
+        return None
+
+    def _nouveaux_permis(self, env, ancien: int, candidats: list) -> list[bool]:
+        """Pour `remplacer #ancien $k` : chaque candidat garde-t-il la sorte de place de l'ancien (un `nom` au nom d'une définition, une
+        cible d'affectation…) et, pour un littéral, la catégorie de la place (segment sous une chaîne formatée, constante ailleurs) ?"""
+        place = env.parent(ancien)
+        if place is None:
+            return [True] * len(candidats)
+        type_parent = env.type_de(place[0])
+        permis = self._types_de_place(type_parent, role_et_rang(place[1])[0])
+        dans_fstring = type_parent == "chaîne_formatée"
+        sortie = []
+        for x in candidats:
+            ok = True
+            if x.cle[0] == "noeud":
+                ty = env.type_de(x.cle[1])
+                if permis is not None and ty not in permis:
+                    ok = False
+                elif ty == "littéral":
+                    t = self._texte_du_noeud(env, x.cle[1])
+                    if t is not None and (categorie_du_texte(t) == "constante") == dans_fstring:
+                        ok = False
+            sortie.append(ok)
+        return sortie
+
     def _attributs(self, c, n: int) -> dict:
         try:
             return {a: x for a, x in c.attributs(n)}
@@ -554,24 +586,36 @@ class MasqueG1:
                         if x.cle[0] == "noeud" and env.type_de(x.cle[1]) not in permis:
                             retirer(i, "grammaire")
             if c.sorte == "op:remplacer" and d.sorte == "nouveau" and c.choix:
-                ancien = c.choix[0].cle[1]
-                place = env.parent(ancien)
-                if place is not None:
-                    type_parent = env.type_de(place[0])
-                    role = role_et_rang(place[1])[0]
-                    permis = {"nom"} if (type_parent, role) in PLACES_DE_NOM else TYPES_DE_CIBLE if (type_parent, role) in PLACES_DE_CIBLE \
-                        else None
-                    if permis is not None:
-                        for i, x in enumerate(d.candidats):
-                            if x.cle[0] == "noeud" and env.type_de(x.cle[1]) not in permis:
-                                retirer(i, "grammaire")
-                    # un littéral : segment sous une chaîne formatée, constante ailleurs
-                    dans_fstring = type_parent == "chaîne_formatée"
+                for i, ok in enumerate(self._nouveaux_permis(env, c.choix[0].cle[1], d.candidats)):
+                    if not ok:
+                        retirer(i, "grammaire")
+            # en amont, pour qu'une impasse ne garde pas toute la liste : une source de `remplacer` sans nouveau permis, un rôle de `lier`
+            # (ou de `créer`) sans cible permise ne sont pas proposés
+            if c.sorte == "op:remplacer" and d.sorte == "source":
+                remplacer = c.permis.get("remplacer", {})
+                for i, x in enumerate(d.candidats):
+                    k = c._index.get(f"#{x.cle[1]}")
+                    nouveaux = c.noeuds_du_permis(remplacer.get(k, remplacer.get(str(k), []))) if k is not None else []
+                    if nouveaux and not any(self._nouveaux_permis(env, x.cle[1], nouveaux)):
+                        retirer(i, "grammaire")
+            if d.sorte == "partie" and c.choix and c.sorte in ("op:lier", "op:créer"):
+                type_parent = env.type_de(c.choix[0].cle[1]) if c.sorte == "op:lier" else (c.choix[1].cle[1] if len(c.choix) > 1 else None)
+                for i, x in enumerate(d.candidats):
+                    if x.cle[0] != "rôle":
+                        continue
+                    permis = self._types_de_place(type_parent, role_et_rang(x.cle[1])[0])
+                    if permis is not None and not any(env.type_de(y.cle[1]) in permis for y in c._cibles_du_role(x.cle[1])
+                                                      if y.cle[0] == "noeud"):
+                        retirer(i, "grammaire")
+            # le premier morceau d'un littéral constant : un guillemet, un préfixe de chaîne, un chiffre ou un signe (`.jsonl.gz.` n'en
+            # finit jamais un, et une impasse laisserait FIN seul)
+            if d.contexte == "mot:texte" and texte_en_cours is not None and texte_en_cours["cle"] == "texte" \
+                    and texte_en_cours["type"] == "littéral" and not texte_en_cours["morceaux"]:
+                cat = self._categorie_de_place(env, c.choix[0].cle[1]) if c.sorte == "op:copier" and c.choix else "constante"
+                if cat == "constante":
                     for i, x in enumerate(d.candidats):
-                        if x.cle[0] == "noeud" and env.type_de(x.cle[1]) == "littéral":
-                            t = self._texte_du_noeud(env, x.cle[1])
-                            if t is not None and (categorie_du_texte(t) == "constante") == dans_fstring:
-                                retirer(i, "grammaire")
+                        if x.texte and not re.match(r"^([rRbBuUfF]{0,2}['\"]|[0-9+-]|True|False|None)", x.texte):
+                            retirer(i, "grammaire")
         # (b) un corps n'est jamais vidé
         if "bloc" in self.regles and c.sorte == "op:délier" and d.sorte == "lien" and c.choix:
             de = c.choix[0].cle[1]
