@@ -525,6 +525,24 @@ ordre 2 / 15** ; paramètre 110, renommage 87, remplacement 33 / 33, nom mort 40
 l'ordre (8 en P5 `g2m`, 2 ici) et coûte la faute (41 → 18) : la réparation pèse plus dans `essais-v5` (32 193 pas) et ses traits d'état
 aussi. **Retenu pour la suite : `g2m` aucun v5d** (réparation 180, faute 41, les 367 309).
 
+### 5.8 — La borne d'essais et les K versions, sur `g2m` aucun v5d (réparation, 673 tâches)
+
+`--essais-max K` : au-delà de K essais ratés dans le cadre (un `lancer_tests` rouge après une écriture), le constructeur ne propose plus que
+`rembobiner` et `rendre` (§4). Sans borne, la politique décide seule (§5.7 : 357 tâches vont alors à la borne de 1 500 pas).
+
+| essais au plus | réparation | dont au 1ᵉʳ essai | après un essai raté | borne de 1 500 pas | rendu fait à tort | secondes |
+|---|---|---|---|---|---|---|
+| 1 | 129 / 673 (19,2 %) | 129 | 0 | 1 | 17 | 2 166 |
+| 2 | 159 / 673 (23,6 %) | 129 | 30 | 3 | 26 | 2 107 |
+| 3 | 162 / 673 (24,1 %) | 129 | 33 | 12 | 35 | 2 152 |
+| sans borne | 180 / 673 (26,7 %) | 129 | 51 | 357 | 61 | 19 815 (toutes familles) |
+
+Le deuxième essai rapporte 30 réparations, le troisième 3, les essais suivants (4 à plusieurs dizaines) 18 de plus, pour neuf fois le temps.
+Les « rendus faits à tort » restants ont tous un test vert (règle (c)) : la correction écrite passe les tests sans remettre le texte
+d'origine (une coïncidence des tests ; ex. un `and` écrit sur une autre opération booléenne, §5.3).
+
+(K versions : en cours.)
+
 ## 6. Le journal du travail
 
 - 11 h 50 — lecture (CLAUDE.md, PLAN-REFLEXION §20–22, PLAN-INTELLIGENCE §4 P4 et §6, rapports P4 §4 / §5 / §7 / §9, F3 §2 / §5 / §8, F2
