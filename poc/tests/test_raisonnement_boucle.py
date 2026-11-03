@@ -83,3 +83,18 @@ def test_raisonnement_boucle_recherche_rejeu_et_passage():
             a = pol.reseau(lot)
             b, etat = passage(pol.reseau, lot)
         assert torch.allclose(a, b) and etat.shape == (2, 2 * cfg["d"])
+
+
+def test_raisonnement_boucle_variante_sans_son_origine_et_morceaux():
+    """Une variante de la fabrique (MBPP 602 v0) est cherchée sous l'identifiant de son origine, retirée des comptes du tuteur ; une
+    tâche de MBPP train est retirée d'elle-même ; une fonction du corpus ne retire rien. `part` k/n découpe sans recouvrement."""
+    from code_sachable.boucle import charger_taches, tache_de_recherche
+    v = {"id": "i4/mbpp-variante/602/v0", "jeu": "i4-mbpp-variante", "cote": "train", "origine": "mbpp/602"}
+    tr, exclue = tache_de_recherche(v)
+    assert tr["id"] == "mbpp/602" and exclue == "mbpp/602" and v["id"] == "i4/mbpp-variante/602/v0"
+    assert tache_de_recherche({"id": "mbpp/605", "jeu": "mbpp-full", "cote": "train"})[1] == "mbpp/605"
+    assert tache_de_recherche({"id": "i4/corpus/x", "jeu": "i4-corpus", "cote": "train"})[1] is None
+    if TACHES.exists():
+        a = [t["id"] for t in charger_taches({"cotes": ["validation"], "jeu": "mbpp-full", "part": "0/2"})]
+        b = [t["id"] for t in charger_taches({"cotes": ["validation"], "jeu": "mbpp-full", "part": "1/2"})]
+        assert a and b and not set(a) & set(b) and len(a) + len(b) == 90
