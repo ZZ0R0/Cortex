@@ -66,14 +66,15 @@ valeur a le bon texte. Mêmes trous que P3-b (CommitPackFT ≤ 40 opérations : 
 | | valeurs produites (pilote de P3-b) | avec M2 + M4 | trous entièrement produits : avant → après |
 |---|---|---|---|
 | CommitPackFT dev | 17 / 784 | **21** | 7 → 11 |
-| CommitPackFT test | 35 / 1 867 | **62** | 17 → 43 |
-| CommitPackFT dev + test | 52 / 2 651 | **83** | 24 → **54** |
+| CommitPackFT test | 35 / 1 867 | **63** | 17 → 44 |
+| CommitPackFT dev + test | 52 / 2 651 | **84** | 24 → **55** |
 | Cortex dev | 55 / 2 922 | **58** | 26 → 29 |
-| Cortex test | 72 / 4 019 | **76** | 32 → 36 |
-| Cortex dev + test | 127 / 6 941 | **134** | 58 → **65** |
+| Cortex test | 72 / 4 019 | **75** | 32 → 35 |
+| Cortex dev + test | 127 / 6 941 | **133** | 58 → **64** |
 
-Par sorte de valeur (CommitPackFT dev + test, produites avant → après) : attribut 2 → 12, chaîne 0 → 8, définition 4 → 10, référence 37 → 44 ;
-Cortex : chaîne 2 → 8, attribut 2 → 3. Le **plafond du message** — une valeur neuve écrite telle quelle parmi les candidats du message, quelle que
+(Version finale du module, avec les versions et les chaînes composées de §1.4 ; arbre identique : CommitPackFT 24 → 54, Cortex 58 → 63.)
+Par sorte de valeur (CommitPackFT dev + test, produites avant → après) : attribut 2 → 12, chaîne 0 → 9, définition 4 → 10, référence 37 → 44 ;
+Cortex : chaîne 2 → 7, attribut 2 → 3. Le **plafond du message** — une valeur neuve écrite telle quelle parmi les candidats du message, quelle que
 soit sa place — est de 433 valeurs sur 2 651 (CommitPackFT) et 432 sur 6 941 (Cortex).
 
 **Réserve sur la mesure** : les motifs de renommage et les deux corrections de rang des noms ont été trouvés en lisant 25 échecs de CommitPackFT
@@ -94,6 +95,23 @@ mot (`"Extracteur"`) au lieu de `"alias"` (45 chaînes) — d'où la règle des 
 **Ce que coûte M2** : sur CommitPackFT, M2 écrit 1 142 feuilles (367 au dev, 775 au test) dont la plupart sont fausses. Elles étaient vides, donc
 déjà fausses pour le juge ; mais dans un vrai fichier, un texte faux compile et passe inaperçu là où une feuille vide se voit. Un pilote qui
 écrit dans un dépôt doit marquer ces feuilles « devinées par le message » (c'est la voie `message` des sorties).
+
+### 1.4 Les chaînes composées d'un morceau du fichier et d'un mot du message (demande du coordinateur, 3 novembre)
+
+**Ce que c'est.** Une partie des valeurs neuves est COMPOSÉE : un morceau des chaînes voisines et un jeton du message. Cas réel (commit `78497a5`,
+`setup.py`, « Add fuel-download to installed scripts ») : `scripts=['bin/fuel-convert', 'bin/fuel-info']` reçoit `'bin/fuel-download'` = le
+préfixe `bin/` des sœurs + le jeton `fuel-download` du message. `CandidatsDuMessage.composes(sœurs)` : les **sœurs** sont les chaînes écrites à
+moins de 300 octets du trou dans le fichier d'avant ; on garde les préfixes (finis par un séparateur `/._-:`) et les suffixes (commencés par un
+séparateur) partagés par au moins deux sœurs, les trois plus longs ; chaque jeton du message (avec ses séparateurs : `fuel-download`, `0.2.1`,
+`--parts-max`) est collé entre eux, le recouvrement écrit une fois (`bin/fuel-` + `fuel-download` → `bin/fuel-download`). Sur le cas :
+premier candidat composé `'bin/fuel-download'`. Les versions du message (« Increment version to 0.2.1 » → `'0.2.1'`) passent en tête des chaînes.
+
+**Combien de valeurs neuves elles couvrent.** CommitPackFT : 312 trous ont des chaînes composées ; **5 valeurs neuves** non produites par le
+pilote seul sont parmi elles (sur 2 651 ; ex. « Fix cli argument name for repository path » → `'--repository'`, « Change get min, max value method »
+→ `'price_max'`). Cortex : 682 trous, **6 valeurs** (`"--processus-ingestion"`, `"--parts-max"`, `"--parts-debut"`… : des options de ligne de
+commande nommées dans le message). **Aucune n'est produite** : dans ces 11 cas le squelette est faux ou M2 choisit un autre candidat. Placées
+devant les mots seuls (score 3,5 puis 1,58), elles faisaient perdre une valeur par source (83 → 82, 134 → 133) sans en gagner ; elles sont
+rangées après les candidats simples (les chiffres du tableau §1.2 sont ceux de cette version).
 
 ## 2. Levier 2 — des traits sur les candidats de forme
 
