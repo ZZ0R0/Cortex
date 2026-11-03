@@ -120,12 +120,12 @@ la recherche ; 2 justes au juge strict, 3 à l'ancien juge ; 6,2 s par tâche en
 Ce qui la déclenche : toutes les pièces marquées « PRÊT POUR LA PASSE » dans leur rapport et poussées (I2 et sa suite : prêtes ; I5
 lignes et compositions — conception changée par l'utilisateur à 20 h 45 : gabarits et nœuds coopèrent, compositions par les nœuds composés
 de takalaya —, I6 accord, I7 vérification ligne par ligne (`verif_lignes.py`, option `--verif-lignes`, réservée dans `systeme.py`), C6
-marcheur réentraîné sur toutes les références connues : en attente). Bornes communes : 1 000 programmes par tâche, 90 s par
+marcheur réentraîné sur toutes les références connues ; état à 22 h 40 : I5, I6, I7 marqués prêts entre 21 h 40 et 22 h 05 et fumés, C6 en attente). Bornes communes : 1 000 programmes par tâche, 90 s par
 tâche, 2 ouvriers par mesure, deux mesures à la fois (4 processus de calcul), lancées seulement si `free -m` montre ≥ 16 Go disponibles
 (`paires.sh` dans le dossier de travail du pas).
 
 1. **Réglage sur MBPP validation (90 tâches)** : base, et chaque pièce seule ajoutée à la base (`--effets 5`, `--appris`, `--blocs`,
-   `--lignes`, `--compositions 5`), toutes avec `--accord` — chaque mesure donne ainsi la pièce sans l'accord (colonne « premier vert »)
+   `--lignes`, `--compositions 5`, `--verif-lignes`), toutes avec `--accord` — chaque mesure donne ainsi la pièce sans l'accord (colonne « premier vert »)
    et la pièce avec l'accord ; plus le moteur à réseau de C6 avec son dernier marcheur. **Règle de choix, fixée avant de voir les
    chiffres** : une pièce entre dans la combinaison si, sur la validation, ses justes stricts à 1 000 programmes ne sont pas sous ceux de
    la base ; à égalité, si ses justes stricts à 100 programmes ne le sont pas non plus. L'accord entre si sa colonne bat ou égale la
