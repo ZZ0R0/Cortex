@@ -620,6 +620,14 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    **À faire AVANT LA FIN DU 3 NOVEMBRE** (lancés vers 15 h) : I1 calque des effets (bibliothèque standard exécutée, « qu'est-ce qui
    transforme A en B ? ») ; I2 recherche dirigée par les valeurs (exécuter le programme partiel à chaque pas) ; I3 fonctions apprises (calque
    `appris`) ; I4 fabrique de tâches (≥ 10 000 tâches avec juge) ; C6 dès que C4c rend la main.
+   **C4c fait (3 novembre, 15 h 30 ; `2026-11-03-plan-code-c4c-juge-degeneres.md` ; `juge_strict.py`, `critique.py`)** : juge strict (250
+   entrées tirées par tâche, 972 références justes) ; MBPP test justes ancien → strict : solveur de l'énoncé à 10 000 54 → 45, C3 38 → 32,
+   recherche + réseau à 1 000 45 → 35 (sans réseau 34 : le réseau n'ajoute plus rien), marcheur C4 suite B = 32 17 → 14, témoin texte 1 → 1 ;
+   ordre des systèmes inchangé. Lecture des 26 rejets : 13 vraiment faux, 13 rejetés à tort (références de MBPP fautives hors des tests,
+   entrées hors du domaine de l'énoncé) ; limite : domaine des chaînes inconnu. Critique (régression logistique, 16 traits) : 0 juste de plus à
+   budget égal (les justes manquent : 59 / 108 tâches vertes n'ont aucun vert juste) ; en filtre « répondre seulement si p > 0,5 » : 108 réponses
+   dont 45 justes (42 %) → 61 dont 39 (64 %). Gabarit : 81 / 135 vus à leur place mais mal rangés (rang médian 126) ; étages à 50 % : couverture
+   N = 20 34,5 → 44,9 % mais solveur ±2.
    **À FAIRE, liste tenue par l'assistant (3 novembre)** : (1) C6, la boucle d'auto-amélioration (décidée, PLAN-CODE-CONTRAINTES), dès que
    C4c rend la main ; (2) installer dans le `.venv` le module takalaya D155–D175 (construit, non installé) à un point où rien ne lit les
    bases, puis pytest et banc 28 559 ; (3) brancher les lectures D160–D175 dans les tuteurs (rapport `2026-11-03-takalaya-lectures-tuteurs.md`
