@@ -6,6 +6,12 @@ Agent : C6 (Opus). Code neuf : `poc/code_sachable/boucle.py` ; test : `poc/tests
 
 État : en cours.
 
+**Pour l'assemblage (22 h 30) — le meilleur marcheur mesuré : `poc/data/modeles/marcheur-code-c4b-enonce-anonyme.pt`** (celui de
+base, inchangé), dans la recherche de C4 suite (`recherche.RechercheReseau` ou `boucle.RechercheBoucle`, tuteur de l'énoncé, λ = 1, bornes
+de C3) : **35 justes au juge strict sur MBPP test à 1 000 programmes**. Les réseaux de la boucle ne le battent pas encore : tour 0
+(`marcheur-code-c6-tour0.pt`) 33 ; tour 1 (`marcheur-code-c6-tour1.pt`) en cours de mesure (§3.2). La recherche d'I2 (46 à 1 000
+programmes) est meilleure que toute recherche avec réseau mesurée ici.
+
 ## 0. De quoi il s'agit
 
 **La tâche** (protocole A de MBPP) : écrire le corps d'une fonction dont on donne l'énoncé, la signature et trois assertions. Un
