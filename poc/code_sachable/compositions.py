@@ -984,14 +984,17 @@ def composer(couples: list[tuple], k: int = 20, constantes: list | None = None, 
             continue
         vues.add(forme)
         sortie.append(Composition(texte=t, cout=c, frequence=f, inemployees=ine, cles=cles, accord=poids, classes=ncl))
-    if mids:
-        for c in deux_sauts(couples, mids, bac, len(V[0])):
+    connues = compositions_connues()
+    if mids or connues:
+        for c in deux_sauts(couples, mids, bac, len(V[0])) if mids else []:
             forme = forme_canonique(c.texte)
             if forme not in vues:
                 vues.add(forme)
                 c.classes = ncl_tache
                 sortie.append(c)
-        sortie.sort(key=lambda c: (c.inemployees, c.cout, c.texte.count("="), -c.frequence, len(c.texte)))
+        # un composé déjà rangé dans le calque `compositions` (vérifié sur une tâche d'entraînement) est UN pas : son coût de rang est 1
+        sortie.sort(key=lambda c: (c.inemployees, 1 if forme_canonique(c.texte) in connues else c.cout, c.texte.count("="),
+                                   -connues.get(forme_canonique(c.texte), 0), -c.frequence, len(c.texte)))
     return sortie[:k]
 
 
@@ -1012,6 +1015,83 @@ def source_d_une_proposition(texte: str) -> str:
         if src.startswith("lambda") and nom in texte:
             texte = re.sub(r"(?<=[(,=] )" + re.escape(nom) + r"(?=[,)])|(?<=[(=])" + re.escape(nom) + r"(?=[,)])", src, texte)
     return texte
+
+
+CHEMIN_COMPOSITIONS = DONNEES / "compositions.rkyv"
+_CONNUES: list = []
+
+
+def compositions_connues(chemin: Path = CHEMIN_COMPOSITIONS) -> dict:
+    """Les compositions rangées dans le calque `compositions` de takalaya (`ranger_compositions`) : {forme canonique : nombre de tâches
+    d'entraînement où elle est verte et juste}. Vide si la base n'existe pas."""
+    if _CONNUES:
+        return _CONNUES[0]
+    sortie: dict = {}
+    if chemin.exists():
+        import takalaya as tk
+        m = tk.Takalaya.load(str(chemin))
+        calque = next((c for c in m.root_calques() if m.name(c) == "compositions"), None)
+        if calque is not None:
+            for n in m.calque_members(calque, None):
+                if m.name(m.head(n)) != "composition":
+                    continue
+                parts = {m.name(r): x for r, x in m.parts(n)}
+                if "forme" in parts:
+                    sortie[m.name(parts["forme"]).split(":", 1)[1]] = m.compound_count(n)
+    _CONNUES.append(sortie)
+    return sortie
+
+
+def ranger_compositions(chemins: list[Path], jeu: str = "mbpp-full", cote: str = "train", chemin: Path = CHEMIN_COMPOSITIONS) -> dict:
+    """Range dans takalaya les compositions vertes et justes trouvées sur des tâches d'ENTRAÎNEMENT (fichiers de `mesurer --cote train`) :
+    une composition = un NŒUD COMPOSÉ `composition{forme: forme:<texte en A, B…>}` dans le calque `compositions`, de compte = nombre de
+    tâches ; ses effets, exécutés une fois, rangés sur le composé : un lien `exemple` vers le composé `exemple{entrée, sortie}` de chaque
+    couple visible, un lien `coût`. Exemple : `sorted(set(A))`, verte et juste sur deux tâches, compte 2, exemples
+    `([3, 1, 3],) → [1, 3]`…"""
+    import takalaya as tk
+    from code_sachable.recherche_valeurs import _taches
+    taches = {t["id"]: t for t in _taches(jeu, cote, None)}
+    m = tk.Takalaya("en", structure=0, stats=1, nature=2, derived=3)
+    schema = m.declare_schema("schéma:compositions")
+    calque = m.create_calque(None, m.declare_type(schema, "compositions"), "compositions")
+    r = {x: m.declare_role(schema, x) for x in ("forme", "exemple", "entrée", "sortie", "coût")}
+    tete_c, tete_e = m.intern("composition"), m.intern("exemple")
+    notions: dict = {}
+
+    def notion(t: str) -> int:
+        if t not in notions:
+            notions[t] = m.intern(t)
+        return notions[t]
+
+    n_comp, n_ex = Counter(), 0
+    for ch in chemins:
+        for ligne in open(ch, encoding="utf-8"):
+            row = json.loads(ligne)
+            t = taches.get(row["id"])
+            if t is None or row.get("sortie_booleenne"):
+                continue
+            for v in row.get("verts", []):
+                juste = v.get("juste_strict") if "juste_strict" in v else v.get("juste_ancien")
+                if not juste or v["rang"] > len(row.get("infos", [])):
+                    continue
+                info = row["infos"][v["rang"] - 1]
+                if len(info) < 4:
+                    continue
+                forme = forme_canonique(info[3])
+                n, _ = m.compound_in(calque, tete_c, [(r["forme"], notion("forme:" + forme))], 1)
+                n_comp[forme] += 1
+                m.accumulate(n, r["coût"], notion("coût"), max(1, int(info[2])))
+                q = question_de_la_tache(t, entrees_sup=0) or {"couples": []}
+                for e, sortie in q["couples"]:
+                    ex, _ = m.compound(tete_e, [(r["entrée"], notion(repr(e))),
+                                                (r["sortie"], notion(repr(sortie)))], 1)
+                    m.accumulate(n, r["exemple"], ex, 1)
+                    n_ex += 1
+                break                   # la première composition juste d'une tâche
+    chemin.parent.mkdir(parents=True, exist_ok=True)
+    m.save(str(chemin))
+    return {"compositions": len(n_comp), "tâches": sum(n_comp.values()), "exemples": n_ex,
+            "plus fréquentes": n_comp.most_common(10)}
 
 
 def deux_sauts(couples: list[tuple], milieux: list[tuple], bac, npar: int, k_saut: int = 5, temps_max: float = TEMPS_SAUTS) -> list[Composition]:
@@ -1195,7 +1275,7 @@ def propositions_de_retour(tache: dict, bac, k: int = 20, bool_ok: bool = False,
         corps = programme_de_composition(c, params)
         if corps and corps not in sortie:
             sortie.append(corps)
-            info.append((c.accord, c.classes, c.cout))
+            info.append((c.accord, c.classes, c.cout, c.texte))
     return (sortie, info) if details else sortie
 
 
@@ -1292,7 +1372,7 @@ def _filtrer(r: dict, classes_max: int | None, bool_ok: bool) -> tuple[int, list
     if not bool_ok and r.get("sortie_booleenne"):
         return 0, []
     infos = r.get("infos") or [[0.0, 0, 0]] * len(r["propositions"])
-    garde = [j for j, (acc, ncl, cout) in enumerate(infos)
+    garde = [j for j, (acc, ncl, cout, *_) in enumerate(infos)
              if classes_max is None or not (cout >= 2 and ncl > classes_max and acc < ACCORD_MIN)]
     nouveau = {j + 1: i + 1 for i, j in enumerate(garde)}
     verts = [dict(v, rang=nouveau[v["rang"]]) for v in r["verts"] if v["rang"] in nouveau]
@@ -1380,6 +1460,9 @@ def main() -> None:
     m.add_argument("--ouvriers", type=int, default=2)
     m.add_argument("--temps", type=float, default=TEMPS)
     m.add_argument("--limite", type=int, default=None)
+    rg = sous.add_parser("ranger")
+    rg.add_argument("chemins", nargs="+")
+    rg.add_argument("--cote", default="train")
     b = sous.add_parser("bilan")
     b.add_argument("chemin")
     b.add_argument("--bool-ok", action="store_true")
@@ -1396,6 +1479,8 @@ def main() -> None:
         print(s)
         print(json.dumps(bilan_compositions(s), ensure_ascii=False, indent=1))
         print(json.dumps(bilan_compositions(s, classes_max=CLASSES_MAX), ensure_ascii=False, indent=1))
+    elif a.commande == "ranger":
+        print(json.dumps(ranger_compositions([Path(x) for x in a.chemins], cote=a.cote), ensure_ascii=False, indent=1))
     elif a.commande == "bilan":
         print(json.dumps(bilan_compositions(Path(a.chemin), a.bool_ok, a.classes_max), ensure_ascii=False, indent=1))
     else:

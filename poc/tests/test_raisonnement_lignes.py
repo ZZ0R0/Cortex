@@ -87,7 +87,13 @@ def test_lignes_dans_le_solveur(bac):
     e = S.avancer(S.depart(t))
     opts = S.options_valeurs(e)
     assert any(o[0].startswith("ligne:") for o in opts) and any(not o[0].startswith("ligne:") for o in opts)
-    e = S.appliquer(e, f"ligne:{g['id']}", 0.0, 1, 1)
+    # coopération : la forme posée nœud par nœud garde les gabarits qui commencent par elle ; au trou suivant, ils sont offerts
+    # (`ligne:<id>@1`) et relèvent l'option de nœud qu'ils fixent (`List`)
+    e1 = S.appliquer(e, "affectation{cible:nom,valeur:liste}", 0.0, 1, 1)
+    assert any(nv[3] == 1 and g["id"] in nv[2] for nv in e1.niveaux)
+    o1 = S.options_valeurs(S.avancer(e1))
+    assert any(o[0] == f"ligne:{g['id']}@1" for o in o1) and o1[0][0] in ("List", f"ligne:{g['id']}@1")
+    e = S.appliquer(e, f"ligne:{g['id']}@0", 0.0, 1, 1)
     for attendu in ("List", "Name*"):
         e = S.avancer(e)
         assert S.options_valeurs(e) == [(attendu, 0.0, 1)]
