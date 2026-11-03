@@ -676,6 +676,13 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    673 (26,7 %, cible > 40 % non atteinte)**, seconds essais identiques 118 → 2, 51 réussites après un essai raté ; faute 41 / 82 (cible 60),
    ordre 1 / 15, les 367 309 (F3 314) ; 357 réparations vont à la borne de 1 500 pas (ne sait pas s'arrêter). Mesures arrêtées à 20 h 45
    (méthode « une passe »).
+   **Pièces de la passe unique, prêtes le 3 novembre vers 23 h** : I5 (compositions d'effets en deux sauts : validation 7 → 13 justes devant
+   I2 ; gabarits de ligne en coopération : rien de mesurable sur 20 tâches ; bases `lignes.rkyv`, `compositions.rkyv`), I7 (traces de 3 776
+   références, 160 833 pas ; prédicteur de propriétés AUC 0,51 = rien ; juge de ligne appris AUC 0,85), I6 (batterie), I2 (+ correctif
+   bb843af), C6 (**la boucle ne fait pas monter MBPP** : validation 8 justes pour la base et tous les tours ; la recherche ne trouve sur MBPP
+   train presque rien que les références ne contenaient déjà ; le corpus fait baisser le choix guidé 53,9 → 52,1 % ; le gain d'I2 + I1 reste dans
+   la recherche, il ne passe pas dans le réseau ; tête de valeur AUC 0,62 ; réseau retenu = la base `marcheur-code-c4b-enonce-anonyme`).
+   Passe unique lancée vers 23 h 10 par l'agent d'assemblage.
    **À FAIRE, liste tenue par l'assistant (3 novembre)** : (1) C6, la boucle d'auto-amélioration (décidée, PLAN-CODE-CONTRAINTES), dès que
    C4c rend la main ; (2) installer dans le `.venv` le module takalaya D155–D175 (construit, non installé) à un point où rien ne lit les
    bases, puis pytest et banc 28 559 ; (3) brancher les lectures D160–D175 dans les tuteurs (rapport `2026-11-03-takalaya-lectures-tuteurs.md`
