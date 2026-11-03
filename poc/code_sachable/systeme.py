@@ -32,6 +32,9 @@ Les options (chacune branche une pièce ; elles se combinent) :
 - `--accord` (I6, `accord.py`) : la recherche continue jusqu'au budget en gardant tous les verts ; le vert rendu est choisi par
   l'accord de leurs comportements sur des entrées tirées sans la référence ; la colonne « premier vert » donne la même composition
   sans l'accord (`resoudre_avec_accord`).
+- `--verif-lignes` (I7, `verif_lignes.brancher`) : chaque ligne exécutée est notée aussi par l'accord entre la valeur qu'elle produit
+  et les propriétés qu'une ligne à cette place devrait produire (prédicteur appris sur les traces des références d'entraînement) ;
+  posé en dernier, devant toutes les autres classes.
 - `--reseau <modèle>` (C6) : un AUTRE moteur, la recherche à réseau de `boucle.RechercheBoucle` (`moteur_reseau`).
 Une pièce dont le module manque lève `PieceAbsente` avec son nom.
 
@@ -140,8 +143,7 @@ def construire(options: dict, budget: int, temps: float):
     if o["accord"]:
         piece("accord")             # l'accord agit après la recherche (`resoudre_avec_accord`), pas dans le moteur
     if o["verif_lignes"]:
-        piece("verif_lignes")       # I7 : vérification ligne par ligne contre des valeurs intermédiaires attendues
-        raise PieceAbsente("pièce « verif_lignes » (I7) : module présent, branchement à écrire quand son interface est prête")
+        piece("verif_lignes")       # I7 : vérification ligne par ligne contre des valeurs intermédiaires attendues (posée en dernier)
     fonctions, setup = {}, ""
     if o["appris"]:
         ab = piece("appris")
@@ -161,6 +163,9 @@ def construire(options: dict, budget: int, temps: float):
         moteur.__class__ = type("SolveurAssemble", (_AvecAppris, type(moteur)), {})
         moteur._fonctions = fonctions
         moteur._setup_appris = setup
+    if o["verif_lignes"]:
+        # I7 (`verif_lignes.brancher`) : le mélange `AvecVerifLignes` posé devant toute autre classe, réglages `REGLAGES_I7`
+        moteur = piece("verif_lignes").brancher(moteur)
     return moteur
 
 
