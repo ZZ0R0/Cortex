@@ -146,3 +146,14 @@ coupe est jeté (`RechercheBoucle`, `--valeur`, `--mu`, `--coupe`).
 une tâche sur cinq au dev par empreinte de l'identifiant) : 104 786 préfixes d'entraînement dont 1 750 ont au moins un descendant juste,
 25 701 au dev dont 483. **Aire sous la courbe ROC sur le dev : 0,62** (0,5 = hasard), très instable d'une époque à l'autre (0,52 à 0,62) :
 les préfixes à issue juste viennent de 32 tâches seulement (≈ 6 au dev).
+
+### 3.2 Tours 1 et 2 : mesures arrêtées (changement de méthode, 20 h 45)
+
+Règle décidée par l'utilisateur à 20 h 45 : plus de mesure sur MBPP test entre les tours (une seule passe de tests à la fin, lancée par
+l'agent d'assemblage) ; la boucle se suit sur MBPP validation (90 tâches). Les deux mesures de test en cours ont été arrêtées par pid,
+ce qui était écrit est gardé :
+- tour 1 (`marcheur-code-c6-tour1`) : 135 tâches sur 499 (MBPP 11 à 145) ; justes stricts sur ces 135 : **base 10, tour 0 10, tour 1 9** ;
+  fichier `tour1/mesure-arretee-test.resultats.part0.jsonl` ;
+- tour 2 sans I2 (`marcheur-code-c6-tour2-sans-i2`, avec les fonctions apprises d'I3) : 50 tâches (MBPP 11 à 60) ; **base 3, tour 0 3,
+  tour 2 3** ; fichier `tour2/mesure-arretee-sans-i2.resultats.part0.jsonl`.
+Sur ces morceaux, rien ne sépare les réseaux de la boucle du réseau de base.
