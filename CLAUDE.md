@@ -588,6 +588,13 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    −10 points ; g2m moins bon partout. A priori « où modifier » sans réentraîner : g2m bon endroit 38,4 / 44,7 → 43,6 / 49,7 % ; g04m −3
    points. Masque des règles exactes v3 : nom lu non lié 111 → 76 (g04m), 79 → 25 (g2m), ne compile pas 61 → 53 ; le masque « appels » fait
    boucler jusqu'à la borne quand le pilote ne sait pas réécrire les appels.
+   **C4 fait, le marcheur sur le code (3 novembre ; `2026-11-03-plan-code-c4-marcheur.md` ; `poc/code_sachable/marcheur.py`…)** : démonstrations
+   = références de MBPP rejouées choix par choix dans les listes des tuteurs (748 / 971 tâches ; 26 choix en médiane ; le choix de la référence
+   au rang 1 de sa liste 47 %, dans les 5 premiers 77 %). Réseau 2,9 M, choix guidé 51,4 % (tuteur seul 47,6 ; gain sur les noms et
+   littéraux). **MBPP test justes, B = 32 : marcheur 11, tuteur seul 11, témoin texte de même taille 1** (B = 128 : 15 / 14) — la liste fermée
+   ordonnée bat le texte ; le choix appris n'ajoute presque rien en boucle fermée ; solveur C3 à 10 000 programmes 38. Renforcement sans effet
+   (16 tâches de train vertes sur 372). Suites désignées : tuteur de structure qui lit l'énoncé (« sort » → `sorted`), trait « déjà écrit »
+   restreint aux locales, score du réseau dans la recherche meilleur d'abord du solveur.
    C0 + C1 quand le type est connu (35–47 % des cas) : attestés puis type 43,8 / 79,9 / 87,8 % (type seul sans ordre 4,2 / 20,1 / 58,8).
    **M1 et M2 mesurés
    (`2026-11-01-mesures-couverture-familles.md`, `poc/mesures/couverture_code.py`, `familles_commits.py`, 9 tests)** : valeurs neuves
