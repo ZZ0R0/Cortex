@@ -517,7 +517,13 @@ ratée quand l'essai en a plusieurs). Par mutation (F3 `g2m`) : condition niée 
 **La faute du `g04m` (16) et l'ordre (0 et 1)** : la faute du `g04m` v5 tombe de 43 à 16 sans que l'état de la faute ait changé (filtre
 par famille : état de F3) ; elle diverge de P5 sur la valeur d'une `noter hypothèse fonction_fautive=…` (23 tâches sur 29) — la tête de valeur
 est partagée avec la réparation, dont les notes v5 sont plus nombreuses et pointées. Au `g2m`, la même cause ne coûte que 3 tâches. L'ordre
-reste à 0–1 sans poids de famille (8 / 15 avec `plafond:8000` en P5 `g2m`) : `g2m` plafond v5d en cours.
+reste à 0–1 sans poids de famille (8 / 15 avec `plafond:8000` en P5 `g2m`).
+
+**`g2m` plafond v5d** (1 041 tâches, 11 512 s, finie à 18 h 31) : réparation **170 / 673** (premier essai vert 148, 42 réussites après un
+essai raté, seconds essais identiques 7 / 515, borne 43, rendu fait à tort 51, exceptions 17 dont 14 « état trop grand ») ; **faute 18 / 82,
+ordre 2 / 15** ; paramètre 110, renommage 87, remplacement 33 / 33, nom mort 40 ; **les 367 : 290**. Le poids `plafond:8000` ne rend plus
+l'ordre (8 en P5 `g2m`, 2 ici) et coûte la faute (41 → 18) : la réparation pèse plus dans `essais-v5` (32 193 pas) et ses traits d'état
+aussi. **Retenu pour la suite : `g2m` aucun v5d** (réparation 180, faute 41, les 367 309).
 
 ## 6. Le journal du travail
 
