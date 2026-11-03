@@ -913,22 +913,21 @@ def ecrire_calque(appris: dict, chemin: Path, journal=print) -> dict:
     return bilan
 
 
-def lire_calque(chemin: Path, noms: list[str]) -> dict[str, str]:
-    """Relit le calque `appris` : nom → texte de la fonction, par `find` du composé (contrôle : la base dit ce que dit `appris.json`)."""
+def lire_calque(chemin: Path) -> list[dict]:
+    """Relit le calque `appris` : pour chaque composé `fonction_apprise`, son nom, le texte de la fonction, la clé du motif, et ses
+    places d'emploi comptées (contrôle : la base dit ce que dit `appris.json`)."""
     import takalaya as tk
     a = tk.Archive.open(str(chemin))
     racines = {a.name(x): x for x in a.root_calques()}
     schema = racines["schéma:appris"]
-    t_f = a.resolve_name_as("vocabulaire", "fonction_apprise", schema, a.vocabulary_id("type"))
     nature_role = a.vocabulary_id("rôle")
     r = {nom: a.resolve_name_as("vocabulaire", nom, schema, nature_role) for nom in ROLES_CALQUE}
-    dans = a.vocabulary_id("dans")
-    sortie = {}
-    for nom in noms:
-        x = a.id(nom)
-        if x is None:
-            continue
-        sortie[nom] = {"id_nom": x, "calque": racines["appris"], "type": t_f, "roles": r, "dans": dans}
+    inv = {v: k for k, v in r.items()}
+    sortie = []
+    for x in a.calque_members(racines["appris"]):
+        d = {inv[ro]: a.name(v) for ro, v in a.parts(x) if ro in inv}
+        d["employée_à"] = {a.name(c): n for c, n in a.links_in_family(x, 1, r["employée_à"])}
+        sortie.append(d)
     return sortie
 
 
@@ -1404,6 +1403,95 @@ def potentiel(journal=print) -> dict:
     return sortie
 
 
+def _texte_normalise(st: ast.AST, contexte: Contexte, litteraux: bool) -> str:
+    """Le texte d'une instruction (blocs compris) où chaque nom local est renommé v0, v1… dans l'ordre d'apparition (natifs et modules
+    gardés) ; avec `litteraux` faux, chaque littéral devient `K`. `for i in range(len(xs)): s += xs[i]` et
+    `for j in range(len(L)): t += L[j]` ont le même texte."""
+    noms: dict = {}
+
+    class N(ast.NodeTransformer):
+        def visit_Name(self, n):
+            if _sorte_du_nom(n.id, contexte) == "local":
+                noms.setdefault(n.id, f"v{len(noms)}")
+                return ast.copy_location(ast.Name(id=noms[n.id], ctx=n.ctx), n)
+            return n
+
+        def visit_arg(self, n):
+            noms.setdefault(n.arg, f"v{len(noms)}")
+            n.arg = noms[n.arg]
+            return n
+
+        def visit_Constant(self, n):
+            return n if litteraux else ast.copy_location(ast.Name(id="K", ctx=ast.Load()), n)
+
+    arbre = N().visit(copier(st, {}))
+    try:
+        return ast.unparse(arbre)
+    except (ValueError, AttributeError):           # un littéral effacé dans une f-chaîne : le texte n'est plus écrivable
+        return ast.dump(arbre)
+
+
+def potentiel_instructions(journal=print) -> dict:
+    """Le plafond des fonctions apprises sur des INSTRUCTIONS : part des instructions des références de MBPP test (une instruction
+    composée compte avec tout son bloc) dont le texte, noms locaux renommés (et littéraux effacés), est identique à celui d'une
+    instruction des solutions d'entraînement — une répétition exacte, sans trou. Lecture seule de MBPP test."""
+    from code_sachable.taches import lire
+    sols = charger_solutions(True, journal)
+    vus = {True: defaultdict(set), False: defaultdict(set)}
+    taches_par: dict = defaultdict(set)
+    for s in sols:
+        try:
+            arbre = ast.parse(s.code)
+        except SyntaxError:
+            continue
+        ctx = contexte_du_module(arbre, s.tache_dict.get("setup", ""))
+        for st in ast.walk(arbre):
+            if isinstance(st, ast.stmt) and not isinstance(st, (ast.FunctionDef, ast.Import, ast.ImportFrom, ast.ClassDef)):
+                for lit in (True, False):
+                    vus[lit][_texte_normalise(st, ctx, lit)].add(s.source)
+                if s.source != "corpus-court":
+                    taches_par[_texte_normalise(st, ctx, True)].add(s.tache)
+    stats: Counter = Counter()
+    gain: Counter = Counter()
+    frequentes: Counter = Counter()
+    for t in lire("mbpp-full"):
+        if t["cote"] != "test" or not t.get("analysable") or not t.get("reference_verte", True):
+            continue
+        arbre = ast.parse(t["code"])
+        ctx = contexte_du_module(arbre, t.get("setup", ""))
+        couverts: set = set()
+        for st in ast.walk(arbre):
+            if isinstance(st, ast.stmt) and not isinstance(st, (ast.FunctionDef, ast.Import, ast.ImportFrom, ast.ClassDef)):
+                # l'économie estimée d'une instruction répétée dans ≥ 2 tâches vérifiées : feuilles + formes + fins de bloc − 1 − noms locaux
+                texte = _texte_normalise(st, ctx, True)
+                if len(taches_par.get(texte, ())) >= 2 and id(st) not in couverts:
+                    c = sum(1 for n in ast.walk(st) if isinstance(n, (ast.Name, ast.Constant, ast.Attribute, ast.keyword, ast.arg, ast.stmt)))
+                    c += sum(1 for n in ast.walk(st) for ch in ("body", "orelse") if isinstance(getattr(n, ch, None), list) and getattr(n, ch)
+                             and isinstance(getattr(n, ch)[0], ast.stmt))
+                    locaux = {n.id for n in ast.walk(st) if isinstance(n, ast.Name) and _sorte_du_nom(n.id, ctx) == "local"}
+                    g = c - 1 - len(locaux)
+                    if g >= 2:
+                        gain[t["id"]] += g
+                        frequentes[texte[:100]] += 1
+                        couverts |= {id(x) for x in ast.walk(st)}
+                compose = bool(getattr(st, "body", None))
+                cle = "composées" if compose else "simples"
+                stats[cle] += 1
+                for lit in (True, False):
+                    srcs = vus[lit].get(_texte_normalise(st, ctx, lit), set())
+                    if srcs:
+                        stats[f"{cle} répétées ({'littéraux gardés' if lit else 'littéraux effacés'})"] += 1
+                    if srcs & {"mbpp-ref", "solveur"}:
+                        stats[f"{cle} répétées dans MBPP train ({'littéraux gardés' if lit else 'littéraux effacés'})"] += 1
+    sortie = dict(stats)
+    sortie["bibliothèque d'instructions (estimation) : tâches de test raccourcies"] = len(gain)
+    sortie["bibliothèque d'instructions (estimation) : choix économisés"] = sum(gain.values())
+    sortie["instructions répétées les plus fréquentes"] = dict(frequentes.most_common(25))
+    journal(json.dumps(sortie, ensure_ascii=False))
+    (SORTIE / "potentiel-instructions.json").write_text(json.dumps(sortie, ensure_ascii=False, indent=1), encoding="utf-8")
+    return sortie
+
+
 def ecrire_python(appris: dict, chemin: Path) -> None:
     imports = sorted({i for f in appris["fonctions"] for i in f["imports"]})
     texte = '"""Les fonctions apprises (I3) : écrites par `code_sachable.abstractions`, vérifiées dans le bac."""\n\n'
@@ -1439,6 +1527,7 @@ def main() -> None:
         (SORTIE / "appris.json").write_text(json.dumps(appris, ensure_ascii=False, indent=1), encoding="utf-8")
     elif a.commande == "potentiel":
         potentiel()
+        potentiel_instructions()
     elif a.commande == "solveur":
         lancer_solveur(not a.sans_appris, a.budget, a.cote, a.ouvriers, a.temps, a.k, a.limite)
     else:

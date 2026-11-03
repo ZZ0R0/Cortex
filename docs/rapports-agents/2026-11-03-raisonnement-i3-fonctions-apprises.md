@@ -98,6 +98,16 @@ expression d'entraînement, 5,7 % ≥ 2, 2,2 % ≥ 3** (avec MBPP train seul : 1
 499. Une fonction apprise demande en plus que le motif serve dans deux tâches d'entraînement : la bibliothèque d'expressions qu'on peut
 tirer de ce corpus est petite par construction.
 
+Au niveau des **instructions** (`abstractions.potentiel_instructions`) : on compare le texte de chaque instruction des références de test
+(une instruction composée avec tout son bloc), noms locaux renommés `v0, v1…` dans l'ordre d'apparition, à celui des instructions
+d'entraînement. Simples : 1 359 sur 1 926 (70,6 %) ont un texte identique dans l'entraînement, surtout des instructions triviales
+(`return v0`, `v0 = 0`, `v0 += 1`) ; composées (`for`, `if`, `while` avec leur bloc) : **78 sur 692 (11,3 %)**, 114 (16,5 %) quand les
+littéraux sont effacés. Estimation de ce qu'une bibliothèque d'instructions (texte identique dans au moins 2 tâches vérifiées, au moins 2
+choix économisés : feuilles + formes + fins de bloc − 1 − un choix par nom local) raccourcirait : **52 tâches de test, ~204 choix** —
+du même ordre que les fonctions d'expressions (255 choix mesurés). Les plus fréquentes : `v0 = v0 + 1` (20), le bloc
+`if re.search(v0, v1): return 'Found a match!' else: return 'Not matched!'` (7 tâches de test), `v0 = [0] * (v1 + 1)` (3),
+`v0 = sorted(v0)` (3).
+
 ### 1.4 Le solveur avec les fonctions offertes
 
 (en cours)
