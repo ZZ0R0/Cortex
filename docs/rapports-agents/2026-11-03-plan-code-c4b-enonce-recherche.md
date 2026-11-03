@@ -33,9 +33,10 @@ Le **budget** est le nombre de programmes complets exécutés avant le premier v
 3. le trait « déjà écrit » restreint aux variables locales (MBPP 12 : le réseau propose `sorted(sorted)`).
 
 **Ce qui en sort, en une ligne par levier** (le détail suit) : (1) le tuteur de l'énoncé fait passer le solveur de C3 de 38 à **54
-justes** sur MBPP test (de 27 à 42 à 1 000 programmes) ; (2) le score du réseau dans la recherche meilleur d'abord n'ajoute presque
-rien (27 → 28 justes à 1 000 programmes) ; (3) le trait restreint ne change rien, la cause du `sorted(sorted)` était le jeton « M » du
-paramètre. En chemin, deux défauts du code de C4 trouvés et corrigés : le dédoublonnage des programmes partiels jetait tous les
+justes** sur MBPP test (de 27 à 42 à 1 000 programmes) ; (2) le score du réseau dans la recherche meilleur d'abord ajoute peu (27 → 28
+justes à 1 000 programmes sur les listes de C2, 41 → 45 sur celles du tuteur de l'énoncé) ; (3) le trait restreint ne change rien, la cause du `sorted(sorted)` était le jeton « M » du
+paramètre. Ensemble (tuteur de l'énoncé + réseau, λ = 1) : 45 justes à 1 000 programmes contre 27 pour C3 ; sur HumanEval le
+solveur passe de 5 à 8 justes. En chemin, deux défauts du code de C4 trouvés et corrigés : le dédoublonnage des programmes partiels jetait tous les
 `return a ⊕ b` (§2.2) ; le trou « nom importé » arrêtait le solveur de C3 dès qu'un `from … import …` entrait dans ses listes (§1.4).
 
 ## 1. Levier 1 — le tuteur de structure qui lit l'énoncé — fait
@@ -245,13 +246,16 @@ programme partiel : 22 000 en médiane par tâche), soit environ 2 h 20 de calcu
 | recherche, tuteur de C2, λ = 0 | 10 / 19 / 38 | 10 / 16 / 27 | 11 | 3,8 |
 | **recherche, tuteur de C2 + réseau de C4, λ = 1** | 10 / 20 / **46** | 9 / 17 / **28** | 18 | 13,9 |
 | recherche, tuteur de l'énoncé, λ = 0 | 14 / 35 / 68 | 13 / 25 / 41 | 27 | 5,3 |
-| recherche, tuteur de l'énoncé + réseau anonymisé, λ = 1 | (en cours) | (en cours) | | |
+| **recherche, tuteur de l'énoncé + réseau anonymisé, λ = 1** | 15 / 38 / **80** | 12 / 26 / **45** | 34 | 12,0 |
 
 Lecture :
-1. **Le réseau dans la recherche meilleur d'abord n'ajoute presque rien** : 27 → 28 justes à 1 000 programmes (+1 ; il gagne MBPP 23, 272,
-   292, 357 et perd 12, 168, 502). Il fait sortir plus de verts (38 → 46), mais 7 des 8 verts en plus sont dégénérés : ce que le réseau
-   préfère, ce sont des programmes qui passent les tests visibles, pas des programmes justes.
-2. **Le tuteur de l'énoncé fait 14 justes de plus à budget égal** (27 → 41 à λ = 0). Le levier 1 compte vingt fois plus que le levier 2.
+1. **Sur les listes de C2, le réseau dans la recherche meilleur d'abord n'ajoute presque rien** : 27 → 28 justes à 1 000 programmes (+1 ;
+   il gagne MBPP 23, 272, 292, 357 et perd 12, 168, 502). Il fait sortir plus de verts (38 → 46), mais 7 des 8 verts en plus sont
+   dégénérés : ce que le réseau préfère, ce sont des programmes qui passent les tests visibles, pas des programmes justes.
+2. **Sur les listes du tuteur de l'énoncé, il ajoute 4 justes** (41 → 45 ; il en gagne 10 — MBPP 64, 95, 112, 193, 249, 272, 357, 424,
+   436, 451 — et en perd 6 — 35, 62, 105, 413, 432, 435), avec la même dérive : 12 verts de plus dont 7 dégénérés.
+3. **Le tuteur de l'énoncé fait 14 justes de plus à budget égal** (27 → 41 à λ = 0) ; le réseau, 1 à 4. Le système entier (tuteur de
+   l'énoncé + réseau) fait **45 justes à 1 000 programmes, contre 27 pour C3** et 42 pour le solveur de l'énoncé seul (§1.4).
 
 ## 3. Levier 3 — le trait « déjà écrit » restreint aux variables locales, puis les paramètres anonymisés — fait
 
@@ -373,14 +377,17 @@ les gabarits moins bien que ce tuteur (9ᵉ contre 2ᵉ et 3ᵉ).
 | | solveur de C3, justes à 10 / 100 / 1 000 / 10 000 programmes | 10 / 16 / 27 / 38 | **12 / 25 / 42 / 54** |
 | | faisceau B = 32, justes (dédoublonnage texte / texte + trous) | marcheur C4 11 / 10 | marcheur énoncé 17 / 14 |
 | 2. réseau dans la recherche | justes à 10 / 100 / 1 000 programmes, tuteur de C2 | 10 / 16 / 27 (λ = 0) | 9 / 17 / 28 (λ = 1) |
+| | justes à 10 / 100 / 1 000 programmes, tuteur de l'énoncé | 13 / 25 / 41 (λ = 0) | 12 / 26 / **45** (λ = 1) |
+| HumanEval (70 tâches) | solveur de C3, justes à 10 000 programmes | 5 | **8** |
 | 3. trait restreint | choix guidé, MBPP test | 51,7 % | 51,9 % |
 | | rang de `M` (MBPP 12) | 28 | 28 ; **1** avec paramètres anonymisés |
 
 1. **Le tuteur de l'énoncé est le levier qui compte** : +16 justes au solveur (38 → 54), et c'est sur ses listes que le choix appris se
    met enfin à servir en faisceau (tuteur seul 8–10 → marcheur 14–17 à B = 32, quand C4 restait à 11).
-2. **Le score du réseau dans la recherche meilleur d'abord n'apporte rien de mesurable** (+1 juste à 1 000 programmes) et fait sortir plus
-   de verts dégénérés. Le réseau a appris, sur 353 tâches, à imiter les choix des références un par un (52 % au premier rang) ; il n'a pas
-   appris à distinguer un programme juste d'un programme qui passe les tests visibles.
+2. **Le score du réseau dans la recherche meilleur d'abord apporte peu** : +1 juste à 1 000 programmes sur les listes de C2, +4 sur celles
+   du tuteur de l'énoncé (41 → 45), et chaque fois plus de verts dégénérés (+7). Le réseau a appris, sur 353 tâches, à imiter les choix
+   des références un par un (52 % au premier rang) ; il n'a pas appris à distinguer un programme juste d'un programme qui passe les tests
+   visibles. Le gain se tient sur HumanEval pour le levier 1 (5 → 8 justes) ; le levier 2 n'y a pas été mesuré.
 3. **Le défaut du trait n'existait pas ; celui du jeton existait** : un nom rare (« M ») fait reculer une option ; anonymiser les
    paramètres le répare au cas par cas, pas en moyenne (le réseau reste moins bon que le tuteur sur les paramètres : 30 % contre 37 %).
 
@@ -411,4 +418,6 @@ les gabarits moins bien que ce tuteur (9ᵉ contre 2ᵉ et 3ᵉ).
   avant la pondération des noms par la place). Modèles : `marcheur-code-c4b-enonce`, `-enonce-locaux`, `-enonce-anonyme` (`-v1-*` : avant
   la pondération). Mesures : `poc/data/mesures/marcheur-code-c4b/` (`solveur-*`, `reseau-*`, `*.boucle-test*` ; `*-cle` = dédoublonnage
   corrigé ; `dedoublonnage-texte/` = mesures faites avant la correction, non utilisées).
-- Commits : voir la fin du rapport (mis à jour au dernier commit).
+- Commits : 41c6206 (les trois leviers, un test par levier), f95853d (noms pondérés par la place, rejugement de C3), 5fbcad1 (paramètres
+  anonymisés), 259c1f0 (trou « nom importé », reprise), 390a2fd (bornes de C3), 350079e (dédoublonnage texte + trous), 897ad6c,
+  4d3f81d, 9207e47, 9d6764c, 24e53e9 (rapport), 6ece49f (PLAN-CODE-CONTRAINTES), puis le commit de ce rapport final.

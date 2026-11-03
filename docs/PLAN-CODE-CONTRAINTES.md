@@ -129,8 +129,9 @@ pointage. P3-b : la forme du corrigé est parmi 28 candidats pour 79,7 % des tro
   justes à 10 / 100 / 1 000 / 10 000 programmes 12 / 25 / 42 / 54 (C3 : 10 / 16 / 27 / 38).** Faisceau B = 32 : marcheur réentraîné sur
   ces listes 14–17 justes contre 10–11 en C4 (selon le dédoublonnage) — sur ces listes le choix appris sert (tuteur seul 8–10).
   **(2) Le score du réseau dans la recherche meilleur d'abord** (`code_sachable/recherche.py`, c = log p_tuteur + λ log p_réseau, λ = 1
-  réglé sur la validation) : 27 → **28** justes à 1 000 programmes, verts 38 → 46 dont 7 dégénérés de plus — rien de mesurable ; le
-  réseau imite les choix, il ne distingue pas un programme juste d'un programme qui passe les tests visibles.
+  réglé sur la validation) : sur les listes de C2 27 → **28** justes à 1 000 programmes, sur celles du tuteur de l'énoncé 41 → **45**
+  (C3 : 27), chaque fois +7 verts dégénérés ; le réseau imite les choix, il ne distingue pas un programme juste d'un programme qui passe
+  les tests visibles. HumanEval (70 tâches à exemples) : solveur 5 → **8** justes avec le tuteur de l'énoncé.
   **(3) Le trait « déjà écrit » restreint aux locaux** : sans effet (choix guidé 51,7 → 51,9 %) ; la cause du `sorted(sorted)` de MBPP 12
   est le jeton du paramètre « M » (renommé `m`, `lst` ou `arr`, il passe 28ᵉ → 1ᵉʳ) ; paramètres anonymisés (p1, p2…) : réparé sur MBPP
   12, rien en moyenne (le réseau reste sous le tuteur sur les paramètres : 30 % contre 37 %).
