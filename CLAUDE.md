@@ -640,6 +640,12 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    80,5 / 85,2 % (entrée principale seule) ; MBPP 12 : `sorted(A, key=sum)` au rang 1 sur les trois couples. Réserve : v2 corrigée après
    lecture des échecs de test (v1 89,8 % à 5). Manque : opérateurs, compositions, lambdas libres. Incident 15 h 15 (`range(10**12)` mise en
    liste, 44 Go) corrigé.
+   **I3 fait, les fonctions apprises (3 novembre ; `2026-11-03-raisonnement-i3-fonctions-apprises.md` ; `abstractions.py`, base
+   `appris.rkyv`)** : 88 fonctions apprises vérifiées (sur MBPP train, solutions justes du solveur, corpus ; exemple `appris_91_list(p0, p1) =
+   list(map(lambda b0: b0 ** p0, p1))`) ; choix des références de MBPP test −1,6 % ; solveur de l'énoncé au juge strict 35 → 38 à 1 000, 45 →
+   46 à 10 000 (MBPP 447 `cube_nums` gagné grâce à `appris_91_list`). **Effet petit : peu de répétition entre entraînement et test** (5,7 %
+   des expressions de test partagent un morceau économisant ≥ 2 choix). Réserve : le juge strict ne tire ni tabulation ni fin de ligne
+   (MBPP 451 compté juste à moitié).
    **À FAIRE, liste tenue par l'assistant (3 novembre)** : (1) C6, la boucle d'auto-amélioration (décidée, PLAN-CODE-CONTRAINTES), dès que
    C4c rend la main ; (2) installer dans le `.venv` le module takalaya D155–D175 (construit, non installé) à un point où rien ne lit les
    bases, puis pytest et banc 28 559 ; (3) brancher les lectures D160–D175 dans les tuteurs (rapport `2026-11-03-takalaya-lectures-tuteurs.md`
