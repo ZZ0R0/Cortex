@@ -633,6 +633,13 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    8 420 variantes de MBPP train (334 tâches distinctes) ; 3 visibles + ~40 cachées + oracle de ~263 entrées par tâche ; solveur de l'énoncé à
    100 programmes : 10,2 % justes (31,8 % à profondeur ≤ 5, 3,3 % au-delà de 40). Réserve : domaine tiré parfois trop étroit (7 / 30 tâches du
    corpus lues acceptent un programme qui ne fait pas ce que dit l'énoncé).
+   **I1 fait, le calque des effets (3 novembre ; `2026-11-03-raisonnement-i1-effets.md` ; `poc/code_sachable/effets.py`, base
+   `poc/data/raisonnement/i1-effets/effets.rkyv`, 2,3 Mo)** : 300 opérations de la bibliothèque (398 variantes avec arguments simples)
+   exécutées dans le bac sur 213 entrées → 22 473 couples, 28 propriétés (croissant, même contenu, filtré…) ; `operations_pour(A, B)` :
+   **l'opération de la référence de MBPP test au rang ≤ 1 / 5 / 20 : 86,4 / 90,9 / 91,5 %** (toutes valeurs d'argument données), 75,1 /
+   80,5 / 85,2 % (entrée principale seule) ; MBPP 12 : `sorted(A, key=sum)` au rang 1 sur les trois couples. Réserve : v2 corrigée après
+   lecture des échecs de test (v1 89,8 % à 5). Manque : opérateurs, compositions, lambdas libres. Incident 15 h 15 (`range(10**12)` mise en
+   liste, 44 Go) corrigé.
    **À FAIRE, liste tenue par l'assistant (3 novembre)** : (1) C6, la boucle d'auto-amélioration (décidée, PLAN-CODE-CONTRAINTES), dès que
    C4c rend la main ; (2) installer dans le `.venv` le module takalaya D155–D175 (construit, non installé) à un point où rien ne lit les
    bases, puis pytest et banc 28 559 ; (3) brancher les lectures D160–D175 dans les tuteurs (rapport `2026-11-03-takalaya-lectures-tuteurs.md`
