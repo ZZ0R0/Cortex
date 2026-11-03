@@ -139,7 +139,15 @@ même solveur sans calque : 45 strict, 54 ancien). 6 verts emploient une fonctio
 1 000) et 3 faux : MBPP 11 et 377 (« remove first and last occurrence of a given character », « remove all occurrences of a character »)
 → `appris_56_remov(ch, s)` = `re.sub(ch, '', s)`, qui lit le caractère comme une expression régulière (faux pour `.`, et pour 11 qui
 n'enlève que la première et la dernière occurrence) ; MBPP 69 → `if appris_11_number(v1): return True` (`v1 % 2 == 0`, dégénéré).
-Témoin sans calque à 10 000 : en cours.
+
+**Témoin sans calque à 10 000** (même code, même juge) : verts 108, justes au juge strict **45**, ancien juge 54 — les chiffres de C4c.
+Avec le calque : **46 (+1, MBPP 447), 0 perdue.** MBPP 132 et 451, gagnées à 1 000, le témoin les trouve aussi plus loin : MBPP 132 au
+1 978ᵉ programme (`''.join(tup1)`, au lieu du 270ᵉ), MBPP 451 au 1 496ᵉ (`v1 = text1.replace(' ', '')`, au lieu du 454ᵉ).
+
+| MBPP test, juste au juge strict | 10 | 100 | 1 000 | 10 000 |
+|---|---|---|---|---|
+| solveur de l'énoncé, sans le calque | 8 | 20 | 35 | 45 |
+| solveur de l'énoncé, avec les 88 fonctions | 8 | 20 | **38** | **46** |
 
 ### 1.5 Contrôle hors de MBPP : HumanEval (164 références)
 
@@ -200,6 +208,14 @@ qui sort des 20 premiers. Ajouter des options a un prix pour les références qu
    décompte une lambda coûte autant de choix (son gabarit, sa variable) qu'elle en économise.
 3. **Le prix d'une option.** Chaque fonction offerte prend une place dans la liste des gabarits ; à N = 20, quatre références du tuteur
    de l'énoncé en perdent leur gabarit. La validation retient 25 fonctions sur 88.
+4. **Dans le solveur, le calque avance des solutions plus qu'il n'en ajoute.** À 1 000 programmes, +3 justes (35 → 38) ; à 10 000, +1
+   (45 → 46) : deux des trois gagnées à 1 000 (MBPP 132, 451) sont trouvées sans le calque entre 1 000 et 10 000 programmes. Le calque
+   fait gagner un facteur 3 à 7 de programmes essayés sur ces tâches (270 contre 1 978 ; 454 contre 1 496), sans en perdre aucune.
+   Il offre aussi de nouveaux dégénérés (`re.sub(ch, '', s)` pour « enlever un caractère », qui lit le caractère comme une expression
+   régulière).
+5. **Ce que dit I3 pour C6.** Une bibliothèque apprise sur ~800 solutions vérifiées est petite (88 fonctions, 3 feuilles fixées en
+   médiane) ; elle croîtra avec les solutions vérifiées que la boucle d'auto-amélioration produira (C6) et les tâches fabriquées (I4) :
+   l'extraction (2 min) se refait à chaque tour sur le corpus agrandi.
 
 ## 4. Non fait (à ce stade)
 
@@ -207,6 +223,16 @@ qui sort des 20 premiers. Ajouter des options a un prix pour les références qu
   52 tâches, ~204 choix) est du même ordre que celui des expressions, et les boucles d'accumulation demanderaient des paramètres
   fonctions (le corps de la boucle).
 - Plusieurs tours (DreamCoder réécrit le corpus avec la bibliothèque, puis réextrait : des fonctions bâties sur des fonctions).
+- Le solveur avec 25 fonctions seulement (le k retenu sur la validation pour la profondeur) : le solveur a tourné avec les 88.
+- Les paramètres fonctions (trou qui lit une variable liée dans le motif → `lambda`) : refusés à l'extraction.
+- Le juge strict ne tire ni tabulation ni fin de ligne dans les chaînes (MBPP 451 accepté avec `' '` au lieu de `\s+`) : signalé, non
+  corrigé (fichier de C4c).
+- `ListesAppris` lit les motifs dans `appris.json` (structure imbriquée) ; le calque takalaya ne range le motif qu'en texte (voir §5).
+
+## Commits
+
+1ff63fa→52d7a03 (extraction, vérification, calque, profondeur), d932e11 (plafond des instructions, lecture du calque), a239d54
+(solveur à 1 000, HumanEval), 654178f (solveur à 10 000 avec le calque), puis celui de ce rapport (témoin à 10 000).
 
 ## 5. À takalaya
 
@@ -225,5 +251,5 @@ qui sort des 20 premiers. Ajouter des options a un prix pour les références qu
   `appris.py` (les fonctions en Python), `appris.rkyv` (le calque `appris`, 0,7 Mo), `mesure-profondeur.bilan.json`,
   `mesure-<tuteur>-test-<sans|avec|toutes>.jsonl`, `potentiel.json`, `solveur-*.jsonl` / `.bilan.json`.
 - Commandes (depuis `poc/`) : `./lancer.sh ../.venv/bin/python -m code_sachable.abstractions extraire` (2 min) ; `… mesurer` (12 min) ; `… humaneval` (2 min) ;
-  `… potentiel` (3 min) ; `… solveur [--sans-appris] --budget 1000` (2 ouvriers, 17 min).
+  `… potentiel` (3 min) ; `… solveur [--sans-appris] --budget 1000` (2 ouvriers, 17 min) ; `--budget 10000 --temps 90` (2 ouvriers, 1 h 35).
 - Tests : `cd poc && ../.venv/bin/python -m pytest tests -q -k "sachable or solveur or marcheur_code or raisonnement"`.
