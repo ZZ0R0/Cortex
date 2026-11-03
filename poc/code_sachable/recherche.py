@@ -206,7 +206,8 @@ def tache_du_protocole(t: dict) -> dict:
 def _taches(jeu: str, cote: str, limite: int | None):
     from code_sachable.taches import lire
     ts = [tache_du_protocole(t) for t in lire(jeu)
-          if t["cote"] == cote and t.get("analysable") and t.get("reference_verte", True)]
+          if t["cote"] == cote and t.get("analysable") and t.get("reference_verte", True)
+          and (t["jeu"] != "humaneval" or t.get("exemples_docstring"))]      # HumanEval : sans exemple, `check` filtrerait et jugerait
     return ts[:limite]
 
 
@@ -310,9 +311,31 @@ def lancer(a: dict) -> dict:
     return b
 
 
+def rejuger(chemin: Path, jeu: str = "mbpp-full") -> dict:
+    """Juge de nouveau, comme ici (challenge ET différence), un fichier de résultats du solveur de C3 (`data/connaissance/c2c3/
+    solveur-*.jsonl`, dont le juge ne demandait que la différence) ; écrit `<nom>.rejuge.bilan.json` dans `MESURES`."""
+    from code_sachable.bac import Bac
+    from code_sachable.entrainer import juger_reponse
+    from code_sachable.taches import lire
+    taches = {t["id"]: tache_du_protocole(t) for t in lire(jeu)}
+    resultats = [json.loads(l) for l in chemin.open(encoding="utf-8")]
+    with Bac(delai=0.5) as bac:
+        for r in resultats:
+            if r["resolu"]:
+                r.update(juger_reponse(taches[r["id"]], r["programme"], bac))
+    b = bilan(resultats, len(resultats))
+    MESURES.mkdir(parents=True, exist_ok=True)
+    (MESURES / f"{chemin.stem}.rejuge.bilan.json").write_text(json.dumps(b, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(json.dumps({k: v for k, v in b.items() if k != "justes"}, ensure_ascii=False), flush=True)
+    return b
+
+
 def main() -> None:
     p = argparse.ArgumentParser()
     sous = p.add_subparsers(dest="commande", required=True)
+    x = sous.add_parser("rejuger")
+    x.add_argument("fichier")
+    x.add_argument("--jeu", default="mbpp-full")
     x = sous.add_parser("lancer")
     x.add_argument("--mode", choices=("solveur", "reseau"), default="solveur")
     x.add_argument("--tuteur", choices=("principal", "enonce"), default="principal")
@@ -326,7 +349,10 @@ def main() -> None:
     x.add_argument("--ouvriers", type=int, default=4)
     x.add_argument("--sortie", default=None)
     a = vars(p.parse_args())
-    lancer(a)
+    if a["commande"] == "rejuger":
+        rejuger(Path(a["fichier"]), a["jeu"])
+    else:
+        lancer(a)
 
 
 if __name__ == "__main__":

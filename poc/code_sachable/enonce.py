@@ -401,13 +401,12 @@ class TuteursEnonce(Tuteurs):
             self._releves[e] = max(-self.borne, min(self.borne, s))
         return self._releves[e]
 
-    def _relever(self, options: list[Option], prefixe: str) -> list[Option]:
-        if not self.mots_enonce or not (self.beta_d or self.beta_c):
+    def _relever(self, options: list[Option], prefixe: str, facteur: float = 1.0) -> list[Option]:
+        if not self.mots_enonce or not (self.beta_d or self.beta_c) or facteur == 0.0:
             return options
+        releves = [0.0 if str(o.valeur) == FIN else facteur * self.releve(prefixe + str(o.valeur)) for o in options]
         sortie = []
-        for o in options:
-            v = str(o.valeur)
-            b = 0.0 if v == FIN else self.releve(prefixe + v)
+        for o, b in zip(options, releves):
             sortie.append(o if b == 0.0 else Option(o.valeur, max(o.score, 1e-12) * math.exp(b), o.source + "+énoncé"))
         sortie.sort(key=lambda o: -o.score)
         return sortie
@@ -425,7 +424,15 @@ class TuteursEnonce(Tuteurs):
         return self._listes_relevees[cle]
 
     def noms(self, site, portee) -> list[Option]:
-        return self._relever(super().noms(site, portee), "n:")
+        """Avec `noms_par_place` : le relèvement d'un nom est multiplié par la part des noms non locaux (natifs et globaux) lus à
+        cette place dans le corpus — 0,93 à `Call.func` (« ⟨?⟩(…) »), 0,10 à `Call.args`, 0,05 à `Return.value`. Sans cela, « sort »
+        relève `sorted` à toutes les places, et à l'argument de `sorted(⟨?⟩, key=…)` (MBPP 12) `sorted` passe devant le paramètre `M`."""
+        facteur = 1.0
+        if getattr(self, "noms_par_place", False):
+            c = self.G.classe_des_noms.get(site, {})
+            total = sum(c.values())
+            facteur = (c.get("natif", 0) + c.get("global", 0)) / total if total else 1.0
+        return self._relever(super().noms(site, portee), "n:", facteur)
 
     def attributs(self, recepteur, portee, types_recepteur) -> list[Option]:
         return self._relever(super().attributs(recepteur, portee, types_recepteur), "a:")
@@ -458,6 +465,7 @@ def tuteurs_enonce(base: Tuteurs | None = None, reglage: dict | None = None, cor
     kw = {} if base is None else {"comptes": base.G, "successions": base.S, "types": base.T}
     T = TuteursEnonce(assoc_domaine=association_mbpp(), assoc_corpus=charger_corpus() if corpus else None, **kw,
                       **{k: v for k, v in reglage.items() if k in ("beta_d", "beta_c", "alpha", "plancher", "borne")})
+    T.noms_par_place = bool(reglage.get("noms_par_place", False))
     T.avec_mots = True
     T.domaine = ComptesDomaine([t["code"] for t in lire("mbpp-full") if t["cote"] == "train"])
     return T
