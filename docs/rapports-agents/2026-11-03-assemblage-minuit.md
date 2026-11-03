@@ -88,11 +88,27 @@ la recherche ; 2 justes au juge strict, 3 à l'ancien juge ; 6,2 s par tâche en
 | `--blocs` | 3 / 3 / 4 | 2 / 2 / 2 | 3 / 3 / 3 | 7,9 | 285 |
 | `--effets 5` | 5 / 5 / 6 | 2 / 2 / 2 | 3 / 3 / 3 | 6,2 | 206 |
 | `--accord` (et sa colonne « premier vert ») | 3 / 3 / 4 | 2 / 2 / 2 (premier : 2 / 2 / 2) | 3 / 3 / 3 | 9,4 | 307 |
+| `--reseau marcheur-code-c4b-enonce-anonyme` (C6, autre moteur, sur le processeur) | 3 / 3 / 3 | 2 / 2 / 2 | 3 / 3 / 3 | 90,5 | 1 594 |
+| `--lignes` (I5, état du 3 novembre 20 h 50) | 3 / 3 / 4 | 2 / 2 / 2 | 3 / 3 / 3 | 9,7 | 467 |
+| `--compositions 5` (I5, même état) | 4 / 4 / 5 | 3 / 3 / 3 | 4 / 4 / 4 | 7,0 | 234 |
+| `--accord`, règle « batterie » (I6 après 79f378b) | 3 / 3 / 4 | 2 / 2 / 2 (premier : 2 / 2 / 2) | 3 / 3 / 3 | 8,8 | 285 |
+| tout : `--lignes --blocs --compositions 5 --effets 5 --appris --accord` | 5 / 5 / 6 | 2 / 2 / 2 (premier : 2 / 2 / 2) | 3 / 3 / 3 | 33,7 | 750 |
 
 - `--effets 5` : 5 verts d'I1 sur 20 tâches, aucun juste de plus — c'est le défaut déjà relevé par I2 (sur trois sorties attendues, une
   opération de bibliothèque peut passer sans être la bonne).
 - `--accord` : toutes les tâches vont jusqu'au budget (19 fins « budget », 1 « pops » contre 15 + 4 verts + 1 pour la base) ; +32 % de
   calcul (307 s contre 232).
+- `--lignes` : 122 835 lignes posées par des gabarits sur les 20 tâches ; mêmes verts que la base, calcul ×2 (467 s contre 232).
+- `--compositions 5` : 18 programmes de compositions essayés avant la recherche, 4 verts par eux ; un juste de plus que la base, MBPP 518
+  (« racine carrée d'un nombre parfait »). Une fumée de 20 tâches ne mesure pas : c'est un cas, pas un gain.
+- tout ensemble : les pièces se composent sans erreur (dans un même programme partiel : débuts exécutés dans les blocs, lignes posées,
+  compositions et propositions d'I1 essayées d'abord, verts gardés pour l'accord). MBPP 518, juste avec `--compositions 5` seul, ne l'est
+  plus : les propositions d'I1 passent avant les compositions et l'accord ne rattrape pas le choix. Calcul ×3,2 (750 s contre 232), dont
+  une tâche (MBPP 517) arrêtée sur la borne de 90 s. Sur MBPP test, la combinaison complète coûterait ~3 h au mur à elle seule.
+- `--reseau` : sur le processeur, la moitié des tâches s'arrêtent sur la borne de 90 s avant les 1 000 programmes (médiane 90,5 s,
+  7 fois le calcul de la base) ; sur MBPP test il prendrait ~6 h au mur avec 2 ouvriers et n'y essaierait pas 1 000 programmes par tâche.
+  Mesuré ainsi, il ne serait pas comparable aux chiffres de C6 (sur la carte). À trancher avant la passe : la carte pour ce seul moteur,
+  ou la validation seulement.
 - Test unitaire : `tests/test_raisonnement_systeme.py`, 2 verts (noms des compositions, refus d'une option qui ne se pose pas sur le moteur
   à réseau ; MBPP 514 avec les fonctions apprises sur le solveur par les valeurs, sans nom `appris_…` dans la portée).
 

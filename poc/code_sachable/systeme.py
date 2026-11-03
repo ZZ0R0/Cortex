@@ -229,7 +229,7 @@ def vider_caches(moteur) -> None:
 
 # ═══════════════════════════════ 2 bis. l'accord d'I6 : continuer jusqu'au budget, choisir le vert par l'accord ═══════════════════════════════
 
-REGLE_ACCORD = "accord_formes_relecteur"     # la règle par défaut d'I6 (`accord.REGLE_PAR_DEFAUT`)
+REGLE_ACCORD = None                           # None : la règle par défaut d'I6 (`accord.REGLE_PAR_DEFAUT`, « batterie » depuis 79f378b)
 VERTS_MAX_ACCORD = 200                       # au-delà, seuls les 200 premiers verts sont exécutés pour l'accord (borne de temps)
 
 
@@ -255,7 +255,8 @@ def resoudre_avec_accord(moteur, t: dict, bac, budget: int, juges) -> dict:
     même recherche rendrait sans l'accord) est jugé aussi : une mesure avec l'accord donne les deux colonnes.
     Sortie : le dictionnaire de la recherche, où `programme` / `essayes` / `juste_*` sont ceux du vert choisi au budget de la mesure,
     plus `par_budget` {b: {programme, essayes, juste_ancien, juste_strict}} et `premier` (même forme)."""
-    from code_sachable.accord import Choix, comportements
+    from code_sachable.accord import REGLE_PAR_DEFAUT, Choix, comportements
+    regle = REGLE_ACCORD or REGLE_PAR_DEFAUT
     juger_reponse, juger_strict, oracle = juges
     b = _bac_qui_continue(bac)
     r = moteur.resoudre(t, b, t["tests"])
@@ -292,11 +293,12 @@ def resoudre_avec_accord(moteur, t: dict, bac, budget: int, juges) -> dict:
     for bb in BUDGETS:
         if bb > budget:
             break
-        i = ch.choisir(REGLE_ACCORD, bb)
+        i = ch.choisir(regle, bb)
         if i is not None:
             r["par_budget"][str(bb)] = juger(i)
     r["premier"] = juger(0)
     r["secondes accord"] = round(time.perf_counter() - t0, 2)
+    r["règle accord"] = regle
     final = r["par_budget"][max(r["par_budget"], key=int)] if r["par_budget"] else None
     r["resolu"] = final is not None
     if final:
