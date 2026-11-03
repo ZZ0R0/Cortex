@@ -193,3 +193,23 @@ de la boucle au tour 0 (réseau de base, même budget) :
 43 tâches justes contre 32 ; 29 communes, 14 trouvées seulement par I2, 3 seulement par le tour 0. Mais pour la boucle, le gain en
 données est faible : des 14 nouvelles, **une seule** (MBPP 688) n'avait pas déjà sa référence décomposée ; 41 démonstrations (2 justes
 non décomposables : module `statistics` absent des listes).
+
+## 7. Le choix guidé des réseaux de la boucle (MBPP validation, 2 676 pas)
+
+« Guidé » : à chaque pas d'une référence de MBPP validation décomposée (72 tâches), le réseau reçoit l'état exact de la référence ; on
+compte la part des pas où son option de rang 1 est celle de la référence. Mesure fine (2 676 pas) là où la recherche sur validation ne
+compte que ~8 tâches justes. Le tuteur seul : 41,3 %.
+
+| réseau | démonstrations d'entraînement | époques (meilleure) | choix guidé, validation | choix guidé, test (contrôle, jamais entraîné) |
+|---|---|---|---|---|
+| base (`marcheur-code-c4b-enonce-anonyme`) | 356 | 30 (12) | **53,85 %** | 51,82 % |
+| tour 0 (+ 47 trouvées sur MBPP train) | 403 | 30 (14) | 54,04 % | 52,17 % |
+| tour 1 (+ 93 fonctions du corpus trouvées) | 496 | 30 (10) | 52,99 % | 51,62 % |
+| tour 2 sans I2 (+ 77 du corpus, fonctions d'I3) | 573 | 30 (7) | 52,77 % | 51,47 % |
+| tour 1 + références (+ 3 535 décomposées directement) | 4 031 | 15 (7) | 52,09 % | 50,81 % |
+| le même, affiné sur le style de MBPP (10 passages, pas 10⁻⁴) | 403 | 10 (8) | 52,77 % | 52,00 % |
+
+Lecture : **chaque ajout de fonctions du corpus fait baisser le choix guidé sur MBPP** (53,9 → 52,1 % avec les 3 535 références) ;
+l'affinage sur le style de MBPP en reprend une partie (52,8 %) sans revenir au niveau de base ; seules les démonstrations trouvées sur
+MBPP train (tour 0) ne font pas baisser (+0,2 point, dans le bruit). Même constat que C4 avec 1 886 fonctions courtes : le corpus
+n'écrit pas comme MBPP, et le réseau de 2,9 M partage sa capacité entre les deux styles.
