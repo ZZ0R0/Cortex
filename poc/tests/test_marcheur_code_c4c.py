@@ -63,3 +63,24 @@ def test_marcheur_code_c4c_critique_lit_les_traits_des_degeneres():
     y = np.r_[np.ones(200), np.zeros(200)]
     c = Critique(1e-2).ajuster(X, y)
     assert c.score(np.array([[2.0, 0, 0]]))[0] > c.score(np.array([[-2.0, 0, 0]]))[0]
+
+
+def test_marcheur_code_c4c_repli_des_gabarits_sur_toutes_les_places():
+    """Pas 3. Un gabarit fréquent ailleurs mais rare à une place (`''.join(map(str, …))` à `Call.args`) remonte quand le score mêle la
+    part à la place et la part sur toutes les places (λ > 0) ; λ = 0 rend les listes de C2 ; une racine jamais vue à la place
+    (`keyword`) n'y est pas offerte."""
+    from types import SimpleNamespace
+    from code_sachable.listes import Tuteurs
+    joindre = "Call(func=Attribute(value=Constant:str),args=Call(func=Name,args=Name,args=Name))"
+    G = SimpleNamespace(
+        entiers={"Call.args": {"Name": 90, "Constant:int": 9, joindre: 1},
+                 "Assign.value": {joindre: 500, "Name": 10}, "Call.keywords": {"keyword(value=Name)": 300}},
+        etages={"Call.args": {"Name": 90, "Constant:int": 9, "Call(func=?,args=?)": 1},
+                "Assign.value": {"Call(func=?,args=?)": 500}, "Call.keywords": {"keyword(value=?)": 300}})
+    T = object.__new__(Tuteurs)
+    T._cache = {}
+    sans = [o.valeur for o in T._formes(G, "Call.args")]
+    T.repli_places = 0.5
+    avec = [o.valeur for o in T._formes(G, "Call.args")]
+    assert avec.index(joindre) < sans.index(joindre)
+    assert "keyword(value=Name)" not in avec

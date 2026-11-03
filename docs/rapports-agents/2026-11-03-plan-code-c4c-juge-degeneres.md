@@ -139,3 +139,97 @@ Lecture :
    témoin texte reste à 1.
 3. **Ce que l'ancien juge laissait passer est surtout ce que le réseau ajoute** : sur les listes de C2, la recherche avec le réseau
    (λ = 1) perd 8 de ses 28 justes au juge strict, sans réseau (λ = 0) 5 de 27 ; le réseau gagnait +1, il perd −2.
+
+## 2. Pas 2 — rejeter les dégénérés : le critique
+
+### 2.1 Le principe
+
+Le solveur s'arrête au premier vert. Un **critique** laisse la recherche continuer jusqu'au budget, garde tous les verts (au plus 40),
+puis choisit parmi eux celui qu'il juge le plus probablement juste. « À budget égal » : le critique ne voit que les verts trouvés parmi
+les b premiers programmes essayés, comme le premier vert ; il exécute en plus chaque vert sur les entrées tirées (sans la référence).
+
+Ce que le critique lit d'un vert (`critique.py`), **sans jamais exécuter la référence** — il ne voit que ce que voit le solveur :
+l'énoncé, la signature, les tests visibles :
+- **le comportement** sur les entrées tirées des tests (le même tirage que le juge strict, mais toutes les entrées, pas seulement celles
+  où la référence rend une valeur) : part des entrées où le programme lève une exception (en tout, et dans le domaine proche) ; part des
+  valeurs rendues de la même sorte que les valeurs attendues des tests visibles (MBPP 20 : les tests attendent des booléens, `x // 383`
+  rend 0, 1, 2… sur les entrées tirées) ; part de valeurs distinctes ; programme constant ;
+- **l'accord avec les autres verts de la tâche** : part moyenne des entrées où deux verts rendent la même valeur, et taille de sa classe
+  de comportement (les verts qui rendent partout la même chose ; l'idée du regroupement d'AlphaCode : plusieurs programmes différents
+  qui calculent la même fonction ont plus de chances d'être la bonne) ;
+- **le texte** : nombre de nœuds, d'instructions, part des paramètres lus, littéraux **magiques** (un nombre ou une chaîne pris dans les
+  tests visibles et absent de l'énoncé : 383 dans `x // 383`) ;
+- **la recherche** : log-score du programme, rang d'arrivée parmi les verts, nombre de programmes essayés avant lui.
+
+Le modèle est une régression logistique (16 traits centrés-réduits, pénalité L2 réglée sur MBPP validation) entraînée sur les verts de
+MBPP train étiquetés par le juge strict (1 = juste) ; chaque tâche pèse autant, quel que soit son nombre de verts.
+
+**Les verts de MBPP train** : le solveur de C3 avec le tuteur de l'énoncé, budget 1 000, mode « tous les verts » (`solveur.py`,
+`verts_max = 40`), les comptes du domaine (les solutions de MBPP train) refaits **sans la tâche** à chaque tâche, l'énoncé de la tâche
+retiré des comptes du tuteur de l'énoncé : 46 tâches sur 372 ont au moins un vert, 340 verts en tout (10 min à 3 ouvriers). Exemples :
+MBPP 605 (« check if the given integer is a prime number ») : 13 verts, le premier `return num & 1` ; MBPP 899 : 26 verts, le premier
+`return True`.
+
+### 2.2 Ce que donnent les verts : le plafond du choix
+
+Avant le critique, une mesure qui le borne. Sur MBPP test, budget 1 000, le solveur de l'énoncé trouve un vert pour 69 tâches (347 verts
+en tout) ; le premier vert est juste au juge strict pour 35 d'entre elles. **Le plafond** — au moins un vert juste parmi ceux trouvés
+dans le budget — est de **37** : 32 tâches n'ont que des verts dégénérés. Un tri parmi les verts ne peut donc gagner que 2 tâches à
+1 000 programmes. Seules 4 tâches de test mêlent verts justes et dégénérés (MBPP 12, 118, 152, 404), et 6 tâches d'entraînement sur 57
+(MBPP train et validation, 425 verts, dont 214 justes).
+
+Les deux tâches de test où un vert juste vient après un dégénéré :
+- **MBPP 12** : 1er vert (4ᵉ programme) `return sorted(M, key=sorted)`, faux ; 2ᵉ (6ᵉ programme) `return sorted(M, key=sum)`, juste. Le
+  regroupement par comportement se trompe : la classe de `key=sorted` a 5 verts (`v1 = sorted(M, key=sorted)`, `M = sorted(M,
+  key=sorted)`…), celle de `key=sum` 4.
+- **MBPP 404** (« le minimum de deux nombres ») : les premiers verts sont `return a + 0`, `return a // 1`, `v1 = b - b` / `return a`
+  (les trois tests ont a < b), puis `return min(a, b)` au 324ᵉ programme ; sur 24 verts, la classe « rendre a » en a 14,
+  celle de `min` 10.
+
+### 2.3 Le résultat (MBPP test, protocole A, juge strict)
+
+Lecture de la ligne « 1 000 » : 69 tâches ont un vert dans les 1 000 premiers programmes ; le premier vert est juste pour 35 ; le vert
+choisi par le critique pour 35 ; le vert de la plus grande classe de comportement pour 35 ; 37 ont au moins un vert juste.
+
+| budget | tâches avec un vert | premier vert juste (sans tri) | vert du critique juste | plus grande classe (sans apprentissage) | plafond |
+|---|---|---|---|---|---|
+| 10 | 13 | 8 | 9 | 8 | 9 |
+| 100 | 35 | 20 | 21 | 20 | 21 |
+| 1 000 | 69 | 35 | 35 | 35 | 37 |
+| 10 000 | 108 | 45 | 45 | 45 | 49 |
+
+**À budget égal, le critique ne gagne rien de mesurable** (+1 à 10 et à 100 programmes, 0 à 1 000 et à 10 000) : il n'y a presque rien à gagner
+(plafond 37 contre 35) et presque rien pour apprendre (6 tâches d'entraînement mêlées). La validation croisée sur l'entraînement donne
+34 justes pour toutes les pénalités, autant que le premier vert. Aucun trait retiré seul ne fait perdre le critique (ablation à 1 000 programmes) ; un seul le fait gagner : sans le trait « classe », il atteint le plafond (37). Ce constat est fait sur le test et n'est pas retenu comme résultat (choisir un trait sur le test, c'est régler sur le test) ; il dit que le regroupement par comportement, appris sur 6 tâches mêlées, pousse vers la mauvaise classe (MBPP 12, 404 ci-dessus).
+
+La colonne 10 000 vient d'une seconde collecte (les 108 tâches où le solveur de l'énoncé a un vert à 10 000 programmes, budget 10 000, 50 min à 3 ouvriers) ; ses lignes 10 à 1 000 sont identiques à la première (la recherche est déterministe), et son « premier vert juste » à 10 000 (45) est celui du rejugement du §1.4.
+
+**Le critique sert à autre chose : refuser.** Le vert choisi n'est rendu que si sa probabilité d'être juste dépasse un seuil ; sinon la
+tâche reçoit « pas de réponse ». Sur MBPP test, budget 1 000 :
+
+| seuil | réponses rendues | justes | fausses | justes parmi les réponses |
+|---|---|---|---|---|
+| 0 (tout rendre) | 69 | 35 | 34 | 51 % |
+| 0,2 | 58 | 34 | 24 | 59 % |
+| 0,5 | 50 | 32 | 18 | 64 % |
+| 0,7 | 38 | 28 | 10 | 74 % |
+
+À 10 000 programmes : sans seuil 108 rendues, 45 justes, 63 fausses (42 %) ; seuil 0,5 : 61 / 39 / 22 (64 %) ; seuil 0,7 : 43 / 31 / 12 (72 %). (Validation croisée sur l'entraînement, seuil 0,5 : 45 rendues, 31 justes, 14 fausses, contre 57 / 34 / 23 sans seuil.) Au seuil 0,5,
+le critique retire 16 réponses fausses pour 3 justes perdues à 1 000 programmes, 41 pour 6 à 10 000. Les refus les plus nets : MBPP 20 `return x // 383` (probabilité 0,03 :
+le programme rend des entiers 0, 1, 2… sur les entrées tirées, les tests attendent des booléens), MBPP 334 (validité d'un triangle,
+0,02), MBPP 56, 359 (0,00). Les dégénérés qu'il garde avec confiance sont ceux qui ressemblent à un programme juste : MBPP 23
+`sum(max(list1))` (0,91), MBPP 284 `element in list` (0,89) ; et les deux tris rejetés à tort par le juge strict (MBPP 54, 71, 0,92
+et 0,93 : le critique les croit justes, la lecture aussi).
+
+### 2.4 Ce que ça dit
+
+1. **Le défaut n'est pas l'ordre des verts, c'est leur absence** : sur les 108 tâches où le solveur trouve un vert à 10 000 programmes,
+   59 n'en ont aucun de juste parmi leurs 40 premiers verts. Trier ne peut rien pour elles ; il faudrait que la recherche trouve le
+   programme juste (liste, gabarit : pas 3) ou qu'elle continue au-delà de 40 verts.
+2. **Le critique sert de filtre** : il rend la réponse « pas de réponse » plutôt qu'un dégénéré. Au seuil 0,5, la part de justes parmi
+   les réponses passe de 42 à 64 % à 10 000 programmes (de 51 à 64 % à 1 000), pour 6 justes perdues sur 45. Le trait qui porte le
+   plus : la sorte des valeurs rendues sur les entrées tirées (attendue : booléen, rendue : entier).
+3. **Ce qu'il faudrait pour apprendre le tri** : des tâches où justes et dégénérés coexistent ; MBPP train n'en donne que 6 avec ce
+   solveur. Les verts du marcheur en faisceau sur MBPP train n'ont pas été collectés : le réseau a été entraîné sur ces références,
+   ses verts de train ne ressembleraient pas à ceux d'une tâche nouvelle. La perte contrastive ajoutée au marcheur n'a pas été
+   essayée pour la même raison (6 tâches mêlées).
