@@ -206,6 +206,18 @@ Chaque pas donne un chiffre avant tout code lourd. Les deux premiers ne dépende
   est une autre forme du même site du fichier. **Vrais commits, le bon endroit donné** : valeurs neuves produites à leur place Cortex 127 / 6 941
   (1,8 %), CommitPackFT 52 / 2 651 (2,0 %) — F4 0,9 et 1,7 % ; la valeur manquante est une chaîne, un attribut ou un nom neuf, et 89 % des valeurs
   neuves de Cortex sont hors de portée d'un trou (fonctions neuves entières).
+  **P3-c, les trois leviers désignés par P3-b, fait le 3 novembre** (`2026-11-03-plan-intelligence-p3c-volume-forme-valeur.md`,
+  `poc/pilote/code_trous_message.py`, `code_trous_traits.py`) : **(3) le message du commit** — des candidats tirés du message (chaînes `'order'`
+  pour « Use order in all sponsors view query », noms, versions, renommages « Rename column -> col ») remplissent les feuilles que le pilote laisse
+  vides et remplacent l'ancien nom d'un renommage, sans réentraîner : valeurs neuves produites CommitPackFT 52 → 84 / 2 651, trous entièrement
+  produits 24 → 55 ; Cortex 127 → 133 / 6 941 (message en français qui décrit le but ; 78 % des valeurs du message tombent dans un squelette faux) ;
+  les chaînes composées (préfixe des sœurs × jeton du message, `'bin/fuel-download'`) couvrent 5 + 6 valeurs, aucune produite. **(2) des traits sur
+  les candidats de forme** (fréquence au site, compte dans le fichier, même rang, succession C0, type C1) : un classement linéaire sur des trous
+  neufs ne gagne rien (54,6 → 54,8 % de forme juste pointée), le réseau réentraîné avec les traits non plus (arbre identique 27,5 / 22,9 contre 27,9 /
+  23,5) ; C1 ne couvre que 5 % des trous. **(1) le volume** — 1 000 000 de trous (les 435 246 de rang ≤ 3, puis 564 754 de rang 4 à 7), `g2m`
+  scindé, 2 époques : **arbre identique 32,3 / 27,3 % (cible ≥ 30 % au dev atteinte ; P3-b 27,9 / 23,5 ; 535 000 trous 29,2 / 24,7)**, squelette 53,5 /
+  50,8, forme juste pointée quand elle est proposée 56,3 → 61,7 % au dev, feuilles de portée à l'oracle 68,0 → 71,9 %, aucun écart train / dev, la
+  courbe monte encore ; vrais commits avec le message : Cortex **172** / 6 941 valeurs, 84 trous entièrement produits ; CommitPackFT **86** / 2 651, 56.
 - **P4 — hypothèse, tests, retour** `🔸` validé le 1ᵉʳ novembre, lancé : K versions par tâche, tests comme faits, rembobinage ; démonstrations de mutation et de
   réparation ; puis renforcement sur « tests verts ». Mesure : pytest vert sur les 84 commits de Cortex avec tests (plafond 54).
   **Volet environnement fait le 2 novembre** (`2026-11-01-plan-intelligence-p4-environnement.md`, `poc/reflexion/`, jeu `reflexion-v3`) :

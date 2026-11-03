@@ -2307,3 +2307,37 @@ Aucun branchement ne fait passer un pytest ni un arbre identique sur Cortex : l'
 message et du fichier). À essayer : le score du tuteur « où modifier » comme trait de la ligne d'état et un réentraînement (l'a priori seul
 gagne 4 points de bon endroit au `g2m`) ; l'ordre sans règle 5 combiné à l'a priori ; une règle de takalaya qui refuse à l'écriture un état qui
 ne s'analyse plus, au lieu d'une règle Python par forme d'erreur (§28.3 : 53 fichiers restants, 13 formes).
+
+# 29. PLAN-INTELLIGENCE P3-c : le volume, le choix de la forme, la valeur du message (3 novembre 2026) `✅` fait · rapport `docs/rapports-agents/2026-11-03-plan-intelligence-p3c-volume-forme-valeur.md`
+
+## 29.1 — De quoi on parle, sur un cas `✅`
+
+Le pilote de trous de P3-b (§27) refait un sous-arbre retiré d'une fonction en pointant une **forme** déjà écrite (son squelette), puis les
+**feuilles** (ses textes). Il fait 27,9 % d'arbres identiques au dev. P3-b désignait trois leviers : le **volume** (la courbe montait de 100 000 à
+300 000 trous), le **choix de la forme** (la forme juste proposée n'est pointée qu'une fois sur deux) et la **valeur** sur les vrais commits.
+Cas réel du troisième : le commit « Use order in all sponsors view query » insère `'order'` dans `order_by('packages', 'id')` ; le pilote pose la
+bonne forme (une chaîne) mais n'écrit rien, car `'order'` n'est que dans le message du commit, qu'il ne lit pas.
+
+## 29.2 — Ce qui est construit `✅`
+
+`code_trous_message.py` : les candidats du message (noms, chaînes dans les guillemets du fichier, nombres, versions, renommages « X -> Y » /
+« Y instead of X »), la feuille vide remplie (M2), le renommage appliqué (M4), la feuille pointée favorisée (M1, sans gain) ; sur le cas, M2 écrit
+`'order'`. `code_trous_traits.py` : les traits des candidats de forme (fréquence au site, compte dans le fichier, même rang, succession C0, type
+C1), un diagnostic par classement linéaire, le complément des démonstrations sans les refaire, la boucle fermée avec traits (crochet
+`apres_formes` de `jouer_trou_formes`), et le tirage du million (rang ≤ 3 puis rang 4 à 7).
+
+## 29.3 — Les mesures `✅`
+
+- **Volume** (`g2m` scindé ; arbre identique dev / test) : 300 000 trous 27,9 / 23,5 → 535 000 29,2 / 24,7 → **1 000 000 32,3 / 27,3** (cible
+  ≥ 30 % au dev atteinte) ; squelette 49,1 → 53,5 ; forme juste pointée quand elle est proposée 56,3 → 61,7 % ; aucun écart train / dev.
+- **Traits sur les formes** : rien (classement linéaire 54,6 → 54,8 % ; réentraîné 27,5 / 22,9). Le réseau a déjà appris ce que disent la
+  fréquence, le compte, le rang et la succession ; C1 ne couvre que 5 % des trous du corpus.
+- **Message du commit** (le bon endroit donné ; valeurs neuves produites) : CommitPackFT 52 → 84 / 2 651 (`g2m` 300 000) et 86 (`g2m` 1 000 000) ;
+  Cortex 127 → 133 / 6 941, et 172 avec le million. Trous de commit entièrement produits : Cortex 58 → 84, CommitPackFT 24 → 56.
+
+## 29.4 — Ce qui reste `⬜`
+
+Le million à 3 époques et le `g8m` sur le million (la courbe du volume monte encore ; à 300 000 la taille n'aidait pas). Le message comme nœuds
+appris du calque : il faut des démonstrations avec un message, que les trous de P3 n'ont pas (le réseau de P3-b ne pointe jamais un nœud de genre
+inconnu, M3). 78 % des valeurs que le message écrit tombent dans un trou au squelette faux : sur les commits, le squelette reste le premier
+maillon. Et 89 % des valeurs neuves de Cortex sont hors de portée d'un trou (fonctions neuves entières).
