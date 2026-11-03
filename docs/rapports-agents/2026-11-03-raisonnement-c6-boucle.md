@@ -213,3 +213,85 @@ Lecture : **chaque ajout de fonctions du corpus fait baisser le choix guidé sur
 l'affinage sur le style de MBPP en reprend une partie (52,8 %) sans revenir au niveau de base ; seules les démonstrations trouvées sur
 MBPP train (tour 0) ne font pas baisser (+0,2 point, dans le bruit). Même constat que C4 avec 1 886 fonctions courtes : le corpus
 n'écrit pas comme MBPP, et le réseau de 2,9 M partage sa capacité entre les deux styles.
+
+## 8. La courbe de validation (MBPP validation, 90 tâches, 1 000 programmes, premier vert, juge strict)
+
+La recherche est la même pour toutes les lignes (tuteur de l'énoncé + réseau, λ = 1, bornes de C3) ; seul le réseau change. Lecture
+de la ligne « base » : 11 tâches ont un vert dans les 1 000 premiers programmes, 8 ont un premier vert juste au juge strict.
+
+| réseau | données | verts | justes stricts à 10 / 100 / 1 000 | tâches justes |
+|---|---|---|---|---|
+| base | 356 démonstrations | 11 | 4 / 6 / **8** | 514, 517, 551, 565, 567, 569, 587, 600 |
+| tour 0 | + 47 trouvées (MBPP train) | 12 | 4 / 6 / **8** | les mêmes 8 |
+| tour 2, MBPP seul (`marcheur-code-c6-tour2-mbpp`) | + 62 trouvées sur MBPP train et variantes (dont 41 par I2), dédoublonnées | 12 | 4 / 6 / **8** | les mêmes 8 |
+| références + affinage (`marcheur-code-c6-tour1-references-affine`) | 4 031 puis affiné sur 403 | voir §8.1 | | |
+
+**La courbe est plate** : les mêmes 8 tâches à chaque tour ; seul leur rang bouge (MBPP 567 : 176ᵉ → 135ᵉ → 116ᵉ programme ; MBPP 551 :
+203ᵉ → 292ᵉ → 170ᵉ). Sur le test (mesures arrêtées, §3) : base 35, tour 0 33 ; morceaux du tour 1 et du tour 2 égaux à la base.
+
+## 9. Deux cas concrets
+
+### 9.1 Une tâche gagnée par la boucle : MBPP 62 (test, tour 0) — ce qui a changé dans le réseau
+
+« Write a python function to find smallest number in a list », `def smallest_num(xs):`. Le tour 0 la résout au 253ᵉ programme
+(`v1 = min(xs)` / `return v1`, juste au juge strict) ; la base ne la trouve pas dans les 1 000. Le programme rejoué pas par pas sous les
+trois réseaux (`boucle.py chemin`) : à 9 trous sur 10, l'option prise est au rang 1 de la recherche pour les trois. Le trou qui décide
+est le **nom appelé** de `⟨nom⟩(xs)` : le tuteur met `min` 5ᵉ ; la probabilité du réseau pour `min` passe de 1,4 % (base) à 1,7 %
+(tour 0), ce qui le fait passer du **12ᵉ au 8ᵉ rang** du score combiné — et la recherche ne garde que les **8** premiers noms à chaque
+trou (`COUPES`). Au tour 2 (MBPP seul), `min` revient au 10ᵉ rang (1,5 %) : la tâche serait de nouveau coupée. Le gain tient à 0,3 point
+de probabilité au bord de la coupe ; les démonstrations du tour 0 qui l'expliquent le plus directement sont MBPP 970 et 924
+(`min(x, y)`, `max(y, x)`) et MBPP 62 n'y figure pas (côté test).
+
+### 9.2 Une tâche jamais résolue : MBPP 557 (validation) — ce qui manque
+
+« Write a function to toggle characters case in a string », référence décomposée `v1 = string.swapcase()` / `return v1` (10 choix).
+Rangs de la référence sous la recherche (base / tour 2) : 9 trous au rang 1 à 4, mais l'**attribut** `swapcase` est au rang 54 sur 96
+chez le tuteur, **63 (base) et 62 (tour 2)** sous le score combiné — la recherche n'en garde que les 8 premiers. Aucun réseau de la boucle
+n'a vu « toggle » associé à `swapcase` (aucune démonstration de MBPP train ne l'écrit ; dans le corpus, `swapcase` est rare) : le choix
+appris ne peut pas monter une option que ses données ne contiennent pas. Ce qui la résoudrait : le calque des effets d'I1, qui trouve
+`A.swapcase()` en exécutant les méthodes de `str` sur les couples des tests (la sortie attendue est la chaîne aux casses inversées) —
+c'est une valeur, pas une fréquence.
+
+## 10. Lecture
+
+1. **La boucle ne fait pas monter MBPP** : base 35 → tour 0 33 sur le test ; 8 → 8 → 8 sur la validation ; choix guidé 53,9 → 54,0 →
+   53,3 %. Raison mesurée : la recherche ne trouve sur MBPP train presque rien que les références décomposées ne contenaient déjà (tour
+   0 : 4 tâches nouvelles sur 32 ; I2 : 1 sur 43 ; variantes : 0). Le réseau voit les mêmes programmes une seconde fois.
+2. **Le volume venu du corpus dilue le style de MBPP** : 3 535 références de fonctions du corpus (décision de l'utilisateur) font baisser
+   le choix guidé de 1,8 point ; l'affinage en reprend 0,7. Même constat que C4 avec 1 886 fonctions courtes.
+3. **Ce que la recherche apporte, elle l'apporte au moment de répondre** : I2 + I1 trouvent 43 justes sur MBPP train (contre 32) et 46
+   sur MBPP test (I2) — mais ce gain ne passe pas dans le réseau par imitation : ce que I2 trouve en plus est surtout ce que la référence
+   contenait déjà, et ce qui manque (MBPP 557 : `swapcase`) est une option mal rangée que les données ne montrent jamais.
+4. **La tête de valeur** apprend peu (aire ROC 0,62 sur des préfixes de 32 tâches) ; non mesurée dans la recherche.
+
+## 11. Non fait
+
+- Courbe sur MBPP test au-delà du tour 0 (arrêtée par la règle de 20 h 45) ; HumanEval en contrôle (idem).
+- La tête de valeur dans la recherche à budget égal (μ, coupe) : codée (`--valeur --mu --coupe`), testée (logits identiques au réseau),
+  non mesurée — l'aire ROC de 0,62 ne la justifiait pas avant la passe.
+- Le tour 2 sur toutes les références avec les démonstrations d'I2 (`marcheur-code-c6-tour2` avec `--references`) : arrêté à la 3ᵉ
+  époque sur 15 (choix guidé 51,2 %, sous la base) au profit de la variante MBPP seul.
+- La recherche d'I2 sur les 1 332 fonctions de la fabrique dont la référence sort des listes (ce que la boucle pourrait ajouter « en
+  plus » des références) ; les traces de valeurs par ligne d'I7 comme cible du marcheur (pas encore poussées à 23 h).
+- La relecture des rejets du juge strict sur les nouvelles réponses (la colonne « corrigé par la lecture » n'utilise que la liste de C4c).
+
+## 12. À takalaya
+
+- Le rang d'une option dans la liste coupée décide de tout (MBPP 62 : 12ᵉ → 8ᵉ) : une coupe par masse de probabilité plutôt qu'à un
+  nombre fixe d'options par sorte serait une lecture « les options du nœud jusqu'à 95 % de la masse » à exposer côté listes.
+- Les attributs d'un type (`str.swapcase`) devraient porter leurs effets (I1) comme faits du nœud de méthode, lisibles au trou
+  d'attribut, au lieu d'une fréquence de corpus.
+
+## 13. Fichiers, commandes, commits
+
+- Code : `poc/code_sachable/boucle.py` (`RechercheBoucle` : « tous les verts », rouges échantillonnés, tête de valeur dans le même
+  passage ; `rejouer` ; collecte avec juge strict, critique de C4c pour le corpus, I2 + I1 (`--i2`), fonctions apprises d'I3
+  (`--appris`) ; `preparer_tranches` (fabrique par profondeur, garde contre la fuite) ; `decomposer_references` ; `entrainer_tour`
+  (dédoublonnage par tâche d'origine, `--references`, `--mbpp-seul`) ; `affiner` ; tête de valeur ; `comparer`, `chemin`, `fusionner`).
+  Test : `poc/tests/test_raisonnement_boucle.py` (3 tests).
+- Commandes (depuis `poc/`, `./lancer.sh --fils-libres ../.venv/bin/python -m code_sachable.boucle …`) : `collecter --tour 0 --cotes
+  train` ; `collecter --tour 2 --i2 --cotes train` ; `tranches` ; `references --jeu fabrique|corpus-court` ; `entrainer --tour k
+  [--references] [--mbpp-seul] [--nom …]` ; `affiner --tour 1 --depart … --nom …` ; `mesurer --tour k --cotes validation --modele …` ;
+  `valeur-prefixes --tour 0` ; `valeur-entrainer …` ; `chemin --id mbpp/62 --fichier … --modeles …`.
+- Données : `poc/data/raisonnement/c6-boucle/` (`tour0/`, `tour1/`, `tour2/` : collectes, démonstrations, mesures ; `references/` ;
+  `fabrique-tranches.jsonl.gz`) ; modèles `poc/data/modeles/marcheur-code-c6-*.pt`, `valeur-c6-tour2.pt`.
