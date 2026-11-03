@@ -817,6 +817,44 @@ def entrainer_tour(tour: int, epoques: int = 30, avec_references: bool = False, 
     return nom
 
 
+def affiner(tour: int, depart: str, nom: str, epoques: int = 10, lr: float = 1e-4) -> str:
+    """Pré-entraîné puis affiné : part du réseau `depart` (entraîné sur toutes les références, corpus compris) et le réentraîne
+    `epoques` passages, à un pas d'apprentissage 5 fois plus petit, sur les seules démonstrations au style de MBPP : les références de
+    MBPP train décomposées par C4 suite, les 72 du jeu du corpus de C2, et les démonstrations de la boucle trouvées sur MBPP train et ses
+    variantes (tours 0..k, dédoublonnées par tâche d'origine). Pourquoi : les 3 535 fonctions du corpus ajoutées font baisser le choix
+    guidé sur MBPP validation (53,9 → 52,1 %, comme en C4 : le corpus n'écrit pas comme MBPP)."""
+    import code_sachable.entrainer as E
+    from code_sachable.entrainer import appareil, charger
+    trouvees = demos_des_tours(tour)
+    verifier_sans_fuite(trouvees)
+    filtre = DOSSIER / f"tour{tour}" / "demos-mbpp-affinage.jsonl"
+    groupes: dict = {}
+    for f in trouvees:
+        for l in open(f, encoding="utf-8"):
+            d = json.loads(l)
+            if d["jeu"] in ("mbpp-full", "i4-mbpp-variante"):
+                groupes.setdefault(d.get("origine") or d["id"], []).append(d)
+    with filtre.open("w", encoding="utf-8") as g:
+        for cle in sorted(groupes):
+            vus = set()
+            for d in sorted(groupes[cle], key=lambda d: (len(d["pas"]), d["id"])):
+                if d["programme"] in vus or len(vus) >= PAR_ORIGINE_DEMOS:
+                    continue
+                vus.add(d["programme"])
+                g.write(json.dumps(d, ensure_ascii=False) + "\n")
+    dev = appareil()
+    init = charger(depart, dev)
+    init.train()
+    ancien = E.Marcheur
+    E.Marcheur = lambda **kw: init               # `imiter` construit son réseau par `Marcheur(...)` : il reçoit celui de départ
+    try:
+        E.imiter(argparse.Namespace(nom=nom, demos=DEMOS_DE_BASE + [str(filtre)], d=160, couches=4, epoques=epoques, lot=32, lr=lr,
+                                    graine=0, sans_tuteur=False, deja_ecrit="locaux", anonyme=True))
+    finally:
+        E.Marcheur = ancien
+    return nom
+
+
 # ═══════════════════════════════ 6. la courbe ═══════════════════════════════
 
 def courbe() -> list[dict]:
@@ -1180,6 +1218,12 @@ def main() -> None:
     x.add_argument("--epoques", type=int, default=30)
     x.add_argument("--references", action="store_true", help="ajouter les références décomposées directement (`references`)")
     x.add_argument("--nom", default=None)
+    x = sous.add_parser("affiner")
+    x.add_argument("--tour", type=int, required=True)
+    x.add_argument("--depart", required=True)
+    x.add_argument("--nom", required=True)
+    x.add_argument("--epoques", type=int, default=10)
+    x.add_argument("--lr", type=float, default=1e-4)
     x = sous.add_parser("references")
     x.add_argument("--jeu", choices=("fabrique", "corpus-court"), required=True)
     x.add_argument("--part", default=None)
@@ -1220,6 +1264,8 @@ def main() -> None:
         lancer(a, a["sortie"] or f"mesure-{a['jeu']}-{'+'.join(a['cotes'])}-b{a['budget']}")
     elif c == "entrainer":
         entrainer_tour(a["tour"], a["epoques"], a["references"], a["nom"])
+    elif c == "affiner":
+        affiner(a["tour"], a["depart"], a["nom"], a["epoques"], a["lr"])
     elif c == "references":
         decomposer_references(a["jeu"], a["part"])
     elif c == "tranches":
