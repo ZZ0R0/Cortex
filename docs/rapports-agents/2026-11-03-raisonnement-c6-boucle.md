@@ -73,3 +73,33 @@ les 1 000 premiers programmes ; le premier vert est juste au juge strict pour 29
 
 Réentraîné de zéro sur 403 démonstrations d'entraînement (356 de base + 47), même graine, 30 époques (meilleure : 14ᵉ). Choix guidé
 (part des pas où l'option de rang 1 du réseau est celle de la référence) : MBPP validation 53,85 → 54,04 %, MBPP test 51,82 → 52,17 %.
+
+## 2. Tour 1
+
+### 2.1 MBPP train non résolu et variantes de la fabrique (réseau du tour 0, 300 programmes, 10 verts au plus, 1 ouvrier, 78 min)
+
+Les tâches : les 340 tâches de MBPP train sans juste au tour 0, et une variante par tâche d'origine de la fabrique I4 (334 variantes :
+même énoncé et même référence que la tâche de MBPP train, d'autres tests ; la tâche d'origine est retirée des comptes du tuteur).
+Résultat : **0 des 340 tâches de MBPP train non résolues ne l'est au tour 1** ; 20 variantes ont un vert juste (MBPP 703 v0
+`return x in d`, MBPP 857 v0 `[list(v1) for v1 in list1]`, MBPP 970 v0 `v1 = min(x - 0, y)`), toutes d'une tâche d'origine déjà
+résolue au tour 0. Une fois dédoublonnées par tâche d'origine (au plus 2 démonstrations par origine, programmes distincts), les 72
+démonstrations des tours 0 et 1 se réduisent aux mêmes 47 qu'au tour 0 : **les variantes n'apportent rien** (le réseau entraîné sur la
+même donnée redonne le même choix guidé à 0,5 point près ; modèle gardé sous `marcheur-code-c6-tour1-variantes-seules`, non mesuré sur test).
+Lecture : sur MBPP train, la recherche à 300 programmes avec le réseau du tour 0 ne trouve rien de neuf ; ce qui est trouvable l'a été au
+tour 0. Le tour 1 est donc complété par des tâches nouvelles : les fonctions du corpus (§2.2).
+
+### 2.2 Les fonctions du corpus (fabrique I4 ; réseau du tour 0, 300 programmes, 1 ouvrier, 29 min)
+
+Une tâche du corpus est une fonction pure tirée d'un fichier du côté train (bibliothèque standard, paquets tiers, CommitPackFT train),
+exécutée sur des entrées tirées : énoncé = première phrase de sa docstring ou son nom découpé (« np sum »), trois assertions visibles,
+la table d'oracle de la fabrique pour le juge strict. Les 450 plus faciles (une sur deux dans l'ordre de profondeur, profondeur 4 à 10).
+Réserve de la fabrique : le domaine tiré est parfois trop étroit (`return v * 1000` jugé juste parce que seuls des entiers ont été tirés)
+— chaque juste du corpus passe donc aussi au **critique de C4c** (régression logistique sur 16 traits lus sans la référence : sorte des
+valeurs rendues, exceptions, accord avec les autres verts, littéraux pris aux tests…) et n'est gardé que si sa probabilité d'être juste
+est ≥ 0,5.
+
+Résultat : 104 tâches avec un vert, premier vert juste au juge strict pour 79, au moins un juste pour 83 ; 255 verts justes, 101 notés
+par le critique (les plus courts, jusqu'à la démonstration retenue), **8 refusés** ; **93 démonstrations sur 83 fonctions**. Exemples
+tirés au hasard : `npSum(a, b)` → `return b + a` ; `list_intersection(list1, list2)` → `[v1 for v1 in list1 if v1 in list2]` ;
+`reverse(seq)` → `seq.reverse()` / `return seq` ; `_make_float(string)` → `return float(string)` ; `_print_Float(expr)` →
+`return repr(float(expr))`. Ce sont des corps courts : la recherche y réussit 18 % (83 / 450) contre 9 % (32 / 372) sur MBPP train.

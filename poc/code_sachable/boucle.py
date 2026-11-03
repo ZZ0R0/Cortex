@@ -558,7 +558,7 @@ def charger_taches(a: dict) -> list[dict]:
                 if vues[o] > a.get("par_origine", 2):
                     continue
             garde.append(t)
-        taches += garde[:: a.get("pas_fabrique", 1)][: a.get("limite_fabrique")]
+        taches += garde[a.get("debut_fabrique", 0):: a.get("pas_fabrique", 1)][: a.get("limite_fabrique")]
     if a.get("ids"):
         garder = set(a["ids"])
         taches = [t for t in taches if t["id"] in garder]
@@ -989,6 +989,7 @@ def main() -> None:
         x.add_argument("--par-origine", type=int, default=2)
         x.add_argument("--jeux-fabrique", nargs="*", default=None, help="i4-corpus, i4-mbpp-variante (défaut : les deux)")
         x.add_argument("--pas-fabrique", type=int, default=1)
+        x.add_argument("--debut-fabrique", type=int, default=0, help="première tâche (dans l'ordre de difficulté) avant le pas")
         x.add_argument("--verts-max", type=int, default=40)
         x.add_argument("--demos-max", type=int, default=2)
         x.add_argument("--sauf-resolues", action="store_true", help="collecter : sauter les tâches déjà résolues aux tours d'avant")
