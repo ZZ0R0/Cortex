@@ -575,6 +575,13 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    100 / ∞** (l'équivalent des 91,8 % de 2Wiki ; HumanEval 84,1 % à ∞) ; ce qui manque à ∞ : un littéral (regex, constantes). Solveur sans
    réseau (meilleur d'abord dans les listes, 524 programmes / s) : 10 000 programmes → 73 verts, **38 justes par différence (7,6 %)** ; sans
    l'ordre des tuteurs 0 programme complet. Démonstrations du solveur sur MBPP train : 23 justes seulement (corps d'1–2 instructions).
+   **Réessai filtré par les tests, fait (3 novembre ; `2026-11-02-plan-reflexion-k-essais-commits.md`, PLAN-REFLEXION §26 ; `code_kessais.py`,
+   `code_critique.py`)** : idée de l'utilisateur (réessayer jusqu'à ce que le filtre tranche). **Cortex : 0 / 84 pytest, 0 / 100 arbre
+   identique à K = 1, 2, 4, 8** (borne : 7 fichiers sur 331 ont toutes leurs valeurs pointables ; les 114 filtres verts sont des fichiers que
+   les tests ne lisent pas). **CommitPackFT ≤ 40 ops, g2m T 0,7 : 5 (sans tirage) → 11 justes à K = 8 avec la règle « filtre puis plus forte
+   probabilité » ; un filtre exact en garderait 18** ; le filtre « compile » ne sépare rien (1 912 coïncidences sur 1 923). Critique appris
+   (7 041 paramètres) : ne bat pas la règle (15 contre 18). Conclusion : produire des essais justes (valeurs composées comme `'bin/' +
+   'fuel-download'`, noms neufs), plus choisir entre eux.
    C0 + C1 quand le type est connu (35–47 % des cas) : attestés puis type 43,8 / 79,9 / 87,8 % (type seul sans ordre 4,2 / 20,1 / 58,8).
    **M1 et M2 mesurés
    (`2026-11-01-mesures-couverture-familles.md`, `poc/mesures/couverture_code.py`, `familles_commits.py`, 9 tests)** : valeurs neuves
