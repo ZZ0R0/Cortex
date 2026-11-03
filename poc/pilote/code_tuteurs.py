@@ -19,8 +19,8 @@ tuteur, chacune derrière une option :
    message est le nom d'un nœud de la portée, un littéral du message a la forme d'un littéral de la portée, l'a priori par sorte et
    taille). Aux décisions qui choisissent où aller — la cible d'`ouvrir_sous_tâche` et la partie lue du fichier (`lire #fichier corps#k`)
    — le score du réseau reçoit λ · log(U · p(portée)) (p = la distribution du tuteur sur les U portées : 0 pour une portée moyenne) ; le
-   réseau n'est pas réentraîné (produit d'experts, technique 3). Exemple : « Change version number to '1.0.3' » sur `setup.py` → la
-   portée `<module>` (l'appel `setup(…, version='1.0.0')`) reçoit +0,69 · λ, il n'y en a que deux.
+   réseau n'est pas réentraîné (produit d'experts, technique 3). Exemple (Cortex, `9de0e41`, `poc/intellect/sans_modele.py`, « Phase 5 :
+   questions sans ambiguïté et avec sujet… ») : 5 portées, la classe `Repondeur` reçoit +1,52 · λ, la fonction `evaluer` −1,71 · λ.
 
 3. **Les tuteurs exacts de G1 comme masque** — `MasqueG1` (technique 4, propagation de contraintes : appliquée avant tout score). Les
    candidats qu'une règle exacte exclut sortent du masque :
@@ -165,9 +165,9 @@ class PrioriOuModifier:
     """À quoi ça sert : ajouter au score du réseau, aux décisions qui choisissent l'endroit, λ · log(U · p) où p est la probabilité que
     le tuteur du cas 11 donne à la portée du candidat (U portées dans le fichier : une portée moyenne ne bouge pas).
 
-    Exemple : `PrioriOuModifier(1.0)` ; sur `setup.py` (« Change version number to '1.0.3' »), scores du tuteur `<module>` 7,0 et une
-    fonction −1,8 → p = (0,9998 ; 0,0002) → ajouts +0,69 et −7,8 ; au pas `ouvrir_sous_tâche modifier_portée #?`, le fichier (portée
-    `<module>`) gagne 0,69 · λ.
+    Exemple : `PrioriOuModifier(1.0)` ; sur `poc/intellect/sans_modele.py` (commit `9de0e41`), scores du tuteur `Repondeur` 7,48,
+    `main` 4,56, `evaluer` 4,25, `<module>` 1,17, `normaliser` −0,85 → ajouts +1,52, −1,40, −1,71, −4,79, −6,82 ; au pas
+    `ouvrir_sous_tâche modifier_portée #?`, la classe `Repondeur` gagne 1,52 · λ. Un fichier d'une seule portée (`setup.py`) : ajout 0.
 
     Ce qu'elle fait : une fois par tâche (gardé sur l'environnement), découpe le texte d'avant en portées (`unites_du_texte`, grain
     « portée »), les note (`TuteurOuModifier`), relie chaque fonction ou classe de premier niveau du fichier (une partie `corps#k` du

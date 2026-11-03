@@ -119,7 +119,34 @@ sans réentraînement. `code_commits_boucle --priori-lambda λ`.
 62,9 %), faible 410 → 413, non triviaux 4 → 4, ne compile pas 30 → 29 ; 9 120 décisions jugées, **189 choix changés**. Les fichiers de
 CommitPackFT ont 2 portées en médiane : le tuteur y a peu à départager.
 
-(λ = 3 et Cortex à suivre)
+λ = 3 sur un échantillon régulier de 200 fichiers du dev (le même pour les trois, `--limite 200`) : bon endroit 179 (λ = 0, c3) → 182
+(λ = 1) → **184** (λ = 3), bonne fonction 118 → 121 → **126**, faible 151 → 154 → 157, ne compile pas 6 → 4 → 4, non triviaux 1 · 1 · 1 ; 407
+choix changés sur 3 960 décisions jugées. **λ retenu : 3.**
+
+**Cortex (331 fichiers), sans réentraînement.**
+
+| `g2m` | c3 (λ = 0) | λ = 1 | λ = 3 |
+|---|---|---|---|
+| bon endroit (dev · test) | 38,4 · 44,7 % | 42,4 · 45,9 % | **43,6 · 49,7 %** |
+| bonne fonction | 22,7 · 28,9 % | **27,3 · 30,8 %** | 28,5 · 27,0 % |
+| faible | 84,3 · 86,2 % | 89,5 · 84,9 % | 87,8 · 85,5 % |
+| ne compile pas · nom non lié | 8 · 79 | 8 · 77 | 10 · 88 |
+| choix changés / décisions jugées | — | 370 / 1 876 | 334 / 1 363 |
+| pytest / 84 · arbre identique / 100 | 0 · 0 | 0 · 0 | 0 · 0 |
+
+Fichier par fichier (λ = 1 contre c3) : bon endroit 34 gagnés, 25 perdus ; bonne fonction 30 gagnés, 19 perdus.
+
+**Cas concret — `commit:9de0e41:poc/intellect/sans_modele.py`.** Liste du tuteur : `Repondeur` 7,48, `main` 4,56, `evaluer` 4,25, `<module>`
+1,17, `normaliser` −0,85 (U = 5 portées ; ajouts log(U · p) : `Repondeur` +1,52, `main` −1,40, `evaluer` −1,71, `<module>` −4,79, chacun
+multiplié par λ). c3 : `lire #2378 corps#30` → `ouvrir_sous_tâche
+modifier_portée #3713 partie=evaluer` (la mauvaise fonction). λ = 1 : `lire #2378 corps#26` → `ouvrir_sous_tâche modifier_portée #2549
+partie=Repondeur` — le bon endroit ; ce qui y est écrit ensuite ne touche toujours pas les lignes que la référence change (bonne fonction
+fausse).
+
+**Lecture.** L'a priori fait ce qu'on lui demande là où le réseau hésite : +4 à +5 points de bon endroit au `g2m` sur Cortex, sans rien
+casser, et +2 à +4 points sur CommitPackFT dev. Il ne rattrape pas le `g04m` c3 (78,5 · 81,8 %) : le tuteur seul met une portée de la
+référence en tête dans 36 % des fichiers de Cortex, et le réseau garde la main (370 choix changés sur 1 876). Le pas suivant décidé par la
+consigne — le score du tuteur comme trait de la ligne d'état et un réentraînement — n'est pas fait (§5).
 
 ## 3. Branchement 3 — les tuteurs exacts de G1 comme masque
 
@@ -207,6 +234,10 @@ pointé dans un `from … import` : la règle de la clé `nom` d'un `nom_import�
 a disparu par un `remplacer` de l'instruction entière (la règle `bloc` ne garde que `délier`), `DOSSIER_PREDICTIONS = lecteur appris :` (le
 texte d'un commentaire placé comme expression), `'1' = '1'`. Chacune demande sa règle ; la liste est longue parce que la grammaire de Python
 n'est pas dans le schéma de takalaya : la règle `vers` du rôle `nom` admet 24 types, celle de `cible` aussi.
+
+**CommitPackFT dev (544 fichiers, `g04m` c3, masque v3).** Ne compile pas **125 → 109**, lit un nom non lié **81 → 50**, faible 71,9 → 74,8 %,
+bon endroit 87,1 → 88,2 %, bonne fonction 75,4 → 76,8 %, non triviaux 0 → 0, refusées 0 → 1 ; 23 880 décisions touchées par `grammaire`,
+14 483 par `lié`, 83 par `bloc`, 109 par `appels`, 1 677 listes qui auraient été vidées (gardées).
 
 **Lecture.** Les règles exactes de G1 font ce qu'elles disent sur ce qu'elles visent : « lit un nom non lié » baisse d'un tiers au `g04m`
 (111 → 73–76) et des trois quarts au `g2m` (79 → 21–25), sans perte sur la conduite (faible, bon endroit, bonne fonction à ±2 points). Mais
