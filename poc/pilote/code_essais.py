@@ -506,8 +506,25 @@ def installer_le_suivi(env) -> SuiviDesEssais:
 
 # ═══════════════════════════════ l'état et le constructeur pour ces traits ═══════════════════════════════
 
+TRAITS_DE_LA_REPARATION = frozenset({TRAIT, TRAIT_RATES})
+
+
+def traits_de_la_tache(env, traits: frozenset) -> frozenset:
+    """Les traits de l'ÉTAT valent seulement pour la famille dont les démonstrations les portent : la réparation (`essais-v3`, `essais-v4`).
+    Les autres familles sont apprises sur les démonstrations de F3 (`code-v3-graphe`), faites sans `notes_pointables` ni `essais_rates` :
+    en boucle fermée, leur état doit être celui de F3. Sans ce filtre, une note `ancien=assertion_de_d1899 nouveau=…` d'une tâche de
+    remplacement recevait des arêtes `même_valeur` que ses démonstrations n'avaient pas (4 à 8 arêtes de plus par pas, relevé du 3 novembre)
+    et le pilote corrigé sortait du chemin dès la première écriture (remplacement 0 / 33). Les masques (`masque_essais_rates`,
+    `rendre_sur_vert`) restent : ce sont des règles, pas des lignes de l'état."""
+    if env.tache.get("famille") == "réparation":
+        return traits
+    return frozenset(t for t in traits if t not in TRAITS_DE_LA_REPARATION)
+
+
 def etat_de_essais(env, obs: dict, vocabulaire, jetons, traits: frozenset):
-    """`EtatGrapheEssais` avec le trait `notes_pointables` ; sinon l'état de F2 / F3 (`code_graphe.etat_de`)."""
+    """`EtatGrapheEssais` avec le trait `notes_pointables` ; sinon l'état de F2 / F3 (`code_graphe.etat_de`). Les traits passent d'abord
+    par `traits_de_la_tache`."""
+    traits = traits_de_la_tache(env, frozenset(traits))
     if TRAIT in traits:
         return EtatGrapheEssais(env, obs, vocabulaire, jetons, traits)
     from pilote.code_graphe import etat_de

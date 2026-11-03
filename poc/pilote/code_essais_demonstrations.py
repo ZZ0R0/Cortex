@@ -52,7 +52,8 @@ def jouer(tache: dict) -> bytes:
     erreur, bilan = None, None
     debut = time.perf_counter()
     try:
-        bilan = solveur_reparation_bruite(rec, tache, part=E.get("part", 0.5), essais_faux_max=E.get("essais_faux", 1))
+        bilan = solveur_reparation_bruite(rec, tache, part=E.get("part", 0.5), essais_faux_max=E.get("essais_faux", 1),
+                                          noter_l_essai_faux=E.get("noter_l_essai_faux", False))
     except Exception as e:  # noqa: BLE001 — compté
         erreur = f"{type(e).__name__}: {str(e)[:200]}"
     finally:
@@ -75,6 +76,8 @@ def main() -> None:
     parser.add_argument("--splits", default="train,dev")
     parser.add_argument("--part", type=float, default=0.5, help="part des tâches jouées avec un essai faux d'abord")
     parser.add_argument("--essais-faux", type=int, default=1, help="essais faux avant le juste, sur une tâche bruitée")
+    parser.add_argument("--noter-l-essai-faux", action="store_true", help="(a') l'essai faux note sa valeur (fausse) avant d'écrire")
+    parser.add_argument("--garder-les-echecs", action="store_true", help="garder les tâches que le solveur rate (défaut : écartées, (a'))")
     parser.add_argument("--traits", default="corrigés", help="« corrigés » (TRAITS_CORRIGES : essais ratés en faits, leur masque, rendre sur vert) "
                         "ou « p5 » (TRAITS, les démonstrations essais-v3)")
     parser.add_argument("--base", type=Path, default=CD.DOSSIER.with_name("code-v3-graphe"), help="les démonstrations F3, dont le vocabulaire")
@@ -89,7 +92,7 @@ def main() -> None:
     from pilote.code_etat import Vocabulaire
     CD._ETAT["vocabulaire"] = vocabulaire_etendu(Vocabulaire.lire(arguments.base / "vocabulaire.json"))
     traits = TRAITS_CORRIGES if arguments.traits == "corrigés" else TRAITS
-    CD._ETAT.update(traits=traits, part=arguments.part, essais_faux=arguments.essais_faux)
+    CD._ETAT.update(traits=traits, part=arguments.part, essais_faux=arguments.essais_faux, noter_l_essai_faux=arguments.noter_l_essai_faux)
     if arguments.limite:
         taches = taches[:: max(1, len(taches) // arguments.limite)][:arguments.limite]
     print(f"{len(taches)} tâches de réparation ; préparation {time.perf_counter() - debut:.0f} s ; {len(CD._ETAT['vocabulaire'].symboles)} symboles",
@@ -118,6 +121,9 @@ def main() -> None:
                 continue
             if t["verdict"] != "fait":
                 bilan["échecs du solveur"] += 1
+                if not arguments.garder_les_echecs:          # (a') : ils montrent « test rouge après une note → rendre échec »
+                    bilan["écartées : échec du solveur"] += 1
+                    continue
             bilan["bruitées"] += bool(b.get("bruitée"))
             bilan["à ≥ 2 essais"] += (t.get("essais") or 0) >= 2
             longueurs["bruitée" if b.get("bruitée") else "non bruitée"].append(len(t["actions"]))

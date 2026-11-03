@@ -339,7 +339,122 @@ l. 1246) : les faits du nouvel essai sont ceux du calque au pas suivant (la fen�
 
 (mesures : réparation avec 1, 2, 3 essais ; coût du pas et par tâche)
 
-## 5. Le journal du travail
+## 5. Les corrections du recul (soir du 2 novembre)
+
+Les trois causes du §3.2 et le défaut d'exécution, chacun corrigé derrière une option ou un trait, avec un test
+(`tests/test_pilote_code_essais.py`, `test_a_…` à `test_d_…`). Un **trait** est un nom rangé avec les démonstrations et le modèle
+(`traits.json`) : l'état et le constructeur du pilote lisent ces noms pour savoir quoi construire ; `TRAITS_CORRIGES` = les traits de P5
+plus `essais_rates`, `masque_essais_rates`, `rendre_sur_vert`. Un **masque** est la liste des choix que le constructeur propose au réseau à
+une décision : un choix retiré du masque ne peut pas être pris.
+
+### 5.1 — (a) l'essai faux sort de la perte (`code_essais_entrainer --sans-essai-faux`)
+
+Le solveur bruité pose `rec.essai_faux` pendant l'essai faux (`reflexion/solveur_bruite.py`) ; l'enregistreur l'écrit sur chaque pas
+(`"essai faux"`). Sont marqués : pour un « mauvais site », la descente vers ce site et les écritures ; pour une « mauvaise correction au bon
+site », les écritures seules (la descente est la juste). Ne sont PAS marqués : le `lancer_tests` rouge qui suit, la relecture de l'erreur,
+`rembobiner`, tout le second essai. Avec `--sans-essai-faux`, les pas marqués ne sont pas chargés (ni au train ni au dev) : la perte
+d'imitation ne contient plus « à cet état, écrire la valeur fausse ». Cas du §1.2 (le littéral `1` muté en `3`) : les deux pas
+`copier $1 #210975 texte=3` et `remplacer #210975 $1` sortent de la perte ; `lancer_tests` (échec), `lire #2147483696`, `rembobiner`, la note
+`texte=1` et l'essai juste restent. Sur l'essai de fumée (16 tâches), 33 pas marqués sur 267.
+
+### 5.2 — (b) l'essai raté devient un fait, et ne se refait plus (traits `essais_rates`, `masque_essais_rates`)
+
+`code_essais.SuiviDesEssais`, posé sur l'environnement par `installer_le_suivi` (qui enveloppe `env.agir` sur l'objet : le gel
+`c62cd72` n'est pas modifié), suit les écritures de l'essai en cours de chaque cadre. Quand `rembobiner` jette un essai dont le dernier
+`lancer_tests` était rouge, pour chaque `remplacer` et `renommer` de l'essai :
+- un fait `essai_raté{cible, valeur_écrite}` est écrit dans le calque du cadre, dans la version de la TÂCHE (comme `note` : `rembobiner`
+  ne l'efface pas) ; le type et le rôle `valeur_écrite` sont déclarés dans `schéma:réflexion` au premier usage (données) ;
+- dans le calque de travail du pilote, le fait est une ligne (type `essai_raté`, texte = la valeur écrite, ex. « texte=1 »), avec une arête
+  `essai_raté` du but du cadre vers lui et de lui vers le nœud visé, et des arêtes `même_valeur` vers les nœuds qui portent cette valeur ;
+- la clé de l'écriture entre dans les clés bloquées du cadre. La **clé** d'une écriture est la suite de choix qui la construit
+  (`code_etat.cles_de_l_action` : `copier $1 #261344 texte=1` → nœud #261344, attribut `texte`, valeur `1`, FIN), où un nœud créé dans
+  l'essai (`$k`) est remplacé par la clé de l'opération qui l'a créé (les ids `$k` reviennent après `rembobiner`). Le masque
+  (`ConstructeurEssais._sans_les_ecritures_ratees`) retire un candidat quand, avec lui, l'opération en cours aurait exactement la clé d'une
+  écriture ratée (à FIN près) ; s'il ne restait aucun candidat, rien n'est retiré.
+
+Ce qui est bloqué : le `remplacer` entier (cible + ce que son `$k` porte), le `renommer` (nœud + nom), et le `copier` qui a produit la valeur
+quand il copiait la cible elle-même en changeant quelque chose. Une copie SANS changement n'est pas bloquée : elle sert souvent de partie à un
+nœud créé (`copier $4 #210061`, puis `créer $5 opération_unaire opérande:$4 opérateur=not` — essai de fumée, une condition niée à remettre).
+
+Cas réel (P5 `g04m`, `interface_generative.py:valeur_normalisee:71:condition_niée:3721`) : `copier $1 #261344 texte=1`, `remplacer #261344
+$1`, tests rouges, `rembobiner` → fait `essai_raté{#261344, « texte=1 »}` ; au second essai, à la décision « valeur » de `copier $k #261344
+texte=…`, le candidat `1` n'est plus proposé. Chez F3 `g2m` (§3.3), `renommer $2 #119640 titre` refait cinq fois aurait été arrêté au
+second : la valeur `titre` du `renommer` de #119640 est bloquée.
+
+### 5.3 — (c) `rendre fait` seulement après un test vert (trait `rendre_sur_vert`)
+
+Dans une tâche de réparation, à la racine, le candidat « fait » de `rendre` n'est proposé que si le dernier `lancer_tests` du cadre est
+vert et qu'aucune écriture ni `rembobiner` ne l'a suivi (`dernier_test_vert`, lu dans les faits `retour` du calque). Exemple : […,
+`lancer_tests` → échec, `rembobiner`] → seul « échec » est proposé ; […, `lancer_tests` → ok, `essayer`] → « fait » et « échec ». Une tâche
+peut encore être rendue « fait » à tort quand les tests passent sur une correction fausse (essai de fumée : `opérateur=and` écrit sur une
+autre opération booléenne, tests verts, texte d'origine non retrouvé) : c'est une coïncidence des tests, pas de la règle.
+
+### 5.4 — (d) la cible d'une note n'est jamais un nœud neuf (toujours actif)
+
+Les 30 « noeud inexistant » de P5 `g04m` sont tous dans `noter` (pile relevée par la nouvelle clé `pile de l'exception` de
+`code_boucle.episode`, rejouée sur 6 des 30 tâches) : le pilote note une valeur sur un `$k` créé dans l'essai (`lire #2164260870` puis
+`noter … #2164260870`) ; le Journal du gel écrit la note dans la version de la tâche, où ce nœud de la version du CODE n'existe pas. Le
+branchement D155 n'aide pas ici : sa correction (`env.morts`, D159, et `action_noter` qui rend une erreur) est dans l'environnement VIVANT,
+et le jeu v3 tourne dans le gel. Correction côté pilote : quand le module takalaya n'a pas `version_dead_parts` (le module du gel, celui du
+`.venv`), le constructeur retire de la décision « cible » de `noter` tout nœud d'id ≥ au premier id de version (`_cible_neuve`) ; avec le
+module D159, rien n'est retiré.
+
+### 5.5 — Première mesure : démonstrations `essais-v4`, `g04m` aucun corrigé (3 novembre, 00 h 08 → 02 h 15)
+
+Les démonstrations `essais-v4` (6 ouvriers, 7 731 s) : les mêmes 2 042 réparations qu'`essais-v3`, avec les traits corrigés ; 1 002 essais
+ratés devenus faits (0 refusé par takalaya) ; 3 083 pas marqués « essai faux » sur 31 540 ; 293 pas exclus (0,9 %, comme v3 : aucun
+par les masques). Quatre modèles entraînés avec `--sans-essai-faux` (10 époques) : imitation de la réparation 91,7 % (`g04m` aucun), 90,1
+(`g04m` plafond), 93,4 (`g2m` aucun), 92,4 (`g2m` plafond) — contre 87,4 à 89,4 en P5 : les pas retirés étaient les moins prévisibles.
+
+**Boucle fermée `g04m` aucun corrigé** (1 041 tâches, 6 ouvriers, 4 520 s) :
+
+| | P5 `g04m` aucun | corrigé (a)(b)(c)(d) | F3 `g04m` |
+|---|---|---|---|
+| réparation | 145 / 673 | **115 / 673** | 124 |
+| tests verts au premier essai | 95 | **129** | 132 |
+| réussies après un essai raté | 68 | **0** | 0 |
+| après le premier essai rouge : `rembobiner`, `rendre` | 138 | **435** | — |
+| seconds essais identiques au premier | 94 / 434 | **5 / 82** | 2 / 3 |
+| borne de 1 500 pas | 57 | **10** | 43 |
+| « rendu fait » à tort | 99 | **17** | 8 |
+| exceptions (réparation) | 26 | **1** | 2 |
+| faute | 43 / 82 | 34 / 82 | 36 |
+| ordre | 1 / 15 | 2 / 15 | 8 |
+
+Les corrections (b), (c), (d) font ce qu'elles visent : les seconds essais identiques tombent de 94 à 5, la borne de 57 à 10, les rendus
+faits à tort de 99 à 17, les exceptions de 26 à 1 (les 5 230 essais ratés de la boucle sont devenus des faits ; le masque a retiré des
+candidats 27 383 fois, dont 26 559 dans des `renommer`). La correction (a) aussi : le premier essai est vert 129 fois au lieu de 95. **Mais le
+pilote ne fait plus de second essai : après son premier test rouge, il jette l'essai et rend « échec » (435 réparations sur 673).**
+
+**Pourquoi (lu dans les démonstrations).** Dans `essais-v4`, un essai faux s'écrit SANS note (`aller au site`, écritures, `lancer_tests`
+rouge) ; l'essai juste, lui, commence toujours par `noter valeur_retenue`. Le pilote corrigé, qui n'imite plus que l'essai juste, note
+toujours avant d'écrire. Son état après un test rouge — « une note `valeur_retenue`, des écritures, un test rouge » — n'existe dans les
+démonstrations que pour les 20 tâches que le solveur rate, qui finissent par `rembobiner`, `rendre échec`. Le pilote de P5, qui imitait
+aussi l'essai faux (sans note), arrivait au test rouge dans l'état des essais faux, et y apprenait la suite : relire, rembobiner,
+retenter. **Correction (a')** (`solveur_bruite.note_d_un_essai`, option `--noter-l-essai-faux` de `code_essais_demonstrations`) : l'essai
+faux note d'abord SA valeur (fausse) — `noter valeur_retenue #210975 texte=3` avant `copier $1 #210975 texte=3` —, pas marqué « essai faux »
+(hors de la perte) ; et les tâches que le solveur rate sont écartées des démonstrations (`--garder-les-echecs` pour les garder). Un test
+(`test_a_prime_l_essai_faux_note_sa_valeur`).
+
+**Le remplacement à 0 / 33 (et la faute) : l'état des autres familles.** Le corrigé rate les 33 remplacements (P5 `g04m` plafond 28).
+Rejoué sur 8 d'entre eux : P5 `g04m` 5 / 8 avec le code d'aujourd'hui (comme dans sa boucle) ; corrigé 0 / 8, et 0 / 8 sans les traits
+neufs. En rejouant la démonstration de `remplacement:…modification.py:assertion_de_d1899` pas à pas (`scratchpad/essais/diag_rempl.py`),
+l'état reconstruit a les mêmes lignes que celui de la démonstration mais **4 à 8 arêtes de plus** dès la première note : les démonstrations
+du remplacement (comme celles de la faute, de l'ordre, du paramètre…) viennent de F3 (`code-v3-graphe`), faites SANS le trait
+`notes_pointables` ; en boucle fermée P5 leur donnait ce trait (arêtes `même_valeur` d'une note vers les nœuds de même nom, candidats de
+note en tête). Au pas 7, P5 `g04m` écrit encore `créer $2 nom dans=#40109 nom=assertion_de_d1899_enveloppe` ; le corrigé écrit
+`copier $2 #40133 importé#2:#40109`. **Correction** (`code_essais.traits_de_la_tache`) : les traits de l'état `notes_pointables` et
+`essais_rates` ne valent que pour la réparation, la seule famille dont les démonstrations les portent ; les masques restent pour toutes.
+Rejoué : corrigé 5 / 8 (P5 5 / 8). Ce défaut touchait déjà P5 : une part du recul de la faute (F3 36 → P5 9 / 43) et du remplacement
+(33 → 28 / 24) au §3 vient de là, pas du poids des familles seul.
+
+La boucle `g2m` plafond corrigé a été arrêtée à 150 / 1 041 (état non filtré, essai faux sans note : à refaire).
+
+### 5.6 — Seconde mesure : démonstrations `essais-v5`, état filtré par famille
+
+(en cours : démonstrations `essais-v5` avec (a'), modèles `pilote-essais-v5-{g04m-aucun, g2m-aucun, g2m-plafond}`, boucles)
+
+## 6. Le journal du travail
 
 - 11 h 50 — lecture (CLAUDE.md, PLAN-REFLEXION §20–22, PLAN-INTELLIGENCE §4 P4 et §6, rapports P4 §4 / §5 / §7 / §9, F3 §2 / §5 / §8, F2
   corrections §1 / §2) ; le code : `solveurs.py` (`solveur_reparation`, `ops_de_correction`, `joueur_de_correction`), `environnement.py`
@@ -360,14 +475,14 @@ l. 1246) : les faits du nouvel essai sont ceux du calque au pas suivant (la fen�
   touchent `code_graphe.py`, `code_graphe_erreurs.py`, `environnement.py`, `module.py`, importés par la chaîne) : le rapport est poussé sur la
   branche `p5-rapport`.
 
-## 6. Ce qui n'a pas été fait
+## 7. Ce qui n'a pas été fait
 
 (à compléter)
 
-## 7. À takalaya
+## 8. À takalaya
 
 (à compléter)
 
-## 8. Commits
+## 9. Commits
 
 (à compléter)

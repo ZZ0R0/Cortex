@@ -151,6 +151,44 @@ def essai_faux(env, tache: dict, k: int, rang: int) -> tuple[int, list[str], str
     return site, ops_de_correction_essais(env, tache, mutation, site, k, False), "mauvaise_correction"
 
 
+def note_d_un_essai(ops: list[str], mutation: dict) -> str | None:
+    """La valeur qu'un essai écrit, au format de `valeur_de_note`, lue dans ses opérations : `copier $1 #s opérateurs#1="!="` → « opérateur=!= » ;
+    `opérateur="and"` → « opérateur=and » ; `texte=3` → « texte=3 » ; `renommer $1 #s sortie` → « nom=sortie » ; `créer $1 nom … nom=mots`
+    puis `copier $2 #s +argument#2:$1` → « argument#2=mots » ; une copie sans changement (condition niée) → la négation contraire de la juste.
+
+    À quoi ça sert (correction (a'), rapport P5 §5.6) : l'essai faux des démonstrations est précédé, comme l'essai juste, d'une note
+    `valeur_retenue` (ici la valeur FAUSSE qu'il va écrire). Sans elle, l'état « une note valeur_retenue, des écritures, un test rouge » n'existe
+    dans les démonstrations que pour les 20 échecs du solveur, qui rendent « échec » : le pilote entraîné sans les pas de l'essai faux, qui note
+    toujours avant d'écrire, abandonnait après son premier test rouge (435 réparations sur 673 : `rembobiner`, `rendre`)."""
+    import json
+    import re
+    nom_cree = {}
+    for op in ops:
+        mots = op.split()
+        if len(mots) > 3 and mots[1] == "créer" and (m := re.search(r" nom=(\S+)", op)):
+            nom_cree[mots[2]] = m.group(1).strip('"')
+    for op in ops:
+        mots = op.split()
+        if len(mots) > 4 and mots[1] == "renommer":
+            return f"nom={mots[4]}"
+        if (m := re.search(r"opérateurs#1=(\S+)", op)):
+            x = m.group(1)
+            try:
+                x = json.loads(x)
+            except ValueError:
+                pass
+            return f"opérateur={x}"
+        if mots[1:2] == ["copier"] and (m := re.search(r" opérateur=(\S+)", op)):
+            return f"opérateur={m.group(1).strip(chr(34))}"
+        if mots[1:2] == ["copier"] and (m := re.search(r" texte=(\S+)", op)):
+            return f"texte={m.group(1).strip(chr(34))}"
+        if (m := re.search(r"\+argument#(\d+):(\$\d+)", op)) and m.group(2) in nom_cree:
+            return f"argument#{m.group(1)}={nom_cree[m.group(2)]}"
+    if mutation.get("sorte") == "condition_niée":
+        return "négation=" + ("ajouter" if mutation.get("nouveau") == "not" else "retirer")
+    return None
+
+
 def aller_au_site(rec: Enregistreur, site: int) -> None:
     """`aller_a` puis, si le site n'est pas le nœud en cours, `lire #site` : sa vue montre ses parties (l'opérande d'une négation, les
     arguments d'un appel), que la correction doit pouvoir pointer. Après un `rembobiner`, le site est souvent encore dans la fenêtre sans
@@ -161,7 +199,7 @@ def aller_au_site(rec: Enregistreur, site: int) -> None:
 
 
 def solveur_reparation_bruite(rec: Enregistreur, tache: dict, part: float = PART_BRUITEE, essais_faux_max: int = ESSAIS_FAUX_MAX,
-                              forcer: bool | None = None) -> dict:
+                              forcer: bool | None = None, noter_l_essai_faux: bool = False) -> dict:
     """La réparation avec, pour une part des tâches, des essais faux d'abord (voir l'en-tête). `forcer` : vrai / faux impose le bruit ou
     son absence (les tests) ; rien : `bruitee(id, part)`. Rend le bilan : {"bruitée", "essais" (chaque essai : site, sorte, verdict), "fini"}.
 
@@ -187,6 +225,8 @@ def solveur_reparation_bruite(rec: Enregistreur, tache: dict, part: float = PART
             rec.essai_faux = sorte == "mauvais_site"
             aller_au_site(rec, cible)
             rec.essai_faux = True
+            if noter_l_essai_faux and (note := note_d_un_essai(ops, mutation)) is not None:
+                rec.noter("valeur_retenue", cible, note)            # (a') la note de l'essai faux : sa valeur fausse, hors de la perte
             ecrites = faire_toutes(rec, ops)
             rec.essai_faux = False
             retour = rec.faire("lancer_tests") if ecrites else "erreur"

@@ -293,3 +293,24 @@ def test_d_la_cible_d_une_note_n_est_pas_un_noeud_neuf(projet, outils):
         assert (neuf in cibles) == hasattr(env.m, "version_dead_parts") and neuf >= seuil
     finally:
         env.fermer()
+
+
+def test_a_prime_l_essai_faux_note_sa_valeur(projet, outils):
+    """(a') l'essai faux est précédé d'une note `valeur_retenue` qui porte SA valeur (fausse), marquée essai faux comme ses écritures."""
+    from reflexion.environnement import Environnement
+    from pilote.code_essais import TRAITS_CORRIGES, EnregistreurEssais, solveur_bruite
+    SB = solveur_bruite()
+    for sorte in ("comparaison", "constante"):
+        mute, tache, tests = P.reparation(projet, sorte)
+        env = Environnement(mute, tache, lanceur_de_tests=tests)
+        rec = EnregistreurEssais(env, tache, outils["vocabulaire"], outils["jetons"], TRAITS_CORRIGES)
+        try:
+            SB.solveur_reparation_bruite(rec, tache, forcer=True, noter_l_essai_faux=True)
+            notes = [p for p in rec.pas if p["action"].startswith("noter valeur_retenue")]
+            assert len(notes) == 2 and notes[0]["essai faux"] and not notes[1]["essai faux"], [(p["action"], p["essai faux"]) for p in notes]
+            assert notes[0]["action"].split()[-1] != notes[1]["action"].split()[-1]
+            k = next(i for i, p in enumerate(rec.pas) if p is notes[0])
+            assert rec.pas[k + 1]["action"].startswith("<op>") and env.verdict == "fait"
+            assert not [p for p in rec.pas if p["exclu"]], [(p["action"], p["exclu"]) for p in rec.pas if p["exclu"]]
+        finally:
+            env.fermer()
