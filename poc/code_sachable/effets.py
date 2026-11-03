@@ -46,7 +46,7 @@ from code_sachable.effets_bac import AIDE  # noqa: E402
 
 SORTIE = RACINE_POC / "data" / "raisonnement" / "i1-effets"
 GRAINE = 20261103
-PAR_VARIANTE = 60          # couples réussis gardés par (variante, arité)
+PAR_VARIANTE = 60          # couples réussis gardés par (variante, arité), répartis également entre les types (au moins 3 par type)
 PAR_TYPE = 12              # … et par (variante, arité, type profond de l'entrée principale)
 MODULES = ("math", "re", "collections", "itertools", "heapq", "bisect", "string", "functools", "operator", "statistics")
 TYPES_A_METHODES = ("str", "list", "dict", "set", "tuple")
@@ -410,14 +410,18 @@ def _place(op: Operation, s: int, strategie: str, principale: int, R: _Reserve, 
 
 
 def _essais_phase1(op: Operation, R: _Reserve, rng: random.Random) -> list[tuple[list, str]]:
-    """Exploration : pour chaque variante, chaque arité, chaque type profond de la principale, quatre essais (places secondaires
-    tirées par 'même', 'entier', 'chaîne', 'hasard')."""
+    """Exploration : pour chaque variante, chaque arité, chaque type profond de la principale, de 8 à 40 essais (chaque valeur du type
+    comme principale, jusqu'à 40 ; places secondaires tirées tour à tour par 'même', 'entier', 'chaîne', 'hasard')."""
     essais = []
     for v in op.variantes:
         for arite in op.arites:
             for t in R.types:
-                for strategie in ("même", "entier", "chaîne", "hasard") * 2:
-                    principale = rng.choice(R.par_type[t])
+                prims = list(R.par_type[t])
+                rng.shuffle(prims)
+                n = max(8, min(40, len(prims)))
+                for k in range(n):
+                    strategie = ("même", "entier", "chaîne", "hasard")[k % 4]
+                    principale = prims[k % len(prims)]
                     pos = []
                     for s_ in range(arite):
                         sorte = (op.emplacements or ())[s_] if s_ < len(op.emplacements or ()) else "v"
@@ -490,7 +494,6 @@ def executer_catalogue(ops: list[Operation], bac, journal=print, sortie: Path | 
     for n, op in enumerate(ops):
         par_variante: dict[str, dict] = {v: {"op": op.nom, "variante": v, "sorte": op.sorte, "expr": op.expr, "exemples": [],
                                              "essais": 0, "erreurs": Counter()} for v in op.variantes}
-        garde: Counter = Counter()
         reussis: dict = {}
 
         def ranger(resultats_phase):
@@ -507,16 +510,20 @@ def executer_catalogue(ops: list[Operation], bac, journal=print, sortie: Path | 
                 places = reussis.setdefault(cle, [set() for _ in pos])
                 for k, x in enumerate(pos):
                     places[k].add(nom_de_type(valeurs[x]) if isinstance(x, int) else "f:" + x[1])
-                if garde[cle] >= PAR_TYPE or garde[(v, len(pos))] >= PAR_VARIANTE:
+                if len(succes[cle]) >= PAR_TYPE:
                     continue
-                garde[cle] += 1
-                garde[(v, len(pos))] += 1
                 entrees = [[x, nom_de_type(valeurs[x]), srcs[x]] if isinstance(x, int) else ["f", x[1]] for x in pos]
-                pv["exemples"].append({"entrees": entrees, "principale": op.primaire, "type_sortie": ts, "sortie": s_,
-                                       "mutante": mutante})
+                succes[cle].append({"entrees": entrees, "principale": op.primaire, "type_sortie": ts, "sortie": s_,
+                                    "mutante": mutante})
 
+        succes: dict = defaultdict(list)
         ranger(_executer(op, _essais_phase1(op, R, rng), programme, bac))
         ranger(_executer(op, _essais_phase2(op, R, rng, reussis), programme, bac))
+        # chaque case (arité, type profond) reçoit la même part des PAR_VARIANTE places de son arité, au moins 3
+        cases_par_arite: Counter = Counter((v, a) for (v, a, _) in succes)
+        for (v, a, t) in sorted(succes):
+            quota = max(3, PAR_VARIANTE // cases_par_arite[(v, a)])
+            par_variante[v]["exemples"].extend(succes[(v, a, t)][:quota])
         for pv in par_variante.values():
             pv["erreurs"] = dict(pv["erreurs"].most_common(5))
             resultats.append(pv)
@@ -770,16 +777,30 @@ def prior_variante(variante: str, freq: dict) -> float:
     return p
 
 
-def nom_de_cle(n: ast.AST) -> str | None:
-    """Le nom d'une clé de tri écrite : `sum` → 'sum' ; `lambda x: x[1]` → 'x[1]' ; `str.lower` → 'str.lower' ; sinon None."""
+def nom_de_cle(n: ast.AST, noms=None) -> str | None:
+    """Le nom d'une fonction écrite (clé de tri, fonction de `map` / `filter`), dans le vocabulaire `noms` (par défaut `CLES`) :
+    `sum` → 'sum' ; `str.lower` → 'str.lower' ; `lambda t: t[1]` → 'x[1]' ; `lambda i: len(i)` → 'len' ; `itemgetter(1)` → 'x[1]' ;
+    `lambda n: n % 2 == 0` → 'x % 2 == 0' ; sinon None."""
+    noms = CLES if noms is None else noms
     if isinstance(n, ast.Name):
         return n.id
     if isinstance(n, ast.Attribute):
         return ast.unparse(n)
+    if (isinstance(n, ast.Call) and ast.unparse(n.func) in ("itemgetter", "operator.itemgetter") and len(n.args) == 1
+            and isinstance(n.args[0], ast.Constant) and isinstance(n.args[0].value, int)):
+        return f"x[{n.args[0].value}]"
     if isinstance(n, ast.Lambda) and len(n.args.args) == 1:
         x = n.args.args[0].arg
-        corps = ast.unparse(n.body).replace(x, "x") if len(x) == 1 else None
-        return corps if corps in CLES else None
+        corps = n.body
+        if (isinstance(corps, ast.Call) and len(corps.args) == 1 and not corps.keywords and isinstance(corps.args[0], ast.Name)
+                and corps.args[0].id == x and ast.unparse(corps.func) in noms):
+            return ast.unparse(corps.func)
+
+        class _Renommer(ast.NodeTransformer):
+            def visit_Name(self, m):
+                return ast.copy_location(ast.Name("x", m.ctx), m) if m.id == x else m
+        texte = ast.unparse(_Renommer().visit(ast.parse(ast.unparse(corps), mode="eval")).body)
+        return texte if texte in noms else None
     return None
 
 

@@ -89,7 +89,7 @@ def test_execution_et_proprietes(petite_base):
     assert "décroissant" in par[("builtins.sorted", "r")]["proprietes"]
     assert "casse_changée" in par[("str.upper", "")]["proprietes"]
     assert "compte" in par[("builtins.len", "")]["proprietes"]
-    assert par[("builtins.sorted", "")]["executions"] <= ef.PAR_VARIANTE
+    assert par[("builtins.sorted", "")]["executions"] <= 3 * ef.PAR_VARIANTE      # 60 par arité, au moins 3 par type profond
     assert bilan["refusés"] == {} and bilan["exemples"] > 0
 
 

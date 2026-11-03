@@ -111,6 +111,36 @@ def _nom_fonction(nom: str) -> str | None:
     return court if court in FONCTIONS or court in CLES else None
 
 
+def _fonctions_ecrites(texte: str) -> dict:
+    """Les fonctions écrites dans le texte d'un appel, lues par `ast` : {'key': 'x[1]'} pour `sorted(a, key=lambda t: t[1])`,
+    {0: 'x % 2 == 0'} pour `filter(lambda n: n % 2 == 0, a)` (position de l'argument)."""
+    from code_sachable.effets import nom_de_cle
+    try:
+        n = ast.parse(texte, mode="eval").body
+    except SyntaxError:
+        return {}
+    if not isinstance(n, ast.Call):
+        return {}
+    sortie = {}
+    for k in n.keywords:
+        if k.arg == "key":
+            c = nom_de_cle(k.value, CLES)
+            if c in CLES:
+                sortie["key"] = c
+    decalage = 1 if isinstance(n.func, ast.Attribute) and not _est_module(n.func.value) else 0
+    for i, a in enumerate(n.args):
+        if isinstance(a, (ast.Lambda, ast.Call)):
+            c = nom_de_cle(a, FONCTIONS)
+            if c in FONCTIONS:
+                sortie[i + decalage] = c
+    return sortie
+
+
+def _est_module(n: ast.AST) -> bool:
+    return isinstance(n, ast.Name) and n.id in ("math", "re", "collections", "itertools", "heapq", "bisect", "string", "functools",
+                                                 "operator", "statistics")
+
+
 def sites_de_la_trace(trace: dict) -> list[dict]:
     """Regroupe les enregistrements par site : {site, texte, op, couples [(entrées src, types, sortie src)], fonctions, variante,
     mesurable, raison}."""
@@ -138,6 +168,10 @@ def sites_de_la_trace(trace: dict) -> list[dict]:
             else:
                 variante.append(f"?{k}")
         variante.sort(key=lambda v: (v != "r", v))
+        ecrites = _fonctions_ecrites(d["texte"])
+        if "k:?" in variante and ecrites.get("key"):
+            variante = [f"k:{ecrites['key']}" if v == "k:?" else v for v in variante]
+        forme = [("f", ecrites.get(k)) if f == ("f", None) and ecrites.get(k) else f for k, f in enumerate(forme)]
         d["forme"] = forme
         d["variante"] = "+".join(sorted([v for v in variante if v != "r"]) + (["r"] if "r" in variante else []))
         for r in recs:
