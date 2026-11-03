@@ -4,13 +4,16 @@ Agent : C6 (Opus). Code neuf : `poc/code_sachable/boucle.py` ; test : `poc/tests
 `poc/data/raisonnement/c6-boucle/` (un dossier par tour) ; modèles `poc/data/modeles/marcheur-code-c6-tour<k>.pt`. Rien d'existant n'a
 été modifié dans `poc/code_sachable/`.
 
-État : en cours.
+État : fait (boucle codée, tours 0, 1, 2 faits ; la courbe de validation ne monte pas).
 
-**Pour l'assemblage (22 h 30) — le meilleur marcheur mesuré : `poc/data/modeles/marcheur-code-c4b-enonce-anonyme.pt`** (celui de
-base, inchangé), dans la recherche de C4 suite (`recherche.RechercheReseau` ou `boucle.RechercheBoucle`, tuteur de l'énoncé, λ = 1, bornes
-de C3) : **35 justes au juge strict sur MBPP test à 1 000 programmes**. Les réseaux de la boucle ne le battent pas encore : tour 0
-(`marcheur-code-c6-tour0.pt`) 33 ; tour 1 (`marcheur-code-c6-tour1.pt`) en cours de mesure (§3.2). La recherche d'I2 (46 à 1 000
-programmes) est meilleure que toute recherche avec réseau mesurée ici.
+**PRÊT POUR LA PASSE : --reseau poc/data/modeles/marcheur-code-c4b-enonce-anonyme.pt, poc/code_sachable/boucle.py**
+(`RechercheBoucle`, ou `recherche.RechercheReseau`, tuteur de l'énoncé, λ = 1, bornes de C3). Le meilleur marcheur reste celui de
+base : **aucun réseau de la boucle ne le bat** — MBPP test à 1 000 programmes, juge strict : base 35, tour 0 33 (mesures des tours 1 et
+2 arrêtées par la règle de 20 h 45 ; sur leurs morceaux, égaux à la base) ; MBPP validation : base 8, tour 0 8, tour 2 (MBPP seul) 8,
+références + affinage 8 — les mêmes 8 tâches ; choix guidé sur validation 53,9 % (base) contre 52,1 à 54,0 %. Le candidat de la boucle
+si l'assemblage en veut un : `marcheur-code-c6-tour0.pt` (choix guidé 54,0 %, validation 8, test 33). Le gain de la recherche (I2 + I1 :
+43 justes contre 32 sur MBPP train, 46 contre 35 sur MBPP test selon I2) reste dans la recherche ; il ne passe pas dans le réseau par
+imitation.
 
 ## 0. De quoi il s'agit
 
@@ -224,7 +227,7 @@ de la ligne « base » : 11 tâches ont un vert dans les 1 000 premiers programm
 | base | 356 démonstrations | 11 | 4 / 6 / **8** | 514, 517, 551, 565, 567, 569, 587, 600 |
 | tour 0 | + 47 trouvées (MBPP train) | 12 | 4 / 6 / **8** | les mêmes 8 |
 | tour 2, MBPP seul (`marcheur-code-c6-tour2-mbpp`) | + 62 trouvées sur MBPP train et variantes (dont 41 par I2), dédoublonnées | 12 | 4 / 6 / **8** | les mêmes 8 |
-| références + affinage (`marcheur-code-c6-tour1-references-affine`) | 4 031 puis affiné sur 403 | voir §8.1 | | |
+| références + affinage (`marcheur-code-c6-tour1-references-affine`) | 4 031 puis affiné sur 403 | 10 | 3 / 6 / **8** | les mêmes 8 (MBPP 567 au 296ᵉ) |
 
 **La courbe est plate** : les mêmes 8 tâches à chaque tour ; seul leur rang bouge (MBPP 567 : 176ᵉ → 135ᵉ → 116ᵉ programme ; MBPP 551 :
 203ᵉ → 292ᵉ → 170ᵉ). Sur le test (mesures arrêtées, §3) : base 35, tour 0 33 ; morceaux du tour 1 et du tour 2 égaux à la base.
