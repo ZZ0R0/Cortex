@@ -125,3 +125,18 @@ démonstrations ajoutées (12 % des démonstrations d'entraînement) déplacent 
 Incident : 12 tâches (MBPP 260 à 498, à partir de la 260ᵉ) ont levé `MemoryError` : la borne `RLIMIT_DATA` de 6 Go atteinte par les
 caches des tuteurs qui grossissent d'une tâche à l'autre dans un seul processus. Aucune des 12 n'est juste à la base ; elles comptent
 comme non résolues. Corrigé ensuite (caches vidés puis second essai sur `MemoryError`).
+
+## 4. L'estimation de valeur par étape (pas 3)
+
+**Ce qu'elle estime** : pour un programme partiel (MBPP 12 : `return sorted(M, key=⟨?⟩)`), la probabilité qu'un programme complet qui
+en descend, parmi ceux que la recherche essaie, soit juste au juge strict. **Les données** : pendant la collecte, tous les verts (jugés :
+1 juste, 0 faux) et un rouge sur 25 (0), avec leurs choix ; chaque programme est rejoué et chacun de ses préfixes reçoit la moyenne des
+issues des programmes qui en descendent, un rouge gardé pesant pour les ~25 qu'il représente. **Le réseau** : l'encodeur du marcheur,
+gelé (le passage qui range les options donne aussi l'état : jeton <cls> et jeton du trou courant, 2 × 160 nombres), et une tête de deux
+couches (320 → 160 → 1, 51 000 paramètres). **Dans la recherche** : le score d'un état reçoit μ · log v ; un état dont log v est sous une
+coupe est jeté (`RechercheBoucle`, `--valeur`, `--mu`, `--coupe`).
+
+**Le premier chiffre** (tête `valeur-c6-tour2` sur l'encodeur du marcheur du tour 2, préfixes de la collecte du tour 0 sur MBPP train,
+une tâche sur cinq au dev par empreinte de l'identifiant) : 104 786 préfixes d'entraînement dont 1 750 ont au moins un descendant juste,
+25 701 au dev dont 483. **Aire sous la courbe ROC sur le dev : 0,62** (0,5 = hasard), très instable d'une époque à l'autre (0,52 à 0,62) :
+les préfixes à issue juste viennent de 32 tâches seulement (≈ 6 au dev).
