@@ -251,6 +251,10 @@ tâches à réponse vérifiable (tests qui passent) : on génère des trajectoir
 l'imitation y est déjà au plafond du solveur (325 contre 330). Il n'a de sens que là où l'imitation échoue et où la vérification est
 réelle : les vrais commits avec tests (plafond 54 / 84, pilote 0), la famille faute. Décidé : le renforcement de P4 se fait sur ces
 jeux-là seulement, avec K trajectoires par tâche et les tests comme récompense, jamais sur les tâches fabriquées saturées.
+**Mesuré le 2–3 novembre (PLAN-REFLEXION §26, réessai filtré)** : K = 8 trajectoires tirées du pilote `g2m` c3 sur les 100 commits de Cortex,
+filtrées par leurs tests : 0 / 84 pytest, 0 / 100 arbre identique, 0 essai non trivial juste sur 7 944 (la borne : 0 commit dont toutes les valeurs
+neuves sont pointables) — sur Cortex, il n'y a rien à renforcer ; sur CommitPackFT ≤ 40 opérations, un essai juste parmi 8 pour 18 fichiers
+(5 sans tirage) : la marge du renforcement est là, sur les fichiers dont la valeur est visible (522 / 1 852).
 
 ## 6.3 — La boucle générer, exécuter, lire l'erreur, corriger : « ce qui fait le plus de différence »
 

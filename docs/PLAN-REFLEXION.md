@@ -2196,6 +2196,44 @@ puis FIN ; 9 fichiers) et la valeur en place encore prise par le `g04m` malgré 
 portée quand le message ne nomme rien (`g2m` : bon endroit 38 %) ; la boucle `lier` du `g04m`. D150 `node_lines` non branché (il manque une colonne
 « appelants » et le texte court). Mesure suivante qui sépare : les commits simples (valeurs dans le message ou le fichier), où le `g2m` fait 5 / 1 923.
 
+# 26. Le réessai filtré par les tests sur les vrais commits (2–3 novembre 2026) `✅` fait · rapport `docs/rapports-agents/2026-11-02-plan-reflexion-k-essais-commits.md`
+
+## 26.1 — De quoi on parle, sur un cas `✅`
+
+Idée de l'utilisateur : le pilote à graphe corrigé (§24, `g2m` c3) va au bon endroit d'un commit mais écrit une valeur fausse ; le dépôt a un
+filtre exact (ses tests) et takalaya ouvre K versions pour K essais (§20). Donc : tirer K trajectoires (chaque choix tiré selon softmax(score / T)),
+chacune dans sa version, filtrer chaque fichier rendu, garder le premier vert. Cas : `cea8c10 setup.py`, « Increment version to 0.2.1 » —
+au choix le plus probable (T = 0) le pilote rend le fichier inchangé ; à T = 0,7, l'essai 6 sur 8 écrit `copier #2258 texte='0.2.1'` (arbre identique),
+l'essai 2 écrit `'0.1'`, les essais 3 et 5 recopient `'0.2'`. CommitPackFT n'a pas de tests : son filtre est « compile et diffère de l'avant ».
+
+## 26.2 — Ce qui est construit `✅`
+
+`poc/pilote/code_kessais.py` : la BORNE (un fichier est couvert quand toutes ses valeurs neuves sont un mot du message, un identifiant ou un
+littéral du fichier d'avant, un natif, un attribut d'un module importé), les K essais (chacun dans un processus fils tué à 90 s : des pas de
+l'environnement ne rendaient pas la main), le filtre (pytest du commit avec les autres fichiers du commit à leur texte d'après ; cache disque des
+verdicts), le juge (arbre identique ; pour un commit de Cortex, pytest avec tous les fichiers gardés), `--relire` (lecture croisée avec la borne),
+la règle `garde_log_proba` (parmi les verts, la trajectoire la plus probable). `poc/pilote/code_critique.py` : un critique de 7 041 paramètres
+(43 traits : rendu, trajectoire, log-probabilités et accord des K essais), partage par commit. 3 tests (`test_pilote_kessais.py`).
+
+## 26.3 — Les mesures `✅`
+
+- **Borne** : Cortex 7 fichiers couverts sur 331, **0 commit** ; CommitPackFT ≤ 40 op. 561 / 1 928 (522 / 1 852 non triviaux) ; simples 420 / 420.
+- **Cortex** (`g2m` T = 0,7 et 1,0, `g04m` T = 0,7 ; K = 1, 2, 4, 8) : **pytest 0 / 84, arbre identique 0 / 100 partout** ; 0 essai non trivial juste
+  sur 7 944 ; filtre vert 96 → 114 fichiers, toutes des coïncidences dans les 114 fichiers où pytest passe déjà avec le fichier d'avant.
+- **CommitPackFT ≤ 40, non triviaux justes, `g2m`** : choix le plus probable 5 ; filtre « compile » 6 à tout K ; **règle filtre + log-probabilité
+  11 à K = 8, T = 0,7** ; un essai juste parmi K (filtre parfait) 6 → 8 → 12 → **18** ; T = 1,0 : 11 / 15 ; T = 0,5 : 8 / 16. `g04m` : 1 → 4 → 7.
+  Simples (test 318) : 0 → 1 (règle) → 3 (parfait).
+- **Critique** : CommitPackFT test (`g2m` T = 0,7) 4 contre la règle 5 (parfait 10) ; aire ROC 0,91, précision 7,5 %, rappel 27,5 % ; Cortex : 0 pytest
+  évité par l'ordre (2 068 → 2 070), −28 % en garde (1 489 pytest, 164 verts sur 165, tous des coïncidences).
+
+## 26.4 — Ce qui reste `⬜`
+
+Le réessai choisit, il ne produit pas : la valeur absente des origines pointables (1 330 / 1 852 fichiers de CommitPackFT, 324 / 331 de Cortex ;
+`78497a5` : `'bin/fuel-download'` = `bin/` du fichier + `fuel-download` du message) reste hors d'atteinte quel que soit K. Sur les fichiers couverts,
+le pilote ne tire la bonne valeur en 8 essais que 15 fois sur 522. Suite naturelle : renforcement sur CommitPackFT avec la règle comme récompense
+douce et le filtre parfait comme plafond (§6.2 de PLAN-INTELLIGENCE) ; essais qui se lisent (l'erreur ou la note de l'essai i vue par l'essai
+i + 1 : `fork_version`, absent du module gelé) ; valeurs composées (P3-b, §27).
+
 # 27. PLAN-INTELLIGENCE P3-b : la copie de forme sur les trous, puis sur les vrais commits (2 novembre 2026) `✅` fait · rapport `docs/rapports-agents/2026-11-02-plan-intelligence-p3b-trous-formes.md`
 
 ## 27.1 — De quoi on parle, sur un cas `✅`

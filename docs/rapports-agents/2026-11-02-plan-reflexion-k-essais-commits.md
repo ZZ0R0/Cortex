@@ -253,8 +253,8 @@ les trois mesures Cortex, 441 fichiers × mesure, 165 verts) :
 ## 4. Lecture
 
 **Où le réessai gagne : la valeur est visible, le tirage ne la prend pas d'abord.** Le cas `commit:4f903a6:ghtools/command/__init__.py`,
-« Change default loglevel to INFO » : avant `_log_level_default = logging.WARN`, après `logging.INFO`. Au choix le plus probable, le pilote
-écrit `logging.basicConfig(1)` (faux). Avec K = 8 à T = 0,7 : l'essai 2 joue `lire #2248`, `lire #2287 valeur`, `copier $1 #2286 nom=INFO`,
+« Change default loglevel to INFO » : avant `_log_level_default = logging.WARN`, après `logging.INFO`. Au choix le plus probable (T = 0), le pilote
+rend le fichier inchangé ; l'essai 0 tiré à T = 0,7 écrit `logging.basicConfig(1)` (faux). Avec K = 8 à T = 0,7 : l'essai 2 joue `lire #2248`, `lire #2287 valeur`, `copier $1 #2286 nom=INFO`,
 `remplacer #2286 $1` — 9 pas, arbre identique, log-probabilité −6,7 ; les essais 3, 4, 6, 7 (−2,6 à −57,7) recopient la valeur en place, le
 filtre « diffère » les écarte ; la règle log-probabilité garde l'essai 2. `INFO` est un mot du message : la borne le compte couvert. Même
 forme pour `cea8c10 setup.py` (« Increment version to 0.2.1 ») : l'essai 6 écrit `'0.2.1'`, juste, mais l'essai 2 (`'0.1'`, −3,0) est plus
