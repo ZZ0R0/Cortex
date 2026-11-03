@@ -1,0 +1,115 @@
+# I2 de PLAN-RAISONNEMENT : la recherche dirigée par les valeurs (3 novembre 2026)
+
+Agent : I2 (Opus). Code neuf : `poc/code_sachable/recherche_valeurs.py` ; test : `poc/tests/test_raisonnement_recherche_valeurs.py`.
+Données : `poc/data/raisonnement/i2-recherche-valeurs/` (un `.jsonl` par tâche et un `.bilan.json` par mesure). Rien de modifié dans
+les fichiers existants de `poc/code_sachable/`, ni dans `takalaya/`, `poc/pilote/`, `poc/reflexion/`.
+
+## 0. De quoi il s'agit
+
+**La tâche** est celle de C2 à C4c : écrire le corps d'une fonction dont on donne l'énoncé, la signature et trois assertions visibles
+(protocole A de MBPP). Cas réel, MBPP 12 : « Write a function to sort a given matrix in ascending order according to the sum of its
+rows. », `def sort_matrix(M):`, assertion visible `sort_matrix([[1, 2, 3], [2, 4, 5], [1, 1, 1]]) == [[1, 1, 1], [1, 2, 3], [2, 4, 5]]`
+et deux autres. Référence : `result = sorted(M, key=sum)` puis `return result`.
+
+**La recherche actuelle** (le témoin) est le solveur de l'énoncé (C4 suite, `enonce.solveur_enonce`) : une recherche meilleur d'abord
+dans les listes des tuteurs (forme de l'instruction, gabarit de l'expression, noms, littéraux…), la priorité d'un programme partiel
+étant la somme des log-scores de ses choix. Chaque programme complet est exécuté avec les trois assertions ; le premier qui les passe
+(le premier **vert**) est rendu. Le **budget** = nombre de programmes complets distincts exécutés avant ce vert (100, 1 000, 10 000).
+Un vert est **juste** au juge strict de C4c quand il rend la même valeur que la référence sur ~260 entrées tirées ; l'**ancien juge**
+compare sur des entrées voisines des tests et sur les assertions cachées. Chiffres de C4c sur MBPP test (499 tâches) à 100 / 1 000 /
+10 000 programmes : 20 / 35 / **45** justes au juge strict, 25 / 42 / 54 à l'ancien.
+
+Ce que le témoin ne fait jamais : regarder ce que calcule un programme avant qu'il soit complet. MBPP 17 (« périmètre d'un carré »,
+`def square_perimeter(a):`) : le témoin essaie `return a * a`, `return range(a)`, `return a * square_perimeter` (TypeError), `return
+square_perimeter(a)` (RecursionError)… et ne trouve `v1 = 4 * a` puis `return v1` qu'au 45ᵉ programme.
+
+## 1. Ce qui a été construit
+
+### 1.1 Le but en valeurs
+
+Le **but** d'une tâche = les couples (entrée, sortie attendue) lus dans les assertions visibles (`lire_but`). MBPP 12 : entrées
+`([[1, 2, 3], [2, 4, 5], [1, 1, 1]],)`, `([[1, 2, 3], [-2, 4, -5], [1, -1, 1]],)`, `([[5, 8, 9], [6, 4, 3], [2, 1, 4]],)` ; attendus
+`[[1, 1, 1], [1, 2, 3], [2, 4, 5]]`, `[[-2, 4, -5], [1, -1, 1], [1, 2, 3]]`, `[[2, 1, 4], [6, 4, 3], [5, 8, 9]]` ; **sorte** commune des
+attendus : « list ». Une assertion `assert f(x) == y` (ou `y == f(x)`, `f(x) is y`, `math.isclose(f(x), y)`) donne une entrée et son
+attendu ; un appel écrit autrement (`assert set(f(x)) == …`) donne une entrée sans attendu. Sur MBPP test, 495 tâches sur 499 ont trois
+attendus de même sorte (296 nombres ou booléens, 86 listes, 58 chaînes, 40 n-uplets, 10 dictionnaires) ; HumanEval : 68 sur 70.
+
+La **sorte** d'une valeur est sa famille pour l'égalité de Python : « num » (booléen, entier, flottant : `1 == True`), « str », « list »,
+« tuple », « set », « dict », « none », et « jamais » pour ce qui n'est jamais égal à une valeur écrite (itérateur, `map`, `range`,
+générateur).
+
+### 1.2 Exécuter le début du programme à chaque instruction complète
+
+Un **début de programme** = les instructions déjà complètes du corps, quand aucun bloc n'est ouvert (le trou suivant est une instruction
+au niveau du corps). Après le choix `v1 = sorted(M, key=sum)`, le début est
+`def sort_matrix(M):` / `v1 = sorted(M, key=sum)`. Il est exécuté dans le bac (`Bac.appels` : processus fils sans réseau, borné à 0,2 s
+par appel) sur les entrées visibles et sur 4 **entrées tirées** (le générateur du juge strict appliqué aux seules assertions visibles,
+avec une autre graine ; on n'en lit que l'entrée, jamais une sortie). Le fils relève chaque variable : sa sorte, sa **proximité** à
+l'attendu, une empreinte (hachage de sa valeur). Un lot de 32 débuts = une requête au bac.
+
+La **proximité** d'une valeur v à l'attendu y (entre 0 et 1) : 1 si v == y ; 0 si les sortes diffèrent ; sinon 0,2 (même sorte) plus :
+pour un nombre, 0,6 / (1 + |v − y| / (|y| + 1)) ; pour une séquence, 0,15 si même longueur, 0,5 si même contenu dans un autre ordre (sinon
+0,35 × part des éléments communs). Exemples réels (MBPP 12, première entrée) : le paramètre `M` = `[[1, 2, 3], [2, 4, 5], [1, 1, 1]]`
+a la proximité 0,85 (même sorte, même longueur, même contenu dans un autre ordre) ; `v1 = sorted(M, key=sum)` vaut l'attendu, 1,0.
+MBPP 17 : `a` = 10 pour l'attendu 40 donne 0,2 + 0,6 / (1 + 30/41) = 0,55.
+
+La **valeur de branche** V d'un début = la meilleure proximité moyenne (sur les entrées visibles qui ont un attendu) d'une de ses
+variables.
+
+### 1.3 Ce que la recherche fait des valeurs
+
+1. **Ranger** : la priorité d'un programme partiel devient log-score des tuteurs + λ · V. Au trou « valeur rendue » d'un `return` du
+   corps quand ce trou est un nom (`return ⟨nom⟩`), chaque nom est noté log-score + λ_o · proximité de sa valeur (déjà connue, sans
+   exécution de plus). Exemple : après `v1 = sorted(M, key=sum)`, `return ⟨nom⟩` offre d'abord `v1` (proximité 1,0 ; `M` 0,85).
+2. **Couper sur exception** : un début qui lève une exception, ou dépasse 0,2 s, sur une entrée visible est retiré de la recherche ; tout
+   programme qui le prolonge exécute d'abord ces instructions et échoue au même endroit. De même un `return` déjà exécuté (dans un `if`
+   fermé) qui rend une valeur différente de l'attendu.
+3. **Couper par la sorte** : au `return` du corps, une forme qui rend une sorte incompatible avec l'attendu est retirée — une
+   comparaison (booléen) quand l'attendu est une liste ; `len(…)`, `sum(…)` (nombre) quand c'est une chaîne ; `map(…)`, `range(…)`, un
+   générateur (jamais égal à une valeur écrite) ; une méthode `.split` (liste) quand c'est un nombre ; un nom dont la valeur est d'une
+   autre sorte.
+4. **Dédoublonner par les valeurs** : deux débuts dont toutes les variables ont les mêmes empreintes, sur les entrées visibles et les
+   4 tirées, font la même chose pour toute suite : seul le premier est gardé ; une instruction qui ne change aucune valeur est coupée.
+   Les entrées tirées servent à ne pas confondre deux débuts égaux par hasard sur les trois entrées visibles : sur MBPP 12,
+   `v1 = sorted(M, key=sum)` et `v1 = sorted(M, key=sorted)` rendent les trois mêmes listes sur les entrées visibles, mais sur l'entrée
+   tirée `[[1, 2, 3], [2, 4, 5], [4, 5], [1, 1, 1]]` le premier rend `[[1, 1, 1], [1, 2, 3], [4, 5], [2, 4, 5]]` et le second
+   `[[1, 1, 1], [1, 2, 3], [2, 4, 5], [4, 5]]`.
+5. **Code mort** : après un `return`, `break` ou `continue`, seule la fin du bloc est offerte (le témoin proposait des instructions
+   inaccessibles : des programmes distincts au texte, identiques à l'exécution, chacun compté dans le budget).
+
+Le témoin est refait programme pour programme quand tout est éteint (vérifié par le test sur MBPP 17 : même vert, même rang).
+
+## 2. Les chiffres
+
+### 2.1 Le réglage (MBPP validation, 90 tâches, 1 000 programmes, juge strict)
+
+Lecture de la ligne « coupes seules » : avec les coupes (exception, sorte, doublons par les valeurs, code mort) et sans rangement
+(λ = λ_o = 0), 7 tâches ont un premier vert juste au juge strict parmi les 100 premiers programmes essayés, 7 parmi les 1 000 ; la
+recherche prend 7,05 s par tâche en médiane.
+
+| système | verts à 10 / 100 / 1 000 | justes stricts à 10 / 100 / 1 000 | justes ancien juge | secondes par tâche (médiane) |
+|---|---|---|---|---|
+| témoin (solveur de l'énoncé, refait ici) | 5 / 8 / 11 | 4 / 6 / 7 | 5 / 7 / 8 | 2,5 |
+| coupes seules (λ = 0, λ_o = 0) | 5 / 9 / 12 | 4 / 7 / 7 | 5 / 8 / 8 | 7,1 |
+| coupes + rangement (λ = 4, λ_o = 4) | 8 / 10 / 13 | 6 / 7 / 7 | 7 / 8 / 8 | 8,1 |
+
+Lecture :
+1. À 1 000 programmes, rien ne change sur les justes (7 partout) : la validation n'a que 90 tâches et ses justes sont des corps d'une
+   ou deux instructions que le témoin trouve déjà.
+2. **Le rangement fait trouver les mêmes justes beaucoup plus tôt** : justes à 10 programmes 4 → 6. Deux cas réels :
+   MBPP 551 (« extract a specified column from a given nested list », attendu `[1, 2, 1]` pour `extract_column([[1, 2, 3], [2, 4, 5],
+   [1, 1, 1]], 0)`) : témoin 57ᵉ programme, coupes seules 62ᵉ, avec λ = 4 6ᵉ (`v2 = [v1[n] for v1 in list1]` vaut l'attendu sur les trois
+   entrées, sa branche passe devant, et au `return ⟨nom⟩` `v2` est offert premier) ; MBPP 565 (« split a string into characters ») :
+   125ᵉ → 83ᵉ → 7ᵉ.
+3. **Les coupes retirent des programmes que le témoin essayait** : MBPP 514 (« sum of tuple elements », attendu 42) : le témoin essaie
+   `return tuple(test_tup)`, `return test_tup[0]`, `return tuple(tuple)` (TypeError)… et trouve `return sum(test_tup)` au 8ᵉ ; avec les
+   coupes, `tuple(…)` (sorte « tuple », l'attendu est un nombre) n'est plus offert au `return`, et `sum(test_tup)` est le 1ᵉʳ programme.
+4. **Le coût** : 3 fois le temps du témoin par tâche à budget égal (2,5 → 8,1 s). Les exécutions elles-mêmes en prennent environ 15 à
+   25 % (499 403 débuts exécutés sur les 90 tâches) ; le reste vient de ce que la recherche, débarrassée des variantes coupées, visite
+   plus de formes différentes, dont les listes de tuteurs ne sont pas encore en mémoire (calcul du tuteur de l'énoncé : 3,4 s sur 5,3 s
+   pour MBPP 513, profil).
+5. Les coupes sur la validation à 1 000 programmes (somme des 90 tâches, λ = 4) : 295 472 débuts coupés sur exception, 2 707 sur un
+   `return` déjà faux, 251 sur délai, 77 445 doublons par les valeurs, 47 444 options retirées par la sorte, 1 139 904 options d'après
+   `return` / `break` / `continue` (code mort).
+6. Grille réduite faute de temps : λ ∈ {0 ; 4} avec λ_o ∈ {0 ; 4} ; λ = 1 et λ = 16 lancés puis arrêtés pour libérer les deux processus
+   à la mesure de test. **Retenu : λ = 4, λ_o = 4** (le seul réglage qui avance les justes à petit budget).
