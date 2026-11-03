@@ -656,7 +656,12 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    commence à peine ; (4) les valeurs ne sont vues qu'au niveau du corps ; (5) les effets ne composent pas. **Lancés à 20 h 15** : I5 écrire par
    lignes + composer les effets ; I6 choisir le bon vert par accord sur entrées tirées ; suite d'I2 (valeurs dans les boucles et
    sous-expressions) ; C6 tour 2 avec la recherche d'I2.
-   **Échéance de l'utilisateur : un modèle assemblé et mesuré à minuit le 3 novembre** (PLAN-RAISONNEMENT §4 : les cinq leviers —
+   **Décidé par l'utilisateur le 3 novembre à 20 h 45 : l'échéance de minuit est LEVÉE ; méthode « concevoir puis une seule passe de
+   tests »** — les agents codent leurs pièces (tests unitaires + fumée sur ≤ 20 tâches de validation, marque « PRÊT POUR LA PASSE »), puis
+   l'agent d'assemblage fait UNE passe : réglage sur MBPP validation, MBPP test entier (base, combinaison, chaque pièce seule), HumanEval.
+   Conception précisée par l'utilisateur : génération HYBRIDE (gabarits de ligne ET nœud par nœud dans la même liste, choix du gabarit aidé
+   par l'exécution) ; compositions = parcours récursif dans le calque des effets ; « une batterie de tests » générée par le système (I6).
+   (Ancien :) **Échéance de l'utilisateur : un modèle assemblé et mesuré à minuit le 3 novembre** (PLAN-RAISONNEMENT §4 : les cinq leviers —
    granularité, recherche guidée par l'exécution, connaissance composée, distillation de la recherche, vérification par accord ; la taille
    n'en est pas un). Agent d'assemblage lancé à 20 h 30 (`systeme.py`, réglage sur MBPP validation, mesure finale sur MBPP test entier à
    1 000 programmes au juge strict après 22 h 30, contre la base d'I2 = 46) ; I5, I6, I2, C6 doivent pousser une version utilisable avant 22 h 30.
