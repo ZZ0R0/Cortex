@@ -467,7 +467,18 @@ def _ouvrier(rang: int, ouvriers: int, a: dict, chemins: dict) -> None:
                 env._listes.clear()
                 exclue = voulue
             try:
-                r = moteur.resoudre(tr, bac, t["tests"])
+                try:
+                    r = moteur.resoudre(tr, bac, t["tests"])
+                except MemoryError:
+                    # la borne RLIMIT_DATA (6 Go) atteinte après ~260 tâches par les caches des tuteurs (mesure du tour 0 : 12 tâches
+                    # de MBPP test perdues) : caches vidés (sans effet sur les listes, qui sont recalculées), puis un second essai
+                    import gc
+                    _base_des_tuteurs(T)._cache.clear()
+                    T._cache.clear()
+                    env._listes.clear()
+                    getattr(env, "_parse", {}).clear()
+                    gc.collect()
+                    r = moteur.resoudre(tr, bac, t["tests"])
             except Exception as x:  # noqa: BLE001 — une erreur du moteur sur une tâche n'arrête pas l'ouvrier
                 r = {"id": t["id"], "resolu": False, "essayes": 0, "erreur": f"{type(x).__name__}: {x}"[:200], "verts": [],
                      "rouges": []}

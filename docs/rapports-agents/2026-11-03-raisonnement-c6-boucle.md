@@ -103,3 +103,25 @@ par le critique (les plus courts, jusqu'à la démonstration retenue), **8 refus
 tirés au hasard : `npSum(a, b)` → `return b + a` ; `list_intersection(list1, list2)` → `[v1 for v1 in list1 if v1 in list2]` ;
 `reverse(seq)` → `seq.reverse()` / `return seq` ; `_make_float(string)` → `return float(string)` ; `_print_Float(expr)` →
 `return repr(float(expr))`. Ce sont des corps courts : la recherche y réussit 18 % (83 / 450) contre 9 % (32 / 372) sur MBPP train.
+
+## 3. Les mesures sur MBPP test (499 tâches, protocole A, 1 000 programmes, premier vert)
+
+### 3.1 Tour 0 (`marcheur-code-c6-tour0`, 1 ouvrier, 2 h 43)
+
+Lecture de la ligne « 1 000 » : 78 tâches ont un vert parmi les 1 000 premiers programmes ; le premier vert est juste au juge strict
+pour 33 ; 38 après la lecture des rejets connus de C4c (`juge_strict.juste_a_la_lecture`) ; 43 à l'ancien juge.
+
+| système | verts à 10 / 100 / 1 000 | juge strict 10 / 100 / 1 000 | strict corrigé par la lecture | ancien juge |
+|---|---|---|---|---|
+| recherche sans boucle (C4c, réseau de base) | 15 / 38 / 80 | 9 / 22 / **35** | 12 / 26 / 40 | 12 / 26 / 45 |
+| tour 0 | 17 / 40 / 78 | 10 / 23 / **33** | 13 / 27 / 38 | 13 / 28 / 43 |
+
+**Le tour 0 ne gagne rien à 1 000 programmes (35 → 33)**, +1 à 10 et 100 programmes. Une tâche gagnée : MBPP 62 (« smallest number in
+a list », `v1 = min(xs)` / `return v1` au 253ᵉ programme ; introuvable à la base). Trois perdues, toutes trouvées tard par la base :
+MBPP 176 (`a + c + b`, 852ᵉ à la base, plus dans les 1 000), MBPP 193 (872ᵉ), MBPP 112 (503ᵉ ; au tour 0 la recherche s'arrête à
+618 programmes sur la borne de 90 s, la machine étant chargée). Écart dans le bruit d'une recherche à budget fixe : les 47
+démonstrations ajoutées (12 % des démonstrations d'entraînement) déplacent l'ordre des programmes autour du 500ᵉ rang.
+
+Incident : 12 tâches (MBPP 260 à 498, à partir de la 260ᵉ) ont levé `MemoryError` : la borne `RLIMIT_DATA` de 6 Go atteinte par les
+caches des tuteurs qui grossissent d'une tâche à l'autre dans un seul processus. Aucune des 12 n'est juste à la base ; elles comptent
+comme non résolues. Corrigé ensuite (caches vidés puis second essai sur `MemoryError`).
