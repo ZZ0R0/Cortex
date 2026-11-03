@@ -661,6 +661,11 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    l'agent d'assemblage fait UNE passe : réglage sur MBPP validation, MBPP test entier (base, combinaison, chaque pièce seule), HumanEval.
    Conception précisée par l'utilisateur : génération HYBRIDE (gabarits de ligne ET nœud par nœud dans la même liste, choix du gabarit aidé
    par l'exécution) ; compositions = parcours récursif dans le calque des effets ; « une batterie de tests » générée par le système (I6).
+   **Décisions de conception de l'utilisateur, 3 novembre 20 h 45 (PLAN-RAISONNEMENT §5, corrigent le §4)** : (1) gabarits et nœud par
+   nœud COOPÈRENT sur le même programme partiel (contraintes dans les deux sens), pas de relais ; (2) vérifier ligne par ligne contre des
+   valeurs intermédiaires concrètes (traces de la référence à l'entraînement, valeurs prédites au moment de répondre) — pièce I7 ; (3) les
+   compositions passent par les NŒUDS COMPOSÉS de takalaya (un composé = un seul pas) ; (4) décomposer directement toutes les références
+   connues (3 056 fonctions de la fabrique, corpus, MBPP train) en démonstrations ; (5) batterie de tests et coopération imbriquées.
    (Ancien :) **Échéance de l'utilisateur : un modèle assemblé et mesuré à minuit le 3 novembre** (PLAN-RAISONNEMENT §4 : les cinq leviers —
    granularité, recherche guidée par l'exécution, connaissance composée, distillation de la recherche, vérification par accord ; la taille
    n'en est pas un). Agent d'assemblage lancé à 20 h 30 (`systeme.py`, réglage sur MBPP validation, mesure finale sur MBPP test entier à

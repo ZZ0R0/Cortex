@@ -108,3 +108,32 @@ minuit ». Classement de l'assistant, fondé sur les mesures du jour :
 **Ce qui n'est pas un levier aujourd'hui** : la taille du réseau (7,4 M = 2 M sur les trous ; le témoin texte de 33,6 M apprend par cœur).
 **Échéance de minuit** : un agent d'assemblage compose à partir de 22 h 30 ce qui est poussé (`poc/code_sachable/systeme.py`), règle sur
 MBPP validation, mesure sur MBPP test entier à 1 000 programmes au juge strict, contre la base d'I2 (46) dans les mêmes conditions.
+
+# 5. Décisions de conception de l'utilisateur (3 novembre 2026, 20 h 45) — elles corrigent le §4
+
+1. **Gabarits et nœud par nœud COOPÈRENT, ils ne prennent pas le relais l'un de l'autre.** Pas de « on essaie un gabarit, sinon on retombe
+   sur le nœud par nœud ». Les deux travaillent sur le même programme partiel en même temps : un gabarit (une ligne ou une expression à
+   trous) propose une ossature par le haut ; chaque choix de nœud par le bas réduit les gabarits encore compatibles, et chaque gabarit
+   retenu fixe des nœuds. Le score d'une option de nœud tient compte des gabarits compatibles avec elle, et le score d'un gabarit tient
+   compte des nœuds déjà posés. Exemple : après `for ⟨x⟩ in ⟨L⟩:` posé nœud par nœud, les gabarits de corps compatibles (`if … :
+   acc.append(x)`, `acc += x`) remontent ; si le gabarit `acc.append(x)` est retenu, son nœud `append` est posé d'un coup et les trous
+   restants se remplissent nœud par nœud.
+2. **Vérifier ligne par ligne contre quelque chose de concret, pas contre la seule sortie finale.** En général il y a une bonne manière
+   d'arriver au but : chaque ligne doit produire la bonne valeur intermédiaire. Source de ces valeurs : à l'entraînement, la référence
+   exécutée ligne par ligne (trace des valeurs intermédiaires) ; au moment de répondre, des valeurs intermédiaires attendues prédites
+   (réseau appris sur ces traces, et calque des effets remonté depuis la sortie). On compare des VALEURS, pas des textes, pour qu'une
+   écriture équivalente passe.
+3. **Les compositions passent par les NŒUDS COMPOSÉS de takalaya**, comme pour le texte : un composé (`sorted(set(A))`, une ligne
+   entière) est un seul nœud, donc un assemblage complexe se choisit en un seul pas ; ses feuilles se remplissent ensuite. Les composés
+   existent déjà dans les bases `code-*.rkyv` (formes D138, `nodes_of_form`, `form_place_values`, et D160–D175 `sequence_form_key`,
+   `links_top`). On s'en sert au lieu de tables recalculées en Python ; les effets d'un composé (exécuté une fois) se rangent sur le composé.
+4. **Les données** : toutes les tâches dont la référence est connue (les 3 056 fonctions de la fabrique, les fonctions courtes du corpus, MBPP
+   train) se décomposent DIRECTEMENT en démonstrations (comme C4 l'a fait pour MBPP train), avec leur trace de valeurs par ligne — on
+   n'attend pas que la recherche les trouve. La boucle sert ensuite à ajouter ce que la recherche trouve en plus.
+5. **La batterie de tests et la coopération du point 1 sont imbriquées** : les propriétés attendues (batterie d'I6) et les valeurs
+   intermédiaires attendues (point 2) guident à chaque pas le choix entre gabarits et nœuds.
+
+Correction d'un chiffre de l'assistant : le marcheur n'a pas vu que 372 tâches ; il a été entraîné sur les références décomposées de MBPP
+train (278 tâches décomposées), 69 fonctions du jeu de C2 et 1 886 fonctions courtes du corpus (C4). Les 11 476 tâches de la fabrique
+(3 056 programmes distincts) datent du 3 novembre, 17 h, et n'étaient pas encore décomposées : c'est corrigé par le point 4.
+Nouvelle pièce : I7, vérifier ligne par ligne (`traces.py`, `verif_lignes.py`).
