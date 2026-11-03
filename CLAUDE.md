@@ -618,8 +618,14 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    bases, puis pytest et banc 28 559 ; (3) brancher les lectures D160–D175 dans les tuteurs (rapport `2026-11-03-takalaya-lectures-tuteurs.md`
    §3) ; (4) brancher les tuteurs de réflexion G7 / G8 (budget, vérification avant de rendre, essai déjà raté, où chercher) dans le pilote de
    réparation quand P5 rend la main ; (5) lien `dans` des lieux et fait `sexe` dans la base 2Wiki (données prêtes, G5b / G6) ; (6) le
-   tuteur « question à l'humain » quand la valeur n'est dans aucune liste. Décisions de l'utilisateur en attente : clonage des 1 342 dépôts
-   de CommitPackFT, suppression des anciennes données (dump Wikidata 43,6 Go, bases `*.avant-v3*`, scratch 26 Go).
+   tuteur « question à l'humain » quand la valeur n'est dans aucune liste. **Décidé par l'utilisateur le 3 novembre 2026** : (a) CommitPack n'est pas pris en
+   entier (trop lourd) : un seul langage, Python — c'est déjà la partie employée (`commitpackft-python`, 56 025 commits, 130 Mo) ; pas de
+   clonage en masse des dépôts ; (b) les anciennes bases sont supprimées (14 h 30) : 85 fichiers, 25 Go (variantes de `2wiki-contextes`,
+   `2wiki-tout.avant-*`, variantes de `wikidata-test` et `musique-dev`, `2wiki-marcheur*`, `simple_2000`, `wikipedia/*.rkyv`, plongements
+   des bases supprimées ; liste dans `poc/data/takalaya/bases-supprimees-20261103.txt`) ; restent `2wiki-contextes`, `2wiki-tout`,
+   `musique-dev`, `wikidata-test`, les 7 `code-*` (11 Go). Les scripts anciens dont la base par défaut était une variante supprimée
+   (`2wiki-contextes.precisions`, `.coref2`, `musique-dev.v2`) doivent recevoir `--base`. Toujours en attente : dump Wikidata (43,6 Go),
+   scratch 26 Go.
    C0 + C1 quand le type est connu (35–47 % des cas) : attestés puis type 43,8 / 79,9 / 87,8 % (type seul sans ordre 4,2 / 20,1 / 58,8).
    **M1 et M2 mesurés
    (`2026-11-01-mesures-couverture-familles.md`, `poc/mesures/couverture_code.py`, `familles_commits.py`, 9 tests)** : valeurs neuves
