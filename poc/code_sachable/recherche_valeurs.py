@@ -424,11 +424,16 @@ def programme_d_effet(texte: str, parametres: list[str], litteraux: list) -> str
             return m.group(0)
         return repr(litteraux[k])
 
+    # les modules sont lus dans le texte d'I1 AVANT d'y mettre les paramètres (défaut signalé par I5) : MBPP 557, `def
+    # toggle_string(string)`, `A.swapcase()` → `return string.swapcase()` sans `import string`, qui masquerait le paramètre ; un module
+    # nommé comme un paramètre ne peut pas être importé sans le masquer : la proposition est écartée
+    imports = sorted({m for m in re.findall(r"(?<![\w.])([a-z_]+)\.", texte) if m in MODULES_DES_EFFETS})
+    if any(m in noms for m in imports):
+        return None
     expr = re.sub(r"(?<![\w.'\"])[A-H](?![\w'\"])", entree, texte)
     expr = re.sub(r"(?<![\w.])L(\d+)\b", litteral, expr)
     if manque:
         return None
-    imports = sorted({m for m in re.findall(r"(?<![\w.])([a-z_]+)\.", expr) if m in MODULES_DES_EFFETS})
     corps = "".join(f"    import {m}\n" for m in imports) + f"    return {expr}\n"
     try:
         ast.parse("def f():\n" + corps)

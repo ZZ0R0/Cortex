@@ -93,3 +93,6 @@ def test_raisonnement_recherche_valeurs_programme_d_effet():
     assert programme_d_effet("A.replace(L0, B)", ["s", "c"], [" "]) == "    return s.replace(' ', c)\n"
     assert programme_d_effet("A.count(\"A\")", ["x"], []) == "    return x.count(\"A\")\n"
     assert programme_d_effet("max(A, B)", ["x"], []) is None
+    # MBPP 557 : un paramètre nommé comme un module n'est pas masqué par un `import`
+    assert programme_d_effet("A.swapcase()", ["string"], []) == "    return string.swapcase()\n"
+    assert programme_d_effet("math.sqrt(A)", ["math"], []) is None
