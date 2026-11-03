@@ -314,3 +314,8 @@ coûte déjà que log₂ 16 = 4 ; il grandit avec N.
    retirer l'action — c'est le tuteur 4 dans le moteur, sans passer par Python.
 
 ## Commits
+
+`8985ecf` (les tuteurs, le banc, le greffon, 14 tests), `ab0eeef` (mesures, garde-fous de mémoire, rapport), et celui de cette ligne.
+Tests : `cd poc && ../.venv/bin/python -m pytest tests -q -k tuteurs` → 130 verts après rebase sur `origin/main`.
+Relancer : `cd poc && ../.venv/bin/python -m tuteurs.g7_reflexion_mesures statique|spectre|variantes|dynamique|reduction|bissection|ecrire`
+(les lancements sont gardés par empreinte dans `data/tuteurs/g7_reflexion_diagnostic/execution/` : rien n'est relancé).
