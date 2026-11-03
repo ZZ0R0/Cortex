@@ -184,3 +184,96 @@ paramètres), mêmes 3 époques que le `g2m` 300 000 scindé de P3-b (4 128 s) ;
 justes ; et les petits trous perdent 0,8 point de squelette). Tout est dans l'écart d'un réentraînement à l'autre. **Le levier 2 ne gagne pas :
 le million de trous (levier 1) est fait sans traits.** Cela confirme le diagnostic de §2.2 : quand la forme juste est proposée et que le pilote en
 pointe une autre, ce qui manque n'est ni la fréquence, ni le compte, ni la succession, ni (là où il est connu) le type.
+
+## 3. Levier 1 — le volume : un million de trous
+
+### 3.1 Les démonstrations
+
+**Le tirage.** Les trous d'entraînement de P3 sont rangés par **rang** : le rang d'un trou est sa place parmi les trous tirés dans la même fonction
+(P3 en tire jusqu'à 7 par fonction ; les 3 premiers forment le jeu principal). Les 300 000 trous de P3-b sont les premiers du jeu principal (rang
+≤ 3) mélangé à la graine 20261101. Ce jeu n'a que **435 246** trous côté train (le rapport de P3 disait 444 700 : c'est avec le dev et le test). Le
+million est donc : les 435 246 trous de rang ≤ 3 (dont les 300 000 de P3-b), puis **564 754** trous de rang 4 à 7 (mélangés à la même graine).
+Un trou de rang 4 à 7 vient d'une fonction qui a déjà ses trois premiers trous dans le jeu : c'est un autre sous-arbre de la même fonction.
+
+**Le coût.** `code_trous_traits demonstrations` (le format compact de P3-b) : 700 000 trous en 9 tranches (`train-d` à `train-l`), 2 à 3 ouvriers
+(7 à 8 Go chacun : la machine était à 20 Go libres), 3 h 30 en tout (≈ 2 000 s par tranche de 100 000 à 3 ouvriers) ; puis la variante scindée
+(`scinder`), 15 min. Disque : 3,5 Go (compactes) + 3,9 Go (scindées) dans `poc/data/jeux/pilote/trous-p3c/`. Exclus : 0,02 % des trous (une
+décision sans candidat juste, comme P3-b).
+
+### 3.2 La courbe
+
+Même réseau (`g2m` scindé, 1,97 M de paramètres), même juge (`code_trous_formes`, boucle fermée, dev 4 466 trous, test 4 988). Les époques :
+3 pour 300 000 (P3-b), 2 pour 535 000 et pour 1 000 000 (le budget : 6 967 s et 10 319 s de carte, partagée avec d'autres entraînements).
+
+| trous d'entraînement | époques (pas vus) | imitation : pas justes au dev | squelette juste dev / test | **arbre identique dev / test** | règle « premier candidat » | oracle (squelette du corrigé) | forme juste pointée quand proposée |
+|---|---|---|---|---|---|---|---|
+| F4 (100 000, squelette deviné) | 8 | — | 43,4 / 40,5 | 24,2 / 20,4 | 25,1 / 20,5 | 36,2 / 30,2 | — |
+| 300 000 (P3-b) | 3 (3,1 M) | 55,6 % | 49,1 / 46,7 | 27,9 / 23,5 | 29,2 / 23,9 | 38,8 / 34,6 | 56,3 / 53,8 |
+| 535 246 (rang ≤ 3 + 100 000 de rang 4) | 2 (3,6 M) | 56,9 % | 51,3 / 48,7 | 29,2 / 24,7 | 30,8 / 24,9 | 39,5 / 35,0 | 58,8 / 56,5 |
+| **1 000 000** | 2 (6,8 M) | **59,8 %** | **53,5 / 50,8** | **32,3 / 27,3** | 33,5 / 27,0 | 43,6 / 38,5 | **61,7 / 58,8** |
+
+**La cible (≥ 30 % au dev) est atteinte : 32,3 %** (+4,4 points sur P3-b, +8,1 sur F4) ; au test 27,3 % (+3,8 ; +6,9 sur F4). Par tranche de taille
+(dev ; 300 000 → 1 000 000) : squelette juste 1–3 nœuds 68,5 → 72,4, 4–6 nœuds 30,4 → 36,3, 7–12 nœuds 8,3 → 11,2 ; arbre identique 1–3 44,6 →
+49,7, 4–6 6,9 → 11,9, 7–12 1,1 → 2,5. **Feuilles justes par origine** à l'oracle (dev ; 300 000 → 1 000 000) : portée 68,0 → 71,9 %, copie 29,3 →
+35,5, import 24,2 → 33,9, littéral égal 15,8 → 20,0, nom nouveau 55,9 → 55,9, irréductible 2,3 → 1,9 (8 090, 1 998, 504, 165, 59, 258 feuilles).
+**Écart train / dev** (décisions justes à la dernière époque) : 87,4 % contre 87,8 % au 1 000 000 — aucune mémorisation ; la courbe n'est pas saturée
+(dev « pas justes » : 55,6 → 56,9 → 59,8, et la 2ᵉ époque du million montait encore de 3,2 points). Coût en boucle fermée : 109 ms par trou en
+médiane (processeur, un fil ; P3-b 155 ms, mesurée sous une charge différente).
+
+La règle « premier candidat » au pas 3 (prendre la feuille du premier candidat de copie au lieu du choix appris) reste devant au dev (33,5 contre
+32,3) et passe derrière au test (27,0 contre 27,3) : avec le volume, le choix appris de la copie rattrape la règle.
+
+### 3.3 Le million sur les vrais commits (le bon endroit donné)
+
+Le protocole de §1.2, avec le `g2m` 1 000 000 au lieu du `g2m` 300 000 :
+
+| | pilote seul : valeurs produites | pilote + M2 + M4 | trous entièrement produits (seul → + M2 / M4) | arbre identique (seul → + M2 / M4) |
+|---|---|---|---|---|
+| Cortex, `g2m` 300 000 (P3-b) | 127 / 6 941 | 133 | 58 → 64 | 58 → 63 |
+| **Cortex, `g2m` 1 000 000** | **167** | **172** | **79 → 84** | 76 → 81 |
+| CommitPackFT, `g2m` 300 000 | 52 / 2 651 | 84 | 24 → 55 | 24 → 54 |
+| **CommitPackFT, `g2m` 1 000 000** | **55** | **86** | **27 → 56** | 26 → 54 |
+
+Sur Cortex, le volume fait plus que le message (+40 valeurs, surtout des références : 100 → 131 ; nombres 7 → 11, attributs 2 → 7) ; sur
+CommitPackFT, c'est l'inverse (le message +31, le volume +3).
+
+## 4. Les trois leviers, avant / après
+
+| | avant (P3-b, `g2m` 300 000 scindé) | après |
+|---|---|---|
+| arbre identique dev / test | 27,9 / 23,5 % | **32,3 / 27,3 %** (levier 1 : 1 000 000 de trous) ; levier 2 seul : 27,5 / 22,9 |
+| squelette juste dev / test | 49,1 / 46,7 | **53,5 / 50,8** (levier 1) ; levier 2 : 50,0 / 48,0 |
+| forme juste pointée quand elle est proposée, dev / test | 56,3 / 53,8 | **61,7 / 58,8** (levier 1) ; levier 2 : 57,2 / 54,5 |
+| valeurs neuves produites, Cortex | 127 / 6 941 | **172** (1 000 000 + message) ; message seul : 133 |
+| valeurs neuves produites, CommitPackFT ≤ 40 ops | 52 / 2 651 | **86** (1 000 000 + message) ; message seul : 84 |
+| trous de commit entièrement produits, Cortex / CommitPackFT | 58 / 24 | **84 / 56** |
+
+**Ce que ça dit.** (1) Le volume est le levier qui paie : ×3,3 trous → +4,4 points d'arbre identique au dev, +4,1 de squelette, +5,4 de forme
+juste pointée, et la courbe monte encore. (2) Le choix de la forme n'est pas aidé par des traits calculés à la main (fréquence, compte, rang,
+succession C0, type C1) : le réseau les a déjà appris, comme G2b l'avait trouvé pour les feuilles ; c'est le volume qui l'améliore (56,3 → 61,7 %).
+(3) Le message du commit apporte des valeurs que rien d'autre ne donne (chaînes, attributs, nouveaux noms d'un renommage) : CommitPackFT 52 → 84
+valeurs ; mais 78 % des valeurs que le message écrit sont dans un trou au squelette faux, et sur Cortex le message décrit le but, pas la valeur.
+
+## 5. Non fait, et pourquoi
+
+1. **Le million à 3 époques** (comme P3-b à 300 000) : 2 époques faute de carte (≈ 5 000 s par époque, carte partagée). La 2ᵉ époque montait encore.
+2. **Le `g8m` sur le million** : P3-b a montré que la taille n'aide pas à 300 000 ; à 1 000 000 la question se repose (non testée).
+3. **C1 dans les démonstrations** : 5 % des trous couverts, 9 Go par ouvrier, 12 h pour 300 000 trous (§2.2).
+4. **Le message dans le réseau** (des nœuds « mot du message » appris) : il faudrait des démonstrations avec message, que les trous de P3 n'ont pas ;
+   M3 montre que le réseau de P3-b ne pointe pas un nœud qu'il n'a jamais vu à l'entraînement.
+
+## Journal
+
+- 00 h 20 — lecture ; liens `poc/data`, `takalaya`, `.venv` posés dans l'arbre de travail (sans le `.venv`, 14 tests de `-k pilote` échouaient :
+  ils lancent `<racine>/.venv/bin/python`).
+- 00 h 25 – 00 h 50 — levier 3 : `code_trous_message.py`, variantes M1 / M2 / M3 / M4 ; réglage de λ sur CommitPackFT dev.
+- 00 h 35 – 01 h 15 — levier 2 : `code_trous_traits.py`, diagnostic (2 500 + 5 000 trous, avec et sans C1), classement linéaire.
+- 00 h 50 – 05 h 20 — levier 1 : 700 000 démonstrations (9 tranches), scission.
+- 01 h 20 – 02 h 00 — traits des 300 000 trous (1 722 s) et complément des démonstrations ; 02 h 00 – 03 h 00 — `g2m` 300 000 + traits (4 128 s) ;
+  03 h 00 – 03 h 40 — mesures (dev 881 s à un ouvrier).
+- 03 h 05 — message du coordinateur : chaînes composées (§1.4).
+- 03 h 40 – 05 h 30 — `g2m` 535 000 (6 967 s) ; 05 h 35 – 08 h 25 — `g2m` 1 000 000 (10 319 s) ; mesures.
+- Commandes (depuis `poc/`) : `./lancer.sh ../.venv/bin/python -m pilote.code_trous_message --source commitpackft|cortex --split dev,test
+  --ouvriers 4 [--modele …]` ; `… -m pilote.code_trous_traits diagnostic|classement|calculer|completer|demonstrations|mesurer …` ;
+  entraînement : `-m pilote.code_trous_reseau --taille g2m --train "train-[a-l]s" --epoques 2 --dossier data/jeux/pilote/trous-p3c --dev devs`.
+- Modèles : `poc/data/modeles/pilote-trous-p3c-g2m-300k-t.pt` (traits), `-535k-s.pt`, `-1m-s.pt` ; mesures `poc/data/mesures/pilote.trous-p3c-*`.
