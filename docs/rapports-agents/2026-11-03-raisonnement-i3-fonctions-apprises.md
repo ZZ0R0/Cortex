@@ -82,9 +82,9 @@ apprises offertes, 100, dont 13 qui en emploient une dans leur chemin le plus co
 
 **Le total des choix** des 437 références exprimables à N = ∞ passe de **16 172 à 15 982** (25 fonctions, −1,2 %) et **15 917** (88
 fonctions, −1,6 %) ; 93 / 119 références sont raccourcies (de 1 à 8 choix ; MBPP 355 −8, MBPP 67, 207, 447, 506, 510 −7).
-**Devenues exprimables à N = 20** : C2 1 (MBPP 380) ; énoncé 2 (MBPP 439, 447). **Perdues** (une option de plus dans la liste de
-gabarits repousse le gabarit de la référence hors des 20 premiers) : C2 0 ; énoncé 4 à N = 20 (MBPP 144, 281, 450, 456), 1 à N = 100
-(MBPP 68).
+**Devenues exprimables à N = 20** (88 fonctions) : C2 1 (MBPP 380) ; énoncé 2 (MBPP 439, 447). **Perdues** (une option de plus dans
+la liste de gabarits repousse le gabarit de la référence hors des 20 premiers) : C2 0 ; énoncé 4 à N = 20 (MBPP 144, 281, 450, 456), 1 à
+N = 100 (MBPP 68). Avec 25 fonctions : énoncé 1 devenue (MBPP 439), 3 perdues à N = 20, 1 à N = 100.
 
 Les fonctions les plus employées par les références de test (nombre de tâches, à N = ∞) : `range(1, p0 + 1)` 21, `range(len(p0))` 18,
 `range(0, p0)` 18, `range(1, p0)` 15, `p0 % 2 == 0` 13, `[0 for b0 in range(p0)]` 10, `range(p0 + 1)` 9, `''.join(p0)` 8, `len(p0) - 1` 6.
@@ -133,7 +133,13 @@ trois seuls verts qui en emploient une : MBPP 132 (`''.join(p0)`, §2.3), MBPP 4
 MBPP 451 : la référence écrit `re.sub(r'\s+', '', text1)` ; le programme trouvé n'enlève que les espaces, pas les tabulations ni les
 fins de ligne — il est juste au juge strict parce que l'alphabet des chaînes tirées par le juge (lettres, chiffres, espace, ponctuation)
 n'a ni tabulation ni fin de ligne. À budget 10 et 100, rien ne change : les fonctions n'arrivent qu'au rang 2 à 10 de la liste coupée.
-Budget 10 000 : en cours.
+
+**Budget 10 000** (90 s au plus par tâche), avec les 88 fonctions : verts 110, **justes au juge strict 46**, à l'ancien juge 56 (C4c,
+même solveur sans calque : 45 strict, 54 ancien). 6 verts emploient une fonction apprise, 3 justes (MBPP 132, 447, 451 — les mêmes qu'à
+1 000) et 3 faux : MBPP 11 et 377 (« remove first and last occurrence of a given character », « remove all occurrences of a character »)
+→ `appris_56_remov(ch, s)` = `re.sub(ch, '', s)`, qui lit le caractère comme une expression régulière (faux pour `.`, et pour 11 qui
+n'enlève que la première et la dernière occurrence) ; MBPP 69 → `if appris_11_number(v1): return True` (`v1 % 2 == 0`, dégénéré).
+Témoin sans calque à 10 000 : en cours.
 
 ### 1.5 Contrôle hors de MBPP : HumanEval (164 références)
 
