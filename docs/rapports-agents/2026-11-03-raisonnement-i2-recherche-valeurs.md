@@ -151,3 +151,43 @@ premier vert juste au juge strict parmi les 1 000 premiers programmes de la rech
 Gagnés : MBPP 106 et 112 ; perdu : aucun. Programmes avant le premier juste (tâches justes des deux côtés) : médiane 54 contre 206.
 Temps par tâche : médiane 50,7 s contre 16,5 s. Fins : vert 30, borne de file 29, temps 23, budget 19 (la recherche par les valeurs
 n'atteint pas 10 000 programmes sur 52 des 101 tâches).
+
+## 3. Les cas lus
+
+### 3.1 Un succès : MBPP 112, un corps de trois instructions trouvé par les valeurs
+
+« Write a python function to find the perimeter of a cylinder. », `def perimeter(diameter, height):`, assertions `perimeter(2, 4) ==
+12`, `perimeter(1, 2) == 6`, `perimeter(3, 1) == 8` ; référence `return 2*(diameter+height)`. **Le témoin** essaie `return
+perimeter(height)` (TypeError), `return int(height)`, `return range(height)`, `return perimeter(perimeter)`… et s'arrête sans vert à
+3 745 programmes (borne de 600 000 sorties de file). **La recherche par les valeurs** :
+- `return range(height)` n'est pas essayé (sorte « jamais », l'attendu est un nombre) ;
+- le début `v1 = diameter + height` est exécuté : `v1` vaut 6, 3, 4 pour les attendus 12, 6, 8 ; proximités 0,2 + 0,6 / (1 + 6/13) =
+  0,61, puis 0,2 + 0,6 / (1 + 3/7) = 0,62, puis 0,2 + 0,6 / (1 + 4/9) = 0,62 ; V = 0,62 (ce n'est pas le meilleur début : `v1 =
+  height + 4` vaut 8, 6, 5, égal sur la deuxième entrée, V = 0,77 — il est essayé, `return v1` est rouge, et ses suites ne
+  rejoignent pas l'attendu) ;
+- dans la branche `v1 = diameter + height`, `v2 = v1 + v1` vaut 12, 6, 8 : égal aux trois attendus, V = 1 ; sa priorité gagne
+  4 × (1 − 0,62) = 1,5 sur sa mère et passe devant toutes les branches dont V reste sous 1 ;
+- au trou `return ⟨nom⟩`, `v2` (proximité 1) est offert premier : `v1 = diameter + height` / `v2 = v1 + v1` / `return v2`, vert au
+  421ᵉ programme (11,6 s), juste au juge strict (et à l'ancien).
+
+### 3.2 Un cas où l'exécution coupe une branche fausse tôt : MBPP 17 et MBPP 514
+
+MBPP 17 (« perimeter of a square », `def square_perimeter(a):`, attendus 40, 20, 16) : le témoin essaie 44 programmes faux avant `v1 = 4
+* a` / `return v1` (45ᵉ), dont `return range(a)`, `return a * square_perimeter` (TypeError), `return square_perimeter(a)` (récursion
+sans fin). Avec les valeurs, 191 débuts de programme qui lèvent une exception sur une entrée visible (par exemple `v1 =
+square_perimeter(a)`, RecursionError, ou `v1 = a * square_perimeter`, TypeError) sont coupés avec toutes leurs suites, sans qu'aucune
+ne soit essayée ; `range(a)` est retiré par la sorte ; le début `v1 = 4 * a` vaut 40, 20, 16 (V = 1) et passe devant : les programmes
+essayés sont `return a * a`, `return square_perimeter(a)`, `v1 = a * a` / `return v1`, puis `v1 = 4 * a` / `return v1`, vert et juste
+au 4ᵉ. Sur toute la validation à 1 000 programmes, 295 472 débuts
+coupés sur exception.
+
+MBPP 514 (validation, « sum of tuple elements ») : 8ᵉ programme pour le témoin, 1ᵉʳ avec les coupes (voir §2.1, point 3).
+
+### 3.3 Un échec : MBPP 12, que les valeurs ne peuvent pas trancher
+
+Avec ou sans les valeurs, la recherche rend `return sorted(M, key=sorted)` (5ᵉ programme ; témoin 4ᵉ), vert aux trois assertions et faux
+au juge strict. Les valeurs ont bien été vues : `v1 = sorted(M)` (proximité 0,85 en moyenne, mauvais ordre sur la troisième entrée)
+puis la forme `sorted(M, key=⟨nom⟩)` ; mais `key=sorted` et `key=sum` rendent les MÊMES trois sorties attendues ; seule une entrée sans
+sortie connue les sépare (§1.4). L'écart au but ne peut pas départager deux programmes qui l'atteignent tous deux. Ce qui le tranche :
+le calque des effets d'I1, qui met `sorted(A, key=sum)` premier par son propre ordre (§1.4) — avec I1 branché, MBPP 12 est juste au
+premier programme.
