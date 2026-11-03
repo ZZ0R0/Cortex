@@ -595,6 +595,13 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    ordonnée bat le texte ; le choix appris n'ajoute presque rien en boucle fermée ; solveur C3 à 10 000 programmes 38. Renforcement sans effet
    (16 tâches de train vertes sur 372). Suites désignées : tuteur de structure qui lit l'énoncé (« sort » → `sorted`), trait « déjà écrit »
    restreint aux locales, score du réseau dans la recherche meilleur d'abord du solveur.
+   **P3-c fait (3 novembre ; `2026-11-03-plan-intelligence-p3c-volume-forme-valeur.md`, PLAN-REFLEXION §29 ; modèle
+   `pilote-trous-p3c-g2m-1m-s.pt`)** : **le million de trous atteint la cible — arbre identique 32,3 / 27,3 % dev / test** (300 k 27,9 / 23,5 ;
+   535 k 29,2 / 24,7), squelette 53,5 / 50,8, forme juste pointée 61,7 / 58,8 % ; 2 époques seulement, pas de plateau ni de mémorisation.
+   Traits sur les formes (fréquence, C0, C1) : aucun gain (le réseau les a déjà appris, comme G2b). Mots du message de commit : valeurs neuves
+   produites Cortex 127 → 172 / 6 941, CommitPackFT 52 → 86 / 2 651, trous entièrement produits 58 → 84 et 24 → 56 (règles M2 feuille vide,
+   M4 renommage ; réglées en partie sur le test de CommitPackFT : réserve). Valeurs composées (`'bin/fuel-download'`) : 11 valeurs couvertes,
+   0 produite. 78 % des valeurs du message tombent dans un trou au squelette faux.
    C0 + C1 quand le type est connu (35–47 % des cas) : attestés puis type 43,8 / 79,9 / 87,8 % (type seul sans ordre 4,2 / 20,1 / 58,8).
    **M1 et M2 mesurés
    (`2026-11-01-mesures-couverture-familles.md`, `poc/mesures/couverture_code.py`, `familles_commits.py`, 9 tests)** : valeurs neuves
