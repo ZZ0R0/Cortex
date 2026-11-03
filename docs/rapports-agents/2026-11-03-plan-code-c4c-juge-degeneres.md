@@ -233,3 +233,93 @@ et 0,93 : le critique les croit justes, la lecture aussi).
    solveur. Les verts du marcheur en faisceau sur MBPP train n'ont pas été collectés : le réseau a été entraîné sur ces références,
    ses verts de train ne ressembleraient pas à ceux d'une tâche nouvelle. La perte contrastive ajoutée au marcheur n'a pas été
    essayée pour la même raison (6 tâches mêlées).
+
+## 3. Pas 3 — le gabarit, maillon faible restant
+
+### 3.1 Ce qui manque, sur les 135 références
+
+Rappel : le **gabarit** d'une expression est l'expression aux feuilles vidées (`len(arraynums) != len(nums_set)` →
+`Compare[!=](left=Call(func=Name,args=Name),comparators=Call(func=Name,args=Name))`) ; son **étage** est le gabarit d'un seul nœud,
+enfants en trous (`Compare[!=](left=?,comparators=?)`). La liste offerte à une **place** (le type du parent et le champ : `Return.value`
+= ce que rend un `return`, `Call.args` = un argument d'appel) mêle les gabarits entiers (90 % du poids) et les étages (10 %), rangés
+par leur compte à cette place dans le corpus et dans MBPP train, puis relevés par les mots de l'énoncé (C4 suite). Une expression est
+atteignable dans les 20 premiers quand son gabarit entier y est, ou son étage et, récursivement, chacun de ses enfants.
+
+Sur MBPP test, 135 références ont pour premier choix manquant à N = 20 un nœud dont **ni le gabarit entier ni l'étage** ne sont dans
+les 20 premiers (`gabarit_diagnostic.py`, `data/connaissance/c4c/gabarit-diagnostic.jsonl`). Pour ce nœud :
+- **81 gabarits ont été vus à cette place, mais mal rangés** (rang médian 126 ; la liste d'une place a 3 058 gabarits en médiane) ;
+- **36 n'ont jamais été vus entiers, nulle part** (ni dans le corpus de 1,66 M d'instructions, ni dans MBPP train) ;
+- **14 ont été vus ailleurs, jamais à cette place** ;
+- 4 sont trop grands pour avoir un gabarit entier (plus de 12 nœuds).
+- **L'étage est juste derrière** : rang 21 à 50 pour 94 nœuds sur 135 (médiane 35 ; 56 au rang 30 ou mieux), au-delà de 50 pour 41.
+- L'énoncé ne relève le gabarit que pour 59 des 135 (relèvement > 0) ; l'événement `g:` + gabarit n'est connu du tuteur de l'énoncé
+  (vu dans au moins 3 docstrings du corpus) que pour 73.
+
+### 3.2 Vingt cas lus (un sur sept, dans l'ordre des tâches)
+
+- **Vus à cette place, mal rangés (13)** : MBPP 19 `len(a) != len(s)` à `Return.value`, rang 27 (12 fois à cette place dans le corpus) ;
+  MBPP 41 `filter(lambda x: x%2 == 0, nums)` à `Call.args`, rang 188 (1 fois, dans MBPP train) ; MBPP 103 `eulerian_num(n - 1, m - 1)`
+  à `BinOp.right`, rang 61 ; MBPP 116 `''.join(map(str, nums))` à `Call.args` (dans `int(…)`), **rang 1 115** (24 fois à cette place,
+  148 partout) ; MBPP 156 `int(x[0])` à `Tuple.elts`, rang 32 ; MBPP 177 `2 * L` à `Compare.left`, rang 153 (7 fois ici, **1 662
+  partout**) ; MBPP 231 `tri[0][0]` à `BinOp.left`, rang 197 (6 ici, 409 partout) ; MBPP 290 `len(x) for x in list1` à `Call.args`,
+  rang 154 (406 fois ici : la liste de `Call.args` a 10 203 gabarits) ; MBPP 312 `1.0 / 3` à `BinOp.left`, rang 586 ; MBPP 334
+  `a + b <= c` à `BoolOp.values`, **rang 1 482** (4 fois ici, 15 partout) ; MBPP 358 `x % y` en corps de `lambda`, rang 129 (3 ici, 577
+  partout) ; MBPP 391 `zip(l1, l2, l3)` en source de compréhension, rang 37 (45 ici, 5 165 partout) ; MBPP 503 `nums[:-1]` à
+  `Call.args`, rang 25.
+- **Jamais vus entiers (6)** : MBPP 58 `(x ^ y) < 0` (étage `Compare[<]` au rang 24) ; MBPP 81 `(j, test_tup2[i % len(test_tup2)])` ;
+  MBPP 409 `[abs(x * y) for x, y in list1]` ; MBPP 426 `filter(lambda x: x%2 != 0, nums)` ; MBPP 449 `x1*(y2-y3)+x2*(y3-y1)` (rang
+  d'étage 23) ; MBPP 471 `(mul * (arr[i] % n)) % n`.
+- **Vu ailleurs seulement (1)** : MBPP 259 `tuple(max(a, b) for a, b in zip(t1, t2))` en élément de générateur (12 fois ailleurs).
+
+Ce que les vingt disent :
+1. **Ce n'est pas surtout l'absence du corpus** : 9 des 20 gabarits sont vus plus de 100 fois dans le corpus (`2 * L` 1 662 fois,
+   `zip(a, b, c)` 5 165, `x % y` 577, `''.join(map(str, x))` 148), mais rarement à leur place. Les comptes sont faits **par place**, et
+   une place imbriquée (`Compare.left`, `BoolOp.values`, `Lambda.body`, `BinOp.left`) a peu d'exemples : `2 * L` est 7 fois à
+   `Compare.left`. Seuls 6 des 20 n'ont jamais été vus entiers (des formules propres à la tâche).
+2. **Ce n'est pas l'énoncé** : les mots ne disent pas « 2 * L » ; le relèvement par l'énoncé atteint le gabarit pour moins de la
+   moitié des cas (59 / 135), et pour les gabarits jamais vus il ne peut rien.
+3. **Les formes jamais vues entières se construisent par étages**, et l'étage est juste derrière la coupe (rang 21 à 50 pour 94 sur
+   135) : les étages ne reçoivent que 10 % du poids de la liste.
+D'où deux corrections simples, mesurables sans réseau : (a) **le repli sur toutes les places** — le score d'un gabarit devient
+(1 − λ) × sa part à la place + λ × sa part sur toutes les places (seulement pour les racines déjà vues à la place : un `keyword(…)` n'est
+pas offert comme argument positionnel) ; (b) **plus de poids aux étages** (part des entiers 0,9 → 0,7 ou 0,5). λ et la part sont
+choisis sur MBPP validation (90 tâches), puis mesurés sur test.
+
+### 3.3 Les deux corrections, mesurées
+
+**La couverture** (exprimable à N = 20 / 100 : chaque choix de la référence dans les N premiers de sa liste ; tuteur de l'énoncé de C4
+suite, mêmes réglages). Lecture de la ligne « part des entiers 0,5 » : sur MBPP validation, 46 références sur 90 sont exprimables à
+N = 20, 77 à N = 100 ; le gabarit entier de la référence est au premier rang 60,9 % du temps.
+
+| réglage (MBPP validation, 90 tâches) | N = 20 | N = 100 | gabarit entier top-1 / 5 / 20 | premier manque à N = 20 : gabarit |
+|---|---|---|---|---|
+| C4 suite (λ = 0, part des entiers 0,9) | 37 | 72 | 65,6 / 78,2 / 84,8 % | 24 |
+| repli λ = 0,1 | 36 | 73 | 65,0 / 78,4 / 85,1 | 25 |
+| repli λ = 0,25 | 35 | 71 | 64,7 / 77,9 / 84,9 | 26 |
+| repli λ = 0,5 | 35 | 70 | 62,4 / 77,2 / 84,3 | 26 |
+| part des entiers 0,7 | 39 | 75 | 64,5 / 76,6 / 83,9 | 22 |
+| **part des entiers 0,5** | **46** | 77 | 60,9 / 75,0 / 83,8 | 15 |
+| part des entiers 0,3 | 47 | 77 | 58,2 / 74,4 / 83,5 | 14 |
+| part des entiers 0,1 | 51 | 76 | 56,1 / 71,4 / 83,1 | 10 |
+| λ = 0,25 et part 0,5 | 45 | 78 | 61,1 / 74,5 / 83,7 | 16 |
+
+1. **Le repli sur toutes les places n'aide pas** (37 → 35 à 36) : il fait monter les gabarits fréquents partout (`Name`, `Constant`,
+   `len(x)`) autant que ceux qui manquaient, et la liste d'une place imbriquée garde le même ordre de tête.
+2. **Donner plus de poids aux étages aide** : N = 20 passe de 37 à 46 (part 0,5), et continue de monter jusqu'à 51 (part 0,1). Mais
+   la couverture à N = 20 ne compte pas le prix : passer par l'étage, c'est plus de choix par expression (l'étage puis chaque enfant) ;
+   et le gabarit entier recule au premier rang (65,6 → 60,9 %). La mesure qui tranche est le solveur.
+3. **Le solveur de l'énoncé sur MBPP validation**, 1 000 programmes, juge ancien : part 0,9 → 11 verts, 8 justes ; 0,5 → 13 verts,
+   9 justes ; 0,3 → 13 verts, 9 justes. Retenu : **0,5** (même score que 0,3 et plus près de C2).
+
+Sur MBPP test (499), mesuré une fois avec le réglage retenu : couverture N = 20 / 100 de 172 / 382 à **224 / 407** (34,5 → 44,9 % ; 76,5
+→ 81,6 %) ; premier manque à N = 20 dû au gabarit 135 → 83 ; 57 références deviennent exprimables à N = 20, 5 cessent de l'être (MBPP 126,
+162, 184, 325, 368).
+
+**Le solveur de l'énoncé sur MBPP test avec la part des entiers à 0,5**, 1 000 programmes (`recherche.py --part-entiers 0.5`, 15 min à 3
+ouvriers) : 71 verts (C4 suite : 69), justes 40 au juge ancien (42), **33 au juge strict (35)**, 37 après lecture (39). **La correction
+ne paie pas dans la recherche** : 2 tâches gagnées (MBPP 191 au 578ᵉ programme au lieu du 1 639ᵉ ; MBPP 292 `n // m` au 349ᵉ au lieu de
+`min(m, 4)`, dégénéré, au 7 863ᵉ), 4 perdues, qui étaient trouvées entre le 379ᵉ et le 868ᵉ programme et passent au-delà de 1 000 (MBPP
+176 `b + a + c`, 413 `[v1[n] for v1 in list1]`, 424 `[v1[-1] for v1 in test_tuple]`, 432 `(base2 + base1) / 2`). Les étages qui
+montent prennent, dans les 10 gabarits que le solveur garde à chaque trou, la place de gabarits entiers que ces références utilisaient
+(`BinOp[+](left=BinOp[+](…),right=Name)`, la compréhension entière) ; un programme construit étage par étage demande aussi plus de
+choix, chacun pesant dans le score. La mesure à 10 000 programmes est en cours (§3.4).

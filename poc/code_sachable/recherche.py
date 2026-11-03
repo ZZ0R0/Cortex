@@ -231,6 +231,10 @@ def _ouvrier(rang: int, ouvriers: int, a: dict, chemin: str) -> None:
     else:
         from code_sachable.demonstrations import tuteurs_principaux
         T = tuteurs_principaux()
+    if a.get("repli_places"):
+        T.repli_places = a["repli_places"]          # C4c, pas 3 : le repli des gabarits sur toutes les places
+    if a.get("part_entiers"):
+        T.part_entiers = a["part_entiers"]          # C4c, pas 3 : la part des gabarits entiers (le reste aux étages)
     if a["mode"] == "solveur":
         if a["tuteur"] == "enonce":
             moteur = solveur_enonce(T, "tuteurs", a["budget"], a["temps"])
@@ -291,20 +295,23 @@ def bilan(resultats: list[dict], n: int) -> dict:
 def lancer(a: dict) -> dict:
     import multiprocessing as mp
     n = len(_taches(a["jeu"], a["cote"], a["limite"]))
-    MESURES.mkdir(parents=True, exist_ok=True)
+    DOSSIER = RACINE_POC / "data" / "mesures" / a["dossier"] if a.get("dossier") else MESURES
+    DOSSIER.mkdir(parents=True, exist_ok=True)
     nom = a["sortie"] or (f"{a['mode']}-{a['tuteur']}-{a['jeu']}-{a['cote']}"
                           + (f"-{a['nom']}-lam{a['lam']:g}" if a["mode"] == "reseau" else "") + f"-b{a['budget']}"
-                          + ("-bornes-c3" if a.get("bornes") == "c3" else "") + (f"-lot{a['lot']}" if (a.get("lot") or 64) != 64 else ""))
+                          + ("-bornes-c3" if a.get("bornes") == "c3" else "") + (f"-lot{a['lot']}" if (a.get("lot") or 64) != 64 else "")
+                          + (f"-repli{a['repli_places']:g}" if a.get("repli_places") else "")
+                          + (f"-entiers{a['part_entiers']:g}" if a.get("part_entiers") else ""))
     t0 = time.perf_counter()
     anciens = []
-    if a.get("reprendre") and (MESURES / f"{nom}.jsonl").exists():
+    if a.get("reprendre") and (DOSSIER / f"{nom}.jsonl").exists():
         # reprise : les tâches déjà faites (sans erreur) sont gardées, les autres refaites
-        anciens = [r for r in (json.loads(l) for l in (MESURES / f"{nom}.jsonl").open(encoding="utf-8")) if "erreur" not in r]
+        anciens = [r for r in (json.loads(l) for l in (DOSSIER / f"{nom}.jsonl").open(encoding="utf-8")) if "erreur" not in r]
         a = dict(a, faits=[r["id"] for r in anciens])
     ctx = mp.get_context("spawn")
     procs, chemins = [], []
     for r in range(a["ouvriers"]):
-        chemin = str(MESURES / f"{nom}.part{r}.jsonl")
+        chemin = str(DOSSIER / f"{nom}.part{r}.jsonl")
         chemins.append(chemin)
         p = ctx.Process(target=_ouvrier, args=(r, a["ouvriers"], a, chemin))
         p.start()
@@ -313,7 +320,7 @@ def lancer(a: dict) -> dict:
         p.join()
     resultats = anciens + [json.loads(l) for c in chemins for l in open(c, encoding="utf-8")]
     resultats.sort(key=lambda r: r["id"])
-    with (MESURES / f"{nom}.jsonl").open("w", encoding="utf-8") as f:
+    with (DOSSIER / f"{nom}.jsonl").open("w", encoding="utf-8") as f:
         for r in resultats:
             f.write(json.dumps(r, ensure_ascii=False) + "\n")
     for c in chemins:
@@ -321,7 +328,7 @@ def lancer(a: dict) -> dict:
     b = bilan(resultats, n)
     b.update(réglage={k: a.get(k) for k in ("mode", "tuteur", "nom", "lam", "budget", "temps", "jeu", "cote", "bornes")},
              secondes_au_mur=round(time.perf_counter() - t0))
-    (MESURES / f"{nom}.bilan.json").write_text(json.dumps(b, ensure_ascii=False, indent=1), encoding="utf-8")
+    (DOSSIER / f"{nom}.bilan.json").write_text(json.dumps(b, ensure_ascii=False, indent=1), encoding="utf-8")
     print(json.dumps({k: v for k, v in b.items() if k != "justes"}, ensure_ascii=False), flush=True)
     return b
 
@@ -366,6 +373,9 @@ def main() -> None:
     x.add_argument("--reprendre", action="store_true", help="garder les tâches déjà faites du fichier de résultats, refaire les autres")
     x.add_argument("--bornes", default="marcheur", choices=("marcheur", "c3"))
     x.add_argument("--lot", type=int, default=64, help="programmes partiels sortis de la file avant de passer les nouveaux au réseau")
+    x.add_argument("--repli-places", type=float, default=0.0, help="C4c : part du repli des gabarits sur toutes les places (λ)")
+    x.add_argument("--part-entiers", type=float, default=None, help="C4c : part des gabarits entiers dans la liste (C2 : 0,9)")
+    x.add_argument("--dossier", default=None, help="dossier des mesures sous data/mesures (défaut : marcheur-code-c4b)")
     a = vars(p.parse_args())
     if a["commande"] == "rejuger":
         rejuger(Path(a["fichier"]), a["jeu"])

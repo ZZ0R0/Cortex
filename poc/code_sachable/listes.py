@@ -281,12 +281,35 @@ class Tuteurs:
 
     # --- les gabarits ---
 
-    def _formes(self, G, site: str, racines: frozenset | None = None, part_entiers: float = 0.9) -> list[Option]:
+    # C4c, pas 3 : le repli des gabarits sur toutes les places. Un gabarit fréquent ailleurs est rare à une place imbriquée :
+    # `''.join(map(str, nums))` (MBPP 116) est au rang 1 115 à `Call.args` (dans `int(…)`) ; `a + b <= c` (MBPP 334) au rang 1 482 à
+    # `BoolOp.values`. Avec `repli_places` = λ > 0, le score d'un gabarit (entier ou étage) devient
+    # (1 − λ) · part à la place + λ · part sur toutes les places (mêmes racines permises). λ = 0 : les listes de C2, inchangées.
+    repli_places: float = 0.0
+    # C4c, pas 3 : la part des gabarits entiers dans la liste (le reste va aux étages). 0,9 en C2 : l'étage d'un gabarit jamais vu entier
+    # (MBPP 58, `(x ^ y) < 0` : étage `Compare[<](left=?,comparators=?)`) arrive juste après les 20 premiers (rang 24).
+    part_entiers: float = 0.9
+
+    def _partout(self, G, nom: str) -> dict:
+        cle = ("partout", id(G), nom)
+        if cle not in self._cache:
+            from collections import Counter
+            c: Counter = Counter()
+            for table in (G.entiers if nom == "gabarit" else G.etages).values():
+                c.update(table)
+            self._cache[cle] = dict(c)
+        return self._cache[cle]
+
+    def _formes(self, G, site: str, racines: frozenset | None = None, part_entiers: float | None = None) -> list[Option]:
         """Les gabarits entiers (source `comptes:gabarit`) et les étages (`comptes:étage`) vus à une place ; `racines` : les classes
         ast permises pour la racine (la forme courte de C0 la fixe pour les enfants directs d'une instruction)."""
-        cle = ("f", id(G), site, racines)
+        if part_entiers is None:
+            part_entiers = self.part_entiers
+        cle = ("f", id(G), site, racines, self.repli_places, part_entiers)
         if cle in self._cache:
             return self._cache[cle]
+        if self.repli_places > 0:
+            return self._formes_avec_repli(G, site, racines, part_entiers, cle)
 
         def racine(g: str) -> str:
             for i, ch in enumerate(g):
@@ -300,6 +323,29 @@ class Tuteurs:
             items = [(g, n) for g, n in table.items() if racines is None or racine(g) in racines]
             total = sum(n for _, n in items) or 1
             sortie += [Option(g, part * n / total, f"comptes:{nom}") for g, n in items]
+        sortie.sort(key=lambda o: (-o.score, o.valeur))
+        self._cache[cle] = sortie
+        return sortie
+
+    def _formes_avec_repli(self, G, site: str, racines, part_entiers: float, cle) -> list[Option]:
+        def racine(g: str) -> str:
+            for i, ch in enumerate(g):
+                if ch in "*-[(:":
+                    return g[:i]
+            return g
+
+        lam = self.repli_places
+        sortie = []
+        for nom, table, part in (("gabarit", G.entiers.get(site, {}), part_entiers),
+                                 ("étage", G.etages.get(site, {}), 1 - part_entiers)):
+            ici = {g: n for g, n in table.items() if racines is None or racine(g) in racines}
+            # seulement les racines déjà vues à cette place (un `keyword(…)` vu à `Call.keywords` n'est pas offert à `Call.args`)
+            vues = {racine(g) for g in G.etages.get(site, {})}
+            partout = {g: n for g, n in self._partout(G, nom).items()
+                       if racine(g) in vues and (racines is None or racine(g) in racines) and n >= 2}
+            ti, tp = sum(ici.values()) or 1, sum(partout.values()) or 1
+            for g in set(ici) | set(partout):
+                sortie.append(Option(g, part * ((1 - lam) * ici.get(g, 0) / ti + lam * partout.get(g, 0) / tp), f"comptes:{nom}"))
         sortie.sort(key=lambda o: (-o.score, o.valeur))
         self._cache[cle] = sortie
         return sortie
