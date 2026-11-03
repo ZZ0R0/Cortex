@@ -95,6 +95,26 @@ masque ni règle à l'exécution — le réseau a appris des démonstrations don
 points de bonne fonction) ni sur l'issue (0 / 84 pytest, 0 arbre identique, comme tous les pilotes avant). La règle 5 du tuteur est bonne
 pour juger une séquence, mauvaise pour l'imitation : elle rend le rang illisible.
 
+## 2. Branchement 2 — où modifier (G3, cas 11) comme a priori
+
+**De quoi on parle.** Au début d'un commit, le pilote choisit où aller : la cible d'`ouvrir_sous_tâche modifier_portée #n` et la partie
+du fichier qu'il lit (`lire #fichier corps#40`). Le `g2m` c3 se trompe d'endroit sur Cortex (bon endroit 38,4 · 44,7 %, contre 78,5 · 81,8
+au `g04m`) : sur `commit:9de0e41:poc/intellect/sans_modele.py` (« Phase 5 : questions sans ambiguïté et avec sujet… », la référence touche
+la classe `Repondeur`), il ouvre `evaluer`. Le tuteur du cas 11 (`TuteurOuModifier`, grain « portée », tables comptées sur CommitPackFT
+train) range les portées de ce fichier : `Repondeur` 7,48, `main` 4,56, `evaluer` 4,25, `<module>` 1,17 — le mot « sujet » du message est un
+nom de la classe, et la classe est longue. Sur les 331 fichiers de Cortex, il met une portée de la référence en tête 120 fois (36,3 %).
+
+**Ce qui est fait.** `code_tuteurs.PrioriOuModifier(λ)` : une fois par tâche, les scores du tuteur deviennent une distribution p sur les U
+portées (softmax) ; à la cible d'`ouvrir_sous_tâche` et à la partie lue du fichier, chaque candidat reçoit λ · log(U · p(sa portée)) (0 pour
+une portée moyenne, rien pour FIN ni pour un nœud neuf) ajouté au score du réseau (crochet `Pilote.ajuster` dans `code_boucle.agir_rapide`),
+sans réentraînement. `code_commits_boucle --priori-lambda λ`.
+
+**Réglage sur CommitPackFT dev (544 fichiers, `g2m` c3).** λ = 1 : bon endroit 479 → 483 (88,1 → 88,8 %), bonne fonction 337 → 342 (61,9 →
+62,9 %), faible 410 → 413, non triviaux 4 → 4, ne compile pas 30 → 29 ; 9 120 décisions jugées, **189 choix changés**. Les fichiers de
+CommitPackFT ont 2 portées en médiane : le tuteur y a peu à départager.
+
+(λ = 3 et Cortex à suivre)
+
 ## 3. Branchement 3 — les tuteurs exacts de G1 comme masque
 
 **De quoi on parle.** Une règle EXACTE dit qu'une option est fausse à coup sûr ; elle peut retirer l'option du masque avant que le réseau
@@ -153,4 +173,39 @@ continuer après le guillemet fermant (`"baptize96''"…`), puis FIN restait seu
 / `copier` (pas seulement `remplacer`), « appels » sur une augmentation seulement, `lié` sans les noms spéciaux (`__spec__`, `__debug__`)
 que le fichier n'emploie pas — cette dernière est une restriction de plus que la règle exacte, dite comme telle.
 
-(mesures de la v2 à suivre)
+**Version 3** (commit 0e9b7e2) : la v2 laissait encore `def '21'(forme: str)` dans `commit:e1751f7:poc/ingestion/regles/parente.py` —
+à `remplacer #3288` (le `nom` de la définition `_normaliser`), tous les nouveaux proposés étaient des littéraux, la règle les retirait tous,
+et une liste n'étant jamais vidée, elle était gardée entière. La v3 traite l'impasse EN AMONT : une source de `remplacer` dont aucun nouveau
+n'est permis n'est plus proposée (rejoué sur ce fichier au pas 108 : sources `#3288, #3216, #3086` → `#3216, #3086`) ; de même un rôle de
+`lier` ou de `créer` sans cible permise ; et le premier morceau d'un littéral constant écrit par la tête texte est un guillemet, un chiffre
+ou un signe (`.jsonl.gz.` n'en finit jamais un).
+
+**Les trois versions, `g04m` c3 sans réentraînement, Cortex 331 fichiers.**
+
+| | c3 | masque v1 | masque v2 | masque v3 |
+|---|---|---|---|---|
+| ne compile pas (dev + test) | 61 | 64 | 58 | **53** |
+| lit un nom non lié | 111 | 76 | 73 | **76** |
+| faible (dev · test) | 79,7 · 76,7 % | 77,9 · 76,7 % | 80,2 · 77,4 % | 81,4 · 79,2 % |
+| bon endroit | 78,5 · 81,8 % | 77,9 · 83,0 % | 77,9 · 81,1 % | 77,9 · 81,1 % |
+| bonne fonction | 55,8 · 54,7 % | 54,1 · 58,5 % | 55,2 · 56,0 % | 55,2 · 56,6 % |
+| refusées · pytest / 84 · arbre identique | 0 · 0 · 0 | 0 · 0 · 0 | 0 · 0 · 0 | 0 · 0 · 0 |
+| ms par pas (médiane dev) | 21,5 | 24,2 | 25,6 | 22,1 |
+| listes qui auraient été vidées (gardées) | — | 114 | 154 | 393 |
+
+Fichier par fichier, v3 contre c3 : 20 fichiers passent à « compile », 12 l'inverse (leur trajectoire a changé ailleurs) ; 47 perdent leur
+nom non lié, 12 en gagnent. Au `g2m` c3 (8 non compilables, 79 noms non liés) : v1 9 · 21, v2 **9 · 25** (le `g2m` écrit peu : il y a peu à
+retirer). **Ce qui reste non compilable en v3 (53), lu un à un** : 9 imports `from ingestion.dates import …, base.base as …` (un nom importé
+pointé dans un `from … import` : la règle de la clé `nom` d'un `nom_importé` admet un chemin pointé, valable seulement après `import`),
+`from pathlib import '_crite'` (un littéral à la place d'un nom importé, par une copie du `import_depuis`), 4 `try:` dont le gestionnaire
+a disparu par un `remplacer` de l'instruction entière (la règle `bloc` ne garde que `délier`), `DOSSIER_PREDICTIONS = lecteur appris :` (le
+texte d'un commentaire placé comme expression), `'1' = '1'`. Chacune demande sa règle ; la liste est longue parce que la grammaire de Python
+n'est pas dans le schéma de takalaya : la règle `vers` du rôle `nom` admet 24 types, celle de `cible` aussi.
+
+**Lecture.** Les règles exactes de G1 font ce qu'elles disent sur ce qu'elles visent : « lit un nom non lié » baisse d'un tiers au `g04m`
+(111 → 73–76) et des trois quarts au `g2m` (79 → 21–25), sans perte sur la conduite (faible, bon endroit, bonne fonction à ±2 points). Mais
+elles ne retirent pas l'intention fausse : à la place d'un nom inventé, le réseau prend le premier nom permis (`__spec__` au `g04m` en v1),
+et « ne compile pas » ne baisse que de 61 à 53, parce que chaque forme d'erreur demande une règle de plus. Le masque « appels » ne s'est
+déclenché que sur des fichiers où le pilote avait ajouté un paramètre sans savoir réécrire les appels : il a bloqué `rendre fait` jusqu'à la
+borne de 1 500 pas (`commit:8264029:poc/intellect/interface_verifier.py`, 377 blocages, `g2m` v2) — une obligation exacte que le pilote ne
+sait pas tenir devient une boucle.
