@@ -140,3 +140,14 @@ pointage. P3-b : la forme du corrigé est parmi 28 candidats pour 79,7 % des tro
   Ouvert : gabarit lexicalisé ou relevé par les tâches voisines ; entrées voisines plus variées pour le juge (4 faux « justes » lus) ;
   entraîner le réseau à rejeter les verts dégénérés.
 - **C5 — branchement dans le pilote** (proposé) : les 367, les commits simples, les trous de P3-b (squelette deviné 43–47 % aujourd'hui).
+- **C6 — la boucle d'auto-amélioration** (DÉCIDÉ par l'utilisateur le 3 novembre 2026, à lancer quand C4c a rendu la main : le juge
+  strict existe depuis le commit 52d3ca4, C4c travaille encore dans `poc/code_sachable/`). Pourquoi : les mesures disent que la taille
+  du réseau n'aide pas (g8m = g2m sur les trous), que le volume aide sans plafond (300 k → 1 M de trous : 27,9 → 32,3 %), et que le
+  renforcement n'a rien donné faute de réussites (16 tâches vertes sur 372 en train). Le tour : (1) réseau + tuteurs + recherche
+  produisent des candidats pour des milliers de tâches ; (2) le juge strict ne garde que les justes ; (3) ces solutions vérifiées
+  deviennent de nouvelles démonstrations ; (4) réentraînement ; (5) tour suivant. Tâches : MBPP train (374) + fonctions du corpus
+  exécutées sur des entrées générées (sorties enregistrées : une tâche avec son juge par fonction ; C2 l'a fait sur 255, viser des
+  dizaines de milliers) + mutations du jeu de réflexion. Avec, l'estimation de valeur (probabilité que le programme partiel finisse
+  juste), entraînée sur les issues de la recherche, juste contre dégénéré, pour couper tôt les branches mortes (paire choix + valeur).
+  Mesure qui décide : MBPP test justes au juge strict, tour après tour, au-dessus des 45 du solveur de l'énoncé et en montée sur 3 à 5
+  tours ; HumanEval en contrôle.

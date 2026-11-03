@@ -610,6 +610,16 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    programmes, +7 verts dégénérés (le réseau ne distingue pas juste et dégénéré). Trait « déjà écrit » local : sans effet (la cause de
    `sorted(sorted)` est le nom de paramètre `M`). Juge par différence trop indulgent (MBPP 12, 45, 95, 252 faux comptés justes). Défaut de C4
    corrigé : le dédoublonnage par le texte seul jetait les `return a ⊕ b`.
+   **C4c pas 1 (3 novembre, 13 h, commit 52d3ca4) : juge strict par propriétés** (≥ 200 entrées par tâche, 972 références justes) ;
+   rejugés : solveur de l'énoncé 54 → 45 justes (49 après lecture), C3 38 → 32, recherche + réseau 45 → 35. **P3-d** : le million à 3 / 4
+   époques → arbre identique dev 33,2 / 33,6 % (2 époques 32,3) ; la règle « premier candidat » 34,6 % reste devant le choix appris.
+   **À FAIRE, liste tenue par l'assistant (3 novembre)** : (1) C6, la boucle d'auto-amélioration (décidée, PLAN-CODE-CONTRAINTES), dès que
+   C4c rend la main ; (2) installer dans le `.venv` le module takalaya D155–D175 (construit, non installé) à un point où rien ne lit les
+   bases, puis pytest et banc 28 559 ; (3) brancher les lectures D160–D175 dans les tuteurs (rapport `2026-11-03-takalaya-lectures-tuteurs.md`
+   §3) ; (4) brancher les tuteurs de réflexion G7 / G8 (budget, vérification avant de rendre, essai déjà raté, où chercher) dans le pilote de
+   réparation quand P5 rend la main ; (5) lien `dans` des lieux et fait `sexe` dans la base 2Wiki (données prêtes, G5b / G6) ; (6) le
+   tuteur « question à l'humain » quand la valeur n'est dans aucune liste. Décisions de l'utilisateur en attente : clonage des 1 342 dépôts
+   de CommitPackFT, suppression des anciennes données (dump Wikidata 43,6 Go, bases `*.avant-v3*`, scratch 26 Go).
    C0 + C1 quand le type est connu (35–47 % des cas) : attestés puis type 43,8 / 79,9 / 87,8 % (type seul sans ordre 4,2 / 20,1 / 58,8).
    **M1 et M2 mesurés
    (`2026-11-01-mesures-couverture-familles.md`, `poc/mesures/couverture_code.py`, `familles_commits.py`, 9 tests)** : valeurs neuves
