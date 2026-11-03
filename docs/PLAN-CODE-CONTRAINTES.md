@@ -119,4 +119,23 @@ pointage. P3-b : la forme du corrigé est parmi 28 candidats pour 79,7 % des tro
   fermée et ordonnée bat le texte (11 contre 1) ; le réseau appris n'ajoute rien à l'ordre des comptes en boucle fermée — tout ce qui
   est résolu est un corps d'1–2 instructions (`sorted`, `min`, `len`) ; 353 tâches ne suffisent pas à apprendre « énoncé → forme ».
   Ouvert : recherche meilleur d'abord avec le score du réseau ajouté au tuteur ; un tuteur de structure qui lit l'énoncé.
+- **C4 suite — que le choix appris serve** (FAIT le 3 novembre, rapport `docs/rapports-agents/2026-11-03-plan-code-c4b-enonce-recherche.md`) :
+  trois leviers, mesurés sur MBPP test (protocole A, juge challenge + différence).
+  **(1) Le tuteur de l'énoncé** (`code_sachable/enonce.py`) : sur des paires (énoncé, corps) — 383 tâches de MBPP train, 82 425 fonctions
+  du corpus avec docstring —, compte quels mots de l'énoncé viennent avec quels événements du corps (instruction, gabarit, nom, attribut,
+  mot-clé, module, littéral) ; chaque option est relevée par exp(Σ_mots log du rapport P(e | mot) / P(e)), réglé sur MBPP validation.
+  Couverture à N = 20 / 100 : 19,8 / 69,7 → **34,5 / 76,5 %** (HumanEval 11,6 → 21,3 % à N = 20) ; gabarit de la référence dans les 20
+  premiers 79,7 → 81,4 % (le gabarit reste le maillon faible : 135 références hors des 20 premiers). **Solveur de C3 avec ce tuteur :
+  justes à 10 / 100 / 1 000 / 10 000 programmes 12 / 25 / 42 / 54 (C3 : 10 / 16 / 27 / 38).** Faisceau B = 32 : marcheur réentraîné sur
+  ces listes 14–17 justes contre 10–11 en C4 (selon le dédoublonnage) — sur ces listes le choix appris sert (tuteur seul 8–10).
+  **(2) Le score du réseau dans la recherche meilleur d'abord** (`code_sachable/recherche.py`, c = log p_tuteur + λ log p_réseau, λ = 1
+  réglé sur la validation) : 27 → **28** justes à 1 000 programmes, verts 38 → 46 dont 7 dégénérés de plus — rien de mesurable ; le
+  réseau imite les choix, il ne distingue pas un programme juste d'un programme qui passe les tests visibles.
+  **(3) Le trait « déjà écrit » restreint aux locaux** : sans effet (choix guidé 51,7 → 51,9 %) ; la cause du `sorted(sorted)` de MBPP 12
+  est le jeton du paramètre « M » (renommé `m`, `lst` ou `arr`, il passe 28ᵉ → 1ᵉʳ) ; paramètres anonymisés (p1, p2…) : réparé sur MBPP
+  12, rien en moyenne (le réseau reste sous le tuteur sur les paramètres : 30 % contre 37 %).
+  Défauts de C4 trouvés et corrigés : le dédoublonnage des programmes partiels sur le texte seul jetait tous les `return a ⊕ b` (recherche
+  et faisceau ; clé = texte + trous restants) ; le trou « nom importé » arrêtait le solveur de C3 sur `from … import …`.
+  Ouvert : gabarit lexicalisé ou relevé par les tâches voisines ; entrées voisines plus variées pour le juge (4 faux « justes » lus) ;
+  entraîner le réseau à rejeter les verts dégénérés.
 - **C5 — branchement dans le pilote** (proposé) : les 367, les commits simples, les trous de P3-b (squelette deviné 43–47 % aujourd'hui).
