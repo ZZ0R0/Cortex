@@ -602,6 +602,14 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    produites Cortex 127 → 172 / 6 941, CommitPackFT 52 → 86 / 2 651, trous entièrement produits 58 → 84 et 24 → 56 (règles M2 feuille vide,
    M4 renommage ; réglées en partie sur le test de CommitPackFT : réserve). Valeurs composées (`'bin/fuel-download'`) : 11 valeurs couvertes,
    0 produite. 78 % des valeurs du message tombent dans un trou au squelette faux.
+   **C4 suite faite (3 novembre ; `2026-11-03-plan-code-c4b-enonce-recherche.md`, dernier commit 4bb51ae ; `poc/code_sachable/enonce.py`,
+   `recherche.py`)** : **tuteur qui lit l'énoncé** (mots de l'énoncé → éléments du corps, comptés sur MBPP train et 82 425 docstrings du
+   corpus) : exprimable à N = 20 / 100 : 19,8 / 69,7 → 34,5 / 76,5 % ; **solveur MBPP test justes à 10 / 100 / 1 000 / 10 000 programmes :
+   10 / 16 / 27 / 38 → 12 / 25 / 42 / 54** ; HumanEval 5 → 8 ; MBPP 17 trouvé au 45ᵉ programme au lieu du 3 259ᵉ. Marcheur réentraîné sur ces
+   listes, B = 32 : 14–17 justes (tuteur seul 8–10) — le choix appris sert enfin. Score du réseau dans la recherche (λ = 1) : 41 → 45 à 1 000
+   programmes, +7 verts dégénérés (le réseau ne distingue pas juste et dégénéré). Trait « déjà écrit » local : sans effet (la cause de
+   `sorted(sorted)` est le nom de paramètre `M`). Juge par différence trop indulgent (MBPP 12, 45, 95, 252 faux comptés justes). Défaut de C4
+   corrigé : le dédoublonnage par le texte seul jetait les `return a ⊕ b`.
    C0 + C1 quand le type est connu (35–47 % des cas) : attestés puis type 43,8 / 79,9 / 87,8 % (type seul sans ordre 4,2 / 20,1 / 58,8).
    **M1 et M2 mesurés
    (`2026-11-01-mesures-couverture-familles.md`, `poc/mesures/couverture_code.py`, `familles_commits.py`, 9 tests)** : valeurs neuves
