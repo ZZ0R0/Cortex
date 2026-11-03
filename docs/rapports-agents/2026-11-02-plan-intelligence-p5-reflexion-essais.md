@@ -39,7 +39,12 @@ fait à tort 25 (16) ; 0 exception ; relecture des notes 92 / 92.
 (36) ; ordre **1 / 15** (8) ; tests verts au premier essai 95 ; 68 réussites après un essai raté ; second essai identique 94 / 434 ; borne 57 ;
 rendu fait à tort 99 ; exceptions 26 (16 « état trop grand », 7 `noeud inexistant`).
 
-**Corrections (a)(b)(c)(d)** : §5 ; **K essais** : §4.
+**Corrections (a)(a')(b)(c)(d) + filtre des traits par famille, `g2m` aucun v5d** (§5.7, modèle retenu) : réparation **180 / 673
+(26,7 %)** (F3 `g2m` 154, P5 `g2m` 105) ; faute **41 / 82** (44) ; ordre **1 / 15** (0) ; les 367 **309** (314) ; tests verts au premier essai
+146 ; **51 réussites après un essai raté** ; seconds essais identiques **2 / 511** (P5 118 / 445) ; borne 357 (le pilote ne s'arrête plus) ;
+rendu fait à tort 61, tous avec un test vert ; exceptions 14 (12 tuées au délai), 0 `noeud inexistant`. `g04m` aucun v5d : réparation 149,
+faute 16, ordre 0, les 367 283. `g2m` plafond v5d : 170, 18, 2, 290. **Borne d'essais** (`g2m` aucun v5d, réparation) : 1 → 129, 2 → 159,
+3 → 162, sans borne 180. **K = 2 versions : non mesuré** (arrêté à la décision « une seule passe de tests »). **PRÊT POUR LA PASSE** : §7.
 
 ## 1. Pas 1 — les démonstrations à essais ratés
 
@@ -541,7 +546,10 @@ Le deuxième essai rapporte 30 réparations, le troisième 3, les essais suivant
 Les « rendus faits à tort » restants ont tous un test vert (règle (c)) : la correction écrite passe les tests sans remettre le texte
 d'origine (une coïncidence des tests ; ex. un `and` écrit sur une autre opération booléenne, §5.3).
 
-(K versions : en cours.)
+**K versions : non mesuré.** `--k-versions 2 --temperature 0.7` lancé à 20 h 18 sans borne d'essais, arrêté à 20 h 35 (chaque version peut
+aller à 1 500 pas : estimé 8 à 10 h), relancé avec `--essais-max 2` à 20 h 35, **arrêté par pid à 20 h 45** sur la décision de
+l'utilisateur transmise par le coordinateur (« d'abord tout concevoir, puis UNE seule passe de tests ») : aucun résultat écrit (la boucle
+était encore dans sa préparation).
 
 ## 6. Le journal du travail
 
@@ -563,15 +571,56 @@ d'origine (une coïncidence des tests ; ex. un `and` écrit sur une autre opéra
   premier vert ; `comparer.py` : deux boucles tâche par tâche). Pendant la chaîne, rien n'est tiré d'`origin/main` (6 commits d'avance qui
   touchent `code_graphe.py`, `code_graphe_erreurs.py`, `environnement.py`, `module.py`, importés par la chaîne) : le rapport est poussé sur la
   branche `p5-rapport`.
+- 20 h 30 → 21 h 58 (2 novembre) — reprise par un troisième agent : lecture de `g2m` plafond (§3.3) ; les corrections (a)(b)(c)(d) écrites
+  dans un arbre de travail séparé tiré d'`origin/main` (la chaîne importait `poc/`) ; essais de fumée (démonstrations sur 8 puis 16 tâches,
+  boucle sur 6 tâches avec `--traits-en-plus`) ; un défaut du masque trouvé à la fumée (une copie sans changement, partie d'un nœud créé,
+  bloquée : `copier $4 #210061` puis `créer … opérande:$4`) et corrigé ; 4 tests. 21 h 58 : fin de la chaîne ; `git pull --rebase`, push,
+  branche `p5-rapport` supprimée, corrections reportées sur `main` ; lecture de `g04m` aucun (§3.4).
+- 21 h 58 → 02 h 15 — démonstrations `essais-v4`, quatre entraînements, boucle `g04m` aucun corrigé (§5.5) : abandon après le premier test
+  rouge (435) et remplacement à 0 / 33.
+- 02 h 15 → 04 h 37 — diagnostics : P5 `g04m` 5 / 8 remplacements avec le code du jour, corrigé 0 / 8 avec ou sans traits neufs ; rejeu pas à
+  pas (`diag_rempl.py`) : 4 à 8 arêtes de plus que la démonstration ; filtre des traits par famille → 5 / 8. (a') codé, 1 test ; boucle `g2m`
+  plafond corrigé arrêtée à 150 / 1 041 (par pid) ; démonstrations `essais-v5`.
+- 04 h 37 → 08 h 22 — trois entraînements v5, boucle `g04m` aucun v5 (§5.6) ; deux restes de (d) corrigés (note sur un fait de la tâche,
+  `noeud inexistant` de `membres`) ; boucle `g2m` aucun v5 arrêtée au départ.
+- 08 h 25 → 18 h 31 — boucles v5d `g04m` aucun, `g2m` aucun (5 h 30 : 357 tâches à la borne), `g2m` plafond (§5.7).
+- 18 h 31 → 20 h 18 — `--essais-max 1 / 2 / 3` (§5.8). 20 h 18 : K = 2 versions sans borne d'essais lancé, arrêté à 20 h 35 (chaque version
+  peut aller à 1 500 pas : estimé 8 à 10 h) ; relancé avec `--essais-max 2` dans chaque version.
+- 20 h 45 — décision de l'utilisateur (par le coordinateur) : plus aucune boucle de mesure, une seule passe de tests à la fin. La boucle K = 2
+  est arrêtée par pid (rien d'écrit) ; tout ce qui est mesuré plus haut est gardé dans `poc/data/mesures/pilote.essais-*`.
 
 ## 7. Ce qui n'a pas été fait
 
-(à compléter)
+**PRÊT POUR LA PASSE : `poc/data/modeles/pilote-essais-v5-g2m-aucun.pt`, options `python -m pilote.code_essais_boucle --modele
+data/modeles/pilote-essais-v5-g2m-aucun.pt --splits dev,test --processus 6` (traits du modèle : `typee, graphe, erreurs, notes_pointables,
+essais_rates, masque_essais_rates, rendre_sur_vert` ; filtre par famille et (d) toujours actifs) ; variantes à passer dans la même passe :
+`--familles réparation --essais-max 3` (162 / 673 mesuré, 36 min) et `--familles réparation --essais-max 2 --k-versions 2 --temperature 0.7`
+(non mesuré).** Démonstrations : `poc/data/jeux/pilote/essais-v5/` ; entraînement : `code_essais_entrainer --taille g2m --poids aucun
+--essais data/jeux/pilote/essais-v5 --sans-essai-faux`.
+
+- **Les cibles** : réparation > 269 / 673 (atteint 180), faute ≥ 60 (41), ordre ≥ 6 (1 avec le modèle retenu, 2 avec `plafond`), les 367
+  ≥ 321 (309). L'ordre ne revient pas : sans poids il est 1,7 % des pas, avec `plafond:8000` la faute s'effondre (18) sans que l'ordre suive.
+- **Savoir s'arrêter** : sans borne, `g2m` aucun v5d mène 357 réparations à 1 500 pas (5 h 30 la boucle) ; la borne `--essais-max 3` garde
+  162 des 180 en 36 minutes. Une règle apprise de l'arrêt (rendre « échec » après N essais différents ratés) n'est pas faite.
+- **Les écritures ratées à plusieurs opérations** : le masque bloque la dernière forme d'un `remplacer` ; 11 % des essais au-delà du premier
+  rejouent un essai plus ancien que le précédent.
+- **« État trop grand »** (14 à 16 tâches par boucle) : un essai qui crée plus de 160 nœuds sans les placer ; pas de borne sur les `$k` non
+  placés.
+- **La faute du `g04m` v5** (16, contre 43 en P5) : cause non isolée (la tête de valeur partagée avec la réparation est l'hypothèse).
+- **Les ablations** de chaque correction prise seule (a, b, c, d) : non mesurées une à une ; les options existent (`--sans-traits`,
+  `--traits-en-plus`, `--sans-essai-faux`, `--noter-l-essai-faux`, `--garder-les-echecs`).
+- **Les boucles de P5 (§3)** ont tourné sans le filtre des traits par famille : leurs chiffres hors réparation sont à relire avec cette réserve.
 
 ## 8. À takalaya
 
-(à compléter)
+- **Une version posée sur la tête d'une autre et des faits qui visent un nœud de la version du code** (D158, D159) : le gel du jeu v3 a le
+  module d'avant ; les tâches v3 refusent toute note ou `à_faire` sur un `$k` (7 069 actions refusées dans une boucle). Un gel v4 du jeu de
+  réflexion avec le module D155–D159 rendrait ces actions possibles.
+- **Le fait `essai_raté`** est déclaré par le pilote dans `schéma:réflexion` au premier usage (type, rôle `valeur_écrite`, gabarit) : à
+  ranger dans le schéma de l'environnement vivant si la règle est gardée.
 
 ## 9. Commits
 
-(à compléter)
+`main` : 180cc9f (rapport §3.2, rebasé de 3397083), a4355e1 (corrections (a)(b)(c)(d), 4 tests, §3.3), 8cbae6b (§3.4, §0), b93d134 (première
+mesure, (a'), filtre par famille, 1 test), be74c37, 0134351 ((d) complété, §5.6), 17abaf5, d831ac9 (§5.7) ; puis §5.7 `g2m` plafond, §5.8,
+ce journal et les plans (commits suivants).
