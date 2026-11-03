@@ -157,3 +157,20 @@ ce qui était écrit est gardé :
 - tour 2 sans I2 (`marcheur-code-c6-tour2-sans-i2`, avec les fonctions apprises d'I3) : 50 tâches (MBPP 11 à 60) ; **base 3, tour 0 3,
   tour 2 3** ; fichier `tour2/mesure-arretee-sans-i2.resultats.part0.jsonl`.
 Sur ces morceaux, rien ne sépare les réseaux de la boucle du réseau de base.
+
+## 5. Les références connues, décomposées directement (décision de l'utilisateur, 20 h 45)
+
+Ce qui change : au lieu d'attendre que la recherche trouve un programme, toute tâche dont la référence est connue est décomposée
+directement en démonstration (`boucle.py references`, même procédé que C4 suite pour MBPP : `demonstrations.decomposer` dans les
+listes du tuteur de l'énoncé, bornes larges de l'environnement — 16 instructions, 4 blocs imbriqués). Un même programme ne compte qu'une
+fois ; les 8 420 variantes de MBPP train ne sont pas reprises (elles ont le programme de leur tâche d'origine, déjà décomposée par C4
+suite). Pas de filtre du domaine étroit : en imitation, la référence reste un vrai programme.
+
+| jeu | tâches | programmes distincts | décomposées | sortie des listes | autres échecs |
+|---|---|---|---|---|---|
+| fonctions du corpus de la fabrique I4 (avec tests ; le rejeu doit passer ses tests visibles) | 3 056 | 2 955 | **1 486** | 1 332 | rouges aux tests 126, désaccord 9, bornes 2 |
+| fonctions courtes du corpus de C4 (sans tests) | 12 000 | 11 746 | **2 049** | 9 636 | désaccord 44, illisibles 14, bornes 3 |
+
+Les démonstrations d'entraînement passent de 356 (MBPP train décomposé + 72 fonctions du jeu du corpus de C2) + 165 trouvées par la
+boucle à **≈ 4 000**. Rappel de C4 : 1 886 fonctions courtes du corpus ajoutées aux références de MBPP n'avaient rien changé au choix guidé
+sur MBPP (50,5 % contre 51,4 %) — « le corpus n'écrit pas comme MBPP ».
