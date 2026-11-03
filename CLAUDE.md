@@ -554,6 +554,12 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    proposée ; 306 / 333 erreurs = une autre forme du même fichier). Commits, bon endroit donné : valeurs neuves produites Cortex 127 / 6 941
    (F4 64), CommitPackFT 52 / 2 651 (F4 44) — ce qui manque est la valeur (chaîne, attribut, nom neuf ; le pilote de trous ne lit pas le
    message), pas la forme.
+   **G7 tuteurs diagnostic faits (3 novembre ; `2026-11-02-tuteurs-g7_reflexion_diagnostic.md`)** sur les 674 réparations dev + test : où
+   chercher (ligne) 68,4 / 94,8 / 99,6 % (ordre de la trace 51,9 / 78,2) ; sorte de mutation 59,9 / 98,4 % ; liste des corrections 33,7 /
+   72,0 / 90,9 % parmi 188 (juste présente 99,1 %) ; test qui sépare deux hypothèses 78,0 % (mais 48 % des paires n'ont aucun test qui
+   sépare) ; déjà essayé : P5 g04m refait un essai raté dans 322 tâches, dont 315 échouent. Négatifs : l'intention du test (noms français,
+   code anglais), le raisonnement à rebours (les mutations agissent par le contrôle). Incident 00 h 48 : pytest à 25 Go (lecteur V2) arrêté par
+   l'agent ; règles ajoutées (fichiers de tests à modèles exclus, `RLIMIT_AS` 12 Go, attente < 10 Go).
    C0 + C1 quand le type est connu (35–47 % des cas) : attestés puis type 43,8 / 79,9 / 87,8 % (type seul sans ordre 4,2 / 20,1 / 58,8).
    **M1 et M2 mesurés
    (`2026-11-01-mesures-couverture-familles.md`, `poc/mesures/couverture_code.py`, `familles_commits.py`, 9 tests)** : valeurs neuves
