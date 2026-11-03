@@ -90,6 +90,12 @@ le gestionnaire d'un `try:` → « expected 'except' or 'finally' block », le f
 portées visées (le fichier, deux fonctions), d'abord `créer $1 nom{phrases, lecture}`, `créer $2 nom{self}`, `créer $3 attribut{fusion}`
 dans la fonction lue ; le fichier compile, mais les lignes changées ne tombent plus dans une unité de la référence.
 
+**Le `g2m` sur l'ordre sans règle 5** (`pilote-commits-tuteurs-ordre5-g2m.pt`, 6 époques, imitation 64,7 % contre 65,2 % au c3 ; valeur d'un
+nom 50,1 → 53,8 %) : sur Cortex, **moins bien que le `g2m` c3 sur tout** — ne compile pas 8 → **52**, faible 84,3 · 86,2 → 64,5 · 62,3 %, bonne
+fonction 22,7 · 28,9 → 18,6 · 23,9 %, bon endroit 38,4 · 44,7 → 39,0 · 48,4 %, pas par fichier 16 · 15 → 45 · 47 ; nom non lié 79 → 43.
+Une seule graine : l'écart d'un entraînement à l'autre est de plusieurs points (PLAN-REFLEXION §15.9 : ±5 tâches sur 367), mais 8 → 52 fichiers
+non compilables n'est pas du bruit — le `g2m` c3 écrivait peu et sûr, celui-ci écrit plus et casse plus.
+
 **Lecture.** L'ordre du tuteur fait ce qu'il promet sur la syntaxe : moitié moins de fichiers non compilables à taille égale, sans
 masque ni règle à l'exécution — le réseau a appris des démonstrations dont chaque état compile. Il ne fait pas mieux sur l'endroit (−10
 points de bonne fonction) ni sur l'issue (0 / 84 pytest, 0 arbre identique, comme tous les pilotes avant). La règle 5 du tuteur est bonne

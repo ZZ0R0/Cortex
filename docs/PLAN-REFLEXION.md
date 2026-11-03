@@ -2267,3 +2267,41 @@ neuve (Cortex : base des fichiers d'avant à part) ; une insertion devant un nœ
 Le `g30m` n'est pas lancé (seuil +5 points non atteint : `g8m` 300 000 à +3,5 / +2,6) ; plus de trous (la courbe du volume monte encore). Des candidats du dépôt et
 du corpus classés par ressemblance avec le contexte (le trou de 7 à 12 nœuds : 26 % proposés pour 81 % existants). Pour les commits : lire le message
 dans le calque du trou (`'order'` y est écrit) et écrire une chaîne ou un nom neuf ; un trou plus grand qu'une fonction existante.
+
+# 28. Les tuteurs du code entrent dans le pilote des commits (3 novembre 2026) `✅` fait · rapport `docs/rapports-agents/2026-11-03-tuteurs-dans-le-pilote-commits.md`
+
+De quoi on parle : un **tuteur** (PLAN-TUTEUR §1) rend, à un pas, une liste d'options notées par ce que takalaya sait ; jusqu'ici les tuteurs
+du code (G1, G1 b, G3) étaient mesurés sans réseau. Ici trois d'entre eux entrent dans la boucle du pilote à graphe des commits (le c3 de §24,
+traits `controle,valeur_actuelle,noms`), chacun derrière une option, mesurés séparément sur les 100 commits de Cortex (331 fichiers) et sur
+CommitPackFT ≤ 40 opérations. Code : `poc/pilote/code_tuteurs.py` ; options `code_commits_demonstrations --ordre-tuteur [sans_regle_5]`,
+`code_commits_boucle --priori-lambda λ`, `--masque grammaire,bloc,lié,appels` ; 3 tests (`tests/test_pilote_code_tuteurs.py`).
+
+## 28.1 — L'ordre d'un commit (G1 b cas 18) dans les démonstrations `✅`
+
+Les démonstrations rejouent les opérations de référence dans l'ordre du tuteur (définition avant lecture : `import json` avant
+`json.dumps(…)`). Lectures créées avant leur définition 2 430 → 0 sur 7 928 tâches ; la règle 5 du tuteur (les `lier` d'un corps avant les
+`délier`) rend le rang d'un `lier corps#k` illisible (imitation 90,1 → 36,0 %) : variante sans la règle 5 (imitation 59,3 %, c3 59,9 ; valeur
+d'un nom 43,6 → 49,0 %). Cortex, `g04m` : **ne compile pas 61 → 32 (complet) / 38 (sans règle 5)**, faible +4 à +9 points, bonne fonction −10
+points ; `g2m` sans règle 5 : moins bien que le c3 partout (ne compile pas 8 → 52). pytest 0 / 84, arbre identique 0 / 100 pour tous.
+
+## 28.2 — Où modifier (G3 cas 11) comme a priori × réseau `✅`
+
+Score du réseau + λ · log(U · p(portée)) à la cible d'`ouvrir_sous_tâche` et à la partie lue du fichier, sans réentraînement. CommitPackFT
+dev (`g2m`, λ = 1) : bon endroit 88,1 → 88,8 %, bonne fonction 61,9 → 62,9 % (2 portées par fichier : peu à départager). Cortex `g2m`, λ = 1 :
+bon endroit 38,4 · 44,7 → **42,4 · 45,9 %**, bonne fonction 22,7 · 28,9 → **27,3 · 30,8 %**, faible 84,3 · 86,2 → 89,5 · 84,9 % ; 370 choix
+changés sur 1 876 décisions jugées. Cas : `commit:9de0e41:poc/intellect/sans_modele.py`, le `g2m` ouvrait `evaluer`, avec l'a priori
+`Repondeur` (la portée de la référence, 7,48 contre 4,25 au tuteur).
+
+## 28.3 — Les tuteurs exacts de G1 comme masque `✅`
+
+Trois versions (v1 → v3) ; la v3 traite les impasses en amont (une source de `remplacer` sans nouveau permis n'est pas proposée). Cortex
+`g04m` : **ne compile pas 61 → 53, lit un nom non lié 111 → 76** ; `g2m` : 8 → 9, 79 → 25 ; conduite à ±2 points ; le masque `appels` n'a servi
+qu'à bloquer `rendre fait` jusqu'à la borne quand le pilote ajoutait un paramètre sans savoir réécrire les appels. Le masque retire l'erreur
+visible, pas l'intention fausse (`nom=_5` devient `nom=__spec__`).
+
+## 28.4 — Ce qui reste `⬜`
+
+Aucun branchement ne fait passer un pytest ni un arbre identique sur Cortex : l'issue reste bornée par les valeurs neuves (§24.5, 60 % hors du
+message et du fichier). À essayer : le score du tuteur « où modifier » comme trait de la ligne d'état et un réentraînement (l'a priori seul
+gagne 4 points de bon endroit au `g2m`) ; l'ordre sans règle 5 combiné à l'a priori ; une règle de takalaya qui refuse à l'écriture un état qui
+ne s'analyse plus, au lieu d'une règle Python par forme d'erreur (§28.3 : 53 fichiers restants, 13 formes).
