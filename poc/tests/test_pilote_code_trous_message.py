@@ -31,6 +31,21 @@ def test_un_renommage_du_message_remplace_l_ancien_nom():
     assert ("series", "volume") in c2.renommages
 
 
+def test_une_chaine_composee_d_un_prefixe_des_soeurs_et_d_un_jeton_du_message():
+    # `setup.py`, « Add fuel-download to installed scripts » : la valeur neuve est `'bin/fuel-download'`
+    from pilote.code_trous_message import chaines_soeurs
+    avant = "setup(name='fuel', scripts=['bin/fuel-convert', 'bin/fuel-info'])\n"
+    c = CandidatsDuMessage("Add fuel-download to installed scripts", avant)
+    soeurs = chaines_soeurs(avant, avant.index("scripts"))
+    assert c.composes(soeurs)[0][0] == "'bin/fuel-download'"
+    # M2 les range après les candidats simples (mesuré : elles coûtaient une valeur de plus qu'elles n'en rapportaient)
+    sq = _litteral_str()
+    remplir_les_feuilles_vides(sq, c, soeurs)
+    assert sq[0]["feuilles"][0]["valeur"] != "'bin/fuel-download'"
+    # une version écrite dans le message passe en tête des chaînes
+    assert CandidatsDuMessage("Increment version to 0.2.1", "__version__ = '0.2.0'\n").options("chaîne")[0][0] == "'0.2.1'"
+
+
 def test_sous_un_attribut_un_nom_neuf_passe_devant_une_classe_du_fichier():
     c = CandidatsDuMessage("Store a timeout value on the TaskWrapper, defaulting to no timeout.", "class TaskWrapper:\n    pass\n")
     assert c.options("nom", "attribut")[0][0] == "timeout"

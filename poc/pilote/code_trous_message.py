@@ -55,6 +55,9 @@ from pilote.code_trous_formes import MESURES  # noqa: E402
 
 RE_MOT = re.compile(r"[A-Za-zÀ-ÿ_][A-Za-zÀ-ÿ0-9_]*")
 RE_NOMBRE = re.compile(r"(?<![\w.])\d+(?:\.\d+)?(?![\w.])")
+RE_VERSION = re.compile(r"v?\d+(?:\.\d+)+(?:[.\-]?(?:dev|a|b|rc|post)\d*)?")
+RE_JETON_COMPOSE = re.compile(r"(?<![\w-])-{0,2}[A-Za-z0-9_][A-Za-z0-9_.\-/]*[A-Za-z0-9_]")     # un jeton avec ses séparateurs : `fuel-download`, `0.2.1`, `--parts-max`
+SEPARATEURS = "/._-:"
 RE_GUILLEMETS = re.compile(r"[\"'`«“]([^\"'`»”\n]{1,60})[\"'`»”]")
 MOTS_VIDES = {"the", "a", "an", "of", "to", "and", "or", "for", "in", "on", "is", "be", "this", "that", "with", "if", "it", "as", "by",
               "from", "le", "la", "les", "de", "des", "du", "un", "une", "et", "ou", "en", "à", "au", "aux", "pour", "par", "sur",
@@ -172,6 +175,17 @@ class CandidatsDuMessage:
         for k, n in enumerate(RE_NOMBRE.findall(message)[:6]):
             ajouter("nombre", n, 2.0 - 0.1 * k)
             ajouter("chaîne", self.citer(n), 1.0 - 0.1 * k)
+        # les jetons composés du message (`fuel-download`, `0.2.1`, `bin/x`) : une chaîne telle quelle ; une version passe en tête
+        self.jetons_composes: list[str] = []
+        for x in RE_JETON_COMPOSE.findall(message):
+            if x not in self.jetons_composes and (len(x) > 1):
+                self.jetons_composes.append(x)
+        self.jetons_composes = self.jetons_composes[:MOTS_MAX]
+        for k, x in enumerate(self.jetons_composes):
+            if RE_VERSION.fullmatch(x):
+                ajouter("chaîne", self.citer(x), 3.0 - 0.1 * k)
+            elif any(c in x for c in "-./"):
+                ajouter("chaîne", self.citer(x), 0.9 - 0.02 * k)
         # les renommages écrits dans le message (« Rename column -> col », « Use shutil instead of os.rename ») : le nouveau nom passe en
         # tête, l'ancien sort des candidats (M4 le remplace là où le pilote l'a écrit)
         self.renommages: list[tuple[str, str]] = []
@@ -229,6 +243,50 @@ class CandidatsDuMessage:
             sortie.append((x, sc))
         return sorted(sortie, key=lambda p: -p[1])
 
+    def composes(self, soeurs: list[str]) -> list[tuple[str, float]]:
+        """Les chaînes COMPOSÉES d'un morceau des chaînes sœurs et d'un jeton du message : le préfixe commun des sœurs (coupé au dernier
+        séparateur `/._-:`) et leur suffixe commun (coupé au premier séparateur), autour de chaque jeton du message. Les sœurs sont les
+        chaînes écrites près du trou dans le fichier d'avant (la même liste, le même appel).
+
+        Exemple réel (`setup.py`, « Add fuel-download to installed scripts ») : sœurs `bin/fuel-convert`, `bin/fuel-info` → préfixe `bin/`
+        → `'bin/fuel-download'` (score 1,58, juste devant les mots seuls ; une version ou un segment entre guillemets du message passent devant). Rien si les sœurs n'ont ni préfixe ni suffixe commun."""
+        soeurs = [s for s in soeurs if s]
+        if len(soeurs) < 2:
+            return []
+        # le plus long préfixe (fini par un séparateur) partagé par au moins deux sœurs ; de même le suffixe (commencé par un séparateur)
+        prefixes, suffixes = Counter(), Counter()
+        for s in set(soeurs):
+            for i, ch in enumerate(s[:-1]):
+                if ch in SEPARATEURS:
+                    prefixes[s[:i + 1]] += 1
+            for i, ch in enumerate(s):
+                if ch in SEPARATEURS and i > 0:
+                    suffixes[s[i:]] += 1
+        pre = sorted((p for p, n in prefixes.items() if n >= 2), key=lambda p: -len(p))[:3] or [""]
+        suf = sorted((p for p, n in suffixes.items() if n >= 2), key=lambda p: -len(p))[:2] or [""]
+        if pre == [""] and suf == [""]:
+            return []
+
+        def coller(a: str, b: str) -> str:
+            """`bin/fuel-` + `fuel-download` → `bin/fuel-download` (le recouvrement n'est écrit qu'une fois)."""
+            for k in range(min(len(a), len(b)), 1, -1):
+                if a.endswith(b[:k]):
+                    return a + b[k:]
+            return a + b
+        sortie, vus = [], set()
+        jetons = self.jetons_composes + [m for m in RE_MOT.findall(" ".join(self.jetons_composes)) if m.lower() not in MOTS_VIDES]
+        for k, x in enumerate(jetons):
+            if x.lower() in MOTS_VIDES or len(x) < 2:
+                continue
+            for i, p in enumerate(pre):
+                for j, s in enumerate(suf):
+                    corps = coller(p, x)
+                    t = self.citer(corps if not s or corps.endswith(s) else corps + s)
+                    if t not in vus:
+                        vus.add(t)
+                        sortie.append((t, 1.58 - 0.01 * k - 0.1 * (i + j)))
+        return sortie
+
     def noms(self) -> dict[str, float]:
         return self.par_sorte["nom"]
 
@@ -251,13 +309,23 @@ def sorte_de_la_feuille(noeud: dict, cle: str) -> str | None:
     return None
 
 
-def remplir_les_feuilles_vides(sq: list[dict], cands: CandidatsDuMessage) -> int:
+def chaines_soeurs(texte_avant: str, octet: int, fenetre: int = 300) -> list[str]:
+    """Les chaînes écrites dans le fichier d'avant à moins de `fenetre` octets de l'octet du trou (les voisines d'une liste, d'un appel).
+    Exemple : le trou inséré dans `scripts=['bin/fuel-convert', 'bin/fuel-info']` → [`bin/fuel-convert`, `bin/fuel-info`]."""
+    b = texte_avant.encode("utf-8")
+    morceau = b[max(0, octet - fenetre):octet + fenetre].decode("utf-8", "ignore")
+    return [m[1] for m in re.findall(r"(['\"])([^'\"\n]{1,80})\1", morceau)]
+
+
+def remplir_les_feuilles_vides(sq: list[dict], cands: CandidatsDuMessage, soeurs: list[str] | None = None) -> int:
     """M2 : chaque feuille vide du squelette (valeur None) reçoit le premier candidat du message de sa sorte qui n'est pas déjà écrit dans
-    le trou ; rend le nombre de feuilles remplies.
+    le trou ; rend le nombre de feuilles remplies. Pour une chaîne, les chaînes composées (`CandidatsDuMessage.composes` sur les `soeurs`)
+    entrent dans la liste.
 
     Exemple : le squelette `littéral {str}` du trou de « Use order in all sponsors view query », feuille vide → `'order'`.
     Ce qu'elle fait : parcourt les feuilles en ordre préfixe ; marque la feuille remplie `voie = "message"`."""
     ecrites = {fe.get("valeur") for n in sq for fe in n["feuilles"] if fe.get("valeur") is not None}
+    composes = cands.composes(soeurs or [])
     n_remplies = 0
     for n in sq:
         for fe in n["feuilles"]:
@@ -266,7 +334,10 @@ def remplir_les_feuilles_vides(sq: list[dict], cands: CandidatsDuMessage) -> int
             sorte = sorte_de_la_feuille(n, fe["clé"])
             if sorte is None:
                 continue
-            for texte, _ in cands.options(sorte, n["type"]):
+            options = cands.options(sorte, n["type"])
+            if sorte == "chaîne" and composes:
+                options = options + composes          # les composées après les autres : mesurées, elles coûtent plus qu'elles rapportent (§1.4 du rapport)
+            for texte, _ in options:
                 if texte not in ecrites:
                     fe["valeur"] = texte
                     fe["voie"] = "message"
@@ -428,7 +499,11 @@ def _ouvrier(args) -> list[dict]:
                 r["p3b"]["écrit"] = [(fe["clé"], fe.get("valeur"), fe.get("voie")) for n in res["squelette"] for fe in n["feuilles"]]
                 r["p3b"]["favorisées"] = _Contexte.favorisees
                 sq = copy.deepcopy(res["squelette"])
-                n_rempl = remplir_les_feuilles_vides(sq, cands)
+                soeurs = chaines_soeurs(p.get("avant", ""), t["trou"]["début"])
+                composes = {x for x, _ in cands.composes(soeurs)}
+                r["composés"] = {"candidats": len(composes),
+                                 "valeurs couvertes": [v in composes for _, v, _ in t["valeurs"]]}
+                n_rempl = remplir_les_feuilles_vides(sq, cands, soeurs)
                 n_renom = appliquer_les_renommages(sq, cands)
                 r["m2"] = _verdict_apres_remplissage(t, res, sq)
                 r["m2"]["remplies"] = n_rempl
@@ -462,6 +537,21 @@ def resumer(enregs: list[dict]) -> dict:
                 if v["valeur"] in tous or v["valeur"].strip("'\"") in nus:
                     plafond[v["sorte"]] += 1
     s["plafond du message (valeurs écrites parmi les candidats)"] = {"total": sum(plafond.values()), "sur": total, "par sorte": dict(plafond)}
+    # les chaînes composées (préfixe / suffixe des sœurs × jeton du message) : combien de valeurs neuves NON produites par le pilote seul elles
+    # contiennent, et combien M2 en produit
+    comp = Counter()
+    for e in enregs:
+        for t in e["trous"]:
+            couv = t.get("composés", {}).get("valeurs couvertes", [])
+            comp["trous avec des chaînes composées"] += int(t.get("composés", {}).get("candidats", 0) > 0)
+            for k, v in enumerate(t["p3b"]["valeurs"]):
+                if k < len(couv) and couv[k]:
+                    comp["valeurs neuves parmi les composées"] += 1
+                    if not v["à sa place"]:
+                        comp["dont non produites par le pilote seul"] += 1
+                        if k < len(t["m2"]["valeurs"]) and t["m2"]["valeurs"][k]["à sa place"]:
+                            comp["dont produites par M2"] += 1
+    s["chaînes composées"] = dict(comp)
     return s
 
 
