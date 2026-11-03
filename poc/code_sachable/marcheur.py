@@ -268,6 +268,16 @@ class Politique:
         return sortie
 
 
+def cle_partielle(env, n) -> tuple:
+    """La clé de dédoublonnage d'un programme partiel : son texte et, pour chaque trou restant, sa sorte, sa place et les racines
+    permises. Deux programmes partiels de même texte mais de trous différents (`return ⟨?⟩` qui attend un appel, `return ⟨?⟩` qui
+    attend une opération binaire) ne sont pas le même."""
+    return (env.rendre_partiel(n), tuple((t.sorte, t.site, t.place, t.racines, t.f1, t.f2, t.profondeur) for t in n.pile))
+
+
+dedoublonner_par_trous = True       # False : le dédoublonnage de C4 (texte seul), pour reproduire ses chiffres
+
+
 def faisceau(env, tache: dict, politique: Politique, largeur: int, pas_max: int = 160, finis_max: int | None = None) -> list:
     """La recherche en faisceau : à chaque pas, chaque état du faisceau est prolongé par ses `largeur` meilleures options, et les
     `largeur` meilleurs prolongements (somme des log-probabilités) sont gardés. Un état sans trou est un programme complet : il sort
@@ -296,8 +306,10 @@ def faisceau(env, tache: dict, politique: Politique, largeur: int, pas_max: int 
                 continue
             if n.pile:
                 # deux chemins mènent souvent au même programme partiel (gabarit entier ou étage puis feuilles) : un seul est gardé,
-                # le plus probable, sinon le faisceau se remplit de copies du même programme
-                cle = env.rendre_partiel(n)
+                # le plus probable, sinon le faisceau se remplit de copies du même programme. C4 dédoublonnait sur le texte seul ;
+                # C4 suite (`cle_partielle`) : le texte ET les trous restants — `return ⟨?⟩` après `renvoi{valeur:appel}` et après
+                # `renvoi{valeur:opération_binaire}` ont le même texte, et le second était jeté
+                cle = cle_partielle(env, n) if dedoublonner_par_trous else env.rendre_partiel(n)
                 if cle in partiels:
                     continue
                 partiels.add(cle)

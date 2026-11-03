@@ -84,6 +84,13 @@ def test_marcheur_code_recherche_meilleur_d_abord_avec_reseau():
         assert abs(math.log(sum(math.exp(c) for _, c in e.ordre))) < 1e-6
         r1 = R.resoudre(TACHE, bac, TACHE["tests"])
         assert r1["essayes"] <= 30 and r1["etats"] > 0
+    # le dédoublonnage : `return ⟨?⟩` qui attend un appel et `return ⟨?⟩` qui attend une opération binaire ont le même texte mais
+    # pas la même clé (C4 les confondait et jetait le second)
+    from code_sachable.marcheur import cle_partielle
+    valeurs = [v for v, _, _ in e.options]
+    a = env.suivant(e, valeurs.index("renvoi{valeur:appel}"))
+    b = env.suivant(e, valeurs.index("renvoi{valeur:opération_binaire}"))
+    assert env.rendre_partiel(a) == env.rendre_partiel(b) and cle_partielle(env, a) != cle_partielle(env, b)
 
 
 def test_marcheur_code_trait_deja_ecrit_restreint_aux_locaux():

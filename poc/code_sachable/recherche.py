@@ -67,6 +67,7 @@ class RechercheReseau:
         self.pops_max = pops_max
         self.coupes = coupes or COUPES
         self.options_reseau = options_reseau
+        self.cle_avec_trous = True           # False : le dédoublonnage de C4, sur le texte seul (voir `resoudre`)
 
     def ordonner(self, spec, etats: list) -> None:
         """Fixe `e.ordre` = [(indice de l'option, log-score combiné renormalisé sur les K gardées)] pour chaque état. Le réseau ne lit
@@ -166,7 +167,13 @@ class RechercheReseau:
                     continue
                 if not n.options:
                     continue
-                cle = n.texte_marque = env.rendre_partiel(n, marques=True)
+                n.texte_marque = env.rendre_partiel(n, marques=True)
+                # le dédoublonnage : deux chemins mènent au même programme partiel (gabarit entier, ou étage puis feuilles). Le texte
+                # seul ne suffit pas : `return ⟨?⟩` après `renvoi{valeur:appel}` et après `renvoi{valeur:opération_binaire}` ont le
+                # même texte mais pas le même trou (racine Call ou BinOp) ; dédoublonner sur le texte seul (C4) garde le premier et
+                # jette tous les `return a ⊕ b`. La clé porte donc aussi chaque trou restant (sorte, place, racines permises).
+                cle = (n.texte_marque, tuple((t.sorte, t.site, t.place, t.racines, t.f1, t.f2, t.profondeur) for t in n.pile)) \
+                    if self.cle_avec_trous else n.texte_marque
                 if cle in partiels:
                     continue
                 partiels.add(cle)
@@ -245,7 +252,7 @@ def _ouvrier(rang: int, ouvriers: int, a: dict, chemin: str) -> None:
             torch.set_num_threads(2)
             dev = appareil()
             pol = Politique(charger(a["nom"], dev), dev)
-        moteur = RechercheReseau(env, pol, a["lam"], a["budget"], a["temps"])
+        moteur = RechercheReseau(env, pol, a["lam"], a["budget"], a["temps"], lot=a.get("lot") or 64)
     faits = set(a.get("faits") or ())
     taches = [t for t in taches if t["id"] not in faits]
     with Bac(delai=0.5) as bac, open(chemin, "w", encoding="utf-8") as f:
@@ -287,7 +294,7 @@ def lancer(a: dict) -> dict:
     MESURES.mkdir(parents=True, exist_ok=True)
     nom = a["sortie"] or (f"{a['mode']}-{a['tuteur']}-{a['jeu']}-{a['cote']}"
                           + (f"-{a['nom']}-lam{a['lam']:g}" if a["mode"] == "reseau" else "") + f"-b{a['budget']}"
-                          + ("-bornes-c3" if a.get("bornes") == "c3" else ""))
+                          + ("-bornes-c3" if a.get("bornes") == "c3" else "") + (f"-lot{a['lot']}" if (a.get("lot") or 64) != 64 else ""))
     t0 = time.perf_counter()
     anciens = []
     if a.get("reprendre") and (MESURES / f"{nom}.jsonl").exists():
@@ -358,6 +365,7 @@ def main() -> None:
     x.add_argument("--sortie", default=None)
     x.add_argument("--reprendre", action="store_true", help="garder les tâches déjà faites du fichier de résultats, refaire les autres")
     x.add_argument("--bornes", default="marcheur", choices=("marcheur", "c3"))
+    x.add_argument("--lot", type=int, default=64, help="programmes partiels sortis de la file avant de passer les nouveaux au réseau")
     a = vars(p.parse_args())
     if a["commande"] == "rejuger":
         rejuger(Path(a["fichier"]), a["jeu"])
