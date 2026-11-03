@@ -628,6 +628,11 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    budget égal (les justes manquent : 59 / 108 tâches vertes n'ont aucun vert juste) ; en filtre « répondre seulement si p > 0,5 » : 108 réponses
    dont 45 justes (42 %) → 61 dont 39 (64 %). Gabarit : 81 / 135 vus à leur place mais mal rangés (rang médian 126) ; étages à 50 % : couverture
    N = 20 34,5 → 44,9 % mais solveur ±2.
+   **I4 fait, la fabrique de tâches (3 novembre ; `2026-11-03-raisonnement-i4-fabrique.md` ; `poc/code_sachable/fabrique.py`)** : **11 476
+   tâches valides** (objectif 10 000) = 3 056 fonctions du corpus côté train (sur 203 705 lues : pures, courtes, déterministes, non triviales) +
+   8 420 variantes de MBPP train (334 tâches distinctes) ; 3 visibles + ~40 cachées + oracle de ~263 entrées par tâche ; solveur de l'énoncé à
+   100 programmes : 10,2 % justes (31,8 % à profondeur ≤ 5, 3,3 % au-delà de 40). Réserve : domaine tiré parfois trop étroit (7 / 30 tâches du
+   corpus lues acceptent un programme qui ne fait pas ce que dit l'énoncé).
    **À FAIRE, liste tenue par l'assistant (3 novembre)** : (1) C6, la boucle d'auto-amélioration (décidée, PLAN-CODE-CONTRAINTES), dès que
    C4c rend la main ; (2) installer dans le `.venv` le module takalaya D155–D175 (construit, non installé) à un point où rien ne lit les
    bases, puis pytest et banc 28 559 ; (3) brancher les lectures D160–D175 dans les tuteurs (rapport `2026-11-03-takalaya-lectures-tuteurs.md`
