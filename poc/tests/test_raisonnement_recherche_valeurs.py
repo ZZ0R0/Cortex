@@ -82,3 +82,14 @@ def test_raisonnement_recherche_valeurs_temoin_coupes_et_rangement():
         e = S.avancer(e)
         assert e.pile[0].sorte == "nom" and e.pile[0].ref2 == MARQUE_RETOUR
         assert S.options_valeurs(e)[0][0] == "v1"
+
+
+def test_raisonnement_recherche_valeurs_programme_d_effet():
+    """Une proposition du calque des effets (I1) devient un corps pour la tâche : entrées → paramètres, littéraux → valeurs, modules
+    importés ; une entrée ou un littéral qui manque rend None."""
+    from code_sachable.recherche_valeurs import programme_d_effet
+    assert programme_d_effet("sorted(A, key=sum)", ["M"], []) == "    return sorted(M, key=sum)\n"
+    assert programme_d_effet("math.fsum(A)", ["t"], []) == "    import math\n    return math.fsum(t)\n"
+    assert programme_d_effet("A.replace(L0, B)", ["s", "c"], [" "]) == "    return s.replace(' ', c)\n"
+    assert programme_d_effet("A.count(\"A\")", ["x"], []) == "    return x.count(\"A\")\n"
+    assert programme_d_effet("max(A, B)", ["x"], []) is None
