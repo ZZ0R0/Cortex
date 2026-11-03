@@ -69,7 +69,7 @@ def lire_demonstrations(fichiers: list[str], sans_pas: bool = False) -> list[dic
     return sortie
 
 
-def pas_encodes(demos: list[dict], deja_ecrit: str = "tout") -> list[dict]:
+def pas_encodes(demos: list[dict], deja_ecrit: str = "tout", anonyme: bool = False) -> list[dict]:
     """Chaque pas des démonstrations réussies, encodé, avec sa cible et sa sorte (`deja_ecrit` : voir `marcheur.traits_des_options`)."""
     sortie = []
     for d in demos:
@@ -77,7 +77,7 @@ def pas_encodes(demos: list[dict], deja_ecrit: str = "tout") -> list[dict]:
             continue
         spec = Specification(d)
         for p in d["pas"]:
-            x = encoder_pas(spec, p["sorte"], p["site"], p["texte"], p["options"], deja_ecrit)
+            x = encoder_pas(spec, p["sorte"], p["site"], p["texte"], p["options"], deja_ecrit, anonyme)
             x["cible"] = p["cible"]
             x["nom_sorte"] = p["sorte"]
             x["id"] = d["id"]
@@ -139,10 +139,12 @@ def imiter(args) -> None:
     demos = lire_demonstrations(args.demos)
     parts = partager(demos)
     de = args.deja_ecrit
-    train, dval, test = pas_encodes(parts["train"], de), pas_encodes(parts["dev"], de), pas_encodes(parts["test"], de)
+    an = args.anonyme
+    train, dval, test = pas_encodes(parts["train"], de, an), pas_encodes(parts["dev"], de, an), pas_encodes(parts["test"], de, an)
     print(f"tâches décomposées : train {sum(d['ok'] for d in parts['train'])}, dev {sum(d['ok'] for d in parts['dev'])}, "
           f"test {sum(d['ok'] for d in parts['test'])} ; pas : {len(train)} / {len(dval)} / {len(test)}", flush=True)
-    reseau = Marcheur(d=args.d, couches=args.couches, avec_tuteur=not args.sans_tuteur, deja_ecrit=args.deja_ecrit).to(dev)
+    reseau = Marcheur(d=args.d, couches=args.couches, avec_tuteur=not args.sans_tuteur, deja_ecrit=args.deja_ecrit,
+                      anonyme=args.anonyme).to(dev)
     print(f"paramètres : {nombre_de_parametres(reseau):,}", flush=True)
     opt = torch.optim.AdamW(reseau.parameters(), lr=args.lr, weight_decay=0.01)
     etapes = args.epoques * ((len(train) + args.lot - 1) // args.lot)
@@ -198,7 +200,9 @@ def guide(args) -> None:
     dev = appareil()
     reseau = charger(args.nom, dev)
     parts = partager(lire_demonstrations(args.demos))
-    bilan = {p: evaluer(reseau, pas_encodes(parts[p], reseau.config.get("deja_ecrit", "tout")), dev) for p in ("dev", "test")}
+    cfg = reseau.config
+    bilan = {p: evaluer(reseau, pas_encodes(parts[p], cfg.get("deja_ecrit", "tout"), cfg.get("anonyme", False)), dev)
+             for p in ("dev", "test")}
     ecrire_mesure(f"{args.nom}.guide", bilan)
     print(json.dumps(bilan, ensure_ascii=False, indent=1))
 
@@ -455,6 +459,7 @@ def main() -> None:
     a.add_argument("--sans-tuteur", action="store_true", help="ablation : ni log-score ni rang du tuteur")
     a.add_argument("--deja-ecrit", default="tout", choices=("tout", "locaux"),
                    help="le trait « déjà écrit » : tout mot du programme (C4) ou les seules variables locales (C4 suite, levier 3)")
+    a.add_argument("--anonyme", action="store_true", help="les paramètres écrits p1, p2… pour le réseau (C4 suite, levier 3 bis)")
     a = sous.add_parser("guide")
     a.add_argument("--nom", required=True)
     a.add_argument("--demos", nargs="+", default=[FICHIER_MBPP])

@@ -106,3 +106,9 @@ Lecture :
 3. **Le nom lu au premier rang recule** (28,8 → 20,8 %) : un paramètre n'a pas d'événement (il change de nom d'une tâche à l'autre),
    un natif en a ; avec le plancher 0, tout natif annoncé par un mot passe devant les paramètres. Les noms restent à 98,5 % dans les 20
    premiers, ce qui suffit à la couverture, mais un choix glouton (faisceau B = 1) y perd.
+4. **Correction après la première mesure : le relèvement d'un nom est pondéré par sa place.** Une place est le type du parent et
+   le champ (`Call.func` : ce qui est appelé ; `Call.args` : un argument). Dans le corpus, les noms lus à `Call.func` sont des natifs
+   ou des globaux 93 % du temps, ceux de `Call.args` 10 %, ceux de `Return.value` 5 %. Le relèvement d'un nom est multiplié par cette
+   part : à l'argument de `sorted(⟨?⟩, key=…)` (MBPP 12), le tuteur relevait `sorted` jusqu'à le mettre devant le paramètre `M` (log-score
+   −0,46 contre −1,0) ; pondéré, il ne le fait plus. MBPP test : nom lu top-1 20,8 → 29,6 % (C2 : 28,8 %), couverture inchangée
+   (34,5 / 76,5 %) ; validation : 18,7 → 26,7 %. C'est le réglage retenu pour tout ce qui suit (`noms_par_place`, `enonce-reglage.json`).

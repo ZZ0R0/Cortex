@@ -89,12 +89,24 @@ class Specification:
         texte = tache.get("enonce", "") + " " + " ".join(tache["tests"])
         self.mots = set(re.findall(r"[A-Za-z_][A-Za-z_0-9]*|\d+(?:\.\d+)?", texte))
         self.texte = texte
+        # les paramètres anonymisés (C4 suite) : le k-ième paramètre s'écrit p1, p2… dans la signature, le programme et les options
+        self.anonymes = {p.lstrip("*"): f"p{i + 1}" for i, p in enumerate(tache["parametres"])}
+        sig_a = f"def {tache['entree']}({', '.join(self.anonymiser(p) for p in tache['parametres'])}):"
+        self.tests_anonymes = (jetons(sig_a) + [SEP] + [x for t in tache["tests"] for x in jetons(t) + [SEP]])[: LONGUEURS["tests"]]
+
+    def anonymiser(self, texte: str) -> str:
+        """`def sort_matrix(M):` / `sorted(⟨?⟩, …)` → les noms des paramètres remplacés par p1, p2… (mot entier)."""
+        if not self.anonymes:
+            return texte
+        if not hasattr(self, "_motif"):
+            self._motif = re.compile(r"\b(" + "|".join(re.escape(p) for p in sorted(self.anonymes, key=len, reverse=True)) + r")\b")
+        return self._motif.sub(lambda m: self.anonymes[m.group(1)], texte)
 
 
-def contexte(spec: Specification, sorte: str, site: str, texte: str) -> list[int]:
+def contexte(spec: Specification, sorte: str, site: str, texte: str, anonyme: bool = False) -> list[int]:
     site_ids = [id_du_jeton("§" + sorte)] + jetons(site)[: LONGUEURS["site"]]
-    prog = fenetre(jetons_de_code(texte), LONGUEURS["programme"])
-    return [CLS] + site_ids + [SEP] + spec.enonce + [SEP] + spec.tests + [SEP] + prog
+    prog = fenetre(jetons_de_code(spec.anonymiser(texte) if anonyme else texte), LONGUEURS["programme"])
+    return [CLS] + site_ids + [SEP] + spec.enonce + [SEP] + (spec.tests_anonymes if anonyme else spec.tests) + [SEP] + prog
 
 
 def traits_des_options(spec: Specification, texte: str, options: list, deja_ecrit: str = "tout") -> np.ndarray:
@@ -128,9 +140,15 @@ def jetons_d_option(v) -> tuple:
     return _jetons_d_option(str(v))
 
 
-def encoder_pas(spec: Specification, sorte: str, site: str, texte: str, options: list, deja_ecrit: str = "tout") -> dict:
-    """Un pas en entrées du réseau : contexte (ids), options (ids par option), traits, sorte."""
-    return {"ctx": contexte(spec, sorte, site, texte), "opt": [jetons_d_option(v) for v, _ in options],
+def encoder_pas(spec: Specification, sorte: str, site: str, texte: str, options: list, deja_ecrit: str = "tout",
+                anonyme: bool = False) -> dict:
+    """Un pas en entrées du réseau : contexte (ids), options (ids par option), traits, sorte.
+
+    `anonyme` (C4 suite) : les paramètres s'écrivent p1, p2… dans le contexte et dans le texte des options (les traits, eux, sont
+    calculés sur les vrais noms). Cas réel MBPP 12 : le réseau range le paramètre `M` 28ᵉ à l'argument de `sorted(⟨?⟩, …)` ; le même
+    pas avec le paramètre renommé `m`, `lst` ou `arr` le met 1ᵉʳ — c'est le jeton « M », rare, qui le relègue."""
+    opts = [jetons_d_option(spec.anonymes.get(str(v), v) if anonyme else v) for v, _ in options]
+    return {"ctx": contexte(spec, sorte, site, texte, anonyme), "opt": opts,
             "traits": traits_des_options(spec, texte, options, deja_ecrit), "sorte": SORTES.index(sorte) if sorte in SORTES else 0}
 
 
@@ -161,13 +179,13 @@ class Marcheur(nn.Module):
     de l'option vers le contexte, un MLP de score, et le log-score du tuteur ajouté avec un poids appris par sorte de trou."""
 
     def __init__(self, d: int = 160, couches: int = 4, tetes: int = 4, longueur_max: int = 512, avec_tuteur: bool = True,
-                 deja_ecrit: str = "tout"):
+                 deja_ecrit: str = "tout", anonyme: bool = False):
         """`avec_tuteur` False : l'ablation — le réseau ne reçoit ni le log-score du tuteur ni le rang de l'option dans sa liste (traits
         0 à 3 mis à zéro, pas de terme a priori) ; il ne voit que le texte des options, le contexte et les autres traits."""
         super().__init__()
         self.avec_tuteur = avec_tuteur
         self.config = {"d": d, "couches": couches, "tetes": tetes, "longueur_max": longueur_max, "avec_tuteur": avec_tuteur,
-                       "deja_ecrit": deja_ecrit}
+                       "deja_ecrit": deja_ecrit, "anonyme": anonyme}
         self.plongement = nn.Embedding(VOCABULAIRE, d, padding_idx=PAD)
         self.position = nn.Embedding(longueur_max, d)
         self.position_option = nn.Embedding(JETONS_OPTION, d)
@@ -227,8 +245,9 @@ class Politique:
     def pas_de(self, env, spec: Specification, e) -> dict:
         t = e.pile[0]
         options = [[v, lp] for v, lp, _ in e.options]
-        deja = self.reseau.config.get("deja_ecrit", "tout") if self.reseau is not None else "tout"
-        return encoder_pas(spec, t.sorte, t.place if t.sorte == "instr" else t.site, env.rendre_partiel(e, marques=True), options, deja)
+        cfg = self.reseau.config if self.reseau is not None else {}
+        return encoder_pas(spec, t.sorte, t.place if t.sorte == "instr" else t.site, env.rendre_partiel(e, marques=True), options,
+                           cfg.get("deja_ecrit", "tout"), cfg.get("anonyme", False))
 
     @torch.no_grad()
     def log_probs(self, env, spec: Specification, etats: list) -> list:

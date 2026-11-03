@@ -89,8 +89,9 @@ def test_marcheur_code_recherche_meilleur_d_abord_avec_reseau():
 def test_marcheur_code_trait_deja_ecrit_restreint_aux_locaux():
     """Levier 3. À l'argument de `sorted(⟨?⟩, key=⟨_⟩)` (MBPP 12), le trait « déjà écrit » (colonne 4) vaut 1 pour `sorted` en C4
     (« tout ») ; restreint aux variables locales (« locaux »), il ne vaut 1 que pour `v1`, déjà liée ; le paramètre `M` garde son trait
-    « paramètre » (colonne 6) ; le modèle garde le réglage dans sa configuration."""
-    from code_sachable.marcheur import Marcheur, Specification, traits_des_options
+    « paramètre » (colonne 6) ; le modèle garde le réglage dans sa configuration. Les paramètres anonymisés : `M` s'écrit `p1` dans
+    le programme lu et dans le texte de l'option, sans toucher un nom qui le contient (`Mx`), et garde son trait « paramètre »."""
+    from code_sachable.marcheur import Marcheur, Specification, encoder_pas, jetons, traits_des_options
     spec = Specification(TACHE)
     texte = "def sort_matrix(M):\n    v1 = len(M)\n    ⟨_⟩ = (sorted(⟨?⟩, ⟨_⟩=⟨_⟩))\n"
     options = [["sorted", -0.5], ["M", -1.0], ["v1", -2.0], ["len", -3.0]]
@@ -100,3 +101,7 @@ def test_marcheur_code_trait_deja_ecrit_restreint_aux_locaux():
     assert list(locaux[:, 4]) == [0.0, 0.0, 1.0, 0.0]
     assert locaux[1, 6] == 1.0 and (tout[:, :4] == locaux[:, :4]).all()
     assert Marcheur(d=32, couches=1, tetes=2, deja_ecrit="locaux").config["deja_ecrit"] == "locaux"
+    assert spec.anonymiser("def sort_matrix(M):\n    Mx = sorted(M)") == "def sort_matrix(p1):\n    Mx = sorted(p1)"
+    x = encoder_pas(spec, "nom", "Call.args", texte, options, "locaux", anonyme=True)
+    assert x["opt"][1] == tuple(jetons("p1")) and x["opt"][0] == tuple(jetons("sorted")) and x["traits"][1, 6] == 1.0
+    assert jetons("p1")[0] in x["ctx"] and jetons("M")[0] not in x["ctx"][-40:]

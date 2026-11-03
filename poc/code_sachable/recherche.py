@@ -100,7 +100,7 @@ class RechercheReseau:
             texte = getattr(e, "texte_marque", None) or self.env.rendre_partiel(e, marques=True)
             options = [[v, lp] for v, lp, _ in e.options[: self.options_reseau]]
             pas.append(encoder_pas(spec, t.sorte, t.place if t.sorte == "instr" else t.site, texte, options,
-                                   pol.reseau.config.get("deja_ecrit", "tout")))
+                                   pol.reseau.config.get("deja_ecrit", "tout"), pol.reseau.config.get("anonyme", False)))
         sortie = []
         with torch.no_grad():
             for k in range(0, len(pas), 128):
