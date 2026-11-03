@@ -593,7 +593,15 @@ def solveur_enonce(T: Tuteurs, *args, **kw):
     from code_sachable.solveur import Solveur
 
     class SolveurEnonce(_ListesParTache, Solveur):
-        pass
+        def _options(self, e):
+            # le défaut de C3 relevé en C4 : le trou `nom_importe` lit le module comme une chaîne alors que c'est un couple
+            # ("feuille", module) ; le solveur de C3 n'y arrivait jamais (`from … import …` hors de ses 10 instructions), celui de
+            # l'énoncé y arrive (les mots de l'énoncé font entrer `import_depuis` dans les 10 premières instructions)
+            t = e.pile[0]
+            if t.sorte == "nom_importe":
+                m = e.remplis.get(t.ref)
+                return self._coupe("nom_importe", self.T.noms_importables(m[1] if isinstance(m, tuple) else str(m or "")))
+            return super()._options(e)
 
     return SolveurEnonce(T, *args, **kw)
 

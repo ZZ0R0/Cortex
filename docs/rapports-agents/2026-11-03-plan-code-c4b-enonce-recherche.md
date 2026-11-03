@@ -112,3 +112,66 @@ Lecture :
    part : à l'argument de `sorted(⟨?⟩, key=…)` (MBPP 12), le tuteur relevait `sorted` jusqu'à le mettre devant le paramètre `M` (log-score
    −0,46 contre −1,0) ; pondéré, il ne le fait plus. MBPP test : nom lu top-1 20,8 → 29,6 % (C2 : 28,8 %), couverture inchangée
    (34,5 / 76,5 %) ; validation : 18,7 → 26,7 %. C'est le réglage retenu pour tout ce qui suit (`noms_par_place`, `enonce-reglage.json`).
+
+### 1.4 Le marcheur avec le tuteur de l'énoncé (choix guidé)
+
+Les références de MBPP sont décomposées de nouveau, choix par choix, dans les listes du tuteur de l'énoncé (`demonstrations.py --tuteur
+enonce`, la tâche jamais comptée pour elle-même) : 747 décompositions (C4 : 748), test 391. Le choix de la référence est au rang 1 de sa
+liste 42,9 % du temps (C4 : 47,4 %) — le tuteur de l'énoncé met plus de références dans les 5 ou 20 premiers, mais moins au premier rang
+(instruction rang 1 : 52,9 → 41,1 % ; top-5 71,6 → 73,4 %). Le réseau de C4 (2,9 M, mêmes réglages) est réentraîné sur ces
+démonstrations : `marcheur-code-c4b-enonce`.
+
+« Guidé » veut dire : à chaque pas le réseau reçoit l'état exact de la référence, et on regarde si son option de rang 1 est celle de
+la référence. MBPP test, 391 tâches, 12 863 pas :
+
+| sorte | pas | C4 : réseau / tuteur de C2 | C4 suite : réseau / tuteur de l'énoncé |
+|---|---|---|---|
+| expression (gabarit) | 4 392 | 51,6 / 50,6 % | 51,8 / 47,5 % |
+| nom lu | 3 313 | 42,6 / 33,2 | 43,2 / 32,5 |
+| instruction | 2 689 | 52,7 / 52,0 | 52,7 / 41,5 |
+| littéral | 1 162 | 46,2 / 39,1 | 47,7 / 32,5 |
+| **tous** | 12 863 | **51,4 / 47,6** | **51,7 / 43,5** |
+
+Lecture : le réseau rattrape ce que le tuteur de l'énoncé perd au premier rang (+8 points sur son tuteur, contre +4 en C4), mais n'en
+fait pas plus que le réseau de C4 (51,7 contre 51,4 %) : ce que le tuteur de l'énoncé apporte (les bonnes options dans les 20 premiers)
+ne se voit pas au rang 1.
+
+## 2. Levier 2 — le score du réseau dans la recherche meilleur d'abord
+
+### 2.1 Ce qu'est la recherche
+
+**La recherche meilleur d'abord** (C3) garde une file de programmes partiels ; elle sort toujours le plus probable (somme des
+log-scores de ses choix), le prolonge par une option de son trou courant, et exécute chaque programme complet avec les tests visibles
+jusqu'au premier vert. Le solveur de C3 coupe chaque liste aux N premières options (10 instructions, 10 gabarits, 8 noms, 8 attributs,
+8 littéraux, 4 mots-clés) et le score d'une option est sa part dans la liste coupée.
+
+**Avec le réseau** (`recherche.py`, mode `reseau`) : la recherche se fait dans l'environnement du marcheur (les listes larges que le
+réseau a apprises : 160 instructions, 128 gabarits…), et pour chaque trou le score d'une option i devient
+c_i = log p_tuteur(i) + λ · log p_réseau(i) — p_tuteur : les scores du tuteur renormalisés sur la liste, p_réseau : la sortie du marcheur
+de C4 (2,9 M) sur ses 64 premières options ; les K meilleures selon c sont gardées (K = la coupe du solveur) et renormalisées. λ = 0 est
+le tuteur seul dans les listes larges ; λ grand, le réseau seul. Cas réel (MBPP 118, « convert a string to a list ») : au trou de
+l'attribut de `string.⟨?⟩()`, le tuteur range `split` 3ᵉ, le réseau 1ᵉʳ (probabilité 0,27, mesure de C4) ; le score combiné fait
+monter `split` d'autant que le réseau lui donne plus de probabilité que le tuteur, et les programmes qui l'appellent sortent plus tôt
+de la file.
+
+Deux détails de construction : (1) le réseau coûte un passage par programme partiel développé ; les programmes partiels nouveaux sont
+passés au réseau par lots de 64 (la file n'est donc meilleur d'abord qu'à un lot près) ; (2) deux chemins mènent souvent au même
+programme partiel (le gabarit entier, ou l'étage puis ses feuilles) : un seul est gardé, le premier sorti.
+
+### 2.2 Le réglage de λ (MBPP validation, 90 tâches, 1 000 programmes)
+
+Lecture de la ligne λ = 0,5 : 5 tâches de validation sur 90 ont un programme juste parmi les 1 000 premiers ; une tâche demande 14 s en
+médiane ; la recherche a développé 2,2 M de programmes partiels en tout.
+
+| λ | justes à 10 / 100 / 1 000 programmes | secondes par tâche (médiane) | programmes partiels développés (total) |
+|---|---|---|---|
+| 0 (tuteur seul) | 4 / 5 / 5 | 2,1 | 0,87 M |
+| 0,25 | 4 / 5 / 5 | 8,7 | 1,28 M |
+| 0,5 | 4 / 5 / 5 | 14,1 | 2,22 M |
+| 1 | 4 / 5 / 5 | 47,5 | 6,36 M |
+
+Ce sont les 5 mêmes tâches pour les 4 valeurs (MBPP 514, 516, 517, 565, 587), trouvées au même nombre de programmes à quelques unités près
+(MBPP 517 : 15 programmes à λ = 0, 8 à λ = 0,25 et 0,5, 6 à λ = 1). La validation ne départage pas λ ; **λ = 0,25 est retenu parce qu'il
+est le moins cher** des réglages qui donnent du poids au réseau. Plus λ est grand, plus la recherche développe de programmes partiels
+pour un même nombre de programmes complets (×7 de λ = 0 à λ = 1) : le réseau étale sa probabilité sur des programmes plus longs, qui
+restent dans la file sans finir.

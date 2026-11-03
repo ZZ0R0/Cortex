@@ -243,17 +243,16 @@ def _ouvrier(rang: int, ouvriers: int, a: dict, chemin: str) -> None:
             dev = appareil()
             pol = Politique(charger(a["nom"], dev), dev)
         moteur = RechercheReseau(env, pol, a["lam"], a["budget"], a["temps"])
+    faits = set(a.get("faits") or ())
+    taches = [t for t in taches if t["id"] not in faits]
     with Bac(delai=0.5) as bac, open(chemin, "w", encoding="utf-8") as f:
         for k, t in enumerate(taches):
             if k % ouvriers != rang:
                 continue
             filtre = t["tests"]                     # protocole A (`tache_du_protocole`)
             try:
-                if a["mode"] == "solveur":
-                    r = moteur.resoudre(t, bac, filtre)
-                else:
-                    r = moteur.resoudre(t, bac, filtre)
-            except (RecursionError, ValueError, KeyError, IndexError, MemoryError) as x:
+                r = moteur.resoudre(t, bac, filtre)
+            except Exception as x:                  # une erreur du moteur sur une tâche ne doit pas arrêter l'ouvrier
                 r = {"id": t["id"], "resolu": False, "essayes": 0, "erreur": f"{type(x).__name__}: {x}"[:200]}
             if r["resolu"]:
                 r.update(juger_reponse(t, r["programme"], bac))
@@ -286,6 +285,11 @@ def lancer(a: dict) -> dict:
     nom = a["sortie"] or (f"{a['mode']}-{a['tuteur']}-{a['jeu']}-{a['cote']}"
                           + (f"-{a['nom']}-lam{a['lam']:g}" if a["mode"] == "reseau" else "") + f"-b{a['budget']}")
     t0 = time.perf_counter()
+    anciens = []
+    if a.get("reprendre") and (MESURES / f"{nom}.jsonl").exists():
+        # reprise : les tâches déjà faites (sans erreur) sont gardées, les autres refaites
+        anciens = [r for r in (json.loads(l) for l in (MESURES / f"{nom}.jsonl").open(encoding="utf-8")) if "erreur" not in r]
+        a = dict(a, faits=[r["id"] for r in anciens])
     ctx = mp.get_context("spawn")
     procs, chemins = [], []
     for r in range(a["ouvriers"]):
@@ -296,7 +300,7 @@ def lancer(a: dict) -> dict:
         procs.append(p)
     for p in procs:
         p.join()
-    resultats = [json.loads(l) for c in chemins for l in open(c, encoding="utf-8")]
+    resultats = anciens + [json.loads(l) for c in chemins for l in open(c, encoding="utf-8")]
     resultats.sort(key=lambda r: r["id"])
     with (MESURES / f"{nom}.jsonl").open("w", encoding="utf-8") as f:
         for r in resultats:
@@ -348,6 +352,7 @@ def main() -> None:
     x.add_argument("--limite", type=int, default=None)
     x.add_argument("--ouvriers", type=int, default=4)
     x.add_argument("--sortie", default=None)
+    x.add_argument("--reprendre", action="store_true", help="garder les tâches déjà faites du fichier de résultats, refaire les autres")
     a = vars(p.parse_args())
     if a["commande"] == "rejuger":
         rejuger(Path(a["fichier"]), a["jeu"])
