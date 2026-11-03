@@ -395,6 +395,12 @@ def completer_par_l_execution(c: dict, r: dict) -> dict:
     comp = (c["trace"][0].get("comparaison") if c["trace"] else None) or {}
     obtenu = comp.get("gauche")
     c["premiere_ligne_de_la_valeur"] = None
+    c["lignes_de_l_appel_fautif"] = None
+    if obtenu and c["test"] in r["tests"]:
+        n = min(len(obtenu), 59)
+        appels = [a for a in r["tests"][c["test"]]["appels"] if (a.get("retour") or "")[:n].rstrip("…") == obtenu[:n].rstrip("…")]
+        if appels:
+            c["lignes_de_l_appel_fautif"] = sorted({l for a in appels for l in a["lignes"]})
     if obtenu and c["test"] in r["tests"]:
         ev = r["tests"][c["test"]]["evenements"]
         n = min(len(obtenu), 59)
@@ -442,7 +448,22 @@ def cas_dynamiques(taches, comptes) -> dict:
     trouvee = [e for e in comp if e.contexte["premiere_ligne_de_la_valeur"]]
     sortie["19 — exemples avec comparaison / valeur obtenue retrouvée"] = [len(comp), len(trouvee)]
     sortie["19 — cas 2 (rappel)"] = mesurer(G.tuteur_lieu, comp)
-    sortie["19 — à rebours statique × cas 2"] = mesurer(lambda x: G.tuteur_a_rebours(avec(x, premiere_ligne_de_la_valeur=None)), comp)
+    sortie["19 — à rebours statique × cas 2"] = mesurer(
+        lambda x: G.tuteur_a_rebours(avec(x, premiere_ligne_de_la_valeur=None, lignes_de_l_appel_fautif=None)), comp)
+    spec = lambda x: {l: 0.05 + v for l, v in x["ochiai"].items()}
+    appel = [e for e in comp if e.contexte["lignes_de_l_appel_fautif"]]
+    sortie["19 — exemples où l'appel qui rend la valeur obtenue est retrouvé"] = len(appel)
+    sortie["19 — (ces exemples) cas 2 × spectre"] = mesurer(lambda x: G.tuteur_lieu(avec(x, bonus_de_ligne=spec(x))), appel)
+    sortie["19 — (ces exemples) appel fautif × cas 2 × spectre"] = mesurer(
+        lambda x: G.tuteur_a_rebours(avec(x, bonus_de_ligne=spec(x), premiere_ligne_de_la_valeur=None)), appel)
+    sortie["19 — (ces exemples) appel fautif seul"] = mesurer(
+        lambda x: G.tuteur_a_rebours(avec(x, variante="seul", premiere_ligne_de_la_valeur=None)), appel)
+    sortie["19 — (ces exemples) la ligne mutée est exécutée par l'appel fautif"] = sum(
+        e.attendu in e.contexte["lignes_de_l_appel_fautif"] for e in appel)
+    sortie["19 — cas 2 × spectre (221)"] = mesurer(lambda x: G.tuteur_lieu(avec(x, bonus_de_ligne=spec(x))), comp)
+    sortie["19 — à rebours complet × cas 2 × spectre (221)"] = mesurer(
+        lambda x: G.tuteur_a_rebours(avec(x, bonus_de_ligne=spec(x))), comp)
+    sortie["17b — appelants × cas 2 × spectre"] = mesurer(lambda x: G.tuteur_appelants(avec(x, bonus_de_ligne=spec(x))), rouge_vu)
     sortie["19 — à rebours valeur observée × cas 2"] = mesurer(lambda x: G.tuteur_a_rebours(avec(x, variante="combine")), comp)
     sortie["19 — à rebours valeur observée seul"] = mesurer(lambda x: G.tuteur_a_rebours(avec(x, variante="seul")), comp)
     sortie["19 — à rebours valeur observée × cas 2 × spectre"] = mesurer(
@@ -858,12 +879,12 @@ def ecrire_tout() -> list:
         ecrits.append(ecrire_mesure("réflexion", 15, "l'avocat du contraire", m15,
                                     {**jeu, "lecture": "@1 = le choix seul ; @2 = la juste est le choix ou le contraire", "variantes": sim15,
                                      "vérifié par le test qui départage": dyn15}))
-        m17 = d.get("17b — cas 2 × appelants") or s["17a"]["cas 2 × intention"]
+        m17 = d.get("17b — appelants × cas 2 × spectre") or s["17a"]["cas 2 × intention"]
         ecrits.append(ecrire_mesure("réflexion", 17, "changer de point de vue (appelants, intention du test)", m17,
                                     {**jeu, "intention du test": s["17a"], "appelants": {k: v for k, v in d.items() if k.startswith("17b")}}))
         ecrits.append(ecrire_mesure("réflexion", 18, "l'analogie lointaine", s["5-18"]["18 correction — autre paquet"],
                                     {**jeu, "classes": {k: v for k, v in s["5-18"].items() if "18" in k}, "démarche": s["18-démarche"]}))
-        m19 = d.get("19 — à rebours valeur observée × cas 2") or s["19"]["cas 2 × à rebours"]
+        m19 = d.get("19 — à rebours complet × cas 2 × spectre (221)") or s["19"]["cas 2 × à rebours"]
         ecrits.append(ecrire_mesure("réflexion", 19, "le raisonnement à rebours", m19,
                                     {**jeu, "statique": s["19"], "dynamique": {k: v for k, v in d.items() if k.startswith("19")}}))
     if d.get("14-4-15"):

@@ -40,6 +40,27 @@ def module_des_tests() -> Path:
     return MODULE_DES_TESTS
 
 
+# Les fichiers de test jamais lancés ici : ceux qui chargent un modèle ou entraînent un réseau (incident du 3 novembre, 0 h 20 :
+# `tests/test_lecteur_paragraphe.py` sous le greffon a pris 25 Go). Un lancement est en plus borné à 12 Go d'espace d'adressage
+# (`RLIMIT_AS`) et n'est lancé que si la machine a au moins 10 Go disponibles.
+EXCLUS = {"tests/test_lecteur_paragraphe.py", "tests/test_interaction_modele.py", "tests/test_lecteur.py", "tests/test_marcheur.py",
+          "tests/test_pilote_modele.py", "tests/test_politique.py", "tests/test_interface_modele.py", "tests/test_relations_v2.py"}
+MEMOIRE_MAX = 12 * 1024 ** 3
+DISPONIBLE_MIN_KO = 10 * 1024 ** 2
+
+
+def disponible_ko() -> int:
+    for ligne in open("/proc/meminfo"):
+        if ligne.startswith("MemAvailable:"):
+            return int(ligne.split()[1])
+    return 0
+
+
+def _borner():
+    import resource
+    resource.setrlimit(resource.RLIMIT_AS, (MEMOIRE_MAX, MEMOIRE_MAX))
+
+
 def empreinte(*parties) -> str:
     return hashlib.sha256(json.dumps(parties, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()[:24]
 
@@ -53,6 +74,11 @@ def executer(textes: dict[str, str], cibles: list[str], cible_fichier: str = "",
     if chemin.exists():
         with gzip.open(chemin, "rt", encoding="utf-8") as f:
             return {**json.load(f), "en_cache": True}
+    lancees = [c for c in cibles if c.split("::")[0] not in EXCLUS]
+    if not lancees:
+        return {"tests": {}, "secondes": 0.0, "fin": "exclu (fichier de test qui charge un modèle)", "en_cache": False}
+    while disponible_ko() < DISPONIBLE_MIN_KO:
+        time.sleep(30)
     (DOSSIER_G7 / "tmp").mkdir(parents=True, exist_ok=True)
     dossier = Path(tempfile.mkdtemp(prefix="g7-", dir=DOSSIER_G7 / "tmp"))
     try:
@@ -69,7 +95,8 @@ def executer(textes: dict[str, str], cibles: list[str], cible_fichier: str = "",
         debut = time.perf_counter()
         try:
             p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
-                                "-p", "spectre_g7_pytest", *cibles], cwd=copie, capture_output=True, text=True, timeout=delai, env=env)
+                                "-p", "spectre_g7_pytest", *lancees], cwd=copie, capture_output=True, text=True, timeout=delai, env=env,
+                               preexec_fn=_borner)
             l = p.stdout.strip().splitlines()
             fin = l[-1] if l else p.stderr[-300:]
         except subprocess.TimeoutExpired:

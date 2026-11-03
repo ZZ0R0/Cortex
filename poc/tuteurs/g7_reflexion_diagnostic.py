@@ -336,7 +336,7 @@ def gabarit_du_message(message: str) -> str:
     Exemple : « Index.fichier_de() missing 1 required positional argument: 'noeud' » → « F() missing N required positional argument: S ».
     """
     s = re.sub(r"'[^']*'|\"[^\"]*\"", "S", message or "")
-    s = re.sub(r"[A-Za-z_][\w.]*\(\)", "F()", s)
+    s = re.sub(r"[A-Za-z_][\w.]*\(\)", "F()", s)       # (défaut connu : « f.<locals>.g() » garde « f.<locals>. », voir le rapport)
     s = re.sub(r"\b\d+(\.\d+)?\b", "N", s)
     return s[:60]
 
@@ -975,6 +975,13 @@ def tuteur_a_rebours(contexte: dict) -> list[Option]:
                         bonus[n.lineno] *= 2.0
                 except (TypeError, ValueError):
                     pass
+    # « appel fautif » : l'appel de la fonction qui a rendu la valeur obtenue n'a exécuté que ces lignes — la ligne mutée en est
+    # forcément (elle a changé ce qu'il rend) ; les conditions qu'il a évaluées sont les premières suspectes (le contrôle, pas la valeur)
+    appel = contexte.get("lignes_de_l_appel_fautif")
+    if appel:
+        conditions = {n.lineno for n in noeuds_de_la_fonction(d) if isinstance(n, (ast.If, ast.While, ast.Compare, ast.BoolOp, ast.IfExp))}
+        for l in contexte["lignes"]:
+            bonus[l] *= (2.0 if l in conditions else 1.0) if l in appel else 0.05
     score = {l: (1.0 / (1 + dist[l]) if l in dist else 0.05) * bonus[l] for l in contexte["lignes"]}
     if contexte.get("variante", "combine") == "combine":
         base = {o.valeur: o.score for o in tuteur_lieu(contexte)}
