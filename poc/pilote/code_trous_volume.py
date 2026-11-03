@@ -114,8 +114,21 @@ def _avec_le_supplement(fonction, args):
         ctf.monde_p3b = origine
 
 
+DISPONIBLE_MIN = 16 << 30            # mémoire disponible (MemAvailable) attendue avant chaque tâche d'un ouvrier
+
+
+def memoire_disponible() -> int:
+    for ligne in open("/proc/meminfo"):
+        if ligne.startswith("MemAvailable:"):
+            return int(ligne.split()[1]) * 1024
+    return 0
+
+
 def _ouvrier_demonstrations(args):
+    """Une tâche de 5 000 trous ; elle ne commence que quand la machine a 16 Go disponibles (accord du coordinateur, 3 novembre)."""
     from pilote.code_trous_formes import _ouvrier_demonstrations as ouvrier
+    while memoire_disponible() < DISPONIBLE_MIN:
+        time.sleep(30)
     return _avec_le_supplement(ouvrier, args)
 
 
@@ -253,12 +266,16 @@ def main() -> None:
     d.add_argument("--ouvriers", type=int, default=2)
     s = sp.add_parser("scinder")
     s.add_argument("--tranches", required=True, help="ex. 0-9 ou 3,4")
-    s.add_argument("--ouvriers", type=int, default=2)
+    s.add_argument("--ouvriers", type=int, default=1)
     sp.add_parser("dossier")
     sp.add_parser("tirage")
     a = p.parse_args()
-    if getattr(a, "ouvriers", 0) > 2:
-        sys.exit("au plus 2 ouvriers (machine partagée ; incident de mémoire du 3 novembre)")
+    # accord du coordinateur (3 novembre) : 4 ouvriers pour les démonstrations (1,8 Go de mémoire anonyme chacun), la scission un seul
+    # processus à la fois (4,9 Go au pic)
+    if a.commande == "demonstrations" and a.ouvriers > 4:
+        sys.exit("au plus 4 ouvriers pour les démonstrations (machine partagée)")
+    if a.commande == "scinder" and a.ouvriers > 1:
+        sys.exit("la scission : un seul processus à la fois (incident de mémoire du 3 novembre)")
     if a.commande == "demonstrations":
         demonstrations(a.tranche, a.ouvriers)
     elif a.commande == "scinder":
