@@ -31,7 +31,26 @@ Les mots employés plus bas :
 
 ## 0. Chiffres bruts
 
-(rempli au fil des pas)
+Les termes (borne, filtre, juge, coïncidence, filtre aveugle, règle log-probabilité, critique) sont définis plus haut et en §1 à §3.
+
+- **Plafond (la borne, §1)** : Cortex **7 fichiers couverts sur 331, 0 commit sur 100** ; CommitPackFT ≤ 40 opérations **561 / 1 928** (522 / 1 852
+  non triviaux) ; CommitPackFT simples 420 / 420 par construction (dev 102, test 318).
+- **Cortex, K essais filtrés par pytest (§2.2 ; `g2m` T = 0,7 et 1,0, `g04m` T = 0,7) : pytest vert 0 / 84 et arbre identique 0 / 100 à K = 1, 2,
+  4, 8, pour les trois mesures.** Essai non trivial juste parmi les 8 : 0 (7 944 essais). Filtre vert (fichiers) 96 → 114 de K = 1 à K = 8
+  (`g2m` T = 0,7) : **toutes des coïncidences, toutes dans les 114 fichiers à filtre aveugle.** Coût : 23 à 26 s par fichier en médiane,
+  2 218 à 2 380 pytest du filtre par mesure, 30 à 33 min par mesure (6 ouvriers).
+- **CommitPackFT ≤ 40 opérations, non triviaux justes (arbre identique), `g2m`, dev + test (§2.3, §2.4)** — filtre « compile et diffère »
+  (pas de tests) : 6 à tout K, à T = 0,5 / 0,7 / 1,0 (5 / 6 / 6) ; **règle filtre + plus forte log-probabilité : T = 0 (sans tirage) 5 → K = 8
+  T = 0,7 : 11** (T = 1,0 : 11, T = 0,5 : 8) ; **filtre parfait (un essai juste parmi K) : 6 → 8 → 12 → 18 (T = 0,7)**, 15 (T = 1,0), 16 (T = 0,5).
+  Coïncidences du filtre « compile » à K = 8 : 1 912 sur 1 923 verts. `g04m` : 1 (T = 0) → 4 (règle, K = 8) → 7 (parfait).
+- **CommitPackFT simples, test (318) : `g2m` 0 (K = 1) → 0 (filtre, K = 8) → 1 (règle) → 3 (parfait)** ; `g04m` 1 → 1 → 1 → 3.
+- **Critique appris (§3, 7 041 paramètres)** : CommitPackFT test, mesure `g2m` T = 0,7 : critique 4 (5 avec les externes) contre règle 5, filtre 1,
+  parfait 10 ; aire ROC 0,91 (0,93) ; précision 7,5 % (8,3 %) au seuil du dev, rappel 27,5 % (32,5 %) ; dev : précision 70 %, rappel 93 %
+  (15 positifs). Cortex test : aire ROC 0,67, précision 38,6 %, rappel 82,5 %. **Pytest évités à K = 8 pour le même nombre de verts : 0 par
+  l'ordre (2 068 → 2 070) ; en garde au seuil du dev, 2 068 → 1 489 (−28 %) pour 164 verts sur 165 — des coïncidences.**
+- **Lecture (§4)** : le réessai gagne là où la valeur est visible et le tirage ne la prenait pas d'abord (`4f903a6` `INFO`, `cea8c10` `'0.2.1'`) ;
+  il ne peut rien sur 1 330 / 1 852 fichiers de CommitPackFT et 324 / 331 de Cortex (une valeur neuve hors des origines pointables ;
+  `78497a5` : `'bin/fuel-download'`, composée de `bin/` et du mot `fuel-download`).
 
 ## 1. Pas 1 — la borne
 
@@ -108,6 +127,10 @@ de leur justesse. Aucun des huit n'a l'arbre du vrai fichier d'après.
 - Coût : 22 à 24 s par fichier en médiane (p95 71 s ; jeu 0,6 s par essai, filtre 0,7 s, p95 6,6 s) ; **2 380 pytest du filtre** (après
   dédoublonnage des textes identiques par fichier), 1 877 essais joués si l'on s'arrête au premier vert à K = 8. Pas par essai : médiane 23,
   p95 200 (la borne). Ne compile pas : 24 fichiers à K = 1, 14 à K = 8 (le filtre écarte les essais qui ne compilent pas).
+
+- **Les deux autres mesures sur Cortex disent la même chose.** `g2m` T = 1,0 (32 min) : filtre vert 96 → 108 → 113 → 114 fichiers (K = 1, 2,
+  4, 8), toutes des coïncidences dans des fichiers à filtre aveugle ; essai non trivial juste parmi 8 : 0 ; commits 0 / 84 pytest, 0 / 100
+  arbre ; 2 248 pytest du filtre. `g04m` T = 0,7 (30 min) : filtre vert 86 → 103 → 107 → 113, mêmes zéros, 2 218 pytest.
 
 **Lecture.** Sur Cortex, le réessai ne trouve rien parce qu'il n'y a rien à trouver dans ce que le pilote tire : pas un essai non trivial juste
 sur 2 648. Et le filtre exact n'est exact que sur les fichiers que les tests regardent (195 / 309) : là, 0 vert à tout K.
@@ -186,7 +209,74 @@ T = 0,7)** : justes non triviaux au test **0 à K = 1, 0 au filtre à K = 8, 1 �
 Simple ne veut pas dire facile : 126 des 318 n'ont aucune valeur neuve (des lignes retirées ou déplacées, que le pilote ne sait pas désigner),
 et une valeur « du fichier » reste à choisir parmi tous les identifiants et littéraux du fichier.
 
+Le `g04m` sur les simples : test 1 → 1 (filtre) → 1 (règle) → 3 (filtre parfait) à K = 8 ; dev 0 / 0 / 1 / 2.
+
 **Cortex, règle log-probabilité** : 0 à tout K (il n'y a pas d'essai juste à choisir).
+
+## 3. Pas 3 — le critique appris (`poc/pilote/code_critique.py`)
+
+### 3.1 — Ce qui est construit
+
+Un **critique** note chaque essai sans l'exécuter, pour essayer d'abord (ou seulement) les mieux notés. Ses 43 traits, en trois groupes (détail
+et exemples dans l'en-tête du module) : le RENDU lu contre le fichier d'avant et le message (compile, diffère, lignes et fonctions changées,
+jetons neufs et part d'entre eux qui sont un mot du message) ; la TRAJECTOIRE (pas, comptes des sortes jouées, verdict, refus) ; le TIRAGE
+(log-probabilité somme / moyenne / minimum, et l'accord des K essais : part des K qui rendent le même texte ou le même arbre — sur `cea8c10`,
+le texte `'0.2'` recopié par 2 essais sur 8 a un accord de 2 / 8). Réseau : 43 → 64 → 64 → 1, **7 041 paramètres**, processeur, 300 passes
+sur le lot entier, entropie croisée pondérée.
+
+**L'étiquette.** Cortex : le filtre pytest vert (ce qu'on veut prédire pour éviter des pytest) ; CommitPackFT : l'arbre identique (son filtre ne
+dit rien). Les fichiers triviaux sont écartés. **Le partage, par commit** : le côté test du protocole reste le test ; les commits du côté dev sont
+coupés par l'empreinte de leur sha, 4 / 5 à l'entraînement et 1 / 5 au dev. Commits : entraînement 450, dev 125, test 1 386 ; `verifier_le_partage`
+contrôle qu'aucun commit n'est de deux côtés (0 fuite). Données : les 8 mesures K = 8 du pas 2 (73 880 essais) ; variante « externes » avec les
+boucles c1–c3 au choix le plus probable (Cortex et CommitPackFT) et les 1 040 tâches de P5 (`pilote.essais-g04m`) — 2 826 exemples de plus à
+l'entraînement. Sorties `poc/data/mesures/pilote.kessais-critique{,-externes}.json`, modèles `poc/data/modeles/pilote-kessais-critique{,-externes}.pt`.
+
+### 3.2 — Les mesures
+
+Sur CommitPackFT, le critique choisit l'essai à garder (le filtre « compile » ne sépare rien). Au test, pour la mesure `g2m` T = 0,7 (1 329
+fichiers non triviaux, 10 ont un essai juste parmi 8) : **filtre seul 1, critique 4 (5 avec les externes), règle log-probabilité 5, filtre
+parfait 10.** Sur toutes les mesures du test ensemble (5 952 fichiers × mesure, 35 avec un essai juste) : filtre 7, critique 15, règle 18,
+parfait 35. Aire sous la courbe ROC des essais au test : 0,91 (0,93 avec les externes) ; au seuil choisi sur le dev, précision 7,5 % (8,3 %),
+rappel 27,5 % (32,5 %) — 40 essais justes sur 47 616. Au dev (474 fichiers × mesure, 4 avec un essai juste) : filtre 2, critique 3, règle 3,
+parfait 4 ; précision 70 %, rappel 93 % (15 essais positifs : trop peu pour un chiffre stable). **Le critique ne bat pas la règle
+log-probabilité** : ce qu'il sait d'utile, le réseau du pilote le sait déjà.
+
+Sur Cortex, l'étiquette (filtre vert) est presque toujours une coïncidence de fichier aveugle (§2.2). Le critique la prédit mal : aire ROC
+0,67 au test, précision 38,6 %, rappel 82,5 % (1 134 positifs sur 3 768 essais). **Pytest évités pour le même nombre de verts à K = 8** (test,
+les trois mesures Cortex, 441 fichiers × mesure, 165 verts) :
+- en changeant seulement l'ORDRE (le mieux noté d'abord, jusqu'au premier vert) : 2 068 pytest dans l'ordre des tirages, 2 070 dans l'ordre
+  du critique — **0 évité** : 1 894 des 2 068 pytest sont dépensés sur des fichiers qui n'ont aucun vert, où l'ordre ne change rien ;
+- en GARDE (un essai noté sous le seuil n'est pas testé ; seuil = le plus haut qui garde tous les verts du dev) : **1 489 pytest au lieu de
+  2 068 (−28 %), 164 verts sur 165** ; avec les externes : 1 697 (−18 %), 164. Mesure `g2m` T = 0,7 seule : 560 au lieu de 736 (−24 %), 55 / 55.
+- Ces verts sont tous des coïncidences : la garde économise des pytest sur des réponses qui ne sont pas le commit.
+
+## 4. Lecture
+
+**Où le réessai gagne : la valeur est visible, le tirage ne la prend pas d'abord.** Le cas `commit:4f903a6:ghtools/command/__init__.py`,
+« Change default loglevel to INFO » : avant `_log_level_default = logging.WARN`, après `logging.INFO`. Au choix le plus probable, le pilote
+écrit `logging.basicConfig(1)` (faux). Avec K = 8 à T = 0,7 : l'essai 2 joue `lire #2248`, `lire #2287 valeur`, `copier $1 #2286 nom=INFO`,
+`remplacer #2286 $1` — 9 pas, arbre identique, log-probabilité −6,7 ; les essais 3, 4, 6, 7 (−2,6 à −57,7) recopient la valeur en place, le
+filtre « diffère » les écarte ; la règle log-probabilité garde l'essai 2. `INFO` est un mot du message : la borne le compte couvert. Même
+forme pour `cea8c10 setup.py` (« Increment version to 0.2.1 ») : l'essai 6 écrit `'0.2.1'`, juste, mais l'essai 2 (`'0.1'`, −3,0) est plus
+probable : seul un filtre exact (des tests qui lisent la version) le garderait. Sur CommitPackFT ≤ 40, le réessai à K = 8 trouve 18 fichiers
+justes non triviaux (5 au choix le plus probable, sans tirage) ; dans 12 de ces 18, l'essai 0 est faux.
+
+**Où il ne peut rien : la valeur n'est pas parmi ce que le pilote pointe.** Le cas `commit:78497a5:setup.py`, « Add fuel-download to installed
+scripts » : `scripts=['bin/fuel-convert']` → `scripts=['bin/fuel-convert', 'bin/fuel-download']`. Sept des huit essais vont au bon endroit
+(la liste `scripts`), l'essai 7 ajoute même un second élément ; les valeurs écrites sont `'bin/fuel-con>=1.0.0'`, `'Universite de
+Mdownload.fuel'`, `'Programming Language :: Python :: 3.8'`, `'Develop'`. La valeur `'bin/fuel-download'` est la composition de `bin/` (du
+fichier) et de `fuel-download` (du message) : ni l'un ni l'autre ne se pointe tel quel, et le texte libre lettre à lettre ne l'a jamais écrite.
+**Comptes : 1 330 des 1 852 fichiers non triviaux de CommitPackFT ≤ 40 (72 %) et 324 des 331 fichiers de Cortex (98 % ; 100 / 100 commits)
+ont au moins une valeur neuve hors des origines pointables** — 21 438 valeurs sur Cortex (noms de variables et de fonctions neufs, chaînes,
+docstrings, commentaires), 4 518 sur CommitPackFT (littéraux 1 736, noms 914, attributs 499).
+
+**Ce que ça dit.** (1) Sur Cortex, le réessai filtré par les tests ne peut rien : 0 essai non trivial juste sur 7 944 joués (trois mesures), 0 commit
+couvert par la borne, et le filtre exact n'est vert que là où il est aveugle (114 fichiers). (2) Sur CommitPackFT, le réessai triple ce qu'un
+filtre exact garderait (6 → 18) et double ce que la log-probabilité garde sans aucun test (5 → 11) ; le plafond de ce que le pilote sait tirer
+(18) reste très loin de la borne (522 fichiers couverts) : sur les fichiers couverts, le pilote ne tire la bonne valeur au bon endroit en 8
+essais que 15 fois sur 522. (3) Un critique appris sur ces essais n'apporte rien de plus que la log-probabilité du pilote. Le levier n'est
+pas de choisir mieux entre les essais mais d'en produire de justes : la valeur composée (`bin/` + `fuel-download`) et les noms neufs (M1,
+P3 / F4).
 
 ## 5. Le journal du travail
 
@@ -197,3 +287,30 @@ et une valeur « du fichier » reste à choisir parmi tous les identifiants et l
   0,4 s — ces commits sont rouges même avec les vrais textes). Ajouts : un cache disque des verdicts pytest partagé entre les mesures
   (`CORTEX_KESSAIS_CACHE`, une clé = commit + textes posés), la log-probabilité de chaque décision tirée (trait du critique, pas 3).
 - 18 h 07 : chaîne des mesures lancée (g2m T = 0,7 d'abord ; puis T = 0 K = 1, T = 0,5, T = 1,0 ; puis g04m).
+- 18 h 11 : arrêtée et relancée avec 200 pas et 60 s par essai (dans la boucle c3 `g2m` de CommitPackFT, les
+  fichiers justes tenaient en 75 pas au plus, sauf 7 arrivés à la borne de 1 502 pas ; une passe à 1 500 pas coûtait 2 h 10 de calcul).
+- 19 h 11 : arrêtée de nouveau : quatre ouvriers bloqués 20 à 57 min sur un seul fichier malgré les bornes (un pas qui ne rend pas la main).
+  Chaque essai passe dans un processus fils (`os.fork` : l'ouvrier est un processus « démon » qui ne peut pas utiliser `multiprocessing`) tué
+  à 90 s. Relancée à 19 h 12, Cortex d'abord.
+- 19 h 45 : Cortex `g2m` T = 0,7 lu (§2.2). La chaîne est réduite (19 h 50) : sur Cortex, seulement `g2m` T = 1,0 et `g04m` T = 0,7 en plus ;
+  les températures et les témoins T = 0 sur CommitPackFT.
+- 20 h 45 : CommitPackFT `g2m` T = 0,7 lu (§2.3) ; `--relire` écrit la lecture croisée avec la borne (`….lecture.json`) ; la règle
+  log-probabilité (§2.4).
+- 3 novembre, 02 h 12 : chaîne finie (11 mesures). Critique (§3) : trois passes ; la troisième corrige le seuil de garde (pris par fichier
+  toutes mesures confondues au lieu de par mesure : il perdait des verts du dev).
+
+## 6. Ce qui n'a pas été fait
+
+- Le filtre de Cortex est `code_commits.pytest_du_commit` (verdict vert / rouge), pas le greffon de P4 qui trace l'erreur en faits : le
+  verdict suffit au filtre, la trace n'a pas été lue par le pilote (pas de réparation entre deux essais).
+- Les essais ne voient pas les essais précédents (K tirages indépendants, aucune note ni erreur transmise de l'essai i à l'essai i + 1) ; le
+  module takalaya de la réflexion (gelé, `b25387d`) n'a pas `fork_version` : chaque essai part d'une version vide à la racine de la tâche.
+- Pas de mesure K = 16 ou plus ; pas de températures pour `g04m` hors 0,7 et 0 ; pas de jeu d'entraînement du critique pris côté « train »
+  de CommitPackFT (il aurait donné plus de positifs, au prix d'un pilote qui a vu ces fichiers).
+- La borne compte une valeur « du fichier » dès qu'elle y apparaît (le pilote ne propose que les valeurs des nœuds de même type) et ne compte
+  pas `False` / `True` comme natifs : 3 fichiers justes sont hors de la borne.
+
+## 7. Commits (dépôt Cortex)
+
+9d6d759 (pas 1, module, borne) · 8587ace (essais isolés, critique) · 9178270 (pas 2 Cortex et CommitPackFT, `--relire`) · 754f277 (règle
+log-probabilité) · suivants : rapport §2.4, T = 0,5 et `g04m`, critique final, PLAN-REFLEXION §26, PLAN-INTELLIGENCE §6.

@@ -299,7 +299,8 @@ def seuil_de_garde(exemples: list[dict], scores: np.ndarray) -> float:
     meilleures = {}
     for x, s in zip(exemples, scores):
         if x["source"] == "cortex" and x["avec pytest"] and x["filtre"] and x["compile"]:
-            meilleures[x["fichier"]] = max(meilleures.get(x["fichier"], -np.inf), float(s))
+            cle = (x["mesure"], x["fichier"])          # un fichier vert de chaque mesure (un même fichier est joué par plusieurs mesures)
+            meilleures[cle] = max(meilleures.get(cle, -np.inf), float(s))
     return min(meilleures.values()) if meilleures else -np.inf
 
 
