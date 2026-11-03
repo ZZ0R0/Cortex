@@ -152,6 +152,40 @@ Gagnés : MBPP 106 et 112 ; perdu : aucun. Programmes avant le premier juste (t�
 Temps par tâche : médiane 50,7 s contre 16,5 s. Fins : vert 30, borne de file 29, temps 23, budget 19 (la recherche par les valeurs
 n'atteint pas 10 000 programmes sur 52 des 101 tâches).
 
+### 2.3 MBPP test entier (499 tâches, protocole A, 10 000 programmes / 90 s / 600 000 sorties de file, comme le témoin)
+
+Lecture de la colonne 1 000 : 46 tâches ont un premier vert juste au juge strict parmi les 1 000 premiers programmes essayés par la
+recherche par les valeurs, 35 pour le témoin (le solveur de l'énoncé, juge strict de C4c).
+
+| | 10 | 100 | 1 000 | 10 000 |
+|---|---|---|---|---|
+| valeurs (λ = 4, λ_o = 4) : verts | 19 | 51 | 93 | 117 |
+| valeurs : **justes stricts** | **14** | **27** | **46** | **52** |
+| valeurs : justes, ancien juge | 18 | 32 | 54 | 61 |
+| témoin : verts | 13 | 35 | 69 | 108 |
+| témoin : **justes stricts** | 8 | 20 | 35 | 45 |
+| témoin : justes, ancien juge | 12 | 25 | 42 | 54 |
+
+- **Gagnés** (justes stricts pour les valeurs, pas pour le témoin) : MBPP 106 (`v1 = test_tup + tuple(test_list)`, 571ᵉ programme),
+  112 (§3.1, 421ᵉ), 171 (`v1 = 4 * a + a`, 627ᵉ), 234 (`v1 = l - l + l ** 3`, 1 444ᵉ), 353 (`v2 = [v1.pop(n) for v1 in list1]` puis
+  `return list1`, 3 843ᵉ), 368 (`v1 = N * (test_tup,)`, 2 466ᵉ), 412 (une boucle `for` qui retire les impairs, 4 499ᵉ), 484 (une
+  compréhension filtrée, 2 042ᵉ) ; le témoin n'a aucun vert pour les huit (10 000 programmes, ou la borne de file pour MBPP 112). Tous
+  ont au moins une instruction dont la valeur a été mesurée avant le `return`.
+- **Perdu** : MBPP 341 (« convert the given set into ordered tuples ») — la recherche par les valeurs trouve d'abord `v1 = tuple(s)` /
+  `return tuple(set(v1))` (134ᵉ, vert aux trois assertions, faux au juge strict : l'ordre d'un ensemble n'est pas trié), le témoin
+  `return tuple(sorted(s))` au 9 145ᵉ.
+- **Programmes avant le premier juste** (les 44 tâches justes des deux côtés) : médiane 53,5 contre 151.
+- **Temps** : médiane 53,9 s par tâche contre 19,5 s (×2,8) ; 25 323 s de calcul en tout (3 h 37 au mur avec 2 ouvriers). La recherche
+  par les valeurs s'arrête avant 10 000 programmes sur 265 tâches (142 sur la borne de file, 123 sur les 90 s) ; le témoin sur 101 (100
+  sur la borne de file, 1 sur le temps). À 10 000, elle a donc essayé MOINS de programmes que le témoin sur plus de la moitié des
+  tâches, et trouve quand même 7 justes stricts de plus.
+- **Ce qui a été coupé** (somme sur les 499 tâches) : 12 270 463 débuts exécutés ; 7 600 232 coupés sur exception, 85 600 sur un
+  `return` déjà faux, 4 764 sur délai, 1 866 114 doublons par les valeurs, 229 940 invalides (un `break` hors boucle) ; 923 103 options
+  retirées par la sorte, 38 718 776 par le code mort.
+- Les dégénérés (verts faux au juge strict) : 117 − 52 = 65 sur 117 (56 %), témoin 108 − 45 = 63 sur 108 (58 %) : la recherche par
+  les valeurs trouve plus de verts, la part fausse ne bouge presque pas — l'écart au but se mesure sur les trois assertions visibles,
+  il ne sait pas distinguer un programme juste d'un programme qui ne fait que les passer.
+
 ## 3. Les cas lus
 
 ### 3.1 Un succès : MBPP 112, un corps de trois instructions trouvé par les valeurs
