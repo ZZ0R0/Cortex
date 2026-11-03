@@ -301,9 +301,23 @@ défaut sur les paramètres n'est pas (seulement) leur nom. En boucle fermée (�
 15, les paramètres anonymisés 15 : des écarts de 2 tâches, de l'ordre de ce qui change d'une variante à l'autre (les paramètres anonymisés
 gagnent MBPP 284, 336, 372 et perdent 269, 309, 95). MBPP 12 n'est résolu par aucun faisceau : son gabarit est 9ᵉ pour le réseau.
 
-## 4. HumanEval
+## 4. HumanEval — les gains tiennent-ils hors de MBPP ?
 
-(en cours)
+**Le protocole** (même que MBPP, protocole A) : les exemples de la docstring (`>>> f(3.5)` puis `0.5`, réécrits en assertions) filtrent ;
+la fonction `check` du jeu juge, comme les assertions « challenge » de MBPP, plus le juge par différence. Seules les 70 tâches qui ont
+des exemples dans leur docstring sont gardées : pour les 94 autres, C2 faisait filtrer par `check` lui-même, qui ne pourrait plus juger.
+Aucune tâche de HumanEval n'a servi au réglage ni aux comptes. Solveur de C3, 10 000 programmes, 1 ouvrier.
+
+| HumanEval (70 tâches) | budget 10 | 100 | 1 000 | 10 000 |
+|---|---|---|---|---|
+| solveur de C3 (tuteur de C2) : verts / justes | 3 / 2 | 4 / 3 | 10 / 4 | 16 / **5** |
+| solveur de C3, tuteur de l'énoncé : verts / justes | 3 / 3 | 7 / 5 | 9 / 5 | 18 / **8** |
+
+**5 → 8 justes** : le gain tient hors de MBPP, plus petit (les énoncés de HumanEval sont des docstrings longues, et MBPP train n'en a
+pas de pareilles ; les comptes du corpus y font la moitié du relèvement, §1.3). Les 3 tâches gagnées : HumanEval 34 (« Return sorted
+unique elements in a list » → `return sorted(set(l))`, 4 670ᵉ programme), 60 (« sums numbers from 1 to n » → `return n * (n + 1) // 2`,
+5 797ᵉ), 30 (« Return only positive numbers in the list » → `[v1 for v1 in l if range(v1)]`, 33ᵉ : juste pour des entiers, `range`
+d'un entier positif n'étant pas vide, mais il lève une exception sur un réel — `check` n'en donne pas).
 
 ## 5. Deux cas concrets, avant / après
 
