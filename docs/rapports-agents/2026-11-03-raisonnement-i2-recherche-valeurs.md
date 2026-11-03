@@ -100,6 +100,32 @@ premier rend `[[1, 1, 1], [1, 2, 3], [4, 5], [2, 4, 5]]` et le second `[[1, 1, 1
 attendue pour cette entrée rien ne dit lequel est voulu. I1 met `key=sum` devant par son propre ordre (à exactitude égale : propriétés
 contredites, simplicité, fréquence des opérations), pas par les valeurs.
 
+### 1.5 La suite : les valeurs dans les blocs et les `return` incomplets (`recherche_blocs.py`, éteinte par défaut)
+
+Deux exécutions de plus, dans un moteur à part (`recherche_blocs.solveur_blocs`, sous-classe du solveur par les valeurs ; le
+comportement par défaut de `recherche_valeurs.py` ne change pas) :
+1. **dans un bloc ouvert** : `v1 = []` / `for v2 in nums:` / `v1.append(v2 * v2)` / ⟨suite du corps⟩ est exécuté tel quel (la boucle
+   tourne avec son corps partiel ; un bloc encore vide reçoit `pass`) ; les valeurs des variables APRÈS la boucle (`v1` = `[1, 4, 9]`
+   pour `nums = [1, 2, 3]`) donnent V. Couper sur exception n'est fait que dans un `if` du corps (dans une boucle, une instruction
+   écrite plus tard peut sortir avant le tour qui lève) ; pas de dédoublonnage dans un bloc ; pas d'exécution d'un `while` partiel ;
+2. **un `return` du corps à qui ne manquent que des mots-clés** est exécuté sans eux : `return sorted(M, key=⟨?⟩)` → `sorted(M)` ; sa
+   proximité à l'attendu devient V avant le choix de la clé (aucune coupe : un mot-clé change la valeur).
+
+### 1.6 L'interface (pour l'assemblage)
+
+- `recherche_valeurs.solveur_valeurs(T, budget, temps_max, **réglages)` → un solveur ; `.resoudre(tache, bac, tests_visibles)` → dict
+  `{"id", "resolu", "essayes" (programmes complets essayés jusqu'au vert), "secondes", "pops", "fin" (vert | budget | temps | pops |
+  file vide), "stats" (exécutions et coupes), "programme", "logp", "choix"}`. `T` = `enonce.tuteurs_enonce()`, `bac` = `bac.Bac(delai=0.5)`,
+  `tache` = une tâche de `recherche._taches(jeu, côté, None)` (protocole A).
+- Réglages (défauts) : `lam` 4 (poids de V), `lam_o` 4 (proximité d'un nom au `return ⟨nom⟩`), `coupe_exec`, `coupe_sorte`,
+  `equivalence`, `code_mort` (True), `evaluer` (True ; False + les autres à 0 / False refait le solveur de l'énoncé), `entrees_sup` 4,
+  `effets` 0 (k > 0 : les k premières propositions exactes d'I1 essayées d'abord), `lam_e` 0 (relève des noms d'I1), `effets_filtre`
+  True (pas de littéral recopié des tests, rien sur sortie booléenne).
+- `recherche_blocs.solveur_blocs(T, budget, temps_max, dans_blocs=True, sous_expr=True, **réglages)` : mêmes entrées et sorties,
+  plus `stats["exécutions dans les blocs"]`, `stats["exécutions de retours incomplets"]`, `stats["coupés exception (blocs)"]`.
+- Lancement parallèle et juges (ancien et strict) : `python -m code_sachable.recherche_valeurs lancer …` ou
+  `python -m code_sachable.recherche_blocs lancer …` (mêmes options, sorties dans `poc/data/raisonnement/i2-recherche-valeurs/`).
+
 ## 2. Les chiffres
 
 ### 2.1 Le réglage (MBPP validation, 90 tâches, 1 000 programmes, juge strict)
