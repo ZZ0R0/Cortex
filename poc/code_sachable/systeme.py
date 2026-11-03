@@ -61,7 +61,7 @@ BUDGETS = (10, 100, 1000, 10_000)
 # les modules des pièces de ce soir : option → module importé (rien n'est modifié dans ces modules)
 PIECES = {"effets": "code_sachable.effets", "appris": "code_sachable.abstractions", "blocs": "code_sachable.recherche_blocs",
           "lignes": "code_sachable.lignes", "compositions": "code_sachable.compositions", "accord": "code_sachable.accord",
-          "reseau": "code_sachable.boucle"}
+          "reseau": "code_sachable.boucle", "verif_lignes": "code_sachable.verif_lignes"}
 
 
 class PieceAbsente(RuntimeError):
@@ -122,7 +122,7 @@ class _AvecAppris:
 # ═══════════════════════════════ 2. la composition ═══════════════════════════════
 
 OPTIONS_DEFAUT = {"effets": 0, "lam_e": 2.0, "appris": False, "blocs": False, "lignes": False, "compositions": 0,
-                  "accord": False, "reseau": None, "lam": 4.0, "lam_o": 4.0}
+                  "accord": False, "verif_lignes": False, "reseau": None, "lam": 4.0, "lam_o": 4.0}
 
 
 def construire(options: dict, budget: int, temps: float):
@@ -139,6 +139,9 @@ def construire(options: dict, budget: int, temps: float):
         reglages.update(effets=o["effets"], lam_e=o["lam_e"], effets_filtre=True)
     if o["accord"]:
         piece("accord")             # l'accord agit après la recherche (`resoudre_avec_accord`), pas dans le moteur
+    if o["verif_lignes"]:
+        piece("verif_lignes")       # I7 : vérification ligne par ligne contre des valeurs intermédiaires attendues
+        raise PieceAbsente("pièce « verif_lignes » (I7) : module présent, branchement à écrire quand son interface est prête")
     fonctions, setup = {}, ""
     if o["appris"]:
         ab = piece("appris")
@@ -193,16 +196,16 @@ def moteur_reseau(o: dict, budget: int, temps: float):
     les listes du tuteur de l'énoncé, score log p_tuteur + λ · log p_réseau, bornes de C3), avec le marcheur `o["reseau"]` (nom de
     `data/modeles/<nom>.pt`). Elle n'exécute aucun début de programme : rien de la recherche par les valeurs (I2) ne s'y pose ;
     `--appris` s'y branche par `boucle._environnement_et_tuteurs(appris=True)`. Les autres options sont refusées (`PieceAbsente`)."""
-    for k in ("effets", "blocs", "lignes", "compositions", "accord"):
+    for k in ("effets", "blocs", "lignes", "compositions", "verif_lignes", "accord"):
         if o[k]:
             raise PieceAbsente(f"« --{k} » ne se pose pas sur la recherche à réseau de C6 (autre moteur)")
     bo = piece("reseau")
     import torch
-    from code_sachable.entrainer import appareil, charger
+    from code_sachable.entrainer import charger
     from code_sachable.marcheur import Politique
     torch.set_num_threads(2)
     T, env = bo._environnement_et_tuteurs(o["appris"])
-    dev = appareil()
+    dev = torch.device("cpu")        # consigne commune : pas de carte graphique (C6 passait par `entrainer.appareil`, la carte)
     pol = Politique(charger(o["reseau"], dev), dev)
     m = bo.RechercheBoucle(env, pol, LAM_RESEAU, budget, temps, verts_max=1)
     m._tuteurs, m._env = T, env
@@ -308,7 +311,7 @@ def nom_de_composition(options: dict) -> str:
     parts = []
     if o["effets"]:
         parts.append(f"effets{o['effets']}" + (f"-lame{o['lam_e']:g}" if o["lam_e"] != 2.0 else ""))
-    for k in ("appris", "blocs", "lignes", "accord"):
+    for k in ("appris", "blocs", "lignes", "verif_lignes", "accord"):
         if o[k]:
             parts.append(k)
     if o["compositions"]:
@@ -497,8 +500,8 @@ def main() -> None:
     x.add_argument("--lam-e", type=float, default=2.0)
     x.add_argument("--lam", type=float, default=4.0)
     x.add_argument("--lam-o", type=float, default=4.0)
-    for k in ("appris", "blocs", "lignes", "accord"):
-        x.add_argument(f"--{k}", action="store_true")
+    for k in ("appris", "blocs", "lignes", "verif_lignes", "accord"):
+        x.add_argument("--" + k.replace("_", "-"), dest=k, action="store_true")
     x.add_argument("--compositions", type=int, default=0, help="I5 : k compositions d'effets essayées d'abord (après I1)")
     x.add_argument("--reseau", default=None)
     y = sous.add_parser("bilan")

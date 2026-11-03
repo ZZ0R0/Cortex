@@ -46,9 +46,14 @@ une liste de tâches dont la lecture humaine a corrigé le juge strict). Chaque 
 3. **`--blocs`** (suite d'I2, `recherche_blocs.py`) : un autre moteur, sous-classe du premier — les valeurs aussi à l'intérieur d'une
    boucle dont le corps est encore partiel (`v1 = []` / `for v2 in nums:` / `v1.append(v2 * v2)` → `v1` = `[1, 4, 9]` pour `nums = [1, 2,
    3]`), et la valeur d'un `return` dont il ne manque que des mots-clés (`return sorted(M, key=⟨?⟩)` exécuté comme `sorted(M)`).
-4. **`--compositions K`** (I5, `compositions.py`, non poussé à l'heure de ce rapport ; branché sur son interface documentée) : les K
-   premières expressions de 1 à 3 opérations qui rendent les sorties attendues (`compositions.propositions_de_retour` ; MBPP 112 →
-   `return (diameter + height) * 2`) sont ajoutées après celles d'I1 dans les programmes essayés d'abord (mélange `_AvecCompositions`).
+4. **`--lignes`, `--compositions K`** (I5, `lignes.py`, `compositions.py` ; non poussés à l'heure de ce rapport, branchés sur leur
+   interface documentée) : par le solveur d'I5 (`lignes.solveur_i5`). `--lignes` : au trou d'instruction, des **gabarits de ligne**
+   (une instruction entière déjà vue dans les solutions d'entraînement, dont les choix de structure sont fixés et les noms laissés en
+   trous : `for ⟨cible⟩ in range(1, ⟨nom⟩ + 1): ⟨nom⟩.append(⟨nom⟩)`) sont offerts à côté des formes. `--compositions K` : les K
+   premières expressions de 1 à 3 opérations qui rendent les sorties attendues (MBPP 112 → `return (diameter + height) * 2`) sont
+   essayées d'abord, après celles d'I1. Avec `--blocs` : `solveur_i5` construit sa classe sur `recherche_valeurs.solveur_valeurs`, qu'il
+   importe au moment de l'appel ; pendant cet appel seulement, ce nom est remplacé par `recherche_blocs.solveur_blocs` (`moteur_i5`), et la
+   classe d'I5 se pose sur le moteur des blocs.
 5. **`--accord`** (I6, `accord.py`) : la recherche ne s'arrête plus au premier vert ; derrière l'enveloppe `BacQuiContinue` d'I6, chaque
    vert est relevé puis rendu « rouge » à la recherche, qui continue jusqu'au budget dans le même ordre. Les verts sont exécutés sur ~110
    entrées tirées sans la référence ; ils sont groupés par comportement (mêmes sorties partout) ; le groupe retenu est celui qui a le plus
@@ -62,7 +67,7 @@ une liste de tâches dont la lecture humaine a corrigé le juge strict). Chaque 
 6. **`--reseau <modèle>`** (C6, `boucle.py`) : la recherche à réseau de C4 suite / C6 (`boucle.RechercheBoucle` : meilleur d'abord, score
    log p_tuteur + 1 · log p_réseau du marcheur) est un AUTRE moteur, qui n'exécute aucun début de programme ; rien d'I2 ne s'y pose, et
    `--effets`, `--blocs`, `--compositions`, `--accord` y sont refusés. Seul `--appris` s'y branche (par `boucle._environnement_et_tuteurs`).
-7. **`--lignes`** (I5, `lignes.py`) : non poussé ; l'option lève `PieceAbsente` tant que le branchement n'est pas écrit.
+   Le réseau tourne sur le processeur (consigne commune : pas de carte graphique ; C6 passait par la carte).
 
 Un `MemoryError` sur une tâche (C6 l'a vu vers la 260ᵉ tâche : les caches des tuteurs grossissent dans un même processus) vide les caches
 connus du moteur et refait la tâche une fois.
@@ -91,6 +96,27 @@ la recherche ; 2 justes au juge strict, 3 à l'ancien juge ; 6,2 s par tâche en
 - Test unitaire : `tests/test_raisonnement_systeme.py`, 2 verts (noms des compositions, refus d'une option qui ne se pose pas sur le moteur
   à réseau ; MBPP 514 avec les fonctions apprises sur le solveur par les valeurs, sans nom `appris_…` dans la portée).
 
-## 3. La passe unique (prévue)
+## 3. La passe unique (prévue, pas encore lancée)
 
-(à remplir)
+Ce qui la déclenche : toutes les pièces marquées « PRÊT POUR LA PASSE » dans leur rapport et poussées (I2 et sa suite : prêtes ; I5
+lignes et compositions — conception changée par l'utilisateur à 20 h 45 : gabarits et nœuds coopèrent, compositions par les nœuds composés
+de takalaya —, I6 accord, I7 vérification ligne par ligne (`verif_lignes.py`, option `--verif-lignes`, réservée dans `systeme.py`), C6
+marcheur réentraîné sur toutes les références connues : en attente). Bornes communes : 1 000 programmes par tâche, 90 s par
+tâche, 2 ouvriers par mesure, deux mesures à la fois (4 processus de calcul), lancées seulement si `free -m` montre ≥ 16 Go disponibles
+(`paires.sh` dans le dossier de travail du pas).
+
+1. **Réglage sur MBPP validation (90 tâches)** : base, et chaque pièce seule ajoutée à la base (`--effets 5`, `--appris`, `--blocs`,
+   `--lignes`, `--compositions 5`), toutes avec `--accord` — chaque mesure donne ainsi la pièce sans l'accord (colonne « premier vert »)
+   et la pièce avec l'accord ; plus le moteur à réseau de C6 avec son dernier marcheur. **Règle de choix, fixée avant de voir les
+   chiffres** : une pièce entre dans la combinaison si, sur la validation, ses justes stricts à 1 000 programmes ne sont pas sous ceux de
+   la base ; à égalité, si ses justes stricts à 100 programmes ne le sont pas non plus. L'accord entre si sa colonne bat ou égale la
+   colonne « premier vert » de la même mesure. La validation n'a que 90 tâches et ~7 justes : un écart d'une tâche est du bruit, la règle
+   le dit — elle écarte seulement une pièce qui perd.
+2. **MBPP test entier (499 tâches, protocole A)**, dans la même passe et deux par deux : base (+ accord), chaque pièce seule ajoutée à la
+   base (+ accord), la meilleure combinaison (+ accord) ; juge strict, ancien juge, strict corrigé par la lecture.
+3. **HumanEval** (70 tâches à exemples) en contrôle : base et meilleure combinaison.
+
+Coût estimé (fumées : 10 à 15 s de calcul par tâche) : ~1 h 15 au mur par paire de mesures sur MBPP test, ~4 h pour les 7 mesures du
+point 2. Le moteur à réseau de C6 sur le processeur est ~5 fois plus lent (fumée : §2) : sur MBPP test, ~5 h à lui seul ; il n'est prévu
+que sur la validation, sauf décision contraire (son meilleur chiffre, mesuré par C6 sur MBPP test avant le changement de méthode : 35
+justes stricts à 1 000 programmes, sous la base, 46).
