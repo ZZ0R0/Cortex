@@ -57,3 +57,5 @@ justes sont les mêmes au train et au dev (87,4 contre 87,8 %) : le réseau n'ap
   démonstrations (2 si moins de 22 Go disponibles au lancement), chaque tâche de 5 000 trous attend 16 Go disponibles, la scission à un seul
   processus ; mesurer le point à 2 M avant toute tranche vers 3 M, et arrêter le volume si 1 M → 2 M gagne moins de 1 point d'arbre identique
   au dev.
+- 13 h 05 — époque 3 du million (sur 4, le taux d'apprentissage n'est pas encore descendu à zéro) : imitation, pas justes au dev 60,5 %
+  (P3-c, 2 époques : 59,8) ; boucle fermée **33,2 / 27,5 %** d'arbres identiques (P3-c : 32,3 / 27,3), squelette 54,1 / 51,6.
