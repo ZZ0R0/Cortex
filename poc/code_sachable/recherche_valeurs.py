@@ -397,14 +397,53 @@ class EtatV(Etat):
 
 
 REGLAGES_DEFAUT = {"lam": 4.0, "lam_o": 4.0, "coupe_exec": True, "coupe_sorte": True, "equivalence": True, "code_mort": True,
-                   "evaluer": True, "entrees_sup": ENTREES_SUP}
+                   "evaluer": True, "entrees_sup": ENTREES_SUP, "effets": 0, "lam_e": 0.0}
+
+MODULES_DES_EFFETS = ("math", "functools", "operator", "re", "heapq", "itertools", "collections", "string", "statistics", "bisect",
+                      "cmath", "copy")
+
+
+def programme_d_effet(texte: str, parametres: list[str], litteraux: list) -> str | None:
+    """Le corps qu'une proposition du calque des effets (I1, `effets.Proposition.texte`) devient pour la tâche : les entrées A, B…
+    deviennent les paramètres, L0, L1… les littéraux, et les modules nommés sont importés. Exemple (MBPP 12) : `sorted(A, key=sum)` →
+    `return sorted(M, key=sum)` ; `math.fsum(A)` → `import math` puis `return math.fsum(test_tup)`."""
+    noms = [p.lstrip("*") for p in parametres]
+    manque = []
+
+    def entree(m):
+        k = "ABCDEFGH".index(m.group(0))
+        if k >= len(noms):
+            manque.append(m.group(0))
+            return m.group(0)
+        return noms[k]
+
+    def litteral(m):
+        k = int(m.group(1))
+        if k >= len(litteraux):
+            manque.append(m.group(0))
+            return m.group(0)
+        return repr(litteraux[k])
+
+    expr = re.sub(r"(?<![\w.'\"])[A-H](?![\w'\"])", entree, texte)
+    expr = re.sub(r"(?<![\w.])L(\d+)\b", litteral, expr)
+    if manque:
+        return None
+    imports = sorted({m for m in re.findall(r"(?<![\w.])([a-z_]+)\.", expr) if m in MODULES_DES_EFFETS})
+    corps = "".join(f"    import {m}\n" for m in imports) + f"    return {expr}\n"
+    try:
+        ast.parse("def f():\n" + corps)
+    except SyntaxError:
+        return None
+    return corps
 
 
 def solveur_valeurs(T, budget: int = 10_000, temps_max: float = 90.0, **reglages):
     """Le solveur de l'énoncé (`enonce.solveur_enonce`) avec les valeurs (voir le docstring du module). `reglages` : `lam` (λ, poids de
     V dans la priorité), `lam_o` (poids de la proximité d'un nom au trou de la valeur rendue), `coupe_exec`, `coupe_sorte`,
     `equivalence`, `code_mort`, `evaluer` (False : aucune exécution partielle — le témoin, qui doit refaire le solveur de l'énoncé),
-    `entrees_sup`."""
+    `entrees_sup`, `effets` (k > 0 : branche le calque des effets d'I1 — ses k premières propositions exactes sur les assertions visibles
+    sont essayées d'abord, comme programmes `return <proposition>`), `lam_e` (poids ajouté, au trou du nom appelé ou de la méthode de la
+    valeur rendue, aux opérations que le calque des effets propose)."""
     from code_sachable.enonce import solveur_enonce
     Base = type(solveur_enonce(T, "tuteurs", budget, temps_max))
     R = dict(REGLAGES_DEFAUT, **reglages)
@@ -421,7 +460,7 @@ def solveur_valeurs(T, budget: int = 10_000, temps_max: float = 90.0, **reglages
         def appliquer(self, e, valeur, logp: float, rang_: int, n_options: int):
             t = e.pile[0]
             n = super().appliquer(e, valeur, logp, rang_, n_options)
-            if n is None or not self.reglages["coupe_sorte"] and not self.reglages["lam_o"]:
+            if n is None or not self.reglages["coupe_sorte"] and not self.reglages["lam_o"] and not self.reglages["lam_e"]:
                 return n
             nouveaux = len(n.pile) - (len(e.pile) - 1)
             if nouveaux <= 0:
@@ -488,8 +527,12 @@ def solveur_valeurs(T, budget: int = 10_000, temps_max: float = 90.0, **reglages
                 elif t.sorte == "nom" and marque == MARQUE_FONCTION:
                     if e.portee.chercher(valeur) is None or getattr(e.portee.chercher(valeur), "sorte", "") == "global":
                         classe = CLASSE_DES_FONCTIONS.get(valeur)
+                    if valeur in self.noms_effets:
+                        bonus = R["lam_e"]
                 elif t.sorte == "attr":
                     classe = CLASSE_DES_METHODES.get(valeur)
+                    if valeur in self.noms_effets:
+                        bonus = R["lam_e"]
                 elif t.sorte == "nom" and marque == MARQUE_RETOUR and e.env is not None and valeur in e.env:
                     classe, prox = e.env[valeur]
                     if prox >= 0:
@@ -619,6 +662,48 @@ def solveur_valeurs(T, budget: int = 10_000, temps_max: float = 90.0, **reglages
                 sortie.append(e)
             return sortie
 
+        # --- le calque des effets (I1) ---
+
+        def propositions_des_effets(self, tache: dict, bac) -> list[str]:
+            """Interroge le calque des effets avec les couples (entrées, sortie attendue) des assertions visibles ; rend les corps des
+            `effets` premières propositions exactes sur tous les couples, et remplit `noms_effets` (les noms d'opération des 20
+            premières : `sorted`, `sum` pour `sorted(A, key=sum)`, `upper` pour `A.upper()`)."""
+            but = self.but
+            couples = []
+            for args, att in zip(but["entrees"], but["attendus"]):
+                if att is None:
+                    continue
+                try:
+                    couples.append((list(ast.literal_eval(args)), ast.literal_eval(att)))
+                except (ValueError, SyntaxError, TypeError, MemoryError, RecursionError):
+                    continue
+            if not couples or len({len(e) for e, _ in couples}) != 1:
+                return []
+            E = _effets()
+            if E is None:
+                self.stats["effets absents"] += 1
+                return []
+            try:
+                props = E.operations_pour_couples(couples, k=20, litteraux=list(self.spec), bac=bac)
+            except Exception:  # noqa: BLE001 — une erreur du calque des effets ne doit pas arrêter la recherche
+                self.stats["effets en erreur"] += 1
+                return []
+            for p in props:
+                self.noms_effets.add(p.op.rsplit(".", 1)[-1])
+                for m in (p.variante.split("+") if p.variante else []):
+                    if m.startswith("k:"):
+                        self.noms_effets.add(m[2:])
+            sortie = []
+            for p in props:
+                if len(sortie) >= self.reglages["effets"]:
+                    break
+                if not p.toutes_exactes:
+                    continue
+                corps = programme_d_effet(p.texte, tache["parametres"], list(self.spec))
+                if corps:
+                    sortie.append(corps)
+            return sortie
+
         # --- la boucle ---
 
         def resoudre(self, tache: dict, bac, tests_filtre: list[str], tests_caches: list[str] | None = None) -> dict:
@@ -629,6 +714,8 @@ def solveur_valeurs(T, budget: int = 10_000, temps_max: float = 90.0, **reglages
             self.sup = entrees_tirees(tache, self.reglages["entrees_sup"]) if self.reglages["equivalence"] else []
             lam = self.reglages["lam"]
             e0 = self.avancer(self.depart(tache))
+            self.noms_effets: set = set()
+            programmes_effets = self.propositions_des_effets(tache, bac) if self.reglages["effets"] or self.reglages["lam_e"] else []
             if self.a_evaluer(e0) or (self.reglages["evaluer"] and e0.pile and e0.pile[0].sorte == "instr"):
                 garde = self.evaluer([e0], bac)
                 e0 = garde[0] if garde else e0
@@ -646,6 +733,16 @@ def solveur_valeurs(T, budget: int = 10_000, temps_max: float = 90.0, **reglages
             vus: set[str] = set()
             lot: list = []
             attente: list = []
+            # les propositions du calque des effets (I1) : essayées d'abord, dans l'ordre d'I1, comptées dans le budget
+            for corps in programmes_effets:
+                prog = f"def {tache['entree']}({', '.join(tache['parametres'])}):\n{corps}"
+                try:
+                    prog = ast.unparse(ast.parse(prog)) + "\n"
+                except SyntaxError:
+                    continue
+                if prog not in vus:
+                    vus.add(prog)
+                    lot.append((prog, e0))
             essayes, pops, invalides = 0, 0, 0
             trouve = None
             verts: list = []
@@ -672,6 +769,11 @@ def solveur_valeurs(T, budget: int = 10_000, temps_max: float = 90.0, **reglages
                     n.options = self.options_valeurs(n)
                     pousser(n, 0)
 
+            if lot:
+                self.stats["programmes des effets"] += len(lot)
+                tester_lot()
+                if trouve is not None:
+                    self.stats["vert par les effets"] += 1
             while (file or attente) and trouve is None and essayes + len(lot) < self.budget and pops < POPS_MAX \
                     and time.perf_counter() - t0 < self.temps_max:
                 if not file or len(attente) >= ATTENTE:
@@ -720,6 +822,20 @@ def solveur_valeurs(T, budget: int = 10_000, temps_max: float = 90.0, **reglages
             return sortie
 
     return SolveurValeurs(T, "tuteurs", budget, temps_max)
+
+
+_EFFETS: list = []
+
+
+def _effets():
+    """Le lecteur du calque des effets d'I1 (`code_sachable.effets.Effets`), chargé une fois par processus ; None s'il n'existe pas."""
+    if not _EFFETS:
+        try:
+            from code_sachable.effets import Effets
+            _EFFETS.append(Effets())
+        except Exception:  # noqa: BLE001 — module ou données absents
+            _EFFETS.append(None)
+    return _EFFETS[0]
 
 
 # ═══════════════════════════════ 5. le lancement et la mesure ═══════════════════════════════
@@ -856,7 +972,8 @@ def main() -> None:
         r = a["reglages"]
         a["sortie"] = (f"{'temoin' if a['temoin'] else 'valeurs'}-{a['jeu']}-{a['cote']}-b{a['budget']}"
                        + ("" if a["temoin"] else f"-lam{r['lam']:g}-lamo{r['lam_o']:g}"
-                          + "".join(f"-sans-{k}" for k, v in r.items() if v is False))
+                          + "".join(f"-sans-{k}" for k, v in r.items() if v is False)
+                          + (f"-effets{r['effets']}" if r["effets"] else "") + (f"-lame{r['lam_e']:g}" if r["lam_e"] else ""))
                        + (f"-n{a['limite']}" if a["limite"] else ""))
     lancer(a)
 
