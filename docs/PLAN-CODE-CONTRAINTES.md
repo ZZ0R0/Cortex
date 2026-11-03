@@ -159,8 +159,10 @@ pointage. P3-b : la forme du corrigé est parmi 28 candidats pour 79,7 % des tro
   **(3) Le gabarit** (`code_sachable/gabarit_diagnostic.py`) : des 135 références au gabarit hors des 20 premiers, 81 ont un gabarit vu
   à sa place mais mal rangé (rang médian 126), 36 un gabarit jamais vu entier, 14 vu seulement ailleurs ; l'étage est au rang 21 à 50
   pour 94. Le repli des comptes sur toutes les places ne change rien ; donner 50 % du poids aux étages (au lieu de 10 %) porte la
-  couverture à N = 20 de 34,5 à 44,9 % sur MBPP test, mais **le solveur à 1 000 programmes perd 2 justes** (35 → 33) : les étages
-  prennent la place de gabarits entiers dans les 10 gardés à chaque trou.
+  couverture à N = 20 de 34,5 à 44,9 % sur MBPP test, mais le solveur n'y gagne presque rien : **−2 justes stricts à 1 000
+  programmes (35 → 33), +2 à 10 000 (45 → 47, dont MBPP 191, faux à la lecture)** — les étages font trouver les formes jamais vues
+  entières et font perdre des gabarits entiers dans les 10 gardés à chaque trou. Réglage de C4 suite (0,9) gardé par défaut. Troisième
+  limite du juge strict trouvée là : il ne connaît pas le domaine d'une chaîne (MBPP 191, noms de mois : `'September'` jamais tiré).
   Ouvert : un juge qui ne prend pas la référence pour vraie partout ; des tâches mêlées pour apprendre le tri (C6 en produira) ; une
   coupe du solveur qui garde gabarits entiers ET étages (10 + k) au lieu de les mettre en concurrence.
 - **C5 — branchement dans le pilote** (proposé) : les 367, les commits simples, les trous de P3-b (squelette deviné 43–47 % aujourd'hui).

@@ -5,7 +5,7 @@ critique, pas 2), `poc/code_sachable/gabarit_diagnostic.py` (pas 3) ; retouche :
 Tests : `poc/tests/test_marcheur_code_c4c.py`. Données : `poc/data/connaissance/c4c/` ; mesures `poc/data/mesures/marcheur-code-c4c/`.
 Rien dans `takalaya/`, `poc/pilote/`, `poc/reflexion/`, `poc/tuteurs/__init__.py`, `counter.py`, `CLAUDE.md` n'a été modifié.
 
-État : fait (sauf la mesure du §3.4, en cours au moment du rendu).
+État : fait.
 
 ## 0. De quoi il s'agit
 
@@ -322,7 +322,22 @@ ne paie pas dans la recherche** : 2 tâches gagnées (MBPP 191 au 578ᵉ program
 176 `b + a + c`, 413 `[v1[n] for v1 in list1]`, 424 `[v1[-1] for v1 in test_tuple]`, 432 `(base2 + base1) / 2`). Les étages qui
 montent prennent, dans les 10 gabarits que le solveur garde à chaque trou, la place de gabarits entiers que ces références utilisaient
 (`BinOp[+](left=BinOp[+](…),right=Name)`, la compréhension entière) ; un programme construit étage par étage demande aussi plus de
-choix, chacun pesant dans le score. La mesure à 10 000 programmes est en cours (§3.4).
+choix, chacun pesant dans le score.
+
+### 3.4 À 10 000 programmes : un échange, pas un gain
+
+Le même solveur, part des entiers 0,5, budget 10 000 (MBPP test, 499 tâches, 60 min à 3 ouvriers) : 107 verts (C4 suite : 108) ; justes
+53 au juge ancien (54), **47 au juge strict (45)**, 51 après lecture (49). 5 tâches gagnées, 3 perdues :
+- gagnées : MBPP 115 `return not any(list1)` (2 393ᵉ programme ; introuvable avant), 171 `v1 = a * 5` (« périmètre d'un pentagone »,
+  1 240ᵉ), 234 `v1 = l * l * l` (« volume d'un cube », 4 723ᵉ), 292 `n // m` (349ᵉ, au lieu du dégénéré `min(m, 4)`), 191 (578ᵉ) ;
+- perdues : MBPP 266 (trouvée au 2 274ᵉ programme, plus dans les 90 s), 424 et 432 (trouvées au 379ᵉ et au 716ᵉ, plus dans les 10 000).
+**MBPP 191 est un faux « juste » du juge strict** : « vérifier si le mois nommé a 30 jours », `return monthname3 == 'June' or monthname3
+== 'April'` oublie septembre et novembre ; les chaînes tirées sont des mutations de `'February'`, `'June'`, `'April'`, jamais
+`'September'`. Le juge strict ne connaît pas le domaine d'une chaîne qui n'est pas quelconque (un nom de mois, une date) : c'est sa
+troisième limite. Net : **+1 juste à 10 000 programmes, −2 à 1 000** ; les étages font gagner les formes jamais vues entières (`l * l *
+l` à `Assign.value` passe par l'étage `BinOp[*]`) et perdre les formes vues entières que la coupe à 10 ne garde plus. Le réglage de C4
+suite (0,9) est gardé par défaut ; la piste est une coupe qui garde les deux (10 gabarits entiers + k étages) au lieu de les mettre en
+concurrence.
 
 ## 4. Deux cas concrets, avant / après
 
@@ -360,7 +375,7 @@ choix, chacun pesant dans le score. La mesure à 10 000 programmes est en cours 
 | 2. critique | justes à 1 000 / 10 000 programmes, à budget égal | 35 / 45 (premier vert) | 35 / 45 (plafond 37 / 49) |
 | | part de justes parmi les réponses rendues, 10 000 programmes | 45 / 108 (42 %) | 39 / 61 (64 %, seuil 0,5) |
 | 3. gabarit | couverture à N = 20 | 34,5 % | 44,9 % (étages à 50 %) |
-| | solveur de l'énoncé, justes stricts à 1 000 programmes | 35 | 33 |
+| | solveur de l'énoncé, justes stricts à 1 000 / 10 000 programmes | 35 / 45 | 33 / 47 (dont MBPP 191, faux à la lecture) |
 
 1. **Les chiffres honnêtes** : le juge par différence surcomptait de 15 à 25 % ; après lecture des rejets du juge strict, de 5 à 11 %.
    Le classement des systèmes ne change pas : tuteur de l'énoncé > tuteur de C2, marcheur > tuteur seul en faisceau, tout > témoin texte ;
@@ -368,8 +383,8 @@ choix, chacun pesant dans le score. La mesure à 10 000 programmes est en cours 
 2. **Rejeter les dégénérés ne fait pas trouver de justes** : la recherche trouve rarement un juste après un dégénéré (2 tâches sur 69 à
    1 000 programmes, 4 sur 108 à 10 000). Le critique sert à refuser : il fait passer la part de réponses justes de 42 à 64 %.
 3. **Le gabarit qui manque est surtout un gabarit vu, mal rangé à une place imbriquée**, et son étage est juste derrière la coupe. Le
-   remonter dans la couverture est facile (+10 points à N = 20), le faire servir au solveur ne l'est pas : la coupe à 10 gabarits met
-   étages et gabarits entiers en concurrence.
+   remonter dans la couverture est facile (+10 points à N = 20), le faire servir au solveur ne l'est pas : −2 justes à 1 000 programmes,
+   +1 à 10 000 ; la coupe à 10 gabarits met étages et gabarits entiers en concurrence.
 
 ## 6. Fichiers, commandes, commits
 
