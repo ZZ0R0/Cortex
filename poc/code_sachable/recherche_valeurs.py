@@ -397,7 +397,7 @@ class EtatV(Etat):
 
 
 REGLAGES_DEFAUT = {"lam": 4.0, "lam_o": 4.0, "coupe_exec": True, "coupe_sorte": True, "equivalence": True, "code_mort": True,
-                   "evaluer": True, "entrees_sup": ENTREES_SUP, "effets": 0, "lam_e": 0.0}
+                   "evaluer": True, "entrees_sup": ENTREES_SUP, "effets": 0, "lam_e": 0.0, "effets_filtre": True}
 
 MODULES_DES_EFFETS = ("math", "functools", "operator", "re", "heapq", "itertools", "collections", "string", "statistics", "bisect",
                       "cmath", "copy")
@@ -694,10 +694,18 @@ def solveur_valeurs(T, budget: int = 10_000, temps_max: float = 90.0, **reglages
                     if m.startswith("k:"):
                         self.noms_effets.add(m[2:])
             sortie = []
+            if self.reglages["effets_filtre"] and all(isinstance(s, bool) for _, s in couples):
+                # trois booléens attendus ne choisissent pas une opération parmi 1 500 : `operator.eq(n, 153)` les passe (MBPP 598,
+                # validation) ; seuls les noms sont relevés
+                self.stats["effets : sortie booléenne"] += 1
+                return []
             for p in props:
                 if len(sortie) >= self.reglages["effets"]:
                     break
                 if not p.toutes_exactes:
+                    continue
+                if self.reglages["effets_filtre"] and re.search(r"(?<![\w.])L\d", p.texte):
+                    # un littéral pris dans les tests (`heapq.nsmallest(L2, A)`, `operator.ne(A, L0)`) : le programme recopie les tests
                     continue
                 corps = programme_d_effet(p.texte, tache["parametres"], list(self.spec))
                 if corps:
