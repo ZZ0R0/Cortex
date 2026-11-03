@@ -62,3 +62,7 @@ justes sont les mêmes au train et au dev (87,4 contre 87,8 %) : le réseau n'ap
 - 14 h 25 — époque 4 du million (fin du calendrier : 18 756 s en tout) : imitation, pas justes au dev 61,4 % ; décisions justes train 89,1 %
   contre dev 88,5 % (un premier écart, 0,5 point, dans l'autre sens que P3-c) ; boucle fermée **33,6 / 28,7 %** d'arbres identiques
   (2 époques : 32,3 / 27,3), squelette 54,9 / 52,4, forme juste pointée quand elle est proposée 62,6 / 60,8 %.
+- 15 h 10 — transfert aux commits avec le million à 4 époques (le bon endroit donné, protocole de P3-c, pilote seul puis + M2 + M4) :
+  CommitPackFT ≤ 40 opérations **69 → 107 valeurs neuves produites / 2 651** (P3-c, 2 époques : 55 → 86), trous entièrement produits 32 → 65
+  (27 → 56) ; Cortex **160 → 165 / 6 941** (P3-c : 167 → 172), trous entièrement produits 73 → 78 (79 → 84). Les époques aident CommitPackFT
+  (+21 valeurs, surtout des constantes `None` / `True` : 2 → 10, et des nombres), pas Cortex (−7, des références : 131 → 121).
