@@ -704,7 +704,12 @@ def construire(base_tache: dict, table: dict, rng: random.Random, exclus_visible
     plus_frequente = compte.most_common(1)[0][1]
     valeurs = [_relire(v) for v in sorties]
     booleen = all(isinstance(v, bool) for v in valeurs)
-    if len(compte) < (2 if booleen else 3) or plus_frequente > 0.85 * n:
+    # un prédicat est gardé jusqu'à 95 % d'une même sortie, s'il a au moins 3 entrées de l'autre (règle des prédicats, ajoutée au
+    # troisième passage : `is_woodall` sur des entiers tirés rend False 9 fois sur 10) ; une autre fonction jusqu'à 85 %
+    if booleen:
+        if len(compte) < 2 or plus_frequente > 0.95 * n or n - plus_frequente < 3:
+            return None, "sorties presque constantes"
+    elif len(compte) < 3 or plus_frequente > 0.85 * n:
         return None, "sorties presque constantes"
     # identité : la sortie égale à un argument sur presque toutes les entrées
     args = [_args_de_l_appel(a) for a in table["appels"]]
@@ -746,6 +751,11 @@ def construire(base_tache: dict, table: dict, rng: random.Random, exclus_visible
         return None, "pas 3 entrées visibles courtes aux sorties distinctes"
     reste = [i for i in range(n) if i not in visibles and len(assertion(i)) <= LONGUEUR_CACHEE]
     rng.shuffle(reste)
+    if booleen:
+        # les cachées d'un prédicat contiennent la sortie rare (jusqu'à 5 fois) : sans elle, `return False` passerait le juge
+        rare = compte.most_common()[-1][0]
+        devant = [i for i in reste if table["valeurs"][i] == rare][:5]
+        reste = devant + [i for i in reste if i not in devant]
     caches = sorted(reste[:CACHEES_MAX])
     if len(caches) < CACHEES_MIN:
         return None, "moins de 20 assertions cachées courtes"
@@ -916,10 +926,14 @@ def _ouvrier_corpus(rang: int, ouvriers: int, chemin_candidates: str, limite: in
     parce qu'elles n'avaient pas 3 sorties distinctes à montrer (mode rattrapage)."""
     from code_sachable.bac import Bac
     _borner_memoire()
-    nom = "corpus-reprise" if reprise else "corpus-rattrapage" if rattrapage else "corpus"
+    nom = "corpus-rattrapage" if rattrapage else "corpus"
     a_rattraper = None
     if reprise:
-        a_rattraper = ids_a_rattraper("corpus-rattrapage", ("pas 3 entrées visibles courtes aux sorties distinctes",))
+        # premier correctif (prédicats, 3 visibles) : « corpus-reprise » ; second (prédicats jusqu'à 95 %) : « corpus-predicats »
+        premier = not fichiers_de_taches("corpus-reprise")
+        nom = "corpus-reprise" if premier else "corpus-predicats"
+        a_rattraper = ids_a_rattraper("corpus-rattrapage", ("pas 3 entrées visibles courtes aux sorties distinctes",) if premier
+                                      else ("sorties presque constantes",))
         rattrapage = True
     elif rattrapage:
         a_rattraper = ids_a_rattraper()
@@ -1007,7 +1021,8 @@ def lancer_corpus(ouvriers: int, limite: int | None, rattrapage: bool = False, r
 VARIANTES_PAR_TACHE = 12
 
 
-def lancer_variantes(par_tache: int = VARIANTES_PAR_TACHE, limite: int | None = None, seulement_sans_variante: bool = False) -> None:
+def lancer_variantes(par_tache: int = VARIANTES_PAR_TACHE, limite: int | None = None, seulement_sans_variante: bool = False,
+                     debut: int = 0) -> None:
     """Pour chaque tâche de MBPP train (`mbpp-full`, côté « train », référence verte) : 250 entrées tirées des tests
     (`juge_strict.entrees_generees`), l'oracle de la référence, puis `par_tache` variantes : 3 assertions visibles neuves (niveau
     proche ou large, jamais une entrée écrite dans MBPP, jamais les mêmes visibles d'une variante à l'autre) et 20 à 40 cachées."""
@@ -1019,11 +1034,20 @@ def lancer_variantes(par_tache: int = VARIANTES_PAR_TACHE, limite: int | None = 
     taches = [t for t in lire("mbpp-full") if t["cote"] == "train" and t.get("reference_verte") and t.get("analysable")]
     taches = taches[:limite]
     nom = "mbpp-variantes"
+    deja: dict[str, set] = {}
     if seulement_sans_variante:
         # second passage (après le correctif des prédicats) : seulement les tâches qui n'ont encore aucune variante
         faites_avant = {t["origine"] for t in lire_taches("mbpp-variantes")}
         taches = [t for t in taches if t["id"] not in faites_avant]
-        nom = "mbpp-variantes-b"
+        nom = "mbpp-variantes-b" if not fichiers_de_taches("mbpp-variantes-b") else "mbpp-variantes-c"
+    if debut:
+        # un passage qui allonge la liste des variantes (v20, v21… quand v0–v19 sont faites) : les appels déjà montrés par une
+        # variante écrite ne sont plus candidats à être visibles
+        nom = f"mbpp-variantes-v{debut}"
+        deja: dict[str, set] = {}
+        for x in lire_taches("mbpp-variantes"):
+            for a in x["tests"]:
+                deja.setdefault(x["origine"], set()).add(a[len("assert "):].rsplit(" == ", 1)[0])
     ec = Ecrivain(nom)
     raisons: Counter = Counter()
     t0 = time.perf_counter()
@@ -1039,12 +1063,14 @@ def lancer_variantes(par_tache: int = VARIANTES_PAR_TACHE, limite: int | None = 
             table = oracle(bac, programme, t["entree"], appels, niveaux)
             # les entrées écrites dans MBPP (niveau « test ») ne sont jamais visibles ; une variante = 3 visibles neuves
             rng = random.Random(graine(t["id"]))
+            montres = deja.get(t["id"], set())
             candidates = [i for i in range(len(table["appels"])) if table["niveaux"][i] in ("proche", "large", "voisin")
-                          and len(table["appels"][i]) <= LONGUEUR_VISIBLE and len(table["valeurs"][i]) <= LONGUEUR_VISIBLE]
+                          and len(table["appels"][i]) <= LONGUEUR_VISIBLE and len(table["valeurs"][i]) <= LONGUEUR_VISIBLE
+                          and table["appels"][i] not in montres]
             candidates.sort(key=lambda i: ({"proche": 0, "voisin": 1, "large": 2}[table["niveaux"][i]], rng.random()))
             utilises: set[int] = set()
             faites = 0
-            for v in range(par_tache):
+            for v in range(debut, par_tache):
                 visibles, sorties = [], set()
                 for i in candidates:
                     if i in utilises or table["valeurs"][i] in sorties:
@@ -1253,8 +1279,10 @@ def bilan_solveur(resultats: list[dict]) -> dict:
 def lancer_bilan() -> dict:
     """Tâches valides par source, par tranche, par base ; énoncé par docstring ou par nom ; entrées de départ ; taille des fichiers."""
     par_source, par_tranche, par_base, enonces, departs = Counter(), Counter(), Counter(), Counter(), Counter()
-    caches, profondeurs = [], {}
+    caches, profondeurs, oracles, references = [], {}, [], {}
     for t in lire_taches():
+        oracles.append(t.get("entrees_oracle", 0))
+        references.setdefault(t["source"], set()).add(t.get("origine", t["id"]))
         par_source[t["source"]] += 1
         par_tranche[(t["source"], t.get("tranche", "non mesurée"))] += 1
         par_base[t.get("base", "mbpp")] += 1
@@ -1264,7 +1292,11 @@ def lancer_bilan() -> dict:
         if t.get("profondeur") is not None:
             profondeurs.setdefault(t["source"], []).append(t["profondeur"])
     caches.sort()
+    oracles.sort()
     b = {"tâches valides": sum(par_source.values()), "par source": dict(par_source),
+         "références distinctes par source": {s: len(v) for s, v in references.items()},
+         "entrées de l'oracle (min / médiane / max)": [oracles[0], oracles[len(oracles) // 2], oracles[-1]] if oracles else None,
+         "tâches à au moins 200 entrées d'oracle": sum(1 for x in oracles if x >= 200),
          "par source et tranche": {f"{s} / {tr}": n for (s, tr), n in sorted(par_tranche.items())},
          "par base": dict(par_base), "énoncés": {f"{s} / {e}": n for (s, e), n in enonces.items()},
          "entrées de départ": dict(departs),
@@ -1291,6 +1323,7 @@ def main() -> None:
     x = sous.add_parser("variantes")
     x.add_argument("--par-tache", type=int, default=VARIANTES_PAR_TACHE)
     x.add_argument("--sans-variante", action="store_true", help="seulement les tâches MBPP qui n'ont encore aucune variante")
+    x.add_argument("--debut", type=int, default=0, help="premier numéro de variante à écrire (les précédentes sont réservées)")
     x.add_argument("--limite", type=int, default=None)
     sous.add_parser("profondeur")
     x = sous.add_parser("solveur")
@@ -1303,7 +1336,7 @@ def main() -> None:
     if a.commande == "corpus":
         lancer_corpus(a.ouvriers, a.limite, a.rattrapage, a.reprise)
     elif a.commande == "variantes":
-        lancer_variantes(a.par_tache, a.limite, a.sans_variante)
+        lancer_variantes(a.par_tache, a.limite, a.sans_variante, a.debut)
     elif a.commande == "profondeur":
         lancer_profondeur()
     elif a.commande == "solveur":
