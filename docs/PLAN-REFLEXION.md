@@ -2196,6 +2196,46 @@ puis FIN ; 9 fichiers) et la valeur en place encore prise par le `g04m` malgré 
 portée quand le message ne nomme rien (`g2m` : bon endroit 38 %) ; la boucle `lier` du `g04m`. D150 `node_lines` non branché (il manque une colonne
 « appelants » et le texte court). Mesure suivante qui sépare : les commits simples (valeurs dans le message ou le fichier), où le `g2m` fait 5 / 1 923.
 
+# 25. PLAN-INTELLIGENCE P5 : la réflexion par essais sur la réparation (2–3 novembre 2026) `✅` fait · rapport `docs/rapports-agents/2026-11-02-plan-intelligence-p5-reflexion-essais.md`
+
+## 25.1 — De quoi on parle, sur un cas `✅`
+
+Une **réparation** : une fonction de `poc/` a reçu une mutation (le littéral `1` de `[-1]` changé en `3` dans `voisinage.py:parente`), un
+test devient rouge ; le pilote doit lire l'erreur et remettre le texte d'origine. En F3, le pilote ne jouait qu'UN essai : il descend au
+site, écrit une correction, le test reste rouge, il rend « échec » (93 % de ses échecs). P5 lui apprend le second essai : relire l'erreur,
+jeter l'essai (`rembobiner`), en écrire un autre — et ne pas refaire le même.
+
+## 25.2 — Ce qui est construit `✅`
+
+`reflexion/solveur_bruite.py` (un essai faux plausible avant le juste, sa note fausse, marqué hors de la perte) ; `pilote/code_essais*.py` :
+la valeur d'une note pointable (trait `notes_pointables`), le fait `essai_raté{cible, valeur_écrite}` et le masque des écritures ratées
+(`essais_rates`, `masque_essais_rates`), `rendre fait` après un test vert (`rendre_sur_vert`), les refus du gel (« noeud inexistant ») rendus
+comme actions refusées, les traits d'état limités à la réparation (`traits_de_la_tache`), le poids des familles (`plafond:N`, `egal`), la
+borne d'essais et les K versions en boucle fermée ; démonstrations `essais-v3` → `essais-v5` ; 9 tests.
+
+## 25.3 — Les mesures `✅`
+
+| | F3 `g2m` | P5 `g2m` plafond (2 nov.) | **v5d `g2m` aucun (3 nov.)** | cible |
+|---|---|---|---|---|
+| réparation | 154 / 673 | 105 | **180 (26,7 %)** | > 269 |
+| réussies après un essai raté | 0 | 56 | **51** | |
+| seconds essais identiques | 2 / 3 | 31 / 282 | **2 / 511** | |
+| « rendu fait » à tort | 16 | 25 | 61 (tous à test vert) | |
+| faute | 44 / 82 | 27 | **41** | ≥ 60 |
+| ordre | 0 / 15 | 8 | **1** | ≥ 6 |
+| les 367 | 314 | 295 | **309** | ≥ 321 |
+
+Borne d'essais (`g2m` aucun v5d, réparation) : 1 → 129, 2 → 159, 3 → 162, sans borne 180 (357 tâches à 1 500 pas). Lu en cours de route :
+apprendre l'essai faux fait imiter « parfois une correction fausse » (premier essai vert 170 → 64) ; le retirer de la perte sans lui donner la
+note de l'essai juste fait abandonner au premier test rouge (435 / 673) ; donner aux familles non réparation un trait d'état absent de leurs
+démonstrations casse le remplacement (0 / 33).
+
+## 25.4 — Ce qui reste `⬜`
+
+Savoir s'arrêter (357 tâches à la borne sans `--essais-max`) ; l'ordre (1 / 15) et la faute (41 / 82) sous leurs cibles ; « état trop
+grand » (14) ; le masque des essais à plusieurs écritures ; K versions non mesuré. **PRÊT POUR LA PASSE : `pilote-essais-v5-g2m-aucun.pt`**,
+options au rapport §7.
+
 # 26. Le réessai filtré par les tests sur les vrais commits (2–3 novembre 2026) `✅` fait · rapport `docs/rapports-agents/2026-11-02-plan-reflexion-k-essais-commits.md`
 
 ## 26.1 — De quoi on parle, sur un cas `✅`

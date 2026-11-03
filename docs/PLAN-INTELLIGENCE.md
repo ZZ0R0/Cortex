@@ -227,6 +227,15 @@ Chaque pas donne un chiffre avant tout code lourd. Les deux premiers ne dépende
   pytest verts 17 → 34 / 84 ; reste : brancher dans le pilote (P1), le renforcement.
 - **P5 — la demande et les tests comme spécification** `🔸` validé le 1ᵉʳ novembre, attend P1 et P4 : tête de famille (M2), clés de recherche, conversation qui produit le
   test d'abord. Mesure : sur 100 demandes écrites par l'utilisateur en français avec leur test, part résolue.
+  **Volet « la réflexion par essais » fait les 2–3 novembre** (`docs/rapports-agents/2026-11-02-plan-intelligence-p5-reflexion-essais.md`,
+  PLAN-REFLEXION §25) : solveur bruité (un essai faux plausible, puis le juste, sur 48 % des réparations), la valeur d'une note pointable,
+  poids des familles ; puis quatre corrections du recul mesuré — (a) les pas de l'essai faux hors de la perte, (a') l'essai faux note sa
+  valeur, (b) un fait `essai_raté{cible, valeur_écrite}` au `rembobiner` et le masque qui retire la même écriture, (c) `rendre fait` après
+  un test vert seulement, (d) la note ou le `à_faire` sur un `$k` refusés proprement par le gel — et les traits d'état limités à la
+  réparation (les démonstrations des autres familles n'en ont pas). **Modèle retenu `pilote-essais-v5-g2m-aucun.pt` : réparation 180 / 673
+  (F3 154 ; cible 269 non atteinte), faute 41 / 82, ordre 1 / 15, les 367 309, 51 réussites après un essai raté, seconds essais identiques
+  2 / 511 ; borne d'essais 1 / 2 / 3 → 129 / 159 / 162.** K versions non mesuré ; plus de mesure avant la passe unique (décision de
+  l'utilisateur, 3 novembre 20 h 45). **PRÊT POUR LA PASSE** (rapport §7).
 
 # 5. Ce qui est gardé tel quel
 
