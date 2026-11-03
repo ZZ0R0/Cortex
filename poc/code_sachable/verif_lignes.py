@@ -12,10 +12,14 @@ INTERFACE (pour l'assemblage) :
     moteur = brancher(moteur)                                     # « --verif-lignes » : mode « predit » (défaut), sans la référence
     moteur = brancher(moteur, mode="trace")                       # entraînement (C6) : la référence est connue, ses valeurs servent
     r = moteur.resoudre(tache, bac, tache["tests"])               # même sortie que la recherche d'I2, plus r["stats"]["I7 …"]
-  OPTION QUI L'ACTIVE : `brancher` (dans `systeme.construire`, après la construction du moteur, quand `o["verif_lignes"]`) ; réglages
-  `REGLAGES_I7` (`mu`, `rho`, `beta`, `coupe`, `verts`, `lam_r`, `tau`). Lanceur de fumée : `python -m code_sachable.verif_lignes fumee
-  --verif-lignes` (voir en bas). Le prédicteur (`Predicteur`, une table de comptes) est lu dans
-  `poc/data/raisonnement/i7-lignes-verifiees/predicteur.json` (`python -m code_sachable.verif_lignes entrainer`).
+  OPTION QUI L'ACTIVE : `brancher` (dans `systeme.construire`, après la construction du moteur, quand `o["verif_lignes"]`, en
+  dernier : le mélange se pose devant toute autre classe, `--appris` compris) ; réglages `REGLAGES_I7` (`mu` accord du prédicteur,
+  `mu_j` juge de ligne, `rho` / `lam_r` remontée — à 0 par défaut —, `beta` batterie sur une variable égale à la sortie, `coupe`
+  contradiction, `verts` batterie sur les verts, `tau` mode trace). Avec `--accord` (I6), `resoudre_avec_accord` passe son
+  `BacQuiContinue` : le bac vérifiant se pose dessus, les verts passent à I6 sans contrôle de batterie (I6 a la sienne). Lanceur de
+  fumée : `python -m code_sachable.verif_lignes fumee --verif-lignes` (voir en bas). Fichiers lus (une fois par processus) :
+  `poc/data/raisonnement/i7-lignes-verifiees/predicteur.json` (`… verif_lignes entrainer`) et `juge.json` (`… verif_lignes juge`).
+  Absent → la pièce tourne sans (aucune erreur).
 
 Définitions, sur des cas réels.
 - **Le contexte d'une tâche** (`contexte`) : ce que le solveur sait sans la référence — la sorte de la sortie attendue (« n » nombre, « l »
@@ -44,8 +48,13 @@ Ce que la recherche en fait (le mélange `AvecVerifLignes`, posé devant la clas
 modifié) : le bac passé à la recherche est enveloppé (`BacVerifiant`) ; chaque lot de débuts de programme qu'I2 envoie au bac est
 réécrit pour que le fils relève aussi, pour les noms écrits par la dernière instruction de chaque début, le code des propriétés
 (`traces.AIDE_PROPRIETES`, le même code que pour les traces) ; la réponse d'I2 n'est pas touchée. Puis, pour chaque début gardé par I2 :
-V (la valeur de branche d'I2) reçoit + μ · (2 · accord − 1) + ρ si remontée − β si la batterie est violée ; une ligne dont tous les noms
-sont en contradiction est coupée (`coupe`). Mode « trace » (entraînement, référence connue) : + τ quand une valeur écrite par la ligne
+V (la valeur de branche d'I2) reçoit + μ · (accord − 0,93) / 0,07 + μ_j · borne(log(P_juge / P̄) / log 4, ±1) + ρ si remontée − β si la
+batterie est violée ; une ligne dont tous les noms sont en contradiction est coupée (`coupe`).
+- **Le juge de ligne** (`JugeDeLigne`) : une régression logistique (≈ 400 poids) qui donne P(la valeur écrite est sur le chemin d'une
+  référence) à partir des propriétés agrégées de la valeur sur les entrées visibles (`agreger` : « 1 » vraie sur toutes, « 0 » fausse
+  sur toutes, « - »), de sa sorte, de la sorte de la sortie attendue, de la sorte du pas, de la remontée et de l'accord du prédicteur.
+  Appris sur les lignes que la recherche d'I2 exécute pour des tâches de MBPP TRAIN (étiquette par la trace de la référence) ; P̄ = sa
+  moyenne sur l'entraînement. Mode « trace » (entraînement, référence connue) : + τ quand une valeur écrite par la ligne
 a, sur les trois entrées visibles, la même empreinte qu'une valeur de la trace de la référence (ligne « sur le chemin »).
 
 Commandes (depuis `poc/`) :
@@ -465,7 +474,7 @@ def _traits_du_journal(so: str, x: list) -> list[str]:
 def entrainer_juge(journaux: list[Path], epoques: int = 300, pas: float = 0.5, l2: float = 1e-3) -> JugeDeLigne:
     """Descente de gradient sur toute la base (numpy), chaque tâche pesant le même poids."""
     import numpy as np
-    lignes = [(i, so, x) for j in journaux for i, so, x in _lignes_du_journal(j) if x[2] is not None]
+    lignes = [(i, so, x) for j in journaux for i, so, x in _lignes_du_journal(j) if x[2] is not None and not (len(x) > 9 and x[9])]
     par_tache = Counter(i for i, _, _ in lignes)
     voc: dict = {}
     X = []
@@ -502,7 +511,7 @@ def mesurer_juge(J: JugeDeLigne, journal: Path) -> dict:
     """AUC du juge et de l'accord du prédicteur sur un journal (MBPP validation), par nom écrit."""
     sj, hj, sa, ha = [], [], [], []
     for _, so, x in _lignes_du_journal(journal):
-        if x[2] is None:
+        if x[2] is None or len(x) > 9 and x[9]:
             continue
         pj = J.predire_traits(_traits_du_journal(so, x))
         (sj if x[2] else hj).append(pj)
@@ -655,7 +664,7 @@ class BacVerifiant:
             neufs.append(f"__i7e(lambda: {nom}{args}, {args}, {nom!r}, {j}, {att or 'None'}, {att is not None})")
             places.append((nom, j, args, att is not None))
         n_morceaux = min(400, 4 + (len(appels) * (120 + 90 * max(len(x) for x in ecrits.values()))) // MORCEAU)
-        prog = "\n".join([programme, AIDE_PROPRIETES, f"__I7W = {ecrits!r}", f"__I7EMP = {self._m.vl['mode'] == 'trace' or bool(self._m.vl.get('journal'))}",
+        prog = "\n".join([programme, AIDE_PROPRIETES, f"__I7W = {ecrits!r}", "__I7EMP = True",
                           f"__I7MORCEAU = {MORCEAU}", AIDE_VERIF])
         res = self._bac.appels(prog, neufs + [f"__i7m({i})" for i in range(n_morceaux)], chemins, delai_programme)
         if isinstance(res, str):
@@ -848,6 +857,9 @@ class AvecVerifLignes:
         for n in noms:
             agg = agreger([rec[n][0] for _, _, rec in vis.values()])
             sorte_v = _sorte_du_code(next(iter(vis.values()))[2][n])
+            # une valeur qui ne dépend pas de l'entrée (`v1 = 0`, `v1 = []`) : même empreinte sur toutes les entrées visibles ; elle
+            # est « sur le chemin » dès que la référence initialise un compteur, le juge ne la note pas
+            constante = len(vis) >= 2 and len({rec[n][2] for _, _, rec in vis.values()}) == 1
             acc, contra = [], False
             for _, _, rec in vis.values():
                 code = rec[n][0]
@@ -866,13 +878,13 @@ class AvecVerifLignes:
                 communs = sorted(set.intersection(*(set(rec[n][1]) for _, _, rec in vis.values())))
                 ops.extend(communs)
             pj = J.predire_traits(traits_du_nom(self._vl_ctx["sortie"], r["sorte"], r["rang"], agg, sorte_v, all(un_pas), m_n)) \
-                if J is not None else None
+                if J is not None and not constante else None
             if pj is not None:
                 pj_max = pj if pj_max is None else max(pj_max, pj)
             if R.get("journal"):
                 sur_n = self._vl_sur_le_chemin(vis, {n}) if self._vl_ref is not None else None
                 self._vl_journal.append([None if m_n is None else round(m_n, 4), all(un_pas), sur_n, r["sorte"], r["rang"], agg,
-                                         sorte_v, communs, None if pj is None else round(pj, 4)])
+                                         sorte_v, communs, None if pj is None else round(pj, 4), constante])
         if meilleur is not None:
             delta += R["mu"] * (meilleur - CENTRE) / (1 - CENTRE)
             self.vl_stats["I7 accord (somme ×1000)"] += int(1000 * meilleur)
@@ -1071,6 +1083,7 @@ def discrimination(journal: list) -> dict:
     hors = [x[0] for x in journal if x[2] is False and x[0] is not None]
     sj = [x[8] for x in journal if x[2] and x[8] is not None]
     hj = [x[8] for x in journal if x[2] is False and x[8] is not None]
+    cst = [x for x in journal if len(x) > 9 and x[9]]
     rem = [x for x in journal if x[1]]
     non = [x for x in journal if not x[1]]
     ops: Counter = Counter()
@@ -1078,6 +1091,7 @@ def discrimination(journal: list) -> dict:
         for o in x[7]:
             ops[(o, bool(x[2]))] += 1
     return {"noms écrits notés": len(journal), "sur le chemin": sum(1 for x in journal if x[2]),
+            "constantes : noms, dont sur le chemin": [len(cst), sum(1 for x in cst if x[2])],
             "AUC de l'accord (sur / hors chemin)": auc(sur, hors), "AUC du juge (sur / hors chemin)": auc(sj, hj),
             "accord moyen sur / hors chemin": [round(sum(sur) / max(1, len(sur)), 4), round(sum(hors) / max(1, len(hors)), 4)],
             "à un pas du but : noms, dont sur le chemin": [len(rem), sum(1 for x in rem if x[2])],
