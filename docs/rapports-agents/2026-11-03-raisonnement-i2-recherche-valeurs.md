@@ -324,3 +324,24 @@ premier programme.
   coupée serait un abandon de version plutôt qu'une sortie de file.
 - Une lecture « sorte rendue » par opération (`len` → nombre, `.split` → liste) existe en table dans ce module
   (`CLASSE_DES_FONCTIONS`, `CLASSE_DES_METHODES`) ; elle est déjà dans le calque des effets d'I1 (`rend_type`) et devrait y être lue.
+
+## 7. Après le changement de méthode (20 h 45 : une seule passe de tests)
+
+Mesures arrêtées par pid, ce qui était écrit gardé :
+- **I2 + I1 filtré sur MBPP test, budget 1 000** : arrêtée à 104 tâches sur 499 (moins de 80 %), résultats fusionnés dans
+  `valeurs-mbpp-full-test-b1000-lam4-lamo4-effets5-lame2-filtre.jsonl`. Sur ces 104 tâches, justes stricts à 10 / 100 / 1 000
+  programmes : **avec I1 7 / 10 / 14, I2 seul 2 / 7 / 12, témoin 1 / 3 / 10** ; gagnés par I1 : MBPP 12 (`return sorted(M, key=sum)`,
+  1ᵉʳ programme) et MBPP 88 ; perdu : aucun. Chiffre partiel, sur un sous-ensemble (les 104 premières tâches dans l'ordre des ouvriers).
+- **Moteur des blocs sur MBPP validation** : arrêté à 43 tâches sur 90 ; sert de fumée (pas de nouvelle exécution). Sur ces 43 tâches,
+  verts à 10 / 100 / 1 000 : blocs 4 / 4 / 5, valeurs 4 / 4 / 5, témoin 3 / 4 / 4 ; justes stricts 3 / 3 / 3 pour blocs et valeurs,
+  2 / 3 / 3 pour le témoin ; mêmes verts, aux mêmes rangs, pour blocs et valeurs (MBPP 514, 515, 516, 517, 551). Le moteur fonctionne :
+  120 588 débuts exécutés dans des blocs, 1 774 `return` incomplets exécutés, 11 469 débuts coupés dans un `if` ; temps médian 8,7 s
+  contre 6,0 s. Sur ces 43 tâches il n'apporte rien de mesurable ; son effet est à lire dans la passe unique.
+- Supprimé de `poc/data/raisonnement/i2-recherche-valeurs/` à 19 h 58 : les fichiers `.part*` d'une mesure I2 + I1 sans filtre arrêtée
+  au début (sortie de cette même mesure, remplacée par la version filtrée) — signalé parce que la consigne demandait de ne rien
+  supprimer dans `poc/data/`.
+- Non lancés (consigne) : ablation par mécanisme sur MBPP test, mesure à 20 s, HumanEval avec I1, MBPP test entier avec I1 ou avec les
+  blocs.
+
+PRÊT POUR LA PASSE : `--effets 5 --lam-e 2` (I1 branché, filtré par défaut) et `--lam 4 --lam-o 4` (défauts), `poc/code_sachable/recherche_valeurs.py`
+PRÊT POUR LA PASSE : moteur des blocs (`dans_blocs`, `sous_expr`, actifs dans ce moteur ; `python -m code_sachable.recherche_blocs lancer`, ou `solveur_blocs(...)`), `poc/code_sachable/recherche_blocs.py`
