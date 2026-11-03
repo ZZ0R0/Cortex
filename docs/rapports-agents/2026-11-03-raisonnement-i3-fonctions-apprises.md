@@ -110,7 +110,36 @@ du même ordre que les fonctions d'expressions (255 choix mesurés). Les plus fr
 
 ### 1.4 Le solveur avec les fonctions offertes
 
-(en cours)
+Le solveur de l'énoncé (C4 suite : meilleur d'abord dans les listes coupées — 10 gabarits, 10 instructions, 8 noms… —, arrêt au premier
+programme vert aux 3 assertions visibles) ; avec le calque, la liste des gabarits contient les options `appris:<nom>`, choisir l'une
+écrit `<nom>(⟨?⟩, …)` et chaque paramètre devient un trou d'expression à sa place d'origine ; le programme rendu commence par les
+définitions qu'il emploie. Même code, mêmes bornes, même juge pour le témoin (`--sans-appris`). MBPP test, 499 tâches, protocole A,
+2 ouvriers. Lecture de la colonne 1 000 : sans le calque, 69 tâches ont un programme vert parmi les 1 000 premiers essayés ; 35 de ces
+programmes sont justes au juge strict (42 à l'ancien juge : « challenge » + différence).
+
+| | budget 10 | 100 | 1 000 |
+|---|---|---|---|
+| sans le calque : verts | 13 | 35 | 69 |
+| sans le calque : justes (juge strict) | 8 | 20 | **35** |
+| sans le calque : justes (ancien juge) | 12 | 25 | 42 |
+| avec les 88 fonctions : verts | 13 | 35 | 70 |
+| avec les 88 fonctions : justes (juge strict) | 8 | 20 | **38** |
+| avec les 88 fonctions : justes (ancien juge) | 12 | 25 | 45 |
+
+Le témoin redonne les chiffres de C4 suite et C4c (42 à l'ancien juge, 34–35 au juge strict à 1 000 programmes). **Avec le calque :
++3 justes au juge strict à 1 000 programmes (35 → 38), 0 perdue** ; les trois gagnées emploient une fonction apprise, et ce sont les
+trois seuls verts qui en emploient une : MBPP 132 (`''.join(p0)`, §2.3), MBPP 447 (`list(map(lambda b0: b0 ** p0, p1))`, §2.2), MBPP
+451 (`re.sub(p0, '', p1)` : « remove all whitespaces from the given string using regex » → `appris_56_remov(' ', text1)`). Réserve sur
+MBPP 451 : la référence écrit `re.sub(r'\s+', '', text1)` ; le programme trouvé n'enlève que les espaces, pas les tabulations ni les
+fins de ligne — il est juste au juge strict parce que l'alphabet des chaînes tirées par le juge (lettres, chiffres, espace, ponctuation)
+n'a ni tabulation ni fin de ligne. À budget 10 et 100, rien ne change : les fonctions n'arrivent qu'au rang 2 à 10 de la liste coupée.
+Budget 10 000 : en cours.
+
+### 1.5 Contrôle hors de MBPP : HumanEval (164 références)
+
+Mêmes 25 fonctions (le k retenu sur MBPP validation). Tuteur de C2 : exprimables à N = 20 / 100 / ∞ inchangés (19 / 110 / 138) ; total
+des choix des 138 références exprimables à N = ∞ : 5 667 → 5 596 (−1,3 %), 34 raccourcies. Tuteur de l'énoncé : 35 / 118 / 138 →
+**31** / 117 / 138 (4 perdues à N = 20, comme sur MBPP), mêmes −1,3 % de choix.
 
 ## 2. Deux cas concrets
 
@@ -133,7 +162,17 @@ N = 20) : exprimable à N = 100 (20 choix), pas à N = 20. Avec le calque, `appr
 (apprise sur MBPP 8 et 623, §0) est au rang 4 de cette liste : 1 choix + `3` (littéral) + `nums` (nom) → **12 choix au lieu de 19 à
 N = ∞, exprimable à N = 20**.
 
-### 2.3 Un échec : MBPP 456 (`reverse_string_list`), perdue à N = 20
+### 2.3 Une tâche que le solveur ne résolvait pas et résout avec le calque : MBPP 132 (`tup_string`)
+
+Énoncé « convert tuple to a string », tests `tup_string(('e', 'x', 'e', 'r', 'c', 'i', 's', 'e', 's')) == "exercises"`… Sans le calque,
+aucun vert en 1 000 programmes : `''.join(tup1)` demande le gabarit `⟨str⟩.⟨attr⟩(⟨nom⟩)`, le littéral `''` et l'attribut `join`, et
+les programmes plus probables passent avant. Avec le calque, au 270ᵉ programme : `renvoi{valeur:appel}` (rang 2 / 10), puis
+`appris:appris_8_list` (rang 10 / 10 de la liste des gabarits — la dernière place gardée par la coupe), puis le gabarit `Name` (1 / 10)
+et le paramètre `tup1` (1 / 8). Programme rendu : `def appris_8_list(p0): return ''.join(p0)` puis
+`def tup_string(tup1): return appris_8_list(tup1)` ; juste au juge strict. `appris_8_list` a été apprise sur 91 usages : 6 dans des références de MBPP train
+(MBPP 628, 639, 673, 757, 864, 877), 85 dans les fonctions du corpus (`''.join(string)`, `''.join(sample_names)`…).
+
+### 2.4 Un échec : MBPP 456 (`reverse_string_list`), perdue à N = 20
 
 Référence `result = [x[::-1] for x in stringlist]`. Aucune fonction apprise ne la couvre ; mais les fonctions offertes à la place
 `Assign.value` dont la racine est une compréhension (`[0 for b0 in range(p0)]`, `[list(b0) for b0 in p0]`…) passent devant son gabarit,
@@ -147,15 +186,20 @@ qui sort des 20 premiers. Ajouter des options a un prix pour les références qu
    choix qui manquait.
 2. **Le corpus vérifié est trop petit et trop varié pour une grande bibliothèque d'expressions.** 616 motifs pour 193 000 paires : deux
    expressions de MBPP prises au hasard dans le même seau n'ont presque jamais plus d'une feuille en commun ; 5,7 % seulement des
-   expressions de test partagent avec l'entraînement un motif qui économise 2 choix. La répétition de MBPP est au niveau des instructions
-   (« `res = []` / `for … : if … : res.append(…)` / `return res` »), pas des expressions.
+   expressions de test partagent avec l'entraînement un motif qui économise 2 choix. Au niveau des instructions, ce n'est pas mieux :
+   11 % des instructions composées de test se retrouvent telles quelles (noms renommés) dans l'entraînement, et une bibliothèque
+   d'instructions raccourcirait 52 tâches d'environ 204 choix (estimation, §1.3), autant que celle des expressions. Les boucles
+   d'accumulation (`res = []` / `for … : if … : res.append(…)` / `return res`) reviennent souvent comme squelette, mais leur condition et
+   leur valeur lisent la variable de boucle : en faire des paramètres demande des fonctions en paramètre (`lambda x: …`), et dans ce
+   décompte une lambda coûte autant de choix (son gabarit, sa variable) qu'elle en économise.
 3. **Le prix d'une option.** Chaque fonction offerte prend une place dans la liste des gabarits ; à N = 20, quatre références du tuteur
    de l'énoncé en perdent leur gabarit. La validation retient 25 fonctions sur 88.
 
 ## 4. Non fait (à ce stade)
 
-- Les fonctions sur des instructions (une boucle d'accumulation entière, `res = []` … `return res`) : le pas suivant naturel, d'après le
-  §1.3 ; demande des paramètres d'ordre supérieur (le corps de la boucle).
+- Les fonctions sur des instructions (un bloc entier offert dans la liste des instructions) : non codées ; le plafond estimé (§1.3 :
+  52 tâches, ~204 choix) est du même ordre que celui des expressions, et les boucles d'accumulation demanderaient des paramètres
+  fonctions (le corps de la boucle).
 - Plusieurs tours (DreamCoder réécrit le corpus avec la bibliothèque, puis réextrait : des fonctions bâties sur des fonctions).
 
 ## 5. À takalaya
@@ -174,6 +218,6 @@ qui sort des 20 premiers. Ajouter des options a un prix pour les références qu
 - Données : `poc/data/raisonnement/i3-fonctions-apprises/` — `appris.json` (fonctions, motifs, usages, vérifications, rejetées),
   `appris.py` (les fonctions en Python), `appris.rkyv` (le calque `appris`, 0,7 Mo), `mesure-profondeur.bilan.json`,
   `mesure-<tuteur>-test-<sans|avec|toutes>.jsonl`, `potentiel.json`, `solveur-*.jsonl` / `.bilan.json`.
-- Commandes (depuis `poc/`) : `./lancer.sh ../.venv/bin/python -m code_sachable.abstractions extraire` (2 min) ; `… mesurer` (12 min) ;
-  `… potentiel` (2 min) ; `… solveur [--sans-appris] --budget 1000` (2 ouvriers).
+- Commandes (depuis `poc/`) : `./lancer.sh ../.venv/bin/python -m code_sachable.abstractions extraire` (2 min) ; `… mesurer` (12 min) ; `… humaneval` (2 min) ;
+  `… potentiel` (3 min) ; `… solveur [--sans-appris] --budget 1000` (2 ouvriers, 17 min).
 - Tests : `cd poc && ../.venv/bin/python -m pytest tests -q -k "sachable or solveur or marcheur_code or raisonnement"`.

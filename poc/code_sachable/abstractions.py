@@ -1492,6 +1492,29 @@ def potentiel_instructions(journal=print) -> dict:
     return sortie
 
 
+def mesurer_humaneval(k: int = 25, journal=print) -> dict:
+    """Le contrôle hors de MBPP : la profondeur des 164 références de HumanEval avec et sans les k premières fonctions apprises
+    (k choisi sur MBPP validation), pour les deux tuteurs."""
+    from code_sachable.enonce import tuteurs_enonce
+    from code_sachable.taches import appliquer_protocole, lire
+    appris = json.loads((SORTIE / "appris.json").read_text(encoding="utf-8"))
+    taches = [appliquer_protocole(t, "A") for t in lire("humaneval") if t.get("analysable") and t.get("reference_verte", True)]
+    Tc2 = tuteurs_c2()
+    bilan: dict = {"k": k}
+    for nom_t, Tb in (("C2", Tc2), ("énoncé", tuteurs_enonce(base=Tc2))):
+        sans, r_sans = mesurer_profondeur(Tb, None, taches)
+        avec, r_avec = mesurer_profondeur(Tb, garder_k(appris, k), taches)
+        par_id = {x["id"]: x for x in r_sans}
+        communs = [(par_id[x["id"]]["choix"]["∞"], x["choix"]["∞"]) for x in r_avec
+                   if x["exprimable"]["∞"] and par_id[x["id"]]["exprimable"]["∞"]]
+        bilan[nom_t] = {"sans": sans, "avec": avec,
+                        "choix à N = ∞ sur les mêmes tâches (somme sans → avec)": [sum(a for a, _ in communs), sum(c for _, c in communs)],
+                        "raccourcies": sum(1 for a, c in communs if c < a)}
+        journal(f"HumanEval {nom_t} : {json.dumps(bilan[nom_t], ensure_ascii=False)}")
+    (SORTIE / "mesure-humaneval.bilan.json").write_text(json.dumps(bilan, ensure_ascii=False, indent=1), encoding="utf-8")
+    return bilan
+
+
 def ecrire_python(appris: dict, chemin: Path) -> None:
     imports = sorted({i for f in appris["fonctions"] for i in f["imports"]})
     texte = '"""Les fonctions apprises (I3) : écrites par `code_sachable.abstractions`, vérifiées dans le bac."""\n\n'
@@ -1504,7 +1527,7 @@ def ecrire_python(appris: dict, chemin: Path) -> None:
 def main() -> None:
     import argparse
     p = argparse.ArgumentParser()
-    p.add_argument("commande", choices=("extraire", "mesurer", "solveur", "potentiel"))
+    p.add_argument("commande", choices=("extraire", "mesurer", "solveur", "potentiel", "humaneval"))
     p.add_argument("--k-max", type=int, default=400)
     p.add_argument("--sans-corpus-court", action="store_true")
     p.add_argument("--sans-appris", action="store_true", help="solveur : le témoin, sans fonctions apprises")
@@ -1525,6 +1548,8 @@ def main() -> None:
         ecrire_python(appris, SORTIE / "appris.py")
         appris["calque"] = ecrire_calque(appris, SORTIE / "appris.rkyv")
         (SORTIE / "appris.json").write_text(json.dumps(appris, ensure_ascii=False, indent=1), encoding="utf-8")
+    elif a.commande == "humaneval":
+        mesurer_humaneval(a.k or 25)
     elif a.commande == "potentiel":
         potentiel()
         potentiel_instructions()
