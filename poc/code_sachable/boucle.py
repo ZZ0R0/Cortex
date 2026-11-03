@@ -441,6 +441,11 @@ def _ouvrier(rang: int, ouvriers: int, a: dict, chemins: dict) -> None:
         valeur = EstimateurDeValeur.charger(a["valeur"], pol.appareil if pol else torch.device("cpu"))
     moteur = RechercheBoucle(env, pol, a["lam"], a["budget"], a["temps"], verts_max=a["verts_max"],
                              rouges_gardes=a.get("rouges", 0), valeur=valeur, mu=a.get("mu", 0.0), coupe=a.get("coupe"))
+    if a.get("i2"):
+        # la recherche dirigée par les valeurs d'I2 (sans réseau ; I1 branché : ses k premières propositions exactes essayées d'abord) ;
+        # elle s'arrête au premier vert ; un vert juste est ensuite décomposé dans les listes du marcheur (`demonstrations.decomposer`)
+        from code_sachable.recherche_valeurs import solveur_valeurs
+        moteur = solveur_valeurs(_base_des_tuteurs(T), a["budget"], a["temps"], effets=a.get("effets", 3))
     taches = charger_taches(a)
     critique = charger_critique() if any(t["jeu"] == "i4-corpus" for t in taches) else None
     oracles = {}
@@ -484,6 +489,11 @@ def _ouvrier(rang: int, ouvriers: int, a: dict, chemins: dict) -> None:
                      "rouges": []}
             r["id"] = t["id"]
             r["jeu"], r["cote"], r["tranche"] = t["jeu"], t["cote"], t.get("tranche")
+            if a.get("i2"):
+                r["verts"] = [{"essayes": r["essayes"], "programme": r["programme"], "logp": r.get("logp", 0.0), "choix": None}] \
+                    if r.get("resolu") else []
+                r["rouges"] = []
+                r.pop("choix", None)
             table = oracles.get(t["id"]) or t.get("oracle")
             if r["verts"] and table is None:
                 table = table_oracle(t, bac)
@@ -501,9 +511,9 @@ def _ouvrier(rang: int, ouvriers: int, a: dict, chemins: dict) -> None:
             # court : MBPP 899, `return True` (4 choix) est gardé, `if arr == arr: return True` (9 choix) ne l'est pas)
             n_demos = 0
             if a.get("demontrer") and t["cote"] == "train":        # jamais de démonstration hors du côté train
-                justes = sorted((v for v in r["verts"] if v["juste_strict"]), key=lambda v: (len(v["choix"]), v["essayes"]))
+                justes = sorted((v for v in r["verts"] if v["juste_strict"]), key=lambda v: (len(v["choix"] or []), v["essayes"]))
                 for v in justes:
-                    if n_demos >= a["demos_max"] or len(v["choix"]) > len(justes[0]["choix"]) + 2:
+                    if n_demos >= a["demos_max"] or len(v["choix"] or []) > len(justes[0]["choix"] or []) + 2:
                         break
                     if t["jeu"] == "i4-corpus" and critique is not None:
                         # réserve de la fabrique : le domaine tiré d'une fonction du corpus est parfois trop étroit (`return v * 1000`
@@ -511,7 +521,16 @@ def _ouvrier(rang: int, ouvriers: int, a: dict, chemins: dict) -> None:
                         v["critique"] = round(probabilite_du_critique(critique, t, v, r["verts"], bac), 3)
                         if v["critique"] < SEUIL_CRITIQUE:
                             continue
-                    pas = rejouer(env, tr, v["choix"])
+                    if v["choix"] is None:                       # trouvé par I2 : décomposé dans les listes du marcheur
+                        from code_sachable.demonstrations import decomposer
+                        try:
+                            d = decomposer(env, dict(tr, code=v["programme"]))
+                        except (RecursionError, SyntaxError, ValueError, KeyError) as x:
+                            d = {"ok": False, "raison": f"{type(x).__name__}"}
+                        pas = d["pas"] if d.get("ok") else None
+                        v["decomposition"] = "ok" if pas else (d.get("raison") or "")[:80]
+                    else:
+                        pas = rejouer(env, tr, v["choix"])
                     if pas is None:
                         v["rejeu"] = "raté"
                         continue
@@ -617,7 +636,7 @@ def lancer(a: dict, nom: str) -> dict:
     resultats = [json.loads(l) for l in (dossier / f"{nom}.resultats.jsonl").open(encoding="utf-8")]
     b = bilan(resultats)
     b.update(réglage={k: a.get(k) for k in ("tour", "modele", "lam", "budget", "temps", "verts_max", "jeu", "cotes", "valeur", "mu",
-                                            "coupe", "appris", "fabrique", "jeux_fabrique", "par_origine", "sauf_resolues")},
+                                            "coupe", "appris", "fabrique", "jeux_fabrique", "par_origine", "sauf_resolues", "i2", "effets")},
              secondes_au_mur=round(time.perf_counter() - t0))
     (dossier / f"{nom}.bilan.json").write_text(json.dumps(b, ensure_ascii=False, indent=1), encoding="utf-8")
     print(nom, json.dumps({k: v for k, v in b.items() if k not in ("justes", "justes à la lecture")}, ensure_ascii=False), flush=True)
@@ -1046,6 +1065,8 @@ def main() -> None:
         x.add_argument("--mu", type=float, default=0.0)
         x.add_argument("--coupe", type=float, default=None)
         x.add_argument("--appris", action="store_true", help="les fonctions apprises d'I3 comme options de gabarit")
+        x.add_argument("--i2", action="store_true", help="collecter : chercher avec la recherche par les valeurs d'I2 (+ I1)")
+        x.add_argument("--effets", type=int, default=3, help="avec --i2 : propositions d'I1 essayées d'abord")
         x.add_argument("--par-origine", type=int, default=2)
         x.add_argument("--jeux-fabrique", nargs="*", default=None, help="i4-corpus, i4-mbpp-variante (défaut : les deux)")
         x.add_argument("--pas-fabrique", type=int, default=1)
