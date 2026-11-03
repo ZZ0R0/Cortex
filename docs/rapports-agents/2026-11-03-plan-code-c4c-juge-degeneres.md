@@ -104,8 +104,8 @@ Sur tous les fichiers rejugés, 26 programmes verts distincts (sur 15 tâches) s
 
 Le juge strict a donc deux défauts connus : il prend la référence pour vraie partout (2 références de MBPP trient mal), et il juge des
 entrées hors du domaine que l'énoncé vise. Restreint aux entrées proches (le domaine des tests), il ne change presque rien (colonne
-« proches » ci-dessous : +1 sur deux systèmes) — ces défauts ne viennent pas des entrées larges. D'où trois colonnes : l'ancien juge, le
-juge strict, et le juge strict **corrigé par la lecture** (les 13 programmes justes ci-dessus remis justes ; c'est le chiffre honnête).
+« proches » ci-dessous : +1 sur quatre systèmes) — ces défauts ne viennent pas des entrées larges. D'où quatre colonnes : l'ancien juge, le
+juge strict, le juge strict sur les entrées proches seulement, et le juge strict **corrigé par la lecture** (les 13 programmes justes ci-dessus remis justes ; c'est le chiffre honnête).
 
 ### 1.4 Les chiffres principaux, rejugés (MBPP test, 499 tâches, protocole A)
 
