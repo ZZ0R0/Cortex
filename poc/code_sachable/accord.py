@@ -7,9 +7,15 @@ INTERFACE (pour l'assemblage) :
   Pour obtenir TOUS les verts d'une recherche qui s'arrête au premier (recherche d'I2, `recherche_valeurs.solveur_valeurs`) :
     b = BacQuiContinue(bac); moteur.resoudre(tache, b, tache["tests"]); verts = b.verts      # [{"essayes", "programme", "logp"}]
   Pour le solveur de l'énoncé (`enonce.solveur_enonce`) : `moteur.verts_max = 10**9`, puis `moteur.resoudre(...)["verts"]`.
-  Règle par défaut `REGLE_PAR_DEFAUT` = « accord_formes_relecteur » (le groupe de comportement qui a le plus de variantes d'écriture
-  distinctes, à égalité celui dont un programme emploie le plus de noms de l'énoncé, puis le plus tôt trouvé ; dans le groupe, le plus
-  simple). Coût : un vert = ~110 appels dans le bac (~0,05 à 0,5 s par vert).
+  OPTION QUI L'ACTIVE : `regle=` de `choisir_vert` (la commande `mesurer` calcule toutes les règles de `REGLES`). `regle="premier"` = le comportement
+  d'avant (premier vert). Règle par défaut `REGLE_PAR_DEFAUT` = « batterie » : (1) la BATTERIE (`batterie`, section 2 bis) — des
+  assertions que le système écrit lui-même depuis l'énoncé et les 3 tests visibles (type de la sortie, permutation, ordre croissant ou
+  selon une clé nommée, sans doublon, appartenance, minimum / maximum, compte ≥ 0, casse) — vérifiée sur ~110 entrées tirées ; seuls
+  restent les verts qui la contredisent le moins, puis ceux dont les sorties ont la sorte attendue ; (2) parmi eux, l'ACCORD
+  (« accord_formes_relecteur ») : le groupe de comportement qui a le plus de variantes d'écriture distinctes, à égalité celui dont un
+  programme emploie le plus de noms de l'énoncé, puis le plus tôt trouvé ; dans le groupe, le plus simple. Variante :
+  `regle="batterie_<règle>"` pour une autre suite après la batterie. Coût : un vert = ~110 appels dans le bac (~0,05 à 0,5 s par
+  vert) ; mesurer un ensemble de verts : `python -m code_sachable.accord mesurer --verts <fichier> --nom <nom>`.
 
 De quoi il s'agit. Un programme est **vert** quand il passe les 3 assertions visibles de la tâche ; il est **juste** quand le juge strict
 de C4c (`juge_strict.py`, ~260 entrées, comparaison à la référence) le dit égal à la référence. Plus de la moitié des verts sont faux
@@ -48,6 +54,7 @@ import argparse
 import ast
 import json
 import math
+import re as _re
 import sys
 import time
 from collections import Counter, defaultdict
@@ -144,12 +151,226 @@ def comportements(tache: dict, programmes: list[str], bac, entrees: list[tuple[s
     if entrees is None:
         entrees = entrees_sans_reference(tache)
     appels = [a for a, _ in entrees]
-    cles, sortes = [], []
+    cles, sortes, valeurs = [], [], []
     for p in programmes:
         res = _executer(bac, (tache.get("setup") or "") + "\n" + p, appels, DELAI_COMPORTEMENT) if appels else []
         cles.append([cle_de_sortie(e, x) for e, x in res])
         sortes.append([sorte_de_sortie(e, x) for e, x in res])
-    return {"appels": appels, "niveaux": [n for _, n in entrees], "cles": cles, "sortes": sortes}
+        valeurs.append([x if e == "valeur" else None for e, x in res])
+    return {"appels": appels, "niveaux": [n for _, n in entrees], "cles": cles, "sortes": sortes, "valeurs": valeurs}
+
+
+# ═══════════════════════════════ 2 bis. la batterie : des assertions écrites par le système lui-même ═══════════════════════════════
+#
+# De quoi il s'agit. Les 3 assertions visibles ne disent la sortie que sur 3 entrées. L'énoncé dit plus : « sort … in ascending order
+# according to the sum of its rows » (MBPP 12) promet, pour TOUTE entrée, une sortie qui contient les mêmes lignes et dont les sommes
+# de lignes croissent. Une **propriété** est une telle promesse, vérifiable sans connaître la sortie juste. La **batterie** d'une tâche =
+# les propriétés (a) qu'un mot de l'énoncé annonce et (b) que les 3 couples visibles (entrée, sortie attendue) vérifient tous (au moins
+# 2 où elle s'applique) ; (b) écarte une propriété mal annoncée : MBPP 12, « ordre croissant des lignes » (ordre lexicographique) est
+# annoncée par « ascending » mais fausse sur le 3ᵉ test (`[[2, 1, 4], [6, 4, 3], [5, 8, 9]]`), donc retirée ; « croissant selon sum »
+# vérifie les trois, donc gardée. Chaque propriété est ensuite vérifiée sur la sortie de chaque vert pour chaque entrée tirée : une
+# **violation** = une entrée où le vert rend une valeur qui la contredit. MBPP 12 : `sorted(M, key=sorted)` sur
+# `[[6, 17, -5], [14, -17, 20, -8, -14], [-12]]` rend des lignes de sommes 18, −5, −12 : violation de « croissant selon sum ».
+# La batterie s'écrit aussi en assertions Python lisibles (`assertions_de_la_batterie`), par exemple
+# `assert all(sum(a) <= sum(b) for a, b in zip(r, r[1:]))` avec `r = sort_matrix([[6, 17, -5], …])`.
+
+
+
+_TRI = r"\b(sort|sorts|sorted|sorting|order|ordered|arrange|rearrange)\b"
+_CLES_DE_TRI = (("sum", r"\bsum\b", sum), ("len", r"\b(length|len|size)\b", len), ("max", r"\b(max|maximum|largest|greatest)\b", max),
+                ("min", r"\b(min|minimum|smallest|lowest)\b", min), ("abs", r"\babsolute\b", abs),
+                ("x[0]", r"\bfirst\b", lambda x: x[0]), ("x[1]", r"\bsecond\b", lambda x: x[1]), ("x[-1]", r"\blast\b", lambda x: x[-1]))
+
+
+def _seq(v) -> bool:
+    return isinstance(v, (list, tuple, str))
+
+
+def _nombre(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def _elements(args) -> list:
+    """Les valeurs des arguments et, un niveau plus bas, les éléments des séquences et ensembles (`([3, 1], 2)` → 3, 1, 2)."""
+    sortie = []
+    for a in args:
+        if isinstance(a, (list, tuple, set, frozenset)):
+            sortie.extend(a)
+        elif isinstance(a, dict):
+            sortie.extend(a.values())
+        else:
+            sortie.append(a)
+    return sortie
+
+
+def _croit(xs, cle=lambda x: x, decroit=False) -> bool | None:
+    try:
+        ks = [cle(x) for x in xs]
+        return all((a >= b) if decroit else (a <= b) for a, b in zip(ks, ks[1:]))
+    except Exception:  # noqa: BLE001 — éléments non comparables : la propriété ne s'applique pas
+        return None
+
+
+def _permutation(args, s) -> bool | None:
+    if not _seq(s):
+        return None
+    cands = [a for a in args if isinstance(a, (list, tuple, str, set, frozenset))]
+    if not cands:
+        return None
+    cs = Counter(repr(_canon(x)) for x in s)
+    return any(Counter(repr(_canon(x)) for x in a) == cs for a in cands)
+
+
+def _sous_ensemble(args, s) -> bool | None:
+    if not isinstance(s, (list, tuple, set, frozenset, str)):
+        return None
+    cands = [a for a in args if isinstance(a, (list, tuple, str, set, frozenset))]
+    if not cands:
+        return None
+    vus = {repr(_canon(x)) for a in cands for x in a} | {repr(_canon(x)) for a in cands for y in a
+                                                           if isinstance(y, (list, tuple, set)) for x in y}
+    return all(repr(_canon(x)) in vus for x in s)
+
+
+def _borne(args, s, plus_petit: bool) -> bool | None:
+    if not _nombre(s):
+        return None
+    ns = [x for x in _elements(args) if _nombre(x)]
+    if not ns:
+        return None
+    return all(s <= x + 1e-9 for x in ns) if plus_petit else all(s >= x - 1e-9 for x in ns)
+
+
+def _appartient(args, s) -> bool | None:
+    if isinstance(s, (list, dict, set)):
+        return None
+    els = _elements(args)
+    if not els:
+        return None
+    k = repr(_canon(s))
+    return any(repr(_canon(x)) == k for x in els)
+
+
+def _proprietes_possibles(tache: dict) -> list[tuple[str, str, object]]:
+    """Les propriétés annoncées par les mots de l'énoncé : [(nom, texte de l'assertion sur `r` = la sortie et `a` = les arguments,
+    vérificateur(args, sortie) → True / False / None si elle ne s'applique pas)]. Exemple : MBPP 404 (« find minimum of two numbers ») →
+    « minimum » (`r <= min(a)`), « appartient » (`r in a`)."""
+    e = (tache.get("enonce") or "").lower()
+    ps = []
+    tri = _re.search(_TRI, e)
+    dec = _re.search(r"\b(descending|decreasing|reverse|reversed)\b", e)
+    if tri or _re.search(r"\b(reverse|rotate|shift|swap|move|shuffle)\b", e):
+        ps.append(("permutation", "sorted(r) == sorted(a[0])", _permutation))
+    if tri or _re.search(r"\b(ascending|increasing|descending|decreasing)\b", e):
+        ps.append(("décroissant" if dec else "croissant", "list(r) == sorted(r" + (", reverse=True)" if dec else ")"),
+                   lambda args, s, d=bool(dec): _croit(s, decroit=d) if _seq(s) else None))
+        for nom, motif, f in _CLES_DE_TRI:
+            if _re.search(motif, e):
+                ps.append((f"{'décroissant' if dec else 'croissant'} selon {nom}",
+                           f"all(k(x) {'>=' if dec else '<='} k(y) for x, y in zip(r, r[1:])), k = {nom}",
+                           lambda args, s, f=f, d=bool(dec): _croit(s, f, d) if isinstance(s, (list, tuple)) and s else None))
+    if _re.search(r"\b(unique|distinct|duplicates?|duplicate)\b", e):
+        ps.append(("sans doublon", "len(set(r)) == len(r)",
+                   lambda args, s: (len({repr(_canon(x)) for x in s}) == len(s)) if isinstance(s, (list, tuple, str)) else None))
+    if _re.search(r"\b(extract|filter|remove|select|common|delete|elements?|get)\b", e):
+        ps.append(("sous-ensemble", "all(x in a[0] for x in r)", _sous_ensemble))
+    if _re.search(r"\b(min|minimum|smallest|lowest|least)\b", e):
+        ps.append(("minimum", "r <= min(a)", lambda args, s: _borne(args, s, True)))
+        ps.append(("appartient", "r in a", _appartient))
+    if _re.search(r"\b(max|maximum|largest|biggest|greatest|highest)\b", e):
+        ps.append(("maximum", "r >= max(a)", lambda args, s: _borne(args, s, False)))
+        ps.append(("appartient", "r in a", _appartient))
+    if _re.search(r"\b(count|counts|number of|how many|length)\b", e):
+        ps.append(("compte", "isinstance(r, int) and r >= 0",
+                   lambda args, s: (isinstance(s, int) and not isinstance(s, bool) and s >= 0) if _nombre(s) else None))
+    if _re.search(r"\b(lower|lowercase|lower case)\b", e):
+        ps.append(("minuscule", "r == r.lower()", lambda args, s: s == s.lower() if isinstance(s, str) else None))
+    if _re.search(r"\b(upper|uppercase|upper case|capital)\b", e):
+        ps.append(("majuscule", "r == r.upper()", lambda args, s: s == s.upper() if isinstance(s, str) else None))
+    vus, sortie = set(), []
+    for p in ps:
+        if p[0] not in vus:
+            vus.add(p[0])
+            sortie.append(p)
+    return sortie
+
+
+def _args_de_l_appel(appel: str) -> tuple | None:
+    """`sort_matrix([[1, 2], [3]])` → `([[1, 2], [3]],)` ; None si un argument n'est pas un littéral."""
+    try:
+        n = ast.parse(appel, mode="eval").body
+        return tuple(ast.literal_eval(a) for a in n.args)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def batterie(tache: dict) -> list[tuple[str, str, object]]:
+    """À quoi ça sert : les assertions propres du système pour une tâche — les propriétés annoncées par l'énoncé que les 3 couples
+    visibles confirment. Exemple : MBPP 12 → [« permutation », « croissant selon sum »] (« croissant » est retirée : le 3ᵉ test la
+    contredit) ; MBPP 341 (« convert the given set into ordered tuples ») → [« croissant »] ; MBPP 404 → [« minimum », « appartient »].
+    Ce qu'elle fait : `_proprietes_possibles`, puis garde celles qui s'appliquent à au moins 2 couples visibles et qu'aucun ne contredit."""
+    from code_sachable.recherche_valeurs import lire_but
+    try:
+        but = lire_but(tache)
+    except Exception:  # noqa: BLE001
+        return []
+    couples = []
+    for ent, att in zip(but["entrees"], but["attendus"]):
+        if att is None:
+            continue
+        try:
+            couples.append((ast.literal_eval(ent), ast.literal_eval(att)))
+        except Exception:  # noqa: BLE001
+            continue
+    gardees = []
+    for nom, texte, f in _proprietes_possibles(tache):
+        verdicts = []
+        for args, s in couples:
+            try:
+                verdicts.append(f(args, s))
+            except Exception:  # noqa: BLE001
+                verdicts.append(None)
+        appliquee = [v for v in verdicts if v is not None]
+        if len(appliquee) >= 2 and all(appliquee):
+            gardees.append((nom, texte, f))
+    return gardees
+
+
+def assertions_de_la_batterie(tache: dict, appels: list[str], n: int = 3) -> list[str]:
+    """La batterie écrite en assertions Python sur les `n` premières entrées tirées (pour la lecture). Exemple (MBPP 404) :
+    `r = minimum(7, -3); a = (7, -3); assert r <= min(a)`."""
+    sortie = []
+    for nom, texte, _ in batterie(tache):
+        for appel in appels[:n]:
+            args = _args_de_l_appel(appel)
+            if args is not None:
+                sortie.append(f"r = {appel}; a = {args!r}; assert {texte}    # {nom}")
+    return sortie
+
+
+def violations(tache: dict, comp: dict, props: list | None = None) -> list[int]:
+    """Par vert, le nombre de (propriété, entrée tirée) où sa sortie contredit la batterie. Exemple : MBPP 404, `return a` sur
+    `minimum(7, -3)` rend 7 > −3 : une violation de « minimum » et aucune de « appartient »."""
+    from code_sachable.juge_strict import _relire
+    props = batterie(tache) if props is None else props
+    if not props:
+        return [0] * len(comp["cles"])
+    args = [_args_de_l_appel(a) for a in comp["appels"]]
+    sortie = []
+    for vals in comp.get("valeurs") or [[None] * len(args)] * len(comp["cles"]):
+        n = 0
+        for a, x in zip(args, vals):
+            if a is None or x is None:
+                continue
+            s = _relire(x)
+            for _, _, f in props:
+                try:
+                    v = f(a, s)
+                except Exception:  # noqa: BLE001
+                    v = None
+                n += v is False
+        sortie.append(n)
+    return sortie
 
 
 # ═══════════════════════════════ 3. le choix ═══════════════════════════════
@@ -261,7 +482,8 @@ def noms_de_l_enonce(tache: dict, programme: str) -> int:
 
 REGLES = ("premier", "accord", "accord_logp2", "accord_logp8", "accord_type", "accord_magiques", "accord_filtres",
           "accord_filtres_logp8", "accord_critique", "accord_moyen", "accord_proches", "accord_formes", "accord_formes_filtres",
-          "relecteur", "accord_formes_relecteur", "relecteur_accord_formes")
+          "relecteur", "accord_formes_relecteur", "relecteur_accord_formes", "batterie", "batterie_premier",
+          "batterie_accord", "batterie_relecteur_accord_formes")
 
 
 def _sigmoide(x: float) -> float:
@@ -285,6 +507,8 @@ class Choix:
         self.cle = [tuple(c) for c in comp["cles"]]
         self.forme = [forme_reduite(v["programme"]) for v in verts]
         self.enonce = [noms_de_l_enonce(tache, v["programme"]) for v in verts]
+        self.batterie = batterie(tache)
+        self.violations = violations(tache, comp, self.batterie)
         proches = [i for i, n in enumerate(comp["niveaux"]) if n in ("test", "voisin", "proche")]
         self.cle_proche = [tuple(c[i] for i in proches) for c in comp["cles"]]
 
@@ -319,6 +543,20 @@ class Choix:
         ind = self.dans_budget(budget)
         if not ind:
             return None
+        if regle == "premier":
+            return ind[0]
+        if regle.startswith("batterie"):
+            # la batterie d'abord : seuls restent les verts qui la contredisent le moins (puis le type attendu) ; le reste du choix est
+            # celui de la règle nommée après « batterie_ » (par défaut « accord_formes_relecteur »)
+            m = min(self.violations[k] for k in ind)
+            ind = [k for k in ind if self.violations[k] == m]
+            f = [k for k in ind if self.type_ok[k]]
+            ind = f or ind
+            suite = regle[len("batterie_"):] if regle.startswith("batterie_") else "accord_formes_relecteur"
+            return self._choisir_parmi(suite, ind)
+        return self._choisir_parmi(regle, ind)
+
+    def _choisir_parmi(self, regle: str, ind: list[int]) -> int:
         if regle == "premier":
             return ind[0]
         if regle in ("accord_type", "accord_filtres", "accord_filtres_logp8", "accord_formes_filtres"):
@@ -368,7 +606,7 @@ class Choix:
         return min(meilleur, key=lambda k: (self.noeuds[k], self.verts[k]["essayes"]))
 
 
-REGLE_PAR_DEFAUT = "accord_formes_relecteur"
+REGLE_PAR_DEFAUT = "batterie"
 
 
 def choisir_vert(tache: dict, verts: list, bac, regle: str = REGLE_PAR_DEFAUT, budget: int | None = None) -> dict | None:
@@ -381,9 +619,10 @@ def choisir_vert(tache: dict, verts: list, bac, regle: str = REGLE_PAR_DEFAUT, b
     `budget` : seuls les verts de rang ≤ budget comptent (None : tous).
     Sortie : None s'il n'y a aucun vert ; sinon {"indice" (dans `verts`), "programme", "regle", "groupe" (indices des verts de même
     comportement), "groupes" (nombre de comportements distincts), "formes" (variantes distinctes dans le groupe choisi),
-    "relecteur" (noms de l'énoncé dans le programme), "type_ok", "magique"}.
+    "relecteur" (noms de l'énoncé dans le programme), "type_ok", "magique", "violations" (du vert choisi), "violations_min_max",
+    "batterie" (noms des propriétés gardées)}.
     Exemple : MBPP 404, 24 verts (`return a + 0` premier, `return min(a, b)` au 324ᵉ programme) → règle par défaut : `return min(a, b)`
-    (8 formes distinctes contre 5 pour « rendre a »)."""
+    (la batterie garde « minimum » et « appartient » ; `return a` rend 7 sur `minimum(7, -3)`, une violation de « minimum »)."""
     vs = [v if isinstance(v, dict) else {"programme": v} for v in verts]
     vs = [dict(v, essayes=v.get("essayes", i + 1), logp=v.get("logp", 0.0)) for i, v in enumerate(vs)]
     if not vs:
@@ -397,7 +636,9 @@ def choisir_vert(tache: dict, verts: list, bac, regle: str = REGLE_PAR_DEFAUT, b
     groupe = [k for k in ch.dans_budget(b) if ch.cle[k] == ch.cle[i]]
     return {"indice": i, "programme": vs[i]["programme"], "regle": regle, "groupe": groupe,
             "groupes": len(ch.groupes(ch.dans_budget(b))), "formes": len({ch.forme[k] for k in groupe}),
-            "relecteur": ch.enonce[i], "type_ok": ch.type_ok[i], "magique": ch.magique[i]}
+            "relecteur": ch.enonce[i], "type_ok": ch.type_ok[i], "magique": ch.magique[i],
+            "violations": ch.violations[i], "violations_min_max": (min(ch.violations), max(ch.violations)),
+            "batterie": [nom for nom, _, _ in ch.batterie]}
 
 
 # ═══════════════════════════════ 4. la collecte des verts (recherche d'I2 et solveur de l'énoncé) ═══════════════════════════════
@@ -587,7 +828,8 @@ def _ouvrier_mesure(rang: int, ouvriers: int, a: dict, chemin: str) -> None:
                 "verts par budget": {b: len(ch.dans_budget(b)) for b in a["budgets"]},
                 "choisis": choisis, "strict": {str(i): s for i, s in strict.items()}, "ancien": {str(i): s for i, s in ancien.items()},
                 "plafond": plafond, "plafond_exact": plafond_exact, "groupe": [groupe_de[i] for i in range(len(verts))],
-                "noeuds": ch.noeuds, "formes": ch.forme, "relecteur": ch.enonce, "type_ok": ch.type_ok, "magique": ch.magique,
+                "noeuds": ch.noeuds, "formes": ch.forme, "relecteur": ch.enonce, "violations": ch.violations,
+                "batterie": [nom for nom, _, _ in ch.batterie], "type_ok": ch.type_ok, "magique": ch.magique,
                 "programmes": [v["programme"] for v in verts], "essayes": [v["essayes"] for v in verts],
                 "logp": [v.get("logp", 0.0) for v in verts], "secondes": round(time.perf_counter() - t0, 2)}, ensure_ascii=False) + "\n")
             f.flush()

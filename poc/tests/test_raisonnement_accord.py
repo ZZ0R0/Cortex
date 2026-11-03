@@ -65,3 +65,30 @@ def test_raisonnement_accord_bac_qui_continue():
     assert premier["resolu"]
     assert b.verts and b.verts[0]["programme"] == premier["programme"] and b.verts[0]["essayes"] == premier["essayes"]
     assert len(b.verts) >= 2 and all(v["logp"] < 0 for v in b.verts)
+
+
+def test_raisonnement_accord_batterie_propre():
+    """La batterie : propriétés annoncées par l'énoncé ET confirmées par les 3 tests visibles ; elle tranche MBPP 12, 341, 404, 152."""
+    from code_sachable.accord import batterie
+    assert [n for n, _, _ in batterie(_tache("mbpp/12"))] == ["permutation", "croissant selon sum"]   # « croissant » seul : retiré
+    assert [n for n, _, _ in batterie(_tache("mbpp/341"))] == ["permutation", "croissant"]
+    assert [n for n, _, _ in batterie(_tache("mbpp/404"))] == ["minimum", "appartient"]
+    cas = {
+        "mbpp/12": (["def sort_matrix(M):\n    return sorted(M, key=sorted)\n",
+                     "def sort_matrix(M):\n    v1 = sorted(M, key=sorted)\n    return v1\n",
+                     "def sort_matrix(M):\n    return sorted(M, key=sum)\n"], 2),
+        "mbpp/341": (["def set_to_tuple(s):\n    return tuple(set(s))\n",
+                      "def set_to_tuple(s):\n    v1 = tuple(s)\n    return tuple(set(v1))\n",
+                      "def set_to_tuple(s):\n    return tuple(sorted(s))\n"], 2),
+        "mbpp/404": (["def minimum(a, b):\n    return a + 0\n", "def minimum(a, b):\n    return a // 1\n",
+                      "def minimum(a, b):\n    return a\n", "def minimum(a, b):\n    return min(a, b)\n"], 3),
+        "mbpp/152": (["def merge_sort(x):\n    return sorted(set(x))\n",
+                      "def merge_sort(x):\n    v1 = sorted(set(x))\n    return v1\n",
+                      "def merge_sort(x):\n    return sorted(x)\n"], 2),
+    }
+    with Bac(delai=0.5) as bac:
+        for i, (verts, juste) in cas.items():
+            c = choisir_vert(_tache(i), verts, bac)
+            assert c["indice"] == juste, (i, c)
+            assert c["violations"] == 0 < c["violations_min_max"][1]
+            assert choisir_vert(_tache(i), verts, bac, regle="premier")["indice"] == 0
