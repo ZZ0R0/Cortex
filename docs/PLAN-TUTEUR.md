@@ -247,3 +247,29 @@ Interface commune : `poc/tuteurs/__init__.py` (`Option`, `Exemple`, `couverture`
 | G6 texte, génération et dialogue | texte 6, 7, 8, 9, 10, 11, 12, 13, 20, 21, 22, 25, 26 |
 | G7 réflexion, diagnostic | réflexion 2, 3, 4, 5, 14, 15, 16, 17, 18, 19, 20 |
 | G8 réflexion, pilotage | réflexion 1, 6, 7, 8, 9, 10, 11, 12, 13, 21, 22, 23, 24, 25, 26 |
+
+# 8. Les lectures takalaya des tuteurs (3 novembre 2026)
+
+Les demandes des sections « À takalaya » des rapports C0 et G1 à G8 (56 demandes, la liste et ce que chacune est devenue :
+`docs/rapports-agents/2026-11-03-takalaya-lectures-tuteurs.md` §1), codées dans takalaya (`code/src/tutors.rs`, `SPECS-A-CADRER.md` partie 28),
+format `.rkyv` inchangé, module dist construit et NON installé. Une ligne par décision :
+
+- **D160** `callers(cible, rôle)` lit aussi les liens comptés du rôle : `callers(cle, appelle)` = 226 appelants sur `code-cortex.rkyv` (avant : 0) — G1 cas 8, G4b cas 16.
+- **D161** `source_of(nœud)` : le texte d'une fonction tranché en octets dans son fichier — G1.
+- **D162** `python:natifs` vérifié complet (159 = `dir(builtins)` sur quatre bases) ; le nom attendu se retire par `visible_names(…, excluded=[trou])` — G1 cas 27.
+- **D163** `find_in(calque, tête, parties)` : un composé rangé dans un calque — C0.
+- **D164** `links_top(source, famille, rôle, k)` : le contexte d'ordre 0 de C0 (9 994 liens) en 41 µs contre 2 168 µs en Python — C0 cas 2, 3, 4 ; G3 cas 12.
+- **D165** `name_uses(symboles, …)` : chaque usage d'un symbole avec son contexte et sa ligne, à travers `importe`, dans / hors de sous-arbres, par version — G1b cas 18, G2 cas 6.
+- **D166** `unread_names(calque, …)` : les noms écrits jamais lus (554 sur 34 871 dans `code-cortex`), par version — G1 cas 20, G3 cas 14, G7 cas 2 et 3.
+- **D167** `form_place_values_where` : feuilles fixées (l'appelé), `within`, `excluded` — G2 cas 7, G4 cas 15, G4b cas 15.
+- **D168** `sequence_form_key`, `body_window_keys` : la forme d'une suite d'instructions ; 8 048 fenêtres de deux instructions d'une forme répétée dans `code-cortex` — G3 cas 40, G4 cas 19.
+- **D169** la clé de nom souple (`DEFAULT_VALUE` = `default_value`), `named_in_order` — G4b cas 19, G2 point 3.
+- **D170** la couverture en faits (`test →exécute→ nœud`), `spectrum_scores` (Ochiai), `reachers(f, appelle, crans, within)` — G7 cas 2, 14, 17 b, 19 ; G8 r6.
+- **D171** `version_write_key(v)` : la même clé pour deux essais qui écrivent la même chose — G7 cas 4 ; G8 r7, r21, r22.
+- **D172** `relation_values` : les valeurs d'une relation avec comptes et provenance en un appel — G5, G5b.
+- **D173** `attached_values` : les valeurs rattachées par un fait à ce qui est déjà dit — G6 cas 8.
+- **D174** `structure_parents` par lots sur l'archive : la place d'un calque dans le corps — C0 point 2, G8 r12.
+- **D175** défaut corrigé : `FLAG_NEW` d'un nœud né dans une version sans ids propres.
+- Estimé, non codé : l'office « rend » / « accepte » (C0, G2b cas 21, une journée), la vérification de l'ordre des opérations (G1b cas 18, une
+  demi-journée), la provenance des liens de profil (G5 cas 24, au prochain changement de format) ; « rendre seulement le calque touché » existe
+  (`render_node`, 0,86 ms contre 0,9 ms pour le fichier entier : le coût de G1b est ailleurs).
