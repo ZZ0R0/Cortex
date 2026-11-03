@@ -2289,7 +2289,9 @@ points ; `g2m` sans règle 5 : moins bien que le c3 partout (ne compile pas 8 �
 Score du réseau + λ · log(U · p(portée)) à la cible d'`ouvrir_sous_tâche` et à la partie lue du fichier, sans réentraînement. CommitPackFT
 dev (`g2m`, λ = 1) : bon endroit 88,1 → 88,8 %, bonne fonction 61,9 → 62,9 % (2 portées par fichier : peu à départager). Cortex `g2m`, λ = 1 :
 bon endroit 38,4 · 44,7 → **42,4 · 45,9 %**, bonne fonction 22,7 · 28,9 → **27,3 · 30,8 %**, faible 84,3 · 86,2 → 89,5 · 84,9 % ; 370 choix
-changés sur 1 876 décisions jugées. Cas : `commit:9de0e41:poc/intellect/sans_modele.py`, le `g2m` ouvrait `evaluer`, avec l'a priori
+changés sur 1 876 décisions jugées ; λ = 3 (retenu sur CommitPackFT dev : bon endroit 179 → 184, bonne fonction 118 → 126 sur 200 fichiers) :
+bon endroit **43,6 · 49,7 %**. Au `g04m` (qui allait déjà au bon endroit 8 fois sur 10), λ = 1 fait PERDRE 3 points de bon endroit et 2 à 10 de
+bonne fonction (un choix sur trois changé). Cas : `commit:9de0e41:poc/intellect/sans_modele.py`, le `g2m` ouvrait `evaluer`, avec l'a priori
 `Repondeur` (la portée de la référence, 7,48 contre 4,25 au tuteur).
 
 ## 28.3 — Les tuteurs exacts de G1 comme masque `✅`

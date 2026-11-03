@@ -33,6 +33,45 @@ de référence est le `c3` du chantier « F2 corrections » (traits `controle`, 
 mesuré sans réseau par son groupe (G1, G1 b, G3). Ici, pour la première fois, trois tuteurs entrent dans la boucle du pilote, chacun derrière
 une option, mesurés séparément.
 
+## 0. Le tableau avant / après (Cortex, 100 commits, 331 fichiers ; dev · test)
+
+Ce qu'il résume est expliqué en §1 à §3 : « ordre » = démonstrations refaites dans l'ordre du tuteur du cas 18 (sans sa règle 5) et réseau
+réentraîné ; « a priori » = score du réseau + λ · log(U · p) du tuteur « où modifier » (λ = 3 pour le `g2m`, réglé sur CommitPackFT dev ;
+λ = 1 pour le `g04m`), sans réentraînement ; « masque » = les règles exactes de G1 (v3) retirent des candidats, sans réentraînement.
+Mêmes réglages de boucle que le c3 (300 s par fichier, contrôle neutre, pytest du commit après la boucle).
+
+| `g04m` (0,50 M) | c3 | + ordre | + a priori λ = 1 | + masque v3 |
+|---|---|---|---|---|
+| pytest verts / 84 · arbre identique / 100 | 0 · 0 | 0 · 0 | 0 · 0 | 0 · 0 |
+| faible | 79,7 · 76,7 % | 83,7 · 86,2 % | 82,0 · 73,6 % | 81,4 · 79,2 % |
+| bon endroit | 78,5 · 81,8 % | 79,1 · 78,6 % | 75,6 · 78,6 % | 77,9 · 81,1 % |
+| bonne fonction | 55,8 · 54,7 % | 44,2 · 47,2 % | 45,9 · 52,8 % | 55,2 · 56,6 % |
+| ne compile pas (somme) | 61 | **38** | 54 | **53** |
+| lit un nom non lié (somme) | 111 | 123 | 91 | **76** |
+| refusées | 0 | 0 | 0 | 0 |
+| ms par pas (médiane dev · test) | 21,5 · 22,5 | 20,9 · 22,4 | 21,4 · 20,8 | 22,1 · 23,8 |
+
+| `g2m` (2,19 M) | c3 | + ordre | + a priori λ = 3 | + masque v3 |
+|---|---|---|---|---|
+| pytest verts / 84 · arbre identique / 100 | 0 · 0 | 0 · 0 | 0 · 0 | 0 · 0 |
+| faible | 84,3 · 86,2 % | 64,5 · 62,3 % | 87,8 · 85,5 % | 84,3 · 85,5 % |
+| bon endroit | 38,4 · 44,7 % | 39,0 · 48,4 % | **43,6 · 49,7 %** | 37,8 · 42,8 % |
+| bonne fonction | 22,7 · 28,9 % | 18,6 · 23,9 % | **28,5 · 27,0 %** (λ = 1 : 27,3 · 30,8) | 23,8 · 29,6 % |
+| ne compile pas (somme) | 8 | 52 | 10 | 9 |
+| lit un nom non lié (somme) | 79 | 43 | 88 | **25** |
+| refusées | 0 | 0 | 0 | 0 |
+| ms par pas (médiane dev · test) | 23,5 · 32,7 | 22,1 · 31,5 | 19,7 · 19,6 | 30,2 · 29,1 |
+
+CommitPackFT dev (≤ 40 opérations, 544 fichiers) : a priori `g2m` λ = 1 : bon endroit 88,1 → 88,8 %, bonne fonction 61,9 → 62,9 %, non
+triviaux 4 → 4 (sur 200 fichiers, λ = 3 : bon endroit 179 → 184, bonne fonction 118 → 126, non triviaux 1 → 1) ; masque v3 `g04m` : ne compile
+pas 125 → 109, nom non lié 81 → 50, non triviaux 0 → 0. L'ordre n'est pas mesuré sur CommitPackFT (§4).
+
+**En une phrase par branchement.** L'ordre du tuteur divise par 1,6 les fichiers non compilables du `g04m` mais lui fait perdre 10 points de
+bonne fonction, et dégrade le `g2m` ; l'a priori « où modifier » redonne 4 à 5 points de bon endroit au `g2m` sans rien casser, mais en fait perdre 3 au `g04m` (qui allait déjà au
+bon endroit 8 fois sur 10 : l'a priori y change un choix sur trois) ; le masque exact
+retire un tiers (g04m) à trois quarts (g2m) des lectures de noms non liés et 8 fichiers non compilables sur 61. **Aucun ne fait passer un pytest
+ni un arbre identique** : 0 / 84 et 0 / 100 partout, comme tous les pilotes avant.
+
 ## 1. Branchement 1 — l'ordre d'un commit (G1 b, cas 18)
 
 **De quoi on parle.** Les démonstrations du pilote rejouent les opérations de référence d'un commit (`créer`, `lier`, `remplacer`…) par le
@@ -143,6 +182,11 @@ modifier_portée #3713 partie=evaluer` (la mauvaise fonction). λ = 1 : `lire #2
 partie=Repondeur` — le bon endroit ; ce qui y est écrit ensuite ne touche toujours pas les lignes que la référence change (bonne fonction
 fausse).
 
+**Le `g04m`, λ = 1** (λ = 3 non mesuré au `g04m`, faute de temps) : bon endroit 78,5 · 81,8 → 75,6 · 78,6 %, bonne fonction 55,8 · 54,7 → 45,9 ·
+52,8 %, faible 79,7 · 76,7 → 82,0 · 73,6 %, ne compile pas 61 → 54, nom non lié 111 → 91 ; **3 831 choix changés sur 11 702 décisions jugées
+(33 %, contre 20 % au `g2m`)** : les scores du `g04m` sont moins tranchés, l'a priori l'emporte plus souvent, et là où le réseau allait déjà au
+bon endroit, le tuteur (36 % en tête sur Cortex) l'en détourne.
+
 **Lecture.** L'a priori fait ce qu'on lui demande là où le réseau hésite : +4 à +5 points de bon endroit au `g2m` sur Cortex, sans rien
 casser, et +2 à +4 points sur CommitPackFT dev. Il ne rattrape pas le `g04m` c3 (78,5 · 81,8 %) : le tuteur seul met une portée de la
 référence en tête dans 36 % des fichiers de Cortex, et le réseau garde la main (370 choix changés sur 1 876). Le pas suivant décidé par la
@@ -246,3 +290,41 @@ et « ne compile pas » ne baisse que de 61 à 53, parce que chaque forme d'erre
 déclenché que sur des fichiers où le pilote avait ajouté un paramètre sans savoir réécrire les appels : il a bloqué `rendre fait` jusqu'à la
 borne de 1 500 pas (`commit:8264029:poc/intellect/interface_verifier.py`, 377 blocages, `g2m` v2) — une obligation exacte que le pilote ne
 sait pas tenir devient une boucle.
+
+## 4. Ce qui n'a pas été fait
+
+- **Le score du tuteur « où modifier » comme trait de la ligne d'état, puis un réentraînement** (la seconde moitié du branchement 2) : l'a priori
+  seul gagne 4 à 5 points de bon endroit au `g2m` ; le réentraînement n'est pas fait (temps de la machine chargée : une boucle CommitPackFT dev
+  de 544 fichiers a pris 23 min à 4 ouvriers).
+- **La grille de λ entière sur CommitPackFT dev** : λ = 1 sur les 544 fichiers, λ = 3 sur 200 (comparé sur les mêmes 200) ; pas de λ = 0,5 ni
+  de λ > 3. λ n'a pas été réglé séparément pour le `g04m`.
+- **CommitPackFT test** pour les trois branchements, et CommitPackFT dev pour l'ordre (seul Cortex l'est) : une boucle CommitPackFT dev + test
+  au `g04m` demande ~1 h 30 sous la charge de cette nuit.
+- **L'ordre combiné à l'a priori ou au masque** ; plusieurs graines (une seule par configuration : les écarts de 1 à 3 points sont dans le
+  bruit d'un entraînement à l'autre, §15.9 de PLAN-REFLEXION).
+- Le masque « appels » sans blocage : quand le pilote ne sait pas réécrire les appels, la règle exacte le fait boucler (§3) ; une version qui
+  OUVRE la sous-tâche sur la portée de l'appel au lieu d'interdire `rendre fait` n'est pas écrite.
+- Les 53 fichiers encore non compilables au `g04m` (masque v3) : chaque forme (nom importé pointé dans un `from … import`, `try` dont le
+  gestionnaire est remplacé, commentaire placé comme expression) demanderait sa règle.
+
+## 5. Ce qu'il faut à takalaya
+
+- **Refuser à l'écriture un état qui ne s'analyse plus** : la grammaire de Python n'est pas dans le schéma (la règle `vers` du rôle `nom`
+  admet 24 types d'expression, celle de `cible` aussi ; un `nom_importé` admet un chemin pointé dans un `from … import`). Une règle-nœud par
+  place (« le `nom` d'une `fonction` est un `nom` », « une `cible` d'affectation est un nom, un attribut, un indice, un n-uplet, une liste,
+  un étoilé », « un `littéral` sous une `chaîne_formatée` est un segment ») rendrait ces exclusions exactes dans le masque de l'environnement,
+  au lieu des règles Python de `MasqueG1`.
+- **`au_moins` dans les règles-nœuds** (un corps a au moins une instruction, un `essai` au moins un gestionnaire ou un `finalement`) : la règle
+  `bloc` le fait en Python sur `délier` seulement ; `remplacer` d'une instruction entière y échappe.
+- **Les arêtes `appelle` vers une fonction du fichier depuis la version** (pour le masque « appels ») : `sources_in_family(f, …, appelle)` ne
+  voit que la base ; un appel que la version a déjà réécrit se reconnaît par les étapes, pas par takalaya.
+- Pour l'ordre du cas 18 dans le pilote : une règle de version « une lecture d'un nom que rien ne lie dans la version » (G1 b §7) dirait à
+  l'écriture ce que la mesure « lit un nom non lié » dit après coup.
+
+## 6. Commits (dépôt Cortex)
+
+- `4fd4fc8` — `code_tuteurs.py` (les trois branchements), crochets `--ordre-tuteur`, `--masque`, `--priori-lambda`, mesures « ne compile pas »
+  et « lit un nom non lié », 3 tests, rapport ouvert.
+- `02e2419` — l'ordre sans la règle 5 (`ordonner_sans_regle_5`), test.
+- `9ebde34`, `500fa97`, `2addd3f`, `0e9b7e2` — le masque v2 puis v3 ; « appels » sur une augmentation seulement ; `lié` sans les noms spéciaux.
+- `4885f97`, `020cc88`, `7111020`, `b44bf25` — rapport et PLAN-REFLEXION §28.
