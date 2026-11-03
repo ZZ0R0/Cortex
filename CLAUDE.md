@@ -670,6 +670,12 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    granularité, recherche guidée par l'exécution, connaissance composée, distillation de la recherche, vérification par accord ; la taille
    n'en est pas un). Agent d'assemblage lancé à 20 h 30 (`systeme.py`, réglage sur MBPP validation, mesure finale sur MBPP test entier à
    1 000 programmes au juge strict après 22 h 30, contre la base d'I2 = 46) ; I5, I6, I2, C6 doivent pousser une version utilisable avant 22 h 30.
+   **P5 fait, la réflexion par essais (3 novembre, 20 h 45 ; `2026-11-02-plan-intelligence-p5-reflexion-essais.md`, PLAN-REFLEXION §25 ;
+   modèle retenu `pilote-essais-v5-g2m-aucun.pt`)** : corrections (a) pas de l'essai faux hors de la perte, (a') l'essai faux note sa valeur
+   fausse, (b) fait `essai_raté` + masque, (c) « fait » seulement après un test vert, (d) `noeud inexistant` traité. **Réparation 154 → 180 /
+   673 (26,7 %, cible > 40 % non atteinte)**, seconds essais identiques 118 → 2, 51 réussites après un essai raté ; faute 41 / 82 (cible 60),
+   ordre 1 / 15, les 367 309 (F3 314) ; 357 réparations vont à la borne de 1 500 pas (ne sait pas s'arrêter). Mesures arrêtées à 20 h 45
+   (méthode « une passe »).
    **À FAIRE, liste tenue par l'assistant (3 novembre)** : (1) C6, la boucle d'auto-amélioration (décidée, PLAN-CODE-CONTRAINTES), dès que
    C4c rend la main ; (2) installer dans le `.venv` le module takalaya D155–D175 (construit, non installé) à un point où rien ne lit les
    bases, puis pytest et banc 28 559 ; (3) brancher les lectures D160–D175 dans les tuteurs (rapport `2026-11-03-takalaya-lectures-tuteurs.md`
