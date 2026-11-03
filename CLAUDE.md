@@ -560,6 +560,14 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    sépare) ; déjà essayé : P5 g04m refait un essai raté dans 322 tâches, dont 315 échouent. Négatifs : l'intention du test (noms français,
    code anglais), le raisonnement à rebours (les mutations agissent par le contrôle). Incident 00 h 48 : pytest à 25 Go (lecteur V2) arrêté par
    l'agent ; règles ajoutées (fichiers de tests à modèles exclus, `RLIMIT_AS` 12 Go, attente < 10 Go).
+   **takalaya D160–D175 faits (3 novembre ; takalaya 804c30a, ec0ea39 ; Cortex e393cdd ; `2026-11-03-takalaya-lectures-tuteurs.md`, SPECS
+   partie 28, PLAN-TUTEUR §8 ; `code/src/tutors.rs` ; 234 tests, Python 22 / 22 ; format inchangé, `2wiki-contextes` resauvée identique)** :
+   56 demandes des tuteurs recensées (25 servies, 11 déjà couvertes, 16 côté Cortex, 4 estimées). D160 `callers` lit aussi les liens comptés
+   `appelle` (226 appelants en 35 µs, avant 0) ; D161 `source_of` ; D162 vérifié (natifs complets) ; D163 `find_in` ; D164 `links_top` (41 µs
+   contre 2 168 en Python) ; D165 `name_uses` ; D166 `unread_names` ; D167 `form_place_values_where` ; D168 `sequence_form_key` ; D169 clé de
+   nom souple ; D170 couverture des tests en liens `exécute` + Ochiai ; D171 `version_write_key` (essais identiques) ; D172 `relation_values` ;
+   D173 `attached_values` ; D174 `structure_parents` ; D175 défaut `FLAG_NEW` corrigé. **Module dist (sha256 1d487d74…) NON installé** ; après
+   installation `callers` change de comportement pour `poc/`. Branchement côté Cortex non fait.
    C0 + C1 quand le type est connu (35–47 % des cas) : attestés puis type 43,8 / 79,9 / 87,8 % (type seul sans ordre 4,2 / 20,1 / 58,8).
    **M1 et M2 mesurés
    (`2026-11-01-mesures-couverture-familles.md`, `poc/mesures/couverture_code.py`, `familles_commits.py`, 9 tests)** : valeurs neuves
