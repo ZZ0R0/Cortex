@@ -332,7 +332,7 @@ class Solveur:
 
     def _coupe(self, sorte: str, options: list[Option]) -> list[tuple]:
         n = self.coupes[sorte]
-        if self.ordre == "grammaire":
+        if self.ordre != "tuteurs":
             options = sorted(options, key=lambda o: hashlib.blake2b(repr(o.valeur).encode(), digest_size=4).digest())[:n]
             return [(o.valeur, -math.log(len(options)), i + 1) for i, o in enumerate(options)] if options else []
         options = options[:n]
@@ -434,7 +434,7 @@ class Solveur:
             recepteur = self._expr(self.rendre_expr(t.ref, e.remplis))
             types = T.types_de(recepteur, e.portee)[0] if recepteur is not None else frozenset()
             brut = T.attributs(recepteur, e.portee, types)
-            if self.ordre == "grammaire":
+            if self.ordre != "tuteurs":
                 membres = set()
                 for ty in types:
                     membres |= set(T.T.membres(ty)) if not ty.startswith("module:") else set(T.G.attributs_de_module.get(ty[7:], {}))
@@ -457,7 +457,7 @@ class Solveur:
         raise ValueError(t.sorte)
 
     def _noms(self, site: str, portee: Portee) -> list[Option]:
-        if self.ordre == "grammaire":
+        if self.ordre != "tuteurs":
             from code_sachable.gabarits import NATIFS
             from code_sachable.listes import NATIFS_INTERDITS
             noms = [v.nom for v in portee.variables] + sorted(n for n in NATIFS if n not in NATIFS_INTERDITS)
@@ -724,6 +724,38 @@ class Solveur:
                     return
             lot.clear()
 
+        if self.ordre == "hasard":
+            # sans ordre, au hasard : une descente tire chaque choix uniformément dans la liste de la grammaire (graine = la tâche)
+            import random
+            rng = random.Random(tache["id"])
+            descentes = 0
+            while trouve is None and essayes + len(lot) < self.budget and descentes < 50 * self.budget \
+                    and time.perf_counter() - t0 < self.temps_max:
+                descentes += 1
+                e = e0
+                while e is not None and e.pile:
+                    opts = e.options if e.options is not None else self.options(e)
+                    if not opts:
+                        e = None
+                        break
+                    valeur, logp, rg = opts[rng.randrange(len(opts))]
+                    pops += 1
+                    e = self.appliquer(e, valeur, logp, rg, len(opts))
+                    if e is not None:
+                        e = self.avancer(e)
+                if e is None:
+                    continue
+                try:
+                    prog = ast.unparse(ast.parse(self.rendre(e))) + "\n"
+                except SyntaxError:
+                    invalides += 1
+                    continue
+                if prog not in vus:
+                    vus.add(prog)
+                    lot.append((prog, e))
+                    if len(lot) >= LOT:
+                        tester_lot()
+            file = []
         while file and trouve is None and essayes + len(lot) < self.budget and pops < POPS_MAX \
                 and time.perf_counter() - t0 < self.temps_max:
             _, _, e, i = heapq.heappop(file)
@@ -784,7 +816,7 @@ def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--jeu", default="mbpp-full")
     p.add_argument("--cote", default="test")
-    p.add_argument("--ordre", default="tuteurs", choices=("tuteurs", "grammaire"))
+    p.add_argument("--ordre", default="tuteurs", choices=("tuteurs", "grammaire", "hasard"))
     p.add_argument("--variante", default="corpus+demande+mbpp-train")
     p.add_argument("--budget", type=int, default=10_000)
     p.add_argument("--temps", type=float, default=90.0)

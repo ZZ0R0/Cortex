@@ -93,7 +93,18 @@ pointage. P3-b : la forme du corrigé est parmi 28 candidats pour 79,7 % des tro
   au plus 2 pas 28,3 % (∞), au plus 8 pas 71,5 %. HumanEval 84,1 / 67,1 / 11,6 %. Ce qui manque à N = ∞ : un littéral 54 fois sur 62
   (expressions régulières, `3.1415`) ; à N = 20 : le gabarit (153) et l'instruction (146). Jeux sachables :
   `poc/data/connaissance/c2c3/sachable-<variante>-<jeu>.json` (MBPP test : 99 à N = 20, 348 à N = 100, 437 à N = ∞).
-- **C3 — solveur sans réseau** (proposé) : énumération ordonnée par les successions, filtrée par les tests. Borne + démonstrations.
+  **Protocoles** (après le constat de G4b) : A = les 3 assertions de MBPP visibles (protocole de MBPP ; aucun littéral des tests juges
+  dans la spécification, vérifié 0 / 974), B = la première seule visible ; sous B, MBPP test 85,6 / 67,9 / 19,0 % (A 87,6 / 69,7 / 19,8).
+- **C3 — solveur sans réseau** (FAIT le 3 novembre, même rapport) : énumération ordonnée par les successions, filtrée par les tests.
+  Borne + démonstrations. **Résultat** : meilleur d'abord paresseux dans les listes des tuteurs coupées (instruction 10, gabarit 10,
+  nom 8…), 524 programmes / s dans le bac. **MBPP test (499), protocole A, vert aux 3 assertions à 10 / 100 / 1 000 / 10 000 essais :
+  10 / 19 / 38 / 73 ; justes par différence (programme et référence comparés sur des entrées voisines) 10 / 16 / 27 / 38 (7,6 %)** —
+  34 des 73 verts sont dégénérés (`return x // 383` passe `is_woodall`). Sans ordre (mêmes sortes de choix, listes de la grammaire,
+  scores égaux) : 0 programme complet en 600 000 expansions sur les 50 premières tâches, et au hasard dans les mêmes listes 0 vert (96
+  programmes par tâche en 30 s) ; tuteurs : 10 verts, 7 justes (2 dès 100 essais). Protocole B
+  (150 tâches) : 122 verts à l'assertion visible, 13 justes aux assertions qui jugent (A : 19 justes par différence). Démonstrations
+  (MBPP train, comptes du domaine refaits sans la tâche) : 62 vertes, 23 justes
+  (`poc/data/connaissance/c2c3/demonstrations-mbpp-full-train[-justes].jsonl`), corps d'1 ou 2 instructions.
 - **C4 — marcheur sur le code** (proposé) : le réseau de 2Wiki / du pilote sur ces listes ; imitation puis récompense par les tests ;
   mesure MBPP test contre le témoin texte de même taille.
 - **C5 — branchement dans le pilote** (proposé) : les 367, les commits simples, les trous de P3-b (squelette deviné 43–47 % aujourd'hui).

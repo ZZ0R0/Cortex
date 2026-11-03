@@ -265,4 +265,172 @@ des assertions 2 et 3 ne servaient à aucune solution exprimable). Jeu du corpus
 
 ## 3. Le solveur sans réseau (C3)
 
-(rempli à la fin des exécutions)
+### 3.1 Comment il cherche
+
+Le solveur (`solveur.py`) écrit la fonction choix par choix, avec les mêmes sortes de choix que la couverture : forme de l'instruction
+(C0), gabarit d'expression (ou étage), noms, attributs (C0 + C1), littéraux, mots-clés, opérateur augmenté, module importé, fin de bloc.
+Chaque liste est **coupée** à ses N premières options (instruction 10, gabarit 10, nom 8, attribut 8, littéral 8, mot-clé 4) et le score
+d'une option est sa part dans la liste coupée. Un état partiel garde la pile des trous à remplir dans l'ordre d'évaluation (la source
+d'une compréhension avant sa variable, l'objet avant son attribut) et la portée (ce qui est lié, avec les types connus). La recherche est
+**meilleur d'abord** sur la somme des log-scores, paresseuse (l'option i + 1 d'un état n'entre dans la file qu'au moment où l'option i en
+sort) : les programmes complets sortent exactement par score décroissant. Chaque programme complet et nouveau est exécuté avec les tests
+qui filtrent, par lots de 64, dans le bac ; on s'arrête au premier vert. Bornes : 6 instructions, 2 blocs imbriqués, 2 étages par
+expression, 10 000 programmes, 60 s par tâche. Un programme avec une instruction sans effet (docstring, `pass`) n'est pas proposé.
+Débit mesuré : **524 programmes essayés par seconde** (génération + exécution), 16 s par tâche non résolue.
+
+**Le budget** est le nombre de programmes complets distincts essayés avant le premier vert (10, 100, 1 000, 10 000).
+
+**Le juge.** Un programme qui passe les tests qui filtrent peut être dégénéré. Cas réel (MBPP 20, `is_woodall`, tests
+`is_woodall(383) == True`, `(254) == False`, `(200) == False`) : le solveur trouve en 443 essais `v1 = x // 383` puis `return v1`, qui
+rend 1, 0, 0 — égaux à True, False, False pour Python. Deux juges : (1) les tests qui jugent selon le protocole (§1.2) ; (2) **le juge par
+différence** (`juge.py`) : le programme et la référence sont exécutés sur des entrées voisines de celles des tests visibles (un argument
+changé à la fois : un entier k → k − 1, k + 1, 2k, 0, k + 7 ; une chaîne retournée, doublée… ; 9 à 40 entrées) ; « juste par
+différence » quand le programme rend la même valeur que la référence sur toutes (au moins 3 comparées). `is_woodall(384)` : la
+référence rend False, `384 // 383` rend 1 → dégénéré. Le juge par différence n'est pas une preuve : `maximum_Sum` (MBPP 23) trouvé sous
+la forme `sum(max(list1))` — le max lexicographique des sous-listes — passe toutes les entrées voisines mais n'est pas juste en général.
+
+### 3.2 Chiffres bruts
+
+**MBPP full test, protocole A (les 3 assertions filtrent), variante principale, 499 tâches.** Lecture de la colonne 1 000 : 38 tâches ont
+un programme vert parmi les 1 000 premiers essayés ; 27 de ces programmes sont justes par différence.
+
+| | budget 10 | 100 | 1 000 | 10 000 |
+|---|---|---|---|---|
+| vert aux 3 assertions | 10 | 19 | 38 | **73** (14,6 %) |
+| juste par différence | 10 | 16 | 27 | **38** (7,6 %) |
+
+Les 73 verts : 38 justes par différence, 34 dégénérés, 1 indécidable. Seuls 2 des 73 avaient des assertions « challenge » (1 verte).
+Médiane : 2,3 s pour une tâche résolue. Par jeu sachable (§2.2) : sur les 99 tâches exprimables à N = 20, 29 vertes / 20 justes ; sur les
+348 exprimables à N = 100, 60 / 35 ; sur les 437 exprimables à N = ∞, 68 / 35 ; sur les 62 non exprimables, 5 vertes / 3 justes (une
+autre solution que la référence, plus courte : `sorted(nums)` pour « pancake sort »).
+
+**Avec et sans l'ordre des tuteurs** (les 50 premières tâches de MBPP test ; mêmes sortes de choix ; « grammaire » = les listes de ce que
+la grammaire et la portée permettent — formes attestées à la place, tous les noms visibles et natifs, tous les membres du type —, 60 à
+200 options par liste, scores égaux) :
+
+| ordre | vert à 10 / 100 / 1 000 / 10 000 | juste par différence à 10 000 | programmes complets produits |
+|---|---|---|---|
+| tuteurs (meilleur d'abord) | 1 / 2 / 5 / 10 | 7 | 10 000 par tâche en 16 s |
+| grammaire, meilleur d'abord | 0 / 0 / 0 / 0 | 0 | **0** : 600 000 expansions sans un seul programme complet |
+| grammaire, au hasard (30 s par tâche) | 0 / 0 / — / — (au plus 122 programmes) | 0 | 96 par tâche en médiane (69 à 122) en 30 s ; 1 731 descentes rendent un texte invalide |
+
+Avec des scores égaux, la recherche meilleur d'abord devient une recherche en largeur : tous les états à 3 choix (60³ = 216 000) passent
+avant le premier programme complet, qui en demande au moins 5. Le tirage au hasard dans les mêmes listes produit des programmes, mais la
+plupart des descentes meurent (un trou sans option : un littéral d'une sorte absente, un nom non lié).
+
+**Protocole B** (la première assertion seule filtre ; les assertions 2, 3 et les « challenge » jugent), les 150 premières tâches de MBPP
+test, comparées au protocole A sur les mêmes tâches :
+
+| | budget 10 | 100 | 1 000 | 10 000 |
+|---|---|---|---|---|
+| A : vert aux 3 assertions | 4 | 7 | 16 | 27 |
+| A : juste par différence | 4 | 7 | 12 | 19 |
+| B : vert à la première assertion | 11 | 44 | 89 | 122 |
+| B : vert aussi aux assertions qui jugent | 4 | 7 | 10 | **13** |
+| B : juste par différence | 4 | 8 | 12 | 15 |
+
+Sous B, le premier programme qui passe la première assertion est le plus souvent une constante gardée par une condition triviale
+(`if h is not None: return 240` pour `find_Volume`) : les littéraux de l'unique assertion visible sont dans la liste et le chemin est
+court. 122 verts à l'assertion visible, 13 justes aux assertions qui jugent. Sous A, la même recherche trouve 19 programmes justes par
+différence sur ces 150 tâches : **avec une seule assertion visible, le solveur perd un tiers de ses justes, parce qu'il s'arrête sur la
+première constante qui passe.**
+
+### 3.3 Deux cas concrets
+
+**Une tâche résolue — MBPP 12, « sort a given matrix in ascending order according to the sum of its rows », `def sort_matrix(M):`.**
+Programme trouvé au 784ᵉ essai, `return sorted(M, key=sum)` (la référence écrit `result = sorted(M, key=sum)` puis `return result`).
+Le chemin, avec pour chaque choix son rang dans la liste offerte et la taille de la liste coupée :
+
+1. instruction `renvoi{valeur:appel}` : rang 3 / 10 (devant : `affectation{cible:nom,valeur:appel}` et
+   `affectation{cible:nom,valeur:littéral}` ; la docstring, première au corpus, est retirée comme instruction sans effet) ;
+2. gabarit de la valeur à `Return.value`, racine `Call` : `Call(func=Name,args=Name,keywords=keyword(value=Name))` (« ⟨nom⟩(⟨nom⟩,
+   ⟨mot-clé⟩=⟨nom⟩) ») : rang 7 / 10 ;
+3. le nom appelé à `Call.func` : `sorted`, rang 2 / 8 (le mot « sort » de l'énoncé et du nom `sort_matrix` le fait monter) ;
+4. l'argument : `M`, rang 1 / 8 (le paramètre) ;
+5. le mot-clé de `sorted` : `key`, rang 1 / 4 (comptés : `key` puis `reverse`) ;
+6. la valeur du mot-clé à `keyword.value` : `sum`, rang 3 / 8 ;
+7. la fin du corps : `⟨fin⟩`, rang 1 / 10 (permise : un `return` avec valeur est écrit).
+
+Log-score −10,03 ; 783 programmes de score plus haut ont été essayés avant, dont `return sorted(M)` : vert aux deux premières assertions
+(l'ordre lexicographique y coïncide avec l'ordre des sommes), rouge à la troisième (`[[5,8,9],[6,4,3],[2,1,4]]`). C'est ce programme que le
+protocole B rend au 2ᵉ essai.
+
+**Une tâche non résolue — MBPP 14, « find the volume of a triangular prism », `def find_Volume(l,b,h):`, référence
+`return ((l * b * h) / 2)`.** La tâche est exprimable à N = 20 (§2.3), mais pas trouvée en 10 000 programmes. Ce qui manque : le gabarit
+entier de `(l*b*h)/2` n'est pas compté (il n'est pas dans la table de la place `Return.value`) ; il faut passer par l'étage
+`BinOp[/](left=?,right=?)` (score 0,1 × part de l'étage), puis un gabarit pour `l*b*h` à la place `BinOp.left`, puis le littéral `2` (rang
+4 / 8), et l'instruction `renvoi{valeur:opération_binaire}` est au rang 9 / 10. Chaque passage par un étage coûte un facteur ~10 au
+score : plus de 10 000 programmes de deux instructions plus probables passent avant. Sous B, le solveur rend `if h is not None: return 240`
+(la constante du test visible) au 2 227ᵉ essai — dégénéré.
+
+### 3.4 Les démonstrations (pour C4)
+
+Le solveur a été lancé sur les 372 tâches de MBPP train (références vertes), protocole A, avec les comptes de MBPP train **refaits sans
+la tâche résolue** (`--sans-la-tache` : sinon sa propre solution est dans les comptes) ; sans ces comptes du tout, il en trouvait 2 sur
+les 50 premières, avec eux 5. Résultat : vert à 10 / 100 / 1 000 / 10 000 essais : **10 / 22 / 39 / 62** ; justes par différence
+8 / 15 / 20 / **23** (36 dégénérés, 3 indécidables). Fichiers : `poc/data/connaissance/c2c3/demonstrations-mbpp-full-train.jsonl`
+(les 62, chacune avec son verdict) et `demonstrations-mbpp-full-train-justes.jsonl` (les 23 justes). Une démonstration = l'énoncé, la
+signature, les tests, le programme, et le chemin des choix : à chaque pas, la sorte du trou, l'option prise, son rang dans la liste
+offerte et la taille de la liste. Exemple (MBPP 624, « convert the given string to upper case », 23ᵉ essai) :
+`renvoi{valeur:appel}` 3 / 10 → `Call(func=Attribute(value=Name))` 6 / 10 → `string` 1 / 8 → `upper` 1 / 8 → `⟨fin⟩` 1 / 10, soit
+`return string.upper()`. Les 23 justes ont 1 instruction (17) ou 2 (6), 5 choix en médiane (5 à 12) ; 98 de leurs 154 choix sont au rang
+1. Le juge par différence en laisse passer deux douteux (MBPP 899 `if n is not None: return True`, MBPP 900
+`string.startswith('5-2345861')` : la référence rend la même valeur sur toutes les entrées voisines). **C'est peu pour entraîner C4** :
+les démonstrations par recherche ne couvrent que les corps d'une ou deux instructions ; les autres viendront des solutions de référence
+rejouées choix par choix (la couverture de C2 donne ce chemin pour 80,6 % des tâches de train avec les seuls comptes du corpus).
+
+### 3.5 Lecture
+
+1. **L'ordre des tuteurs est ce qui rend la recherche possible.** Sans ordre, la même grammaire ne produit pas un programme complet en
+   600 000 expansions, et tirée au hasard dans les mêmes listes elle ne trouve rien en 30 s par tâche ; avec l'ordre, 10 000 programmes en 16 s et 38 tâches justes sur 499 (7,6 %), dont 10 au premier lot de 10.
+2. **Le solveur est très en dessous du plafond.** 437 tâches sont faites de choix offerts, 348 avec des choix tous dans les 100 premiers ;
+   il en résout justement 35. Une solution compte ~17 choix : même à 10 options par liste, le nombre de programmes possibles est très au-delà
+   de 10 000. C'est exactement la place du réseau (C4) : choisir dans la liste là où le compte ne départage pas.
+3. **Les tests visibles ne suffisent pas à juger** : la moitié des programmes verts sous A (34 / 73) sont dégénérés ; sous B, 109 sur 122.
+   Un solveur sans réseau prend le premier programme qui passe ; les constantes de la spécification sont dans la liste des littéraux, donc
+   les programmes-constantes sont courts et probables. Pour C4, les démonstrations ne gardent que les programmes justes par différence, et
+   la récompense doit venir d'assertions que le filtre n'a pas vues.
+
+## 4. Ce qui n'est pas fait
+
+- **Le solveur sur HumanEval et sur le jeu du corpus** : non lancé (temps de calcul ; la couverture, elle, est mesurée).
+- **La comparaison sans ordre à budget égal sur les 499 tâches** : faite sur les 50 premières (meilleur d'abord sans ordre et tirage au
+  hasard) ; le protocole B sur les 150 premières seulement.
+- **Les gabarits ne sont pas rangés dans takalaya** : comptés par `ast` dans un `pickle` (`gabarits.pkl`, 15 Mo) ; la forme courte est
+  identique à celle de C0 (vérifié), mais les gabarits entiers ne sont pas les formes de l'index D138 (P3-b `code_trous_formes.py` lit des
+  formes de takalaya ; je ne l'ai pas branché : ses formes sont celles des trous, pas des instructions de premier niveau).
+- **C1 n'a pas de lien « membre de module »** : `cmath.phase` existe dans `types.rkyv` mais la liste des attributs d'un module ne lit que
+  les attributs comptés (cas 2 du §2.3).
+- **Les types génériques** (`list[int]`) : le type d'élément vient des entrées des tests pour les paramètres, pas des annotations.
+- **Le juge par différence** ne prouve rien : deux faux « justes » repérés à la lecture (MBPP 23, 899).
+- **Le jeu du corpus** est petit (255) et presque tout côté train (248) : pas une mesure, un jeu d'entraînement.
+- **Le tirage au hasard** est lent (≈ 2 programmes complets / s : la plupart des descentes meurent sur un trou sans option).
+
+## 5. À takalaya
+
+1. **Ranger les gabarits comme des formes comptées par place** : un composé `gabarit{place, racine}` et des liens comptés vers les formes,
+   comme les successions de C0 — et une lecture « les k formes les plus comptées à cette place dont la racine est de tel type » (le tri et
+   le filtre sur la racine sont en Python aujourd'hui).
+2. **Un lien « membre de » pour les modules dans le calque des types** (`cmath.phase →membre_de→ module:cmath`).
+3. **Le solveur passe environ un quart de son temps (profil sur MBPP 11, 3 000 programmes : `appliquer` 2,7 s sur 10,3 s) à fabriquer
+   et recopier des états partiels** (dictionnaire des trous remplis, pile, portée) : une version de
+   takalaya par état partiel (D149 : `open_version` 208 ns, rembobiner) remplacerait la copie, et la portée viendrait de
+   `version_visible_names`.
+
+## 6. Fichiers, commandes, commits
+
+- Code : `poc/code_sachable/` — `bac.py` + `fils_bac.py` (exécution isolée), `taches.py` (tâches, protocoles A / B), `corpus_io.py`
+  (jeu du corpus), `gabarits.py` (comptes par `ast`), `listes.py` (les tuteurs), `couverture.py` (C2), `solveur.py` (C3), `juge.py`.
+- Commandes (depuis `poc/`) : `../.venv/bin/python jeux/telecharger.py mbpp humaneval` ; `./lancer.sh ../.venv/bin/python -m
+  code_sachable.taches` (vérifie les références, 1 min) ; `… -m code_sachable.corpus_io` (107 s) ; `… -m code_sachable.gabarits
+  --ouvriers 2` (92 s) ; `… -m code_sachable.couverture [--protocole B]` (1 min les 3 variantes × 4 jeux) ; `… -m code_sachable.solveur
+  --jeu mbpp-full --cote test --ordre tuteurs|grammaire|hasard [--protocole B] [--limite N]` (16 s par tâche non résolue) ;
+  `… --cote train --sans-la-tache` (démonstrations) ; `… -m code_sachable.juge <résultats>.jsonl [--demonstrations …]`.
+- Données : `poc/data/jeux/mbpp/`, `poc/data/jeux/humaneval/` ; `poc/data/connaissance/c2c3/` — `taches-*.jsonl`, `gabarits*.pkl`,
+  `couverture-*.jsonl`, `couverture[-B].bilan.json`, `sachable-*.json`, `solveur-*.jsonl` (+ `.bilan.json`, `.juge.json`),
+  `demonstrations-mbpp-full-train[-justes].jsonl`.
+- Tests : `cd poc && ../.venv/bin/python -m pytest tests -q -k "sachable or solveur or connaissance"` → 27 verts (7 C2, 3 C3, les autres
+  de C0 / C1 / P2).
+- Commits : 0c6cf60 (C2 pas 1 : jeux, bac, tâches), 5357b3d (C2 pas 2 : jeu du corpus, gabarits), b88cf45 (C2 pas 3 et C3 : listes,
+  couverture, solveur), 8278a61 (rapport C2), 4cf65b1 (protocoles A / B), 37c529b (juge par différence, démonstrations sans la tâche),
+  f197243 (rapport : protocoles), puis celui de ce rapport (C3, ordre au hasard).
