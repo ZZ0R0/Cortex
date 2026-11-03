@@ -187,6 +187,45 @@ def gabarits_de_ligne(taches_min: int = 2) -> GabaritsDeLigne:
     return _GAB[0]
 
 
+def couverture(cote: str = "validation") -> dict:
+    """Combien d'instructions des références d'un côté de MBPP (dérivations de C4 ; jamais le côté qui a servi à compter) ont leur
+    gabarit de ligne dans la table, et combien de choix il économise : choix de la dérivation − (1 + trous). Lecture seule."""
+    G = gabarits_de_ligne()
+    index = {(g["place"], tuple(g["entrees"])): g for gs in G.par_place.values() for g in gs}
+    rang_place = {g["id"]: i + 1 for gs in G.par_place.values() for i, g in enumerate(gs)}
+    n_ins = n_ok = 0
+    eco = 0
+    choix_tot = 0
+    taches = Counter()
+    rangs = []
+    exemples = []
+    for ligne in (DEMOS / SOURCES[0]).open(encoding="utf-8"):
+        d = json.loads(ligne)
+        if d.get("cote") != cote or not d.get("pas"):
+            continue
+        pas = [(p["sorte"], p["site"], p["options"][p["cible"]][0]) for p in d["pas"]]
+        choix_tot += len(pas)
+        for i, j, dp, place in instructions_d_une_derivation(pas):
+            if j >= len(pas) and not d.get("ok"):
+                continue
+            n_ins += 1
+            cle = (place, tuple(entree_de_gabarit(s, v) for s, _, v in pas[i:j]))
+            g = index.get(cle)
+            if g is None:
+                continue
+            n_ok += 1
+            taches[d["id"]] += 1
+            eco += (j - i) - (1 + g["trous"])
+            rangs.append(rang_place[g["id"]])
+            if len(exemples) < 5 and g["fixes"] >= 6:
+                exemples.append((d["id"], g["id"], " ".join(v if v != TROU else "_" for _, v in g["entrees"])))
+    rangs.sort()
+    return {"côté": cote, "instructions": n_ins, "dont le gabarit est dans la table": n_ok, "tâches touchées": len(taches),
+            "choix des dérivations": choix_tot, "choix économisés (si chaque gabarit est pris)": eco,
+            "rang du gabarit dans sa place (médiane)": rangs[len(rangs) // 2] if rangs else None,
+            "dans les 8 premiers de sa place": sum(1 for r in rangs if r <= 8), "exemples": exemples}
+
+
 # ═══════════════════════════════ le solveur I5 ═══════════════════════════════
 
 def solveur_i5(T, budget: int = 10_000, temps_max: float = 90.0, lignes: bool = True, compositions: int = 0, effets: int = 0,
@@ -275,7 +314,7 @@ def solveur_i5(T, budget: int = 10_000, temps_max: float = 90.0, lignes: bool = 
 
 # ═══════════════════════════════ la fumée (MBPP validation, ≤ 20 tâches) ═══════════════════════════════
 
-def fumee(limite: int = 20, budget: int = 1000, temps: float = 30.0, configs: tuple = ("i2", "i5"), journal=print) -> dict:
+def fumee(limite: int = 20, budget: int = 1000, temps: float = 30.0, configs: tuple = ("i2", "i5"), journal=None) -> dict:
     """I2 seul (λ = 4, λ_o = 4) contre I5 (gabarits de ligne + 5 compositions) sur les `limite` premières tâches de MBPP validation :
     premier vert, programmes essayés, juste au juge strict. Pas une mesure : une vérification que la pièce marche."""
     from code_sachable.bac import Bac
@@ -283,6 +322,7 @@ def fumee(limite: int = 20, budget: int = 1000, temps: float = 30.0, configs: tu
     from code_sachable.juge_strict import juger_strict, lire_oracle
     from code_sachable.recherche_valeurs import _borner_memoire, _taches, solveur_valeurs
     _borner_memoire()
+    journal = journal or (lambda m: print(m, flush=True))
     taches = _taches("mbpp-full", "validation", limite)
     T = tuteurs_enonce()
     oracle = lire_oracle("mbpp-full")
@@ -305,7 +345,7 @@ def fumee(limite: int = 20, budget: int = 1000, temps: float = 30.0, configs: tu
                         "secondes": round(sum(r["secondes"] for r in lignes), 1),
                         "programmes": {r["id"]: r.get("programme") for r in lignes if r["resolu"]}}
     DONNEES.mkdir(parents=True, exist_ok=True)
-    (DONNEES / f"fumee-validation-n{limite}-b{budget}.json").write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
+    (DONNEES / f"fumee-validation-n{limite}-b{budget}-{'+'.join(configs)}.json").write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
     return out
 
 
@@ -314,6 +354,7 @@ def main() -> None:
     p = argparse.ArgumentParser()
     sous = p.add_subparsers(dest="commande", required=True)
     sous.add_parser("extraire")
+    sous.add_parser("couverture")
     f = sous.add_parser("fumee")
     f.add_argument("--limite", type=int, default=20)
     f.add_argument("--budget", type=int, default=1000)
@@ -322,6 +363,8 @@ def main() -> None:
     a = p.parse_args()
     if a.commande == "extraire":
         extraire()
+    elif a.commande == "couverture":
+        print(json.dumps(couverture("validation"), ensure_ascii=False, indent=1))
     else:
         r = fumee(a.limite, a.budget, a.temps, tuple(a.configs.split(",")))
         print(json.dumps({k: {x: y for x, y in v.items() if x != "programmes"} for k, v in r.items()}, ensure_ascii=False, indent=1))

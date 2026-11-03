@@ -52,7 +52,8 @@ DONNEES = RACINE / "data" / "raisonnement" / "i5-lignes-compositions"
 CONSTANTES_FIXES = (0, 1, 2, 10, "", " ")
 TEMPS = 6.0          # secondes de recherche dans le fils, par tâche
 CAP_NIVEAU = (0, 4000, 40000)   # valeurs gardées aux coûts 1 et 2
-PAR_EFFETS = 6       # nœuds du milieu essayés dans le calque des effets d'I1 (parcours à deux sauts)
+PAR_EFFETS = 4       # nœuds du milieu essayés dans le calque des effets d'I1 (parcours à deux sauts)
+TEMPS_SAUTS = 2.0    # secondes au plus pour les deux sauts d'une tâche
 CLASSES_MAX = 20     # au-delà, les propositions d'au moins 2 opérations sont retirées (ambiguïté, voir `propositions_de_retour`)
 ACCORD_MIN = 0.5    # … sauf si leur classe (mêmes valeurs sur les entrées tirées) pèse au moins 0,5 (Σ 2^-coût de ses membres)
 
@@ -1013,12 +1014,13 @@ def source_d_une_proposition(texte: str) -> str:
     return texte
 
 
-def deux_sauts(couples: list[tuple], milieux: list[tuple], bac, npar: int, k_saut: int = 5) -> list[Composition]:
+def deux_sauts(couples: list[tuple], milieux: list[tuple], bac, npar: int, k_saut: int = 5, temps_max: float = TEMPS_SAUTS) -> list[Composition]:
     """Le parcours à deux sauts dans le calque des effets d'I1 : A → C → B, où C est une valeur déjà calculée par la montée (une
     opération appliquée aux entrées, exécutée) et C → B une opération du calque des effets (`Effets.operations_pour_couples`, ses 300
     opérations de la bibliothèque), cherchée sur les couples (C et les entrées, sortie). Comme un chemin à deux sauts de 2Wiki dont le nœud
-    du milieu se calcule. Exemple (MBPP 12 sans `key`) : C = `[sum(x) for x in A]`… ; plus utile : C = `A.split()`, puis I1 trouve
-    `collections.Counter(C)` ou `heapq.nlargest(B, C)`.
+    du milieu se calcule. Exemple réel (couples `'b a c'` → `['a', 'b', 'c']`, `'z y'` → `['y', 'z']`, `'m n m'` → `['m', 'm', 'n']`) :
+    C = `A.split()` (coût 1, calculé : `['b', 'a', 'c']`…), puis le calque des effets range `sorted(C)` exact sur les trois couples →
+    `sorted(A.split())`, coût 2.
     `milieux` = [(texte de C en A, B…, coût, valeurs de C sur les couples, proximité)] ; rend les compositions exactes sur tous les
     couples, de coût = coût(C) + 1."""
     from code_sachable.recherche_valeurs import _effets
@@ -1027,7 +1029,11 @@ def deux_sauts(couples: list[tuple], milieux: list[tuple], bac, npar: int, k_sau
         return []
     sortie = []
     lettres = "ABCDEFGH"
+    import time as _t
+    t0 = _t.perf_counter()
     for texte_c, cout_c, valeurs, _prox in milieux:
+        if _t.perf_counter() - t0 > temps_max:
+            break          # chaque requête au calque des effets coûte 0,1 à 3 s selon le nombre d'entrées
         couples2 = [([cv] + list(e), s) for cv, (e, s) in zip(valeurs, couples)]
         try:
             props = E.operations_pour_couples(couples2, k=k_saut, litteraux=[], bac=bac)
@@ -1084,14 +1090,36 @@ def forme_canonique(texte: str) -> str:
 
 def programme_de_composition(c: Composition, parametres: list[str]) -> str | None:
     """Le corps `return <expression>` de la tâche (entrées A, B… → paramètres, variable de compréhension renommée si un paramètre
-    s'appelle `x`, `math` importé) ; None si l'expression ne s'écrit pas."""
-    from code_sachable.recherche_valeurs import programme_d_effet
+    s'appelle `x`, modules importés) ; None si l'expression ne s'écrit pas. Les modules sont lus dans le texte AVANT d'y mettre les
+    paramètres : MBPP 557, `def toggle_string(string)`, `A.swapcase()` → `return string.swapcase()` sans `import string` (qui
+    masquerait le paramètre : c'est ce que fait `recherche_valeurs.programme_d_effet`, qui lit les modules après)."""
+    from code_sachable.recherche_valeurs import MODULES_DES_EFFETS
     noms = [p.lstrip("*") for p in parametres]
     texte = c.texte
+    imports = sorted({m for m in re.findall(r"(?<![\w.])([a-z_]+)\.", texte) if m in MODULES_DES_EFFETS})
+    if any(m in noms for m in imports):
+        return None
     if "x" in noms:
         libre = next(n for n in ("el", "y", "z", "w", "item") if n not in noms)
         texte = re.sub(r"(?<![\w.'\"])x(?![\w'\"])", libre, texte)
-    return programme_d_effet(texte, parametres, [])
+    manque = []
+
+    def entree(m):
+        k = "ABCDEFGH".index(m.group(0))
+        if k >= len(noms):
+            manque.append(k)
+            return m.group(0)
+        return noms[k]
+
+    texte = re.sub(r"(?<![\w.'\"])[A-H](?![\w'\"])", entree, texte)
+    if manque:
+        return None
+    corps = "".join(f"    import {m}\n" for m in imports) + f"    return {texte}\n"
+    try:
+        ast.parse("def f():\n" + corps)
+    except SyntaxError:
+        return None
+    return corps
 
 
 # ═══════════════════════════════ 4. la mesure sur MBPP ═══════════════════════════════
