@@ -305,6 +305,9 @@ class Solveur:
         self.ordre = ordre
         self.budget = budget
         self.temps_max = temps_max
+        # C4c : combien de programmes verts garder avant de s'arrêter (1 = le solveur de C3, arrêt au premier vert ; plus = la
+        # recherche continue jusqu'au budget et rend tous les verts, que le critique de `critique.py` départage)
+        self.verts_max = 1
         self.coupes = COUPES if ordre == "tuteurs" else COUPES_GRAMMAIRE
         self._parse: dict[str, object] = {}
         self._listes: dict = {}            # listes d'instructions et de gabarits, qui ne dépendent pas de la tâche
@@ -714,14 +717,20 @@ class Solveur:
         pops = 0
         invalides = 0
 
+        verts: list = []
+
         def tester_lot() -> None:
             nonlocal trouve, essayes
-            res = bac.tester([p for p, _ in lot], tests_filtre, tache.get("setup", ""), arret_au_premier_vert=True)
+            res = bac.tester([p for p, _ in lot], tests_filtre, tache.get("setup", ""), arret_au_premier_vert=self.verts_max == 1)
             for (p, e), (etat, _) in zip(lot, res):
+                if essayes >= self.budget:
+                    break
                 essayes += 1
                 if etat == "vert":
-                    trouve = (essayes, p, e)
-                    return
+                    verts.append((essayes, p, e))
+                    if len(verts) >= self.verts_max:
+                        trouve = verts[0]
+                        return
             lot.clear()
 
         if self.ordre == "hasard":
@@ -784,8 +793,14 @@ class Solveur:
             pousser(n, 0)
         if trouve is None and lot:
             tester_lot()
+        if trouve is None and verts:
+            trouve = verts[0]
         sortie = {"id": tache["id"], "ordre": self.ordre, "resolu": trouve is not None, "essayes": trouve[0] if trouve else essayes,
                   "secondes": round(time.perf_counter() - t0, 2), "pops": pops, "file": len(file), "invalides": invalides}
+        if self.verts_max > 1:
+            sortie["essayes_total"] = essayes
+            sortie["verts"] = [{"essayes": k, "programme": p, "logp": round(e.logp, 3), "instructions": e.instructions}
+                               for k, p, e in verts]
         if trouve:
             sortie["programme"] = trouve[1]
             sortie["logp"] = round(trouve[2].logp, 3)
