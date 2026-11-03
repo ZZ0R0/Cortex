@@ -1,0 +1,779 @@
+"""C6 de PLAN-CODE-CONTRAINTES (§2.2 de PLAN-RAISONNEMENT) : la boucle d'auto-amélioration (itération d'experts).
+
+À quoi ça sert : le marcheur (réseau de 2,9 M qui range les options des tuteurs à chaque trou) n'a appris que sur les références
+décomposées de MBPP train (278 tâches) et 72 fonctions du corpus. La recherche meilleur d'abord (tuteur de l'énoncé + réseau, λ = 1)
+trouve parfois un programme juste là où la référence ne se décompose pas dans les listes, ou un autre programme juste. Un **tour** :
+1. **chercher** : la recherche tourne sur les tâches d'entraînement (MBPP train ; puis les tâches de la fabrique I4) à budget fixe
+   (1 000 programmes), en mode « tous les verts » (elle ne s'arrête pas au premier programme qui passe les tests visibles, elle en
+   garde jusqu'à 40) ;
+2. **vérifier** : chaque vert passe au juge strict de C4c (≥ 200 entrées tirées, valeur comparée à celle de la référence) ; seuls les
+   JUSTES restent ;
+3. **démontrer** : chaque juste gardé est rejoué choix par choix dans l'environnement du marcheur ; à chaque trou on note la liste
+   offerte et l'indice de l'option prise : c'est une démonstration, au même format que `demonstrations.py` ;
+4. **apprendre** : le marcheur est réentraîné (même réseau, mêmes réglages que `marcheur-code-c4b-enonce-anonyme`) sur les références
+   décomposées PLUS toutes les démonstrations trouvées aux tours 0..k ;
+5. **mesurer** : MBPP test (499 tâches, protocole A), la même recherche à 1 000 programmes avec le réseau du tour, premier vert jugé
+   par le juge strict ; HumanEval en contrôle. Le tour suivant cherche avec ce réseau.
+
+Cas réel (MBPP train 605, « check if the given integer is a prime number ») : la recherche trouve `return num & 1` (vert, faux au juge
+strict : 9 rend 1), puis plus loin un programme juste ; seul le juste devient une démonstration.
+
+Rien de MBPP test n'entre dans l'entraînement : les démonstrations de test du fichier de C4 suite ne servent qu'à la mesure guidée
+(`entrainer.partager` les met à part), les tours ne cherchent que sur train (et la fabrique) ; validation sert à régler.
+
+Commandes (depuis `poc/`, via `./lancer.sh --fils-libres ../.venv/bin/python -m code_sachable.boucle …`) :
+    collecter --tour 0 --cotes train validation --ouvriers 2
+    entrainer --tour 0
+    mesurer --tour 0 --cote test --ouvriers 2           (et --jeu humaneval)
+    courbe
+"""
+
+from __future__ import annotations
+
+import argparse
+import gzip
+import heapq
+import json
+import sys
+import time
+from pathlib import Path
+
+RACINE_POC = Path(__file__).resolve().parent.parent
+if str(RACINE_POC) not in sys.path:
+    sys.path.insert(0, str(RACINE_POC))
+
+from code_sachable.recherche import RechercheReseau  # noqa: E402
+from code_sachable.solveur import LOT  # noqa: E402
+
+DOSSIER = RACINE_POC / "data" / "raisonnement" / "c6-boucle"
+MODELES = RACINE_POC / "data" / "modeles"
+DEMOS_C4B = RACINE_POC / "data" / "connaissance" / "c4b"
+DEMOS_DE_BASE = [str(DEMOS_C4B / "demonstrations-mbpp-full-train+validation+prompt+test.jsonl"),
+                 str(DEMOS_C4B / "demonstrations-corpus-io-train+p3-dev+p3-test.jsonl")]
+MODELE_DE_BASE = "marcheur-code-c4b-enonce-anonyme"      # le réseau de la mesure « 35 justes stricts à 1 000 programmes » (C4c §1.4)
+BORNES_C3 = {"instr_max": 6, "profondeur_max": 2, "etages_max": 2}
+RLIMIT_DATA = 6 * 1024 ** 3
+
+
+def nom_du_modele(tour: int) -> str:
+    """Le réseau qui CHERCHE au tour k : celui de base au tour 0, celui appris au tour k − 1 ensuite."""
+    return MODELE_DE_BASE if tour <= 0 else f"marcheur-code-c6-tour{tour - 1}"
+
+
+def modele_appris(tour: int) -> str:
+    return f"marcheur-code-c6-tour{tour}"
+
+
+# ═══════════════════════════════ 1. la recherche « tous les verts » ═══════════════════════════════
+
+class RechercheBoucle(RechercheReseau):
+    """La recherche de `recherche.RechercheReseau` (meilleur d'abord, score log p_tuteur + λ · log p_réseau), avec :
+    - `verts_max` : au-delà du premier vert, la recherche continue jusqu'au budget et garde jusqu'à `verts_max` verts (1 : elle
+      s'arrête au premier, comme `RechercheReseau` — même ordre, mêmes programmes, vérifié par le test) ;
+    - `rouges_gardes` : un échantillon des programmes rouges (un sur `pas_rouges` dans l'ordre d'essai), avec leurs choix, pour
+      apprendre l'estimation de valeur (programme partiel → finira juste ou non) ;
+    - `valeur` (pas 3) : une fonction états → log-probabilité de finir juste ; le score d'un état reçoit `mu` fois cette valeur, et un
+      état sous `coupe` est jeté (la branche est coupée)."""
+
+    def __init__(self, *a, verts_max: int = 1, rouges_gardes: int = 0, pas_rouges: int = 25, valeur=None, mu: float = 0.0,
+                 coupe: float | None = None, **kw):
+        super().__init__(*a, **kw)
+        self.verts_max = verts_max
+        self.rouges_gardes = rouges_gardes
+        self.pas_rouges = pas_rouges
+        self.valeur = valeur
+        self.mu = mu
+        self.coupe = coupe
+
+    def _log_probs_reseau(self, spec, etats: list) -> list:
+        """Comme `RechercheReseau._log_probs_reseau` ; avec une tête de valeur, le même passage donne aussi `e.log_v` pour chaque état."""
+        if self.valeur is None:
+            return super()._log_probs_reseau(spec, etats)
+        import torch
+        from code_sachable.marcheur import assembler, encoder_pas
+        pol = self.politique
+        pas = []
+        for e in etats:
+            t = e.pile[0]
+            texte = getattr(e, "texte_marque", None) or self.env.rendre_partiel(e, marques=True)
+            options = [[v, lp] for v, lp, _ in e.options[: self.options_reseau]]
+            pas.append(encoder_pas(spec, t.sorte, t.place if t.sorte == "instr" else t.site, texte, options,
+                                   pol.reseau.config.get("deja_ecrit", "tout"), pol.reseau.config.get("anonyme", False)))
+        sortie = []
+        with torch.no_grad():
+            for k in range(0, len(pas), 128):
+                lot = assembler(pas[k:k + 128], pol.appareil)
+                logits, etat = passage(pol.reseau, lot)
+                lp = torch.log_softmax(logits, -1).cpu().numpy()
+                lv = self.valeur.log_v(etat).cpu().tolist()
+                for b in range(lp.shape[0]):
+                    sortie.append(lp[b, : len(pas[k + b]["opt"])].tolist())
+                    etats[k + b].log_v = lv[b]
+        return sortie
+
+    def resoudre(self, tache: dict, bac, tests_filtre: list[str]) -> dict:
+        from code_sachable.marcheur import Specification
+        env = self.env
+        t0 = time.perf_counter()
+        spec = Specification(tache)
+        e0 = env.commencer(tache)
+        e0.bonus = 0.0
+        self.ordonner(spec, [e0])
+        file: list = []
+        compteur = 0
+
+        def pousser(e, k: int):
+            nonlocal compteur
+            if k < len(e.ordre):
+                compteur += 1
+                heapq.heappush(file, (-(e.logp + e.bonus + e.ordre[k][1]), compteur, e, k))
+
+        pousser(e0, 0)
+        vus, partiels = set(), set()
+        lot_progs: list = []
+        essayes, pops, etats_reseau, coupes = 0, 0, 0, 0
+        verts: list = []
+        rouges: list = []
+        fini = False
+
+        def tester() -> None:
+            nonlocal essayes, fini
+            del lot_progs[max(0, self.budget - essayes):]
+            res = bac.tester([p for p, _ in lot_progs], tests_filtre, tache.get("setup", ""),
+                             arret_au_premier_vert=self.verts_max == 1)
+            for (p, e), (etat, _) in zip(lot_progs, res):
+                essayes += 1
+                if etat == "vert":
+                    verts.append((essayes, p, e))
+                    if len(verts) >= self.verts_max:
+                        fini = True
+                        break
+                elif len(rouges) < self.rouges_gardes and essayes % self.pas_rouges == 1:
+                    rouges.append((essayes, p, e))
+            lot_progs.clear()
+
+        while file and not fini and essayes + len(lot_progs) < self.budget and pops < self.pops_max \
+                and time.perf_counter() - t0 < self.temps_max:
+            nouveaux = []
+            for _ in range(self.lot):
+                if not file:
+                    break
+                _, _, e, k = heapq.heappop(file)
+                pops += 1
+                pousser(e, k + 1)
+                i, c = e.ordre[k]
+                n = env.suivant(e, i)
+                if n is None:
+                    continue
+                n.logp = e.logp + c
+                n.bonus = e.bonus
+                n.choix = e.choix + ((e.pile[0].sorte, e.options[i][0], i + 1, len(e.options)),)
+                if not n.pile:
+                    prog = env.programme(n)
+                    if prog is not None and prog not in vus:
+                        vus.add(prog)
+                        lot_progs.append((prog, n))
+                    continue
+                if not n.options:
+                    continue
+                n.texte_marque = env.rendre_partiel(n, marques=True)
+                cle = (n.texte_marque, tuple((t.sorte, t.site, t.place, t.racines, t.f1, t.f2, t.profondeur) for t in n.pile)) \
+                    if self.cle_avec_trous else n.texte_marque
+                if cle in partiels:
+                    continue
+                partiels.add(cle)
+                nouveaux.append(n)
+            self.ordonner(spec, nouveaux)          # avec une tête de valeur, pose aussi `n.log_v` (même passage du réseau)
+            if self.valeur is not None and nouveaux:
+                garde = []
+                for n in nouveaux:
+                    if self.coupe is not None and n.log_v < self.coupe:
+                        coupes += 1
+                        continue
+                    n.bonus = self.mu * n.log_v
+                    garde.append(n)
+                nouveaux = garde
+            etats_reseau += len(nouveaux)
+            for n in nouveaux:
+                pousser(n, 0)
+            if len(lot_progs) >= LOT:
+                tester()
+        if not fini and lot_progs and essayes < self.budget:
+            tester()
+        trouve = verts[0] if verts else None
+        sortie = {"id": tache["id"], "resolu": trouve is not None, "essayes": trouve[0] if trouve else essayes,
+                  "essayes_total": essayes, "secondes": round(time.perf_counter() - t0, 2), "pops": pops, "etats": etats_reseau,
+                  "coupes": coupes,
+                  "fin": "vert" if fini else ("budget" if essayes >= self.budget else "temps" if time.perf_counter() - t0
+                                              >= self.temps_max else "file vide" if not file else "pops")}
+        if trouve:
+            sortie["programme"] = trouve[1]
+            sortie["logp"] = round(trouve[2].logp, 3)
+            sortie["choix"] = [list(c) for c in trouve[2].choix]
+        sortie["verts"] = [{"essayes": k, "programme": p, "logp": round(e.logp, 3), "choix": [c[2] for c in e.choix]}
+                           for k, p, e in verts]
+        sortie["rouges"] = [{"essayes": k, "programme": p, "choix": [c[2] for c in e.choix]} for k, p, e in rouges]
+        return sortie
+
+
+# ═══════════════════════════════ 2. rejouer un programme trouvé : la démonstration ═══════════════════════════════
+
+def rejouer(env, tache: dict, rangs: list[int], avec_options: bool = True) -> list[dict] | None:
+    """Les pas d'un programme trouvé par la recherche : `rangs` = le rang (1 = premier) de l'option prise à chaque trou, dans la liste
+    complète de l'environnement (`e.options`). Rend [{"sorte", "site", "texte", "options", "cible"}] (format de `demonstrations.py`),
+    ou None si le rejeu ne mène pas au même programme (listes changées entre-temps)."""
+    e = env.commencer(tache)
+    pas = []
+    for r in rangs:
+        if not e.pile or r - 1 >= len(e.options):
+            return None
+        t = e.pile[0]
+        p = {"sorte": t.sorte, "site": t.place if t.sorte == "instr" else t.site, "cible": r - 1,
+             "texte": env.rendre_partiel(e, marques=True)}
+        if avec_options:
+            p["options"] = [[v, round(lp, 4)] for v, lp, _ in e.options]
+        pas.append(p)
+        e = env.suivant(e, r - 1)
+        if e is None:
+            return None
+    if e.pile:
+        return None
+    return pas
+
+
+# ═══════════════════════════════ 3. les tâches ═══════════════════════════════
+
+def taches_mbpp(jeu: str, cote: str, limite: int | None = None) -> list[dict]:
+    from code_sachable.recherche import _taches
+    return _taches(jeu, cote, limite)
+
+
+def taches_fabrique(chemins: list[str], limite: int | None = None) -> list[dict]:
+    """Les tâches de la fabrique I4 (`data/raisonnement/i4-fabrique/`), lues telles quelles : chaque ligne est une tâche au format de
+    `taches.py` (énoncé, entrée, paramètres, tests visibles, code de référence) avec sa table d'oracle (`oracle`) ; voir
+    `adapter_fabrique`."""
+    sortie = []
+    for c in chemins:
+        ouvrir = gzip.open if c.endswith(".gz") else open
+        with ouvrir(c, "rt", encoding="utf-8") as f:
+            for l in f:
+                t = adapter_fabrique(json.loads(l))
+                if t is not None:
+                    sortie.append(t)
+                if limite and len(sortie) >= limite:
+                    return sortie
+    return sortie
+
+
+def adapter_fabrique(x: dict) -> dict | None:
+    """Une ligne de la fabrique → une tâche de la boucle (protocole A : les tests visibles filtrent ; la table d'oracle juge)."""
+    if not x.get("tests") or not x.get("code") or not x.get("entree"):
+        return None
+    t = dict(x)
+    t.setdefault("jeu", "fabrique")
+    t["cote"] = "train"
+    t.setdefault("enonce", "")
+    t.setdefault("setup", "")
+    t.setdefault("tests_caches", [])
+    t.setdefault("types_parametres", [])
+    t.setdefault("types_elements", [])
+    if "litteraux" not in t:
+        from code_sachable.taches import litteraux_et_types
+        lit, _, _ = litteraux_et_types(t["tests"], t["entree"], t["enonce"])
+        t["litteraux"] = [repr(v) for v in lit]
+    return t
+
+
+# ═══════════════════════════════ 4. l'ouvrier : chercher, juger, démontrer ═══════════════════════════════
+
+def _environnement_et_tuteurs():
+    from code_sachable.enonce import environnement_enonce, tuteurs_enonce
+    T = tuteurs_enonce()
+    return T, environnement_enonce(T, **BORNES_C3)
+
+
+def _ouvrier(rang: int, ouvriers: int, a: dict, chemins: dict) -> None:
+    import resource
+    resource.setrlimit(resource.RLIMIT_DATA, (RLIMIT_DATA, RLIMIT_DATA))
+    import torch
+    from code_sachable.bac import Bac
+    from code_sachable.demonstrations import specification
+    from code_sachable.entrainer import appareil, charger, juger_reponse
+    from code_sachable.juge_strict import juger_strict, lire_oracle, table_oracle
+    from code_sachable.listes import ComptesDomaine
+    from code_sachable.marcheur import Politique
+    from code_sachable.taches import lire
+    torch.set_num_threads(2)
+    T, env = _environnement_et_tuteurs()
+    pol = None
+    if a["modele"] and a["lam"] > 0:
+        dev = appareil()
+        pol = Politique(charger(a["modele"], dev), dev)
+    valeur = None
+    if a.get("valeur"):
+        valeur = EstimateurDeValeur.charger(a["valeur"], pol.appareil if pol else torch.device("cpu"))
+    moteur = RechercheBoucle(env, pol, a["lam"], a["budget"], a["temps"], verts_max=a["verts_max"],
+                             rouges_gardes=a.get("rouges", 0), valeur=valeur, mu=a.get("mu", 0.0), coupe=a.get("coupe"))
+    taches = charger_taches(a)
+    oracles = {}
+    for jeu in {t["jeu"] for t in taches}:
+        if jeu in ("mbpp-full", "humaneval"):
+            oracles.update(lire_oracle(jeu))
+    codes_train = [(t["id"], t["code"]) for t in lire("mbpp-full") if t["cote"] == "train"]
+    exclue = "∅"
+    with Bac(delai=0.5) as bac, open(chemins["resultats"], "w", encoding="utf-8") as fr, \
+            open(chemins["demos"], "w", encoding="utf-8") as fd:
+        for k, t in enumerate(taches):
+            if k % ouvriers != rang:
+                continue
+            # une tâche de MBPP train n'est jamais comptée pour elle-même (comptes du domaine refaits sans sa référence ; le tuteur de
+            # l'énoncé retire déjà son document)
+            voulue = t["id"] if (t["jeu"] == "mbpp-full" and t["cote"] == "train") else None
+            if voulue != exclue:
+                T.domaine = ComptesDomaine([c for i, c in codes_train if i != voulue])
+                T._cache.clear()
+                env._listes.clear()
+                exclue = voulue
+            try:
+                r = moteur.resoudre(t, bac, t["tests"])
+            except Exception as x:  # noqa: BLE001 — une erreur du moteur sur une tâche n'arrête pas l'ouvrier
+                r = {"id": t["id"], "resolu": False, "essayes": 0, "erreur": f"{type(x).__name__}: {x}"[:200], "verts": [],
+                     "rouges": []}
+            r["jeu"], r["cote"] = t["jeu"], t["cote"]
+            table = oracles.get(t["id"]) or t.get("oracle")
+            if r["verts"] and table is None:
+                table = table_oracle(t, bac)
+            for v in r["verts"]:
+                j = juger_strict(t, v["programme"], bac, table)
+                v["verdict"] = j["verdict"]
+                v["juste_strict"] = j["juste_strict"]
+                v["différences"] = j["différences"]
+            if r["resolu"]:
+                r["juste_strict"] = r["verts"][0]["juste_strict"]
+                r["verdict_strict"] = r["verts"][0]["verdict"]
+                if a.get("juge_ancien"):
+                    r.update(juger_reponse(t, r["programme"], bac))
+            # les démonstrations : les justes les plus courts (au plus `demos_max` par tâche, au plus 2 choix de plus que le plus
+            # court : MBPP 899, `return True` (4 choix) est gardé, `if arr == arr: return True` (9 choix) ne l'est pas)
+            n_demos = 0
+            if a.get("demontrer") and t["cote"] == "train":        # jamais de démonstration hors du côté train
+                justes = sorted((v for v in r["verts"] if v["juste_strict"]), key=lambda v: (len(v["choix"]), v["essayes"]))
+                for v in justes:
+                    if n_demos >= a["demos_max"] or len(v["choix"]) > len(justes[0]["choix"]) + 2:
+                        break
+                    pas = rejouer(env, t, v["choix"])
+                    if pas is None:
+                        v["rejeu"] = "raté"
+                        continue
+                    fd.write(json.dumps({**specification(t), "ok": True, "raison": "", "pas": pas, "programme": v["programme"],
+                                         "source": f"c6-tour{a['tour']}", "essayes": v["essayes"]}, ensure_ascii=False) + "\n")
+                    n_demos += 1
+                fd.flush()
+            r["demonstrations"] = n_demos
+            fr.write(json.dumps(r, ensure_ascii=False) + "\n")
+            fr.flush()
+
+
+def charger_taches(a: dict) -> list[dict]:
+    taches = []
+    for cote in a.get("cotes") or []:
+        taches += taches_mbpp(a["jeu"], cote, a.get("limite"))
+    if a.get("fabrique"):
+        taches += taches_fabrique(a["fabrique"], a.get("limite_fabrique"))
+    if a.get("ids"):
+        garder = set(a["ids"])
+        taches = [t for t in taches if t["id"] in garder]
+    return taches
+
+
+def lancer(a: dict, nom: str) -> dict:
+    """Lance `a["ouvriers"]` ouvriers sur les tâches, réunit `<nom>.resultats.jsonl` et `<nom>.demos.jsonl` dans le dossier du tour."""
+    import multiprocessing as mp
+    dossier = DOSSIER / f"tour{a['tour']}"
+    dossier.mkdir(parents=True, exist_ok=True)
+    ctx = mp.get_context("spawn")
+    parts = [{"resultats": str(dossier / f"{nom}.resultats.part{r}.jsonl"), "demos": str(dossier / f"{nom}.demos.part{r}.jsonl")}
+             for r in range(a["ouvriers"])]
+    t0 = time.perf_counter()
+    procs = [ctx.Process(target=_ouvrier, args=(r, a["ouvriers"], a, c)) for r, c in enumerate(parts)]
+    for p in procs:
+        p.start()
+    for p in procs:
+        p.join()
+    for cle in ("resultats", "demos"):
+        lignes = sorted((json.loads(l) for c in parts for l in open(c[cle], encoding="utf-8")), key=lambda x: x["id"])
+        with (dossier / f"{nom}.{cle}.jsonl").open("w", encoding="utf-8") as f:
+            for x in lignes:
+                f.write(json.dumps(x, ensure_ascii=False) + "\n")
+        for c in parts:
+            Path(c[cle]).unlink()
+    resultats = [json.loads(l) for l in (dossier / f"{nom}.resultats.jsonl").open(encoding="utf-8")]
+    b = bilan(resultats)
+    b.update(réglage={k: a.get(k) for k in ("tour", "modele", "lam", "budget", "temps", "verts_max", "jeu", "cotes", "valeur", "mu",
+                                            "coupe")},
+             secondes_au_mur=round(time.perf_counter() - t0))
+    (dossier / f"{nom}.bilan.json").write_text(json.dumps(b, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(nom, json.dumps({k: v for k, v in b.items() if k not in ("justes", "justes à la lecture")}, ensure_ascii=False), flush=True)
+    return b
+
+
+BUDGETS = (10, 100, 1000, 10_000)
+
+
+def bilan(resultats: list[dict]) -> dict:
+    """Par budget : tâches avec un vert, premier vert juste au juge strict, au moins un vert juste (plafond) ; démonstrations."""
+    from collections import Counter
+    from code_sachable.juge_strict import juste_a_la_lecture
+
+    def premier_juste_lecture(r):
+        return juste_a_la_lecture({"id": r["id"], "vert": True, "juste_strict": r.get("juste_strict"),
+                                   "programme": r.get("programme")})
+
+    verts = [r for r in resultats if r.get("resolu")]
+    par_jeu = Counter(f"{r.get('jeu')}/{r.get('cote')}" for r in resultats)
+    return {"tâches": len(resultats), "par jeu": dict(par_jeu),
+            "verts par budget": {b: sum(1 for r in verts if r["essayes"] <= b) for b in BUDGETS},
+            "premier vert juste strict par budget": {b: sum(1 for r in verts if r.get("juste_strict") and r["essayes"] <= b)
+                                                     for b in BUDGETS},
+            "premier vert juste, juge ancien, par budget": {b: sum(1 for r in verts if r.get("juste") and r["essayes"] <= b)
+                                                            for b in BUDGETS},
+            "strict corrigé par la lecture par budget": {b: sum(1 for r in verts if premier_juste_lecture(r) and r["essayes"] <= b)
+                                                         for b in BUDGETS},
+            "au moins un vert juste (plafond)": sum(1 for r in resultats if any(v.get("juste_strict") for v in r.get("verts") or [])),
+            "verts": sum(len(r.get("verts") or []) for r in resultats),
+            "verts justes": sum(sum(1 for v in r.get("verts") or [] if v.get("juste_strict")) for r in resultats),
+            "démonstrations": sum(r.get("demonstrations", 0) for r in resultats),
+            "fins": dict(Counter(r.get("fin", "?") for r in resultats)),
+            "erreurs": sum(1 for r in resultats if "erreur" in r),
+            "secondes (total)": round(sum(r.get("secondes", 0) for r in resultats)),
+            "justes": sorted(r["id"] for r in verts if r.get("juste_strict")),
+            "justes à la lecture": sorted(r["id"] for r in verts if premier_juste_lecture(r))}
+
+
+# ═══════════════════════════════ 5. l'apprentissage ═══════════════════════════════
+
+def demos_des_tours(jusqu_a: int) -> list[str]:
+    """Les fichiers de démonstrations trouvées aux tours 0..k (côté train seulement : `entrainer.partager` met MBPP validation au dev
+    et MBPP test à part ; la boucle ne cherche jamais sur test)."""
+    sortie = []
+    for k in range(jusqu_a + 1):
+        for f in sorted((DOSSIER / f"tour{k}").glob("collecte*.demos.jsonl")):
+            sortie.append(str(f))
+    return sortie
+
+
+def verifier_sans_fuite(fichiers: list[str]) -> int:
+    """Aucune démonstration trouvée par la boucle ne vient de MBPP test ni de validation (lève sinon) ; rend leur nombre."""
+    n = 0
+    for f in fichiers:
+        for l in open(f, encoding="utf-8"):
+            d = json.loads(l)
+            if d["jeu"].startswith("mbpp") and d["cote"] != "train":
+                raise ValueError(f"fuite : {d['id']} ({d['cote']}) dans {f}")
+            if d["jeu"] == "humaneval":
+                raise ValueError(f"fuite : {d['id']} dans {f}")
+            n += 1
+    return n
+
+
+def entrainer_tour(tour: int, epoques: int = 30) -> str:
+    """Réentraîne le marcheur (de zéro, même graine et mêmes réglages que le réseau de base) sur les références décomposées et les
+    démonstrations des tours 0..k ; écrit `data/modeles/marcheur-code-c6-tour<k>.pt`."""
+    from code_sachable.entrainer import imiter
+    trouvees = demos_des_tours(tour)
+    n = verifier_sans_fuite(trouvees)
+    print(f"tour {tour} : {n} démonstrations trouvées par la boucle ({len(trouvees)} fichiers)", flush=True)
+    nom = modele_appris(tour)
+    args = argparse.Namespace(nom=nom, demos=DEMOS_DE_BASE + trouvees, d=160, couches=4, epoques=epoques, lot=32, lr=5e-4, graine=0,
+                              sans_tuteur=False, deja_ecrit="locaux", anonyme=True)
+    imiter(args)
+    return nom
+
+
+# ═══════════════════════════════ 6. la courbe ═══════════════════════════════
+
+def courbe() -> list[dict]:
+    """Les mesures de chaque tour (MBPP test, HumanEval) et de la recherche sans boucle, en une table."""
+    lignes = []
+    for f in sorted(DOSSIER.glob("tour*/mesure-*.bilan.json")):
+        b = json.loads(f.read_text(encoding="utf-8"))
+        lignes.append({"fichier": f"{f.parent.name}/{f.name}", "tâches": b["tâches"], "verts": b["verts par budget"],
+                       "strict": b["premier vert juste strict par budget"], "lecture": b["strict corrigé par la lecture par budget"],
+                       "ancien": b["premier vert juste, juge ancien, par budget"]})
+    (DOSSIER / "courbe.json").write_text(json.dumps(lignes, ensure_ascii=False, indent=1), encoding="utf-8")
+    for x in lignes:
+        print(json.dumps(x, ensure_ascii=False))
+    return lignes
+
+
+# ═══════════════════════════════ 7. l'estimation de valeur (pas 3) ═══════════════════════════════
+
+#
+# Ce qu'elle estime : pour un programme partiel (MBPP 12 : `return sorted(M, key=⟨?⟩)`), la probabilité qu'un programme complet qui en
+# descend, parmi ceux que la recherche essaierait, soit juste au juge strict. Les données : les programmes essayés pendant la collecte
+# d'un tour — tous les verts (jugés : juste 1, faux 0) et un rouge sur 25 (0), chacun rejoué choix par choix ; chaque préfixe reçoit la
+# moyenne pondérée des issues des programmes qui en descendent (un rouge gardé pèse pour les ~25 rouges qu'il représente). Le réseau :
+# l'encodeur du marcheur qui cherche, GELÉ (le même passage que pour ranger les options), et une petite tête (2d → d → 1) sur le jeton
+# <cls> et le jeton du trou courant. Dans la recherche : le score d'un état reçoit μ · log v (v = la valeur estimée) ; un état dont
+# log v est sous la coupe est jeté.
+
+def encoder_contexte(reseau, ctx, sorte):
+    """La première moitié de `Marcheur.forward` : rend (h [B, L, d], état [B, 2d] = <cls> et moyenne des jetons du trou courant)."""
+    import torch
+    from code_sachable.marcheur import PAD, _SPECIAUX
+    L = ctx.shape[1]
+    pos = torch.arange(L, device=ctx.device)[None]
+    x = reseau.plongement(ctx) + reseau.position(pos)
+    x[:, 0] = x[:, 0] + reseau.sorte(sorte)
+    pad = ctx == PAD
+    h = reseau.n_ctx(reseau.encodeur(x, src_key_padding_mask=pad))
+    trou = (ctx == _SPECIAUX["⟨?⟩"]).float()
+    trou = trou / trou.sum(1, keepdim=True).clamp(min=1)
+    return h, torch.cat([h[:, 0], torch.einsum("bl,bld->bd", trou, h)], -1)
+
+
+def passage(reseau, lot: dict):
+    """`Marcheur.forward` (mêmes logits ; vérifié par le test) qui rend aussi l'état [B, 2d] lu par la tête de valeur."""
+    import torch
+    from code_sachable.marcheur import PAD
+    ctx, opt, traits, masque, sorte = lot["ctx"], lot["opt"], lot["traits"], lot["masque"], lot["sorte"]
+    if not reseau.avec_tuteur:
+        traits = torch.cat([torch.zeros_like(traits[..., :4]), traits[..., 4:]], -1)
+    h, etat = encoder_contexte(reseau, ctx, sorte)
+    pad = ctx == PAD
+    q = reseau.requete(etat)
+    J = opt.shape[2]
+    e = reseau.plongement(opt) + reseau.position_option(torch.arange(J, device=opt.device))[None, None]
+    present = (opt != PAD).unsqueeze(-1)
+    moyenne = (e * present).sum(2) / present.sum(2).clamp(min=1)
+    maximum = e.masked_fill(~present, -1e4).max(2).values
+    o = reseau.option(torch.cat([moyenne, maximum, traits], -1))
+    lu, _ = reseau.attention(o + q[:, None], h, h, key_padding_mask=pad)
+    s = reseau.score(torch.cat([o, lu, o * q[:, None], traits], -1)).squeeze(-1)
+    if reseau.avec_tuteur:
+        s = s + reseau.poids_tuteur(sorte) * traits[..., 0] * 5.0
+    return s.masked_fill(~masque, float("-inf")), etat
+
+
+def lot_de_contextes(ctxs: list[list[int]], sortes: list[int], dev) -> tuple:
+    import numpy as np
+    import torch
+    L = max(len(c) for c in ctxs)
+    m = np.zeros((len(ctxs), L), dtype=np.int64)
+    for b, c in enumerate(ctxs):
+        m[b, : len(c)] = c
+    return torch.from_numpy(m).to(dev), torch.tensor(sortes, dtype=torch.long, device=dev)
+
+
+class EstimateurDeValeur:
+    """La tête de valeur et le nom du marcheur gelé dont elle lit l'état. Dans la recherche, elle est appliquée à l'état calculé par le
+    passage qui range les options (`RechercheBoucle._log_probs_reseau`) : le marcheur qui cherche doit être celui de la tête."""
+
+    def __init__(self, tete, dev, marcheur: str):
+        self.tete, self.appareil, self.marcheur = tete, dev, marcheur
+
+    @staticmethod
+    def tete_neuve(d: int):
+        import torch.nn as nn
+        return nn.Sequential(nn.Linear(2 * d, d), nn.GELU(), nn.Linear(d, 1))
+
+    @classmethod
+    def charger(cls, nom: str, dev):
+        import torch
+        x = torch.load(MODELES / f"{nom}.pt", map_location="cpu", weights_only=False)
+        tete = cls.tete_neuve(x["d"]).to(dev)
+        tete.load_state_dict(x["etat"])
+        tete.eval()
+        return cls(tete, dev, x["marcheur"])
+
+    def log_v(self, etats_reseau):
+        import torch
+        with torch.no_grad():
+            return torch.nn.functional.logsigmoid(self.tete(etats_reseau).squeeze(-1))
+
+
+def prefixes_de_la_collecte(tour: int, nom: str = "collecte") -> Path:
+    """Rejoue les programmes gardés pendant la collecte (verts jugés, rouges échantillonnés) et écrit, pour chaque tâche, ses préfixes
+    distincts avec leur issue : `valeur-<nom>.jsonl.gz`, une ligne par tâche {"id", "jeu", "cote", "prefixes": [[sorte, site, texte,
+    poids juste, poids total]]}."""
+    from code_sachable.listes import ComptesDomaine
+    from code_sachable.taches import lire
+    dossier = DOSSIER / f"tour{tour}"
+    resultats = [json.loads(l) for l in (dossier / f"{nom}.resultats.jsonl").open(encoding="utf-8")]
+    a = {"cotes": sorted({r["cote"] for r in resultats if r["jeu"] == "mbpp-full"}), "jeu": "mbpp-full",
+         "fabrique": sorted({r["fichier"] for r in resultats if r.get("fichier")}) or None}
+    taches = {t["id"]: t for t in charger_taches(a)}
+    T, env = _environnement_et_tuteurs()
+    codes_train = [(t["id"], t["code"]) for t in lire("mbpp-full") if t["cote"] == "train"]
+    sortie = dossier / f"valeur-{nom}.jsonl.gz"
+    n_pref = 0
+    with gzip.open(sortie, "wt", encoding="utf-8") as f:
+        for r in resultats:
+            t = taches.get(r["id"])
+            if t is None or not (r.get("verts") or r.get("rouges")):
+                continue
+            voulue = t["id"] if (t["jeu"] == "mbpp-full" and t["cote"] == "train") else None
+            T.domaine = ComptesDomaine([c for i, c in codes_train if i != voulue])
+            T._cache.clear()
+            env._listes.clear()
+            n_verts = len(r.get("verts") or [])
+            n_rouges = len(r.get("rouges") or [])
+            poids_rouge = max(1.0, (r.get("essayes_total", 0) - n_verts) / n_rouges) if n_rouges else 1.0
+            issues = [(v["choix"], 1.0 if v.get("juste_strict") else 0.0, 1.0) for v in r.get("verts") or []] + \
+                     [(x["choix"], 0.0, poids_rouge) for x in r.get("rouges") or []]
+            pref: dict = {}
+            for choix, y, w in issues:
+                pas = rejouer(env, t, choix, avec_options=False)
+                if pas is None:
+                    continue
+                for p in pas:
+                    c = pref.setdefault((p["sorte"], p["site"], p["texte"]), [0.0, 0.0])
+                    c[0] += w * y
+                    c[1] += w
+            n_pref += len(pref)
+            f.write(json.dumps({"id": r["id"], "jeu": t["jeu"], "cote": t["cote"],
+                                "prefixes": [[*k, round(v[0], 3), round(v[1], 3)] for k, v in pref.items()]},
+                               ensure_ascii=False) + "\n")
+    print(f"{sortie} : {n_pref} préfixes", flush=True)
+    return sortie
+
+
+def _etats_des_prefixes(reseau, fichiers: list[Path], dev, taches: dict) -> tuple:
+    """Les états gelés [N, 2d], les cibles (part de juste), les poids (chaque tâche pèse autant) et la tâche de chaque préfixe."""
+    import numpy as np
+    import torch
+    from code_sachable.marcheur import SORTES, Specification, contexte
+    X, Y, W, ids = [], [], [], []
+    for fch in fichiers:
+        with gzip.open(fch, "rt", encoding="utf-8") as f:
+            for l in f:
+                x = json.loads(l)
+                t = taches.get(x["id"])
+                if t is None or not x["prefixes"]:
+                    continue
+                spec = Specification(t)
+                ctxs = [contexte(spec, s, site, texte, reseau.config.get("anonyme", False)) for s, site, texte, _, _ in x["prefixes"]]
+                sortes = [SORTES.index(s) if s in SORTES else 0 for s, *_ in x["prefixes"]]
+                with torch.no_grad():
+                    for k in range(0, len(ctxs), 256):
+                        c, s = lot_de_contextes(ctxs[k:k + 256], sortes[k:k + 256], dev)
+                        X.append(encoder_contexte(reseau, c, s)[1].cpu().numpy())
+                n = len(x["prefixes"])
+                Y += [p[3] / max(p[4], 1e-9) for p in x["prefixes"]]
+                W += [1.0 / n] * n
+                ids += [x["id"]] * n
+    return np.concatenate(X), np.asarray(Y, dtype=np.float32), np.asarray(W, dtype=np.float32), ids
+
+
+def entrainer_valeur(tour: int, fichiers_train: list[str], fichiers_dev: list[str], marcheur: str, nom: str, epoques: int = 40) -> dict:
+    """Entraîne la tête de valeur (entropie croisée sur la part de juste, chaque tâche pesant autant) ; mesure l'aire sous la courbe
+    ROC sur les préfixes du dev (positif : au moins un programme juste en descend)."""
+    import torch
+    from code_sachable.entrainer import appareil, charger
+    dev = appareil()
+    torch.manual_seed(0)
+    reseau = charger(marcheur, dev)
+    taches = {t["id"]: t for t in charger_taches({"cotes": ["train", "validation"], "jeu": "mbpp-full"})}
+    Xt, Yt, Wt, _ = _etats_des_prefixes(reseau, [Path(f) for f in fichiers_train], dev, taches)
+    Xd, Yd, Wd, _ = _etats_des_prefixes(reseau, [Path(f) for f in fichiers_dev], dev, taches)
+    tete = EstimateurDeValeur.tete_neuve(reseau.config["d"]).to(dev)
+    opt = torch.optim.AdamW(tete.parameters(), lr=1e-3, weight_decay=0.01)
+    xt, yt, wt = (torch.from_numpy(v).to(dev) for v in (Xt, Yt, Wt))
+    xd = torch.from_numpy(Xd).to(dev)
+    wt = wt / wt.mean()
+    meilleur, journal = None, []
+    for ep in range(epoques):
+        tete.train()
+        perm = torch.randperm(len(xt), device=dev)
+        for k in range(0, len(perm), 512):
+            i = perm[k:k + 512]
+            perte = (torch.nn.functional.binary_cross_entropy_with_logits(tete(xt[i]).squeeze(-1), yt[i], reduction="none")
+                     * wt[i]).mean()
+            opt.zero_grad()
+            perte.backward()
+            opt.step()
+        tete.eval()
+        with torch.no_grad():
+            pd = torch.sigmoid(tete(xd).squeeze(-1)).cpu().numpy()
+        auc = aire_roc(pd, Yd > 0, Wd)
+        journal.append({"époque": ep + 1, "perte": round(float(perte), 4), "aire ROC dev": round(auc, 4)})
+        if meilleur is None or auc > meilleur[0]:
+            meilleur = (auc, ep + 1, {k: v.detach().cpu().clone() for k, v in tete.state_dict().items()})
+    MODELES.mkdir(parents=True, exist_ok=True)
+    torch.save({"marcheur": marcheur, "d": reseau.config["d"], "etat": meilleur[2], "journal": journal}, MODELES / f"{nom}.pt")
+    b = {"tête": nom, "marcheur": marcheur, "préfixes train": len(Xt), "préfixes dev": len(Xd),
+         "préfixes train à issue juste": int((Yt > 0).sum()), "préfixes dev à issue juste": int((Yd > 0).sum()),
+         "meilleure époque": meilleur[1], "aire ROC dev": round(meilleur[0], 4), "journal": journal}
+    (DOSSIER / f"tour{tour}" / f"{nom}.bilan.json").write_text(json.dumps(b, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(json.dumps({k: v for k, v in b.items() if k != "journal"}, ensure_ascii=False), flush=True)
+    return b
+
+
+def aire_roc(score, positif, poids=None) -> float:
+    """L'aire sous la courbe ROC pondérée : probabilité qu'un préfixe positif tiré soit mieux noté qu'un négatif tiré (ex aequo : ½)."""
+    import numpy as np
+    score = np.asarray(score)
+    positif = np.asarray(positif, dtype=bool)
+    poids = np.ones(len(score)) if poids is None else np.asarray(poids, dtype=np.float64)
+    ordre = np.argsort(score, kind="mergesort")
+    s, p, w = score[ordre], positif[ordre], poids[ordre]
+    wp, wn = (w * p).sum(), (w * ~p).sum()
+    if wp == 0 or wn == 0:
+        return float("nan")
+    cumul_neg, total, i = 0.0, 0.0, 0
+    while i < len(s):
+        j = i
+        while j < len(s) and s[j] == s[i]:
+            j += 1
+        neg_bloc, pos_bloc = (w[i:j] * ~p[i:j]).sum(), (w[i:j] * p[i:j]).sum()
+        total += pos_bloc * (cumul_neg + 0.5 * neg_bloc)
+        cumul_neg += neg_bloc
+        i = j
+    return float(total / (wp * wn))
+
+
+# ═══════════════════════════════ les commandes ═══════════════════════════════
+
+def main() -> None:
+    p = argparse.ArgumentParser()
+    sous = p.add_subparsers(dest="commande", required=True)
+    for nom in ("collecter", "mesurer"):
+        x = sous.add_parser(nom)
+        x.add_argument("--tour", type=int, required=True)
+        x.add_argument("--modele", default=None, help="défaut : collecter → le réseau du tour précédent ; mesurer → celui du tour")
+        x.add_argument("--lam", type=float, default=1.0)
+        x.add_argument("--budget", type=int, default=1000)
+        x.add_argument("--temps", type=float, default=90.0)
+        x.add_argument("--jeu", default="mbpp-full")
+        x.add_argument("--cotes", nargs="*", default=None)
+        x.add_argument("--fabrique", nargs="*", default=None, help="fichiers de tâches de la fabrique I4")
+        x.add_argument("--limite", type=int, default=None)
+        x.add_argument("--limite-fabrique", type=int, default=None)
+        x.add_argument("--ids", nargs="*", default=None)
+        x.add_argument("--ouvriers", type=int, default=2)
+        x.add_argument("--sortie", default=None)
+        x.add_argument("--valeur", default=None)
+        x.add_argument("--mu", type=float, default=0.0)
+        x.add_argument("--coupe", type=float, default=None)
+    x = sous.add_parser("entrainer")
+    x.add_argument("--tour", type=int, required=True)
+    x.add_argument("--epoques", type=int, default=30)
+    sous.add_parser("courbe")
+    a = vars(p.parse_args())
+    c = a.pop("commande")
+    if c == "collecter":
+        a.update(modele=a["modele"] or nom_du_modele(a["tour"]), verts_max=40, rouges=40, demontrer=True, demos_max=2,
+                 juge_ancien=False, cotes=a["cotes"] if a["cotes"] is not None else ["train", "validation"])
+        lancer(a, a["sortie"] or "collecte")
+    elif c == "mesurer":
+        a.update(modele=a["modele"] or modele_appris(a["tour"]), verts_max=1, rouges=0, demontrer=False, juge_ancien=True,
+                 cotes=a["cotes"] if a["cotes"] is not None else ["test"])
+        lancer(a, a["sortie"] or f"mesure-{a['jeu']}-{'+'.join(a['cotes'])}-b{a['budget']}")
+    elif c == "entrainer":
+        entrainer_tour(a["tour"], a["epoques"])
+    else:
+        courbe()
+
+
+if __name__ == "__main__":
+    main()
