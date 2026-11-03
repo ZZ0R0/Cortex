@@ -1,0 +1,169 @@
+# I3 de PLAN-RAISONNEMENT : les fonctions apprises (3 novembre 2026)
+
+Agent : I3 de `docs/PLAN-RAISONNEMENT.md` §2.2 (Opus). Code neuf : `poc/code_sachable/abstractions.py` ; test
+`poc/tests/test_raisonnement_abstractions.py` (3). Données : `poc/data/raisonnement/i3-fonctions-apprises/`. Aucun fichier existant de
+`poc/code_sachable/` n'est modifié : le module enveloppe `listes.py` (classe `ListesAppris`), sous-classe `couverture.Mesureur` et le
+solveur de l'énoncé. Rien dans `takalaya/`.
+
+## 0. De quoi il s'agit, sur un cas
+
+**Le problème.** Écrire le corps d'une fonction de MBPP, c'est une suite de **choix** dans des listes fermées (C2) : la forme de
+l'instruction, le **gabarit** de chaque expression (l'expression aux feuilles vidées), puis chaque feuille (un nom, un littéral, un
+attribut, un mot-clé). Une référence de MBPP test compte 27 choix en médiane. Une référence est **exprimable à N** quand chacun de ses
+choix est dans les N premiers de sa liste.
+
+**L'idée (DreamCoder).** Quand un même morceau revient dans plusieurs solutions déjà vérifiées, on en fait une fonction nommée ; l'écrire
+coûte un seul choix, plus un choix par partie variable. Cas réel, deux références de MBPP train :
+- MBPP 8 (« squares of individual elements in a list using lambda function ») : `list(map(lambda x: x ** 2, nums))` ;
+- MBPP 623 (« n-th power of individual elements in a list using lambda function ») : `list(map(lambda x: x ** n, nums))`.
+
+Elles ont la même forme, sauf l'exposant (`2` / `n`) et la liste (`nums`, un nom local, toujours une partie variable). La fonction
+apprise est `def appris_91_list(p0, p1): return list(map(lambda b0: b0 ** p0, p1))`. En test, MBPP 447 (« cubes of individual elements
+in a list using lambda function ») a pour référence `list(map(lambda x: x ** 3, nums))` : écrit avec la fonction apprise, c'est 1 choix
+(la fonction) + 2 paramètres (`3`, `nums`), au lieu du gabarit et de 6 feuilles.
+
+**Les définitions** (le détail est dans le docstring du module) :
+- **forme canonique** d'une expression : son arbre, où les noms liés DANS l'expression (variable d'une compréhension, paramètre d'une
+  lambda) sont remplacés par la place de leur liaison ; `x` et `v` dans `sum(x for x in L …)` / `sum(v for v in xs …)` deviennent le même ;
+- **anti-unification** de deux formes : la forme la plus précise qui couvre les deux — égale là où elles sont égales, un **trou** (un
+  paramètre) là où elles diffèrent ; un nom libre qui n'est ni un natif (`sum`, `len`) ni un module importé (`math`, `re`) devient
+  toujours un trou, même écrit pareil (le `n` de deux solutions n'est pas « le même n ») ;
+- **usage** : une expression d'une solution qui a la forme du motif ; **économie** d'un usage : les choix de feuille que le motif fixe,
+  moins un choix de structure par paramètre (MBPP 447 : 6 feuilles, la fonction en fixe 4 (`list`, `map`, `b0` écrit, `b0` lu), 2
+  paramètres → économie 2) ;
+- **score de compression** : Σ des économies des usages (au plus 2 par tâche ; poids 1 pour une solution vérifiée, 0,1 pour une
+  fonction du corpus sans tests) ; on prend le motif au meilleur score, ses usages ne comptent plus pour les motifs qui recouvrent les
+  mêmes nœuds, et on recommence (glouton paresseux) ; un motif doit servir dans au moins 2 tâches vérifiées (ou 1 vérifiée et 3 du
+  corpus) ;
+- **vérification** : chaque fonction est mise à la place de chacun de ses usages exécutables, un à la fois ; la solution réécrite doit
+  redonner les sorties d'origine — juge strict de C4c pour MBPP train (~260 entrées tirées), tests enregistrés pour le jeu du corpus ;
+  la fonction est gardée si tous ses usages passent ;
+- **dans les listes** (`ListesAppris`) : la liste des gabarits d'une place reçoit une option `appris:<nom>` par fonction dont la racine
+  est permise, avec le score d'un gabarit (sa part parmi les expressions de cette place dans MBPP train et dans le corpus, mêlées comme
+  les comptes de C2) ; avec le tuteur de l'énoncé, × exp(relèvement de l'événement `g:appris:<nom>` par les mots de l'énoncé, appris
+  sur MBPP train et les docstrings du corpus court) ;
+- **la mesure** (`mesureur_appris`) : celle de C2, où chaque expression a trois chemins — le gabarit entier (1 + toutes ses feuilles),
+  l'étage (1 + ses feuilles propres + le meilleur de chaque enfant), une fonction apprise (1 + le meilleur de chaque paramètre) ; la
+  solution prend le chemin le plus court dont tous les choix sont dans les N premiers. Contrôle : sans fonction apprise, la mesure redonne
+  exactement les chiffres de C2 (19,8 / 69,7 / 87,6 %) et de C4 suite (34,5 / 76,5 / 87,6 %).
+
+## 1. Chiffres bruts
+
+### 1.1 Le corpus et l'extraction
+
+- Solutions (côté entraînement seulement ; rien de MBPP validation ni test) : 382 références de MBPP train et prompt (vertes), 169
+  programmes du solveur de l'énoncé justes au juge strict sur MBPP train (27 tâches, `c4c/verts-solveur-enonce-train-b1000.etiquete`),
+  248 fonctions du jeu du corpus de C2 (avec entrées / sorties), 12 000 fonctions courtes du corpus de C4 (sans tests, poids 0,1).
+- Expressions de 3 à 30 nœuds mises en forme canonique : 4 623 dans les solutions vérifiées, 65 356 dans le corpus (26 s).
+- 193 426 paires anti-unifiées (chaque expression vérifiée avec au plus 40 expressions de même signature, puis 20 de même racine) →
+  **616 motifs distincts** qui économisent au moins un choix ; 95 retenus par le glouton (score ≥ 4) ; **88 vérifiés** (7 rejetés,
+  tous sur des tâches du jeu du corpus : `os.path.join`, `len(p0) == 1`, `re.compile(p0)`…). Total : 2 min (extraction 55 s,
+  vérification 73 s).
+- Les 88 fonctions : 65 à un paramètre, 5 à deux, 18 sans (`22 / 7`, `os.path.dirname`) ; 52 ont un appel pour racine ; 43 servent dans
+  au moins une tâche de MBPP train, 45 seulement dans le corpus. 3 feuilles fixées en médiane.
+
+### 1.2 La profondeur des références de MBPP test (499 tâches, protocole A)
+
+Le nombre de fonctions offertes est choisi sur MBPP validation (90 tâches ; k ∈ {25, 50, 100, 200, toutes}) : 25 pour les deux tuteurs
+(sur la validation, C2 ne bouge pas : 18,9 / 72,2 / 90,0 % pour tout k ; énoncé 41,1 / 80,0 → 40,0 / 80,0 % à k = 25, 40,0 / 78,9 %
+au-delà).
+
+Lecture de la première ligne : avec les listes de C2, 99 références sur 499 sont exprimables à N = 20 ; avec les 25 premières fonctions
+apprises offertes, 100, dont 13 qui en emploient une dans leur chemin le plus court.
+
+| tuteur | fonctions offertes | exprimables N = 20 | N = 100 | N = ∞ | choix médian (exprimables à ∞) | références dont le chemin emploie une fonction (à ∞) |
+|---|---|---|---|---|---|---|
+| C2 (variante principale) | 0 | 99 (19,8 %) | 348 (69,7 %) | 437 (87,6 %) | 27 | — |
+| C2 | 25 (retenu) | 100 (20,0 %) | 348 | 437 | 27 | 93 |
+| C2 | 88 | 100 (20,0 %) | 348 | 437 | 27 | 119 |
+| énoncé (C4 suite) | 0 | 172 (34,5 %) | 382 (76,5 %) | 437 (87,6 %) | 27 | — |
+| énoncé | 25 (retenu) | 170 (34,1 %) | 381 (76,3 %) | 437 | 27 | 93 |
+| énoncé | 88 | 170 (34,1 %) | 381 (76,3 %) | 437 | 27 | 119 |
+
+**Le total des choix** des 437 références exprimables à N = ∞ passe de **16 172 à 15 982** (25 fonctions, −1,2 %) et **15 917** (88
+fonctions, −1,6 %) ; 93 / 119 références sont raccourcies (de 1 à 8 choix ; MBPP 355 −8, MBPP 67, 207, 447, 506, 510 −7).
+**Devenues exprimables à N = 20** : C2 1 (MBPP 380) ; énoncé 2 (MBPP 439, 447). **Perdues** (une option de plus dans la liste de
+gabarits repousse le gabarit de la référence hors des 20 premiers) : C2 0 ; énoncé 4 à N = 20 (MBPP 144, 281, 450, 456), 1 à N = 100
+(MBPP 68).
+
+Les fonctions les plus employées par les références de test (nombre de tâches, à N = ∞) : `range(1, p0 + 1)` 21, `range(len(p0))` 18,
+`range(0, p0)` 18, `range(1, p0)` 15, `p0 % 2 == 0` 13, `[0 for b0 in range(p0)]` 10, `range(p0 + 1)` 9, `''.join(p0)` 8, `len(p0) - 1` 6.
+
+### 1.3 Le plafond : combien de répétition entre l'entraînement et le test ?
+
+`abstractions.potentiel` (lecture seule de MBPP test) : pour chaque expression de 3 à 30 nœuds des références de test (3 585), on
+cherche parmi les expressions d'entraînement de même signature ou de même racine (400 au plus par clé) celle avec laquelle elle
+s'anti-unifie en un motif qui économise le plus. **14,6 % des expressions de test partagent un motif qui économise ≥ 1 choix avec une
+expression d'entraînement, 5,7 % ≥ 2, 2,2 % ≥ 3** (avec MBPP train seul : 11,7 / 4,2 / 1,7 %) ; tâches touchées : 267 / 131 / 56 sur
+499. Une fonction apprise demande en plus que le motif serve dans deux tâches d'entraînement : la bibliothèque d'expressions qu'on peut
+tirer de ce corpus est petite par construction.
+
+### 1.4 Le solveur avec les fonctions offertes
+
+(en cours)
+
+## 2. Deux cas concrets
+
+### 2.1 Une fonction apprise et les tâches qu'elle raccourcit : `appris_3_find(p0) = range(1, p0 + 1)`
+
+Apprise sur 11 tâches de MBPP train (MBPP 1 `for i in range(1, m+1)`, 603 `for i in range(1, n + 1)`, 608 « nth bell number », 634
+« sum of fourth power of first n even natural numbers »…) et 20 fonctions du corpus ; 31 usages, toujours à la place `For.iter` dans MBPP
+(15), `For.iter` et `comprehension.iter` dans le corpus ; vérifiée sur 16 usages exécutables (16 justes). Nommée par le mot dominant des
+énoncés (« find »). En test, elle raccourcit 21 références. MBPP 179 (« keith number ») : `for i in range(1, n+1)` ; sans elle, le
+gabarit entier `⟨nom⟩(⟨int⟩, ⟨nom⟩ + ⟨int⟩)` est au rang 3 de sa liste et coûte 1 + 4 feuilles (`range`, `1`, `n`, `1`) = 5 choix ; avec
+elle, `appris_3_find` est au rang 1 et coûte 1 + le paramètre `n` (gabarit `Name` + le nom) = 3 choix.
+
+### 2.2 Une tâche de test devenue exprimable : MBPP 447 (`cube_nums`)
+
+Énoncé « find cubes of individual elements in a list using lambda function », référence `cube_nums = list(map(lambda x: x ** 3, nums))`
+puis `return cube_nums`. Sans fonction apprise (tuteur de l'énoncé), le gabarit entier de `list(map(lambda x: x ** 3, nums))` n'est pas
+dans la liste de la place `Assign.value` (jamais vu entier) ; on passe par l'étage `⟨?⟩(⟨?⟩)`, puis l'argument
+`map(lambda x: x ** 3, nums)` à la place `Call.args` n'a ni son gabarit entier ni son étage dans les 20 premiers (premier manque à
+N = 20) : exprimable à N = 100 (20 choix), pas à N = 20. Avec le calque, `appris_91_list`
+(apprise sur MBPP 8 et 623, §0) est au rang 4 de cette liste : 1 choix + `3` (littéral) + `nums` (nom) → **12 choix au lieu de 19 à
+N = ∞, exprimable à N = 20**.
+
+### 2.3 Un échec : MBPP 456 (`reverse_string_list`), perdue à N = 20
+
+Référence `result = [x[::-1] for x in stringlist]`. Aucune fonction apprise ne la couvre ; mais les fonctions offertes à la place
+`Assign.value` dont la racine est une compréhension (`[0 for b0 in range(p0)]`, `[list(b0) for b0 in p0]`…) passent devant son gabarit,
+qui sort des 20 premiers. Ajouter des options a un prix pour les références qui ne les emploient pas.
+
+## 3. Lecture
+
+1. **Le calque raccourcit, il n'élargit presque pas.** −1,2 à −1,6 % de choix sur les mêmes références, 93 à 119 références raccourcies
+   sur 437, mais la couverture à N = 20 / 100 ne bouge pas (C2 +1, énoncé −2). Les fonctions qui reviennent le plus (`range(1, p0 + 1)`,
+   `p0 % 2 == 0`) sont des expressions que les gabarits rangeaient déjà bien : elles économisent 1 à 2 choix de feuille, rarement le
+   choix qui manquait.
+2. **Le corpus vérifié est trop petit et trop varié pour une grande bibliothèque d'expressions.** 616 motifs pour 193 000 paires : deux
+   expressions de MBPP prises au hasard dans le même seau n'ont presque jamais plus d'une feuille en commun ; 5,7 % seulement des
+   expressions de test partagent avec l'entraînement un motif qui économise 2 choix. La répétition de MBPP est au niveau des instructions
+   (« `res = []` / `for … : if … : res.append(…)` / `return res` »), pas des expressions.
+3. **Le prix d'une option.** Chaque fonction offerte prend une place dans la liste des gabarits ; à N = 20, quatre références du tuteur
+   de l'énoncé en perdent leur gabarit. La validation retient 25 fonctions sur 88.
+
+## 4. Non fait (à ce stade)
+
+- Les fonctions sur des instructions (une boucle d'accumulation entière, `res = []` … `return res`) : le pas suivant naturel, d'après le
+  §1.3 ; demande des paramètres d'ordre supérieur (le corps de la boucle).
+- Plusieurs tours (DreamCoder réécrit le corpus avec la bibliothèque, puis réextrait : des fonctions bâties sur des fonctions).
+
+## 5. À takalaya
+
+- **Un motif à trous dans un calque** : le calque `appris` range chaque fonction comme un composé `fonction_apprise{nom, texte, motif,
+  paramètres, racine}` (le motif est un texte), avec des liens comptés `employée_à → place` et `employée_par → tâche` ; l'appariement d'une
+  expression à un motif (`apparier`) est en Python. Il faudrait que takalaya sache ranger un sous-arbre dont certaines feuilles sont des
+  trous (une forme D138 avec des places libres) et rendre « les motifs qui couvrent ce nœud » (une lecture `motifs_de(nœud)`).
+- **L'anti-unification** de deux sous-arbres d'une base (`form_key` donne l'égalité de forme ; il manque « la forme commune la plus
+  précise, et ses places différentes »).
+
+## 6. Fichiers, commandes, commits
+
+- Code : `poc/code_sachable/abstractions.py` (forme canonique, anti-unification, extraction, vérification, calque, `ListesAppris`,
+  `mesureur_appris`, solveur avec fonctions, `potentiel`).
+- Données : `poc/data/raisonnement/i3-fonctions-apprises/` — `appris.json` (fonctions, motifs, usages, vérifications, rejetées),
+  `appris.py` (les fonctions en Python), `appris.rkyv` (le calque `appris`, 0,7 Mo), `mesure-profondeur.bilan.json`,
+  `mesure-<tuteur>-test-<sans|avec|toutes>.jsonl`, `potentiel.json`, `solveur-*.jsonl` / `.bilan.json`.
+- Commandes (depuis `poc/`) : `./lancer.sh ../.venv/bin/python -m code_sachable.abstractions extraire` (2 min) ; `… mesurer` (12 min) ;
+  `… potentiel` (2 min) ; `… solveur [--sans-appris] --budget 1000` (2 ouvriers).
+- Tests : `cd poc && ../.venv/bin/python -m pytest tests -q -k "sachable or solveur or marcheur_code or raisonnement"`.
