@@ -791,6 +791,7 @@ def main() -> None:
     p.add_argument("--limite", type=int, default=None)
     p.add_argument("--sortie", default=None)
     p.add_argument("--protocole", default="A", choices=("A", "B"))
+    p.add_argument("--sans-la-tache", action="store_true", help="comptes de MBPP train refaits sans la tâche résolue (train)")
     args = p.parse_args()
     from code_sachable.couverture import regler
     T = Tuteurs()
@@ -807,6 +808,10 @@ def main() -> None:
     with Bac(delai=0.5) as bac, chemin.open("w", encoding="utf-8") as f:
         for i, t in enumerate(taches):
             filtre, caches = tests_du_filtre(t)
+            if args.sans_la_tache and T.domaine is not None:          # les comptes du domaine sans la solution de cette tâche
+                T.domaine = ComptesDomaine([x["code"] for x in lire("mbpp-full") if x["cote"] == "train" and x["id"] != t["id"]])
+                T._cache.clear()
+                S._listes.clear()
             r = S.resoudre(t, bac, filtre, caches)
             resultats.append(r)
             f.write(json.dumps(r, ensure_ascii=False) + "\n")
