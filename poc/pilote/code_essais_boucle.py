@@ -95,7 +95,8 @@ def jouer(tache: dict) -> bytes:
         bilan["candidats retirés"] = dict(caches_du_pilote(env).get("candidats retirés", {}))
         suivi = getattr(env, "_suivi_essais", None)
         if suivi is not None:
-            bilan["suivi"] = {"essais ratés": len(suivi.rates), "faits écrits": suivi.ecrits, "faits refusés": suivi.non_ecrits}
+            bilan["suivi"] = {"essais ratés": len(suivi.rates), "faits écrits": suivi.ecrits, "faits refusés": suivi.non_ecrits,
+                              "actions refusées (noeud inexistant)": suivi.refusees}
     finally:
         env.fermer()
     bilan.update({"id": tache["id"], "famille": tache["famille"], "split": tache["split"], "N": tache.get("N"), "erreur": tache.get("erreur")})

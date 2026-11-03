@@ -452,7 +452,40 @@ La boucle `g2m` plafond corrigé a été arrêtée à 150 / 1 041 (état non fil
 
 ### 5.6 — Seconde mesure : démonstrations `essais-v5`, état filtré par famille
 
-(en cours : démonstrations `essais-v5` avec (a'), modèles `pilote-essais-v5-{g04m-aucun, g2m-aucun, g2m-plafond}`, boucles)
+Démonstrations `essais-v5` (6 ouvriers, 7 140 s) : 2 042 réparations, 973 bruitées, chaque essai faux précédé de sa note fausse ; 20 échecs
+du solveur et 29 « fait par un essai faux » écartés ; 32 193 pas, 4 026 marqués essai faux, 492 exclus (1,5 % : surtout la note fausse
+d'un argument supprimé qui nomme un natif — `argument#1=str` —, hors de la grammaire de `noter` ; ces pas-là sont hors de la perte de
+toute façon). Imitation (10 époques, `--sans-essai-faux`) : réparation 92,1 % (`g04m` aucun), 92,9 (`g2m` aucun), 92,2 (`g2m` plafond).
+
+**Boucle `g04m` aucun v5** (1 041 tâches, 9 679 s, finie à 08 h 22) — avant la correction complète de (d), voir plus bas :
+
+| | P5 `g04m` aucun | corrigé v4 | **v5** | F3 `g04m` |
+|---|---|---|---|---|
+| réparation | 145 | 115 | **149 / 673 (22,1 %)** | 124 |
+| tests verts au premier essai | 95 | 129 | **137** | 132 |
+| réussies après un essai raté | 68 | 0 | **24** | 0 |
+| après le premier essai rouge : relire puis `rembobiner` | 341 + 48 + 37 | 37 + 25 | **522** | — |
+| seconds essais identiques au premier | 94 / 434 | 5 / 82 | **18 / 524** | 2 / 3 |
+| borne de 1 500 pas | 57 | 10 | 38 | 43 |
+| « rendu fait » à tort | 99 | 17 | 40 | 8 |
+| exceptions (réparation) | 26 | 1 | 35 | 2 |
+| faute | 43 | 34 | **16** | 36 |
+| ordre | 1 | 2 | **0** | 8 |
+| les 367 | — | 262 | **283** | 311 |
+
+(a') rend le second essai : après son premier test rouge, le pilote relit l'erreur et jette l'essai (522 fois) au lieu d'abandonner ; 24
+réparations réussissent au deuxième ou troisième essai ; le premier essai reste bon (137) ; remplacement 32 / 33, paramètre 110 / 110 (filtre
+par famille). Mais 425 réparations vont à quatre essais ou plus sans succès, et deux défauts de (d) restaient :
+1. `noter` : le filtre retirait aussi les FAITS de la tâche (une erreur, une note : leurs ids sont ceux de la version de la tâche, au-dessus
+   du seuil) — 41 883 candidats retirés, 30 à 38 par tâche de faute ; le pilote notait autre chose que ce qu'il avait appris (la faute
+   diverge de P5 sur la valeur d'une `noter hypothèse` dans 23 de ses 29 tâches perdues). Corrigé : seul un nœud de la version du code
+   est retiré (`_cible_neuve` : id ≥ seuil ET pas dans `env.visibles`).
+2. 10 `noeud inexistant` venaient de `membres` : son fait `à_faire` vise un membre créé dans l'essai (pile relevée). Corrigé dans
+   l'enveloppe d'`env.agir` (`installer_le_suivi`, posée par le pilote sur toute tâche) : une exception « noeud inexistant » du gel devient
+   une action refusée (« erreur : noeud inexistant … »), comme dans l'environnement vivant ; comptée (`actions refusées (noeud inexistant)`).
+Restent 16 « état trop grand » (un essai qui crée plus de 160 nœuds sans les placer).
+
+Les boucles sont refaites avec ces deux corrections (`pilote.essais-v5d-*`) : `g04m` aucun, `g2m` aucun, `g2m` plafond.
 
 ## 6. Le journal du travail
 

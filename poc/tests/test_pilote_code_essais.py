@@ -291,6 +291,9 @@ def test_d_la_cible_d_une_note_n_est_pas_un_noeud_neuf(projet, outils):
         assert cibles and site in cibles
         seuil = caches_du_pilote(env)["seuil"]
         assert (neuf in cibles) == hasattr(env.m, "version_dead_parts") and neuf >= seuil
+        faits = [n for n in cibles if n in env.visibles]                   # une erreur, une note : ids de la version de la TÂCHE, gardés
+        assert all(n >= seuil for n in faits)
+        assert faits or not [k for k in env.visibles], (cibles, list(env.visibles)[:5])
     finally:
         env.fermer()
 

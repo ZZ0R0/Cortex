@@ -313,7 +313,8 @@ def _cible_neuve(env, c: Candidat) -> bool:
     """(d) Un candidat de la cible d'une note qui est un nœud de la version du code (`$k`) : le module takalaya du gel (d'avant D159) refuse
     d'écrire la note (« noeud inexistant », 30 réparations finies en exception en P5) ; l'environnement vivant rend une erreur."""
     n = c.cle[1] if len(c.cle) == 2 and c.cle[0] == "noeud" else None
-    return isinstance(n, int) and n >= caches_du_pilote(env)["seuil"]
+    # un fait de la tâche (une erreur, une note : `env.visibles`) a aussi un id de version, mais celle de la TÂCHE : il se note
+    return isinstance(n, int) and n >= caches_du_pilote(env)["seuil"] and n not in env.visibles
 
 
 def _rendre_sur_vert_applicable(env) -> bool:
@@ -396,7 +397,7 @@ class SuiviDesEssais:
         self.en_cours: dict[int, dict] = {}
         self.rates: list[dict] = []
         self.bloques: dict[int, set] = {}
-        self.ecrits, self.non_ecrits = 0, 0
+        self.ecrits, self.non_ecrits, self.refusees = 0, 0, 0
 
     def courant(self, calque: int) -> dict:
         return self.en_cours.setdefault(calque, {"ops": [], "signatures": {}, "utilisés": set(), "échec": False})
@@ -494,7 +495,16 @@ def installer_le_suivi(env) -> SuiviDesEssais:
 
     def agir_et_suivre(texte: str) -> str:
         calque = env.cadre.calque
-        retour = agir(texte)
+        try:
+            retour = agir(texte)
+        except Exception as e:  # noqa: BLE001
+            # (d) le Journal du gel écrit un fait (note, `à_faire` d'un `membres`) qui vise un nœud de la version du CODE : takalaya d'avant
+            # D159 refuse (« noeud inexistant ») et l'environnement du gel laisse passer l'exception ; l'environnement vivant rend une erreur.
+            # Ici aussi : l'action est refusée, la tâche continue.
+            if "noeud inexistant" not in str(e):
+                raise
+            suivi.refusees += 1
+            return f"erreur : noeud inexistant ({texte.split()[0] if texte.split() else ''} vise un nœud de la version du code)"
         try:
             suivi.apres(texte.strip(), retour, calque)
         except Exception:  # noqa: BLE001 — le suivi ne fait jamais tomber une tâche
@@ -571,8 +581,7 @@ class PiloteEssais:
         self.p.constructeur_de = self.constructeur_de
 
     def etat_de(self, env, obs: dict):
-        if self.traits & {TRAIT_RATES, TRAIT_MASQUE_RATES}:
-            installer_le_suivi(env)
+        installer_le_suivi(env)                 # toujours : (d) les actions refusées par le gel ; (b) les essais ratés si le trait est là
         return etat_de_essais(env, obs, self.v, self.j, self.traits)
 
     def constructeur_de(self, env, etat):
