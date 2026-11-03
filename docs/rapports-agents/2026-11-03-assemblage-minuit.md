@@ -93,6 +93,8 @@ la recherche ; 2 justes au juge strict, 3 à l'ancien juge ; 6,2 s par tâche en
 | `--compositions 5` (I5, même état) | 4 / 4 / 5 | 3 / 3 / 3 | 4 / 4 / 4 | 7,0 | 234 |
 | `--accord`, règle « batterie » (I6 après 79f378b) | 3 / 3 / 4 | 2 / 2 / 2 (premier : 2 / 2 / 2) | 3 / 3 / 3 | 8,8 | 285 |
 | `--lignes --compositions 5` (I5 marqué prêt, 0599a79 : gabarits en coopération) | 4 / 4 / 5 | 3 / 3 / 3 | 4 / 4 / 4 | 10,3 | 271 |
+| `--verif-lignes` (I7 marqué prêt, 6fa18bf) | 3 / 3 / 4 | 2 / 2 / 2 | 3 / 3 / 3 | 6,8 | 341 |
+| `--verif-lignes --accord --appris` | 3 / 3 / 4 | 2 / 2 / 2 (premier : 2 / 2 / 2) | 3 / 3 / 3 | 12,9 | 379 |
 | tout : `--lignes --blocs --compositions 5 --effets 5 --appris --accord` | 5 / 5 / 6 | 2 / 2 / 2 (premier : 2 / 2 / 2) | 3 / 3 / 3 | 33,7 | 750 |
 
 - `--effets 5` : 5 verts d'I1 sur 20 tâches, aucun juste de plus — c'est le défaut déjà relevé par I2 (sur trois sorties attendues, une
