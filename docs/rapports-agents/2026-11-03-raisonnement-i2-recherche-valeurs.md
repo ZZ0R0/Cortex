@@ -113,6 +113,15 @@ recherche prend 7,05 s par tâche en médiane.
 | témoin (solveur de l'énoncé, refait ici) | 5 / 8 / 11 | 4 / 6 / 7 | 5 / 7 / 8 | 2,5 |
 | coupes seules (λ = 0, λ_o = 0) | 5 / 9 / 12 | 4 / 7 / 7 | 5 / 8 / 8 | 7,1 |
 | coupes + rangement (λ = 4, λ_o = 4) | 8 / 10 / 13 | 6 / 7 / 7 | 7 / 8 / 8 | 8,1 |
+| + I1, 5 propositions essayées d'abord, μ = 2 | 18 / 18 / 18 | 6 / 6 / 6 | 7 / 7 / 7 | 6,7 |
+| + I1 filtré (sans littéral des tests, sans sortie booléenne), μ = 2 | 10 / 13 / 15 | 6 / 7 / 7 | 7 / 8 / 8 | 8,5 |
+
+Le branchement d'I1 sans filtre fait passer les verts à 10 programmes de 8 à 18, mais 12 des 16 verts venus d'I1 sont faux au juge
+strict : sur trois sorties booléennes, `operator.eq(number, 153)` (MBPP 598), `operator.ne(n, 15)` (MBPP 541), `operator.lt(x, y)`
+(MBPP 521) passent les trois assertions ; `math.isqrt(num)` (MBPP 518, « racine carrée ») aussi. Et le premier vert arrête la
+recherche : un vert faux d'I1 prend la place du juste que la recherche aurait trouvé (justes à 1 000 : 7 → 6). D'où le filtre (réglé
+ici, sur la validation) : pas de proposition qui recopie un littéral des tests, aucune proposition quand les sorties visibles sont
+toutes booléennes (les noms d'I1 restent relevés).
 
 Lecture :
 1. À 1 000 programmes, rien ne change sur les justes (7 partout) : la validation n'a que 90 tâches et ses justes sont des corps d'une

@@ -875,7 +875,11 @@ def _ouvrier(rang: int, ouvriers: int, a: dict, chemin: str) -> None:
     if a["temoin"]:
         moteur = solveur_enonce(T, "tuteurs", a["budget"], a["temps"])
     else:
-        moteur = solveur_valeurs(T, a["budget"], a["temps"], **a["reglages"])
+        if a.get("moteur") == "blocs":                  # I2 suite : `recherche_blocs` (valeurs dans les blocs, retours incomplets)
+            from code_sachable.recherche_blocs import solveur_blocs
+            moteur = solveur_blocs(T, a["budget"], a["temps"], **a["reglages"])
+        else:
+            moteur = solveur_valeurs(T, a["budget"], a["temps"], **a["reglages"])
     oracle = lire_oracle(a["jeu"])
     faits = set(a.get("faits") or ())
     with Bac(delai=0.5) as bac, open(chemin, "w", encoding="utf-8") as f:
