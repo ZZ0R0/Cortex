@@ -487,6 +487,38 @@ Restent 16 « état trop grand » (un essai qui crée plus de 160 nœuds sans le
 
 Les boucles sont refaites avec ces deux corrections (`pilote.essais-v5d-*`) : `g04m` aucun, `g2m` aucun, `g2m` plafond.
 
+### 5.7 — Les boucles v5d (3 novembre, 08 h 25 → …)
+
+| | F3 `g04m` | P5 `g04m` aucun | **v5d `g04m` aucun** | F3 `g2m` | P5 `g2m` plafond | **v5d `g2m` aucun** | cible |
+|---|---|---|---|---|---|---|---|
+| **réparation** | 124 | 145 | **149** | 154 | 105 | **180 / 673 (26,7 %)** | > 269 |
+| tests verts au premier essai | 132 | 95 | 135 | 170 | 64 | 146 | |
+| réussies après un essai raté | 0 | 68 | 26 | 0 | 56 | **51** | |
+| tâches à ≥ 2 essais | 66 | 434 | 526 | 3 | 282 | 511 | |
+| seconds essais identiques au premier | 2 | 94 | **18** | 2 | 31 | **voir texte** | |
+| borne de 1 500 pas | 43 | 57 | 43 | 1 | 24 | **357** | |
+| « rendu fait » à tort | 8 | 99 | 44 | 16 | 25 | 61 | |
+| exceptions (réparation) | 2 | 26 | 24 | 2 | 0 | 14 | |
+| **faute** | 36 | 43 | **16** | 44 | 27 | **41** | ≥ 60 |
+| **ordre** | 8 | 1 | **0** | 0 | 8 | **1** | ≥ 6 |
+| **les 367** | 311 | — | 283 | 314 | 295 | **309** | ≥ 321 |
+
+Exceptions des v5d : « état trop grand » 14 et 2, tuées au délai 7 et 12, 2 « argument illisible » ; plus aucune « noeud inexistant »
+(7 069 et 1 370 actions refusées à la place, surtout `membres` répétés jusqu'à la borne). Relecture des notes 91,7 % et 97,1 %.
+
+**`g2m` aucun v5d est la meilleure réparation mesurée : 180 / 673** (F3 `g2m` 154, +26), avec la faute au niveau de F3 (41 contre 44) et
+les 367 à 309 (F3 314). Le pilote ne rend presque plus « échec » : 357 réparations vont à la borne de 1 500 pas (le pas médian d'une
+réparation est 1 501) ; chaque essai raté devient un fait (19 896) et le masque retire la même écriture (497 699 candidats de `renommer`,
+159 572 de `copier` retirés) : il essaie autre chose, encore et encore, sans savoir s'arrêter. 15 136 essais au-delà du premier, dont 908
+identiques au précédent (6 %), 1 719 déjà joués plus tôt dans la tâche (11 % : le masque ne bloque que la dernière forme d'une écriture
+ratée quand l'essai en a plusieurs). Par mutation (F3 `g2m`) : condition niée 58 / 105 (40), comparaison 42 / 94 (35), argument supprimé
+41 / 268 (50), constante 19 / 67 (0), renvoi 12 / 63 (14), booléen 8 / 76 (15). Coût : 19 815 s la boucle (5 h 30, la borne).
+
+**La faute du `g04m` (16) et l'ordre (0 et 1)** : la faute du `g04m` v5 tombe de 43 à 16 sans que l'état de la faute ait changé (filtre
+par famille : état de F3) ; elle diverge de P5 sur la valeur d'une `noter hypothèse fonction_fautive=…` (23 tâches sur 29) — la tête de valeur
+est partagée avec la réparation, dont les notes v5 sont plus nombreuses et pointées. Au `g2m`, la même cause ne coûte que 3 tâches. L'ordre
+reste à 0–1 sans poids de famille (8 / 15 avec `plafond:8000` en P5 `g2m`) : `g2m` plafond v5d en cours.
+
 ## 6. Le journal du travail
 
 - 11 h 50 — lecture (CLAUDE.md, PLAN-REFLEXION §20–22, PLAN-INTELLIGENCE §4 P4 et §6, rapports P4 §4 / §5 / §7 / §9, F3 §2 / §5 / §8, F2
