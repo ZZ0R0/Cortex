@@ -750,15 +750,24 @@ def taches_courtes_du_corpus(n_max: int = 15000, journal=print) -> Path:
     return chemin
 
 
-def lancer(jeu: str, cotes: list[str], limite: int | None = None, verifier: bool = True, journal=print, part: str | None = None) -> dict:
+def lancer(jeu: str, cotes: list[str], limite: int | None = None, verifier: bool = True, journal=print, part: str | None = None,
+           tuteur: str = "principal") -> dict:
     """Décompose les références d'un jeu ; pour MBPP train, les comptes du domaine sont refaits sans la tâche (comme `--sans-la-tache`
     de C3). Vérifie chaque programme rejoué dans le bac avec les tests visibles et cachés. `part` = « k/n » : la k-ième tranche sur n
-    (tâches k, k + n, …), écrite dans un fichier `.partk`."""
+    (tâches k, k + n, …), écrite dans un fichier `.partk`. `tuteur` = « enonce » : les listes du tuteur de l'énoncé (C4 suite, levier
+    1 ; la tâche n'est pas comptée pour elle-même), fichiers dans `data/connaissance/c4b/`."""
     from code_sachable.taches import lire
-    T = tuteurs_principaux()
+    if tuteur == "enonce":
+        from code_sachable.enonce import SORTIE as SORTIE_C4B, environnement_enonce, tuteurs_enonce
+        T = tuteurs_enonce()
+        env = environnement_enonce(T)
+        dossier = SORTIE_C4B
+    else:
+        T = tuteurs_principaux()
+        env = Environnement(T)
+        dossier = SORTIE
     codes_train = [(t["id"], t["code"]) for t in lire("mbpp-full") if t["cote"] == "train"]
     ids_train = {i for i, _ in codes_train}
-    env = Environnement(T)
     if jeu == "corpus-court":
         toutes = [json.loads(l) for l in (SORTIE / "taches-corpus-court.jsonl").open(encoding="utf-8")]
     else:
@@ -769,14 +778,14 @@ def lancer(jeu: str, cotes: list[str], limite: int | None = None, verifier: bool
         k, n = (int(x) for x in part.split("/"))
         taches = taches[k::n]
         nom += f".part{k}"
-    SORTIE.mkdir(parents=True, exist_ok=True)
+    dossier.mkdir(parents=True, exist_ok=True)
     t0 = time.perf_counter()
     resultats = []
     bac = None
     if verifier:
         from code_sachable.bac import Bac
         bac = Bac(delai=2.0)
-    with (SORTIE / f"{nom}.jsonl").open("w", encoding="utf-8") as f:
+    with (dossier / f"{nom}.jsonl").open("w", encoding="utf-8") as f:
         exclue = None                                   # la tâche dont la solution est retirée des comptes du domaine
         for k, t in enumerate(taches):
             voulue = t["id"] if t["id"] in ids_train else None
@@ -807,7 +816,7 @@ def lancer(jeu: str, cotes: list[str], limite: int | None = None, verifier: bool
         bac._arreter()
     bilan = bilan_des_demonstrations(resultats)
     bilan["secondes"] = round(time.perf_counter() - t0, 1)
-    (SORTIE / f"{nom}.bilan.json").write_text(json.dumps(bilan, ensure_ascii=False, indent=1), encoding="utf-8")
+    (dossier / f"{nom}.bilan.json").write_text(json.dumps(bilan, ensure_ascii=False, indent=1), encoding="utf-8")
     journal(f"{nom} : {bilan['décomposées']} / {bilan['tâches']} en {bilan['secondes']} s")
     return bilan
 
@@ -847,11 +856,13 @@ def main() -> None:
     p.add_argument("--sans-verifier", action="store_true")
     p.add_argument("--part", default=None, help="k/n : la k-ième tranche sur n")
     p.add_argument("--preparer-corpus-court", type=int, default=0, help="écrire d'abord taches-corpus-court.jsonl (n fonctions)")
+    p.add_argument("--tuteur", default="principal", choices=("principal", "enonce"))
     a = p.parse_args()
     if a.preparer_corpus_court:
         taches_courtes_du_corpus(a.preparer_corpus_court)
         return
-    print(json.dumps(lancer(a.jeu, a.cotes, a.limite, not a.sans_verifier, part=a.part), ensure_ascii=False, indent=1))
+    print(json.dumps(lancer(a.jeu, a.cotes, a.limite, not a.sans_verifier, part=a.part, tuteur=a.tuteur), ensure_ascii=False,
+                     indent=1))
 
 
 if __name__ == "__main__":

@@ -69,15 +69,15 @@ def lire_demonstrations(fichiers: list[str], sans_pas: bool = False) -> list[dic
     return sortie
 
 
-def pas_encodes(demos: list[dict]) -> list[dict]:
-    """Chaque pas des démonstrations réussies, encodé, avec sa cible et sa sorte."""
+def pas_encodes(demos: list[dict], deja_ecrit: str = "tout") -> list[dict]:
+    """Chaque pas des démonstrations réussies, encodé, avec sa cible et sa sorte (`deja_ecrit` : voir `marcheur.traits_des_options`)."""
     sortie = []
     for d in demos:
         if not d.get("ok"):
             continue
         spec = Specification(d)
         for p in d["pas"]:
-            x = encoder_pas(spec, p["sorte"], p["site"], p["texte"], p["options"])
+            x = encoder_pas(spec, p["sorte"], p["site"], p["texte"], p["options"], deja_ecrit)
             x["cible"] = p["cible"]
             x["nom_sorte"] = p["sorte"]
             x["id"] = d["id"]
@@ -138,10 +138,11 @@ def imiter(args) -> None:
     random.seed(args.graine)
     demos = lire_demonstrations(args.demos)
     parts = partager(demos)
-    train, dval, test = pas_encodes(parts["train"]), pas_encodes(parts["dev"]), pas_encodes(parts["test"])
+    de = args.deja_ecrit
+    train, dval, test = pas_encodes(parts["train"], de), pas_encodes(parts["dev"], de), pas_encodes(parts["test"], de)
     print(f"tâches décomposées : train {sum(d['ok'] for d in parts['train'])}, dev {sum(d['ok'] for d in parts['dev'])}, "
           f"test {sum(d['ok'] for d in parts['test'])} ; pas : {len(train)} / {len(dval)} / {len(test)}", flush=True)
-    reseau = Marcheur(d=args.d, couches=args.couches, avec_tuteur=not args.sans_tuteur).to(dev)
+    reseau = Marcheur(d=args.d, couches=args.couches, avec_tuteur=not args.sans_tuteur, deja_ecrit=args.deja_ecrit).to(dev)
     print(f"paramètres : {nombre_de_parametres(reseau):,}", flush=True)
     opt = torch.optim.AdamW(reseau.parameters(), lr=args.lr, weight_decay=0.01)
     etapes = args.epoques * ((len(train) + args.lot - 1) // args.lot)
@@ -197,14 +198,18 @@ def guide(args) -> None:
     dev = appareil()
     reseau = charger(args.nom, dev)
     parts = partager(lire_demonstrations(args.demos))
-    bilan = {p: evaluer(reseau, pas_encodes(parts[p]), dev) for p in ("dev", "test")}
+    bilan = {p: evaluer(reseau, pas_encodes(parts[p], reseau.config.get("deja_ecrit", "tout")), dev) for p in ("dev", "test")}
     ecrire_mesure(f"{args.nom}.guide", bilan)
     print(json.dumps(bilan, ensure_ascii=False, indent=1))
 
 
 # ═══════════════════════════════ la boucle fermée ═══════════════════════════════
 
-def _environnement():
+def _environnement(tuteur: str = "principal"):
+    """L'environnement du marcheur avec les tuteurs de C2 (`principal`) ou le tuteur de l'énoncé (`enonce`, C4 suite, levier 1)."""
+    if tuteur == "enonce":
+        from code_sachable.enonce import environnement_enonce, tuteurs_enonce
+        return environnement_enonce(tuteurs_enonce())
     from code_sachable.demonstrations import Environnement, tuteurs_principaux
     return Environnement(tuteurs_principaux())
 
@@ -248,14 +253,16 @@ def resoudre(env, tache: dict, politique: Politique, largeur: int, bac, budget: 
     return sortie
 
 
-def _ouvrier(rang: int, ouvriers: int, nom: str | None, largeurs: list[int], ids: list[str], chemin: str, temperature: float) -> None:
+def _ouvrier(rang: int, ouvriers: int, nom: str | None, largeurs: list[int], ids: list[str], chemin: str, temperature: float,
+             tuteur: str = "principal", jeu: str = "mbpp-full") -> None:
     from code_sachable.bac import Bac
+    from code_sachable.recherche import tache_du_protocole
     from code_sachable.taches import lire
     dev = appareil()
     reseau = charger(nom, dev) if nom else None
     pol = Politique(reseau, dev, temperature)
-    env = _environnement()
-    taches = {t["id"]: t for t in lire("mbpp-full")}
+    env = _environnement(tuteur)
+    taches = {t["id"]: tache_du_protocole(t) for t in lire(jeu)}
     with Bac(delai=1.0) as bac, open(chemin, "w", encoding="utf-8") as f:
         for k, i in enumerate(ids):
             if k % ouvriers != rang:
@@ -272,10 +279,10 @@ def _ouvrier(rang: int, ouvriers: int, nom: str | None, largeurs: list[int], ids
 def boucle(args) -> None:
     import multiprocessing as mp
     from code_sachable.taches import lire
-    taches = [t for t in lire("mbpp-full") if t["cote"] == args.cote and t.get("analysable") and t.get("reference_verte", True)]
+    taches = [t for t in lire(args.jeu) if t["cote"] == args.cote and t.get("analysable") and t.get("reference_verte", True)]
     ids = [t["id"] for t in taches][: args.limite]
     nom_sortie = args.sortie or f"{args.nom or 'tuteur-seul'}.boucle-{args.cote}"
-    dossier = MESURES / "marcheur-code"
+    dossier = MESURES / args.dossier
     dossier.mkdir(parents=True, exist_ok=True)
     t0 = time.perf_counter()
     ctx = mp.get_context("spawn")
@@ -283,7 +290,8 @@ def boucle(args) -> None:
     for r in range(args.ouvriers):
         chemin = str(dossier / f"{nom_sortie}.part{r}.jsonl")
         chemins.append(chemin)
-        p = ctx.Process(target=_ouvrier, args=(r, args.ouvriers, args.nom, args.largeurs, ids, chemin, args.temperature))
+        p = ctx.Process(target=_ouvrier, args=(r, args.ouvriers, args.nom, args.largeurs, ids, chemin, args.temperature,
+                                               args.tuteur, args.jeu))
         p.start()
         procs.append(p)
     for p in procs:
@@ -296,7 +304,7 @@ def boucle(args) -> None:
         Path(c).unlink()
     bilan = bilan_boucle(resultats, len(ids))
     bilan["secondes"] = round(time.perf_counter() - t0)
-    ecrire_mesure(f"marcheur-code/{nom_sortie}.bilan", bilan)
+    ecrire_mesure(f"{args.dossier}/{nom_sortie}.bilan", bilan)
     print(json.dumps(bilan, ensure_ascii=False, indent=1))
 
 
@@ -445,6 +453,8 @@ def main() -> None:
     a.add_argument("--lr", type=float, default=5e-4)
     a.add_argument("--graine", type=int, default=0)
     a.add_argument("--sans-tuteur", action="store_true", help="ablation : ni log-score ni rang du tuteur")
+    a.add_argument("--deja-ecrit", default="tout", choices=("tout", "locaux"),
+                   help="le trait « déjà écrit » : tout mot du programme (C4) ou les seules variables locales (C4 suite, levier 3)")
     a = sous.add_parser("guide")
     a.add_argument("--nom", required=True)
     a.add_argument("--demos", nargs="+", default=[FICHIER_MBPP])
@@ -456,6 +466,9 @@ def main() -> None:
     a.add_argument("--ouvriers", type=int, default=4)
     a.add_argument("--temperature", type=float, default=1.0)
     a.add_argument("--sortie", default=None)
+    a.add_argument("--tuteur", default="principal", choices=("principal", "enonce"))
+    a.add_argument("--jeu", default="mbpp-full")
+    a.add_argument("--dossier", default="marcheur-code", help="sous-dossier de data/mesures")
     a = sous.add_parser("renforcer")
     a.add_argument("--nom", required=True)
     a.add_argument("--sortie", required=True)

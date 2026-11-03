@@ -97,9 +97,14 @@ def contexte(spec: Specification, sorte: str, site: str, texte: str) -> list[int
     return [CLS] + site_ids + [SEP] + spec.enonce + [SEP] + spec.tests + [SEP] + prog
 
 
-def traits_des_options(spec: Specification, texte: str, options: list) -> np.ndarray:
+def traits_des_options(spec: Specification, texte: str, options: list, deja_ecrit: str = "tout") -> np.ndarray:
     """Pour chaque option [valeur, log-score du tuteur] : log-score, écart au premier, log du rang, premier ou non, déjà écrite dans
-    le programme, dans l'énoncé ou les tests, paramètre, variable neuve, `⟨fin⟩`."""
+    le programme, dans l'énoncé ou les tests, paramètre, variable neuve, `⟨fin⟩`.
+
+    `deja_ecrit` : « tout » (C4) — le trait 4 vaut 1 pour tout mot déjà écrit dans le programme, natif ou fonction compris (`sorted`
+    dans `sorted(⟨?⟩, key=⟨_⟩)`) ; « locaux » (C4 suite, levier 3) — seulement pour une variable locale déjà liée (v1, v2…, a1 : les
+    noms neufs de l'environnement). Cas réel MBPP 12 : avec « tout », `sorted` reçoit le trait à l'argument de `sorted` et le réseau
+    le préfère au paramètre `M` ; avec « locaux », non."""
     mots_prog = set(re.findall(r"[A-Za-z_][A-Za-z_0-9]*|\d+(?:\.\d+)?", texte))
     lp0 = options[0][1] if options else 0.0
     sortie = []
@@ -107,7 +112,8 @@ def traits_des_options(spec: Specification, texte: str, options: list) -> np.nda
         v = str(v)
         nu = v.strip("'\"")
         sortie.append([lp / 5.0, (lp - lp0) / 5.0, math.log1p(r) / 3.0, 1.0 if r == 0 else 0.0,
-                       1.0 if v in mots_prog else 0.0, 1.0 if (v in spec.mots or (nu and nu in spec.texte and len(nu) > 1)) else 0.0,
+                       1.0 if (v in mots_prog and (deja_ecrit == "tout" or FRAIS.match(v))) else 0.0,
+                       1.0 if (v in spec.mots or (nu and nu in spec.texte and len(nu) > 1)) else 0.0,
                        1.0 if v in spec.parametres else 0.0, 1.0 if FRAIS.match(v) else 0.0, 1.0 if v == "⟨fin⟩" else 0.0])
     return np.asarray(sortie, dtype=np.float32).reshape(len(options), TRAITS)
 
@@ -122,10 +128,10 @@ def jetons_d_option(v) -> tuple:
     return _jetons_d_option(str(v))
 
 
-def encoder_pas(spec: Specification, sorte: str, site: str, texte: str, options: list) -> dict:
+def encoder_pas(spec: Specification, sorte: str, site: str, texte: str, options: list, deja_ecrit: str = "tout") -> dict:
     """Un pas en entrées du réseau : contexte (ids), options (ids par option), traits, sorte."""
     return {"ctx": contexte(spec, sorte, site, texte), "opt": [jetons_d_option(v) for v, _ in options],
-            "traits": traits_des_options(spec, texte, options), "sorte": SORTES.index(sorte) if sorte in SORTES else 0}
+            "traits": traits_des_options(spec, texte, options, deja_ecrit), "sorte": SORTES.index(sorte) if sorte in SORTES else 0}
 
 
 def assembler(pas: list[dict], appareil) -> dict:
@@ -154,12 +160,14 @@ class Marcheur(nn.Module):
     """Le réseau : un encodeur du contexte (transformeur), un encodeur d'option (jetons + positions, moyenne et maximum), une attention
     de l'option vers le contexte, un MLP de score, et le log-score du tuteur ajouté avec un poids appris par sorte de trou."""
 
-    def __init__(self, d: int = 160, couches: int = 4, tetes: int = 4, longueur_max: int = 512, avec_tuteur: bool = True):
+    def __init__(self, d: int = 160, couches: int = 4, tetes: int = 4, longueur_max: int = 512, avec_tuteur: bool = True,
+                 deja_ecrit: str = "tout"):
         """`avec_tuteur` False : l'ablation — le réseau ne reçoit ni le log-score du tuteur ni le rang de l'option dans sa liste (traits
         0 à 3 mis à zéro, pas de terme a priori) ; il ne voit que le texte des options, le contexte et les autres traits."""
         super().__init__()
         self.avec_tuteur = avec_tuteur
-        self.config = {"d": d, "couches": couches, "tetes": tetes, "longueur_max": longueur_max, "avec_tuteur": avec_tuteur}
+        self.config = {"d": d, "couches": couches, "tetes": tetes, "longueur_max": longueur_max, "avec_tuteur": avec_tuteur,
+                       "deja_ecrit": deja_ecrit}
         self.plongement = nn.Embedding(VOCABULAIRE, d, padding_idx=PAD)
         self.position = nn.Embedding(longueur_max, d)
         self.position_option = nn.Embedding(JETONS_OPTION, d)
@@ -219,7 +227,8 @@ class Politique:
     def pas_de(self, env, spec: Specification, e) -> dict:
         t = e.pile[0]
         options = [[v, lp] for v, lp, _ in e.options]
-        return encoder_pas(spec, t.sorte, t.place if t.sorte == "instr" else t.site, env.rendre_partiel(e, marques=True), options)
+        deja = self.reseau.config.get("deja_ecrit", "tout") if self.reseau is not None else "tout"
+        return encoder_pas(spec, t.sorte, t.place if t.sorte == "instr" else t.site, env.rendre_partiel(e, marques=True), options, deja)
 
     @torch.no_grad()
     def log_probs(self, env, spec: Specification, etats: list) -> list:
