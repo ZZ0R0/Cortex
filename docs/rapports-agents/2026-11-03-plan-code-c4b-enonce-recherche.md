@@ -83,7 +83,8 @@ Lecture de la ligne « gabarit top-20 » : sur les 3 996 expressions des 499 ré
 | exprimable à N = 20 / 100 / ∞ | 19,8 / 69,7 / 87,6 % | 29,5 / 74,6 / 87,6 % | **34,5 / 76,5 / 87,6 %** |
 | gabarit top-1 / 5 / 20 | 62,7 / 74,1 / 79,7 | 64,8 / 76,1 / 81,6 | 63,8 / 75,6 / 81,4 |
 | instruction top-1 / 5 / 20 | 22,6 / 59,9 / 89,6 | 30,2 / 65,2 / 91,4 | 25,9 / 64,5 / 92,9 |
-| nom lu top-1 / 5 / 20 | 28,8 / 79,9 / 98,1 | 20,1 / 80,3 / 98,5 | 20,8 / 78,5 / 98,5 |
+| nom lu top-1 / 5 / 20 (première mesure, §1.3 point 3) | 28,8 / 79,9 / 98,1 | 20,1 / 80,3 / 98,5 | 20,8 / 78,5 / 98,5 |
+| nom lu top-1 / 5 / 20 (pondéré par la place, retenu, point 4) | 28,8 / 79,9 / 98,1 | 30,1 / 80,4 / 98,6 | 29,6 / 79,7 / 98,6 |
 | attribut top-1 / 5 / 20 | 30,6 / 64,4 / 91,0 | 41,0 / 71,6 / 90,5 | 23,9 / 68,5 / 90,1 |
 | littéral top-1 / 5 / 20 | 35,2 / 78,5 / 92,3 | 33,1 / 84,3 / 92,5 | 31,5 / 85,0 / 92,9 |
 | module top-1 / 5 | 24,4 / 68,9 | 54,4 / 78,9 | 53,3 / 76,7 |
@@ -251,3 +252,48 @@ Lecture :
    (« print negative numbers in a list » → une boucle et un test `< 0`) ; une est un faux « juste » du juge par différence (MBPP 95,
    « minimum length of sublist » : `min(lst)` puis une boucle qui rend le dernier élément du plus petit des sous-tableaux).
 3. Les paramètres anonymisés ne changent pas le compte (15) : ils gagnent MBPP 284, 336, 372 et perdent 269, 309, 95.
+
+## 5. Deux cas concrets, avant / après
+
+### 5.1 MBPP 17 — « Write a function to find the perimeter of a square. », `def square_perimeter(a):`
+
+Référence : `perimeter = 4 * a` puis `return perimeter`. Rang de chaque choix de la référence dans sa liste, tuteur de C2 → tuteur de
+l'énoncé (mesure de couverture, listes entières) :
+
+| choix | C2 | énoncé | ce qui le relève |
+|---|---|---|---|
+| instruction `affectation{cible:nom,valeur:opération_binaire}` (« x = a ⊕ b ») | 7 | **1** | relèvement 2,10 (MBPP train) et 2,83 (corpus) |
+| gabarit `BinOp[*](left=Constant:int,right=Name)` (« ⟨int⟩ * ⟨nom⟩ ») | 20 | **3** | relèvement 4,40 (MBPP train) et 2,75 (corpus) |
+| littéral `4` | 6 | **1** | relèvement 2,01 et 3,57 (`l:4` : 8 tâches de MBPP train, 905 fonctions du corpus) |
+| nom `a`, nom écrit, `return`, fin | 1 | 1–2 | — |
+
+Exprimable à N = 5 : non → **oui**. **Solveur** : C3 trouve `v1 = a * 4` / `return v1` au **3 259ᵉ** programme (en passant par l'étage
+`BinOp[*](left=?,right=?)`, rang 7, puis le littéral au rang 6) ; le solveur de l'énoncé trouve `v1 = 4 * a` / `return v1` au **45ᵉ**
+(instruction rang 1 / 10, gabarit entier rang 3 / 10, littéral rang 1 / 8). **Faisceau** (B = 32) : ni C4 ni le marcheur sur le tuteur
+de l'énoncé ne le trouvent (premier programme `a += a` / `return a`) : le réseau met le gabarit 9ᵉ (le tuteur de l'énoncé 3ᵉ), et un
+faisceau de 32 garde les 32 meilleurs prolongements, pas le 9ᵉ gabarit de la première instruction.
+
+### 5.2 MBPP 12 — « sort a given matrix in ascending order according to the sum of its rows », `def sort_matrix(M):`
+
+Référence : `result = sorted(M, key=sum)` / `return result`.
+
+| choix | C2 | énoncé | réseau C4 | réseau énoncé | réseau énoncé, paramètres anonymisés |
+|---|---|---|---|---|---|
+| gabarit `⟨nom⟩(⟨nom⟩, ⟨mot-clé⟩=⟨nom⟩)` à droite du `=` | **103** | **2** | 17 (par l'étage) | 9 | 9 |
+| nom appelé `sorted` | 2 | 1 | 2 | 2 | 3 |
+| argument `M` (le paramètre) | 1 | 1 | **37** | **28** | **1** |
+| valeur du mot-clé `sum` | 3 | 4 | 3 | 3 | 4 |
+
+(Colonnes « C2 » et « énoncé » : rang dans la liste du tuteur ; colonnes « réseau » : rang dans l'ordre du réseau, choix guidé.)
+
+**Solveur** : C3 trouve `return sorted(M, key=sum)` au **784ᵉ** programme (gabarit rang 7 / 10) ; le solveur de l'énoncé rend au **4ᵉ**
+programme `return sorted(M, key=sorted)` (gabarit rang 1 / 10, `sorted` rang 1, `M` rang 1, puis `sorted` 2ᵉ à la place de `sum`
+3ᵉ). Ce programme passe les 3 assertions et le juge le déclare juste : sur les matrices des tests et leurs voisines (lignes retournées,
+tronquées, doublées), trier les lignes par leur version triée donne le même ordre que par leur somme. **Il est faux en général**
+(`[[0, 5], [1, 1]]` : sommes 5 et 2, ordre attendu `[[1, 1], [0, 5]]` ; `key=sorted` compare `[0, 5]` < `[1, 1]` et garde l'ordre) —
+deuxième faux « juste » du juge par différence après MBPP 45 (C4). **Faisceau** : non résolu (premier programme `return M` pour le réseau
+anonymisé) : le gabarit est 9ᵉ pour le réseau.
+
+Ce que les deux cas montrent : le tuteur de l'énoncé place la structure (instruction, gabarit, littéral) dans les premiers rangs, ce
+qui raccourcit la recherche meilleur d'abord de deux ordres de grandeur sur ces tâches ; le réseau, entraîné sur 353 tâches, range les
+gabarits moins bien que ce tuteur (9ᵉ contre 2ᵉ et 3ᵉ), et dans un faisceau étroit c'est ce rang-là qui décide.
