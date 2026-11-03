@@ -495,7 +495,7 @@ Les boucles sont refaites avec ces deux corrections (`pilote.essais-v5d-*`) : `g
 | tests verts au premier essai | 132 | 95 | 135 | 170 | 64 | 146 | |
 | réussies après un essai raté | 0 | 68 | 26 | 0 | 56 | **51** | |
 | tâches à ≥ 2 essais | 66 | 434 | 526 | 3 | 282 | 511 | |
-| seconds essais identiques au premier | 2 | 94 | **18** | 2 | 31 | **voir texte** | |
+| seconds essais identiques au premier | 2 | 94 | **18** | 2 | 31 | **2 / 511** | |
 | borne de 1 500 pas | 43 | 57 | 43 | 1 | 24 | **357** | |
 | « rendu fait » à tort | 8 | 99 | 44 | 16 | 25 | 61 | |
 | exceptions (réparation) | 2 | 26 | 24 | 2 | 0 | 14 | |
