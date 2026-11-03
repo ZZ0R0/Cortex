@@ -26,8 +26,14 @@ Les options (chacune branche une pièce ; elles se combinent) :
   programme rendu commence par les définitions qu'il emploie.
 - `--blocs` (suite d'I2, `recherche_blocs.py`) : les valeurs aussi à l'intérieur des blocs (boucle à corps partiel) et la valeur d'un
   `return` dont il ne manque que des mots-clés.
-- `--lignes`, `--compositions` (I5), `--accord` (I6), `--reseau <modèle>` (C6) : branchés quand leurs modules sont poussés (voir
-  `PIECES` ; une pièce absente lève `PieceAbsente` avec son nom).
+- `--lignes`, `--compositions K` (I5, `lignes.solveur_i5`) : les gabarits de ligne entière au trou d'instruction, et les K premières
+  compositions d'effets (1 à 3 opérations) essayées d'abord, après les propositions d'I1 ; avec `--blocs`, la classe d'I5 se pose sur
+  le moteur des blocs (`moteur_i5`).
+- `--accord` (I6, `accord.py`) : la recherche continue jusqu'au budget en gardant tous les verts ; le vert rendu est choisi par
+  l'accord de leurs comportements sur des entrées tirées sans la référence ; la colonne « premier vert » donne la même composition
+  sans l'accord (`resoudre_avec_accord`).
+- `--reseau <modèle>` (C6) : un AUTRE moteur, la recherche à réseau de `boucle.RechercheBoucle` (`moteur_reseau`).
+Une pièce dont le module manque lève `PieceAbsente` avec son nom.
 
 Commandes (depuis `poc/`) :
     ./lancer.sh --fils-libres ../.venv/bin/python -m code_sachable.systeme lancer --cote validation --budget 1000 --appris
@@ -113,30 +119,6 @@ class _AvecAppris:
         return r
 
 
-# ═══════════════════════════════ 1 bis. les compositions d'effets d'I5, essayées d'abord comme les propositions d'I1 ═══════════════════
-
-class _AvecCompositions:
-    """Mélange : les `_k_compositions` premières compositions d'I5 (`compositions.propositions_de_retour` : corps `return <expr>` de 1 à
-    3 opérations qui rendent les sorties attendues sur les entrées visibles ; MBPP 112 → `return (diameter + height) * 2`) sont ajoutées
-    APRÈS les propositions d'I1 (si `--effets`) dans la liste des programmes essayés avant la recherche, comptés dans le budget.
-    La recherche par les valeurs n'appelle `propositions_des_effets` que si `effets` ou `lam_e` est non nul : `construire` pose
-    `lam_e` = 1e-9 quand seules les compositions sont demandées (aucune proposition d'I1 n'est alors demandée, aucun nom relevé)."""
-
-    _k_compositions: int = 5
-
-    def propositions_des_effets(self, tache: dict, bac) -> list[str]:
-        avant = super().propositions_des_effets(tache, bac) if self.reglages["effets"] else []
-        try:
-            from code_sachable.compositions import propositions_de_retour
-            corps = propositions_de_retour(tache, bac, k=self._k_compositions)
-        except Exception as x:  # noqa: BLE001 — une erreur d'I5 ne doit pas arrêter la recherche
-            self.stats["compositions en erreur"] += 1
-            self.stats["compositions : " + type(x).__name__] += 1
-            corps = []
-        self.stats["compositions proposées"] += len(corps)
-        return avant + [c for c in corps if c not in avant]
-
-
 # ═══════════════════════════════ 2. la composition ═══════════════════════════════
 
 OPTIONS_DEFAUT = {"effets": 0, "lam_e": 2.0, "appris": False, "blocs": False, "lignes": False, "compositions": 0,
@@ -157,13 +139,6 @@ def construire(options: dict, budget: int, temps: float):
         reglages.update(effets=o["effets"], lam_e=o["lam_e"], effets_filtre=True)
     if o["accord"]:
         piece("accord")             # l'accord agit après la recherche (`resoudre_avec_accord`), pas dans le moteur
-    if o["compositions"]:
-        piece("compositions")
-        if not o["effets"]:
-            reglages["lam_e"] = 1e-9    # pour que la recherche appelle `propositions_des_effets` (voir `_AvecCompositions`)
-    if o["lignes"]:
-        piece("lignes")
-        raise PieceAbsente("pièce « lignes » : module présent, branchement pas encore écrit dans systeme.py")
     fonctions, setup = {}, ""
     if o["appris"]:
         ab = piece("appris")
@@ -172,20 +147,42 @@ def construire(options: dict, budget: int, temps: float):
         fonctions = {f.nom: f for f in T.fonctions}
         imports = sorted({i for f in T.fonctions for i in f.d["imports"]})
         setup = "".join(i + "\n" for i in imports) + "".join(f.d["source"] for f in T.fonctions)
-    if o["blocs"]:
+    if o["lignes"] or o["compositions"]:
+        moteur = moteur_i5(T, o, budget, temps, reglages)
+    elif o["blocs"]:
         moteur = piece("blocs").solveur_blocs(T, budget, temps, **reglages)
     else:
         from code_sachable.recherche_valeurs import solveur_valeurs
         moteur = solveur_valeurs(T, budget, temps, **reglages)
-    melanges = ((_AvecAppris,) if o["appris"] else ()) + ((_AvecCompositions,) if o["compositions"] else ())
-    if melanges:
-        moteur.__class__ = type("SolveurAssemble", melanges + (type(moteur),), {})
     if o["appris"]:
+        moteur.__class__ = type("SolveurAssemble", (_AvecAppris, type(moteur)), {})
         moteur._fonctions = fonctions
         moteur._setup_appris = setup
-    if o["compositions"]:
-        moteur._k_compositions = int(o["compositions"])
     return moteur
+
+
+def moteur_i5(T, o: dict, budget: int, temps: float, reglages: dict):
+    """Le solveur d'I5 (`lignes.solveur_i5` : la recherche d'I2 avec, au trou d'instruction, les gabarits de ligne à côté des formes
+    (`--lignes`), et, avant la recherche, les k premières compositions d'effets (`--compositions k`) après les propositions d'I1
+    (`--effets`)). `solveur_i5` construit sa classe sur `recherche_valeurs.solveur_valeurs`, qu'il importe à l'appel ; avec `--blocs`,
+    ce nom est remplacé PENDANT l'appel par `recherche_blocs.solveur_blocs` (qui, lui, a lié `solveur_valeurs` à son import et n'est pas
+    touché) : la classe d'I5 se pose alors sur le moteur des blocs. Aucun fichier d'I2 ou d'I5 n'est modifié ; le nom est rendu après."""
+    li = piece("lignes")
+    if o["compositions"]:
+        piece("compositions")
+    R = {k: v for k, v in reglages.items() if k not in ("effets",)}
+    if not o["blocs"]:
+        return li.solveur_i5(T, budget, temps, lignes=bool(o["lignes"]), compositions=int(o["compositions"]),
+                             effets=int(o["effets"]), **R)
+    import code_sachable.recherche_valeurs as rv
+    sb = piece("blocs").solveur_blocs
+    avant = rv.solveur_valeurs
+    rv.solveur_valeurs = lambda T_, b_, t_, **r_: sb(T_, b_, t_, **r_)
+    try:
+        return li.solveur_i5(T, budget, temps, lignes=bool(o["lignes"]), compositions=int(o["compositions"]),
+                             effets=int(o["effets"]), **R)
+    finally:
+        rv.solveur_valeurs = avant
 
 
 LAM_RESEAU = 1.0     # le réglage de C4 suite / C6 : score log p_tuteur + 1 · log p_réseau
