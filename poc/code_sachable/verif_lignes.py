@@ -684,7 +684,7 @@ class BacVerifiant:
             if k not in info:
                 continue
             corps, (noms, sp, rang) = info[k]
-            r = self.releves.setdefault(corps, {"noms": noms, "sorte": sp, "rang": rang, "appels": {}})
+            r = self.releves.setdefault(corps, {"noms": noms, "sorte": sp, "rang": rang, "appels": {}, "texte": corps.rstrip()[-160:]})
             r["appels"][j] = (args_de.get((k, j), ("", has))[0], has, rec)
         return res[:n]
 
@@ -884,7 +884,7 @@ class AvecVerifLignes:
             if R.get("journal"):
                 sur_n = self._vl_sur_le_chemin(vis, {n}) if self._vl_ref is not None else None
                 self._vl_journal.append([None if m_n is None else round(m_n, 4), all(un_pas), sur_n, r["sorte"], r["rang"], agg,
-                                         sorte_v, communs, None if pj is None else round(pj, 4), constante])
+                                         sorte_v, communs, None if pj is None else round(pj, 4), constante, r.get("texte", ""), n])
         if meilleur is not None:
             delta += R["mu"] * (meilleur - CENTRE) / (1 - CENTRE)
             self.vl_stats["I7 accord (somme ×1000)"] += int(1000 * meilleur)

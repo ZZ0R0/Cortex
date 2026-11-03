@@ -6,9 +6,23 @@ prédicteur, le juge de ligne, le vérificateur dans la recherche, la fumée). T
 (`recherche_valeurs.py`, `recherche_blocs.py`, `effets.py`, `accord.py`, `lignes.py`, `compositions.py`, `boucle.py`, `systeme.py`) ;
 rien dans `takalaya/`, `poc/pilote/`, `poc/reflexion/`. Aucune mesure sur MBPP test ni HumanEval (règle de 20 h 45).
 
+PRÊT POUR LA PASSE : --verif-lignes, verif_lignes.py (`brancher(moteur)` après `systeme.construire`, défauts de `REGLAGES_I7` ; lit
+`predicteur.json` et `juge.json` dans `poc/data/raisonnement/i7-lignes-verifiees/`)
+
 ## 0. Chiffres bruts
 
-(rempli plus bas, §2 à §4)
+Les termes sont définis aux §1 à §4 ; ces chiffres en sont le résumé.
+- **Traces** : 3 686 programmes tracés côté entraînement (MBPP train + prompt 382, fabrique d'I4 3 056, corpus-io 248) et 90 de MBPP
+  validation, 41 852 exécutions, 160 833 pas écrits, en 91 s sur un processus.
+- **Prédicteur de propriétés** (table de 143 722 comptes), contre les traces de MBPP validation (725 observations) : propriétés annoncées
+  vraies à P ≥ 0,9 vraies 605 / 609 (témoin : 270 / 275) ; annoncées fausses à P ≤ 0,1 fausses 1 023 / 1 108 (témoin 154 / 175) ;
+  log-perte 0,268 (témoin 0,339) ; 0 pas de référence coupé par la règle de contradiction.
+- **Contre le chemin de la référence, dans la recherche** (20 tâches de MBPP validation, 5 392 noms non constants écrits, 169 sur le
+  chemin) : AUC de l'accord du prédicteur **0,51** ; AUC du juge de ligne v2 (429 poids, appris sur 118 tâches de MBPP train) **0,85** ;
+  lignes « à un pas du but » sur le chemin 2,7 % contre 23,8 % pour les autres.
+- **Fumée** (mêmes 20 tâches, 1 000 programmes) : justes stricts 2 / 2 / 2 à 10 / 100 / 1 000 programmes avec et sans I7 (même ancien
+  juge, 3) ; temps +40 % (214 → 300 s) ; 1 vert faux reconnu sans la référence (MBPP 515), 0 ligne coupée. Aucun gain mesurable sur ces
+  20 tâches : leurs justes sont au premier programme, les autres hors d'atteinte même guidées par la trace de la référence.
 
 ## 1. De quoi il s'agit
 
@@ -179,51 +193,164 @@ pas sur le chemin au sens de la trace (la trace ne voit que les valeurs des inst
 
 Le juge est une régression logistique sur les traits d'un nom écrit (`traits_du_nom` : sorte de la sortie attendue, sorte de la valeur,
 sorte et rang du pas, chaque propriété agrégée sur les entrées visibles seule et croisée avec la sorte de la sortie, la remontée,
-l'accord du prédicteur par dixième) : 467 poids. Données : la recherche d'I2 (réglages d'I7 à zéro, 300 programmes, 30 s) sur 144 tâches
-de MBPP TRAIN, chaque nom écrit étiqueté par la trace de sa référence ; chaque tâche pèse le même poids. Mesure : la même collecte sur
-les 20 premières tâches de MBPP VALIDATION (1 000 programmes, 60 s).
+l'accord du prédicteur par dixième). Données : la recherche d'I2 (réglages d'I7 à zéro, 300 programmes, 30 s) sur des tâches de MBPP
+TRAIN, chaque nom écrit étiqueté par la trace de sa référence ; chaque tâche pèse le même poids ; 300 pas de descente de gradient
+(numpy, moins d'une seconde). Juge v1 : 144 tâches, constantes comprises, 467 poids. **Juge v2 (celui de `juge.json`) : 118 tâches
+(les 72 premières tâches de MBPP train dans l'ordre de `systeme.taches`, et de la 161ᵉ à la 206ᵉ), noms non constants seulement, 429 poids** ; le v1 est gardé en
+`juge.v1-avec-constantes.json`. Mesure : la même collecte sur les 20 premières tâches de MBPP VALIDATION (1 000 programmes, 60 s).
 
 ### 4.3 Ce que les notes disent des lignes de la recherche (MBPP validation, 20 tâches, mesure seulement)
 
-La recherche d'I2 (I7 à zéro, 1 000 programmes, 60 s) sur les 20 premières tâches de MBPP validation (511 à 530) exécute 17 124 débuts
-notables ; leurs dernières lignes écrivent 17 461 noms. **Un nom est sur le chemin de la référence pour 3 447 d'entre eux, dont 3 278 sont
-des constantes** (même empreinte sur les trois entrées visibles : `v1 = 0`, `v1 = []`, `v1 = ''` — la référence initialise un compteur
-ou une liste, la recherche aussi). Restent 5 392 noms non constants, dont **169 sur le chemin (3,1 %)**.
+La recherche d'I2 (I7 à zéro, 1 000 programmes, 60 s) sur les 20 premières tâches de MBPP validation (511 à 530) note environ 17 000
+lignes ; leurs noms écrits sont 17 461. **Un nom est sur le chemin de la référence pour 3 447 d'entre eux, dont 3 278 sont des
+constantes** (même empreinte sur les trois entrées visibles : `v1 = 0`, `v1 = []`, `v1 = ''` — la référence initialise un compteur ou
+une liste, la recherche aussi). Restent 5 392 noms non constants, dont **169 sur le chemin (3,1 %)**. Les constantes ne sont plus
+notées par le juge (elles ne disent rien de l'entrée) ; la mesure qui compte est sur les 5 392 autres.
 
 L'**AUC** d'une note = la probabilité qu'un nom pris au hasard sur le chemin ait une note plus haute qu'un nom pris au hasard hors du
 chemin (0,5 : la note ne sépare rien ; 1 : elle sépare tout).
 
-| note (noms non constants, 169 sur le chemin / 5 392) | AUC | note moyenne sur / hors chemin |
+Lecture de la deuxième ligne : le juge v2, appris sur les noms non constants de 118 tâches de MBPP train, donne à un nom sur le chemin
+une note plus haute qu'à un nom hors chemin dans 85 % des paires.
+
+| note (noms non constants : 169 sur le chemin, 5 223 hors) | AUC | note moyenne sur / hors chemin |
 |---|---|---|
 | accord du prédicteur de propriétés (§3) | **0,507** | — |
-| juge de ligne (467 poids, appris sur 144 tâches de MBPP train, constantes comprises) | **0,827** | P = 0,36 / 0,11 |
+| juge v1 (467 poids, 144 tâches de MBPP train, constantes comprises) | 0,827 | P = 0,36 / 0,11 |
+| **juge v2** (429 poids, 118 tâches de MBPP train, sans les constantes) | **0,852** | P = 0,107 / 0,036 |
+| juge v2, noms qui ne valent pas déjà la sortie (168 / 5 692, recherche avec I7, fumée finale) | 0,840 | — |
 | remontée « à un pas du but » (tous noms) | — | 90 sur le chemin parmi 3 361 (2,7 %), contre 3 357 / 14 100 (23,8 %) pour les autres |
+
+La quatrième ligne retire les noms égaux à la sortie sur les trois entrées (ceux qu'I2 range déjà premier, proximité 1) : le juge sépare
+autant les lignes intermédiaires, celles que la proximité d'I2 ne voit pas.
 
 Lecture :
 1. **Le prédicteur de propriétés ne sépare pas une bonne ligne d'une mauvaise** (AUC 0,51 sur les noms non constants ; 0,64 tous noms
    compris, par les constantes) : il dit juste la forme qu'une valeur à cette place a d'habitude (un entier ≥ 0, pas vide), et presque
    toutes les lignes de la recherche ont cette forme. Son terme (μ) ne range donc presque rien ; il reste branché, à petit poids.
-2. **Le juge de ligne sépare** : AUC 0,83 sur les noms non constants, appris sur d'autres tâches (MBPP train) que celles mesurées. Ses
-   poids les plus forts (tous noms) : rang 0 (−0,92), « pas égale à un argument » pour une sortie nombre (+0,66), « ≥ 0 » (+0,59), rang
-   ≥ 2 (+0,58).
-3. **La remontée relève surtout des lignes fausses** : une valeur « à un pas » de la sortie par `max`, `not`, `float`, `min`… sur trois
+2. **Le juge de ligne sépare** : AUC 0,85, appris sur d'autres tâches (MBPP train) que celles mesurées.
+3. **Mais l'étiquette « sur le chemin » est bruitée pour les petits nombres** : sur la fumée finale, 80 des 168 noms intermédiaires sur le
+   chemin viennent d'une seule tâche (MBPP 520) et beaucoup sont des petits entiers qui tombent sur une valeur de la référence (MBPP 515,
+   `v1 = n - 2` « sur le chemin » parce que la référence, une programmation dynamique, a une variable de boucle de même valeur). Une AUC
+   de 0,85 contre cette étiquette n'est pas encore 0,85 contre « la ligne mène à un programme juste ».
+4. **La remontée relève surtout des lignes fausses** : une valeur « à un pas » de la sortie par `max`, `not`, `float`, `min`… sur trois
    entrées est le plus souvent une coïncidence (les sorties de ces 20 tâches sont souvent des booléens ou des petits nombres). Elle est
    éteinte par défaut (`rho = 0`, `lam_r = 0`).
-4. **La règle de coupe ne coupe aucune ligne** de la recherche (0 sur 17 124) : elle est sûre (0 pas de référence coupé, §3.2) mais
+5. **La règle de coupe ne coupe aucune ligne** de la recherche (0 sur ~17 000) : elle est sûre (0 pas de référence coupé, §3.2) mais
    n'agit pas.
 
 ### 4.4 La fumée (MBPP validation, 20 tâches, 1 000 programmes, 60 s, un processus)
 
 Lecture de la ligne « I2 seul » : 4 tâches ont un vert dans les 1 000 premiers programmes, 2 sont justes au juge strict (3 à l'ancien),
-5,55 s par tâche en médiane.
+5,55 s par tâche en médiane, 214 s pour les 20.
 
 | système | verts à 10 / 100 / 1 000 | justes stricts à 10 / 100 / 1 000 | justes ancien juge | s / tâche (médiane) | s en tout |
 |---|---|---|---|---|---|
 | I2 seul (la base de `systeme.py`) | 3 / 3 / 4 | 2 / 2 / 2 | 3 | 5,55 | 214 |
-| I2 + I7 (premier essai : μ = 0,25, ρ = 0,5, λ_r = 2, sans juge) | 3 / 3 / 3 | 2 / 2 / 2 | 3 | 6,22 | 295 |
-| I2 + I7 (défauts : μ = 0,25, μ_j = 0,25 juge v1, β = 0,75, coupe, verts) | 3 / 3 / 4 | 2 / 2 / 2 | 3 | 6,82 | 300 |
+| I2 + I7, premier essai (μ = 0,25, ρ = 0,5, λ_r = 2, sans juge) | 3 / 3 / 3 | 2 / 2 / 2 | 3 | 6,22 | 295 |
+| I2 + I7, juge v1 (μ = 0,25, μ_j = 0,25, β = 0,75, coupe, verts) | 3 / 3 / 4 | 2 / 2 / 2 | 3 | 6,82 | 300 |
+| **I2 + I7, défauts finaux (juge v2)**, avec le journal de mesure | 3 / 3 / 4 | 2 / 2 / 2 | 3 | 6,89 | 356 |
+| I2 + I7 mode « trace » (référence connue : + τ aux lignes sur son chemin) | 3 / 3 / 3 | 2 / 2 / 2 | 3 | 11,01 | 450 |
 
-Mêmes justes (MBPP 514 et 517, au 1ᵉʳ programme partout) ; sur ces 20 tâches les justes sont des corps d'une instruction, trouvés au
-premier programme, et les 16 autres n'ont aucun vert juste à 1 000 programmes : la fumée vérifie que la pièce fonctionne, elle ne peut
-pas montrer un gain. Le coût : +40 % de temps (214 → 300 s), dont les relevés dans le fils et la vérification des verts.
-Le premier essai perdait un vert faux (MBPP 515) par la remontée (ρ = 0,5) ; la remontée est éteinte depuis.
+Mêmes justes partout (MBPP 514 et 517, au 1ᵉʳ programme) ; sur ces 20 tâches les justes sont des corps d'une instruction, trouvés au
+premier programme, et les 16 autres n'ont aucun vert juste à 1 000 programmes, ni pour I2 ni avec I7, ni même quand la recherche est
+guidée par la trace de la référence (mode « trace ») : **la fumée vérifie que la pièce fonctionne, elle ne peut pas montrer un gain.**
+Le coût : +40 % de temps sans le journal (214 → 300 s : les relevés dans le fils et la vérification des verts), +66 % avec le journal
+(qui trace aussi la référence). Le premier essai perdait un vert faux (MBPP 515) par la remontée ; la remontée est éteinte depuis.
+Le mode « trace » est plus lent (11 s par tâche) : il fait passer devant des lignes sur le chemin de la référence que la recherche
+prolonge sans atteindre de vert dans le budget (4 tâches finissent sur les 60 s, aucune pour I2 seul).
+
+## 5. Deux cas concrets
+
+### 5.1 Un succès : MBPP 515, un vert faux reconnu sans la référence
+
+« Write a function to check if there is a subset with sum divisible by m », `def modular_sum(arr, n, m):`, tests visibles
+`modular_sum([3, 1, 7, 5], 4, 6) == True`, `modular_sum([1, 7], 2, 5) == False`, `modular_sum([1, 6], 2, 5) == False`. La recherche
+d'I2 seule rend au 606ᵉ programme `v1 = m - 5` / `return v1` : il rend 1, 0, 0, que Python juge égaux à True, False, False ; vert aux
+trois assertions, faux au juge strict. Avec I7, ce programme arrive au 483ᵉ ; la vérification du vert l'exécute sur 40 entrées tirées
+d'I6 : il rend m − 5, un entier et jamais un booléen, sur chacune d'elles, là où les tests attendent des booléens ; il est rendu « rouge » à
+la recherche, qui continue jusqu'au budget sans trouver d'autre vert, et le rend en dernier recours, marqué `fin = « vert contre la
+batterie (I7) »`. Le système SAIT que sa réponse est probablement fausse (information pour un refus, non branchée).
+
+### 5.2 Un échec : MBPP 524, la bonne ligne notée au plus bas
+
+« Find the sum of maximum increasing subsequence », `def max_sum_increasing_subsequence(arr, n):`, attendu 106 pour
+`([1, 101, 2, 3, 100, 4, 5], 7)`. La référence commence par `max = 0` puis `msis = [0 for x in range(n)]`. La recherche écrit
+`v2 = [0 for v1 in range(n)]` : même valeur que `msis` sur les trois entrées (une liste de n zéros), donc **sur le chemin**. Le juge v2 lui
+donne P = 0,006, parmi les plus basses : une liste de même sorte que rien dans la sortie (un nombre), pas une permutation de l'entrée,
+ni plus courte ni plus longue de façon utile — tout ce que ses traits voient la classe avec les lignes inutiles. Le juge apprend les
+lignes qui se rapprochent du but par leurs propriétés ; une ligne qui prépare une structure de travail (un tableau de programmation
+dynamique) n'a aucune propriété du but.
+
+## 6. La lecture
+
+1. **Ce qui est fait** : les trois pièces de la mission existent, sont testées, et se posent sur la recherche d'I2 (ou celle des blocs,
+   ou celle d'I5) sans modifier aucun module : les traces de 3 776 programmes, un prédicteur de propriétés mesuré sur la validation, un
+   vérificateur qui note chaque ligne exécutée sur des VALEURS (empreintes et propriétés relevées dans le fils, la même fonction pour la
+   référence et la recherche).
+2. **Prédire les propriétés de la prochaine valeur ne suffit pas à vérifier une ligne.** Le prédicteur dit juste ce qu'il affirme
+   (99,3 % à P ≥ 0,9) mais ce qu'il affirme vaut pour presque toute ligne à cette place : AUC 0,51 contre le chemin de la référence. Ce
+   qui sépare une bonne ligne d'une mauvaise n'est pas la forme de sa valeur mais sa relation au but sur les trois exemples, et cette
+   relation s'apprend mieux en jugeant (bonne / mauvaise ligne) qu'en prédisant (quelle forme).
+3. **Le juge de ligne apprend ce que la trace de la référence sait** : appris sur ce que la recherche exécute réellement, étiqueté par
+   les traces, il sépare les lignes sur le chemin des autres avec une AUC de 0,85 sur des tâches qu'il n'a pas vues (étiquette
+   bruitée pour les petits nombres, §4.3 point 3). C'est l'estimation
+   de valeur par étape du plan (§1.2, point 4), en petit (quelques centaines de poids) : la pièce que C6 peut reprendre et distiller.
+4. **Sur la fumée, rien ne change** (mêmes justes, +40 % de temps) : ces 20 tâches n'ont pas de juste atteignable à 1 000 programmes au-delà
+   des deux triviales ; l'effet d'I7 ne se lira que dans la passe unique, sur MBPP test entier, où I2 gagne justement des corps de 2 à 3
+   instructions (MBPP 112, 171, 234, 353…).
+5. **La remontée par un pas (`OPS_UN_PAS`) sur trois exemples est trop faible** : 3 entrées ne départagent pas `max`, `not`, `len`… La
+   remontée utile est celle d'I1 / I5 (opérations exactes sur les couples, compositions), pas une liste fixe de 38 opérations.
+
+## 7. Non fait
+
+- **Un réseau** à la place de la table du prédicteur (≤ 2 M) : la table suffit à ce que la mesure demande (précision des propriétés
+  affirmées) ; un réseau n'aurait pas changé la conclusion du §4.3 (ce sont les propriétés elles-mêmes qui ne séparent pas).
+- **Les sous-expressions** : la trace ne voit que les valeurs des instructions ; `return 2*(diameter+height)` n'expose pas
+  `diameter+height`. Instrumenter aussi les sous-expressions de la référence (chaque nœud `ast` d'appel ou d'opérateur) donnerait au juge
+  les lignes `v1 = diameter + height` comme « sur le chemin ».
+- **Le mode « trace »** (`brancher(moteur, mode="trace")`, la référence connue, + τ aux lignes sur son chemin) est codé pour C6 mais pas
+  mesuré dans une boucle d'entraînement.
+- **La coopération avec les gabarits** (décision 1) et les nœuds composés (décision 3) : non touchés ; le juge note une ligne quelle que
+  soit la manière dont elle a été écrite (gabarit d'I5 ou nœud par nœud).
+- **Les variantes de MBPP train de la fabrique** (8 420 tâches) : mêmes programmes que MBPP train, non tracées.
+- **Une étiquette meilleure que « sur le chemin »** : la valeur d'une ligne tombe sur une valeur de la référence par coïncidence pour
+  les petits entiers (§4.3) ; l'étiquette juste serait « cette ligne est le début d'un programme vert juste au juge strict », lue
+  dans les issues de la recherche (ce que C6 produit) plutôt que dans une seule trace.
+- **Le refus** quand le seul vert viole la batterie (MBPP 515) : l'information est rendue (`fin`), la décision n'est pas branchée.
+- **Plus de données pour le juge** : 118 tâches de MBPP train seulement (la collecte prend ~1,5 tâche par minute et par processus) ;
+  les 3 056 fonctions de la fabrique d'I4 n'ont pas été passées dans la recherche pour en tirer des lignes jugées.
+
+## 8. À takalaya
+
+- Une valeur intermédiaire est un fait (instruction, entrée, empreinte, propriétés) : rangée dans la version de la tâche, la trace d'une
+  référence deviendrait un sous-calque « chemin » et le test « cette ligne est-elle sur le chemin ? » une lecture d'appartenance par
+  empreinte (aujourd'hui un dictionnaire Python par tâche).
+- Les propriétés d'une valeur (`traces.PROPRIETES`) sont les mêmes que celles du calque des effets d'I1 côté opération : une valeur
+  étiquetée par ses propriétés et une opération étiquetée par les siennes se joindraient dans takalaya (« quelles opérations mènent d'une
+  valeur à propriétés P à une valeur à propriétés Q ? »), ce que la remontée par 38 opérations fixes fait mal.
+- Un nœud composé (décision 3) exécuté une fois porterait ses effets ; la trace d'une ligne écrite par un composé serait l'effet du
+  composé appliqué aux valeurs de ses feuilles.
+
+## 9. Fichiers, commandes, commits
+
+- Code : `poc/code_sachable/traces.py` (format en tête, `instrumenter`, `tracer`, `lire_traces`, `lire_proprietes`, `AIDE_PROPRIETES`),
+  `poc/code_sachable/verif_lignes.py` (`contexte`, `Predicteur`, `mesurer`, `JugeDeLigne`, `entrainer_juge`, `BacVerifiant`,
+  `AvecVerifLignes`, `brancher`, `fumee`). Tests : `poc/tests/test_raisonnement_traces.py` (4), `test_raisonnement_verif_lignes.py` (5).
+- Données (`poc/data/raisonnement/i7-lignes-verifiees/`) : `traces-{mbpp-train,mbpp-validation,i4-corpus,corpus-io}.jsonl.gz`,
+  `traces.bilan.json`, `predicteur.json` (+ `predicteur.mesure-validation.json`), `juge.json` (v2) et `juge.v1-avec-constantes.json`,
+  `juge.mesure.json`, journaux de collecte `collecte*-…journal.jsonl` (lignes notées, par tâche), fumées `fumee*-…jsonl` et `.bilan.json`.
+- Commandes (depuis `poc/`) :
+  `./lancer.sh ../.venv/bin/python -m code_sachable.traces construire` (91 s) ;
+  `../.venv/bin/python -m code_sachable.verif_lignes entrainer` puis `… mesurer` (4 s) ;
+  collecte du juge : `./lancer.sh ../.venv/bin/python -m code_sachable.verif_lignes fumee --cote train --debut 0 --limite 80 --budget 300
+  --temps 30 --verif-lignes --journal --sans-temoin --mu 0 --mu-j 0 --beta 0 --sans-coupe --sans-verts --sortie collecte3-train-a` ;
+  `../.venv/bin/python -m code_sachable.verif_lignes juge --journaux collecte3-train-a-predit.journal.jsonl,collecte3-train-b-predit.journal.jsonl
+  --mesure collecte2-validation-b1000-predit.journal.jsonl` ;
+  fumée : `./lancer.sh ../.venv/bin/python -m code_sachable.verif_lignes fumee --limite 20 --budget 1000 --verif-lignes` (le lanceur
+  refuse `--cote test`).
+- Branchement dans `systeme.py` (à faire par l'assemblage ; l'option `verif_lignes` y est réservée) : à la fin de `construire`, remplacer
+  le `raise PieceAbsente(…)` par `moteur = piece("verif_lignes").brancher(moteur)`, APRÈS le mélange `_AvecAppris` (I7 doit être la
+  classe la plus extérieure).
+- Commits : 8a00346 (traces, prédicteur, vérificateur, tests), d06b68b (docstrings, MemoryError, juge logistique), 7284f04 (constantes,
+  interface), puis le commit final de ce rapport.
