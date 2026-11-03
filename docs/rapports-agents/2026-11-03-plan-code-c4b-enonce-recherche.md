@@ -297,3 +297,31 @@ anonymisé) : le gabarit est 9ᵉ pour le réseau.
 Ce que les deux cas montrent : le tuteur de l'énoncé place la structure (instruction, gabarit, littéral) dans les premiers rangs, ce
 qui raccourcit la recherche meilleur d'abord de deux ordres de grandeur sur ces tâches ; le réseau, entraîné sur 353 tâches, range les
 gabarits moins bien que ce tuteur (9ᵉ contre 2ᵉ et 3ᵉ), et dans un faisceau étroit c'est ce rang-là qui décide.
+
+### 1.6 Le solveur de C3 avec le tuteur de l'énoncé (MBPP test, 499 tâches, protocole A)
+
+Le solveur de C3 tel quel (mêmes coupes, mêmes bornes : 6 instructions, 2 blocs, 2 étages, 10 000 programmes, 90 s par tâche), seules
+les listes changent (`recherche.py --mode solveur --tuteur enonce`). Le solveur de C3 est rejugé ici avec le même juge (challenge ET
+différence) : ses 10 / 16 / 27 / 38 justes par différence restent 10 / 16 / 27 / 38.
+
+Lecture de la colonne 1 000 : 69 tâches ont un programme vert parmi les 1 000 premiers essayés ; 42 de ces programmes sont justes.
+
+| | budget 10 | 100 | 1 000 | 10 000 |
+|---|---|---|---|---|
+| C3 (tuteur de C2) : verts | 10 | 19 | 38 | 73 |
+| C3 (tuteur de C2) : **justes** | 10 | 16 | 27 | **38** |
+| tuteur de l'énoncé : verts | 13 | 35 | 69 | 108 |
+| tuteur de l'énoncé : **justes** | 12 | 25 | 42 | **54** |
+
+**+16 justes à 10 000 programmes (38 → 54), +15 à 1 000 (27 → 42).** 34 tâches justes sont communes ; 20 ne sont trouvées qu'avec le tuteur
+de l'énoncé, 4 qu'avec celui de C2 (MBPP 171, 272, 474, 502). Les 20 gagnées sont des corps courts dont l'énoncé nomme l'opération :
+« ascii value » → `return ord(k)` (2ᵉ programme), « last digit » → `return n % 10` (655ᵉ), « smallest number in a list » → `min(xs)`,
+« remove the duplicates from the given tuple » → `tuple(set(test_tup))`, « replace blank spaces » → `str1.replace(' ', char)`, « kth
+element » → `arr[k - 1]`, « median of a trapezium » → `(base2 + base1) / 2`. Le juge en laisse passer de douteux : MBPP 252 (« convert
+complex numbers to polar coordinates » → `(numbers, numbers * numbers.imag)`, juste sur les entrées voisines des tests mais faux en
+général), MBPP 79 (`len(s) % 2` rend 1 / 0 là où la référence rend True / False). Les verts dégénérés (verts aux tests visibles, faux
+sur les entrées voisines) passent de 34 à 53 : le tuteur de l'énoncé trouve aussi plus vite les programmes qui ne font que passer.
+
+Un défaut de C3 est apparu en chemin : le trou « nom importé » de `from … import …` lisait le module comme une chaîne alors que c'est un
+couple ; le solveur de C3 n'y arrivait jamais (`import_depuis` hors de ses 10 premières instructions), celui de l'énoncé y arrive et
+s'arrêtait. Corrigé dans le solveur de l'énoncé (`enonce.solveur_enonce`), pas dans `solveur.py`.
