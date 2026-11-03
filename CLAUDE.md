@@ -646,6 +646,16 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    46 à 10 000 (MBPP 447 `cube_nums` gagné grâce à `appris_91_list`). **Effet petit : peu de répétition entre entraînement et test** (5,7 %
    des expressions de test partagent un morceau économisant ≥ 2 choix). Réserve : le juge strict ne tire ni tabulation ni fin de ligne
    (MBPP 451 compté juste à moitié).
+   **I2 fait, la recherche dirigée par les valeurs (3 novembre, 19 h 40 ; `2026-11-03-raisonnement-i2-recherche-valeurs.md` ;
+   `recherche_valeurs.py`)** : exécuter le début du programme à chaque instruction complète, ranger par l'écart au but, couper les branches
+   mortes, I1 branché ; **MBPP test au juge strict 8 / 20 / 35 / 45 → 14 / 27 / 46 / 52 à 10 / 100 / 1 000 / 10 000 programmes** (meilleur
+   chiffre du jour ; trouvé plus tôt : médiane 151 → 53,5 programmes) ; HumanEval 7 → 8 ; prix ×2,8 en temps ; verts dégénérés encore 56 %.
+   **C6 tours 0–1** : 33 à 1 000 (base 35) ; tour 1 : 93 démonstrations du corpus. **Pourquoi le niveau reste bas (analyse du 3 novembre au
+   soir)** : (1) écrire nœud par nœud = 26 choix médians pour 2 lignes, la recherche explose (résout 31,8 % à ≤ 5 choix, 3,3 % au-delà de
+   40) ; (2) 56 % des verts sont dégénérés et la recherche s'arrête au premier ; (3) le réseau n'a appris que sur 372 tâches et la boucle
+   commence à peine ; (4) les valeurs ne sont vues qu'au niveau du corps ; (5) les effets ne composent pas. **Lancés à 20 h 15** : I5 écrire par
+   lignes + composer les effets ; I6 choisir le bon vert par accord sur entrées tirées ; suite d'I2 (valeurs dans les boucles et
+   sous-expressions) ; C6 tour 2 avec la recherche d'I2.
    **À FAIRE, liste tenue par l'assistant (3 novembre)** : (1) C6, la boucle d'auto-amélioration (décidée, PLAN-CODE-CONTRAINTES), dès que
    C4c rend la main ; (2) installer dans le `.venv` le module takalaya D155–D175 (construit, non installé) à un point où rien ne lit les
    bases, puis pytest et banc 28 559 ; (3) brancher les lectures D160–D175 dans les tuteurs (rapport `2026-11-03-takalaya-lectures-tuteurs.md`
