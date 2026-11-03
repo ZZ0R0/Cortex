@@ -369,3 +369,5 @@ tuteur, plutôt qu'un faisceau.
   `-3m-corpus.pt`, `-3m-sans-tuteur.pt`, `-3m-rl.pt`, `-temoin-3m.pt` (`essai-rl.pt` : essai de 6 tâches). Mesures :
   `poc/data/mesures/marcheur-code-*.json` (imitation, guidé, renforcement) et `poc/data/mesures/marcheur-code/*.jsonl` +
   `.bilan.json` (boucles fermées ; `…-dedoublonne` = faisceau dédoublonné, les chiffres du §3).
+- Commits : 00b6460 (pas 1–2 : démonstrations, réseau, faisceau, témoin, corpus-court), bb7d577 (requête au trou, faisceau dédoublonné,
+  auto-imitation, cas ; rapport §0–1), 126fb7d (résultats, ablation, renforcement, rapport, état du plan).
