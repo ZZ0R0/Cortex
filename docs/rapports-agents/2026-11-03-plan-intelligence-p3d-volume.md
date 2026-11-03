@@ -40,3 +40,15 @@ justes sont les mêmes au train et au dev (87,4 contre 87,8 %) : le réseau n'ap
   supplémentaire (tranches 0 à 9) a presque la répartition du dev (retours épuisés à la tranche 3, 7,3 % ; 0 ensuite) ; le second (tranches 10 à
   19) n'a plus ni condition, ni retour, ni boucle, et plus d'affectation après la tranche 12 — à lire comme une limite du supplément.
 - 09 h 00 — démonstrations du premier million supplémentaire lancées (tranches 0 à 9, 3 ouvriers, puis scission tranche par tranche).
+- 09 h 34 – 11 h 34 — tranches 0 à 4 écrites (≈ 30 min la tranche ; 99 982 trous sur 100 000 pour la tranche 0, 18 exclus : une décision
+  sans candidat juste) et scindées (0 à 3).
+- 11 h 37 — **incident de mémoire, signalé par le coordinateur** : la scission de la tranche 4 (4 ouvriers) prenait 8 à 11 Go par ouvrier ;
+  la machine était à 7 Go disponibles et 30 Go de swap. Arrêtée par les pids. Cause : `code_trous_formes.scinder`, repris tel quel, charge
+  un fichier de démonstrations de 25 000 trous (2,1 Go décompressés : lignes 988 Mo, arêtes 790 Mo) et garde toute la sortie (chaque pas 1
+  dupliqué) avant de la concaténer. Corrigé dans `code_trous_volume` : (1) la scission écrit la sortie par morceaux de 5 000 trous
+  (`scinder_en_flux`, fichiers `train-pNNs-k-j.npz`) — mémoire anonyme au pic 4,9 Go au lieu de 8 à 11, 105 s le fichier, mêmes pas
+  (85 263) ; (2) les démonstrations sont faites par tâches de 5 000 trous, un processus neuf par tâche ; (3) chaque ouvrier est borné par
+  `RLIMIT_DATA` à 6 Go (pas `RLIMIT_AS`, qui compte aussi les 7,9 Go d'adresses des bases takalaya ouvertes en mmap) ; (4) 2 ouvriers au
+  plus ; (5) attente de 16 Go disponibles avant chaque lancement. Les sorties partielles de la tranche 4 sont gardées en `.partiel` (non
+  lues : elles ne finissent pas par `.npz`).
+- 11 h 50 — tranches 5 à 9 relancées à 2 ouvriers.

@@ -42,6 +42,16 @@ DOSSIER_P3C = RACINE_POC / "data" / "jeux" / "pilote" / "trous-p3c"
 DOSSIER_P3B = RACINE_POC / "data" / "jeux" / "pilote" / "trous-p3b"
 TRANCHE = 100_000
 GRAINE = 20261101
+TROUS_PAR_FICHIER = 5_000            # un fichier de démonstrations par tâche d'ouvrier : la mémoire d'un ouvrier reste bornée (incident du 3 novembre)
+MEMOIRE_OUVRIER = 6 << 30            # RLIMIT_DATA d'un ouvrier : 6 Go de mémoire privée inscriptible (le tas, les tableaux numpy)
+
+
+def borner_memoire(octets: int = MEMOIRE_OUVRIER) -> None:
+    """L'initialiseur des ouvriers : borne la mémoire privée inscriptible du processus (`RLIMIT_DATA`) ; une allocation au-delà lève
+    `MemoryError` au lieu de pousser la machine en swap. Pourquoi pas `RLIMIT_AS` : elle compte aussi les bases takalaya ouvertes en mmap
+    (7,9 Go d'adresses pour les bases de code, lues sans être chargées) ; `RLIMIT_DATA` ne compte que le tas et les tableaux."""
+    import resource
+    resource.setrlimit(resource.RLIMIT_DATA, (octets, octets))
 
 
 def parts_cibles(jeu_p3: Path = RACINE_POC / "data" / "jeux" / "trous") -> np.ndarray:
@@ -109,10 +119,63 @@ def _ouvrier_demonstrations(args):
     return _avec_le_supplement(ouvrier, args)
 
 
+def scinder_en_flux(entree: Path, prefixe_sortie: str, monde, trous_par_morceau: int = TROUS_PAR_FICHIER) -> dict:
+    """La variante scindée de `code_trous_formes.scinder` (chaque pas 1 → la décision « forme » seule, puis les décisions de construction de
+    F4), écrite par morceaux de `trous_par_morceau` trous dans `<prefixe_sortie>-<j>.npz` au lieu d'un seul fichier : le fichier d'entrée est
+    lu une fois (2 Go pour 25 000 trous), la sortie n'est jamais entière en mémoire (la version d'un bloc montait à 8–11 Go par ouvrier)."""
+    from pilote.code_trous import C_DRAP, C_GENRE, D_RACINE, G_SQUELETTE, compacter, decisions_du_squelette, squelette_de_la_cible
+    from pilote.code_trous_reseau import Demonstrations
+    z = dict(np.load(entree))
+    n_pas = len(z["phases"])
+    ordre_trous = list(dict.fromkeys(int(x) for x in z["trous"]))
+    morceau_de = {t: k // trous_par_morceau for k, t in enumerate(ordre_trous)}
+    v = monde.vocabulaire
+    cibles, tampon, ecrits = {}, [], []
+    j_courant, pas_ecrits = 0, 0
+
+    def vider(j):
+        nonlocal pas_ecrits
+        if tampon:
+            tableaux = compacter(tampon)
+            chemin = Path(f"{prefixe_sortie}-{j}.npz")
+            np.savez_compressed(chemin, **tableaux)
+            ecrits.append(str(chemin))
+            pas_ecrits += int(len(tableaux["phases"]))
+            tampon.clear()
+
+    for i in range(n_pas):
+        p = Demonstrations.pas(z, i)
+        j = morceau_de[p["trou"]]
+        if j != j_courant:
+            vider(j_courant)
+            cibles.clear()
+            j_courant = j
+        if not cibles:
+            a_lire = ordre_trous[j * trous_par_morceau:(j + 1) * trous_par_morceau]
+            for k in range(0, len(a_lire), 2048):
+                for t in monde.jeu.lire(a_lire[k:k + 2048]):
+                    cibles[int(t["numéro"])] = t
+        decs = [{"sorte": int(d[0]), "contexte": int(d[1]), "noeud": int(d[2]),
+                 "candidats": [(int(c[0]), int(c[1]), int(c[2])) for c in cs], "corrects": [k for k, c in enumerate(cs) if c[3]]}
+                for d, cs in p["decisions"]]
+        sortie = []
+        if p["phase"] == 1:
+            t = cibles[p["trou"]]
+            lignes = p["lignes"]
+            marque = int(np.flatnonzero((lignes[:, C_GENRE] == G_SQUELETTE) & ((lignes[:, C_DRAP] & D_RACINE) > 0))[0])
+            construction = decisions_du_squelette(monde.regles, v, t["trou"]["rôle"], marque, squelette_de_la_cible(t["cible"]))
+            sortie.append({"phase": 1, "lignes": lignes, "aretes": p["aretes"], "decisions": decs[:1]})
+            sortie.append({"phase": 1, "lignes": lignes, "aretes": p["aretes"], "decisions": construction})
+        else:
+            sortie.append({"phase": p["phase"], "lignes": p["lignes"], "aretes": p["aretes"], "decisions": decs})
+        tampon.append((p["trou"], sortie))
+    vider(j_courant)
+    return {"entrée": str(entree), "pas avant": n_pas, "pas après": pas_ecrits, "fichiers": ecrits}
+
+
 def _ouvrier_scinder(args):
-    from pilote.code_trous_formes import scinder
-    entree, sortie = args
-    return scinder(Path(entree), Path(sortie), monde_supplement())
+    entree, prefixe = args
+    return scinder_en_flux(Path(entree), prefixe, monde_supplement())
 
 
 def nom_de_tranche(k: int) -> str:
@@ -128,10 +191,11 @@ def demonstrations(tranche: int, ouvriers: int, journal=print) -> dict:
         raise ValueError(f"tranche {tranche} vide")
     DOSSIER_P3D.mkdir(parents=True, exist_ok=True)
     nom = nom_de_tranche(tranche)
-    taches = [(numeros[k::ouvriers].tolist(), DOSSIER_P3D / f"{nom}-{k}.npz") for k in range(ouvriers)]
+    morceaux = [numeros[k:k + TROUS_PAR_FICHIER] for k in range(0, len(numeros), TROUS_PAR_FICHIER)]
+    taches = [(m.tolist(), DOSSIER_P3D / f"{nom}-{k}.npz") for k, m in enumerate(morceaux)]
     t0 = time.perf_counter()
-    with mp.get_context("spawn").Pool(ouvriers) as pool:
-        resultats = pool.map(_ouvrier_demonstrations, taches)
+    with mp.get_context("spawn").Pool(ouvriers, initializer=borner_memoire, maxtasksperchild=1) as pool:
+        resultats = pool.map(_ouvrier_demonstrations, taches, chunksize=1)
     total, exclus = Counter(), Counter()
     for r in resultats:
         total.update(r["comptes"])
@@ -154,13 +218,14 @@ def scinder(tranches: list[int], ouvriers: int, journal=print) -> list[dict]:
         nom = nom_de_tranche(t)
         for f in sorted(DOSSIER_P3D.glob(f"{nom}-[0-9]*.npz")):
             k = f.stem.rsplit("-", 1)[1]
-            sortie = DOSSIER_P3D / f"{nom}s-{k}.npz"
-            if not sortie.exists():
-                taches.append((str(f), str(sortie)))
+            prefixe = DOSSIER_P3D / f"{nom}s-{k}"
+            # déjà fait : l'ancienne sortie d'un bloc (`train-pNNs-k.npz`) ou les morceaux en flux (`train-pNNs-k-j.npz`)
+            if not Path(f"{prefixe}.npz").exists() and not list(DOSSIER_P3D.glob(f"{nom}s-{k}-*.npz")):
+                taches.append((str(f), str(prefixe)))
     if not taches:
         return []
-    with mp.get_context("spawn").Pool(min(ouvriers, len(taches))) as pool:
-        r = pool.map(_ouvrier_scinder, taches)
+    with mp.get_context("spawn").Pool(min(ouvriers, len(taches)), initializer=borner_memoire, maxtasksperchild=1) as pool:
+        r = pool.map(_ouvrier_scinder, taches, chunksize=1)
     journal(json.dumps(r, ensure_ascii=False))
     return r
 
@@ -185,15 +250,15 @@ def main() -> None:
     sp = p.add_subparsers(dest="commande")
     d = sp.add_parser("demonstrations")
     d.add_argument("--tranche", type=int, required=True)
-    d.add_argument("--ouvriers", type=int, default=4)
+    d.add_argument("--ouvriers", type=int, default=2)
     s = sp.add_parser("scinder")
     s.add_argument("--tranches", required=True, help="ex. 0-9 ou 3,4")
-    s.add_argument("--ouvriers", type=int, default=4)
+    s.add_argument("--ouvriers", type=int, default=2)
     sp.add_parser("dossier")
     sp.add_parser("tirage")
     a = p.parse_args()
-    if getattr(a, "ouvriers", 0) > 4:
-        sys.exit("au plus 4 ouvriers (machine partagée)")
+    if getattr(a, "ouvriers", 0) > 2:
+        sys.exit("au plus 2 ouvriers (machine partagée ; incident de mémoire du 3 novembre)")
     if a.commande == "demonstrations":
         demonstrations(a.tranche, a.ouvriers)
     elif a.commande == "scinder":
