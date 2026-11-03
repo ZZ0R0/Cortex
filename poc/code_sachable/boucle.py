@@ -973,6 +973,55 @@ def aire_roc(score, positif, poids=None) -> float:
     return float(total / (wp * wn))
 
 
+# ═══════════════════════════════ 8. les cas concrets ═══════════════════════════════
+
+def comparer(fichier_a: str, fichier_b: str) -> dict:
+    """Les tâches justes (juge strict, premier vert) dans une mesure et pas dans l'autre."""
+    A = {json.loads(l)["id"]: json.loads(l) for l in open(fichier_a, encoding="utf-8")}
+    B = {json.loads(l)["id"]: json.loads(l) for l in open(fichier_b, encoding="utf-8")}
+    ja = {i for i, r in A.items() if r.get("juste_strict")}
+    jb = {i for i, r in B.items() if r.get("juste_strict")}
+    sortie = {"gagnées": sorted(jb - ja), "perdues": sorted(ja - jb), "communes": len(ja & jb)}
+    for i in sortie["gagnées"] + sortie["perdues"]:
+        sortie[i] = {"a": (A[i].get("essayes"), A[i].get("verdict_strict"), A[i].get("programme")),
+                     "b": (B[i].get("essayes"), B[i].get("verdict_strict"), B[i].get("programme"))}
+    print(json.dumps(sortie, ensure_ascii=False, indent=1))
+    return sortie
+
+
+def chemin_sous_les_reseaux(ident: str, rangs: list[int], modeles: list[str], appris: bool = False) -> list[dict]:
+    """Pour un programme trouvé (`rangs` = rang de l'option prise à chaque trou), à chaque pas : l'option, son rang chez le tuteur, et
+    pour chaque réseau sa probabilité et son rang sous le score de la recherche (log p_tuteur + log p_réseau, λ = 1) — ce qui a changé
+    dans les choix d'un réseau à l'autre."""
+    import torch
+    from code_sachable.entrainer import charger
+    from code_sachable.marcheur import Politique, Specification
+    from code_sachable.recherche import _log_softmax
+    dev = torch.device("cpu")
+    T, env = _environnement_et_tuteurs(appris)
+    t = next(x for c in ("test", "validation", "train") for x in taches_mbpp("mbpp-full", c) if x["id"] == ident)
+    spec = Specification(t)
+    pols = {m: Politique(charger(m, dev), dev) for m in modeles}
+    e = env.commencer(t)
+    sortie = []
+    for r in rangs:
+        i = r - 1
+        ligne = {"trou": e.pile[0].sorte, "option": str(e.options[i][0])[:80], "rang tuteur": r, "options": len(e.options)}
+        lt = _log_softmax([o[1] for o in e.options])
+        for m, pol in pols.items():
+            rech = RechercheBoucle(env, pol, 1.0)
+            lr = rech._log_probs_reseau(spec, [e])[0]
+            plancher = min(lr)
+            c = [a + (lr[k] if k < len(lr) else plancher) for k, a in enumerate(lt)]
+            ligne[m] = {"p réseau": round(float(torch.tensor(lr).exp()[i]) if i < len(lr) else 0.0, 3),
+                        "rang recherche": 1 + sum(1 for x in c if x > c[i])}
+        sortie.append(ligne)
+        e = env.suivant(e, i)
+    for x in sortie:
+        print(json.dumps(x, ensure_ascii=False))
+    return sortie
+
+
 # ═══════════════════════════════ les commandes ═══════════════════════════════
 
 def main() -> None:
@@ -1019,6 +1068,14 @@ def main() -> None:
     x.add_argument("--marcheur", required=True)
     x.add_argument("--nom", required=True)
     x.add_argument("--epoques", type=int, default=40)
+    x = sous.add_parser("comparer")
+    x.add_argument("a")
+    x.add_argument("b")
+    x = sous.add_parser("chemin")
+    x.add_argument("--id", required=True)
+    x.add_argument("--fichier", required=True, help="la mesure dont on prend le premier vert")
+    x.add_argument("--modeles", nargs="+", required=True)
+    x.add_argument("--appris", action="store_true")
     sous.add_parser("courbe")
     a = vars(p.parse_args())
     c = a.pop("commande")
@@ -1038,6 +1095,11 @@ def main() -> None:
         prefixes_de_la_collecte(a["tour"], a["nom"])
     elif c == "valeur-entrainer":
         entrainer_valeur(a["tour"], a["train"], a["dev"], a["marcheur"], a["nom"], a["epoques"])
+    elif c == "comparer":
+        comparer(a["a"], a["b"])
+    elif c == "chemin":
+        r = next(json.loads(l) for l in open(a["fichier"], encoding="utf-8") if json.loads(l)["id"] == a["id"])
+        chemin_sous_les_reseaux(a["id"], [c[2] for c in r["choix"]], a["modeles"], a["appris"])
     else:
         courbe()
 
