@@ -783,7 +783,8 @@ def verifier_sans_fuite(fichiers: list[str]) -> int:
 PAR_ORIGINE_DEMOS = 2
 
 
-def entrainer_tour(tour: int, epoques: int = 30, avec_references: bool = False, nom: str | None = None) -> str:
+def entrainer_tour(tour: int, epoques: int = 30, avec_references: bool = False, nom: str | None = None,
+                   mbpp_seul: bool = False) -> str:
     """Réentraîne le marcheur (de zéro, même graine et mêmes réglages que le réseau de base) sur les références décomposées et les
     démonstrations des tours 0..k ; écrit `data/modeles/marcheur-code-c6-tour<k>.pt`."""
     from code_sachable.entrainer import imiter
@@ -795,8 +796,10 @@ def entrainer_tour(tour: int, epoques: int = 30, avec_references: bool = False, 
     for f in trouvees:
         for l in open(f, encoding="utf-8"):
             d = json.loads(l)
+            if mbpp_seul and d["jeu"] not in ("mbpp-full", "i4-mbpp-variante"):
+                continue                     # `mbpp_seul` : seulement ce que la boucle a trouvé sur MBPP train et ses variantes
             groupes.setdefault(d.get("origine") or d["id"], []).append(d)
-    filtre = DOSSIER / f"tour{tour}" / "demos-dedoublonnees.jsonl"
+    filtre = DOSSIER / f"tour{tour}" / ("demos-dedoublonnees-mbpp.jsonl" if mbpp_seul else "demos-dedoublonnees.jsonl")
     gardees = 0
     with filtre.open("w", encoding="utf-8") as g:
         for cle in sorted(groupes):
@@ -1217,6 +1220,7 @@ def main() -> None:
     x.add_argument("--tour", type=int, required=True)
     x.add_argument("--epoques", type=int, default=30)
     x.add_argument("--references", action="store_true", help="ajouter les références décomposées directement (`references`)")
+    x.add_argument("--mbpp-seul", action="store_true", help="seulement les démonstrations trouvées sur MBPP train et ses variantes")
     x.add_argument("--nom", default=None)
     x = sous.add_parser("affiner")
     x.add_argument("--tour", type=int, required=True)
@@ -1263,7 +1267,7 @@ def main() -> None:
                  cotes=a["cotes"] if a["cotes"] is not None else ["test"])
         lancer(a, a["sortie"] or f"mesure-{a['jeu']}-{'+'.join(a['cotes'])}-b{a['budget']}")
     elif c == "entrainer":
-        entrainer_tour(a["tour"], a["epoques"], a["references"], a["nom"])
+        entrainer_tour(a["tour"], a["epoques"], a["references"], a["nom"], a["mbpp_seul"])
     elif c == "affiner":
         affiner(a["tour"], a["depart"], a["nom"], a["epoques"], a["lr"])
     elif c == "references":
