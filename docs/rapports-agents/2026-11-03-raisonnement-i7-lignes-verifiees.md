@@ -352,5 +352,5 @@ dynamique) n'a aucune propriété du but.
 - Branchement dans `systeme.py` (à faire par l'assemblage ; l'option `verif_lignes` y est réservée) : à la fin de `construire`, remplacer
   le `raise PieceAbsente(…)` par `moteur = piece("verif_lignes").brancher(moteur)`, APRÈS le mélange `_AvecAppris` (I7 doit être la
   classe la plus extérieure).
-- Commits : 9d71bec (traces, prédicteur, vérificateur, tests), 7ddd36a (docstrings, MemoryError, juge logistique), 2202362 (constantes,
-  interface), b91c0f7 (juge v2, fumées finales, rapport).
+- Commits (sur main) : 6d6f6ea (traces, prédicteur, vérificateur, tests), 647bef4 (docstrings, MemoryError, juge logistique), 6a83aa5 (constantes,
+  interface), 6fa18bf (juge v2, fumées finales, rapport), df3b5ea et ce dernier (rapport). L’assemblage a déjà branché l’option (afa5835).
