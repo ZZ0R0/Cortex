@@ -53,7 +53,8 @@ def appareil():
 
 # ═══════════════════════════════ les données ═══════════════════════════════
 
-def lire_demonstrations(fichiers: list[str]) -> list[dict]:
+def lire_demonstrations(fichiers: list[str], sans_pas: bool = False) -> list[dict]:
+    """Les démonstrations des fichiers ; `sans_pas` : la spécification et le verdict seulement (le témoin texte n'a pas besoin des listes)."""
     sortie = []
     for f in fichiers:
         chemin = DEMOS / f
@@ -62,6 +63,8 @@ def lire_demonstrations(fichiers: list[str]) -> list[dict]:
         with chemin.open(encoding="utf-8") as g:
             for l in g:
                 d = json.loads(l)
+                if sans_pas:
+                    d["pas"] = []
                 sortie.append(d)
     return sortie
 
@@ -162,8 +165,8 @@ def imiter(args) -> None:
                  "dev tuteur": ev["tuteur"], "secondes": round(time.perf_counter() - t0)}
         journal.append(ligne)
         print(json.dumps(ligne, ensure_ascii=False), flush=True)
-        if meilleur is None or ev["perte"] < meilleur[0]:
-            meilleur = (ev["perte"], ep + 1, {k: v.detach().cpu().clone() for k, v in reseau.state_dict().items()})
+        if meilleur is None or -ev["réseau"] < meilleur[0]:          # la meilleure précision du choix sur le dev
+            meilleur = (-ev["réseau"], ep + 1, {k: v.detach().cpu().clone() for k, v in reseau.state_dict().items()})
     reseau.load_state_dict(meilleur[2])
     MODELES.mkdir(parents=True, exist_ok=True)
     torch.save({"config": reseau.config, "etat": reseau.state_dict(), "epoque": meilleur[1], "journal": journal,
@@ -321,9 +324,25 @@ def bilan_boucle(resultats: list[dict], n: int) -> dict:
 
 # ═══════════════════════════════ le renforcement ═══════════════════════════════
 
+def rejouer(env, tache: dict, pol: Politique, choix) -> list:
+    """Les pas encodés d'une suite de choix (sorte, valeur, rang, taille) rejouée depuis le début : [(pas, indice choisi)]."""
+    spec = Specification(tache)
+    e = env.commencer(tache)
+    sortie = []
+    for c in choix:
+        i = c[2] - 1
+        sortie.append((pol.pas_de(env, spec, e), i))
+        e = env.suivant(e, i)
+        if e is None:
+            break
+    return sortie
+
+
 def renforcer(args) -> None:
-    """REINFORCE sur MBPP train : par tâche, K trajectoires tirées ; récompense = vert aux assertions visibles ; ligne de base = la
-    moyenne des K ; perte = −(R − moyenne) · Σ log p + λ · perte d'imitation (sur un lot de pas des démonstrations)."""
+    """Le renforcement par les tests sur MBPP train (comptes du domaine refaits sans la tâche). Par tâche : K trajectoires tirées selon
+    la politique, récompense = vert aux assertions visibles, ligne de base = la moyenne des K (REINFORCE) ; plus l'auto-imitation : le
+    plus probable des programmes du faisceau (B = 8) qui passe les assertions visibles est imité comme une démonstration. Perte =
+    −Σ (R − moyenne) · Σ log p − moyenne log p(vert du faisceau) + λ · perte d'imitation (un lot de pas des démonstrations de MBPP)."""
     from code_sachable.bac import Bac
     from code_sachable.demonstrations import ComptesDomaine, Environnement, tuteurs_principaux
     from code_sachable.taches import lire
@@ -337,8 +356,8 @@ def renforcer(args) -> None:
     env = Environnement(T)
     toutes = lire("mbpp-full")
     codes_train = [(t["id"], t["code"]) for t in toutes if t["cote"] == "train"]
-    taches = [t for t in toutes if t["cote"] == "train" and t.get("analysable") and t.get("reference_verte", True)]
-    demos = pas_encodes(partager(lire_demonstrations(args.demos))["train"])
+    taches = [t for t in toutes if t["cote"] == "train" and t.get("analysable") and t.get("reference_verte", True)][: args.limite]
+    demos = pas_encodes([d for d in partager(lire_demonstrations(args.demos))["train"] if d["jeu"].startswith("mbpp")])
     opt = torch.optim.AdamW(reseau.parameters(), lr=args.lr, weight_decay=0.01)
     g = torch.Generator().manual_seed(args.graine)
     journal = []
@@ -346,16 +365,26 @@ def renforcer(args) -> None:
     with Bac(delai=1.0) as bac:
         for ep in range(args.epoques):
             rng.shuffle(taches)
-            recompenses, resolues = [], 0
+            recompenses, resolues, sil = [], 0, 0
             for k, t in enumerate(taches):
                 T.domaine = ComptesDomaine([c for i, c in codes_train if i != t["id"]])
                 T._cache.clear()
                 env._listes.clear()
                 tirages = []
+                pol.reseau.eval()
                 for _ in range(args.tirages):
-                    pol.reseau.eval()
                     prog, trajet = echantillonner(env, t, pol, g)
                     tirages.append((prog, trajet))
+                # l'auto-imitation : les programmes du faisceau qui passent les assertions visibles deviennent des démonstrations
+                faisceau_ = faisceau(env, t, pol, args.faisceau) if args.faisceau else []
+                verts_faisceau = []
+                if faisceau_:
+                    progs_f = [p for _, p, _ in faisceau_]
+                    for (sc, p, ch), (etat, _) in zip(faisceau_, bac.tester(progs_f, t["tests"], t.get("setup", ""))):
+                        if etat == "vert":
+                            verts_faisceau.append(rejouer(env, t, pol, ch))
+                            break                                    # le plus probable des verts
+                sil += len(verts_faisceau)
                 progs = [p for p, _ in tirages if p is not None]
                 verts = {}
                 if progs:
@@ -376,6 +405,11 @@ def renforcer(args) -> None:
                     lp = torch.log_softmax(reseau(lot), -1)
                     idx = torch.tensor([i for _, i in trajet], device=dev)
                     termes.append(-a * lp.gather(1, idx[:, None]).sum())
+                for trajet in verts_faisceau:
+                    lot = assembler([x for x, _ in trajet], dev)
+                    lp = torch.log_softmax(reseau(lot), -1)
+                    idx = torch.tensor([i for _, i in trajet], device=dev)
+                    termes.append(-args.poids_auto * lp.gather(1, idx[:, None]).mean())
                 imit = rng.sample(demos, min(args.lot_imitation, len(demos)))
                 perte_imit, _ = perte_et_justes(reseau, imit, dev)
                 perte = args.imitation * perte_imit
@@ -387,9 +421,9 @@ def renforcer(args) -> None:
                 opt.step()
                 if k % 50 == 49:
                     print(f"  époque {ep + 1}, {k + 1} / {len(taches)} : récompense moyenne {sum(recompenses) / len(recompenses):.3f}, "
-                          f"tâches avec un vert {resolues}, {time.perf_counter() - t0:.0f} s", flush=True)
+                          f"tâches avec un tirage vert {resolues}, avec un vert du faisceau {sil}, {time.perf_counter() - t0:.0f} s", flush=True)
             ligne = {"époque": ep + 1, "récompense moyenne": round(sum(recompenses) / max(1, len(recompenses)), 4),
-                     "tâches avec un tirage vert": resolues, "secondes": round(time.perf_counter() - t0)}
+                     "tâches avec un tirage vert": resolues, "tâches avec un vert du faisceau (auto-imitation)": sil, "secondes": round(time.perf_counter() - t0)}
             journal.append(ligne)
             print(json.dumps(ligne, ensure_ascii=False), flush=True)
             torch.save({"config": reseau.config, "etat": reseau.state_dict(), "journal": journal, "depuis": args.nom},
@@ -430,6 +464,9 @@ def main() -> None:
     a.add_argument("--lr", type=float, default=5e-5)
     a.add_argument("--imitation", type=float, default=0.5)
     a.add_argument("--lot_imitation", type=int, default=32)
+    a.add_argument("--limite", type=int, default=None)
+    a.add_argument("--faisceau", type=int, default=8, help="largeur du faisceau dont les verts sont imités (0 : REINFORCE seul)")
+    a.add_argument("--poids_auto", type=float, default=1.0)
     a.add_argument("--graine", type=int, default=0)
     args = p.parse_args()
     {"imiter": imiter, "guide": guide, "boucle": boucle, "renforcer": renforcer}[args.commande](args)

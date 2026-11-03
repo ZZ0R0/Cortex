@@ -705,8 +705,21 @@ def taches_courtes_du_corpus(n_max: int = 15000, journal=print) -> Path:
             except (SyntaxError, ValueError, RecursionError, MemoryError):
                 continue
             lignes = texte.splitlines()
-            imports = [st for st in arbre.body if isinstance(st, (ast.Import, ast.ImportFrom))]
-            setup = "\n".join(ast.unparse(st) for st in imports)
+            # le contexte : les imports du module, et un talon pour chaque nom défini au niveau du module (fonction, classe,
+            # constante) — l'environnement les offre comme noms globaux, comme le préambule des tests de MBPP
+            morceaux = []
+            for st in arbre.body:
+                if isinstance(st, (ast.Import, ast.ImportFrom)):
+                    morceaux.append(ast.unparse(st))
+                elif isinstance(st, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    morceaux.append(f"def {st.name}(*a, **k):\n    pass")
+                elif isinstance(st, ast.ClassDef):
+                    morceaux.append(f"class {st.name}:\n    pass")
+                elif isinstance(st, (ast.Assign, ast.AnnAssign)):
+                    for c in (st.targets if isinstance(st, ast.Assign) else [st.target]):
+                        if isinstance(c, ast.Name):
+                            morceaux.append(f"{c.id} = None")
+            setup = "\n".join(morceaux)
             for n in arbre.body:
                 if not est_candidate(n, lignes):
                     continue
@@ -782,6 +795,9 @@ def lancer(jeu: str, cotes: list[str], limite: int | None = None, verifier: bool
                 if not d["vert"]:
                     d["ok"] = False
                     d["raison"] = f"rouge aux tests : {exc}"
+            if not d["ok"]:
+                d["pas_faits"] = len(d["pas"])
+                d["pas"] = []                     # un échec ne sert pas à l'imitation : ses listes ne sont pas gardées
             ligne = {**specification(t), **d}
             resultats.append(ligne)
             f.write(json.dumps(ligne, ensure_ascii=False) + "\n")

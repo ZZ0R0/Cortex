@@ -134,16 +134,17 @@ def assembler(pas: list[dict], appareil) -> dict:
     L = max(len(p["ctx"]) for p in pas)
     O = max(len(p["opt"]) for p in pas)
     J = max(len(o) for p in pas for o in p["opt"])
-    ctx = torch.zeros((B, L), dtype=torch.long)
-    opt = torch.zeros((B, O, J), dtype=torch.long)
-    traits = torch.zeros((B, O, TRAITS), dtype=torch.float32)
-    masque = torch.zeros((B, O), dtype=torch.bool)
+    ctx = np.zeros((B, L), dtype=np.int64)
+    opt = np.zeros((B, O, J), dtype=np.int64)
+    traits = np.zeros((B, O, TRAITS), dtype=np.float32)
+    masque = np.zeros((B, O), dtype=bool)
     for b, p in enumerate(pas):
-        ctx[b, : len(p["ctx"])] = torch.tensor(p["ctx"])
+        ctx[b, : len(p["ctx"])] = p["ctx"]
         for i, o in enumerate(p["opt"]):
-            opt[b, i, : len(o)] = torch.tensor(o)
-        traits[b, : len(p["traits"])] = torch.from_numpy(p["traits"])
+            opt[b, i, : len(o)] = o
+        traits[b, : len(p["traits"])] = p["traits"]
         masque[b, : len(p["opt"])] = True
+    ctx, opt, traits, masque = (torch.from_numpy(x) for x in (ctx, opt, traits, masque))
     sorte = torch.tensor([p["sorte"] for p in pas], dtype=torch.long)
     return {"ctx": ctx.to(appareil), "opt": opt.to(appareil), "traits": traits.to(appareil), "masque": masque.to(appareil),
             "sorte": sorte.to(appareil)}
@@ -163,6 +164,7 @@ class Marcheur(nn.Module):
         couche = nn.TransformerEncoderLayer(d, tetes, 4 * d, dropout=0.1, batch_first=True, norm_first=True, activation="gelu")
         self.encodeur = nn.TransformerEncoder(couche, couches, enable_nested_tensor=False)
         self.n_ctx = nn.LayerNorm(d)
+        self.requete = nn.Linear(2 * d, d)          # la requête : le jeton <cls> et le jeton du trou courant ⟨?⟩
         self.option = nn.Sequential(nn.Linear(2 * d + TRAITS, d), nn.GELU(), nn.Linear(d, d))
         self.attention = nn.MultiheadAttention(d, tetes, dropout=0.0, batch_first=True)
         self.score = nn.Sequential(nn.Linear(3 * d + TRAITS, d), nn.GELU(), nn.Linear(d, 1))
@@ -179,14 +181,16 @@ class Marcheur(nn.Module):
         x[:, 0] = x[:, 0] + self.sorte(sorte)
         pad = ctx == PAD
         h = self.n_ctx(self.encodeur(x, src_key_padding_mask=pad))
-        q = h[:, 0]                                               # [B, d]
+        trou = (ctx == _SPECIAUX["⟨?⟩"]).float()
+        trou = trou / trou.sum(1, keepdim=True).clamp(min=1)
+        q = self.requete(torch.cat([h[:, 0], torch.einsum("bl,bld->bd", trou, h)], -1))      # [B, d]
         _, O, J = opt.shape
         e = self.plongement(opt) + self.position_option(torch.arange(J, device=opt.device))[None, None]
         present = (opt != PAD).unsqueeze(-1)
         moyenne = (e * present).sum(2) / present.sum(2).clamp(min=1)
         maximum = e.masked_fill(~present, -1e4).max(2).values
         o = self.option(torch.cat([moyenne, maximum, traits], -1))          # [B, O, d]
-        lu, _ = self.attention(o, h, h, key_padding_mask=pad)                # [B, O, d]
+        lu, _ = self.attention(o + q[:, None], h, h, key_padding_mask=pad)   # [B, O, d] : ce que l'option lit dans le contexte
         s = self.score(torch.cat([o, lu, o * q[:, None], traits], -1)).squeeze(-1)
         s = s + self.poids_tuteur(sorte) * traits[..., 0] * 5.0              # le log-score du tuteur (trait 0 = log-score / 5)
         return s.masked_fill(~masque, float("-inf"))
@@ -249,13 +253,20 @@ def faisceau(env, tache: dict, politique: Politique, largeur: int, pas_max: int 
             for i in ordre:
                 candidats.append((s + lp[i], e, i, ch))
         candidats.sort(key=lambda x: -x[0])
-        nouveau = []
+        nouveau, partiels = [], set()
         for s, e, i, ch in candidats:
             if len(nouveau) >= largeur:
                 break
             n = env.suivant(e, i)
             if n is None:
                 continue
+            if n.pile:
+                # deux chemins mènent souvent au même programme partiel (gabarit entier ou étage puis feuilles) : un seul est gardé,
+                # le plus probable, sinon le faisceau se remplit de copies du même programme
+                cle = env.rendre_partiel(n)
+                if cle in partiels:
+                    continue
+                partiels.add(cle)
             ch2 = ch + ((e.pile[0].sorte, e.options[i][0], i + 1, len(e.options)),)
             if not n.pile:
                 prog = env.programme(n)

@@ -101,7 +101,7 @@ def entrainer(args) -> None:
     torch.manual_seed(args.graine)
     random.seed(args.graine)
     C = Codeur()
-    parts = partager(lire_demonstrations(args.demos))
+    parts = partager(lire_demonstrations(args.demos, sans_pas=True))
     ex = {}
     for p in ("train", "dev"):
         ex[p] = [e for d in parts[p] if (d.get("ok") or args.toutes) for e in [C.exemple(d)] if e is not None]
