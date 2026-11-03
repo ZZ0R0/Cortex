@@ -32,3 +32,11 @@ justes sont les mêmes au train et au dev (87,4 contre 87,8 %) : le réseau n'ap
 - 08 h 50 — étape 1 lancée : le million, 4 époques, un modèle écrit à la fin de chaque époque (`pilote-trous-p3d-g2m-1m-4e-e<k>.pt`).
 - 08 h 55 — le générateur étendu (`--rang-min 7 --train-seulement`) ; essai sur 240 fichiers : 64 252 trous de rang 8 à 255 en 22 s pour
   1 364 fonctions (47 par fonction ; rangs 8–12 : 6 562, 13–20 : 8 977, 21–30 : 8 687) ; génération complète des rangs 8 à 30 lancée.
+- 09 h 05 — supplément écrit (`poc/data/trous/rangs-8-plus/`) : **2 612 845 trous de rang 8 à 30**, tous côté train, en 634 s à 4 ouvriers
+  (4 124 trous/s, 466 Mo, 1,1 Go par ouvrier au plus) ; contrôle octet pour octet contre les bases 10 000 / 10 000. Mais la répartition des
+  sortes n'est plus celle du jeu de P3 : expression 53,5 % (P3 : 24,2), argument 17,6, appel 13,7, affectation 8,9, condition 4,9, retour 1,4
+  (P3 : 9,9), boucle 0,03 ; taille moyenne 2,65 nœuds (P3 : 3,55). Raison : une fonction n'a qu'un ou deux `return`, mais des dizaines de noms ;
+  aux rangs 8+, les sortes rares sont épuisées. Le tirage de P3-d entrelace donc les sortes au prorata du jeu de P3 (§1) : le premier million
+  supplémentaire (tranches 0 à 9) a presque la répartition du dev (retours épuisés à la tranche 3, 7,3 % ; 0 ensuite) ; le second (tranches 10 à
+  19) n'a plus ni condition, ni retour, ni boucle, et plus d'affectation après la tranche 12 — à lire comme une limite du supplément.
+- 09 h 00 — démonstrations du premier million supplémentaire lancées (tranches 0 à 9, 3 ouvriers, puis scission tranche par tranche).
