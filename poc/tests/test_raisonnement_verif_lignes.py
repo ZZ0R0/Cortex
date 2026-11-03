@@ -41,7 +41,7 @@ def test_raisonnement_verif_lignes_eteint_refait_i2():
     T = tuteurs_enonce()
     with Bac(delai=0.5) as bac:
         r0 = solveur_valeurs(T, 60, 60.0).resoudre(t, bac, t["tests"])
-        m = brancher(solveur_valeurs(T, 60, 60.0), mu=0.0, rho=0.0, beta=0.0, lam_r=0.0, coupe=False, verts=False)
+        m = brancher(solveur_valeurs(T, 60, 60.0), mu=0.0, mu_j=0.0, rho=0.0, beta=0.0, lam_r=0.0, coupe=False, verts=False)
         r1 = m.resoudre(t, bac, t["tests"])
     assert r0["resolu"] and (r1["programme"], r1["essayes"]) == (r0["programme"], r0["essayes"])
     assert r1["stats"]["I7 lignes notées"] > 0
@@ -57,3 +57,12 @@ def test_raisonnement_verif_lignes_batterie_sur_les_verts():
     with Bac(delai=0.5) as bac:
         assert m._vl_violations_du_vert("def sort_matrix(M):\n    return sorted(M, key=sorted)\n", "", bac) > 0
         assert m._vl_violations_du_vert("def sort_matrix(M):\n    return sorted(M, key=sum)\n", "", bac) == 0
+
+
+def test_raisonnement_verif_lignes_juge_de_ligne():
+    from code_sachable.verif_lignes import JugeDeLigne, agreger, traits_du_nom
+    assert agreger(["1101", "1001", "1-01"]) == "1-01"
+    ts = traits_du_nom("l", "affecte", 0, "1101", "l", False, 0.93)
+    assert "so=l" in ts and "p0=1" in ts and "solp0=1" in ts and "acc=9" in ts
+    J = JugeDeLigne({"p0=1": 0, "p0=0": 1}, [2.0, -2.0], -1.0, 0.2)
+    assert J.predire_traits(ts) > 0.7 > 0.1 > J.predire_traits(traits_du_nom("l", "affecte", 0, "0101", "l", False, None))

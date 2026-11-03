@@ -486,7 +486,7 @@ def sorte_de_pas(st: ast.stmt) -> str:
         return "affecte"
     if isinstance(st, ast.AugAssign):
         return "augmente"
-    if isinstance(st, ast.Expr):
+    if isinstance(st, ast.Expr) and isinstance(st.value, ast.Call):
         return "mute"
     if isinstance(st, BLOCS):
         return "bloc"
@@ -526,6 +526,9 @@ def instrumenter(code: str, entree: str) -> tuple[str, list[dict]] | None:
     def liste(sts: list, prof: int) -> list:
         nouvelle = []
         for st in sts:
+            if isinstance(st, ast.Expr) and isinstance(st.value, ast.Constant) and isinstance(st.value.value, str):
+                nouvelle.append(st)         # une docstring (ou une chaîne seule) : ni instruction listée, ni pas
+                continue
             s = decrire(st, prof)
             if isinstance(st, ast.Return):
                 st.value = ast.Call(ast.Name("__i7r", ast.Load()), [ast.Constant(s), st.value or ast.Constant(None)], [])
@@ -698,6 +701,11 @@ def construire(sources: list[str], limite: int | None = None, journal=print) -> 
                         break
                     try:
                         tr = tracer(t, bac)
+                        if tr.get("erreur", "").startswith("programme : MemoryError"):
+                            # le fils garde la mémoire d'une référence précédente (2 Go au plus) : un fils neuf, un second essai
+                            bac._arreter()
+                            tr = tracer(t, bac)
+                            c["seconds essais (MemoryError)"] += 1
                     except Exception as x:  # noqa: BLE001 — une référence qui casse le traceur n'arrête pas la construction
                         tr = {"id": t["id"], "erreur": f"{type(x).__name__}: {x}"[:200]}
                     tr["source"] = source

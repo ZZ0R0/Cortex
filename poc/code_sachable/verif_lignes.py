@@ -244,7 +244,7 @@ def _sorte_de_classe(nom: str) -> str:
     if nom == "AugAssign":
         return "augmente"
     if nom == "Expr":
-        return "mute"
+        return "mute"                # les docstrings ne sont plus listées (traces.instrumenter) : une instruction Expr est un appel
     if nom in ("For", "AsyncFor", "While", "If", "With", "AsyncWith", "Try", "TryStar", "Match"):
         return "bloc"
     if nom == "Return":
@@ -396,10 +396,129 @@ def mesurer(P: Predicteur, source: str = SOURCE_MESURE) -> dict:
     return sortie
 
 
+# ═══════════════════════════════ 3 bis. le juge de ligne : P(la ligne est sur le chemin d'une référence | ses propriétés) ═══════════════════════════════
+
+JUGE = SORTIE / "juge.json"
+
+
+def agreger(codes: list[str]) -> str:
+    """Les codes de propriétés d'une valeur sur les entrées visibles → un code : « 1 » (vraie partout), « 0 » (fausse partout), « - »."""
+    return "".join(c[0] if len(set(c)) == 1 else "-" for c in zip(*codes)) if codes else ""
+
+
+def traits_du_nom(sortie: str, pas: str, rang: int, agg: str, sorte_v: str, un_pas: bool, accord: float | None) -> list[str]:
+    """Les traits d'une valeur écrite pour le juge : sorte de la sortie attendue, sorte de la valeur, sorte du pas, rang ; chaque
+    propriété agrégée (seule et croisée avec la sorte de la sortie) ; la remontée ; l'accord du prédicteur par dixième.
+    Exemple (MBPP 12) : `v1 = sorted(M, key=sum)` → « so=l », « sv=l », « pas=affecte », « p0=1 » (égale à la sortie)…"""
+    f = [f"so={sortie}", f"sv={sorte_v}", f"pas={pas}", f"rang={min(rang, 2)}", f"sosv={sortie}{sorte_v}", f"un={bool(un_pas)}",
+         f"acc={'-' if accord is None else int(accord * 10)}"]
+    for i, c in enumerate(agg):
+        f.append(f"p{i}={c}")
+        f.append(f"so{sortie}p{i}={c}")
+    return f
+
+
+class JugeDeLigne:
+    """Le juge appris : P(la valeur écrite par une ligne est sur le chemin de la référence | ses traits), une régression logistique
+    (quelques centaines de poids : un par trait vu à l'entraînement). Appris sur les lignes que la recherche d'I2 exécute pour des tâches
+    de MBPP TRAIN (étiquette : la valeur a, sur les trois entrées visibles, l'empreinte d'une valeur écrite par une même instruction de
+    la trace de la référence), chaque tâche pesant le même poids."""
+
+    def __init__(self, vocabulaire: dict | None = None, poids: list | None = None, biais: float = 0.0, moyenne: float = 0.2):
+        self.vocabulaire = vocabulaire or {}
+        self.poids = poids or []
+        self.biais = biais
+        self.moyenne = moyenne
+
+    def predire_traits(self, traits: list[str]) -> float:
+        z = self.biais + sum(self.poids[self.vocabulaire[t]] for t in traits if t in self.vocabulaire)
+        return 1.0 / (1.0 + math.exp(-max(-30.0, min(30.0, z))))
+
+    def sauver(self, chemin: Path = JUGE) -> None:
+        chemin.write_text(json.dumps({"moyenne": self.moyenne, "biais": self.biais,
+                                      "poids": {t: round(self.poids[i], 5) for t, i in self.vocabulaire.items()}},
+                                     ensure_ascii=False, indent=0), encoding="utf-8")
+
+    @classmethod
+    def charger(cls, chemin: Path = JUGE) -> "JugeDeLigne":
+        d = json.loads(chemin.read_text(encoding="utf-8"))
+        voc = {t: i for i, t in enumerate(d["poids"])}
+        return cls(voc, list(d["poids"].values()), d["biais"], d["moyenne"])
+
+    def parametres(self) -> int:
+        return len(self.poids) + 1
+
+
+def _lignes_du_journal(chemin: Path):
+    """(tâche, sortie attendue, entrée du journal par nom) lus dans un journal de fumée (`*.journal.jsonl`)."""
+    with chemin.open(encoding="utf-8") as f:
+        for l in f:
+            d = json.loads(l)
+            for x in d["lignes"]:
+                yield d["id"], d["contexte"]["sortie"], x
+
+
+def _traits_du_journal(so: str, x: list) -> list[str]:
+    return traits_du_nom(so, x[3], x[4], x[5], x[6], x[1], x[0])
+
+
+def entrainer_juge(journaux: list[Path], epoques: int = 300, pas: float = 0.5, l2: float = 1e-3) -> JugeDeLigne:
+    """Descente de gradient sur toute la base (numpy), chaque tâche pesant le même poids."""
+    import numpy as np
+    lignes = [(i, so, x) for j in journaux for i, so, x in _lignes_du_journal(j) if x[2] is not None]
+    par_tache = Counter(i for i, _, _ in lignes)
+    voc: dict = {}
+    X = []
+    for _, so, x in lignes:
+        ts = _traits_du_journal(so, x)
+        X.append([voc.setdefault(t, len(voc)) for t in ts])
+    A = np.zeros((len(X), len(voc)), dtype=np.float32)
+    for r, idx in enumerate(X):
+        A[r, idx] = 1.0
+    y = np.array([1.0 if x[2] else 0.0 for _, _, x in lignes], dtype=np.float32)
+    w = np.array([1.0 / par_tache[i] for i, _, _ in lignes], dtype=np.float32)
+    w /= w.mean()
+    W = np.zeros(len(voc), dtype=np.float32)
+    b = 0.0
+    for _ in range(epoques):
+        pr = 1.0 / (1.0 + np.exp(-(A @ W + b)))
+        g = (pr - y) * w
+        W -= pas * (A.T @ g / len(y) + l2 * W)
+        b -= pas * float(g.mean())
+    pr = 1.0 / (1.0 + np.exp(-(A @ W + b)))
+    return JugeDeLigne(voc, [float(v) for v in W], float(b), float((pr * w).sum() / w.sum()))
+
+
+def auc(sur: list[float], hors: list[float]) -> float | None:
+    import bisect
+    if not sur or not hors:
+        return None
+    hs = sorted(hors)
+    tot = sum(bisect.bisect_left(hs, a) + 0.5 * (bisect.bisect_right(hs, a) - bisect.bisect_left(hs, a)) for a in sur)
+    return round(tot / (len(sur) * len(hors)), 4)
+
+
+def mesurer_juge(J: JugeDeLigne, journal: Path) -> dict:
+    """AUC du juge et de l'accord du prédicteur sur un journal (MBPP validation), par nom écrit."""
+    sj, hj, sa, ha = [], [], [], []
+    for _, so, x in _lignes_du_journal(journal):
+        if x[2] is None:
+            continue
+        pj = J.predire_traits(_traits_du_journal(so, x))
+        (sj if x[2] else hj).append(pj)
+        if x[0] is not None:
+            (sa if x[2] else ha).append(x[0])
+    return {"noms écrits notés": len(sj) + len(hj), "sur le chemin": len(sj), "AUC du juge": auc(sj, hj),
+            "AUC de l'accord du prédicteur": auc(sa, ha),
+            "P moyenne du juge sur / hors chemin": [round(sum(sj) / max(1, len(sj)), 4), round(sum(hj) / max(1, len(hj)), 4)]}
+
+
 # ═══════════════════════════════ 4. le vérificateur dans la recherche ═══════════════════════════════
 
-REGLAGES_I7 = {"mode": "predit", "mu": 0.25, "rho": 0.5, "beta": 0.75, "coupe": True, "verts": True, "lam_r": 2.0, "tau": 0.75,
-               "entrees_verts": 40, "journal": False}
+REGLAGES_I7 = {"mode": "predit", "mu": 0.25, "mu_j": 0.25, "rho": 0.0, "beta": 0.75, "coupe": True, "verts": True, "lam_r": 0.0,
+               "tau": 0.75, "entrees_verts": 40, "journal": False}
+# `rho` et `lam_r` (la remontée) sont à 0 par défaut : sur la fumée de MBPP validation, 114 des 4 423 lignes « à un pas du but » sont sur
+# le chemin de la référence (2,6 %) contre 3 501 des 13 125 autres (26,7 %) — la remontée par OPS_UN_PAS relève surtout des lignes fausses.
 # `journal` (mesure seulement, sur MBPP validation) : la trace de la référence est faite aussi en mode « predit », SANS servir au
 # rangement ; chaque ligne notée est écrite (accord, remontée, contradiction, sur le chemin de la référence) dans r["I7 journal"].
 
@@ -607,6 +726,7 @@ class AvecVerifLignes:
 
     vl: dict = dict(REGLAGES_I7)
     _vl_P: Predicteur | None = None
+    _vl_J: "JugeDeLigne | None" = None
 
     def depart(self, tache: dict):
         e = super().depart(tache)
@@ -723,7 +843,11 @@ class AvecVerifLignes:
         meilleur, contra_tous = None, True
         ops: list = []
         remonte = False
+        J = self._vl_J
+        pj_max = None
         for n in noms:
+            agg = agreger([rec[n][0] for _, _, rec in vis.values()])
+            sorte_v = _sorte_du_code(next(iter(vis.values()))[2][n])
             acc, contra = [], False
             for _, _, rec in vis.values():
                 code = rec[n][0]
@@ -731,18 +855,30 @@ class AvecVerifLignes:
                 if a is not None:
                     acc.append(a)
                 contra = contra or bool(c)
-            if acc:
-                m = sum(acc) / len(acc)
-                meilleur = m if meilleur is None else max(meilleur, m)
+            m_n = sum(acc) / len(acc) if acc else None
+            if m_n is not None:
+                meilleur = m_n if meilleur is None else max(meilleur, m_n)
             contra_tous = contra_tous and contra
             un_pas = [rec[n][0][INDICE["un_pas_sortie"]] == "1" for _, _, rec in vis.values()]
+            communs = []
             if all(un_pas):
                 remonte = True
-                communs = set.intersection(*(set(rec[n][1]) for _, _, rec in vis.values()))
-                ops.extend(sorted(communs))
+                communs = sorted(set.intersection(*(set(rec[n][1]) for _, _, rec in vis.values())))
+                ops.extend(communs)
+            pj = J.predire_traits(traits_du_nom(self._vl_ctx["sortie"], r["sorte"], r["rang"], agg, sorte_v, all(un_pas), m_n)) \
+                if J is not None else None
+            if pj is not None:
+                pj_max = pj if pj_max is None else max(pj_max, pj)
+            if R.get("journal"):
+                sur_n = self._vl_sur_le_chemin(vis, {n}) if self._vl_ref is not None else None
+                self._vl_journal.append([None if m_n is None else round(m_n, 4), all(un_pas), sur_n, r["sorte"], r["rang"], agg,
+                                         sorte_v, communs, None if pj is None else round(pj, 4)])
         if meilleur is not None:
             delta += R["mu"] * (meilleur - CENTRE) / (1 - CENTRE)
             self.vl_stats["I7 accord (somme ×1000)"] += int(1000 * meilleur)
+        if pj_max is not None and R["mu_j"]:
+            # ± mu_j quand la ligne est 4 fois plus (moins) souvent sur un chemin juste que la moyenne des lignes de la recherche
+            delta += R["mu_j"] * max(-1.0, min(1.0, math.log(max(pj_max, 1e-4) / J.moyenne) / math.log(4)))
         if remonte:
             delta += R["rho"]
             self.vl_stats["I7 lignes à un pas du but (remontée)"] += 1
@@ -754,8 +890,8 @@ class AvecVerifLignes:
                 self.vl_stats["I7 lignes égales à la sortie mais contre la batterie"] += 1
         e.bonus += delta
         coupe = bool(R["coupe"] and pred and contra_tous)
-        if R.get("journal"):
-            self._vl_journal.append([None if meilleur is None else round(meilleur, 4), remonte, coupe, sur, r["sorte"], r["rang"]])
+        if coupe and R.get("journal"):
+            self.vl_stats["I7 coupées sur le chemin (journal)"] += bool(sur)
         return coupe
 
     def _vl_sur_le_chemin(self, vis: dict, noms: set) -> bool:
@@ -848,8 +984,19 @@ def brancher(moteur, mode: str = "predit", predicteur: Predicteur | None = None,
     moteur.__class__ = type(type(moteur).__name__ + "I7", (AvecVerifLignes, type(moteur)), {})
     moteur.vl = dict(REGLAGES_I7, mode=mode, **reglages)
     if mode == "predit":
-        moteur._vl_P = predicteur or (Predicteur.charger() if PREDICTEUR.exists() else None)
+        moteur._vl_P = predicteur or _charge(Predicteur, PREDICTEUR)
+        moteur._vl_J = _charge(JugeDeLigne, JUGE) if moteur.vl["mu_j"] or moteur.vl.get("journal") else None
     return moteur
+
+
+_CHARGES: dict = {}
+
+
+def _charge(cls, chemin: Path):
+    """Le prédicteur ou le juge, lu une fois par processus ; None si le fichier n'existe pas."""
+    if chemin not in _CHARGES:
+        _CHARGES[chemin] = cls.charger(chemin) if chemin.exists() else None
+    return _CHARGES[chemin]
 
 
 # ═══════════════════════════════ 5. la fumée (MBPP validation, ≤ 20 tâches) ═══════════════════════════════
@@ -867,7 +1014,7 @@ def fumee(a: dict) -> dict:
     from code_sachable.juge_strict import juger_strict, lire_oracle
     if a["cote"] == "test":
         raise SystemExit("I7 : pas de mesure sur MBPP test (une seule passe de tests, lancée par l'assemblage)")
-    taches = systeme.taches(a["jeu"], a["cote"], a["limite"], a.get("ids"))
+    taches = systeme.taches(a["jeu"], a["cote"], None, a.get("ids"))[a.get("debut", 0):a.get("debut", 0) + a["limite"]]
     oracle = lire_oracle(a["jeu"])
     options = {"blocs": a["blocs"], "effets": a["effets"]}
     configs = [("sans", None)] if not a["verif_lignes"] else []
@@ -881,6 +1028,7 @@ def fumee(a: dict) -> dict:
             chemin = SORTIE / f"{nom}-{cfg}.jsonl"
             res = []
             journal: list = []
+            (SORTIE / f"{nom}-{cfg}.journal.jsonl").unlink(missing_ok=True)
             with chemin.open("w", encoding="utf-8") as f:
                 for t in taches:
                     moteur = systeme.construire(options, a["budget"], a["temps"])
@@ -896,9 +1044,11 @@ def fumee(a: dict) -> dict:
                             js = juger_strict(t, r["programme"], bac, oracle[t["id"]])
                             r["verdict_strict"], r["juste_strict"] = js["verdict"], js["juste_strict"]
                     j = r.pop("I7 journal", None)
-                    if j:
+                    if j is not None:
                         journal.extend(j)
-                        r["I7 journal (lignes notées, sur le chemin)"] = [len(j), sum(1 for x in j if x[3])]
+                        r["I7 journal (noms notés, sur le chemin)"] = [len(j), sum(1 for x in j if x[2])]
+                        with (SORTIE / f"{nom}-{cfg}.journal.jsonl").open("a", encoding="utf-8") as fj:
+                            fj.write(json.dumps({"id": t["id"], "contexte": contexte(t), "lignes": j}, ensure_ascii=False) + "\n")
                     f.write(json.dumps(r, ensure_ascii=False) + "\n")
                     f.flush()
                     res.append(r)
@@ -917,24 +1067,22 @@ def discrimination(journal: list) -> dict:
     """Ce que les notes d'I7 disent des lignes que la recherche exécute, contre le chemin de la référence (mesure seulement) :
     AUC de l'accord (probabilité qu'une ligne sur le chemin ait un accord plus haut qu'une ligne hors chemin), part sur le chemin des
     lignes à un pas du but et des autres, lignes coupées qui étaient sur le chemin."""
-    sur = [x[0] for x in journal if x[3] and x[0] is not None]
-    hors = [x[0] for x in journal if x[3] is False and x[0] is not None]
-    auc = None
-    if sur and hors:
-        hs = sorted(hors)
-        import bisect
-        tot = 0.0
-        for a in sur:
-            tot += bisect.bisect_left(hs, a) + 0.5 * (bisect.bisect_right(hs, a) - bisect.bisect_left(hs, a))
-        auc = round(tot / (len(sur) * len(hors)), 4)
+    sur = [x[0] for x in journal if x[2] and x[0] is not None]
+    hors = [x[0] for x in journal if x[2] is False and x[0] is not None]
+    sj = [x[8] for x in journal if x[2] and x[8] is not None]
+    hj = [x[8] for x in journal if x[2] is False and x[8] is not None]
     rem = [x for x in journal if x[1]]
     non = [x for x in journal if not x[1]]
-    return {"lignes notées": len(journal), "sur le chemin": sum(1 for x in journal if x[3]),
-            "AUC de l'accord (sur / hors chemin)": auc,
+    ops: Counter = Counter()
+    for x in rem:
+        for o in x[7]:
+            ops[(o, bool(x[2]))] += 1
+    return {"noms écrits notés": len(journal), "sur le chemin": sum(1 for x in journal if x[2]),
+            "AUC de l'accord (sur / hors chemin)": auc(sur, hors), "AUC du juge (sur / hors chemin)": auc(sj, hj),
             "accord moyen sur / hors chemin": [round(sum(sur) / max(1, len(sur)), 4), round(sum(hors) / max(1, len(hors)), 4)],
-            "à un pas du but : lignes, dont sur le chemin": [len(rem), sum(1 for x in rem if x[3])],
-            "les autres : lignes, dont sur le chemin": [len(non), sum(1 for x in non if x[3])],
-            "coupées : lignes, dont sur le chemin": [sum(1 for x in journal if x[2]), sum(1 for x in journal if x[2] and x[3])]}
+            "à un pas du but : noms, dont sur le chemin": [len(rem), sum(1 for x in rem if x[2])],
+            "les autres : noms, dont sur le chemin": [len(non), sum(1 for x in non if x[2])],
+            "opérations de la remontée (op, sur le chemin) : noms": {f"{o} {s}": n for (o, s), n in ops.most_common(30)}}
 
 
 def main() -> None:
@@ -942,10 +1090,14 @@ def main() -> None:
     sous = p.add_subparsers(dest="commande", required=True)
     sous.add_parser("entrainer")
     sous.add_parser("mesurer")
+    xj = sous.add_parser("juge")
+    xj.add_argument("--journaux", required=True, help="journaux de MBPP train, séparés par des virgules (noms dans SORTIE)")
+    xj.add_argument("--mesure", default=None, help="journal de MBPP validation pour l'AUC")
     x = sous.add_parser("fumee")
     x.add_argument("--jeu", default="mbpp-full")
     x.add_argument("--cote", default="validation")
     x.add_argument("--limite", type=int, default=20)
+    x.add_argument("--debut", type=int, default=0, help="saute les k premières tâches (collecte en deux processus)")
     x.add_argument("--ids", default=None)
     x.add_argument("--budget", type=int, default=1000)
     x.add_argument("--temps", type=float, default=60.0)
@@ -968,6 +1120,15 @@ def main() -> None:
         P = entrainer()
         P.sauver()
         print("paramètres (comptes) :", P.parametres(), flush=True)
+    elif a["commande"] == "juge":
+        J = entrainer_juge([SORTIE / n for n in a["journaux"].split(",")])
+        J.sauver()
+        sortie = {"journaux": a["journaux"], "moyenne (P sur l'entraînement, pondérée)": round(J.moyenne, 4),
+                  "paramètres": J.parametres()}
+        if a["mesure"]:
+            sortie["mesure"] = mesurer_juge(J, SORTIE / a["mesure"])
+        (SORTIE / "juge.mesure.json").write_text(json.dumps(sortie, ensure_ascii=False, indent=1), encoding="utf-8")
+        print(json.dumps(sortie, ensure_ascii=False, indent=1))
     elif a["commande"] == "mesurer":
         m = mesurer(Predicteur.charger())
         (SORTIE / "predicteur.mesure-validation.json").write_text(json.dumps(m, ensure_ascii=False, indent=1), encoding="utf-8")
