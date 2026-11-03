@@ -232,11 +232,14 @@ def _ouvrier(rang: int, ouvriers: int, a: dict, chemin: str) -> None:
             moteur = Solveur(T, "tuteurs", a["budget"], a["temps"])
     else:
         from code_sachable.marcheur import Politique
+        # les bornes du programme : celles de l'environnement du marcheur (16 instructions, 4 blocs imbriqués, 8 étages) ou celles du
+        # solveur de C3 (6, 2, 2) ; les listes sont les mêmes, seules les options qui dépasseraient une borne sont retirées
+        bornes = {"instr_max": 6, "profondeur_max": 2, "etages_max": 2} if a.get("bornes") == "c3" else {}
         if a["tuteur"] == "enonce":
-            env = environnement_enonce(T)
+            env = environnement_enonce(T, **bornes)
         else:
             from code_sachable.demonstrations import Environnement
-            env = Environnement(T)
+            env = Environnement(T, **bornes)
         pol = None
         if a["nom"] and a["lam"] > 0:
             torch.set_num_threads(2)
@@ -283,7 +286,8 @@ def lancer(a: dict) -> dict:
     n = len(_taches(a["jeu"], a["cote"], a["limite"]))
     MESURES.mkdir(parents=True, exist_ok=True)
     nom = a["sortie"] or (f"{a['mode']}-{a['tuteur']}-{a['jeu']}-{a['cote']}"
-                          + (f"-{a['nom']}-lam{a['lam']:g}" if a["mode"] == "reseau" else "") + f"-b{a['budget']}")
+                          + (f"-{a['nom']}-lam{a['lam']:g}" if a["mode"] == "reseau" else "") + f"-b{a['budget']}"
+                          + ("-bornes-c3" if a.get("bornes") == "c3" else ""))
     t0 = time.perf_counter()
     anciens = []
     if a.get("reprendre") and (MESURES / f"{nom}.jsonl").exists():
@@ -308,7 +312,7 @@ def lancer(a: dict) -> dict:
     for c in chemins:
         Path(c).unlink()
     b = bilan(resultats, n)
-    b.update(réglage={k: a[k] for k in ("mode", "tuteur", "nom", "lam", "budget", "temps", "jeu", "cote")},
+    b.update(réglage={k: a.get(k) for k in ("mode", "tuteur", "nom", "lam", "budget", "temps", "jeu", "cote", "bornes")},
              secondes_au_mur=round(time.perf_counter() - t0))
     (MESURES / f"{nom}.bilan.json").write_text(json.dumps(b, ensure_ascii=False, indent=1), encoding="utf-8")
     print(json.dumps({k: v for k, v in b.items() if k != "justes"}, ensure_ascii=False), flush=True)
@@ -353,6 +357,7 @@ def main() -> None:
     x.add_argument("--ouvriers", type=int, default=4)
     x.add_argument("--sortie", default=None)
     x.add_argument("--reprendre", action="store_true", help="garder les tâches déjà faites du fichier de résultats, refaire les autres")
+    x.add_argument("--bornes", default="marcheur", choices=("marcheur", "c3"))
     a = vars(p.parse_args())
     if a["commande"] == "rejuger":
         rejuger(Path(a["fichier"]), a["jeu"])
