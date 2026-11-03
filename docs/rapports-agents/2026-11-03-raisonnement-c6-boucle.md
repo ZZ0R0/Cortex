@@ -174,3 +174,22 @@ suite). Pas de filtre du domaine étroit : en imitation, la référence reste un
 Les démonstrations d'entraînement passent de 356 (MBPP train décomposé + 72 fonctions du jeu du corpus de C2) + 165 trouvées par la
 boucle à **≈ 4 000**. Rappel de C4 : 1 886 fonctions courtes du corpus ajoutées aux références de MBPP n'avaient rien changé au choix guidé
 sur MBPP (50,5 % contre 51,4 %) — « le corpus n'écrit pas comme MBPP ».
+
+## 6. Tour 2 : la collecte avec la recherche d'I2 (demande du coordinateur, 20 h 05)
+
+**La recherche d'I2** (`recherche_valeurs.solveur_valeurs`, réglage par défaut λ = 4, plus I1 branché : ses 3 premières propositions
+exactes sur les assertions visibles essayées d'abord) exécute le début du programme à chaque instruction complète et range les
+programmes partiels par la proximité de leurs valeurs à la sortie attendue ; sans réseau. Elle s'arrête au premier vert ; un vert juste
+au juge strict est décomposé dans les listes du marcheur (`demonstrations.decomposer`) pour devenir une démonstration.
+
+**MBPP train, 372 tâches, 1 000 programmes, même exclusion de la tâche dans les comptes, 1 ouvrier, 87 min** — à comparer à la recherche
+de la boucle au tour 0 (réseau de base, même budget) :
+
+| recherche | tâches avec un vert | premier vert juste (strict) à 10 / 100 / 1 000 | dégénérés |
+|---|---|---|---|
+| boucle, tour 0 (réseau de base, λ = 1) | 58 | 15 / 22 / 29 (plafond 32 avec « tous les verts ») | 26 tâches sans juste |
+| I2 + I1 | 83 | **31 / 38 / 43** | 40 |
+
+43 tâches justes contre 32 ; 29 communes, 14 trouvées seulement par I2, 3 seulement par le tour 0. Mais pour la boucle, le gain en
+données est faible : des 14 nouvelles, **une seule** (MBPP 688) n'avait pas déjà sa référence décomposée ; 41 démonstrations (2 justes
+non décomposables : module `statistics` absent des listes).
