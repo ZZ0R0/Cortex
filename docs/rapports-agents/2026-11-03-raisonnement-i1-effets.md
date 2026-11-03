@@ -9,22 +9,37 @@ de `poc/code_sachable/` n'a été modifié ; rien dans `takalaya/`, `poc/pilote/
 
 ## 0. Chiffres bruts
 
-**Première mesure, MBPP test (v1, 16 h 15)** : 499 références tracées dans le bac (497 vertes aux trois assertions), 357 contiennent au
-moins un appel de bibliothèque, **931 sites d'appel**, dont 866 mesurables, 33 hors catalogue (`cmath.polar`, `copy.deepcopy`,
-`chain.from_iterable`…), 65 non mesurables (sortie `re.Match`, appel sans argument `list()`). Couverture (rang ≤ 1 / 5 / 20), sur les
-931 sites (hors catalogue et non mesurables comptés ratés) :
+**Mesure finale, MBPP test (v2, 17 h 10)** : 499 références tracées dans le bac (497 vertes aux trois assertions), 357 contiennent au
+moins un appel de bibliothèque, **931 sites d'appel** (un site = un appel écrit dans la référence, §3.1), dont 866 mesurables,
+33 hors catalogue (`cmath.polar`, `copy.deepcopy`, `chain.from_iterable`, `sys.getsizeof`…), 65 non mesurables (sortie `re.Match` ou
+vue `dict_keys`, appel sans argument `list()`). La couverture à k = part des sites où l'opération de la référence est dans les k
+premières propositions de `operations_pour` ; sur les 931 sites (hors catalogue et non mesurables comptés ratés) :
 
-| question | opération | avec ses arguments |
+| question posée (§3.1) | opération, rang ≤ 1 / 5 / 20 | avec ses arguments, rang ≤ 1 / 5 / 20 |
 |---|---|---|
-| valeurs données, plusieurs couples | 85,0 / 89,8 / 89,9 % | 83,2 / 87,5 / 87,6 % |
-| valeurs données, un couple | 81,7 / 88,8 / 89,7 % | 80,7 / 86,7 / 87,3 % |
-| principale seule, plusieurs couples | 73,6 / 79,6 / 83,4 % | 67,3 / 75,9 / 79,6 % |
-| principale seule, un couple | 70,6 / 78,1 / 82,4 % | 63,9 / 74,5 / 78,5 % |
+| valeurs données, plusieurs couples | 86,4 / 90,9 / 91,5 % | 85,1 / 89,8 / 90,3 % |
+| valeurs données, un couple | 83,1 / 89,9 / 91,4 % | 82,1 / 88,7 / 90,2 % |
+| principale seule, plusieurs couples | 75,1 / 80,5 / 85,2 % | 69,0 / 77,9 / 83,6 % |
+| principale seule, un couple | 72,1 / 79,1 / 84,4 % | 65,2 / 76,4 / 83,0 % |
 
-Sans `range` et `len` (348 des 931 sites, presque toujours au rang 1) : valeurs données, plusieurs couples, avec arguments 73,6 / 80,4 /
-80,6 % ; principale seule 55,1 / 64,2 / 69,6 %. MBPP validation (réglage, 172 sites) : 79,7 / 84,9 / 86,0 % (valeurs données, plusieurs
-couples, avec arguments). Cas MBPP 12 : `sorted(A, key=sum)` au rang 1 sur les trois couples de la tâche, au rang 3 sur le premier
-seul (derrière `sorted(A)` et `A.sort()`, exacts eux aussi sur ce couple).
+Sur les 866 sites mesurables seulement, valeurs données, plusieurs couples : 92,8 / 97,7 / 98,4 % (opération), 91,5 / 96,5 / 97,1 %
+(avec arguments). **Sans `range` et `len`** (348 des 931 sites, presque toujours au rang 1 ; reste 583 sites) : valeurs données,
+plusieurs couples, avec arguments 76,5 / 84,0 / 84,9 % ; principale seule 57,6 / 67,2 / 74,1 %.
+
+Par sorte (valeurs données, plusieurs couples, avec arguments, rang ≤ 1 / 5 / 20) : natifs (686 sites) 93,4 / 95,3 / 95,5 % ;
+méthodes de `list` (62) 83,9 / 98,4 / 98,4 % ; de `str` (34) 73,5 / 88,2 / 100 % ; `re` (30) 86,7 % aux trois ; `math` (23) 91,3 / 100 /
+100 % ; `heapq` (21) 28,6 / 85,7 / 85,7 % ; méthodes de `dict` (16) 12,5 / 31,2 / 31,2 % (10 des 16 rendent une vue `keys()` /
+`values()` / `items()` que le bac n'écrit pas) ; `collections` (12) 58,3 % ; `set` (9) 100 %.
+
+**Première mesure (v1, 16 h 15, commit 48493c8)** sur les mêmes 931 sites : 85,0 / 89,8 / 89,9 % (valeurs données, plusieurs couples,
+opération), 73,6 / 79,6 / 83,4 % (principale seule). La v2 corrige trois défauts trouvés EN LISANT LES ÉCHECS DE LA v1 SUR TEST
+(§5.3) : ce sont des défauts de l'échantillonnage, pas des réglages, mais la v2 a vu test — les deux chiffres sont donnés.
+MBPP validation (réglage, 90 tâches, 172 sites), v2 : 80,2 / 85,5 / 87,8 % (valeurs données, plusieurs couples, avec arguments).
+
+**Cas MBPP 12** (`sort_matrix`, « trier une matrice selon la somme de ses lignes ») : `sorted(A, key=sum)` au rang 1 sur les trois
+couples de la tâche ; sur le premier couple seul, l'opération `sorted` est au rang 1 mais avec `key=sum` au rang 4, derrière
+`sorted(A)`, `A.sort()` et `sorted(A, key=x[1])`, exacts eux aussi sur ce couple. Construction du calque : 300 opérations, 395
+variantes exécutées, 22 473 couples réussis, 33 s ; base takalaya 2,3 Mo.
 
 ## 1. De quoi il s'agit
 
@@ -43,12 +58,13 @@ croissant (« croissant »). Le **calque des effets** range ces constats dans ta
 
 ### 2.1 Les entrées générées (pas 1)
 
-`entrees_generees()` rend 233 valeurs, déterministes (graine 20261103) : entiers (0, 1, −1, −987, 2³¹, 10¹², tirés entre −10⁶ et 10⁶),
+`entrees_generees()` rend 213 valeurs, déterministes (graine 20261103) : entiers (0, 1, −1, −987, 2³¹, 10¹², tirés entre −10⁶ et 10⁶),
 flottants (0.001, −2.25, 1e6…), booléens, chaînes (`''`, `' '`, `'  padded  '`, `'UPPER'`, `'MiXeD case'`, `'12345'`, `'a1b2c3'`,
 `'tab\tsep'`…, au plus 19 caractères), listes / tuples / ensembles / dictionnaires de ces types (au plus 8 éléments), listes de listes
 (`[[0, 5], [1, 1]]`), listes de couples (`[(1, 'a'), (2, 'b')]`), `Counter`, `deque`, `range`, et des itérateurs (`iter([3, 1, 2])`).
 S'y ajoutent les **secondaires** (petits entiers, chaînes d'un caractère, `None`, `True`…) et 13 motifs d'expressions régulières
-(`'\\d+'`, `'[a-z]+'`…) pour les places qui ne sont pas l'entrée principale.
+(`'\\d+'`, `'[a-z]+'`…) pour les places qui ne sont pas l'entrée principale, et les 290 **éléments** des entrées (les éléments d'une
+liste, les clés d'un dictionnaire, un caractère et une sous-chaîne de 2 caractères d'une chaîne : `'abc'` → `'a'`, `'ab'`…).
 
 ### 2.2 Le catalogue (pas 2)
 
@@ -76,12 +92,12 @@ L'**effet** d'un appel est la valeur rendue, sauf pour une méthode qui modifie 
 
 **Deux phases par variante** :
 1. exploration : pour chaque arité et chaque **type profond** de l'entrée principale (le type et celui de ses éléments : `list[list]`,
-   `list[int]`, `str`, `dict[str]` ; 73 types profonds), 8 essais dont les autres places sont tirées « même type », « petit entier »,
-   « chaîne courte » ou au hasard ;
+   `list[int]`, `str`, `dict[str]` ; 32 types profonds), chaque valeur de ce type comme principale (de 8 à 40 essais), les autres places
+   tirées tour à tour « même type », « petit entier », « chaîne courte », « élément de la principale » ou au hasard ;
 2. exploitation : pour chaque case (arité, type profond) qui a réussi, 36 essais dont chaque place reprend un type qui y a réussi.
-Gardés : au plus 12 couples par case et 60 par (variante, arité). Résultat : **21 879 couples (entrée, sortie) réussis pour 393
-variantes de 295 opérations, en 32 s** ; 5 variantes sans aucun succès (`str.index`, `str.rindex` : une sous-chaîne tirée au hasard
-n'est presque jamais dans la chaîne ; `collections.defaultdict`, `operator.matmul`).
+Gardés : 60 couples par (variante, arité), répartis également entre les types profonds qui réussissent (au moins 3, au plus 12 par
+type). Résultat : **22 473 couples (entrée, sortie) réussis pour 395 variantes de 297 opérations, en 33 s** ; 3 variantes sans aucun
+succès (`collections.defaultdict` sans fabrique, `operator.matmul`, `operator.imatmul`).
 
 Bornes de sécurité (après l'incident de mémoire du §6) : une opération qui énumère (`itertools.permutations`, `product`, `repeat`,
 `operator.mul`, `pow`…) refuse une entrée de plus de 6 éléments ; `math.factorial`, `str.zfill`, `str.center`… refusent un entier de
@@ -105,11 +121,11 @@ longueur plus un ; `reversed` → inversé, rend un itérateur. 1,71 propriété
 
 ### 2.5 La base takalaya (pas 4)
 
-`poc/data/raisonnement/i1-effets/effets.rkyv` (2,4 Mo) : schéma `schéma:effets`, calque `effets`, une notion par variante
+`poc/data/raisonnement/i1-effets/effets.rkyv` (2,3 Mo) : schéma `schéma:effets`, calque `effets`, une notion par variante
 (`builtins.sorted|k:sum`) rangée dans le calque avec le type `opération`. Liens comptés : `rend_type` → `type:list` (compte = exécutions),
 `accepte` → `type:list[list]`, `propriété` → `propriété:croissant` (compte = exécutions où elle est vraie), `fréquence`, `exécutions`,
-`sorte` ; et 6 949 exemples, chacun un composé `exemple{entrée: "[[0, 5], [1, 1]]", sortie: "[[1, 1], [0, 5]]"}` relié à sa variante par
-`exemple` (au plus 20 par variante ; les sources des valeurs sont des notions). 6 105 liens, 0 refus. `Effets` relit les propriétés,
+`sorte` ; et les exemples, chacun un composé `exemple{entrée: "[[0, 5], [1, 1]]", sortie: "[[1, 1], [0, 5]]"}` relié à sa variante par
+`exemple` (au plus 20 par variante ; les sources des valeurs sont des notions) : 7 140 exemples. 6 485 liens, 0 refus. `Effets` relit les propriétés,
 les types rendus et les fréquences dans la base (membres du calque, puis `links_typed`).
 
 À côté, en fichiers : `fiches.jsonl` (les **signatures** : les tuples de types d'arguments qui ont réussi, `('list', 'int')` pour
@@ -157,3 +173,110 @@ Deux rangs : **opération** = rang de la première proposition dont l'opération
 
 Les réglages (départage par simplicité, échantillonnage en deux phases, propriétés à 5 exécutions) ont été faits sur MBPP validation
 (90 tâches, 172 sites) ; MBPP test (500 tâches, protocole A) est mesuré une fois, avec ces réglages.
+
+## 4. Deux cas concrets
+
+### 4.1 Un succès : MBPP 12, `sorted(M, key=sum)`
+
+La référence : `def sort_matrix(M): result = sorted(M, key=sum); return result`. Tracée sur les trois assertions, le site 0
+(`sorted(M, key=sum)`) a trois couples, par exemple `[[1, 2, 3], [2, 4, 5], [1, 1, 1]]` → `[[1, 1, 1], [1, 2, 3], [2, 4, 5]]` et
+`[[1, 2, 3], [-2, 4, -5], [1, -1, 1]]` → `[[-2, 4, -5], [1, -1, 1], [1, 2, 3]]`. `operations_pour_couples` construit 1 479 appels
+candidats compatibles avec une liste de listes, les exécute sur les trois couples (4 437 exécutions dans le bac), et en trouve 5 exacts
+sur les trois : `sorted(A, key=sum)`, `A.sort(key=sum)`, `heapq.nsmallest(L2, A, key=sum)` (avec le littéral 3 de la tâche)…
+`sorted(A, key=sum)` est premier : à exactitude égale, aucune propriété contredite, pas de littéral, une variante, et la fréquence de
+`sorted` (log du compte du corpus + 2 log du compte dans MBPP train) dépasse celle de `list.sort`. Sur un couple seul, 30 candidats
+sont exacts : sur le premier test, l'ordre des sommes (6, 11, 3) donne le même ordre que l'ordre des listes, donc `sorted(A)` est
+exact et passe devant (moins de mots-clés). C'est la raison de la version « plusieurs couples » : les trois tests d'une tâche séparent
+les clés que le premier seul ne sépare pas.
+
+### 4.2 Un échec : MBPP 18, `temp.append(x)` en « principale seule »
+
+La référence (`remove_dirty_chars`) construit une liste caractère par caractère : `for x in string: temp.append(x)`. Site
+`temp.append(x)`, couples `[]` → `['p']`, `['p']` → `['p', 'r']`… Avec les valeurs données (A = `temp`, B = `x`) : `A.append(B)` au rang
+1 sur 2 487 candidats, 6 exacts. **Avec la principale seule** (A = `temp`, le second argument doit venir des littéraux de la tâche ou
+de la réserve `0, 1, 2, −1, ' ', '', ','`) : `x` est un caractère de la chaîne d'entrée, pas un littéral ; aucun candidat n'est exact,
+et le rangement retombe sur les propriétés et la fréquence : `sum(A)`, `functools.reduce(bool, A)`… ; `list.append` au rang 17.
+Ce n'est pas un défaut du calque mais de la question : la valeur à ajouter est une variable du programme, pas une constante. Pour le
+solveur (I2), les entrées d'une question sont toutes les valeurs visibles à ce point (paramètres, variables liées), ce qui ramène ce
+cas à « valeurs données ».
+
+### 4.3 Échecs par catégorie (MBPP test, v2, valeurs données, plusieurs couples : 90 sites dont l'appel avec ses arguments n'est pas dans les 20 premiers)
+
+- 65 non mesurables (dont 26 aussi hors catalogue) : sortie non écrite (37 : vue `dict_keys` / `dict_values` / `dict_items` — 10 des 16
+  méthodes de `dict` —, `re.Match` rendu par `re.search`, objets de `cmath`), entrée non écrite (15 : un générateur passé à `next`,
+  plus de 2 000 éléments), appel sans argument (13 : `list()`, `set()`, `dict()`) ;
+- 7 hors catalogue mesurables (`copy.deepcopy`, `cmath.phase`, `sys.getsizeof`…) ;
+- 11 dont l'opération est dans les 20 premières mais pas avec ses arguments : un `lambda` hors des 26 fonctions fixées
+  (`filter(lambda x: x < 0, ·)`, `map(lambda x: ~x, ·)`, `map(lambda x: x ** 3, ·)`), `key=lambda x: float(x[1])` ;
+- 7 dont l'opération n'est pas dans les 20 premières : `re.sub` à 4 arguments (le 4ᵉ, `count`, n'a jamais été exécuté : arité bornée à
+  3), `complex(a, b)`, `filter` avec un lambda inconnu, `isinstance(x, int)` / `str.isdigit()` sur un caractère, où des dizaines de
+  prédicats rendent le même booléen.
+
+## 5. Lecture
+
+### 5.1 Ce que le chiffre dit
+
+Quand on connaît la valeur avant et la valeur après d'un appel de la référence, le calque des effets met l'opération qu'il faut dans
+les 5 premières 9 fois sur 10 (90,9 % de tous les sites, 97,7 % des sites mesurables) ; avec ses arguments exacts (la clé de tri, la
+fonction passée à `map`) 89,8 %. La force vient de (a), l'exécution réelle : dans la plupart des cas un seul ou quelques candidats sur
+~1 500 rendent exactement B. Les propriétés (b) et la fréquence (c) ne servent qu'à départager les exacts (`sorted` contre `list.sort`)
+ou à ranger quand rien n'est exact.
+
+### 5.2 Ce qu'il ne dit pas
+
+- **Ce n'est pas la tâche du solveur** : ici A et B sont les vraies valeurs intermédiaires de la référence. Le solveur ne connaît que
+  l'entrée de la fonction et la sortie finale ; il faut une ou plusieurs étapes au milieu, et c'est I2 qui doit les trouver.
+- Un tiers des sites sont `range` et `len`, triviaux ; sans eux, 84,0 % au rang 5 (valeurs données) et 67,2 % (principale seule).
+- « Principale seule » est la question réaliste quand l'argument est une constante de l'énoncé ; quand l'argument est une variable
+  (`temp.append(x)`), « valeurs données » est la bonne question (§4.2).
+- Le rang de l'opération en « principale seule » compte une proposition non exacte (`A.remove(L0)` au rang 1 alors qu'aucun littéral
+  n'est la bonne valeur) : la colonne « avec arguments » est plus stricte.
+
+### 5.3 Ce qui a changé entre v1 et v2 (trouvé en lisant les échecs de la v1 sur test)
+
+1. **Le quota par type** : en v1, les 60 couples gardés par variante se remplissaient dans l'ordre alphabétique des types profonds ;
+   `str` venait après `Counter`, `bool`, `dict`, `float`, `int`, `list` — `int('12')`, `str(x)` pour une chaîne, `list('abc')` n'avaient
+   AUCUNE exécution sur une chaîne, donc aucun candidat (rang absent). v2 : chaque type reçoit la même part (au moins 3), et l'exploration
+   prend chaque valeur du type comme principale (jusqu'à 40).
+2. **La stratégie « élément »** : `list.index(l, x)`, `list.remove(l, x)`, `str.count(s, sub)` ne réussissent qu'avec un élément de
+   l'entrée ; en v1 une valeur tirée au hasard ne l'était presque jamais (`list.index` au rang 320, `list.remove` au rang 254 sur MBPP 141
+   et 377). v2 : les éléments des entrées rejoignent la réserve, et une place sur cinq en prend un → rang 1 pour les deux.
+3. **Les fonctions écrites en lambda** : `sorted(x, key=lambda x: x[0])`, `min(l, key=lambda i: len(i))`, `sorted(l, key=itemgetter(1))`
+   sont relues dans le texte du site et ramenées aux clés fixées (`x[0]`, `len`, `x[1]`) ; en v1 elles comptaient comme « clé inconnue »
+   et ratées en « avec arguments ».
+
+## 6. Incident de mémoire (16 h 00) et bornes ajoutées
+
+Une construction (`python -m code_sachable.effets`, pid 3812824) a monté à 36,5 Go ; la machine est tombée à 4,8 Go disponibles et
+27,5 Go de swap ; tuée par son pid sur demande du coordinateur. **Cause** : `range` avait été retirée de la liste des opérations
+« risquées » du bac ; un essai `range(10**12)` a rendu une `range` d'un billion d'éléments, écrite `range(0, 1000000000000, 1)`, relue
+dans le PROCESSUS PRINCIPAL et mise en liste par le calcul des propriétés (`list(range(10**12))`). Le fils du bac, lui, était borné
+(2 Go). **Corrigé** : une `range` de plus de 2 000 éléments n'est ni écrite par le bac ni relue ; les propriétés ne mettent jamais en
+liste plus de 2 000 éléments ; les opérations qui énumèrent (permutations, combinations, product, repeat, cycle, count, mul, pow, prod)
+refusent une entrée de plus de 6 éléments ; le processus principal est borné par `RLIMIT_DATA` 6 Go (`effets.borner_memoire`, appelé
+par la construction et la mesure) ; entrées générées : listes ≤ 8 éléments, chaînes ≤ 19 caractères, profondeur ≤ 2 ; les exemples sont
+écrits variante par variante (`executions.jsonl`, 3,4 Mo). Les constructions suivantes : 35 Mo de mémoire résidente, 30 s.
+
+## 7. Non fait
+
+- **L'emploi par le solveur** : `operations_pour` n'est pas encore branché dans la recherche (c'est I2, agent à part).
+- **Les opérateurs** (`a + b`, `x[::-1]`, `x[0]`, `a in b`, `%`) ne sont pas dans le catalogue : seuls les appels le sont. Dans les
+  références de MBPP, une bonne part des pas sont des opérateurs et des indices ; la mesure ne les compte pas.
+- **Les compositions** : `operations_pour` ne propose qu'UN appel ; `list(map(int, str(n)))` est trois pas, chacun mesuré seul. Chercher
+  A → B en deux appels (`sorted(set(A))`) est le pas suivant naturel (et la jonction avec I2).
+- **Les fonctions écrites en lambda** : une clé ou une fonction de `map` qui n'est pas dans les 12 clés / 26 fonctions fixées
+  (`key=lambda x: float(x[1])`, `map(lambda x: x ** 3, ·)`) ne peut pas être proposée ; l'opération est trouvée, pas ses arguments.
+- **Hors catalogue** : `cmath`, `copy`, `sys`, `itertools.chain.from_iterable` (méthode de classe non énumérée), `str.format` avec
+  arguments nommés.
+- **Le juge strict** ne s'applique pas ici (I1 ne produit pas de programme) ; il servira à I2.
+
+## 8. À takalaya
+
+- **Ranger un exemple d'exécution** : fait avec ce qui existe (un composé `exemple{entrée, sortie}` dont les parties sont des notions
+  portant la source de la valeur) ; mais une valeur n'est qu'un texte : takalaya ne sait ni la comparer (égalité de multiensembles,
+  ordre), ni l'indexer par sa forme (« toutes les sorties qui sont des listes de listes »). Besoin : une notion « valeur littérale » avec
+  son type profond comme partie, pour retrouver les exemples par type.
+- **Ranger une signature comme un tout** : les tuples de types d'arguments qui réussissent (`heapq.nlargest(int, list)`) sont dans un
+  fichier à côté (`fiches.jsonl`), parce qu'un lien compté `accepte` ne dit pas QUELLE place prend quel type. Besoin : un composé
+  `signature{place_0: type, place_1: type}` par variante, ou un rôle rangé (D-rang) par place.
+- **Les propriétés par arité** (`max(a)` porte « maximum », `max(a, b)` non) sont aussi dans le fichier à côté.
