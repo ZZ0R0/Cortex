@@ -3,14 +3,15 @@
 À quoi ça sert : MBPP train n'a que 374 tâches (372 à référence verte). Une tâche, au sens de C2 (`taches.py`), est un énoncé, une
 signature, des assertions qui la spécifient, et une référence qui ne sert qu'à mesurer. Ce module en fabrique d'autres, de deux sources :
 
-1. **Le corpus** (côté train de P3 seulement : bases `code-stdlib`, `code-tiers-1` à `-4` ; jamais CommitPackFT, ni Cortex, ni les
-   fichiers p3-dev / p3-test) : une fonction de premier niveau courte (corps de 15 lignes au plus) et **pure** devient une tâche. Pure veut
-   dire, vérifié par `ast` : chaque nom qu'elle lit est un paramètre, une variable locale, un natif autorisé (pas `open`, `print`, `eval`,
-   `id`…), une constante littérale du module, une autre fonction pure du module, ou un module sans état ni entrée-sortie (`math`, `re`,
-   `string`, `itertools`… ; pas `os`, `time`, `random`) ; aucune constante du module n'est modifiée ; puis vérifié par l'exécution : la
-   fonction rend deux fois la même valeur sur chaque entrée, la seconde fois dans l'ordre inverse.
-   Exemple réel (`stdlib/textwrap.py`) : non, `textwrap.dedent` lit `_whitespace_only_re`, une expression rationnelle compilée au niveau du
-   module — c'est permis (`re.compile` d'un littéral) ; `shlex.quote` lit `_find_unsafe` (idem).
+1. **Le corpus** (côté train de P3 seulement : bases `code-stdlib`, `code-tiers-1` à `-4` et le côté train de `code-commitpackft` ;
+   jamais Cortex, ni les fichiers p3-dev / p3-test / cpft-dev / cpft-test) : une fonction de premier niveau courte (corps de 15 lignes au
+   plus), ou une méthode qui ne lit pas son objet, et **pure** devient une tâche. Pure veut dire, vérifié par `ast` : chaque nom qu'elle lit
+   est un paramètre, une variable locale, un natif autorisé (pas `open`, `print`, `eval`, `id`…), une constante du module (littéral, ou
+   expression qui n'appelle que des natifs et des modules purs : `_find_unsafe = re.compile(r'[^\\w@%+=:,./-]', re.ASCII).search` dans
+   `shlex`), une autre fonction pure du module, ou un module sans état ni entrée-sortie (`math`, `re`, `string`, `itertools`… ; pas `os`,
+   `time`, `random`) ; aucune constante du module n'est modifiée ; puis vérifié par l'exécution : la fonction rend deux fois la même valeur
+   sur chaque entrée, la seconde fois dans l'ordre inverse (`threading._newname` passe l'arbre, mais son compteur caché rend `'Thread-1'`
+   puis `'Thread-2'` au même appel : écartée).
 2. **Les variantes de MBPP train** : les entrées des tests sont changées (mutées ou tirées du même schéma, `juge_strict.entrees_generees`),
    les sorties recalculées par la référence ; chaque variante a 3 assertions visibles neuves (aucune des valeurs écrites dans MBPP) et au
    moins 20 cachées. Jamais MBPP validation ni test.
@@ -28,18 +29,24 @@ Les entrées d'une fonction du corpus, dans l'ordre :
 - sinon, la sorte de chaque paramètre devinée par son annotation (`n: int`, `items: list[str]`), sa valeur par défaut (`sep=","` → une
   chaîne) et son nom (`n`, `count` → un entier ; `text`, `name` → une chaîne ; `items`, `values` → une liste) ; puis des **essais** : 16
   combinaisons de sortes (la devinée d'abord, puis les voisines), 3 valeurs chacune, exécutées dans le bac ; la première combinaison qui
-  rend une valeur littérale sur ses 3 appels donne les 3 appels de départ ;
+  rend une valeur littérale sur ses 3 appels (pas trois fois la même) donne les 3 appels de départ ; un **rattrapage** (`--rattrapage`)
+  refait les écartées pour leurs entrées avec 64 combinaisons, 4 valeurs et 6 sortes de plus ;
 - à partir des appels de départ, `juge_strict.entrees_generees` tire 250 entrées (proches et larges, mutées ou tirées du schéma).
 Une fonction est **gardée** quand la référence rend une valeur sur au moins 23 entrées (3 visibles + 20 cachées) et que ses sorties
-varient (au moins 3 valeurs distinctes, 2 pour un prédicat, la plus fréquente sur au plus 85 % des entrées).
+varient (au moins 3 valeurs distinctes, la plus fréquente sur au plus 85 % des entrées ; un prédicat : 2 valeurs, au plus 95 %, au moins
+3 entrées de la sortie rare), et qu'elle ne rend pas un de ses arguments sur plus de 90 % des entrées.
 
-Fichiers : `data/raisonnement/i4-fabrique/taches-<source>-r<ouvrier>-<morceau>.jsonl.gz` (1 000 tâches par morceau),
-`oracle-<…>.jsonl.gz` (mêmes noms), `ecartees-<source>-r<ouvrier>.jsonl.gz` (id, raison), `bilan.json`.
-Commandes (depuis `poc/`) :
+Fichiers : `data/raisonnement/i4-fabrique/taches-<passage>-<morceau>.jsonl.gz` (1 000 tâches par morceau), `oracle-<…>.jsonl.gz` (mêmes
+noms), `ecartees-<passage>.jsonl.gz` (id, raison), `bilan*.json`. Rapport : `docs/rapports-agents/2026-11-03-raisonnement-i4-fabrique.md`.
+Commandes (depuis `poc/`, dans l'ordre où elles ont été lancées le 3 novembre) :
     ./lancer.sh ../.venv/bin/python -m code_sachable.fabrique corpus --ouvriers 2
-    ./lancer.sh ../.venv/bin/python -m code_sachable.fabrique variantes
+    ./lancer.sh ../.venv/bin/python -m code_sachable.fabrique corpus --ouvriers 1 --rattrapage
+    ./lancer.sh ../.venv/bin/python -m code_sachable.fabrique corpus --ouvriers 1 --reprise      # deux fois
+    ./lancer.sh ../.venv/bin/python -m code_sachable.fabrique variantes --par-tache 20
+    ./lancer.sh ../.venv/bin/python -m code_sachable.fabrique variantes --par-tache 20 --sans-variante   # deux fois
+    ./lancer.sh ../.venv/bin/python -m code_sachable.fabrique variantes --par-tache 26 --debut 20
     ./lancer.sh ../.venv/bin/python -m code_sachable.fabrique profondeur
-    ./lancer.sh ../.venv/bin/python -m code_sachable.fabrique solveur --par-tranche 40
+    ./lancer.sh ../.venv/bin/python -m code_sachable.fabrique solveur --par-tranche 300 --ouvriers 2
     ./lancer.sh ../.venv/bin/python -m code_sachable.fabrique bilan
 """
 
