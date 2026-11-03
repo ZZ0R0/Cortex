@@ -687,6 +687,75 @@ def bilan(resultats: list[dict]) -> dict:
 
 # ═══════════════════════════════ 5. l'apprentissage ═══════════════════════════════
 
+# ═══════════════════════════════ 5 bis. les références connues, décomposées directement (décision de l'utilisateur, 20 h 45) ═══════════
+
+REFERENCES = DOSSIER / "references"
+TACHES_CORPUS_COURT = RACINE_POC / "data" / "connaissance" / "c4" / "taches-corpus-court.jsonl"
+
+
+def taches_a_reference(jeu: str) -> list[dict]:
+    """Les tâches dont la référence est connue, hors MBPP (déjà décomposé par C4 suite) : « fabrique » = les 3 056 fonctions du corpus de
+    la fabrique I4 (avec tests visibles et table d'oracle) ; « corpus-court » = les 12 000 fonctions courtes du corpus de C4 (sans tests).
+    Les 8 420 variantes de MBPP train ne sont PAS reprises : elles ont le programme de leur tâche d'origine, déjà décomposé une fois."""
+    if jeu == "fabrique":
+        return [t for t in _lignes_gz(TRANCHES) if t["jeu"] == "i4-corpus"]
+    return [json.loads(l) for l in TACHES_CORPUS_COURT.open(encoding="utf-8")]
+
+
+def decomposer_references(jeu: str, part: str | None = None) -> dict:
+    """Décompose chaque référence en démonstration (`demonstrations.decomposer`, dans l'environnement du marcheur et les listes du
+    tuteur de l'énoncé — les mêmes que pour MBPP en C4 suite, bornes larges : 16 instructions, 4 blocs) ; une tâche de la fabrique n'est
+    gardée que si le programme rejoué passe ses tests visibles dans le bac. Écrit `references/demonstrations-<jeu>[.partk].jsonl`.
+    Pas de filtre du domaine étroit (réserve de la fabrique : `return v * 1000`) : en imitation la référence reste un vrai programme."""
+    from collections import Counter
+    from code_sachable.bac import Bac
+    from code_sachable.demonstrations import decomposer, specification
+    from code_sachable.enonce import environnement_enonce, tuteurs_enonce
+    T = tuteurs_enonce()
+    env = environnement_enonce(T)
+    taches = taches_a_reference(jeu)
+    nom = f"demonstrations-{jeu}"
+    if part:
+        k, n = (int(x) for x in part.split("/"))
+        taches = taches[k::n]
+        nom += f".part{k}"
+    REFERENCES.mkdir(parents=True, exist_ok=True)
+    raisons: Counter = Counter()
+    t0 = time.perf_counter()
+    ok = 0
+    vus = set()
+    with Bac(delai=1.0) as bac, (REFERENCES / f"{nom}.jsonl").open("w", encoding="utf-8") as f:
+        for t in taches:
+            if t["code"] in vus:                       # un même programme ne compte qu'une fois
+                raisons["programme déjà vu"] += 1
+                continue
+            vus.add(t["code"])
+            try:
+                d = decomposer(env, t)
+            except (RecursionError, SyntaxError, ValueError, KeyError, IndexError) as x:
+                d = {"ok": False, "raison": type(x).__name__, "pas": []}
+            if d["ok"] and t.get("tests"):
+                (etat, _), = bac.tester([d["programme"]], t["tests"], t.get("setup", ""))
+                if etat != "vert":
+                    d["ok"] = False
+                    d["raison"] = "rouge aux tests"
+            if not d["ok"]:
+                raisons[(d.get("raison") or "?").split(" :")[0]] += 1
+                continue
+            ok += 1
+            f.write(json.dumps({**specification(t), "ok": True, "raison": "", "pas": d["pas"], "programme": d["programme"],
+                                "source": f"référence-{jeu}", "origine": t["id"]}, ensure_ascii=False) + "\n")
+    b = {"jeu": jeu, "tâches": len(taches), "décomposées": ok, "échecs": dict(raisons.most_common()),
+         "secondes": round(time.perf_counter() - t0)}
+    (REFERENCES / f"{nom}.bilan.json").write_text(json.dumps(b, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(json.dumps(b, ensure_ascii=False), flush=True)
+    return b
+
+
+def demos_des_references() -> list[str]:
+    return [str(f) for f in sorted(REFERENCES.glob("demonstrations-*.jsonl"))]
+
+
 def demos_des_tours(jusqu_a: int) -> list[str]:
     """Les fichiers de démonstrations trouvées aux tours 0..k (côté train seulement : `entrainer.partager` met MBPP validation au dev
     et MBPP test à part ; la boucle ne cherche jamais sur test)."""
@@ -714,7 +783,7 @@ def verifier_sans_fuite(fichiers: list[str]) -> int:
 PAR_ORIGINE_DEMOS = 2
 
 
-def entrainer_tour(tour: int, epoques: int = 30) -> str:
+def entrainer_tour(tour: int, epoques: int = 30, avec_references: bool = False, nom: str | None = None) -> str:
     """Réentraîne le marcheur (de zéro, même graine et mêmes réglages que le réseau de base) sur les références décomposées et les
     démonstrations des tours 0..k ; écrit `data/modeles/marcheur-code-c6-tour<k>.pt`."""
     from code_sachable.entrainer import imiter
@@ -740,8 +809,8 @@ def entrainer_tour(tour: int, epoques: int = 30) -> str:
                 gardees += 1
     print(f"tour {tour} : {n} démonstrations trouvées par la boucle ({len(trouvees)} fichiers), {gardees} gardées sur "
           f"{len(groupes)} tâches d'origine", flush=True)
-    trouvees = [str(filtre)]
-    nom = modele_appris(tour)
+    trouvees = [str(filtre)] + (demos_des_references() if avec_references else [])
+    nom = nom or modele_appris(tour)
     args = argparse.Namespace(nom=nom, demos=DEMOS_DE_BASE + trouvees, d=160, couches=4, epoques=epoques, lot=32, lr=5e-4, graine=0,
                               sans_tuteur=False, deja_ecrit="locaux", anonyme=True)
     imiter(args)
@@ -1109,6 +1178,11 @@ def main() -> None:
     x = sous.add_parser("entrainer")
     x.add_argument("--tour", type=int, required=True)
     x.add_argument("--epoques", type=int, default=30)
+    x.add_argument("--references", action="store_true", help="ajouter les références décomposées directement (`references`)")
+    x.add_argument("--nom", default=None)
+    x = sous.add_parser("references")
+    x.add_argument("--jeu", choices=("fabrique", "corpus-court"), required=True)
+    x.add_argument("--part", default=None)
     x = sous.add_parser("tranches")
     x.add_argument("--taille", type=int, default=500)
     x = sous.add_parser("valeur-prefixes")
@@ -1145,7 +1219,9 @@ def main() -> None:
                  cotes=a["cotes"] if a["cotes"] is not None else ["test"])
         lancer(a, a["sortie"] or f"mesure-{a['jeu']}-{'+'.join(a['cotes'])}-b{a['budget']}")
     elif c == "entrainer":
-        entrainer_tour(a["tour"], a["epoques"])
+        entrainer_tour(a["tour"], a["epoques"], a["references"], a["nom"])
+    elif c == "references":
+        decomposer_references(a["jeu"], a["part"])
     elif c == "tranches":
         preparer_tranches(a["taille"])
     elif c == "valeur-prefixes":
