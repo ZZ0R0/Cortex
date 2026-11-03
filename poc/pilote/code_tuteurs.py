@@ -402,6 +402,11 @@ def noms_non_lies(texte: str, avant: str | None = None) -> set[str] | None:
     return sortie
 
 
+def texte_du_fichier(env) -> str:
+    """Le texte d'avant du fichier de la tâche."""
+    return env.monde.octets(env.monde.attache).decode("utf-8", "replace") if hasattr(env.monde, "octets") else ""
+
+
 class MasqueG1:
     """À quoi ça sert : retirer d'une décision du constructeur les candidats qu'une règle exacte exclut (voir l'en-tête, point 3).
 
@@ -453,12 +458,17 @@ class MasqueG1:
         env = c.env
         caches = caches_du_pilote(env)
         if "liés du fichier" not in caches:
-            texte = env.monde.octets(env.monde.attache).decode("utf-8", "replace") if hasattr(env.monde, "octets") else ""
-            caches["liés du fichier"] = lies_du_texte(texte)
+            caches["liés du fichier"] = lies_du_texte(texte_du_fichier(env))
         lies, etoile = caches["liés du fichier"]
         if etoile:
             return None
-        lies = set(lies) | NATIFS
+        # les natifs, sans les noms spéciaux (`__spec__`, `__debug__`…) que le fichier n'emploie pas : la v1 du masque les laissait, et
+        # le `g04m` y a reporté ses noms inventés (`nom=_5` devenu `nom=__spec__` 25 fois dans `jeux/generer.py`) — une restriction de
+        # plus que la règle exacte, dite comme telle au rapport
+        lus = caches.get("lus du fichier")
+        if lus is None:
+            lus = caches["lus du fichier"] = set(re.findall(r"__\w+__", texte_du_fichier(env)))
+        lies = set(lies) | {x for x in NATIFS if not (x.startswith("__") and x.endswith("__")) or x in lus or x in ("__name__", "__file__")}
         for _, n in env.neufs.items():
             if not env.est_neuf(n):
                 continue
