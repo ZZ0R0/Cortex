@@ -80,3 +80,11 @@ justes sont les mêmes au train et au dev (87,4 contre 87,8 %) : le réseau n'ap
   à 4 époques fait la même chose** (6,8 M de pas par époque × 2 contre 3,4 M × 4 : 33,6 / 28,7) : le premier million supplémentaire (rangs 8+
   des mêmes fonctions) apprend au réseau ce que deux passes de plus sur le premier million lui apprennent. Le gain vient du calcul, pas de la
   diversité des trous.
+- 00 h 15 — **décision du coordinateur : le volume s'arrête à 2 M.** Le gain de 1 M à 2 M vient du calcul (2 M × 2 époques = 1 M × 4 époques), et
+  les tranches 10 à 19 n'ont plus que les sortes de trous courantes. La tranche 10, lancée à 00 h 04, est arrêtée par ses pids : aucun de ses
+  fichiers n'avait été écrit. Le transfert aux commits avec le 2 M × 2 époques, lancé en même temps, est arrêté aussi. Sont gardés :
+  - le supplément entier, `poc/data/trous/rangs-8-plus/` (2 612 845 trous) ;
+  - les démonstrations des tranches 0 à 9.
+  Sur la carte, l'entraînement **2 M × 4 époques** continue (`pilote-trous-p3d-g2m-2m-4e`, lancé à 00 h 05) : c'est lui qui dit si la
+  diversité des trous compte quand le calcul est égal (2 M × 4 contre 1 M × 4). Ensuite, une passe finale unique mesure ensemble les trous
+  dev / test et le transfert aux commits, pour le meilleur modèle du 2 M × 4 et pour le témoin 1 M × 4.
