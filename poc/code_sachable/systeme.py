@@ -1,0 +1,525 @@
+"""Le système Cortex assemblé (3 novembre 2026, pas « assemblage-minuit ») : UN lanceur qui compose, par options, les pièces que les
+autres agents ont poussées, et mesure chaque composition dans les mêmes conditions.
+
+À quoi ça sert : chaque pièce a été mesurée seule, contre son propre témoin, à des heures et des charges différentes. Ce module les
+branche ensemble sans modifier leurs modules (il les importe) et mesure base et combinaisons côte à côte, même jeu, même budget, même
+juge.
+
+La tâche (protocole A de MBPP) : écrire le corps d'une fonction dont on donne l'énoncé, la signature et trois assertions visibles. Cas
+réel, MBPP 17 : « Write a function to find the perimeter of a square. », `def square_perimeter(a):`, assertion visible
+`square_perimeter(10) == 40`. Un programme **vert** passe les trois assertions ; il est **juste** quand le juge strict de C4c le
+déclare juste (même valeur que la référence sur ~260 entrées tirées).
+
+La BASE (aucune option) = la recherche dirigée par les valeurs d'I2 (`recherche_valeurs.solveur_valeurs`, λ = 4, λ_o = 4) : à chaque
+instruction complète du corps, le début du programme est exécuté sur les entrées visibles, ses variables comparées à la sortie
+attendue, et la file rangée par cet écart ; les débuts qui lèvent une exception sont coupés. MBPP 17 : le début `v1 = 4 * a` vaut 40,
+20, 16 (les trois attendus) et passe devant ; `v1 = 4 * a` / `return v1` est le 4ᵉ programme essayé.
+
+Les options (chacune branche une pièce ; elles se combinent) :
+- `--effets K` (I1, `effets.py`) : les K premières propositions exactes du calque des effets, filtrées (sans littéral recopié des
+  tests, aucune quand les sorties sont booléennes), sont essayées d'abord ; leurs noms d'opération reçoivent `--lam-e` au trou du nom
+  appelé de la valeur rendue. MBPP 12 : `return sorted(M, key=sum)` premier programme.
+- `--appris` (I3, `abstractions.py`) : les 88 fonctions apprises entrent dans les listes de gabarits comme options `appris:<nom>` ;
+  choisir l'une écrit `<nom>(⟨?⟩, …)`. Le branchement est celui de `abstractions.solveur_appris`, refait ici en mélange (`_AvecAppris`)
+  pour se poser sur le solveur par les valeurs : les définitions des 88 fonctions sont mises dans le `setup` des EXÉCUTIONS (débuts de
+  programme et programmes complets), pas dans celui que lit la portée (sinon leurs noms deviendraient des variables offertes) ; le
+  programme rendu commence par les définitions qu'il emploie.
+- `--blocs` (suite d'I2, `recherche_blocs.py`) : les valeurs aussi à l'intérieur des blocs (boucle à corps partiel) et la valeur d'un
+  `return` dont il ne manque que des mots-clés.
+- `--lignes`, `--compositions` (I5), `--accord` (I6), `--reseau <modèle>` (C6) : branchés quand leurs modules sont poussés (voir
+  `PIECES` ; une pièce absente lève `PieceAbsente` avec son nom).
+
+Commandes (depuis `poc/`) :
+    ./lancer.sh --fils-libres ../.venv/bin/python -m code_sachable.systeme lancer --cote validation --budget 1000 --appris
+    ./lancer.sh --fils-libres ../.venv/bin/python -m code_sachable.systeme lancer --cote test --budget 1000 --ouvriers 2 --sortie base
+    ../.venv/bin/python -m code_sachable.systeme bilan <nom>          # relit un .jsonl (même partiel) et écrit son bilan
+"""
+
+from __future__ import annotations
+
+import argparse
+import importlib
+import json
+import sys
+import time
+from collections import Counter
+from pathlib import Path
+
+RACINE_POC = Path(__file__).resolve().parent.parent
+if str(RACINE_POC) not in sys.path:
+    sys.path.insert(0, str(RACINE_POC))
+
+MESURES = RACINE_POC / "data" / "raisonnement" / "assemblage-minuit"
+BUDGETS = (10, 100, 1000, 10_000)
+
+# les modules des pièces de ce soir : option → module importé (rien n'est modifié dans ces modules)
+PIECES = {"effets": "code_sachable.effets", "appris": "code_sachable.abstractions", "blocs": "code_sachable.recherche_blocs",
+          "lignes": "code_sachable.lignes", "compositions": "code_sachable.compositions", "accord": "code_sachable.accord",
+          "reseau": "code_sachable.boucle"}
+
+
+class PieceAbsente(RuntimeError):
+    """Une option demandée dont le module n'est pas (encore) dans le dépôt, ou ne porte pas ce que le lanceur attend."""
+
+
+def piece(nom: str):
+    try:
+        return importlib.import_module(PIECES[nom])
+    except ImportError as x:
+        raise PieceAbsente(f"pièce « {nom} » ({PIECES[nom]}) absente : {x}") from x
+
+
+# ═══════════════════════════════ 1. les fonctions apprises d'I3 posées sur le solveur par les valeurs ═══════════════════════════════
+
+class _AvecAppris:
+    """Mélange posé devant la classe du solveur (par les valeurs ou par les blocs). `_fonctions` (nom → `abstractions.Fonction`) et
+    `_setup_appris` (imports + sources des 88 fonctions) sont posés sur l'instance par `construire`."""
+
+    _fonctions: dict = {}
+    _setup_appris: str = ""
+
+    def _constructible(self, g, profondeur):
+        if isinstance(g, str) and g.startswith("appris:"):
+            return profondeur < 2
+        return super()._constructible(g, profondeur)
+
+    def _modele(self, valeur, site, profondeur):
+        if isinstance(valeur, str) and valeur.startswith("appris:"):
+            from code_sachable.solveur import Trou
+            f = self._fonctions[valeur[len("appris:"):]]
+            n = f.d["parametres"]
+            sites = f.d.get("sites_parametres") or ["Call.args"] * n
+            trous = tuple(Trou("expr", i + 1, site=sites[i], profondeur=profondeur + 1) for i in range(n))
+            return (f"{f.nom}(" + ", ".join(f"__h{i + 1}__" for i in range(n)) + ")", trous, n, 0)
+        return super()._modele(valeur, site, profondeur)
+
+    def depart(self, tache: dict):
+        # la portée se lit sur la tâche d'origine (sans les définitions apprises) ; les exécutions lisent `self.tache["setup"]`
+        e = super().depart(self._tache_origine)
+        self.tache = tache
+        return e
+
+    def resoudre(self, tache: dict, bac, tests_filtre: list[str], tests_caches: list[str] | None = None) -> dict:
+        self._tache_origine = tache
+        avec = dict(tache, setup=(tache.get("setup") or "") + "\n" + self._setup_appris)
+        r = super().resoudre(avec, bac, tests_filtre, tests_caches)
+        if r.get("resolu"):
+            prog = r["programme"]
+            emplois = [f for nom, f in self._fonctions.items() if nom + "(" in prog]
+            if emplois:
+                imports = sorted({i for f in emplois for i in f.d["imports"]})
+                r["programme"] = "".join(i + "\n" for i in imports) + "".join(f.d["source"] for f in emplois) + prog
+                r["emploie_appris"] = sorted(f.nom for f in emplois)
+        return r
+
+
+# ═══════════════════════════════ 1 bis. les compositions d'effets d'I5, essayées d'abord comme les propositions d'I1 ═══════════════════
+
+class _AvecCompositions:
+    """Mélange : les `_k_compositions` premières compositions d'I5 (`compositions.propositions_de_retour` : corps `return <expr>` de 1 à
+    3 opérations qui rendent les sorties attendues sur les entrées visibles ; MBPP 112 → `return (diameter + height) * 2`) sont ajoutées
+    APRÈS les propositions d'I1 (si `--effets`) dans la liste des programmes essayés avant la recherche, comptés dans le budget.
+    La recherche par les valeurs n'appelle `propositions_des_effets` que si `effets` ou `lam_e` est non nul : `construire` pose
+    `lam_e` = 1e-9 quand seules les compositions sont demandées (aucune proposition d'I1 n'est alors demandée, aucun nom relevé)."""
+
+    _k_compositions: int = 5
+
+    def propositions_des_effets(self, tache: dict, bac) -> list[str]:
+        avant = super().propositions_des_effets(tache, bac) if self.reglages["effets"] else []
+        try:
+            from code_sachable.compositions import propositions_de_retour
+            corps = propositions_de_retour(tache, bac, k=self._k_compositions)
+        except Exception as x:  # noqa: BLE001 — une erreur d'I5 ne doit pas arrêter la recherche
+            self.stats["compositions en erreur"] += 1
+            self.stats["compositions : " + type(x).__name__] += 1
+            corps = []
+        self.stats["compositions proposées"] += len(corps)
+        return avant + [c for c in corps if c not in avant]
+
+
+# ═══════════════════════════════ 2. la composition ═══════════════════════════════
+
+OPTIONS_DEFAUT = {"effets": 0, "lam_e": 2.0, "appris": False, "blocs": False, "lignes": False, "compositions": 0,
+                  "accord": False, "reseau": None, "lam": 4.0, "lam_o": 4.0}
+
+
+def construire(options: dict, budget: int, temps: float):
+    """Le moteur de recherche de la composition `options` (clés de `OPTIONS_DEFAUT`). Rend un objet dont `resoudre(tache, bac,
+    tests)` rend le dictionnaire de `recherche_valeurs` (`resolu`, `essayes`, `programme`, `secondes`, `fin`, `stats`)."""
+    o = dict(OPTIONS_DEFAUT, **options)
+    if o["reseau"]:
+        return moteur_reseau(o, budget, temps)
+    from code_sachable.enonce import tuteurs_enonce
+    T = tuteurs_enonce()
+    reglages = {"lam": o["lam"], "lam_o": o["lam_o"]}
+    if o["effets"]:
+        piece("effets")
+        reglages.update(effets=o["effets"], lam_e=o["lam_e"], effets_filtre=True)
+    if o["accord"]:
+        piece("accord")             # l'accord agit après la recherche (`resoudre_avec_accord`), pas dans le moteur
+    if o["compositions"]:
+        piece("compositions")
+        if not o["effets"]:
+            reglages["lam_e"] = 1e-9    # pour que la recherche appelle `propositions_des_effets` (voir `_AvecCompositions`)
+    if o["lignes"]:
+        piece("lignes")
+        raise PieceAbsente("pièce « lignes » : module présent, branchement pas encore écrit dans systeme.py")
+    fonctions, setup = {}, ""
+    if o["appris"]:
+        ab = piece("appris")
+        donnees = json.loads((ab.SORTIE / "appris.json").read_text(encoding="utf-8"))
+        T = ab.ListesAppris(T, donnees)
+        fonctions = {f.nom: f for f in T.fonctions}
+        imports = sorted({i for f in T.fonctions for i in f.d["imports"]})
+        setup = "".join(i + "\n" for i in imports) + "".join(f.d["source"] for f in T.fonctions)
+    if o["blocs"]:
+        moteur = piece("blocs").solveur_blocs(T, budget, temps, **reglages)
+    else:
+        from code_sachable.recherche_valeurs import solveur_valeurs
+        moteur = solveur_valeurs(T, budget, temps, **reglages)
+    melanges = ((_AvecAppris,) if o["appris"] else ()) + ((_AvecCompositions,) if o["compositions"] else ())
+    if melanges:
+        moteur.__class__ = type("SolveurAssemble", melanges + (type(moteur),), {})
+    if o["appris"]:
+        moteur._fonctions = fonctions
+        moteur._setup_appris = setup
+    if o["compositions"]:
+        moteur._k_compositions = int(o["compositions"])
+    return moteur
+
+
+LAM_RESEAU = 1.0     # le réglage de C4 suite / C6 : score log p_tuteur + 1 · log p_réseau
+
+
+def moteur_reseau(o: dict, budget: int, temps: float):
+    """Un AUTRE moteur, pas une option posée sur la base : la recherche à réseau de C6 (`boucle.RechercheBoucle`, meilleur d'abord dans
+    les listes du tuteur de l'énoncé, score log p_tuteur + λ · log p_réseau, bornes de C3), avec le marcheur `o["reseau"]` (nom de
+    `data/modeles/<nom>.pt`). Elle n'exécute aucun début de programme : rien de la recherche par les valeurs (I2) ne s'y pose ;
+    `--appris` s'y branche par `boucle._environnement_et_tuteurs(appris=True)`. Les autres options sont refusées (`PieceAbsente`)."""
+    for k in ("effets", "blocs", "lignes", "compositions", "accord"):
+        if o[k]:
+            raise PieceAbsente(f"« --{k} » ne se pose pas sur la recherche à réseau de C6 (autre moteur)")
+    bo = piece("reseau")
+    import torch
+    from code_sachable.entrainer import appareil, charger
+    from code_sachable.marcheur import Politique
+    torch.set_num_threads(2)
+    T, env = bo._environnement_et_tuteurs(o["appris"])
+    dev = appareil()
+    pol = Politique(charger(o["reseau"], dev), dev)
+    m = bo.RechercheBoucle(env, pol, LAM_RESEAU, budget, temps, verts_max=1)
+    m._tuteurs, m._env = T, env
+    return m
+
+
+def vider_caches(moteur) -> None:
+    """Après un `MemoryError` (C6 : la borne de 6 Go atteinte vers la 260ᵉ tâche par les caches des tuteurs qui grossissent) : vide les
+    caches connus du moteur et de ses tuteurs (les listes sont recalculées : sans effet sur la recherche)."""
+    import gc
+    for obj in (moteur, getattr(moteur, "T", None), getattr(getattr(moteur, "T", None), "_b", None),
+                getattr(moteur, "_tuteurs", None), getattr(getattr(moteur, "_tuteurs", None), "_b", None), getattr(moteur, "_env", None)):
+        if obj is None:
+            continue
+        for nom in ("_cache", "_listes", "_parse", "_memo"):
+            c = getattr(obj, nom, None)
+            if isinstance(c, dict):
+                c.clear()
+    gc.collect()
+
+
+# ═══════════════════════════════ 2 bis. l'accord d'I6 : continuer jusqu'au budget, choisir le vert par l'accord ═══════════════════════════════
+
+REGLE_ACCORD = "accord_formes_relecteur"     # la règle par défaut d'I6 (`accord.REGLE_PAR_DEFAUT`)
+VERTS_MAX_ACCORD = 200                       # au-delà, seuls les 200 premiers verts sont exécutés pour l'accord (borne de temps)
+
+
+def _bac_qui_continue(bac):
+    """`accord.BacQuiContinue` dont l'écriture de `delai` va au vrai bac : la recherche par les valeurs pose `bac.delai = 0,2 s` avant
+    d'exécuter ses débuts de programme ; sur l'enveloppe d'I6 telle quelle, ce délai resterait sur l'enveloppe et les débuts
+    tourneraient avec le délai du vrai bac (0,5 s)."""
+    from code_sachable.accord import BacQuiContinue
+
+    class Continue(BacQuiContinue):
+        def __setattr__(self, nom, v):
+            if nom == "delai":
+                setattr(self._bac, nom, v)
+            else:
+                object.__setattr__(self, nom, v)
+
+    return Continue(bac)
+
+
+def resoudre_avec_accord(moteur, t: dict, bac, budget: int, juges) -> dict:
+    """La recherche va jusqu'au budget en gardant TOUS les verts (I6, `BacQuiContinue`) ; le vert rendu à chaque budget (10, 100,
+    1 000…) est choisi par la règle d'accord d'I6 parmi les verts de rang ≤ ce budget, sans la référence. Le premier vert (ce que la
+    même recherche rendrait sans l'accord) est jugé aussi : une mesure avec l'accord donne les deux colonnes.
+    Sortie : le dictionnaire de la recherche, où `programme` / `essayes` / `juste_*` sont ceux du vert choisi au budget de la mesure,
+    plus `par_budget` {b: {programme, essayes, juste_ancien, juste_strict}} et `premier` (même forme)."""
+    from code_sachable.accord import Choix, comportements
+    juger_reponse, juger_strict, oracle = juges
+    b = _bac_qui_continue(bac)
+    r = moteur.resoudre(t, b, t["tests"])
+    verts = [v for v in b.verts if v["essayes"] <= budget][:VERTS_MAX_ACCORD]
+    if hasattr(moteur, "_fonctions"):                    # les fonctions apprises employées : leurs définitions en tête
+        for v in verts:
+            emplois = [f for nom, f in moteur._fonctions.items() if nom + "(" in v["programme"]]
+            if emplois:
+                imports = sorted({i for f in emplois for i in f.d["imports"]})
+                v["programme"] = "".join(i + "\n" for i in imports) + "".join(f.d["source"] for f in emplois) + v["programme"]
+    r["verts"] = len(b.verts)
+    for k in ("programme", "logp", "choix"):
+        r.pop(k, None)
+    if not verts:
+        r["resolu"] = False
+        return r
+    t0 = time.perf_counter()
+    comp = comportements(t, [v["programme"] for v in verts], bac)
+    ch = Choix(t, verts, comp)
+    juges_faits: dict = {}
+
+    def juger(i: int) -> dict:
+        p = verts[i]["programme"]
+        if p not in juges_faits:
+            j = {"programme": p}
+            j["juste_ancien"] = juger_reponse(t, p, bac)["juste"]
+            if t["id"] in oracle:
+                js = juger_strict(t, p, bac, oracle[t["id"]])
+                j["verdict_strict"], j["juste_strict"] = js["verdict"], js["juste_strict"]
+            juges_faits[p] = j
+        return dict(juges_faits[p], essayes=verts[i]["essayes"])
+
+    r["par_budget"] = {}
+    for bb in BUDGETS:
+        if bb > budget:
+            break
+        i = ch.choisir(REGLE_ACCORD, bb)
+        if i is not None:
+            r["par_budget"][str(bb)] = juger(i)
+    r["premier"] = juger(0)
+    r["secondes accord"] = round(time.perf_counter() - t0, 2)
+    final = r["par_budget"][max(r["par_budget"], key=int)] if r["par_budget"] else None
+    r["resolu"] = final is not None
+    if final:
+        r.update(programme=final["programme"], essayes=final["essayes"], juste_ancien=final["juste_ancien"])
+        if "juste_strict" in final:
+            r["juste_strict"], r["verdict_strict"] = final["juste_strict"], final["verdict_strict"]
+    return r
+
+
+def nom_de_composition(options: dict) -> str:
+    o = dict(OPTIONS_DEFAUT, **options)
+    parts = []
+    if o["effets"]:
+        parts.append(f"effets{o['effets']}" + (f"-lame{o['lam_e']:g}" if o["lam_e"] != 2.0 else ""))
+    for k in ("appris", "blocs", "lignes", "accord"):
+        if o[k]:
+            parts.append(k)
+    if o["compositions"]:
+        parts.append(f"compositions{int(o['compositions'])}")
+    if o["reseau"]:
+        parts.append("reseau-" + Path(o["reseau"]).stem)
+    if (o["lam"], o["lam_o"]) != (4.0, 4.0):
+        parts.append(f"lam{o['lam']:g}-lamo{o['lam_o']:g}")
+    return "+".join(parts) or "base"
+
+
+# ═══════════════════════════════ 3. la mesure ═══════════════════════════════
+
+def taches(jeu: str, cote: str, limite: int | None = None, ids: list[str] | None = None) -> list[dict]:
+    from code_sachable.recherche_valeurs import _taches
+    return _taches(jeu, cote, limite, ids)
+
+
+def _ouvrier(rang: int, ouvriers: int, a: dict, chemin: str) -> None:
+    from code_sachable.recherche_valeurs import _borner_memoire
+    _borner_memoire()
+    from code_sachable.bac import Bac
+    from code_sachable.entrainer import juger_reponse
+    from code_sachable.juge_strict import juger_strict, lire_oracle
+    ts = taches(a["jeu"], a["cote"], a["limite"], a.get("ids"))
+    moteur = construire(a["options"], a["budget"], a["temps"])
+    oracle = lire_oracle(a["jeu"])
+    faits = set(a.get("faits") or ())
+    with Bac(delai=0.5) as bac, open(chemin, "w", encoding="utf-8") as f:
+        for k, t in enumerate(ts):
+            if k % ouvriers != rang or t["id"] in faits:
+                continue
+            def une_fois():
+                if a["options"].get("accord"):
+                    return resoudre_avec_accord(moteur, t, bac, a["budget"], juges=(juger_reponse, juger_strict, oracle))
+                return moteur.resoudre(t, bac, t["tests"])
+
+            try:
+                try:
+                    r = une_fois()
+                except MemoryError:
+                    vider_caches(moteur)              # second essai, caches vidés (incident du tour 0 de C6)
+                    r = une_fois()
+                    r["second essai"] = "MemoryError"
+            except MemoryError:
+                r = {"id": t["id"], "resolu": False, "essayes": 0, "erreur": "MemoryError"}
+            except Exception as x:  # noqa: BLE001 — une erreur sur une tâche n'arrête pas l'ouvrier
+                r = {"id": t["id"], "resolu": False, "essayes": 0, "erreur": f"{type(x).__name__}: {x}"[:300]}
+            if r.get("resolu") and "juste_ancien" not in r:
+                try:
+                    r.update(juger_reponse(t, r["programme"], bac))
+                    r["juste_ancien"] = r.pop("juste")
+                    if t["id"] in oracle:
+                        js = juger_strict(t, r["programme"], bac, oracle[t["id"]])
+                        r["verdict_strict"] = js["verdict"]
+                        r["juste_strict"] = js["juste_strict"]
+                except Exception as x:  # noqa: BLE001
+                    r["erreur_juge"] = f"{type(x).__name__}: {x}"[:300]
+            f.write(json.dumps(r, ensure_ascii=False) + "\n")
+            f.flush()
+
+
+def bilan(resultats: list[dict], n: int) -> dict:
+    """Verts, justes (ancien juge, juge strict, strict corrigé par la lecture de C4c) par budget ; temps ; fins."""
+    from code_sachable.juge_strict import juste_a_la_lecture
+    verts = [r for r in resultats if r.get("resolu")]
+    secs = sorted(r.get("secondes", 0) for r in resultats)
+
+    def choix(r: dict, b: int, cle: str | None) -> dict | None:
+        """Le vert rendu au budget b (avec l'accord : celui choisi parmi les verts de rang ≤ b ; sinon le premier vert si son rang ≤ b)."""
+        if not r.get("resolu"):
+            return None
+        if cle == "premier":
+            x = r.get("premier")
+        elif "par_budget" in r:
+            ks = [int(k) for k in r["par_budget"] if int(k) <= b]
+            x = r["par_budget"][str(max(ks))] if ks else None
+        else:
+            x = r
+        return x if x is not None and x["essayes"] <= b else None
+
+    def compte(juge, cle=None) -> dict:
+        out = {}
+        for b in BUDGETS:
+            k = 0
+            for r in resultats:
+                x = choix(r, b, cle)
+                if x is not None and juge(r, x):
+                    k += 1
+            out[b] = k
+        return out
+
+    j_vert = lambda r, x: True  # noqa: E731
+    j_anc = lambda r, x: bool(x.get("juste_ancien"))  # noqa: E731
+    j_str = lambda r, x: bool(x.get("juste_strict"))  # noqa: E731
+    j_lec = lambda r, x: juste_a_la_lecture({"id": r["id"], "vert": True, "juste_strict": x.get("juste_strict"),  # noqa: E731
+                                             "programme": x.get("programme")})
+    sortie = {"tâches": n, "faites": len(resultats),
+              "verts par budget": compte(j_vert),
+              "justes ancien par budget": compte(j_anc),
+              "justes strict par budget": compte(j_str),
+              "strict corrigé par la lecture par budget": compte(j_lec)}
+    if any("premier" in r for r in resultats):
+        sortie.update({"premier vert : justes strict par budget": compte(j_str, "premier"),
+                       "premier vert : justes ancien par budget": compte(j_anc, "premier"),
+                       "premier vert : strict corrigé par la lecture": compte(j_lec, "premier")})
+    return dict(sortie, **{
+            "secondes par tâche (médiane)": secs[len(secs) // 2] if secs else 0,
+            "secondes (total)": round(sum(secs)),
+            "fins": dict(Counter(r.get("fin", "?") for r in resultats)),
+            "erreurs": sum(1 for r in resultats if "erreur" in r),
+            "emploie appris": sum(1 for r in verts if r.get("emploie_appris")),
+            "vert par les effets": sum(1 for r in verts if (r.get("stats") or {}).get("vert par les effets")),
+            "justes strict": sorted(r["id"] for r in verts if r.get("juste_strict")),
+            "verts": sorted(r["id"] for r in verts)})
+
+
+def lire(nom: str) -> list[dict]:
+    """Les résultats d'une mesure : le `.jsonl` final, sinon les `.part*.jsonl` en cours (mesure partielle)."""
+    final = MESURES / f"{nom}.jsonl"
+    chemins = [final] if final.exists() else sorted(MESURES.glob(f"{nom}.part*.jsonl"))
+    out = {}
+    for c in chemins:
+        for l in c.open(encoding="utf-8"):
+            if l.strip():
+                r = json.loads(l)
+                out[r["id"]] = r
+    return sorted(out.values(), key=lambda r: r["id"])
+
+
+def lancer(a: dict) -> dict:
+    import multiprocessing as mp
+    MESURES.mkdir(parents=True, exist_ok=True)
+    n = len(taches(a["jeu"], a["cote"], a["limite"], a.get("ids")))
+    nom = a["sortie"]
+    t0 = time.perf_counter()
+    anciens = []
+    if a.get("reprendre"):
+        anciens = [r for r in lire(nom) if "erreur" not in r]
+        a = dict(a, faits=[r["id"] for r in anciens])
+    ctx = mp.get_context("spawn")
+    procs, chemins = [], []
+    for r in range(a["ouvriers"]):
+        chemin = str(MESURES / f"{nom}.part{r}.jsonl")
+        if a.get("reprendre") and Path(chemin).exists():
+            Path(chemin).rename(chemin + f".avant{int(time.time())}")
+        chemins.append(chemin)
+        p = ctx.Process(target=_ouvrier, args=(r, a["ouvriers"], a, chemin))
+        p.start()
+        procs.append(p)
+    for p in procs:
+        p.join()
+    vus = {r["id"]: r for r in anciens}
+    for c in chemins:
+        for l in open(c, encoding="utf-8"):
+            r = json.loads(l)
+            vus[r["id"]] = r
+    resultats = sorted(vus.values(), key=lambda r: r["id"])
+    with (MESURES / f"{nom}.jsonl").open("w", encoding="utf-8") as f:
+        for r in resultats:
+            f.write(json.dumps(r, ensure_ascii=False) + "\n")
+    for c in chemins:
+        Path(c).unlink()
+    b = bilan(resultats, n)
+    b.update(options=a["options"], composition=nom_de_composition(a["options"]), budget=a["budget"], temps=a["temps"],
+             jeu=a["jeu"], cote=a["cote"], secondes_au_mur=round(time.perf_counter() - t0))
+    (MESURES / f"{nom}.bilan.json").write_text(json.dumps(b, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(nom, json.dumps({k: v for k, v in b.items() if k not in ("justes strict", "verts")}, ensure_ascii=False), flush=True)
+    return b
+
+
+def main() -> None:
+    p = argparse.ArgumentParser()
+    sous = p.add_subparsers(dest="commande", required=True)
+    x = sous.add_parser("lancer")
+    x.add_argument("--jeu", default="mbpp-full")
+    x.add_argument("--cote", default="validation")
+    x.add_argument("--limite", type=int, default=None)
+    x.add_argument("--ids", default=None, help="identifiants séparés par des virgules")
+    x.add_argument("--budget", type=int, default=1000)
+    x.add_argument("--temps", type=float, default=90.0)
+    x.add_argument("--ouvriers", type=int, default=2)
+    x.add_argument("--sortie", default=None)
+    x.add_argument("--reprendre", action="store_true")
+    x.add_argument("--effets", type=int, default=0, help="I1 : propositions exactes essayées d'abord (filtrées)")
+    x.add_argument("--lam-e", type=float, default=2.0)
+    x.add_argument("--lam", type=float, default=4.0)
+    x.add_argument("--lam-o", type=float, default=4.0)
+    for k in ("appris", "blocs", "lignes", "accord"):
+        x.add_argument(f"--{k}", action="store_true")
+    x.add_argument("--compositions", type=int, default=0, help="I5 : k compositions d'effets essayées d'abord (après I1)")
+    x.add_argument("--reseau", default=None)
+    y = sous.add_parser("bilan")
+    y.add_argument("nom")
+    y.add_argument("--taches", type=int, default=None)
+    a = vars(p.parse_args())
+    if a["commande"] == "bilan":
+        rs = lire(a["nom"])
+        b = bilan(rs, a["taches"] or len(rs))
+        print(json.dumps(b, ensure_ascii=False, indent=1))
+        return
+    a["options"] = {k: a.pop(k) for k in list(OPTIONS_DEFAUT)}
+    a["ids"] = a["ids"].split(",") if a["ids"] else None
+    if not a["sortie"]:
+        a["sortie"] = (f"{nom_de_composition(a['options'])}-{a['jeu']}-{a['cote']}-b{a['budget']}"
+                       + (f"-n{a['limite']}" if a["limite"] else ""))
+    lancer(a)
+
+
+if __name__ == "__main__":
+    main()
