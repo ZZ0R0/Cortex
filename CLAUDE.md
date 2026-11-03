@@ -568,6 +568,13 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    nom souple ; D170 couverture des tests en liens `exécute` + Ochiai ; D171 `version_write_key` (essais identiques) ; D172 `relation_values` ;
    D173 `attached_values` ; D174 `structure_parents` ; D175 défaut `FLAG_NEW` corrigé. **Module dist (sha256 1d487d74…) NON installé** ; après
    installation `callers` change de comportement pour `poc/`. Branchement côté Cortex non fait.
+   **C2 + C3 faits (3 novembre ; `2026-11-02-plan-code-c2-c3-sachable-solveur.md`, dernier commit 7c00f9e ; `poc/code_sachable/`, 27 tests)** :
+   MBPP (CC BY 4.0, 974 tâches) et HumanEval (MIT, 164) téléchargés, bac d'exécution sans réseau (`unshare -rn`, 2 Go) ; protocole A (énoncé +
+   3 assertions visibles, assertions « challenge » qui jugent ; 0 littéral des tests qui jugent dans la spécification ; la fuite vue par G4b
+   venait de son protocole). **Couverture des solutions de référence de MBPP test par les listes des tuteurs : 19,8 / 69,7 / 87,6 % à N = 20 /
+   100 / ∞** (l'équivalent des 91,8 % de 2Wiki ; HumanEval 84,1 % à ∞) ; ce qui manque à ∞ : un littéral (regex, constantes). Solveur sans
+   réseau (meilleur d'abord dans les listes, 524 programmes / s) : 10 000 programmes → 73 verts, **38 justes par différence (7,6 %)** ; sans
+   l'ordre des tuteurs 0 programme complet. Démonstrations du solveur sur MBPP train : 23 justes seulement (corps d'1–2 instructions).
    C0 + C1 quand le type est connu (35–47 % des cas) : attestés puis type 43,8 / 79,9 / 87,8 % (type seul sans ordre 4,2 / 20,1 / 58,8).
    **M1 et M2 mesurés
    (`2026-11-01-mesures-couverture-familles.md`, `poc/mesures/couverture_code.py`, `familles_commits.py`, 9 tests)** : valeurs neuves
