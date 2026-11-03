@@ -143,4 +143,26 @@ de ces trous, 50 sont « compatibles » et 18 « incompatibles » (C1 se trompe 
 
 ### 2.3 Le réentraînement avec les traits (sans C1)
 
-(en cours)
+**Comment.** Les traits des 300 000 trous de P3-b, du dev et du test sont calculés à part (`code_trous_traits calculer` : 1 722 s à deux
+ouvriers pour le train, 18 s pour le dev) puis posés dans les démonstrations scindées de P3-b sans les refaire (`completer` : dans chaque pas 1,
+une arête `trait:<nom>` de la marque vers la racine de chaque forme, rang = la valeur ; 600 000 pas 1 complétés, 0 écart entre le nombre de formes
+et le nombre de traits). Le vocabulaire de P3-b reçoit 14 symboles d'arête à la fin (les ids de P3-b ne bougent pas). Même réseau (`g2m`, 1,97 M de
+paramètres), mêmes 3 époques que le `g2m` 300 000 scindé de P3-b (4 128 s) ; en boucle fermée, les mêmes traits sont posés par un crochet
+(`jouer_trou_formes(…, apres_formes=…)`).
+
+| | `g2m` 300 000 scindé (P3-b) dev / test | `g2m` 300 000 scindé + traits dev / test |
+|---|---|---|
+| imitation : pas justes au dev (meilleure époque) | 55,6 % | 56,0 % |
+| squelette juste | 49,1 / 46,7 | **50,0 / 48,0** |
+| **arbre identique** | **27,9 / 23,5** | 27,5 / 22,9 |
+| règle « premier candidat » : arbre identique | 29,2 / 23,9 | 29,0 / 23,7 |
+| oracle (squelette du corrigé) : arbre identique | 38,8 / 34,6 | 38,8 / 33,6 |
+| **forme juste pointée quand elle est proposée** (3 560 / 3 944 trous) | 56,3 / 53,8 | **57,2 / 54,5** |
+| squelette juste, trous de 4–6 nœuds | 30,4 / 30,9 | 33,4 / 31,3 |
+| squelette juste, trous de 7–12 nœuds | 8,3 / 11,0 | 11,2 / 12,9 |
+
+**Lecture.** Les traits font gagner un peu de squelette (+0,9 / +1,3 point), surtout sur les trous de 4 à 12 nœuds, et un peu de choix de la forme
+(+0,9 / +0,7) ; l'arbre identique baisse de 0,4 / 0,6 point (les squelettes gagnés sont ceux des gros trous, dont les feuilles sont rarement toutes
+justes ; et les petits trous perdent 0,8 point de squelette). Tout est dans l'écart d'un réentraînement à l'autre. **Le levier 2 ne gagne pas :
+le million de trous (levier 1) est fait sans traits.** Cela confirme le diagnostic de §2.2 : quand la forme juste est proposée et que le pilote en
+pointe une autre, ce qui manque n'est ni la fréquence, ni le compte, ni la succession, ni (là où il est connu) le type.
