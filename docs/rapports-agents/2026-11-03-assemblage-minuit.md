@@ -115,7 +115,61 @@ la recherche ; 2 justes au juge strict, 3 à l'ancien juge ; 6,2 s par tâche en
 - Test unitaire : `tests/test_raisonnement_systeme.py`, 2 verts (noms des compositions, refus d'une option qui ne se pose pas sur le moteur
   à réseau ; MBPP 514 avec les fonctions apprises sur le solveur par les valeurs, sans nom `appris_…` dans la portée).
 
-## 3. La passe unique (prévue, pas encore lancée)
+## 3. La passe unique : le réglage sur MBPP validation (90 tâches, 1 000 programmes, 90 s par tâche)
+
+Heures : toutes les pièces prêtes à 23 h 11 (ligne de C6) ; phase de validation lancée à 23 h 11 (deux mesures à la fois, 2 ouvriers
+chacune), puis à partir de 23 h 47 à 4 ouvriers par mesure et jusqu'à 16 processus (accord du coordinateur : la machine était vide).
+
+Chaque mesure a été lancée avec `--accord` : la colonne « justes stricts » est le vert choisi par l'accord d'I6 (règle « batterie ») ;
+la colonne « premier vert » est la même recherche sans l'accord. Lecture de la ligne `--compositions 5` : 32 tâches ont un vert dans les
+1 000 premiers programmes ; 14 ont un vert juste au juge strict (13 dès les 10 premiers programmes) ; la base en a 7.
+
+| composition (toutes avec `--accord`) | verts à 10 / 100 / 1 000 | justes stricts à 10 / 100 / 1 000 | premier vert : justes stricts | ancien juge | s par tâche (médiane) |
+|---|---|---|---|---|---|
+| base (I2) | 8 / 10 / 13 | 6 / 7 / 7 | 6 / 7 / 7 | 7 / 8 / 8 | 8,2 |
+| + `--effets 5` (I1) | 11 / 14 / 16 | 7 / 8 / 8 | 7 / 8 / 8 | 8 / 9 / 9 | 9,3 |
+| + `--appris` (I3) | 8 / 10 / 14 | 6 / 7 / 7 | 6 / 7 / 7 | 7 / 8 / 8 | 9,9 |
+| + `--blocs` (suite d'I2) | 8 / 10 / 13 | 6 / 7 / 7 | 6 / 7 / 7 | 7 / 8 / 8 | 10,8 |
+| + `--lignes` (I5) | 6 / 11 / 13 | 4 / 7 / 7 | 4 / 7 / 7 | 5 / 8 / 8 | 15,1 |
+| + `--compositions 5` (I5) | 27 / 29 / 32 | **13 / 14 / 14** | 13 / 14 / 14 | 15 / 16 / 16 | 12,9 |
+| + `--verif-lignes` (I7) | 8 / 11 / 14 | 6 / 7 / 8 | 6 / 7 / 8 | 7 / 8 / 9 | 13,5 |
+
+Le strict corrigé par la lecture de C4c est égal au juge strict sur toutes ces lignes (la liste de C4c ne contient aucune tâche de
+validation qui change ici).
+
+- **Les compositions d'I5 doublent les justes** : 7 → 14, aucune tâche perdue. Les 7 gagnées sont toutes le PREMIER programme essayé,
+  une expression de 1 à 3 opérations trouvée en exécutant les opérations sur les entrées des assertions : MBPP 588 (« différence entre le
+  plus grand et le plus petit d'une liste ») `return max(nums) - min(nums)` ; MBPP 554 `return [x for x in list if x % 2 != 0]` ; MBPP 557
+  `return string.swapcase()` ; MBPP 581 (« aire de surface d'une pyramide à base carrée ») `return (b + (s + s)) * b` ; MBPP 518
+  `return math.sqrt(max(num, 0))` ; MBPP 538 ; MBPP 560. La base n'a de vert sur aucune des sept.
+- I1 (`--effets 5`) : +1 (MBPP 557, `return string.swapcase()`, que les compositions trouvent aussi) ; I7 (`--verif-lignes`) : +1 (MBPP 567,
+  « la liste est-elle triée », `return sorted(list1) == list1` au 936ᵉ programme) ; I3, la suite d'I2 et les gabarits de ligne : mêmes 7
+  justes que la base (les gabarits de ligne en perdent 2 à 10 programmes, aucun à 100 et 1 000).
+- **L'accord d'I6 ne change aucun choix sur la validation** : sa colonne est égale à celle du premier vert sur les 7 lignes. Il coûte
+  ~30 % de calcul (toutes les tâches vont jusqu'au budget).
+- Application de la règle fixée d'avance (§4) : aucune pièce n'est sous la base à 1 000 programmes, ni à 100 ; toutes entrent, l'accord
+  aussi (égal). Deux combinaisons sont mesurées sur la validation : A = toutes les pièces ; B = toutes sauf I1, parce que dans le solveur
+  d'I5 les propositions d'I1 sont essayées AVANT les compositions et que la fumée « tout » a perdu MBPP 518 par là (§2).
+
+| combinaison (avec `--accord`) | verts à 10 / 100 / 1 000 | justes stricts à 10 / 100 / 1 000 | premier vert : justes stricts | ancien juge | s par tâche (médiane) |
+|---|---|---|---|---|---|
+| A : `--effets 5 --appris --blocs --lignes --compositions 5 --verif-lignes` | 28 / 31 / 33 | 12 / 13 / 13 | 12 / 13 / 13 | 14 / 15 / 15 | 34,5 |
+| B : A sans `--effets 5` | 27 / 30 / 32 | **13 / 14 / 14** | 13 / 14 / 14 | 15 / 16 / 16 | 34,5 |
+| moteur à réseau de C6 (`--reseau marcheur-code-c4b-enonce-anonyme`, processeur, sans accord) | 6 / 9 / 11 | 4 / 6 / 8 | — | 5 / 7 / 9 | 90,4 |
+
+- A perd MBPP 518 contre les compositions seules : la première proposition d'I1, `return math.isqrt(num)`, est verte aux trois
+  assertions (les trois nombres sont des carrés parfaits) et fausse au juge strict ; elle passe avant `return math.sqrt(max(num, 0))` des
+  compositions. B, sans I1, garde les 14 justes des compositions.
+- B ne fait pas mieux que les compositions seules (les mêmes 14 tâches) et coûte 2,7 fois le temps (34,5 s par tâche en médiane contre
+  12,9) : MBPP 567, gagnée par I7 seul au 936ᵉ programme, n'est plus atteinte dans B (la recherche est plus lente et s'arrête plus tôt sur
+  les 90 s).
+- **Retenu pour MBPP test : B** (« la meilleure combinaison » : la plus haute sur la validation, à égalité avec les compositions seules,
+  qui sont mesurées aussi comme pièce seule). Fin de la validation : 00 h 27.
+- Le moteur à réseau de C6 sur le processeur : 76 tâches sur 90 s'arrêtent sur les 90 s avant les 1 000 programmes ; 8 justes au juge
+  strict (ceux de la base plus MBPP 567), le même chiffre que C6 sur la carte. Il est mesuré sur MBPP test (à part, 4 ouvriers, lancé à
+  00 h 23) comme pièce seule ; ce n'est pas une option posée sur la base (autre moteur), il n'entre dans aucune combinaison.
+
+## 4. La passe unique : le plan
 
 Ce qui la déclenche : toutes les pièces marquées « PRÊT POUR LA PASSE » dans leur rapport et poussées (I2 et sa suite : prêtes ; I5
 lignes et compositions — conception changée par l'utilisateur à 20 h 45 : gabarits et nœuds coopèrent, compositions par les nœuds composés
