@@ -5,7 +5,7 @@ critique, pas 2), `poc/code_sachable/gabarit_diagnostic.py` (pas 3) ; retouche :
 Tests : `poc/tests/test_marcheur_code_c4c.py`. Données : `poc/data/connaissance/c4c/` ; mesures `poc/data/mesures/marcheur-code-c4c/`.
 Rien dans `takalaya/`, `poc/pilote/`, `poc/reflexion/`, `poc/tuteurs/__init__.py`, `counter.py`, `CLAUDE.md` n'a été modifié.
 
-État : en cours (rédigé au fil de l'eau).
+État : fait (sauf la mesure du §3.4, en cours au moment du rendu).
 
 ## 0. De quoi il s'agit
 
@@ -323,3 +323,69 @@ ne paie pas dans la recherche** : 2 tâches gagnées (MBPP 191 au 578ᵉ program
 montent prennent, dans les 10 gabarits que le solveur garde à chaque trou, la place de gabarits entiers que ces références utilisaient
 (`BinOp[+](left=BinOp[+](…),right=Name)`, la compréhension entière) ; un programme construit étage par étage demande aussi plus de
 choix, chacun pesant dans le score. La mesure à 10 000 programmes est en cours (§3.4).
+
+## 4. Deux cas concrets, avant / après
+
+### 4.1 MBPP 12 — « trier une matrice selon la somme de ses lignes », `def sort_matrix(M):`
+
+- **Avant (C4 suite)** : le solveur de l'énoncé rend au 4ᵉ programme `return sorted(M, key=sorted)` ; le juge par différence le
+  déclare juste (sur les trois matrices des tests et leurs voisines, trier les lignes par leur version triée donne le même ordre que par
+  leur somme).
+- **Après, le juge** : 262 entrées gardées, le programme diffère de la référence sur 115 (53 dans le domaine proche) ; sur
+  `[[6, 17, -5], [14, -17, 20, -8, -14], [-12]]` (sommes 18, −5, −12) la référence rend `[[-12], [14, …], [6, 17, -5]]`, le programme
+  `[[14, …], [-12], [6, 17, -5]]`. Verdict : faux.
+- **Après, le critique** : en continuant la recherche, `return sorted(M, key=sum)` (juste) arrive au 6ᵉ programme ; le critique le
+  note 0,60 et note le faux 0,63 — il garde le faux, et au seuil 0,5 il le rend. La classe de comportement du faux est la plus grande
+  (5 verts contre 4).
+- **Après, le gabarit** : rien à changer (gabarit entier au rang 2 chez le tuteur de l'énoncé).
+
+### 4.2 MBPP 20 — « dire si le nombre donné est un nombre de Woodall », tests `is_woodall(383) == True`, `(254) == False`, `(200) == False`
+
+- **Avant** : le solveur de l'énoncé rend au 65ᵉ programme `return x // 383` (1, 0, 0, égaux à True, False, False pour Python) ;
+  l'ancien juge le déclarait déjà dégénéré, mais la réponse était rendue.
+- **Après, le juge** : 278 entrées gardées, 227 différences (`is_woodall(32212254719)` : la référence rend True, le programme 84105103).
+- **Après, le critique** : 4 verts dans le budget (`x // 383`, `v1 = x // 383`, `x % 2`, `x = x // 383`), tous faux ; le critique les
+  note de 0,00 à 0,03 (sur les entrées tirées ils rendent des entiers, les tests attendent des booléens ; 383 est un littéral pris dans
+  un test et absent de l'énoncé) : au seuil 0,5, **la tâche reçoit « pas de réponse »** au lieu d'un programme faux.
+
+## 5. Synthèse
+
+| pas | mesure (MBPP test, protocole A) | avant | après |
+|---|---|---|---|
+| 1. juge strict | solveur de l'énoncé, justes à 10 000 programmes | 54 (juge par différence) | **45** (strict) ; 49 (strict corrigé par la lecture) |
+| | solveur de C3, justes à 10 000 programmes | 38 | **32** ; 36 |
+| | recherche énoncé + réseau, justes à 1 000 programmes | 45 | **35** ; 40 |
+| | marcheur C4 suite, faisceau B = 32 | 17 | **14** ; 17 |
+| | témoin texte, B = 32 | 1 | 1 |
+| 2. critique | justes à 1 000 / 10 000 programmes, à budget égal | 35 / 45 (premier vert) | 35 / 45 (plafond 37 / 49) |
+| | part de justes parmi les réponses rendues, 10 000 programmes | 45 / 108 (42 %) | 39 / 61 (64 %, seuil 0,5) |
+| 3. gabarit | couverture à N = 20 | 34,5 % | 44,9 % (étages à 50 %) |
+| | solveur de l'énoncé, justes stricts à 1 000 programmes | 35 | 33 |
+
+1. **Les chiffres honnêtes** : le juge par différence surcomptait de 15 à 25 % ; après lecture des rejets du juge strict, de 5 à 11 %.
+   Le classement des systèmes ne change pas : tuteur de l'énoncé > tuteur de C2, marcheur > tuteur seul en faisceau, tout > témoin texte ;
+   le réseau dans la recherche meilleur d'abord n'apporte plus rien au juge strict (34 → 35).
+2. **Rejeter les dégénérés ne fait pas trouver de justes** : la recherche trouve rarement un juste après un dégénéré (2 tâches sur 69 à
+   1 000 programmes, 4 sur 108 à 10 000). Le critique sert à refuser : il fait passer la part de réponses justes de 42 à 64 %.
+3. **Le gabarit qui manque est surtout un gabarit vu, mal rangé à une place imbriquée**, et son étage est juste derrière la coupe. Le
+   remonter dans la couverture est facile (+10 points à N = 20), le faire servir au solveur ne l'est pas : la coupe à 10 gabarits met
+   étages et gabarits entiers en concurrence.
+
+## 6. Fichiers, commandes, commits
+
+- Code : `poc/code_sachable/juge_strict.py` (schéma, tirage, table de l'oracle, `juger_strict`, `rejuger`, `tableau`,
+  `JUSTES_A_LA_LECTURE`) ; `critique.py` (collecte des verts, traits, `Critique`, `RegleDeLaClasse`, `abstention`, validation croisée) ;
+  `gabarit_diagnostic.py` (diagnostic des 135, couverture avec repli / part des étages) ; `solveur.py` (`verts_max`) ; `listes.py`
+  (`Tuteurs.repli_places`, `Tuteurs.part_entiers`) ; `recherche.py` (`--repli-places`, `--part-entiers`, `--dossier`). Tests :
+  `poc/tests/test_marcheur_code_c4c.py` (un par pas).
+- Commandes (depuis `poc/`, toutes par `./lancer.sh ../.venv/bin/python -m …`) : `code_sachable.juge_strict oracle --jeu mbpp-full
+  --ouvriers 3` (16 min ; `--jeu humaneval` 6 min) ; `… juge_strict rejuger <fichiers>` puis `… juge_strict tableau` ; `… critique
+  collecter --source solveur --cote train|validation|test --budget 1000 --ouvriers 3` (10 / 3 / 11 min ; budget 10 000 sur les 108
+  tâches à vert : `--seulement-verts-de …`, 50 min) ; `… critique etiqueter --fichier verts-solveur-enonce-<côté>-b<budget>` ; `…
+  critique mesurer --train … --validation … --test … --ablation` ; `… gabarit_diagnostic` puis `… gabarit_diagnostic repli | etages |
+  etages-bas` ; `… recherche lancer --mode solveur --tuteur enonce --budget 1000 --part-entiers 0.5 --dossier marcheur-code-c4c`.
+- Données : `poc/data/connaissance/c4c/` (`oracle-mbpp-full.jsonl`, `oracle-humaneval.jsonl` et leurs bilans ;
+  `verts-solveur-enonce-*.jsonl` et `.etiquete.jsonl` ; `critique.json` ; `gabarit-diagnostic.jsonl` ; `couverture-repli-*`,
+  `couverture-etages-*`). Mesures : `poc/data/mesures/marcheur-code-c4c/` (`*.strict.jsonl` et `.strict.bilan.json` par fichier rejugé,
+  `rejugement.tableau.json`, `critique.bilan.json`, `solveur-enonce-*-entiers*`).
+- Commits : 52d3ca4 (juge strict, rejugement), 0cf9d68 (`verts_max`), e306e6f (critique), 9e3037a (gabarit).

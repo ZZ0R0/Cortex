@@ -139,6 +139,30 @@ pointage. P3-b : la forme du corrigé est parmi 28 candidats pour 79,7 % des tro
   et faisceau ; clé = texte + trous restants) ; le trou « nom importé » arrêtait le solveur de C3 sur `from … import …`.
   Ouvert : gabarit lexicalisé ou relevé par les tâches voisines ; entrées voisines plus variées pour le juge (4 faux « justes » lus) ;
   entraîner le réseau à rejeter les verts dégénérés.
+- **C4c — des chiffres honnêtes, les dégénérés, le gabarit** (FAIT le 3 novembre, rapport
+  `docs/rapports-agents/2026-11-03-plan-code-c4c-juge-degeneres.md`).
+  **(1) Le juge strict** (`code_sachable/juge_strict.py`) : le type de chaque argument lu dans les appels des tests, 250 entrées tirées
+  par tâche (moitié dans le domaine des tests, moitié large), plus les tests et les voisins de l'ancien juge ; la référence exécutée
+  deux fois (non déterministe → écartée) ; égalité de Python avec tolérance 10⁻⁶ sur les flottants. MBPP : 972 / 972 références se
+  jugent justes, 0 non déterministe, 262 entrées gardées en médiane ; les 4 faux lus (MBPP 12, 45, 95, 252) sont rejetés. **Rejugés
+  (MBPP test, juge ancien → strict → strict corrigé par la lecture)** : solveur de C3 à 10 000 programmes 38 → **32** → 36 ; solveur
+  de l'énoncé 54 → **45** → 49 ; recherche énoncé + réseau (λ = 1, 1 000 programmes) 45 → **35** → 40, sans réseau (λ = 0) 41 → 34 →
+  38 ; marcheur C4 suite B = 32 17 → **14** → 17 ; marcheur C4 B = 8 / 32 / 128 10 / 11 / 15 → 7 / 8 / 11 ; témoin texte 1 → 1 ;
+  HumanEval (solveur de l'énoncé) 8 → 7 → 8. 26 programmes lus parmi les rejetés : 13 faux à raison, 13 justes rejetés à tort (deux
+  références de MBPP trient mal — 54, 71 — et cinq font autre chose hors du domaine visé).
+  **(2) Le critique** (`code_sachable/critique.py`, régression logistique sur 16 traits lus sans la référence : exceptions et sorte des
+  valeurs sur les entrées tirées, accord entre verts, littéraux magiques, log-score…, entraînée sur les verts de MBPP train étiquetés par
+  le juge strict) : **à budget égal, rien** (1 000 programmes : premier vert juste 35, choix du critique 35, plafond 37 ; 10 000 : 45 /
+  45 / 49) — 59 des 108 tâches à vert n'ont aucun vert juste parmi leurs 40 premiers, et MBPP train n'a que 6 tâches où justes et
+  dégénérés coexistent. **Comme filtre** (rendre « pas de réponse » sous une probabilité de 0,5) : 10 000 programmes, 108 réponses dont
+  45 justes (42 %) → 61 dont 39 justes (64 %).
+  **(3) Le gabarit** (`code_sachable/gabarit_diagnostic.py`) : des 135 références au gabarit hors des 20 premiers, 81 ont un gabarit vu
+  à sa place mais mal rangé (rang médian 126), 36 un gabarit jamais vu entier, 14 vu seulement ailleurs ; l'étage est au rang 21 à 50
+  pour 94. Le repli des comptes sur toutes les places ne change rien ; donner 50 % du poids aux étages (au lieu de 10 %) porte la
+  couverture à N = 20 de 34,5 à 44,9 % sur MBPP test, mais **le solveur à 1 000 programmes perd 2 justes** (35 → 33) : les étages
+  prennent la place de gabarits entiers dans les 10 gardés à chaque trou.
+  Ouvert : un juge qui ne prend pas la référence pour vraie partout ; des tâches mêlées pour apprendre le tri (C6 en produira) ; une
+  coupe du solveur qui garde gabarits entiers ET étages (10 + k) au lieu de les mettre en concurrence.
 - **C5 — branchement dans le pilote** (proposé) : les 367, les commits simples, les trous de P3-b (squelette deviné 43–47 % aujourd'hui).
 - **C6 — la boucle d'auto-amélioration** (DÉCIDÉ par l'utilisateur le 3 novembre 2026, à lancer quand C4c a rendu la main : le juge
   strict existe depuis le commit 52d3ca4, C4c travaille encore dans `poc/code_sachable/`). Pourquoi : les mesures disent que la taille
