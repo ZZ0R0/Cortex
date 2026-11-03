@@ -41,6 +41,10 @@ def resolue(env, pol, tache: dict, choix: list) -> list[str]:
     return lignes
 
 
+def _ligne_du_trou(texte: str) -> str:
+    return next((l.strip() for l in texte.splitlines() if "⟨?⟩" in l), "")[:70]
+
+
 def ratee(env, pol, tache: dict, demo: dict, maximum: int = 6) -> list[str]:
     """Les pas guidés de la référence où le réseau ne met pas l'option de la référence en tête."""
     spec = Specification(tache)
@@ -50,7 +54,7 @@ def ratee(env, pol, tache: dict, demo: dict, maximum: int = 6) -> list[str]:
         i = p["cible"]
         lp, rang_reseau, ordre = _rangs(pol, env, spec, e)
         if ordre[0] != i and len(lignes) < maximum:
-            lignes.append(f"| {p['sorte']} | `{env.rendre_partiel(e, marques=True).strip().splitlines()[-1].strip()[:60]}` | "
+            lignes.append(f"| {p['sorte']} | `{_ligne_du_trou(env.rendre_partiel(e, marques=True))}` | "
                           f"`{e.options[i][0]}` (tuteur {i + 1}, réseau {rang_reseau[i]}) | `{e.options[ordre[0]][0]}` |")
         e = env.suivant(e, i)
     return lignes

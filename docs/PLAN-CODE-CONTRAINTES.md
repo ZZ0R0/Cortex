@@ -105,6 +105,18 @@ pointage. P3-b : la forme du corrigé est parmi 28 candidats pour 79,7 % des tro
   (150 tâches) : 122 verts à l'assertion visible, 13 justes aux assertions qui jugent (A : 19 justes par différence). Démonstrations
   (MBPP train, comptes du domaine refaits sans la tâche) : 62 vertes, 23 justes
   (`poc/data/connaissance/c2c3/demonstrations-mbpp-full-train[-justes].jsonl`), corps d'1 ou 2 instructions.
-- **C4 — marcheur sur le code** (proposé) : le réseau de 2Wiki / du pilote sur ces listes ; imitation puis récompense par les tests ;
-  mesure MBPP test contre le témoin texte de même taille.
+- **C4 — marcheur sur le code** (FAIT le 3 novembre, rapport `docs/rapports-agents/2026-11-03-plan-code-c4-marcheur.md`) : le réseau de
+  2Wiki / du pilote sur ces listes ; imitation puis récompense par les tests ; mesure MBPP test contre le témoin texte de même taille.
+  **Résultat** : démonstrations = références rejouées choix par choix dans les listes (appariement du programme partiel à l'arbre de
+  la référence) : MBPP 748 / 971 décomposées, **test 392 / 499**, 26 choix par tâche, choix de la référence au rang 1 de sa liste 47 %
+  du temps ; plus 69 fonctions du jeu du corpus et 1 886 fonctions courtes du corpus. Réseau à pointeur 2,9 M (contexte = énoncé,
+  tests, programme partiel avec le trou marqué ; options = texte + 9 traits dont le log-score du tuteur, ajouté en a priori).
+  **Précision du choix guidée (MBPP test) : réseau 51,4 %, tuteur seul 47,6 %** (noms +9, littéraux +7, instruction et gabarit +1) ;
+  sans le score du tuteur 50,9 % ; avec 4 fois plus de pas du corpus 50,5 %. **Boucle fermée, justes (challenge et différence) à
+  B = 1 / 8 / 32 / 128 : marcheur 0 / 10 / 11 / 15, tuteur seul (même faisceau) 0 / 9 / 11 / 14, témoin texte 3,5 M 0 / 0 / 1** ;
+  solveur de C3 10 / 16 / 27 / 38 à 10 / 100 / 1 000 / 10 000 programmes. Renforcement (REINFORCE + auto-imitation des verts du
+  faisceau, assertions visibles seulement) : sans effet (10 / 11), 16 tâches de train sur 372 donnent un vert. Lecture : la liste
+  fermée et ordonnée bat le texte (11 contre 1) ; le réseau appris n'ajoute rien à l'ordre des comptes en boucle fermée — tout ce qui
+  est résolu est un corps d'1–2 instructions (`sorted`, `min`, `len`) ; 353 tâches ne suffisent pas à apprendre « énoncé → forme ».
+  Ouvert : recherche meilleur d'abord avec le score du réseau ajouté au tuteur ; un tuteur de structure qui lit l'énoncé.
 - **C5 — branchement dans le pilote** (proposé) : les 367, les commits simples, les trous de P3-b (squelette deviné 43–47 % aujourd'hui).

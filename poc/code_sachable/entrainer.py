@@ -141,7 +141,7 @@ def imiter(args) -> None:
     train, dval, test = pas_encodes(parts["train"]), pas_encodes(parts["dev"]), pas_encodes(parts["test"])
     print(f"tâches décomposées : train {sum(d['ok'] for d in parts['train'])}, dev {sum(d['ok'] for d in parts['dev'])}, "
           f"test {sum(d['ok'] for d in parts['test'])} ; pas : {len(train)} / {len(dval)} / {len(test)}", flush=True)
-    reseau = Marcheur(d=args.d, couches=args.couches).to(dev)
+    reseau = Marcheur(d=args.d, couches=args.couches, avec_tuteur=not args.sans_tuteur).to(dev)
     print(f"paramètres : {nombre_de_parametres(reseau):,}", flush=True)
     opt = torch.optim.AdamW(reseau.parameters(), lr=args.lr, weight_decay=0.01)
     etapes = args.epoques * ((len(train) + args.lot - 1) // args.lot)
@@ -444,6 +444,7 @@ def main() -> None:
     a.add_argument("--lot", type=int, default=32)
     a.add_argument("--lr", type=float, default=5e-4)
     a.add_argument("--graine", type=int, default=0)
+    a.add_argument("--sans-tuteur", action="store_true", help="ablation : ni log-score ni rang du tuteur")
     a = sous.add_parser("guide")
     a.add_argument("--nom", required=True)
     a.add_argument("--demos", nargs="+", default=[FICHIER_MBPP])

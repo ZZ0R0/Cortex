@@ -154,9 +154,12 @@ class Marcheur(nn.Module):
     """Le réseau : un encodeur du contexte (transformeur), un encodeur d'option (jetons + positions, moyenne et maximum), une attention
     de l'option vers le contexte, un MLP de score, et le log-score du tuteur ajouté avec un poids appris par sorte de trou."""
 
-    def __init__(self, d: int = 160, couches: int = 4, tetes: int = 4, longueur_max: int = 512):
+    def __init__(self, d: int = 160, couches: int = 4, tetes: int = 4, longueur_max: int = 512, avec_tuteur: bool = True):
+        """`avec_tuteur` False : l'ablation — le réseau ne reçoit ni le log-score du tuteur ni le rang de l'option dans sa liste (traits
+        0 à 3 mis à zéro, pas de terme a priori) ; il ne voit que le texte des options, le contexte et les autres traits."""
         super().__init__()
-        self.config = {"d": d, "couches": couches, "tetes": tetes, "longueur_max": longueur_max}
+        self.avec_tuteur = avec_tuteur
+        self.config = {"d": d, "couches": couches, "tetes": tetes, "longueur_max": longueur_max, "avec_tuteur": avec_tuteur}
         self.plongement = nn.Embedding(VOCABULAIRE, d, padding_idx=PAD)
         self.position = nn.Embedding(longueur_max, d)
         self.position_option = nn.Embedding(JETONS_OPTION, d)
@@ -175,6 +178,8 @@ class Marcheur(nn.Module):
     def forward(self, lot: dict) -> torch.Tensor:
         """Logits [B, O] (−inf hors des options)."""
         ctx, opt, traits, masque, sorte = lot["ctx"], lot["opt"], lot["traits"], lot["masque"], lot["sorte"]
+        if not self.avec_tuteur:
+            traits = torch.cat([torch.zeros_like(traits[..., :4]), traits[..., 4:]], -1)
         B, L = ctx.shape
         pos = torch.arange(L, device=ctx.device)[None]
         x = self.plongement(ctx) + self.position(pos)
@@ -192,7 +197,8 @@ class Marcheur(nn.Module):
         o = self.option(torch.cat([moyenne, maximum, traits], -1))          # [B, O, d]
         lu, _ = self.attention(o + q[:, None], h, h, key_padding_mask=pad)   # [B, O, d] : ce que l'option lit dans le contexte
         s = self.score(torch.cat([o, lu, o * q[:, None], traits], -1)).squeeze(-1)
-        s = s + self.poids_tuteur(sorte) * traits[..., 0] * 5.0              # le log-score du tuteur (trait 0 = log-score / 5)
+        if self.avec_tuteur:
+            s = s + self.poids_tuteur(sorte) * traits[..., 0] * 5.0          # le log-score du tuteur (trait 0 = log-score / 5)
         return s.masked_fill(~masque, float("-inf"))
 
 
