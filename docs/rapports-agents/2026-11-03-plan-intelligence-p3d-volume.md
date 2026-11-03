@@ -71,3 +71,6 @@ justes sont les mêmes au train et au dev (87,4 contre 87,8 %) : le réseau n'ap
   reprise est devenue possible : chaque tâche de 5 000 trous écrit sous un nom provisoire puis renomme ; une tranche relancée saute les tâches
   déjà écrites (8 sur 20 pour la tranche 7) ; la scission renomme ses morceaux ensemble à la fin. 15 h 30 : la mémoire est revenue à 41 Go,
   tranches 7 à 9 relancées.
+- 18 h 20 — premier million supplémentaire écrit et scindé (tranches 0 à 9 : 999 827 trous, 2 404 381 pas compacts ; 13 Go sur le disque, plus les
+  liens vers P3-c) ; 18 h 21 — `g2m` scindé lancé sur **2 M de trous** (le million de P3-c + les tranches 0 à 9), 2 époques, 6 797 119 pas
+  d'entraînement par époque (1 M : 3 392 911), modèle à chaque époque (`pilote-trous-p3d-g2m-2m-e<k>.pt`).
