@@ -582,6 +582,12 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    probabilité » ; un filtre exact en garderait 18** ; le filtre « compile » ne sépare rien (1 912 coïncidences sur 1 923). Critique appris
    (7 041 paramètres) : ne bat pas la règle (15 contre 18). Conclusion : produire des essais justes (valeurs composées comme `'bin/' +
    'fuel-download'`, noms neufs), plus choisir entre eux.
+   **Tuteurs dans le pilote des commits, fait (3 novembre ; `2026-11-03-tuteurs-dans-le-pilote-commits.md`, PLAN-REFLEXION §28 ;
+   `poc/pilote/code_tuteurs.py`)** : **0 / 84 pytest et 0 / 100 arbre identique dans tous les cas.** Ordre du cas 18 dans les démonstrations
+   (lectures avant définition 2 430 → 0 ; la règle 5 casse l'imitation, variante sans elle) : g04m ne compile pas 61 → 38, bonne fonction
+   −10 points ; g2m moins bon partout. A priori « où modifier » sans réentraîner : g2m bon endroit 38,4 / 44,7 → 43,6 / 49,7 % ; g04m −3
+   points. Masque des règles exactes v3 : nom lu non lié 111 → 76 (g04m), 79 → 25 (g2m), ne compile pas 61 → 53 ; le masque « appels » fait
+   boucler jusqu'à la borne quand le pilote ne sait pas réécrire les appels.
    C0 + C1 quand le type est connu (35–47 % des cas) : attestés puis type 43,8 / 79,9 / 87,8 % (type seul sans ordre 4,2 / 20,1 / 58,8).
    **M1 et M2 mesurés
    (`2026-11-01-mesures-couverture-familles.md`, `poc/mesures/couverture_code.py`, `familles_commits.py`, 9 tests)** : valeurs neuves
