@@ -613,6 +613,13 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    **C4c pas 1 (3 novembre, 13 h, commit 52d3ca4) : juge strict par propriétés** (≥ 200 entrées par tâche, 972 références justes) ;
    rejugés : solveur de l'énoncé 54 → 45 justes (49 après lecture), C3 38 → 32, recherche + réseau 45 → 35. **P3-d** : le million à 3 / 4
    époques → arbre identique dev 33,2 / 33,6 % (2 époques 32,3) ; la règle « premier candidat » 34,6 % reste devant le choix appris.
+   **Décidé par l'utilisateur le 3 novembre après-midi : `docs/PLAN-RAISONNEMENT.md`** — rendre Cortex intelligent en le calant sur les
+   pratiques des grands modèles de 2026 (récompense vérifiable, calcul au moment de répondre, récompense par étape, outils dans la boucle,
+   distillation de la recherche, données synthétiques, vote, mémoire de cas, abstractions apprises, courbes d'échelle), chez nous avec une
+   connaissance explicite dans takalaya : le programme doit prévoir l'effet d'une action, viser un but en valeurs, vérifier, apprendre.
+   **À faire AVANT LA FIN DU 3 NOVEMBRE** (lancés vers 15 h) : I1 calque des effets (bibliothèque standard exécutée, « qu'est-ce qui
+   transforme A en B ? ») ; I2 recherche dirigée par les valeurs (exécuter le programme partiel à chaque pas) ; I3 fonctions apprises (calque
+   `appris`) ; I4 fabrique de tâches (≥ 10 000 tâches avec juge) ; C6 dès que C4c rend la main.
    **À FAIRE, liste tenue par l'assistant (3 novembre)** : (1) C6, la boucle d'auto-amélioration (décidée, PLAN-CODE-CONTRAINTES), dès que
    C4c rend la main ; (2) installer dans le `.venv` le module takalaya D155–D175 (construit, non installé) à un point où rien ne lit les
    bases, puis pytest et banc 28 559 ; (3) brancher les lectures D160–D175 dans les tuteurs (rapport `2026-11-03-takalaya-lectures-tuteurs.md`
