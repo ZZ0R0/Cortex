@@ -69,7 +69,28 @@ des scores des choix), exécute chaque programme complet avec les tests dans un 
   entrée, paramètres, tests, tests cachés, littéraux de la spécification, types des paramètres lus dans les entrées des tests
   (`remove_Occ("hello","l")` → `s : str`, `ch : str`).
 
-### 1.2 Le jeu tiré du corpus (fonctions courtes avec entrées / sorties enregistrées)
+### 1.2 Ce que la tâche montre et ce qui juge : deux protocoles
+
+Le 2 novembre au soir, l'agent G4b a signalé que le champ `litteraux` des tâches contient les littéraux des 3 assertions de MBPP : pour
+son tuteur, qui écrit l'assertion 2 en tenant l'assertion 2 à part, c'était une fuite (couverture des arguments 39,8 % au lieu de 27,3 %).
+Ce qui fait une fuite dépend de ce que la tâche est censée montrer. Deux protocoles, décrits sur MBPP 17 :
+
+- **protocole A** (celui de MBPP, Austin et al. 2021 : les 3 assertions sont écrites dans la demande) — la tâche montre l'énoncé, la
+  signature et `square_perimeter(10)==40`, `(5)==20`, `(4)==16` ; littéraux visibles 10, 40, 5, 20, 4, 16 ; le solveur filtre par les 3
+  assertions ; ce qui juge, ce sont les assertions « challenge » de MBPP quand la tâche en a. **Vérifié : dans ce protocole le champ ne
+  contient aucun littéral caché** — 0 tâche MBPP sur 974 n'a un littéral qui ne soit que dans ses assertions « challenge », 0 HumanEval
+  sur 164 un littéral qui ne soit que dans `check` (le champ de HumanEval est relu dans les seuls exemples de la docstring) ;
+- **protocole B** (strict, demandé par le coordinateur) — la tâche montre l'énoncé, la signature et la PREMIÈRE assertion seulement
+  (`square_perimeter(10)==40` : littéraux 10, 40 ; type de `a` lu dans `10`) ; le solveur filtre par elle ; les assertions 2 et 3, puis les
+  « challenge », jugent. Sous A, 952 tâches MBPP sur 974 ont dans leur champ un littéral que B ne montre pas. HumanEval : B = A. Jeu du
+  corpus : la première assertion enregistrée visible, les autres jugent.
+
+**Protocole retenu** : les deux sont mesurés ; **A reste le protocole principal** (c'est celui de MBPP et des chiffres publiés, et il ne
+voit aucun test juge), **B est le contrôle** : il dit ce que vaut le système quand les tests qui jugent ne sont pas ceux qui filtrent, et
+il attrape les programmes dégénérés qui ne passent que les tests visibles (§3). `taches.appliquer_protocole`, option `--protocole` de
+`couverture.py` et `solveur.py`.
+
+### 1.3 Le jeu tiré du corpus (fonctions courtes avec entrées / sorties enregistrées)
 
 **Ce qu'on prend** : les fonctions de premier niveau d'un module (pas les méthodes), au plus 15 lignes de corps (docstring, lignes vides
 et commentaires non comptés), sans `yield` / `global`, sans décorateur, avec au moins un paramètre positionnel, des bases stdlib,
@@ -208,7 +229,24 @@ Un cas exprimable, pour comparaison : tâche 14, « find the volume of a triangu
 aux rangs instruction 10 / 516, noms 3, 2, 1 / 126, littéral `2` au rang 4 / 40, fin de bloc 1 ; le gabarit entier de
 `(l*b*h)/2` n'est pas dans la liste, l'étage `BinOp[/](left=?,right=?)` l'est : 9 choix à N = ∞, 11 à N = 20.
 
-### 2.4 Lecture
+### 2.4 Avant / après le protocole strict (B)
+
+Les chiffres des §2.2–2.3 sont sous le protocole A. Sous B, seuls changent les littéraux de la spécification (ceux de la première
+assertion) et les types des paramètres (lus dans la première assertion). MBPP full test, exprimable à N = 20 / 100 / ∞ :
+
+| variante | A (3 assertions visibles) | B (1 assertion visible) |
+|---|---|---|
+| corpus | 4,4 / 57,3 / 84,6 | 4,6 / 55,5 / 82,2 |
+| corpus+demande | 5,0 / 58,1 / 84,6 | 5,2 / 56,3 / 82,2 |
+| corpus+demande+mbpp-train | **19,8 / 69,7 / 87,6** | **19,0 / 67,9 / 85,6** |
+
+Jeux sachables (MBPP test, variante principale) : 99 / 348 / 437 sous A → 95 / 339 / 427 sous B. Littéraux de la référence dans la liste :
+94,0 % → 92,7 % ; leur rang s'améliore (top-5 78,5 → 83,2 %) parce que la liste compte moins de littéraux de spécification qui se font
+concurrence. HumanEval et MBPP sanitized : identiques à 0,1 point près (HumanEval ne change pas de protocole ; sur sanitized les littéraux
+des assertions 2 et 3 ne servaient à aucune solution exprimable). Jeu du corpus : 41,6 → 40,0 % à N = ∞. **La fuite, au sens de B, valait
+2 points de couverture.**
+
+### 2.5 Lecture
 
 1. **Le plafond est haut, la liste est longue.** 87,6 % des solutions de MBPP test sont faites de choix offerts (84,6 % sans aucun compte
    de MBPP) — le pendant des 91,8 % de faits écrits de 2Wiki. Mais à 20 options par choix, il n'en reste que 19,8 % (4,4 % sans MBPP
