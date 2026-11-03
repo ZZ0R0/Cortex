@@ -126,10 +126,17 @@ def memoire_disponible() -> int:
 
 def _ouvrier_demonstrations(args):
     """Une tâche de 5 000 trous ; elle ne commence que quand la machine a 16 Go disponibles (accord du coordinateur, 3 novembre)."""
+    import os
     from pilote.code_trous_formes import _ouvrier_demonstrations as ouvrier
+    numeros, chemin = args
     while memoire_disponible() < DISPONIBLE_MIN:
         time.sleep(30)
-    return _avec_le_supplement(ouvrier, args)
+    # écrit sous un nom provisoire puis renommé : un ouvrier arrêté en cours de route ne laisse pas de fichier tronqué sous le vrai nom
+    provisoire = Path(chemin).with_name(Path(chemin).stem + ".provisoire.npz")
+    r = _avec_le_supplement(ouvrier, (numeros, provisoire))
+    os.replace(provisoire, chemin)
+    r["chemin"] = str(chemin)
+    return r
 
 
 def scinder_en_flux(entree: Path, prefixe_sortie: str, monde, trous_par_morceau: int = TROUS_PAR_FICHIER) -> dict:
@@ -150,7 +157,7 @@ def scinder_en_flux(entree: Path, prefixe_sortie: str, monde, trous_par_morceau:
         nonlocal pas_ecrits
         if tampon:
             tableaux = compacter(tampon)
-            chemin = Path(f"{prefixe_sortie}-{j}.npz")
+            chemin = Path(f"{prefixe_sortie}-{j}.provisoire.npz")     # renommés ensemble à la fin : une scission interrompue ne compte pas
             np.savez_compressed(chemin, **tableaux)
             ecrits.append(str(chemin))
             pas_ecrits += int(len(tableaux["phases"]))
@@ -183,7 +190,13 @@ def scinder_en_flux(entree: Path, prefixe_sortie: str, monde, trous_par_morceau:
             sortie.append({"phase": p["phase"], "lignes": p["lignes"], "aretes": p["aretes"], "decisions": decs})
         tampon.append((p["trou"], sortie))
     vider(j_courant)
-    return {"entrée": str(entree), "pas avant": n_pas, "pas après": pas_ecrits, "fichiers": ecrits}
+    import os
+    finals = []
+    for e in ecrits:
+        final = e.replace(".provisoire.npz", ".npz")
+        os.replace(e, final)
+        finals.append(final)
+    return {"entrée": str(entree), "pas avant": n_pas, "pas après": pas_ecrits, "fichiers": finals}
 
 
 def _ouvrier_scinder(args):
@@ -206,6 +219,11 @@ def demonstrations(tranche: int, ouvriers: int, journal=print) -> dict:
     nom = nom_de_tranche(tranche)
     morceaux = [numeros[k:k + TROUS_PAR_FICHIER] for k in range(0, len(numeros), TROUS_PAR_FICHIER)]
     taches = [(m.tolist(), DOSSIER_P3D / f"{nom}-{k}.npz") for k, m in enumerate(morceaux)]
+    # reprise : une tâche dont le fichier existe déjà est faite (ses comptes sont relus du fichier pour le résumé)
+    faites = [t for t in taches if Path(t[1]).exists()]
+    taches = [t for t in taches if not Path(t[1]).exists()]
+    if faites:
+        journal(f"tranche {tranche} : {len(faites)} tâches déjà faites, {len(taches)} à faire")
     t0 = time.perf_counter()
     with mp.get_context("spawn").Pool(ouvriers, initializer=borner_memoire, maxtasksperchild=1) as pool:
         resultats = pool.map(_ouvrier_demonstrations, taches, chunksize=1)
@@ -213,6 +231,11 @@ def demonstrations(tranche: int, ouvriers: int, journal=print) -> dict:
     for r in resultats:
         total.update(r["comptes"])
         exclus.update(r["exclus"])
+    for _, chemin in faites:
+        with np.load(chemin) as z:
+            total["trous"] += len(set(z["trous"].tolist()))
+            total["pas"] += len(z["phases"])
+        resultats.append({"chemin": str(chemin)})
     from trous.jeu import JeuDeTrous
     rangs = JeuDeTrous(SUPPLEMENT).index["rang"][numeros]
     resume = {"tranche": tranche, "trous du tirage": [tranche * TRANCHE, int(tranche * TRANCHE + len(numeros))],
@@ -230,10 +253,13 @@ def scinder(tranches: list[int], ouvriers: int, journal=print) -> list[dict]:
     for t in tranches:
         nom = nom_de_tranche(t)
         for f in sorted(DOSSIER_P3D.glob(f"{nom}-[0-9]*.npz")):
+            if "provisoire" in f.name:                  # une tâche de démonstrations interrompue : pas une entrée
+                continue
             k = f.stem.rsplit("-", 1)[1]
             prefixe = DOSSIER_P3D / f"{nom}s-{k}"
             # déjà fait : l'ancienne sortie d'un bloc (`train-pNNs-k.npz`) ou les morceaux en flux (`train-pNNs-k-j.npz`)
-            if not Path(f"{prefixe}.npz").exists() and not list(DOSSIER_P3D.glob(f"{nom}s-{k}-*.npz")):
+            faits = [x for x in DOSSIER_P3D.glob(f"{nom}s-{k}-*.npz") if "provisoire" not in x.name]
+            if not Path(f"{prefixe}.npz").exists() and not faits:
                 taches.append((str(f), str(prefixe)))
     if not taches:
         return []

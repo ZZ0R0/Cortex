@@ -66,3 +66,8 @@ justes sont les mêmes au train et au dev (87,4 contre 87,8 %) : le réseau n'ap
   CommitPackFT ≤ 40 opérations **69 → 107 valeurs neuves produites / 2 651** (P3-c, 2 époques : 55 → 86), trous entièrement produits 32 → 65
   (27 → 56) ; Cortex **160 → 165 / 6 941** (P3-c : 167 → 172), trous entièrement produits 73 → 78 (79 → 84). Les époques aident CommitPackFT
   (+21 valeurs, surtout des constantes `None` / `True` : 2 → 10, et des nombres), pas Cortex (−7, des références : 131 → 121).
+- 15 h 20 — mémoire disponible tombée à 3 Go (swap 27 Go) par un processus d'un autre chantier (`code_sachable.effets`, 36,5 Go de RSS) ;
+  mes 4 ouvriers (0,8 à 0,9 Go anonymes chacun) arrêtés par leurs pids, coordinateur prévenu. Pour ne pas perdre le travail fait, la
+  reprise est devenue possible : chaque tâche de 5 000 trous écrit sous un nom provisoire puis renomme ; une tranche relancée saute les tâches
+  déjà écrites (8 sur 20 pour la tranche 7) ; la scission renomme ses morceaux ensemble à la fin. 15 h 30 : la mémoire est revenue à 41 Go,
+  tranches 7 à 9 relancées.
