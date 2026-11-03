@@ -78,6 +78,7 @@ TAILLE_MAX = 12                      # nœuds de l'analyseur dans le sous-arbre 
 INSTRUCTIONS_MIN = 3                 # une fonction d'au moins 3 instructions (hors docstring)
 TROUS_PRINCIPAUX = 3                 # le jeu principal : jusqu'à 3 trous par fonction
 TROUS_MAX = 7                        # le supplément : les trous de rang 4 à 7 (mêmes 3 premiers, voir `tirer`)
+SUPPLEMENT_P3D = RACINE_POC / "data" / "trous" / "rangs-8-plus"   # P3-d : les trous de rang ≥ 8, côté train seul (`--rang-min 7`)
 BASES_SOURCES = ("stdlib", "tiers-1", "tiers-2", "tiers-3", "tiers-4", "commitpackft")
 SORTIE = RACINE_POC / "data" / "jeux" / "trous"
 PREPARATION = RACINE_POC / "data" / "jeux" / "trous" / "preparation.npz"     # le cache de `preparer`, partagé par les essais
@@ -731,6 +732,7 @@ class ContexteOuvrier:
 CTX: ContexteOuvrier | None = None
 PREP: dict | None = None
 K_TROUS = TROUS_MAX
+RANG_MIN = 0                         # P3-d : seuls les trous de rang > RANG_MIN sont décrits (les autres sont déjà dans le jeu de P3)
 
 
 def initialiser() -> None:
@@ -934,6 +936,8 @@ def traiter_fichier(tache: tuple[str, int]) -> dict:
         if fo.fn_base(fonction) is None:
             stats["fonctions sans id de base"] += 1
         for rang, (sorte, racine) in enumerate(tires, 1):
+            if rang <= RANG_MIN:             # P3-d : déjà écrit dans le jeu de P3 (le tirage ne dépend pas de k : mêmes trous)
+                continue
             sortie["trous"].append(fo.decrire_trou(fonction, rang, sorte, racine, stats))
     if sortie["trous"]:
         sortie["table"] = fo.table()
@@ -1008,18 +1012,24 @@ def ligne_d_index(t: dict, cote: int) -> list:
             t["fonction"]["empreinte"]]
 
 
-def generer(bases: list[str], ouvriers: int, limite: int | None, k: int, journal=print) -> dict:
-    global PREP, K_TROUS
+def generer(bases: list[str], ouvriers: int, limite: int | None, k: int, journal=print, rang_min: int = 0,
+            train_seulement: bool = False) -> dict:
+    """Le jeu entier (P3), ou (P3-d, `rang_min` > 0 et `train_seulement`) un supplément : les trous de rang > `rang_min` des seuls
+    fichiers du côté train, écrits dans un autre dossier (`SORTIE` doit alors être différent du jeu de P3, qui reste intact)."""
+    global PREP, K_TROUS, RANG_MIN
     debut = time.perf_counter()
+    if rang_min and SORTIE.resolve() == (RACINE_POC / "data" / "jeux" / "trous").resolve():
+        raise ValueError("un supplément (--rang-min) s'écrit hors du jeu de P3 : --sortie data/trous/…")
     SORTIE.mkdir(parents=True, exist_ok=True)
     corpus = Corpus(["stdlib", "tiers", "commitpackft"])
     PREP = preparer(corpus, journal)
     K_TROUS = k
+    RANG_MIN = rang_min
     taches = []
     exclus_eval = Counter()
     for nom in bases:
         p = PREP[nom]
-        idx = [i for i in range(len(p["autorise"])) if p["autorise"][i]]
+        idx = [i for i in range(len(p["autorise"])) if p["autorise"][i] and (not train_seulement or p["cote"][i] == 0)]
         b = corpus.par_nom[nom]
         if nom == "commitpackft":
             exclus_eval["train, autre version d'un fichier de dev ou test"] = sum(
@@ -1126,6 +1136,7 @@ def generer(bases: list[str], ouvriers: int, limite: int | None, k: int, journal
     manifeste = {
         "graine": GRAINE, "date": time.strftime("%Y-%m-%d %H:%M"), "bases": bases, "bases_sources": list(BASES_SOURCES), "sortes": list(SORTES), "taille_max": TAILLE_MAX,
         "instructions_min": INSTRUCTIONS_MIN, "trous_par_fonction": k, "trous_principaux": TROUS_PRINCIPAUX, "marque": MARQUE,
+        "rang_min (P3-d : rangs écrits > rang_min)": rang_min, "côté train seulement": train_seulement,
         "origines": list(ORIGINES), "cotes": list(COTES), "paquets": noms_paquets, "index_dtype": [list(x) for x in INDEX_DTYPE.descr],
         "trous": int(len(index)), "trous du jeu principal (rang ≤ 3)": int((index["rang"] <= TROUS_PRINCIPAUX).sum()),
         "par côté": {COTES[c]: int((index["cote"] == c).sum()) for c in range(3)},
@@ -1194,6 +1205,9 @@ def main() -> None:
     parser.add_argument("--k", type=int, default=TROUS_MAX, help="trous par fonction au plus (le jeu principal : rang ≤ 3)")
     parser.add_argument("--verifier", type=int, default=0, help="seulement le contrôle octet pour octet sur N trous")
     parser.add_argument("--sortie", type=Path, default=None)
+    parser.add_argument("--rang-min", type=int, default=0,
+                        help="P3-d : n'écrire que les trous de rang > N (7 : les rangs 8+, absents du jeu de P3) ; exige --sortie")
+    parser.add_argument("--train-seulement", action="store_true", help="P3-d : seuls les fichiers du côté train")
     arguments = parser.parse_args()
     global SORTIE
     if arguments.sortie:
@@ -1203,7 +1217,8 @@ def main() -> None:
     if arguments.verifier:
         verifier(arguments.verifier)
         return
-    m = generer(arguments.bases, arguments.ouvriers, arguments.limite, arguments.k, journal=lambda s: print(s, flush=True))
+    m = generer(arguments.bases, arguments.ouvriers, arguments.limite, arguments.k, journal=lambda s: print(s, flush=True),
+                rang_min=arguments.rang_min, train_seulement=arguments.train_seulement)
     print(json.dumps({k: v for k, v in m.items() if k not in ("exemples d'échecs",)}, ensure_ascii=False, indent=1))
 
 

@@ -1,0 +1,34 @@
+# P3-d de PLAN-INTELLIGENCE — pousser la courbe du volume : époques, 2 puis 3 millions de trous, transfert aux commits (3 novembre 2026) — rapport de l'agent, tenu au fil du travail
+
+Agent : Opus, lancé le 3 novembre 2026 à 08 h 40. Périmètre : `poc/trous/generer.py` (deux options : `--rang-min`, `--train-seulement` ; sans elles,
+le comportement de P3 est inchangé), `poc/pilote/code_trous_volume.py` (neuf : les démonstrations du supplément), `poc/pilote/code_trous_reseau.py`
+(deux options : `--sauver-chaque-epoque`, plusieurs préfixes dans `--train`) ; test `poc/tests/test_trous_p3d.py`. Rien dans `takalaya/`,
+`poc/reflexion/`, `poc/code_sachable/`, `poc/pilote/code_essais*.py`. Données : `poc/data/trous/rangs-8-plus/` (le supplément de trous, le jeu de P3
+intact), `poc/data/jeux/pilote/trous-p3d/` (démonstrations) ; modèles `poc/data/modeles/pilote-trous-p3d-*.pt` ; mesures `poc/data/mesures/pilote.trous-p3d-*`.
+
+## 0. De quoi on parle
+
+**Un trou** (P3, `poc/trous/`) : une fonction du corpus dont on a retiré un sous-arbre de 1 à 12 nœuds ; le pilote doit le recréer. Exemple réel du
+dev (scikit-learn, `feature_extraction/image.py`, `extract_patches_2d`) : dans `i_s = rng.randint(⟨TROU⟩, size=n_patches)`, le texte retiré est
+`i_h - p_h + 1`. **Le pilote de trous** (`code_trous_formes.py`, P3-b) le fait en trois pas : (1) le **squelette** (l'arbre sans ses textes : ici une
+soustraction suivie d'une addition, deux noms et un nombre), en pointant une **forme** déjà écrite de même squelette (`i_w - p_w + 1` deux lignes plus
+bas) ou en le construisant décision par décision ; (2) les **feuilles** (les textes `i_h`, `p_h`, `1`), pointées parmi les noms visibles ; (3) les
+feuilles restantes copiées d'un sous-arbre de même forme.
+
+**Arbre identique** : le squelette ET chaque feuille sont ceux du corrigé ; c'est la mesure principale, sur les 4 466 trous du dev et les 4 988 du
+test de P3 (fichiers jamais vus à l'entraînement).
+
+**Le rang d'un trou** : sa place parmi les trous tirés dans la même fonction. Le tirage de P3 range les sortes de trou d'une fonction (appel,
+condition, argument…) par un hachage, puis fait des tours : au tour 1 chaque sorte donne son premier candidat, au tour 2 son deuxième, etc. Le jeu de
+P3 s'arrête au rang 7 ; le dev et le test ne prennent que les rangs 1 à 3.
+
+**Où en était P3-c** : le `g2m` scindé (1,97 M de paramètres) entraîné 2 époques sur 1 000 000 de trous (les 435 246 de rang ≤ 3, puis 564 754 de
+rang 4 à 7) fait **32,3 % d'arbres identiques au dev, 27,3 % au test** (300 000 trous : 27,9 / 23,5 ; 535 000 : 29,2 / 24,7). Les décisions
+justes sont les mêmes au train et au dev (87,4 contre 87,8 %) : le réseau n'apprend pas par cœur ; la deuxième époque montait encore de 3 points.
+
+## Journal
+
+- 08 h 40 — lecture ; liens `poc/data`, `takalaya`, `.venv` posés dans l'arbre de travail.
+- 08 h 50 — étape 1 lancée : le million, 4 époques, un modèle écrit à la fin de chaque époque (`pilote-trous-p3d-g2m-1m-4e-e<k>.pt`).
+- 08 h 55 — le générateur étendu (`--rang-min 7 --train-seulement`) ; essai sur 240 fichiers : 64 252 trous de rang 8 à 255 en 22 s pour
+  1 364 fonctions (47 par fonction ; rangs 8–12 : 6 562, 13–20 : 8 977, 21–30 : 8 687) ; génération complète des rangs 8 à 30 lancée.

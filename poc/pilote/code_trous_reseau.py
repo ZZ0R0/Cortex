@@ -401,6 +401,8 @@ def main() -> None:
     p.add_argument("--nom", default=None)
     p.add_argument("--max-pas-dev", type=int, default=None)
     p.add_argument("--appareil", default=None)
+    p.add_argument("--sauver-chaque-epoque", action="store_true",
+                   help="P3-d : écrit aussi `<nom>-e<k>.pt` à la fin de chaque époque (pour mesurer la courbe des époques en boucle fermée)")
     a = p.parse_args()
     random.seed(a.graine)
     np.random.seed(a.graine)
@@ -410,7 +412,8 @@ def main() -> None:
         torch.cuda.set_per_process_memory_fraction(a.part_carte)
     voc = json.loads((a.dossier / "vocabulaire.json").read_text(encoding="utf-8"))
     roles = ["<inconnu>"] + [s for s in voc["symboles"] if s.startswith("arête:")]
-    train = Demonstrations(sorted(a.dossier.glob(f"{a.train}-*.npz")))
+    # plusieurs préfixes séparés par des virgules (P3-d : `train-[a-l]s,train-p[0-9][0-9]s`)
+    train = Demonstrations(sorted({f for motif in a.train.split(",") for f in a.dossier.glob(f"{motif}-*.npz")}))
     dev = Demonstrations(sorted(a.dossier.glob(f"{a.dev}-*.npz")))
     reseau = construire(len(voc["symboles"]), voc["jetons"], len(roles), a.taille, a.tours, voc.get("genres", GENRES)).to(appareil)
     nom = a.nom or f"pilote-trous-{a.taille}"
@@ -445,6 +448,10 @@ def main() -> None:
                  **{f"dev {k}": v for k, v in mesure.items()}}
         journal["époques"].append(ligne)
         print(json.dumps(ligne, ensure_ascii=False), flush=True)
+        if a.sauver_chaque_epoque:
+            MODELES.mkdir(parents=True, exist_ok=True)
+            torch.save({"config": reseau.config, "état": reseau.state_dict(), "journal": journal, "vocabulaire": str(a.dossier / "vocabulaire.json")},
+                       MODELES / f"{nom}-e{epoque + 1}.pt")
         if mesure["pas justes %"] > meilleur:
             meilleur = mesure["pas justes %"]
             MODELES.mkdir(parents=True, exist_ok=True)
