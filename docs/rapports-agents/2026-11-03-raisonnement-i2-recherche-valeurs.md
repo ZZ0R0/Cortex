@@ -79,6 +79,27 @@ variables.
 
 Le témoin est refait programme pour programme quand tout est éteint (vérifié par le test sur MBPP 17 : même vert, même rang).
 
+### 1.4 Le branchement du calque des effets d'I1
+
+I1 (`code_sachable/effets.py`, poussé à 15 h 40) range, pour des couples (entrées, sortie), les opérations de la bibliothèque qui
+transforment les unes en l'autre (`Effets.operations_pour_couples`) : chaque proposition est un texte (`sorted(A, key=sum)`, A = première
+entrée) exécuté par I1 sur les couples, rangé d'abord par l'exactitude sur tous les couples, puis par les propriétés contredites, la
+simplicité et la fréquence. Branché dans la recherche (`--effets k --lam-e μ`, éteint par défaut) :
+1. au départ de chaque tâche, les couples des assertions visibles sont donnés à I1 ; ses k premières propositions exactes sur tous les
+   couples deviennent des programmes `return <proposition>` (entrées → paramètres, L0… → littéraux de la tâche, modules importés),
+   essayés AVANT la recherche et comptés dans le budget ;
+2. les noms d'opération de ses 20 premières propositions (`sorted` et `sum` pour `sorted(A, key=sum)`, `upper` pour `A.upper()`) reçoivent
+   + μ au trou du nom appelé et de la méthode quand l'appel est la valeur rendue.
+
+Cas réel, MBPP 12 : I1 range `sorted(A, key=sum)` premier sur les trois couples (puis `A.sort(key=sum)`, `heapq.nsmallest(L2, A,
+key=sum)`) ; le premier programme essayé est `return sorted(M, key=sum)`, vert, juste au juge strict — là où la recherche seule (avec ou
+sans les valeurs) rend `return sorted(M, key=sorted)` au 4ᵉ ou 5ᵉ programme, vert aux trois assertions et faux au juge strict
+(115 différences sur 262 entrées). Pourquoi les valeurs seules ne pouvaient pas trancher : sur les trois entrées visibles, `key=sum` et
+`key=sorted` rendent exactement les trois sorties attendues ; sur l'entrée tirée `[[1, 2, 3], [2, 4, 5], [4, 5], [1, 1, 1]]`, le
+premier rend `[[1, 1, 1], [1, 2, 3], [4, 5], [2, 4, 5]]` et le second `[[1, 1, 1], [1, 2, 3], [2, 4, 5], [4, 5]]`, mais sans sortie
+attendue pour cette entrée rien ne dit lequel est voulu. I1 met `key=sum` devant par son propre ordre (à exactitude égale : propriétés
+contredites, simplicité, fréquence des opérations), pas par les valeurs.
+
 ## 2. Les chiffres
 
 ### 2.1 Le réglage (MBPP validation, 90 tâches, 1 000 programmes, juge strict)
