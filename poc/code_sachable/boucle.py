@@ -360,10 +360,52 @@ def adapter_fabrique(x: dict) -> dict | None:
 
 # ═══════════════════════════════ 4. l'ouvrier : chercher, juger, démontrer ═══════════════════════════════
 
-def _environnement_et_tuteurs():
+def _environnement_et_tuteurs(appris: bool = False):
+    """Le tuteur de l'énoncé et l'environnement du marcheur (bornes de C3). `appris` : les 88 fonctions apprises d'I3
+    (`abstractions.ListesAppris`, extraites du côté entraînement seulement) entrent dans les listes de gabarits comme options
+    `appris:<nom>` ; choisir l'une écrit `<nom>(⟨?⟩, …)` (MBPP 132 : `appris_…(p0)` = `''.join(p0)`), et le programme rendu commence
+    par les définitions qu'il emploie — même branchement que `abstractions.solveur_appris`, appliqué à l'environnement du marcheur."""
     from code_sachable.enonce import environnement_enonce, tuteurs_enonce
     T = tuteurs_enonce()
-    return T, environnement_enonce(T, **BORNES_C3)
+    if not appris:
+        return T, environnement_enonce(T, **BORNES_C3)
+    from code_sachable.abstractions import SORTIE as SORTIE_I3, ListesAppris
+    from code_sachable.solveur import Trou
+    donnees = json.loads((SORTIE_I3 / "appris.json").read_text(encoding="utf-8"))
+    TA = ListesAppris(T, donnees)
+    env = environnement_enonce(TA, **BORNES_C3)
+    fonctions = {f.nom: f for f in TA.fonctions}
+
+    class EnvironnementAppris(type(env)):
+        def _constructible(self, g, profondeur):
+            if isinstance(g, str) and g.startswith("appris:"):
+                return profondeur < 2
+            return super()._constructible(g, profondeur)
+
+        def _modele(self, valeur, site, profondeur):
+            if isinstance(valeur, str) and valeur.startswith("appris:"):
+                f = fonctions[valeur[len("appris:"):]]
+                n = f.d["parametres"]
+                sites = f.d.get("sites_parametres") or ["Call.args"] * n
+                trous = tuple(Trou("expr", i + 1, site=sites[i], profondeur=profondeur + 1) for i in range(n))
+                return (f"{f.nom}(" + ", ".join(f"__h{i + 1}__" for i in range(n)) + ")", trous, n, 0)
+            return super()._modele(valeur, site, profondeur)
+
+        def rendre(self, e):
+            prog = super().rendre(e)
+            emplois = [f for nom, f in fonctions.items() if nom + "(" in prog]
+            if not emplois:
+                return prog
+            imports = sorted({i for f in emplois for i in f.d["imports"]})
+            return "".join(i + "\n" for i in imports) + "".join(f.d["source"] for f in emplois) + prog
+
+    env.__class__ = EnvironnementAppris
+    return TA, env
+
+
+def _base_des_tuteurs(T):
+    """Le tuteur de l'énoncé sous l'enveloppe des fonctions apprises (ses comptes du domaine se changent sur lui)."""
+    return getattr(T, "_b", T)
 
 
 def tache_de_recherche(t: dict) -> tuple[dict, str | None]:
@@ -389,7 +431,7 @@ def _ouvrier(rang: int, ouvriers: int, a: dict, chemins: dict) -> None:
     from code_sachable.marcheur import Politique
     from code_sachable.taches import lire
     torch.set_num_threads(2)
-    T, env = _environnement_et_tuteurs()
+    T, env = _environnement_et_tuteurs(a.get("appris", False))
     pol = None
     if a["modele"] and a["lam"] > 0:
         dev = appareil()
@@ -419,7 +461,8 @@ def _ouvrier(rang: int, ouvriers: int, a: dict, chemins: dict) -> None:
                 # comptes refaits sans la tâche (ou sans l'origine d'une variante) ; listes vidées (une variante a les mêmes mots que
                 # son origine mais d'autres littéraux)
                 if voulue != exclue:
-                    T.domaine = ComptesDomaine([c for i, c in codes_train if i != voulue])
+                    _base_des_tuteurs(T).domaine = ComptesDomaine([c for i, c in codes_train if i != voulue])
+                _base_des_tuteurs(T)._cache.clear()
                 T._cache.clear()
                 env._listes.clear()
                 exclue = voulue
@@ -563,7 +606,7 @@ def lancer(a: dict, nom: str) -> dict:
     resultats = [json.loads(l) for l in (dossier / f"{nom}.resultats.jsonl").open(encoding="utf-8")]
     b = bilan(resultats)
     b.update(réglage={k: a.get(k) for k in ("tour", "modele", "lam", "budget", "temps", "verts_max", "jeu", "cotes", "valeur", "mu",
-                                            "coupe")},
+                                            "coupe", "appris", "fabrique", "jeux_fabrique", "par_origine", "sauf_resolues")},
              secondes_au_mur=round(time.perf_counter() - t0))
     (dossier / f"{nom}.bilan.json").write_text(json.dumps(b, ensure_ascii=False, indent=1), encoding="utf-8")
     print(nom, json.dumps({k: v for k, v in b.items() if k not in ("justes", "justes à la lecture")}, ensure_ascii=False), flush=True)
@@ -777,9 +820,10 @@ def prefixes_de_la_collecte(tour: int, nom: str = "collecte") -> Path:
     dossier = DOSSIER / f"tour{tour}"
     resultats = [json.loads(l) for l in (dossier / f"{nom}.resultats.jsonl").open(encoding="utf-8")]
     a = {"cotes": sorted({r["cote"] for r in resultats if r["jeu"] == "mbpp-full"}), "jeu": "mbpp-full",
-         "fabrique": sorted({r["tranche"] for r in resultats if r.get("tranche") is not None}) or None}
+         "fabrique": sorted({r["tranche"] for r in resultats if r.get("tranche") is not None}) or None, "par_origine": 10 ** 6}
     taches = {t["id"]: t for t in charger_taches(a)}
-    T, env = _environnement_et_tuteurs()
+    reglage = json.loads((dossier / f"{nom}.bilan.json").read_text(encoding="utf-8")).get("réglage", {})
+    T, env = _environnement_et_tuteurs(bool(reglage.get("appris")))
     codes_train = [(t["id"], t["code"]) for t in lire("mbpp-full") if t["cote"] == "train"]
     sortie = dossier / f"valeur-{nom}.jsonl.gz"
     n_pref = 0
@@ -789,7 +833,8 @@ def prefixes_de_la_collecte(tour: int, nom: str = "collecte") -> Path:
             if t is None or not (r.get("verts") or r.get("rouges")):
                 continue
             tr, voulue = tache_de_recherche(t)
-            T.domaine = ComptesDomaine([c for i, c in codes_train if i != voulue])
+            _base_des_tuteurs(T).domaine = ComptesDomaine([c for i, c in codes_train if i != voulue])
+            _base_des_tuteurs(T)._cache.clear()
             T._cache.clear()
             env._listes.clear()
             n_verts = len(r.get("verts") or [])
@@ -814,7 +859,13 @@ def prefixes_de_la_collecte(tour: int, nom: str = "collecte") -> Path:
     return sortie
 
 
-def _etats_des_prefixes(reseau, fichiers: list[Path], dev, taches: dict) -> tuple:
+def _partie_dev(ident: str) -> bool:
+    """Une tâche sur cinq (empreinte de l'identifiant) sert au dev de la tête de valeur quand train et dev viennent du même fichier."""
+    import hashlib
+    return hashlib.blake2b(ident.encode(), digest_size=2).digest()[0] % 5 == 0
+
+
+def _etats_des_prefixes(reseau, fichiers: list[Path], dev, taches: dict, garder=None) -> tuple:
     """Les états gelés [N, 2d], les cibles (part de juste), les poids (chaque tâche pèse autant) et la tâche de chaque préfixe."""
     import numpy as np
     import torch
@@ -825,9 +876,9 @@ def _etats_des_prefixes(reseau, fichiers: list[Path], dev, taches: dict) -> tupl
             for l in f:
                 x = json.loads(l)
                 t = taches.get(x["id"])
-                if t is None or not x["prefixes"]:
+                if t is None or not x["prefixes"] or (garder is not None and not garder(x["id"])):
                     continue
-                spec = Specification(t)
+                spec = Specification(tache_de_recherche(t)[0])
                 ctxs = [contexte(spec, s, site, texte, reseau.config.get("anonyme", False)) for s, site, texte, _, _ in x["prefixes"]]
                 sortes = [SORTES.index(s) if s in SORTES else 0 for s, *_ in x["prefixes"]]
                 with torch.no_grad():
@@ -849,9 +900,12 @@ def entrainer_valeur(tour: int, fichiers_train: list[str], fichiers_dev: list[st
     dev = appareil()
     torch.manual_seed(0)
     reseau = charger(marcheur, dev)
-    taches = {t["id"]: t for t in charger_taches({"cotes": ["train", "validation"], "jeu": "mbpp-full"})}
-    Xt, Yt, Wt, _ = _etats_des_prefixes(reseau, [Path(f) for f in fichiers_train], dev, taches)
-    Xd, Yd, Wd, _ = _etats_des_prefixes(reseau, [Path(f) for f in fichiers_dev], dev, taches)
+    taches = {t["id"]: t for t in charger_taches({"cotes": ["train", "validation"], "jeu": "mbpp-full",
+                                                   "fabrique": list(range(100)), "par_origine": 10 ** 6})}
+    meme = sorted(fichiers_train) == sorted(fichiers_dev)
+    Xt, Yt, Wt, _ = _etats_des_prefixes(reseau, [Path(f) for f in fichiers_train], dev, taches,
+                                        (lambda i: not _partie_dev(i)) if meme else None)
+    Xd, Yd, Wd, _ = _etats_des_prefixes(reseau, [Path(f) for f in fichiers_dev], dev, taches, _partie_dev if meme else None)
     tete = EstimateurDeValeur.tete_neuve(reseau.config["d"]).to(dev)
     opt = torch.optim.AdamW(tete.parameters(), lr=1e-3, weight_decay=0.01)
     xt, yt, wt = (torch.from_numpy(v).to(dev) for v in (Xt, Yt, Wt))
@@ -931,6 +985,7 @@ def main() -> None:
         x.add_argument("--valeur", default=None)
         x.add_argument("--mu", type=float, default=0.0)
         x.add_argument("--coupe", type=float, default=None)
+        x.add_argument("--appris", action="store_true", help="les fonctions apprises d'I3 comme options de gabarit")
         x.add_argument("--par-origine", type=int, default=2)
         x.add_argument("--jeux-fabrique", nargs="*", default=None, help="i4-corpus, i4-mbpp-variante (défaut : les deux)")
         x.add_argument("--pas-fabrique", type=int, default=1)
