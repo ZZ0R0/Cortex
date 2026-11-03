@@ -186,6 +186,17 @@ recherche par les valeurs, 35 pour le témoin (le solveur de l'énoncé, juge st
   les valeurs trouve plus de verts, la part fausse ne bouge presque pas — l'écart au but se mesure sur les trois assertions visibles,
   il ne sait pas distinguer un programme juste d'un programme qui ne fait que les passer.
 
+### 2.4 HumanEval en contrôle (70 tâches à exemples, mêmes bornes)
+
+| | 10 | 100 | 1 000 | 10 000 |
+|---|---|---|---|---|
+| valeurs : verts / justes stricts / ancien juge | 4 / 4 / 4 | 8 / 6 / 6 | 14 / 6 / 6 | 19 / **8** / 10 |
+| témoin (C4c) : verts / justes stricts / ancien juge | 3 / 3 / 3 | 7 / 5 / 5 | 9 / 5 / 5 | 18 / **7** / 8 |
+
+Gagné : HumanEval 7 (`filter_by_substring`, `v2 = [v1 for v1 in strings if substring in v1]` puis `return v2`, 4 886ᵉ programme ; le
+témoin n'a pas de vert) ; perdu : aucun. Médiane des programmes avant le juste (tâches communes) 7 contre 18 ; temps 47,6 s contre
+17,8 s par tâche. Même sens que MBPP, sur un jeu que ni le tuteur ni λ n'ont vu.
+
 ## 3. Les cas lus
 
 ### 3.1 Un succès : MBPP 112, un corps de trois instructions trouvé par les valeurs
@@ -225,3 +236,40 @@ puis la forme `sorted(M, key=⟨nom⟩)` ; mais `key=sorted` et `key=sum` renden
 sortie connue les sépare (§1.4). L'écart au but ne peut pas départager deux programmes qui l'atteignent tous deux. Ce qui le tranche :
 le calque des effets d'I1, qui met `sorted(A, key=sum)` premier par son propre ordre (§1.4) — avec I1 branché, MBPP 12 est juste au
 premier programme.
+
+## 4. La lecture
+
+1. **Voir les valeurs fait trouver plus de justes, à tous les budgets** : sur MBPP test, au juge strict, 8 → 14 (10 programmes),
+   20 → 27 (100), 35 → 46 (1 000), 45 → 52 (10 000) ; à l'ancien juge 54 → 61 à 10 000. Le gain à 1 000 programmes (+11) dépasse le gain
+   à 10 000 (+7) : les valeurs servent surtout à trouver PLUS TÔT (médiane 151 → 53,5 programmes sur les tâches communes).
+2. **Ce que les valeurs apportent et que le témoin n'avait pas : les corps de deux ou trois instructions.** Les huit tâches gagnées ont
+   une instruction intermédiaire (`v1 = diameter + height`, `v1 = 4 * a + a`, une boucle `for`, une compréhension filtrée) dont la
+   valeur, mesurée avant le `return`, a fait passer la branche devant. Le témoin ne les atteignait pas : leurs instructions ne sont pas
+   les plus fréquentes, et sans valeur rien ne les distinguait de milliers d'autres débuts.
+3. **Le prix est le temps** : ×2,8 par tâche. Les exécutions en sont une part (12,3 M de débuts exécutés) ; le reste vient de ce que la
+   recherche visite plus de formes différentes. À temps égal le gain serait plus petit ; il n'est pas mesuré ici (même budget en
+   programmes, même borne de 90 s, que le témoin atteint rarement et la recherche par les valeurs souvent).
+4. **Ce que les valeurs ne savent pas faire** : départager deux programmes qui atteignent tous deux la sortie attendue (MBPP 12,
+   `key=sum` contre `key=sorted` ; MBPP 341, `tuple(set(s))` contre `tuple(sorted(s))`). La part des verts dégénérés reste à 56 %.
+   Pour ces cas il faut une autre source : l'ordre du calque des effets (I1) pour MBPP 12, l'accord entre candidats sur des entrées
+   tirées, ou le critique de C4c en filtre.
+
+## 5. Non fait
+
+- Grille de λ : seuls λ ∈ {0 ; 4} essayés sur la validation (λ = 1 et 16 arrêtés pour libérer les processus) ; λ_o pas séparé de λ.
+- Mesure à temps égal (programmes essayés en 20 s, le temps médian du témoin).
+- Les débuts de programme ne sont exécutés qu'au niveau du corps (aucun bloc ouvert) : rien n'est mesuré à l'intérieur d'une boucle
+  avant qu'elle soit fermée ; les sous-expressions d'un `return` ne sont pas évaluées (`sorted(M, key=⟨?⟩)` n'est jugé qu'une fois
+  complet, c'est-à-dire testé).
+- Ablation par mécanisme sur MBPP test (sur la validation seulement : coupes seules contre coupes + rangement).
+- L'estimation de valeur apprise (probabilité qu'un programme partiel finisse juste, plan §1.2 point 4) : V est ici une formule, pas un
+  réseau ; C6 peut l'entraîner sur les issues de cette recherche (les `.jsonl` gardent les compteurs de coupes par tâche, pas les
+  états).
+
+## 6. À takalaya
+
+- Les valeurs mesurées d'un début de programme sont des faits (variable, entrée, empreinte, proximité) qui gagneraient à vivre dans la
+  version de la tâche (calque de travail) : deux débuts de même empreinte deviendraient un seul nœud, et le rembobinage d'une branche
+  coupée serait un abandon de version plutôt qu'une sortie de file.
+- Une lecture « sorte rendue » par opération (`len` → nombre, `.split` → liste) existe en table dans ce module
+  (`CLASSE_DES_FONCTIONS`, `CLASSE_DES_METHODES`) ; elle est déjà dans le calque des effets d'I1 (`rend_type`) et devrait y être lue.
