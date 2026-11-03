@@ -134,3 +134,20 @@ Lecture :
    `return` / `break` / `continue` (code mort).
 6. Grille réduite faute de temps : λ ∈ {0 ; 4} avec λ_o ∈ {0 ; 4} ; λ = 1 et λ = 16 lancés puis arrêtés pour libérer les deux processus
    à la mesure de test. **Retenu : λ = 4, λ_o = 4** (le seul réglage qui avance les justes à petit budget).
+
+### 2.2 Premier chiffre partiel (MBPP test, les 101 premières tâches par identifiant, 16 h 15)
+
+Même borne que le témoin : 10 000 programmes, 90 s, 600 000 sorties de file par tâche. Témoin = les résultats de C4c sur les mêmes
+tâches (fichier `marcheur-code-c4c/solveur-enonce-mbpp-full-test-b10000.strict.jsonl`). Lecture de la colonne 1 000 : 11 tâches ont un
+premier vert juste au juge strict parmi les 1 000 premiers programmes de la recherche par les valeurs, 9 pour le témoin.
+
+| | 10 | 100 | 1 000 | 10 000 |
+|---|---|---|---|---|
+| valeurs (λ = 4) : verts | 7 | 14 | 24 | 30 |
+| valeurs : justes stricts (ancien juge) | 2 (6) | 6 (10) | 11 (18) | 12 (19) |
+| témoin : verts | 6 | 10 | 19 | 26 |
+| témoin : justes stricts (ancien juge) | 1 (5) | 3 (7) | 9 (15) | 10 (17) |
+
+Gagnés : MBPP 106 et 112 ; perdu : aucun. Programmes avant le premier juste (tâches justes des deux côtés) : médiane 54 contre 206.
+Temps par tâche : médiane 50,7 s contre 16,5 s. Fins : vert 30, borne de file 29, temps 23, budget 19 (la recherche par les valeurs
+n'atteint pas 10 000 programmes sur 52 des 101 tâches).
