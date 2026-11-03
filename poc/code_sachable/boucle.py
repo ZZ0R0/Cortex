@@ -366,6 +366,17 @@ def _environnement_et_tuteurs():
     return T, environnement_enonce(T, **BORNES_C3)
 
 
+def tache_de_recherche(t: dict) -> tuple[dict, str | None]:
+    """La tâche telle que la recherche la voit, et la tâche de MBPP train retirée des comptes du tuteur. Une tâche de MBPP train n'est
+    jamais comptée pour elle-même ; une variante de la fabrique (MBPP 602 avec d'autres tests) ne compte pas non plus sa tâche
+    d'origine : la recherche la voit sous l'identifiant de l'origine (le tuteur de l'énoncé retire alors le document de l'origine)."""
+    if t["jeu"] == "mbpp-full" and t["cote"] == "train":
+        return t, t["id"]
+    if t.get("origine"):
+        return dict(t, id=t["origine"]), t["origine"]
+    return t, None
+
+
 def _ouvrier(rang: int, ouvriers: int, a: dict, chemins: dict) -> None:
     import resource
     resource.setrlimit(resource.RLIMIT_DATA, (RLIMIT_DATA, RLIMIT_DATA))
@@ -403,17 +414,21 @@ def _ouvrier(rang: int, ouvriers: int, a: dict, chemins: dict) -> None:
                 continue
             # une tâche de MBPP train n'est jamais comptée pour elle-même (comptes du domaine refaits sans sa référence ; le tuteur de
             # l'énoncé retire déjà son document)
-            voulue = t["id"] if (t["jeu"] == "mbpp-full" and t["cote"] == "train") else None
-            if voulue != exclue:
-                T.domaine = ComptesDomaine([c for i, c in codes_train if i != voulue])
+            tr, voulue = tache_de_recherche(t)
+            if voulue != exclue or t["jeu"] != "mbpp-full":
+                # comptes refaits sans la tâche (ou sans l'origine d'une variante) ; listes vidées (une variante a les mêmes mots que
+                # son origine mais d'autres littéraux)
+                if voulue != exclue:
+                    T.domaine = ComptesDomaine([c for i, c in codes_train if i != voulue])
                 T._cache.clear()
                 env._listes.clear()
                 exclue = voulue
             try:
-                r = moteur.resoudre(t, bac, t["tests"])
+                r = moteur.resoudre(tr, bac, t["tests"])
             except Exception as x:  # noqa: BLE001 — une erreur du moteur sur une tâche n'arrête pas l'ouvrier
                 r = {"id": t["id"], "resolu": False, "essayes": 0, "erreur": f"{type(x).__name__}: {x}"[:200], "verts": [],
                      "rouges": []}
+            r["id"] = t["id"]
             r["jeu"], r["cote"], r["tranche"] = t["jeu"], t["cote"], t.get("tranche")
             table = oracles.get(t["id"]) or t.get("oracle")
             if r["verts"] and table is None:
@@ -442,7 +457,7 @@ def _ouvrier(rang: int, ouvriers: int, a: dict, chemins: dict) -> None:
                         v["critique"] = round(probabilite_du_critique(critique, t, v, r["verts"], bac), 3)
                         if v["critique"] < SEUIL_CRITIQUE:
                             continue
-                    pas = rejouer(env, t, v["choix"])
+                    pas = rejouer(env, tr, v["choix"])
                     if pas is None:
                         v["rejeu"] = "raté"
                         continue
@@ -487,6 +502,8 @@ def charger_taches(a: dict) -> list[dict]:
         taches += taches_mbpp(a["jeu"], cote, a.get("limite"))
     if a.get("fabrique"):
         fab = taches_fabrique(a["fabrique"])
+        if a.get("jeux_fabrique"):
+            fab = [t for t in fab if t["jeu"] in a["jeux_fabrique"]]
         # au plus `par_origine` variantes d'une même tâche de MBPP train (la fabrique en fait ~22 par tâche, au même énoncé et à la même
         # référence) ; puis une tâche sur `pas_fabrique` (tirage régulier dans l'ordre de difficulté)
         vues: dict = {}
@@ -771,7 +788,7 @@ def prefixes_de_la_collecte(tour: int, nom: str = "collecte") -> Path:
             t = taches.get(r["id"])
             if t is None or not (r.get("verts") or r.get("rouges")):
                 continue
-            voulue = t["id"] if (t["jeu"] == "mbpp-full" and t["cote"] == "train") else None
+            tr, voulue = tache_de_recherche(t)
             T.domaine = ComptesDomaine([c for i, c in codes_train if i != voulue])
             T._cache.clear()
             env._listes.clear()
@@ -782,7 +799,7 @@ def prefixes_de_la_collecte(tour: int, nom: str = "collecte") -> Path:
                      [(x["choix"], 0.0, poids_rouge) for x in r.get("rouges") or []]
             pref: dict = {}
             for choix, y, w in issues:
-                pas = rejouer(env, t, choix, avec_options=False)
+                pas = rejouer(env, tr, choix, avec_options=False)
                 if pas is None:
                     continue
                 for p in pas:
@@ -915,6 +932,7 @@ def main() -> None:
         x.add_argument("--mu", type=float, default=0.0)
         x.add_argument("--coupe", type=float, default=None)
         x.add_argument("--par-origine", type=int, default=2)
+        x.add_argument("--jeux-fabrique", nargs="*", default=None, help="i4-corpus, i4-mbpp-variante (défaut : les deux)")
         x.add_argument("--pas-fabrique", type=int, default=1)
         x.add_argument("--verts-max", type=int, default=40)
         x.add_argument("--demos-max", type=int, default=2)
