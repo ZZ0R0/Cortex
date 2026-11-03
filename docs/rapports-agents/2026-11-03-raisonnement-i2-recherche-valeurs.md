@@ -195,6 +195,22 @@ recherche par les valeurs, 35 pour le témoin (le solveur de l'énoncé, juge st
   les valeurs trouve plus de verts, la part fausse ne bouge presque pas — l'écart au but se mesure sur les trois assertions visibles,
   il ne sait pas distinguer un programme juste d'un programme qui ne fait que les passer.
 
+### 2.3 bis À temps égal (MBPP test, sans nouvelle mesure)
+
+La recherche s'arrête au premier vert : le temps écrit pour une tâche résolue est le temps jusqu'à ce vert. Une tâche compte « juste en
+t secondes » quand son premier vert est juste au juge strict et trouvé en t secondes au plus. Lecture de la ligne 20 s : 48 tâches
+justes en 20 s au plus pour la recherche par les valeurs, 44 pour le témoin.
+
+| temps par tâche | 1 s | 5 s | 10 s | 20 s | 45 s | 90 s |
+|---|---|---|---|---|---|---|
+| valeurs (λ = 4) | 25 | 42 | 43 | **48** | 51 | 52 |
+| témoin | 27 | 40 | 44 | **44** | 45 | 45 |
+| HumanEval : valeurs / témoin | 6 / 5 | 6 / 6 | 7 / 6 | 7 / 7 | 7 / 7 | 8 / 7 |
+
+Réserve : les temps du témoin viennent de la mesure de C4 suite (même machine, plus tôt le 3 novembre, autre charge). **À temps égal le
+gain est petit et n'apparaît qu'au-delà de 10 s** (−2 à 1 s, −1 à 10 s, +4 à 20 s, +7 à 90 s) : sur les tâches faciles, le témoin, qui
+n'exécute rien en plus, arrive plus vite au même vert ; les gagnées (§2.3) demandent 10 à 60 s.
+
 ### 2.4 HumanEval en contrôle (70 tâches à exemples, mêmes bornes)
 
 | | 10 | 100 | 1 000 | 10 000 |
@@ -266,7 +282,7 @@ premier programme.
 ## 5. Non fait
 
 - Grille de λ : seuls λ ∈ {0 ; 4} essayés sur la validation (λ = 1 et 16 arrêtés pour libérer les processus) ; λ_o pas séparé de λ.
-- Mesure à temps égal (programmes essayés en 20 s, le temps médian du témoin).
+- Mesure à temps égal par une nouvelle exécution bornée à 20 s (le §2.3 bis la tire des temps déjà écrits).
 - Les débuts de programme ne sont exécutés qu'au niveau du corps (aucun bloc ouvert) : rien n'est mesuré à l'intérieur d'une boucle
   avant qu'elle soit fermée ; les sous-expressions d'un `return` ne sont pas évaluées (`sorted(M, key=⟨?⟩)` n'est jugé qu'une fois
   complet, c'est-à-dire testé).
