@@ -175,3 +175,79 @@ Ce sont les 5 mêmes tâches pour les 4 valeurs (MBPP 514, 516, 517, 565, 587), 
 est le moins cher** des réglages qui donnent du poids au réseau. Plus λ est grand, plus la recherche développe de programmes partiels
 pour un même nombre de programmes complets (×7 de λ = 0 à λ = 1) : le réseau étale sa probabilité sur des programmes plus longs, qui
 restent dans la file sans finir.
+
+## 3. Levier 3 — le trait « déjà écrit » restreint aux variables locales, puis les paramètres anonymisés
+
+### 3.1 Ce qui a été changé
+
+Un **trait** est un nombre que le réseau reçoit avec chaque option, en plus de son texte. En C4, le trait « déjà écrit » valait 1 pour
+toute option dont le texte apparaît déjà dans le programme partiel — `sorted` à l'argument de `sorted(⟨?⟩, key=⟨_⟩)`, mais aussi chaque
+paramètre, puisque la ligne `def sort_matrix(M):` fait partie du programme. Restreint (`--deja-ecrit locaux`), il ne vaut 1 que pour une
+variable locale déjà liée (v1, v2…, les noms neufs de l'environnement). Le réseau est réentraîné sur les démonstrations du tuteur de
+l'énoncé : `marcheur-code-c4b-enonce-locaux` (même graine, mêmes données que `marcheur-code-c4b-enonce`, seul le trait change).
+
+### 3.2 Le trait n'était pas la cause, le jeton du paramètre l'était
+
+Choix guidé, MBPP test : 51,7 % (trait sur tout) contre 51,9 % (trait restreint) ; par sorte, aucun écart de plus de 0,7 point. Sur MBPP 12,
+au trou de l'argument de `sorted(⟨?⟩, key=⟨_⟩)`, le paramètre `M` (1ᵉʳ chez le tuteur de l'énoncé) est **28ᵉ pour les deux réseaux** ;
+le réseau met devant `sorted`, `sum`, `ord`, `sort_matrix`.
+
+Pour trouver ce qui le relègue, le même pas est présenté au réseau en changeant une chose à la fois :
+
+| ce qui change dans le pas | rang de `M` pour le réseau |
+|---|---|
+| rien | 28 |
+| l'appelé `sorted(` réécrit `fn(` dans le programme | 28 |
+| « sort » retiré de l'énoncé | 28 |
+| le paramètre renommé `m` | **1** |
+| renommé `lst`, `test_list` ou `arr` | **1** |
+| renommé `matrix` | 9 |
+
+C'est le jeton du nom qui décide : « M » (une majuscule seule, rare comme paramètre dans MBPP train) fait reculer l'option, quel que soit
+le contexte. D'où un second changement, **les paramètres anonymisés** (`--anonyme`) : pour le réseau, le k-ième paramètre s'écrit `pk`
+(p1, p2…) dans la signature, le programme et le texte des options — comme les variables neuves s'écrivent déjà v1, v2… ; ses traits
+sont calculés sur son vrai nom. Modèle : `marcheur-code-c4b-enonce-anonyme` (trait restreint + paramètres anonymisés).
+
+Sur MBPP 12, `M` (lu `p1`) passe **28ᵉ → 1ᵉʳ**. Sur l'ensemble des noms lus de MBPP test, rangés selon ce qu'ils désignent (choix
+guidé ; « tuteur » = l'option de rang 1 du tuteur de l'énoncé) :
+
+| nom de la référence | pas | tuteur | réseau, trait sur tout | trait restreint | restreint + anonymisés |
+|---|---|---|---|---|---|
+| un paramètre | 1 276 | 37,1 % | 31,0 % | 31,2 % | 29,9 % |
+| une variable locale (v1…) | 1 429 | 30,1 | 59,1 | 58,8 | 58,6 |
+| un natif, un module, une fonction | 608 | 28,5 | 31,4 | 30,6 | 31,2 |
+| tous les pas (toutes sortes) | 12 863 | 43,5 | 51,7 | 51,9 | 51,8 |
+
+Lecture : les trois réseaux choisissent **moins bien que le tuteur quand la référence lit un paramètre** (30–31 % contre 37 %) et bien
+mieux quand elle lit une variable locale (59 % contre 30 %). L'anonymisation répare le cas de MBPP 12 sans rien changer en moyenne : le
+défaut sur les paramètres n'est pas (seulement) leur nom.
+
+### 1.5 Le marcheur en boucle fermée (faisceau), avec le tuteur de l'énoncé
+
+**Le faisceau** (C4) : à chaque pas, chaque programme partiel gardé est prolongé par ses B meilleures options, et les B meilleurs
+prolongements sont gardés ; au plus 4 B programmes complets sortent, exécutés dans l'ordre de leur probabilité avec les 3 assertions
+visibles ; le premier vert est la réponse, jugée (challenge et différence). Mêmes 499 tâches de MBPP test qu'en C4.
+
+Lecture de la case « marcheur, tuteur de l'énoncé, B = 32 » : 20 tâches ont un programme vert, 15 sont justes, 129 programmes exécutés
+en médiane par tâche.
+
+| système | B = 8 : verts · justes (programmes) | B = 32 : verts · justes (programmes) |
+|---|---|---|
+| tuteur de C2 seul (C4) | 9 · 9 (33) | 12 · 11 (139) |
+| marcheur C4 sur le tuteur de C2 | 10 · 10 (34) | 15 · 11 (60) |
+| **tuteur de l'énoncé seul** | 2 · 1 (3) | 11 · 8 (14) |
+| **marcheur sur le tuteur de l'énoncé** (`marcheur-code-c4b-enonce`) | 11 · 9 (33) | **20 · 15** (129) |
+| marcheur, trait restreint (`…-locaux`) | voir §3.3 | voir §3.3 |
+| marcheur, trait restreint + paramètres anonymisés (`…-anonyme`) | 12 · 9 (33) | 21 · 15 (130) |
+
+Lecture :
+1. **Ici le choix appris sert** : sur les listes du tuteur de l'énoncé, le réseau passe de 8 à 15 justes à B = 32 (tuteur seul → marcheur),
+   alors qu'en C4, sur les listes de C2, il n'ajoutait rien (11 → 11). Le tuteur de l'énoncé met les bonnes options plus souvent dans
+   les premières de la liste mais moins souvent à la première (§1.4) ; le faisceau seul s'y perd (il ne sort que 3 programmes en
+   médiane à B = 8 : les prolongements les plus probables sont des programmes qui ne finissent pas), le réseau redresse l'ordre.
+2. **Contre C4 : 15 justes au lieu de 11 à B = 32**, pour autant de programmes exécutés (129 contre 60 en médiane ; 139 pour le tuteur de
+   C2 seul). Les tâches gagnées sont celles dont l'énoncé nomme la fonction à appeler : MBPP 269 (« ascii value » → `ord(k)`), 309
+   (« maximum of two numbers » → `max(a, b)`), 405 (« check whether an element exists within a tuple » → `tuple1 in tuplex`), 436
+   (« print negative numbers in a list » → une boucle et un test `< 0`) ; une est un faux « juste » du juge par différence (MBPP 95,
+   « minimum length of sublist » : `min(lst)` puis une boucle qui rend le dernier élément du plus petit des sous-tableaux).
+3. Les paramètres anonymisés ne changent pas le compte (15) : ils gagnent MBPP 284, 336, 372 et perdent 269, 309, 95.
