@@ -368,6 +368,30 @@ def expression_appel(op: Operation, positions: list, variante: str, couple: int 
     return f"__app({op.expr}, ({', '.join(parts)}{',' if len(parts) == 1 else ''}), {variante!r}, {couple})"
 
 
+def _morceaux(v) -> list:
+    """Les éléments d'une entrée qui peuvent servir d'argument : ceux d'une liste / d'un tuple / d'un ensemble, les clés d'un
+    dictionnaire, un caractère et une sous-chaîne de 2 caractères d'une chaîne. Exemple : `'abc'` → 'a', 'b', 'c', 'ab', 'bc'."""
+    if isinstance(v, str):
+        return list(v[:6]) + [v[i:i + 2] for i in range(min(len(v) - 1, 5))]
+    if isinstance(v, (list, tuple, set, frozenset, dict)) or isinstance(v, Iterateur):
+        return list(v)[:8]
+    return []
+
+
+def elements_des_entrees(entrees: list, deja: list) -> list:
+    """Les éléments des entrées (`_morceaux`) absents de `deja`, une fois chacun, dans l'ordre : ils rejoignent la réserve du bac pour
+    la stratégie « élément » (`list.index(l, x)`, `list.remove`, `str.count(s, sub)` ne réussissent qu'avec un élément de l'entrée)."""
+    vus = {(type(x), repr(x)) for x in deja}
+    sortie = []
+    for v in entrees:
+        for x in _morceaux(v):
+            cle = (type(x), repr(x))
+            if cle not in vus and source_valeur(x) is not None:
+                vus.add(cle)
+                sortie.append(x)
+    return sortie
+
+
 class _Reserve:
     """Les valeurs du bac rangées pour le tirage : par type profond (`list[int]`), par famille de type (`suite`), et les secondaires."""
 
@@ -384,6 +408,11 @@ class _Reserve:
         self.motifs = [i for i in self.secondaires if isinstance(valeurs[i], str) and valeurs[i] in MOTIFS_RE]
         self.petits_entiers = [i for i in self.secondaires if type(valeurs[i]) is int]
         self.chaines = [i for i in self.secondaires if type(valeurs[i]) is str]
+        index = {}
+        for i, x in enumerate(valeurs):
+            index.setdefault((type(x), repr(x)), i)
+        self.elements = {i: [index[(type(x), repr(x))] for x in _morceaux(valeurs[i]) if (type(x), repr(x)) in index]
+                         for i in range(n_entrees)}
 
 
 def _place(op: Operation, s: int, strategie: str, principale: int, R: _Reserve, rng: random.Random, types_vus=None):
@@ -395,6 +424,9 @@ def _place(op: Operation, s: int, strategie: str, principale: int, R: _Reserve, 
         return ("f", rng.choice(list(FONCTIONS)))
     if op.nom.startswith("re.") and s == 0:
         return rng.choice(R.motifs)
+    if strategie == "élément" or (types_vus and rng.random() < 0.4):
+        if R.elements.get(principale):
+            return rng.choice(R.elements[principale])
     if types_vus:
         t = rng.choice(types_vus)
         if t.startswith("f:"):
@@ -411,7 +443,8 @@ def _place(op: Operation, s: int, strategie: str, principale: int, R: _Reserve, 
 
 def _essais_phase1(op: Operation, R: _Reserve, rng: random.Random) -> list[tuple[list, str]]:
     """Exploration : pour chaque variante, chaque arité, chaque type profond de la principale, de 8 à 40 essais (chaque valeur du type
-    comme principale, jusqu'à 40 ; places secondaires tirées tour à tour par 'même', 'entier', 'chaîne', 'hasard')."""
+    comme principale, jusqu'à 40 ; places secondaires tirées tour à tour par 'même', 'entier', 'chaîne', 'élément'
+    (un élément de la principale), 'hasard')."""
     essais = []
     for v in op.variantes:
         for arite in op.arites:
@@ -420,7 +453,7 @@ def _essais_phase1(op: Operation, R: _Reserve, rng: random.Random) -> list[tuple
                 rng.shuffle(prims)
                 n = max(8, min(40, len(prims)))
                 for k in range(n):
-                    strategie = ("même", "entier", "chaîne", "hasard")[k % 4]
+                    strategie = ("même", "entier", "chaîne", "élément", "hasard")[k % 5]
                     principale = prims[k % len(prims)]
                     pos = []
                     for s_ in range(arite):
@@ -482,6 +515,7 @@ def executer_catalogue(ops: list[Operation], bac, journal=print, sortie: Path | 
     valeurs = entrees_generees()
     n_entrees = len(valeurs)
     valeurs = valeurs + SECONDAIRES + MOTIFS_RE
+    valeurs = valeurs + elements_des_entrees(valeurs[:n_entrees], valeurs)
     srcs = [source_valeur(x) for x in valeurs]
     assert all(s is not None for s in srcs), [x for x, s in zip(valeurs, srcs) if s is None]
     R = _Reserve(valeurs, n_entrees)
