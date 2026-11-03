@@ -420,4 +420,4 @@ les gabarits moins bien que ce tuteur (9ᵉ contre 2ᵉ et 3ᵉ).
   corrigé ; `dedoublonnage-texte/` = mesures faites avant la correction, non utilisées).
 - Commits : 41c6206 (les trois leviers, un test par levier), f95853d (noms pondérés par la place, rejugement de C3), 5fbcad1 (paramètres
   anonymisés), 259c1f0 (trou « nom importé », reprise), 390a2fd (bornes de C3), 350079e (dédoublonnage texte + trous), 897ad6c,
-  4d3f81d, 9207e47, 9d6764c, 24e53e9 (rapport), 6ece49f (PLAN-CODE-CONTRAINTES), puis le commit de ce rapport final.
+  4d3f81d, 9207e47, 9d6764c, 0600f33 (rapport), 6ece49f (PLAN-CODE-CONTRAINTES), 6e3195a (rapport final, état du plan).
