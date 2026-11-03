@@ -393,6 +393,10 @@ def main() -> None:
             xs = [x for x in exemples if x["côté"] == cote and x["source"] == source]
             if xs:
                 resume[f"{cote} · {source}"] = mesurer(xs, noter(reseau, moyenne, ecart, xs), m_dev["seuil"], garde)
+    for mesure in sorted({x["mesure"] for x in exemples}):      # le test, mesure par mesure (un fichier y est compté une fois)
+        xs = [x for x in exemples if x["côté"] == "test" and x["mesure"] == mesure]
+        if xs:
+            resume[f"test · {mesure}"] = mesurer(xs, noter(reseau, moyenne, ecart, xs), m_dev["seuil"], garde)
     resume["secondes"] = round(time.perf_counter() - debut)
     nom = arguments.sortie or MESURES / f"pilote.kessais-critique{'-externes' if arguments.externes else ''}"
     Path(f"{nom}.json").write_text(json.dumps(resume, ensure_ascii=False, indent=1, default=str), encoding="utf-8")

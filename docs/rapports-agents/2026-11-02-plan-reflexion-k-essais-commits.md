@@ -165,10 +165,21 @@ Fichiers non triviaux justes (arbre identique), CommitPackFT ≤ 40 opérations,
 | T = 1,0 — filtre, premier vert | 6 | 6 | 6 | 6 |
 | T = 1,0 — filtre puis log-probabilité | 6 | 6 | 7 | **11** (6 + 5) |
 | T = 1,0 — filtre parfait | 6 | 7 | 11 | **15** (8 + 7) |
+| T = 0,5 — filtre, premier vert | 5 | 5 | 5 | 5 |
+| T = 0,5 — filtre puis log-probabilité | 5 | 5 | 7 | **8** (4 + 4) |
+| T = 0,5 — filtre parfait | 5 | 6 | 9 | **16** (8 + 8) |
+| `g04m` (0,50 M), T = 0 (témoin) | **1** | — | — | — |
+| `g04m`, T = 0,7 — filtre, premier vert | 2 | 2 | 2 | 2 |
+| `g04m`, T = 0,7 — filtre puis log-probabilité | 2 | 3 | 3 | **4** |
+| `g04m`, T = 0,7 — filtre parfait | 2 | 3 | 4 | **7** (3 + 4) |
 
 - **Sans aucun test, K = 8 et la règle log-probabilité doublent les justes non triviaux : 5 (T = 0) → 11.** Le filtre parfait en donnerait 18
   (T = 0,7) ou 15 (T = 1,0) : la règle prend 11 des 18.
 - T = 1,0 tire plus large mais pas mieux : 15 justes parmi 8 contre 18 à T = 0,7 ; essais joués jusqu'au premier vert 2 794 contre 2 558.
+  T = 0,5 tire trop serré : 16 au filtre parfait, mais la règle n'en garde que 8 (cause non lue).
+  **T = 0,7 est la meilleure des trois pour les deux mesures.**
+- Le petit pilote (`g04m`, 0,50 M) : 1 juste au choix le plus probable, 4 à la règle à K = 8, 7 au filtre parfait — la même forme, à un
+  tiers de la hauteur du `g2m`.
 
 **Les fichiers « simples » de CommitPackFT (dev 102, test 318 ; toutes les valeurs neuves dans le message ou le fichier d'avant ; `g2m`,
 T = 0,7)** : justes non triviaux au test **0 à K = 1, 0 au filtre à K = 8, 1 à la règle log-probabilité, 3 au filtre parfait** ; au dev 3 / 3 / 3 / 3.
