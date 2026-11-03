@@ -178,7 +178,7 @@ def _arites(obj, methode: bool) -> tuple:
                 optionnels += 1
         elif p.kind == p.VAR_POSITIONAL:
             etoile = True
-    haut = requis + min(optionnels, 1) + (2 if etoile else 0)
+    haut = requis + min(optionnels, 1) + (3 if etoile else 0)
     arites = tuple(a for a in range(requis, haut + 1) if 1 <= a <= 3)
     return arites or ((1,) if requis == 0 else ())
 
@@ -872,9 +872,16 @@ class Proposition:
     litteraux: int = 0
     inemployees: int = 0
 
+    @property
+    def mots_cles(self) -> int:
+        """Le nombre de mots-clés de la variante (`key=sum, reverse=True` → 2) : à exactitude égale, la plus simple d'abord."""
+        return len(self.variante.split("+")) if self.variante else 0
+
     def cle_de_tri(self):
-        return (-int(self.toutes_exactes), -self.exactes, self.violations, self.inemployees, self.litteraux, -self.frequence,
-                -self.accord, self.texte)
+        """(a) exacte sur tous les couples, nombre de couples exacts ; (b) propriétés contredites ; puis la plus simple (entrées
+        inemployées, littéraux, mots-clés) ; (c) fréquence."""
+        return (-int(self.toutes_exactes), -self.exactes, self.violations, self.inemployees, self.litteraux, self.mots_cles,
+                -self.frequence, -self.accord, self.texte)
 
 
 @dataclass
