@@ -445,8 +445,8 @@ du remplacement (comme celles de la faute, de l'ordre, du paramètre…) viennen
 note en tête). Au pas 7, P5 `g04m` écrit encore `créer $2 nom dans=#40109 nom=assertion_de_d1899_enveloppe` ; le corrigé écrit
 `copier $2 #40133 importé#2:#40109`. **Correction** (`code_essais.traits_de_la_tache`) : les traits de l'état `notes_pointables` et
 `essais_rates` ne valent que pour la réparation, la seule famille dont les démonstrations les portent ; les masques restent pour toutes.
-Rejoué : corrigé 5 / 8 (P5 5 / 8). Ce défaut touchait déjà P5 : une part du recul de la faute (F3 36 → P5 9 / 43) et du remplacement
-(33 → 28 / 24) au §3 vient de là, pas du poids des familles seul.
+Rejoué : corrigé 5 / 8 (P5 5 / 8). Ce défaut touchait déjà les boucles de P5 (§3.2–3.4 : remplacement 28 et 24 contre 33 en F3) ; sa
+part dans leurs chiffres n'est pas mesurée.
 
 La boucle `g2m` plafond corrigé a été arrêtée à 150 / 1 041 (état non filtré, essai faux sans note : à refaire).
 
