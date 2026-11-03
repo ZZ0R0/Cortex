@@ -592,6 +592,15 @@ def charger_taches(a: dict) -> list[dict]:
     if a.get("ids"):
         garder = set(a["ids"])
         taches = [t for t in taches if t["id"] in garder]
+    if a.get("part"):
+        # « k/n » : la k-ième tranche sur n (tâches k, k + n, …), pour mesurer en morceaux dans des processus séparés ; `sauf` : les
+        # tâches déjà présentes dans un fichier de résultats (une mesure arrêtée, reprise ailleurs)
+        k, n = (int(x) for x in a["part"].split("/"))
+        taches = taches[k::n]
+    if a.get("sauf"):
+        faites = {json.loads(l)["id"] for f in a["sauf"] for l in open(f, encoding="utf-8")
+                  if "erreur" not in json.loads(l)}
+        taches = [t for t in taches if t["id"] not in faites]
     if a.get("sauf_resolues"):
         # les tâches déjà résolues (au moins un juste) aux tours d'avant ne sont pas recherchées de nouveau : leurs démonstrations
         # restent dans l'entraînement
@@ -992,6 +1001,27 @@ def aire_roc(score, positif, poids=None) -> float:
     return float(total / (wp * wn))
 
 
+def fusionner(tour: int, nom: str, fichiers: list[str]) -> dict:
+    """Réunit plusieurs fichiers de résultats d'une même mesure faite en morceaux (`--ids`) : une ligne par tâche (la dernière lue
+    l'emporte : un morceau refait remplace l'erreur d'avant), puis le bilan `<nom>.bilan.json` du tour."""
+    lignes = {}
+    for f in fichiers:
+        for l in open(f, encoding="utf-8"):
+            r = json.loads(l)
+            if r["id"] not in lignes or "erreur" not in r:
+                lignes[r["id"]] = r
+    dossier = DOSSIER / f"tour{tour}"
+    resultats = [lignes[i] for i in sorted(lignes)]
+    with (dossier / f"{nom}.resultats.jsonl").open("w", encoding="utf-8") as g:
+        for r in resultats:
+            g.write(json.dumps(r, ensure_ascii=False) + "\n")
+    b = bilan(resultats)
+    b["fichiers"] = fichiers
+    (dossier / f"{nom}.bilan.json").write_text(json.dumps(b, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(nom, json.dumps({k: v for k, v in b.items() if k not in ("justes", "justes à la lecture", "fichiers")}, ensure_ascii=False))
+    return b
+
+
 # ═══════════════════════════════ 8. les cas concrets ═══════════════════════════════
 
 def comparer(fichier_a: str, fichier_b: str) -> dict:
@@ -1067,6 +1097,8 @@ def main() -> None:
         x.add_argument("--appris", action="store_true", help="les fonctions apprises d'I3 comme options de gabarit")
         x.add_argument("--i2", action="store_true", help="collecter : chercher avec la recherche par les valeurs d'I2 (+ I1)")
         x.add_argument("--effets", type=int, default=3, help="avec --i2 : propositions d'I1 essayées d'abord")
+        x.add_argument("--part", default=None, help="k/n : la k-ième tranche sur n des tâches")
+        x.add_argument("--sauf", nargs="*", default=None, help="fichiers de résultats dont les tâches sont sautées")
         x.add_argument("--par-origine", type=int, default=2)
         x.add_argument("--jeux-fabrique", nargs="*", default=None, help="i4-corpus, i4-mbpp-variante (défaut : les deux)")
         x.add_argument("--pas-fabrique", type=int, default=1)
@@ -1089,6 +1121,10 @@ def main() -> None:
     x.add_argument("--marcheur", required=True)
     x.add_argument("--nom", required=True)
     x.add_argument("--epoques", type=int, default=40)
+    x = sous.add_parser("fusionner")
+    x.add_argument("--tour", type=int, required=True)
+    x.add_argument("--nom", required=True)
+    x.add_argument("fichiers", nargs="+")
     x = sous.add_parser("comparer")
     x.add_argument("a")
     x.add_argument("b")
@@ -1116,6 +1152,8 @@ def main() -> None:
         prefixes_de_la_collecte(a["tour"], a["nom"])
     elif c == "valeur-entrainer":
         entrainer_valeur(a["tour"], a["train"], a["dev"], a["marcheur"], a["nom"], a["epoques"])
+    elif c == "fusionner":
+        fusionner(a["tour"], a["nom"], a["fichiers"])
     elif c == "comparer":
         comparer(a["a"], a["b"])
     elif c == "chemin":
