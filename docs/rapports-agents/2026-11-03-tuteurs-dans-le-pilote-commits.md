@@ -33,4 +33,124 @@ de référence est le `c3` du chantier « F2 corrections » (traits `controle`, 
 mesuré sans réseau par son groupe (G1, G1 b, G3). Ici, pour la première fois, trois tuteurs entrent dans la boucle du pilote, chacun derrière
 une option, mesurés séparément.
 
-(sections suivantes remplies au fil des mesures)
+## 1. Branchement 1 — l'ordre d'un commit (G1 b, cas 18)
+
+**De quoi on parle.** Les démonstrations du pilote rejouent les opérations de référence d'un commit (`créer`, `lier`, `remplacer`…) par le
+solveur guidé par le message ; le réseau apprend à les imiter. Dans l'ordre d'origine, une LECTURE d'un nom neuf est souvent créée avant
+sa DÉFINITION. Cas réel (CommitPackFT dev, `commit:bee5ed1:poc/project.py`, l'appel `json.dumps(…, indent=2)` ajouté avec `import json`) :
+l'ordre d'origine crée l'appel, renomme une lecture en `json` (`renommer $3 #2420 json`, le mot écrit par la tête texte : il n'existe
+encore nulle part), puis crée l'import ; l'ordre du tuteur crée d'abord `nom{json, importation}`, `nom_importé`, `import`, puis l'appel
+qui lit `json` — 9 décisions de texte deviennent 7. Le tuteur (`tuteurs/g1b_code_regles_suite.ordonner`, mesuré sans réseau par G1 b : 2 185
+lectures avant définition → 0 sur CommitPackFT test, 1 725 / 1 755 séquences dont chaque état compile) impose cinq règles : (1) une opération
+après la création des nœuds neufs qu'elle lit ; (2) deux opérations sur la même place gardent leur ordre ; (3) la définition d'un nom neuf
+avant chaque lecture ; (4) un nœud neuf montré complet ; (5) dans un calque, les `lier` d'un corps avant les `délier`.
+
+**Ce qui est fait.** `code_tuteurs.ordre_du_tuteur(monde, tâche, texte d'avant)` relit les opérations de la tâche, trie, recoupe les
+morceaux par portée (`reflexion.taches.decouper`), renumérote les `$k` ; `code_commits_demonstrations --ordre-tuteur` l'applique avant que
+le solveur joue. Démonstrations `data/jeux/pilote/commits-graphe-tuteurs-ordre/` (mêmes 7 928 tâches que c3, traits
+`controle,valeur_actuelle,noms`, 4 ouvriers, 7 min 40 s) :
+
+- 3 354 tâches remises en ordre, 43 939 opérations déplacées, 0 cycle ; **lectures créées avant leur définition 2 430 → 0** ; le solveur
+  rend toujours l'arbre d'après pour 7 918 / 7 928 (c3 : 7 918) ;
+- pas 212 368 → 218 835 (les morceaux recoupés demandent plus de navigation), pas exclus 5 557 → 5 394 ;
+- voies des valeurs (pointée / pointée typée / éditée / texte / prose) : 67 179 / 4 833 / 1 588 / 10 583 / 1 222 → 67 998 / 4 735 / 1 589 /
+  10 586 / 1 223 : **le nombre de valeurs écrites par la tête texte ne baisse pas** (une définition neuve s'écrit toujours par texte ; ce qui
+  change est que la lecture, venue après, se pointe) ; sur le dev (544 tâches), 226 tâches ont une autre suite d'actions.
+
+**L'imitation** (`g04m`, 6 époques, carte ; `pilote-commits-tuteurs-ordre-g04m.pt`) : actions justes au dev **55,8 %** (c3 59,9 %). Par
+décision : la valeur d'un nom (`valeur / attr:nom`) 43,6 → **48,8 %**, le nœud d'un corps (`noeud / rôle:corps`) 71,3 → **83,2 %**, mais **le
+rang d'un `lier corps` 90,1 → 36,0 %** et le lien à délier 81,6 → 66,2 %. Pourquoi : la règle (5) place les `lier corps#k` avant les
+`délier` ; le rang `k` des opérations de référence est celui de l'ordre d'origine (après les retraits) ; dans le nouvel ordre il ne
+correspond plus à « après la dernière partie » ni à la place libérée, le réseau ne peut pas le lire dans l'état. D'où une variante
+`--ordre-tuteur sans_regle_5` (`ordonner_sans_regle_5` : règles 1 à 4, les `lier` / `délier` d'un corps gardent leur ordre).
+
+**La variante sans la règle 5** (`commits-graphe-tuteurs-ordre5`) : 1 712 tâches remises en ordre (3 354 avec la règle 5), 18 967 opérations
+déplacées, lectures avant définition 2 430 → 0, 0 cycle, arbre d'après rendu 7 918 / 7 928 ; imitation `g04m` **59,3 %** (c3 59,9), rang d'un
+`lier corps` **89,1 %**, lien à délier 80,9 %, valeur d'un nom **49,0 %** (c3 43,6) : le gain sur les noms reste, le rang revient.
+
+**En boucle fermée, Cortex (331 fichiers, mêmes réglages que c3 : 4 ouvriers, 300 s par fichier au plus).**
+
+| `g04m` | c3 | ordre complet | ordre sans règle 5 |
+|---|---|---|---|
+| pytest verts / 84 · arbre identique / 100 | 0 · 0 | 0 · 0 | 0 · 0 |
+| ne compile pas (dev + test) | 61 | **32** | **38** |
+| faible (dev · test) | 79,7 · 76,7 % | **86,6 · 85,5 %** | **83,7 · 86,2 %** |
+| bon endroit | 78,5 · 81,8 % | 57,6 · 64,2 % | 79,1 · 78,6 % |
+| bonne fonction | 55,8 · 54,7 % | 37,2 · 45,3 % | 44,2 · 47,2 % |
+| lit un nom non lié | 111 | 128 | 123 |
+| pas par fichier (médiane dev · test) · ms par pas | 34 · 16 · 21,5 | 42 · 39 · 17,2 | 29 · 25 · 20,9 |
+
+Fichier par fichier (sans règle 5 contre c3) : 57 fichiers passent à « compile », 34 l'inverse ; bonne fonction 29 gagnés, 61 perdus.
+Avec la règle 5, le pilote ouvre moins de sous-tâches (3 262 contre 6 757 au c3) et la première sur le fichier entier moins souvent (142
+fichiers contre 221) : « bon endroit » compte une portée visée parmi toutes, moins de visites, moins de chances.
+
+**Cas concret — `commit:39998aa:poc/mesures/couverture.py`** (« Entités : fusion des noms propres liée par la dépendance… » ; la référence
+touche `main`, `mesurer`, `Resolveur`). c3 : 74 pas, une sous-tâche sur le fichier, des `délier` dans la fonction `main` qui retirent
+le gestionnaire d'un `try:` → « expected 'except' or 'finally' block », le fichier ne s'analyse plus. Ordre du tuteur : 272 pas, trois
+portées visées (le fichier, deux fonctions), d'abord `créer $1 nom{phrases, lecture}`, `créer $2 nom{self}`, `créer $3 attribut{fusion}`
+dans la fonction lue ; le fichier compile, mais les lignes changées ne tombent plus dans une unité de la référence.
+
+**Lecture.** L'ordre du tuteur fait ce qu'il promet sur la syntaxe : moitié moins de fichiers non compilables à taille égale, sans
+masque ni règle à l'exécution — le réseau a appris des démonstrations dont chaque état compile. Il ne fait pas mieux sur l'endroit (−10
+points de bonne fonction) ni sur l'issue (0 / 84 pytest, 0 arbre identique, comme tous les pilotes avant). La règle 5 du tuteur est bonne
+pour juger une séquence, mauvaise pour l'imitation : elle rend le rang illisible.
+
+## 3. Branchement 3 — les tuteurs exacts de G1 comme masque
+
+**De quoi on parle.** Une règle EXACTE dit qu'une option est fausse à coup sûr ; elle peut retirer l'option du masque avant que le réseau
+note quoi que ce soit (PLAN-TUTEUR §5, technique 4). La cible : les fichiers de Cortex que le `g04m` c3 rend **non compilables (61 / 331)**.
+Lus un à un avant de coder (script `pourquoi_compile.py`) : 31 « invalid syntax », dont `def '5'(_5: _5, …)` (le `nom` de la fonction remplacé
+par un littéral `'5'` : `remplacer #2704 $30`), `RACINE_POC =  documents,.parents[1]` (un littéral copié avec le texte ` documents,`),
+`from .lectures import lectures.lectures` ; 3 `try:` sans `except` ; 2 `"…" = positions` (une cible d'affectation remplacée par un
+littéral) ; 2 `rf"^({_MOIS_LONGS}"baptize96''"")` (un segment de chaîne formatée remplacé par un littéral entre guillemets). Aucun ne
+vient d'un import manquant : `ast.parse` ne voit pas un nom non lié. D'où la mesure ajoutée « lit un nom non lié » (111 / 331 au `g04m`
+c3, 79 / 331 au `g2m` c3).
+
+**Ce qui est fait** (`code_tuteurs.MasqueG1`, `ConstructeurTuteurs` : chaque décision fraîchement calculée passe par le masque ; une liste
+n'est jamais vidée ; `code_commits_boucle --masque grammaire,bloc,lié,appels`) :
+- `grammaire` (G1 cas 1, au-delà des règles-nœuds de takalaya : la règle `vers` du rôle `nom` admet 24 types d'expression, Python n'en
+  admet qu'un) : le nom d'une définition (fonction, classe, paramètre, gestionnaire, nom importé) n'est remplacé, lié ou recréé que par un
+  `nom` ; une cible d'affectation par un nom, un attribut, un indice, un n-uplet, une liste ou un étoilé ; le `texte` d'un littéral garde
+  la catégorie de sa place (une constante qui se relit seule, ou un segment de chaîne formatée : ni guillemet, ni accolade) ; dans la tête
+  texte, rien après le guillemet fermant ;
+- `bloc` (G1 b cas 18, règle 5) : un `délier` ne retire pas la dernière instruction d'un corps ni le dernier gestionnaire d'un `try` ;
+- `lié` (G1 cas 8 a) : un nom LU (créé avec `contexte=lecture`, copié d'une lecture, une lecture renommée) doit être lié par le fichier
+  d'avant, une définition créée par la version, ou un natif ; la tête texte ne garde que les morceaux qui prolongent un nom lié ;
+- `appels` (G1 cas 8 b) : quand une fonction a plus de paramètres qu'avant, `rendre fait` à la racine n'est pas proposé tant qu'un de ses
+  appels (arêtes `appelle`) n'est pas réécrit.
+
+**Version 1, sur les modèles c3 sans réentraînement (Cortex, 331 fichiers).**
+
+| | `g04m` c3 | + masque v1 | `g2m` c3 | + masque v1 |
+|---|---|---|---|---|
+| ne compile pas (dev + test) | 61 | 64 | 8 | 9 |
+| lit un nom non lié | 111 | **76** | 79 | **21** |
+| faible (dev · test) | 79,7 · 76,7 % | 77,9 · 76,7 % | 84,3 · 86,2 % | 83,1 · 84,9 % |
+| bon endroit | 78,5 · 81,8 % | 77,9 · 83,0 % | 38,4 · 44,7 % | 37,2 · 42,1 % |
+| bonne fonction | 55,8 · 54,7 % | 54,1 · 58,5 % | 22,7 · 28,9 % | 23,3 · 28,3 % |
+| refusées · pytest · arbre identique | 0 · 0 / 84 · 0 | 0 · 0 / 84 · 0 | 0 · 0 / 84 · 0 | 0 · 0 / 84 · 0 |
+| ms par pas (médiane, dev) | 21,5 | 24,2 | 23,5 | 29,2 |
+
+Ce que le masque a retiré (`g04m`, dev + test) : `grammaire` 25 044 candidats dans 280 décisions, `lié` 1,8 M de candidats (surtout des
+morceaux de la tête texte) dans 4 116 décisions, `bloc` 6, `appels` 12 (et 437 au `g2m` : des faux déclenchements, un paramètre délié puis
+relié comptait comme un paramètre de plus — corrigé : seule une augmentation du nombre de paramètres compte) ; 114 listes auraient été
+vidées (gardées). Fichier par fichier (`g04m`) : 13 fichiers passent de « ne compile pas » à « compile », 16 font l'inverse ; 50 perdent
+leur nom non lié, 15 en gagnent un.
+
+**Cas concret, ce qui marche : `commit:9de0e41:poc/jeux/generer.py`** (« Phase 5 : questions sans ambiguïté… »). c3 : `copier $30 #2763
+texte='5'` (un littéral), puis `remplacer #2699 $30`, `remplacer #2725 $30`… — le `nom` de la définition devient `'5'` : `def '5'(_5: _5,
+parties: _5, masque: _5) -> '5':`, le fichier ne s'analyse plus. Avec le masque, à la décision « nouveau » de `remplacer` sur le nom de la
+définition, les littéraux sortent de la liste (seuls les `nom` restent) : le fichier compile.
+
+**Cas concret, ce qui ne marche pas : le même fichier, la règle `lié`.** Le `g04m` écrivait des lectures de noms inventés (`créer $27 nom
+contexte=lecture nom=_5`, écrit par la tête texte) ; le masque ne laisse que des noms liés ; le réseau choisit alors **`__spec__`** — 25
+lectures `nom=__spec__` créées d'affilée. Le masque retire l'erreur visible (NameError), pas l'intention fausse : le réseau ne savait pas
+quel nom écrire, il choisit le premier nom permis qui lui ressemble. Les fichiers restés non compilables après la v1 viennent de trois
+trous du masque, lus un à un : (a) un littéral sous une chaîne formatée (`)$` de `rf"^(…)$"`) était jugé « constante » par son texte —
+c'est sa PLACE qui décide ; (b) une édition (⟨éditer⟩) d'un littéral entre guillemets vers un segment ; (c) la tête texte permettait de
+continuer après le guillemet fermant (`"baptize96''"…`), puis FIN restait seul (liste gardée). **Version 2** (commits 9ebde34, 500fa97,
+2addd3f) : catégorie par la place, pas d'édition vers un segment, rien après le guillemet fermant, la place d'un nœud dans `lier` / `créer`
+/ `copier` (pas seulement `remplacer`), « appels » sur une augmentation seulement, `lié` sans les noms spéciaux (`__spec__`, `__debug__`)
+que le fichier n'emploie pas — cette dernière est une restriction de plus que la règle exacte, dite comme telle.
+
+(mesures de la v2 à suivre)
