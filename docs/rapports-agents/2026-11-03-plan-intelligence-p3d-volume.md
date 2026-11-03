@@ -59,3 +59,6 @@ justes sont les mêmes au train et au dev (87,4 contre 87,8 %) : le réseau n'ap
   au dev.
 - 13 h 05 — époque 3 du million (sur 4, le taux d'apprentissage n'est pas encore descendu à zéro) : imitation, pas justes au dev 60,5 %
   (P3-c, 2 époques : 59,8) ; boucle fermée **33,2 / 27,5 %** d'arbres identiques (P3-c : 32,3 / 27,3), squelette 54,1 / 51,6.
+- 14 h 25 — époque 4 du million (fin du calendrier : 18 756 s en tout) : imitation, pas justes au dev 61,4 % ; décisions justes train 89,1 %
+  contre dev 88,5 % (un premier écart, 0,5 point, dans l'autre sens que P3-c) ; boucle fermée **33,6 / 28,7 %** d'arbres identiques
+  (2 époques : 32,3 / 27,3), squelette 54,9 / 52,4, forme juste pointée quand elle est proposée 62,6 / 60,8 %.
