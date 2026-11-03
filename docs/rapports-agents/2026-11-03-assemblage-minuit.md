@@ -119,7 +119,7 @@ la recherche ; 2 justes au juge strict, 3 à l'ancien juge ; 6,2 s par tâche en
 
 Ce qui la déclenche : toutes les pièces marquées « PRÊT POUR LA PASSE » dans leur rapport et poussées (I2 et sa suite : prêtes ; I5
 lignes et compositions — conception changée par l'utilisateur à 20 h 45 : gabarits et nœuds coopèrent, compositions par les nœuds composés
-de takalaya —, I6 accord, I7 vérification ligne par ligne (`verif_lignes.py`, option `--verif-lignes`, réservée dans `systeme.py`), C6
+de takalaya —, I6 accord, I7 vérification ligne par ligne (`verif_lignes.py`, option `--verif-lignes`, branchée par `verif_lignes.brancher`), C6
 marcheur réentraîné sur toutes les références connues ; état à 22 h 40 : I5, I6, I7 marqués prêts entre 21 h 40 et 22 h 05 et fumés, C6 en attente). Bornes communes : 1 000 programmes par tâche, 90 s par
 tâche, 2 ouvriers par mesure, deux mesures à la fois (4 processus de calcul), lancées seulement si `free -m` montre ≥ 16 Go disponibles
 (`paires.sh` dans le dossier de travail du pas).
