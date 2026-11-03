@@ -91,3 +91,20 @@ que C4c rend la main. Objectifs du soir : I1 couverture mesurée ; I2 premier ch
   par le chemin inverse et par la cohérence des faits (tuteurs G5).
 - **Réflexion** : prédire l'effet d'une correction avant de lancer les tests (G8 : verdict prédit à 98,6 %) ; comparer la valeur obtenue
   et la valeur attendue d'un test rouge (G4b : la valeur au `return` désigne la bonne variable 71,2 % du temps).
+
+# 4. Les cinq leviers et l'échéance de minuit (décidé le 3 novembre 2026, 20 h 30)
+
+Demande de l'utilisateur : les 5 leviers principaux pour que le modèle performe, et « un modèle correct avec des résultats corrects d'ici
+minuit ». Classement de l'assistant, fondé sur les mesures du jour :
+1. **La granularité des actions** (architecture de la génération) : écrire par lignes à trous au lieu de nœud par nœud (26 choix médians
+   pour 2 lignes ; 31,8 % résolu à ≤ 5 choix, 3,3 % au-delà de 40) — I5.
+2. **La recherche guidée par l'exécution** (calcul au moment de répondre) : la plus forte hausse mesurée (35 → 46 à 1 000) ; la pousser
+   dans les boucles et les sous-expressions — suite d'I2.
+3. **La connaissance composée** : effets composés, opérateurs, compréhensions (I1 ne trouve qu'un appel) — I5.
+4. **La méthode d'entraînement** : distiller la recherche dans le réseau sur des milliers de tâches vérifiées (372 tâches aujourd'hui ;
+   le réseau n'ajoute plus rien au juge strict) — C6 tour 2 avec la recherche d'I2.
+5. **La vérification et le choix** : accord entre candidats sur entrées tirées (56 % de verts dégénérés ; plafond mesuré par C4c : un vert
+   juste n'existe que pour une partie des tâches vertes) — I6.
+**Ce qui n'est pas un levier aujourd'hui** : la taille du réseau (7,4 M = 2 M sur les trous ; le témoin texte de 33,6 M apprend par cœur).
+**Échéance de minuit** : un agent d'assemblage compose à partir de 22 h 30 ce qui est poussé (`poc/code_sachable/systeme.py`), règle sur
+MBPP validation, mesure sur MBPP test entier à 1 000 programmes au juge strict, contre la base d'I2 (46) dans les mêmes conditions.

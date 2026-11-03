@@ -656,6 +656,10 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    commence à peine ; (4) les valeurs ne sont vues qu'au niveau du corps ; (5) les effets ne composent pas. **Lancés à 20 h 15** : I5 écrire par
    lignes + composer les effets ; I6 choisir le bon vert par accord sur entrées tirées ; suite d'I2 (valeurs dans les boucles et
    sous-expressions) ; C6 tour 2 avec la recherche d'I2.
+   **Échéance de l'utilisateur : un modèle assemblé et mesuré à minuit le 3 novembre** (PLAN-RAISONNEMENT §4 : les cinq leviers —
+   granularité, recherche guidée par l'exécution, connaissance composée, distillation de la recherche, vérification par accord ; la taille
+   n'en est pas un). Agent d'assemblage lancé à 20 h 30 (`systeme.py`, réglage sur MBPP validation, mesure finale sur MBPP test entier à
+   1 000 programmes au juge strict après 22 h 30, contre la base d'I2 = 46) ; I5, I6, I2, C6 doivent pousser une version utilisable avant 22 h 30.
    **À FAIRE, liste tenue par l'assistant (3 novembre)** : (1) C6, la boucle d'auto-amélioration (décidée, PLAN-CODE-CONTRAINTES), dès que
    C4c rend la main ; (2) installer dans le `.venv` le module takalaya D155–D175 (construit, non installé) à un point où rien ne lit les
    bases, puis pytest et banc 28 559 ; (3) brancher les lectures D160–D175 dans les tuteurs (rapport `2026-11-03-takalaya-lectures-tuteurs.md`
