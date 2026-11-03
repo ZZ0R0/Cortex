@@ -45,3 +45,31 @@ repart du réseau amélioré) :
 démonstration trouvée vient de MBPP test, de validation ou de HumanEval ; la fabrique n'est acceptée que si chaque variante de MBPP vient
 d'une tâche de MBPP train (`preparer_tranches`). Les démonstrations de MBPP test du fichier de C4 suite ne servent qu'à la mesure guidée
 (`entrainer.partager` les met à part), comme pour le réseau de base.
+
+## 1. Tour 0 : la recherche de base sur MBPP train
+
+### 1.1 La collecte (MBPP train, 372 tâches, 1 000 programmes, « tous les verts », 2 ouvriers, 67 min)
+
+Le marcheur de base (`marcheur-code-c4b-enonce-anonyme`) cherche sur chaque tâche de MBPP train ; les comptes du tuteur sont refaits sans
+la référence de la tâche (sa propre solution n'est pas dans les listes). Lecture de la ligne « 1 000 » : 58 tâches ont un vert parmi
+les 1 000 premiers programmes ; le premier vert est juste au juge strict pour 29 ; 32 ont au moins un vert juste (le plafond).
+
+| budget | tâches avec un vert | premier vert juste (strict) |
+|---|---|---|
+| 10 | 20 | 15 |
+| 100 | 35 | 22 |
+| 1 000 | 58 | 29 |
+
+- 593 verts en tout, 308 justes au juge strict ; 10 tâches mêlent justes et dégénérés, 26 n'ont que des dégénérés (MBPP 605 « nombre
+  premier » : `v1 = num & 1` ; MBPP 667 : `return 2` ; MBPP 741 : `return s == 'aaa' and s == s`).
+- **47 démonstrations nouvelles sur 32 tâches**, 6 choix en médiane. **28 des 32 tâches avaient déjà leur référence décomposée** : la
+  boucle n'y ajoute qu'une seconde écriture (MBPP 624 : la référence de C4 suite plus `v1 = string.upper()` / `return v1`). **4 tâches
+  sont nouvelles** (la référence sortait des listes) : MBPP 635 et 940 (« heap sort » → `return sorted(iterable)`), MBPP 789
+  (`v1 = s * l`), MBPP 800 (`text.replace(' ', '')`).
+- Défaut de la sélection : la seconde démonstration d'une tâche est parfois une écriture inutilement longue (`sorted(sorted(iterable))`,
+  2 choix de plus que `sorted(iterable)`) ; gardée (juste au juge strict), elle est rare (15 sur 47).
+
+### 1.2 Le réseau du tour 0
+
+Réentraîné de zéro sur 403 démonstrations d'entraînement (356 de base + 47), même graine, 30 époques (meilleure : 14ᵉ). Choix guidé
+(part des pas où l'option de rang 1 du réseau est celle de la référence) : MBPP validation 53,85 → 54,04 %, MBPP test 51,82 → 52,17 %.
