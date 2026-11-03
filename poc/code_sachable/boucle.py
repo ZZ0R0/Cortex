@@ -248,21 +248,95 @@ def taches_mbpp(jeu: str, cote: str, limite: int | None = None) -> list[dict]:
     return _taches(jeu, cote, limite)
 
 
-def taches_fabrique(chemins: list[str], limite: int | None = None) -> list[dict]:
-    """Les tâches de la fabrique I4 (`data/raisonnement/i4-fabrique/`), lues telles quelles : chaque ligne est une tâche au format de
-    `taches.py` (énoncé, entrée, paramètres, tests visibles, code de référence) avec sa table d'oracle (`oracle`) ; voir
-    `adapter_fabrique`."""
+FABRIQUE = RACINE_POC / "data" / "raisonnement" / "i4-fabrique"
+TRANCHES = DOSSIER / "fabrique-tranches.jsonl.gz"
+
+
+def _lignes_gz(chemin: Path) -> list[dict]:
+    """Les lignes complètes d'un fichier `.jsonl.gz` (un fichier encore en cours d'écriture par la fabrique s'arrête avant la fin)."""
     sortie = []
-    for c in chemins:
-        ouvrir = gzip.open if c.endswith(".gz") else open
-        with ouvrir(c, "rt", encoding="utf-8") as f:
+    try:
+        with gzip.open(chemin, "rt", encoding="utf-8") as f:
             for l in f:
-                t = adapter_fabrique(json.loads(l))
-                if t is not None:
-                    sortie.append(t)
-                if limite and len(sortie) >= limite:
-                    return sortie
+                try:
+                    sortie.append(json.loads(l))
+                except json.JSONDecodeError:
+                    break
+    except (EOFError, OSError):
+        pass
     return sortie
+
+
+def difficulte(code: str, entree: str) -> int:
+    """La difficulté d'une tâche : le nombre de nœuds `ast` du corps de sa fonction de référence (MBPP 141 `return sorted(nums)` : 5 ;
+    une boucle avec un `if` : 30 et plus)."""
+    import ast
+    try:
+        arbre = ast.parse(code)
+    except (SyntaxError, ValueError, RecursionError):
+        return 10 ** 6
+    for n in ast.walk(arbre):
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == entree:
+            return sum(1 for st in n.body for _ in ast.walk(st))
+    return 10 ** 6
+
+
+def preparer_tranches(taille: int = 500) -> dict:
+    """Réunit les tâches de la fabrique I4 déjà écrites (`taches-*.jsonl.gz` et leur `oracle-*.jsonl.gz`), écarte toute tâche qui
+    viendrait de MBPP hors du côté train (garde contre la fuite : une variante de MBPP n'est acceptée que si sa tâche d'origine est de
+    MBPP train), les range de la plus facile à la plus dure (`difficulte`), et les découpe en tranches de `taille` : `TRANCHES`."""
+    from code_sachable.taches import lire
+    cotes_mbpp = {t["id"]: t["cote"] for t in lire("mbpp-full")}
+    taches, ecartees = [], {"origine hors de MBPP train": 0, "sans oracle": 0, "oracle non déterministe ou court": 0, "doublon": 0}
+    vus = set()
+    for f in sorted(FABRIQUE.glob("taches-*.jsonl.gz")):
+        oracles = {o["id"]: o for o in _lignes_gz(FABRIQUE / f.name.replace("taches-", "oracle-"))}
+        for x in _lignes_gz(f):
+            o = x.get("origine")
+            if (o and cotes_mbpp.get(o) != "train") or x.get("cote") != "train" or x["id"].startswith(("mbpp/", "HumanEval")):
+                ecartees["origine hors de MBPP train"] += 1
+                continue
+            if x["id"] in vus:
+                ecartees["doublon"] += 1
+                continue
+            table = oracles.get(x["id"])
+            if table is None:
+                ecartees["sans oracle"] += 1
+                continue
+            if table.get("non_deterministe") or len(table.get("appels") or []) < 3:
+                ecartees["oracle non déterministe ou court"] += 1
+                continue
+            t = adapter_fabrique(x)
+            if t is None:
+                continue
+            vus.add(x["id"])
+            t["oracle"] = {k: table[k] for k in ("id", "appels", "niveaux", "valeurs", "non_deterministe")}
+            # la difficulté : la profondeur mesurée par la fabrique (nombre de choix de la référence dans les listes, N = ∞) ; une
+            # référence qui ne s'exprime pas dans les listes passe à la fin
+            t["difficulte"] = x["profondeur"] if x.get("profondeur") is not None else 10 ** 6
+            t["fichier"] = f.name
+            taches.append(t)
+    taches.sort(key=lambda t: (t["difficulte"], t["id"]))
+    DOSSIER.mkdir(parents=True, exist_ok=True)
+    with gzip.open(TRANCHES, "wt", encoding="utf-8") as g:
+        for k, t in enumerate(taches):
+            t["tranche"] = k // taille
+            g.write(json.dumps(t, ensure_ascii=False) + "\n")
+    from collections import Counter
+    b = {"tâches": len(taches), "écartées": ecartees, "par jeu": dict(Counter(t["jeu"] for t in taches)),
+         "tranches": {k: {"tâches": n, "difficulté min–max": [min(t["difficulte"] for t in taches if t["tranche"] == k),
+                                                               max(t["difficulte"] for t in taches if t["tranche"] == k)]}
+                      for k, n in sorted(Counter(t["tranche"] for t in taches).items())}}
+    (DOSSIER / "fabrique-tranches.bilan.json").write_text(json.dumps(b, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(json.dumps(b, ensure_ascii=False), flush=True)
+    return b
+
+
+def taches_fabrique(tranches: list[int], limite: int | None = None) -> list[dict]:
+    """Les tâches de la fabrique I4 des tranches demandées (`preparer_tranches`), avec leur table d'oracle (`oracle`)."""
+    voulues = set(tranches)
+    sortie = [t for t in _lignes_gz(TRANCHES) if t["tranche"] in voulues]
+    return sortie[:limite] if limite else sortie
 
 
 def adapter_fabrique(x: dict) -> dict | None:
@@ -315,6 +389,7 @@ def _ouvrier(rang: int, ouvriers: int, a: dict, chemins: dict) -> None:
     moteur = RechercheBoucle(env, pol, a["lam"], a["budget"], a["temps"], verts_max=a["verts_max"],
                              rouges_gardes=a.get("rouges", 0), valeur=valeur, mu=a.get("mu", 0.0), coupe=a.get("coupe"))
     taches = charger_taches(a)
+    critique = charger_critique() if any(t["jeu"] == "i4-corpus" for t in taches) else None
     oracles = {}
     for jeu in {t["jeu"] for t in taches}:
         if jeu in ("mbpp-full", "humaneval"):
@@ -339,7 +414,7 @@ def _ouvrier(rang: int, ouvriers: int, a: dict, chemins: dict) -> None:
             except Exception as x:  # noqa: BLE001 — une erreur du moteur sur une tâche n'arrête pas l'ouvrier
                 r = {"id": t["id"], "resolu": False, "essayes": 0, "erreur": f"{type(x).__name__}: {x}"[:200], "verts": [],
                      "rouges": []}
-            r["jeu"], r["cote"] = t["jeu"], t["cote"]
+            r["jeu"], r["cote"], r["tranche"] = t["jeu"], t["cote"], t.get("tranche")
             table = oracles.get(t["id"]) or t.get("oracle")
             if r["verts"] and table is None:
                 table = table_oracle(t, bac)
@@ -361,12 +436,19 @@ def _ouvrier(rang: int, ouvriers: int, a: dict, chemins: dict) -> None:
                 for v in justes:
                     if n_demos >= a["demos_max"] or len(v["choix"]) > len(justes[0]["choix"]) + 2:
                         break
+                    if t["jeu"] == "i4-corpus" and critique is not None:
+                        # réserve de la fabrique : le domaine tiré d'une fonction du corpus est parfois trop étroit (`return v * 1000`
+                        # juste parce que seuls des entiers ont été tirés) ; le critique de C4c (sans la référence) doit y croire
+                        v["critique"] = round(probabilite_du_critique(critique, t, v, r["verts"], bac), 3)
+                        if v["critique"] < SEUIL_CRITIQUE:
+                            continue
                     pas = rejouer(env, t, v["choix"])
                     if pas is None:
                         v["rejeu"] = "raté"
                         continue
                     fd.write(json.dumps({**specification(t), "ok": True, "raison": "", "pas": pas, "programme": v["programme"],
-                                         "source": f"c6-tour{a['tour']}", "essayes": v["essayes"]}, ensure_ascii=False) + "\n")
+                                         "source": f"c6-tour{a['tour']}", "essayes": v["essayes"], "origine": t.get("origine") or t["id"]},
+                                        ensure_ascii=False) + "\n")
                     n_demos += 1
                 fd.flush()
             r["demonstrations"] = n_demos
@@ -374,16 +456,70 @@ def _ouvrier(rang: int, ouvriers: int, a: dict, chemins: dict) -> None:
             fr.flush()
 
 
+SEUIL_CRITIQUE = 0.5
+
+
+def charger_critique():
+    """Le critique de C4c (`data/connaissance/c4c/critique.json`, régression logistique sur 16 traits lus sans la référence)."""
+    import numpy as np
+    from code_sachable.critique import Critique
+    from code_sachable.juge_strict import DONNEES as DONNEES_C4C
+    e = json.loads((DONNEES_C4C / "critique.json").read_text(encoding="utf-8"))
+    c = Critique(e["l2"])
+    c.w, c.mu, c.sd = np.array(e["w"]), np.array(e["mu"]), np.array(e["sd"])
+    return c
+
+
+def probabilite_du_critique(critique, tache: dict, vert: dict, verts: list[dict], bac) -> float:
+    """La probabilité, selon le critique, que `vert` soit juste, lue parmi les verts de la tâche (au plus 8, le vert compris)."""
+    import math
+    from code_sachable.critique import comportements, traits
+    autres = [v for v in verts if v is not vert][:7]
+    groupe = [vert] + autres
+    niveaux, empreintes, sortes = comportements(tache, groupe, bac)
+    X = traits(tache, groupe, niveaux, empreintes, sortes, list(range(len(groupe))))
+    return 1.0 / (1.0 + math.exp(-float(critique.score(X[:1])[0])))
+
+
 def charger_taches(a: dict) -> list[dict]:
     taches = []
     for cote in a.get("cotes") or []:
         taches += taches_mbpp(a["jeu"], cote, a.get("limite"))
     if a.get("fabrique"):
-        taches += taches_fabrique(a["fabrique"], a.get("limite_fabrique"))
+        fab = taches_fabrique(a["fabrique"])
+        # au plus `par_origine` variantes d'une même tâche de MBPP train (la fabrique en fait ~22 par tâche, au même énoncé et à la même
+        # référence) ; puis une tâche sur `pas_fabrique` (tirage régulier dans l'ordre de difficulté)
+        vues: dict = {}
+        garde = []
+        for t in fab:
+            o = t.get("origine")
+            if o:
+                vues[o] = vues.get(o, 0) + 1
+                if vues[o] > a.get("par_origine", 2):
+                    continue
+            garde.append(t)
+        taches += garde[:: a.get("pas_fabrique", 1)][: a.get("limite_fabrique")]
     if a.get("ids"):
         garder = set(a["ids"])
         taches = [t for t in taches if t["id"] in garder]
+    if a.get("sauf_resolues"):
+        # les tâches déjà résolues (au moins un juste) aux tours d'avant ne sont pas recherchées de nouveau : leurs démonstrations
+        # restent dans l'entraînement
+        resolues = taches_resolues(a["tour"])
+        taches = [t for t in taches if t["id"] not in resolues]
     return taches
+
+
+def taches_resolues(avant_le_tour: int) -> set[str]:
+    """Les tâches d'entraînement où une collecte des tours 0..k−1 a trouvé au moins un programme juste au juge strict."""
+    sortie = set()
+    for k in range(avant_le_tour):
+        for f in (DOSSIER / f"tour{k}").glob("collecte*.resultats.jsonl"):
+            for l in f.open(encoding="utf-8"):
+                r = json.loads(l)
+                if any(v.get("juste_strict") for v in r.get("verts") or []):
+                    sortie.add(r["id"])
+    return sortie
 
 
 def lancer(a: dict, nom: str) -> dict:
@@ -476,13 +612,36 @@ def verifier_sans_fuite(fichiers: list[str]) -> int:
     return n
 
 
+PAR_ORIGINE_DEMOS = 2
+
+
 def entrainer_tour(tour: int, epoques: int = 30) -> str:
     """Réentraîne le marcheur (de zéro, même graine et mêmes réglages que le réseau de base) sur les références décomposées et les
     démonstrations des tours 0..k ; écrit `data/modeles/marcheur-code-c6-tour<k>.pt`."""
     from code_sachable.entrainer import imiter
     trouvees = demos_des_tours(tour)
     n = verifier_sans_fuite(trouvees)
-    print(f"tour {tour} : {n} démonstrations trouvées par la boucle ({len(trouvees)} fichiers)", flush=True)
+    # une variante de la fabrique garde le programme de sa tâche d'origine : au plus `PAR_ORIGINE_DEMOS` démonstrations par tâche
+    # d'origine (MBPP 602 et ses 25 variantes comptent pour une), les plus courtes d'abord
+    groupes: dict = {}
+    for f in trouvees:
+        for l in open(f, encoding="utf-8"):
+            d = json.loads(l)
+            groupes.setdefault(d.get("origine") or d["id"], []).append(d)
+    filtre = DOSSIER / f"tour{tour}" / "demos-dedoublonnees.jsonl"
+    gardees = 0
+    with filtre.open("w", encoding="utf-8") as g:
+        for cle in sorted(groupes):
+            vus = set()
+            for d in sorted(groupes[cle], key=lambda d: (len(d["pas"]), d["id"])):
+                if d["programme"] in vus or len(vus) >= PAR_ORIGINE_DEMOS:
+                    continue
+                vus.add(d["programme"])
+                g.write(json.dumps(d, ensure_ascii=False) + "\n")
+                gardees += 1
+    print(f"tour {tour} : {n} démonstrations trouvées par la boucle ({len(trouvees)} fichiers), {gardees} gardées sur "
+          f"{len(groupes)} tâches d'origine", flush=True)
+    trouvees = [str(filtre)]
     nom = modele_appris(tour)
     args = argparse.Namespace(nom=nom, demos=DEMOS_DE_BASE + trouvees, d=160, couches=4, epoques=epoques, lot=32, lr=5e-4, graine=0,
                               sans_tuteur=False, deja_ecrit="locaux", anonyme=True)
@@ -601,7 +760,7 @@ def prefixes_de_la_collecte(tour: int, nom: str = "collecte") -> Path:
     dossier = DOSSIER / f"tour{tour}"
     resultats = [json.loads(l) for l in (dossier / f"{nom}.resultats.jsonl").open(encoding="utf-8")]
     a = {"cotes": sorted({r["cote"] for r in resultats if r["jeu"] == "mbpp-full"}), "jeu": "mbpp-full",
-         "fabrique": sorted({r["fichier"] for r in resultats if r.get("fichier")}) or None}
+         "fabrique": sorted({r["tranche"] for r in resultats if r.get("tranche") is not None}) or None}
     taches = {t["id"]: t for t in charger_taches(a)}
     T, env = _environnement_et_tuteurs()
     codes_train = [(t["id"], t["code"]) for t in lire("mbpp-full") if t["cote"] == "train"]
@@ -746,7 +905,7 @@ def main() -> None:
         x.add_argument("--temps", type=float, default=90.0)
         x.add_argument("--jeu", default="mbpp-full")
         x.add_argument("--cotes", nargs="*", default=None)
-        x.add_argument("--fabrique", nargs="*", default=None, help="fichiers de tâches de la fabrique I4")
+        x.add_argument("--fabrique", nargs="*", type=int, default=None, help="tranches de la fabrique I4 (`tranches`)")
         x.add_argument("--limite", type=int, default=None)
         x.add_argument("--limite-fabrique", type=int, default=None)
         x.add_argument("--ids", nargs="*", default=None)
@@ -755,15 +914,32 @@ def main() -> None:
         x.add_argument("--valeur", default=None)
         x.add_argument("--mu", type=float, default=0.0)
         x.add_argument("--coupe", type=float, default=None)
+        x.add_argument("--par-origine", type=int, default=2)
+        x.add_argument("--pas-fabrique", type=int, default=1)
+        x.add_argument("--verts-max", type=int, default=40)
+        x.add_argument("--demos-max", type=int, default=2)
+        x.add_argument("--sauf-resolues", action="store_true", help="collecter : sauter les tâches déjà résolues aux tours d'avant")
     x = sous.add_parser("entrainer")
     x.add_argument("--tour", type=int, required=True)
     x.add_argument("--epoques", type=int, default=30)
+    x = sous.add_parser("tranches")
+    x.add_argument("--taille", type=int, default=500)
+    x = sous.add_parser("valeur-prefixes")
+    x.add_argument("--tour", type=int, required=True)
+    x.add_argument("--nom", default="collecte")
+    x = sous.add_parser("valeur-entrainer")
+    x.add_argument("--tour", type=int, required=True)
+    x.add_argument("--train", nargs="+", required=True)
+    x.add_argument("--dev", nargs="+", required=True)
+    x.add_argument("--marcheur", required=True)
+    x.add_argument("--nom", required=True)
+    x.add_argument("--epoques", type=int, default=40)
     sous.add_parser("courbe")
     a = vars(p.parse_args())
     c = a.pop("commande")
     if c == "collecter":
-        a.update(modele=a["modele"] or nom_du_modele(a["tour"]), verts_max=40, rouges=40, demontrer=True, demos_max=2,
-                 juge_ancien=False, cotes=a["cotes"] if a["cotes"] is not None else ["train", "validation"])
+        a.update(modele=a["modele"] or nom_du_modele(a["tour"]), rouges=40, demontrer=True, juge_ancien=False,
+                 cotes=a["cotes"] if a["cotes"] is not None else ["train"])
         lancer(a, a["sortie"] or "collecte")
     elif c == "mesurer":
         a.update(modele=a["modele"] or modele_appris(a["tour"]), verts_max=1, rouges=0, demontrer=False, juge_ancien=True,
@@ -771,6 +947,12 @@ def main() -> None:
         lancer(a, a["sortie"] or f"mesure-{a['jeu']}-{'+'.join(a['cotes'])}-b{a['budget']}")
     elif c == "entrainer":
         entrainer_tour(a["tour"], a["epoques"])
+    elif c == "tranches":
+        preparer_tranches(a["taille"])
+    elif c == "valeur-prefixes":
+        prefixes_de_la_collecte(a["tour"], a["nom"])
+    elif c == "valeur-entrainer":
+        entrainer_valeur(a["tour"], a["train"], a["dev"], a["marcheur"], a["nom"], a["epoques"])
     else:
         courbe()
 
