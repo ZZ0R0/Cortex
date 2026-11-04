@@ -696,6 +696,11 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    recopie ; ancien juge 113 / 115 ; HumanEval 9 → 7 (le réglage fait sur MBPP ne se transporte pas : un seul exemple dans la docstring). Gain
    = sources ajoutées 73 → 91 + départage 91 → 94. **Meilleur système : 96 / 499 (19,2 %) avec l'accord, 94 sans pour moitié moins de calcul**
    (3 novembre matin : 32).
+   **Lot 3 (départage appris, exemples de l'énoncé à part, batterie riche, refus) et sa passe (4 novembre, 08 h 09 → 08 h 57 ;
+   `2026-11-04-raisonnement-lot3.md`, `2026-11-04-passe-lot3.md`)** : MBPP test juge strict : témoin lot 2 95, **lot 3 97** (+2, dans le
+   bruit ; MBPP 502 corrigé d'un écart de 0,01), + refus 96 avec verts faux 137 → 103 (35 sans réponse dont 34 étaient faux) ; contrôle de
+   recopie 94. **HumanEval : 7 → 11 justes stricts (4 gagnées, 0 perdue), verts faux 30 → 21** — le transport hors de MBPP fonctionne.
+   Défaut trouvé : le trait « littéral d'exemple » a un poids appris positif (MBPP 272 `x[2]` choisi contre `x[-1]`).
    **À FAIRE, liste tenue par l'assistant (3 novembre)** : (1) C6, la boucle d'auto-amélioration (décidée, PLAN-CODE-CONTRAINTES), dès que
    C4c rend la main ; (2) installer dans le `.venv` le module takalaya D155–D175 (construit, non installé) à un point où rien ne lit les
    bases, puis pytest et banc 28 559 ; (3) brancher les lectures D160–D175 dans les tuteurs (rapport `2026-11-03-takalaya-lectures-tuteurs.md`
