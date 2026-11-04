@@ -54,6 +54,12 @@ INTERFACE :
   vert proposé, la recherche d'I2 continue comme avant. `essayes` compte TOUS les proposés essayés (budget honnête).
   Option de `systeme.py` : `--concours` (avec `--compositions K`, `--effets K`, `--composes K`) ; `--ordre-effets compositions`
   (sans `--concours`) = l'ordre seul : compositions d'abord, puis I1.
+- Lot 4 : `concourir(…, k_corps=0, k_boucles=0, exclure=None)`, `solveur_concours(…, k_corps=0, k_boucles=0)` : deux sources de plus,
+  « corps » (`corps.py` : corps entiers des fonctions d'entraînement qui ressemblent, adaptés, une feuille changée au plus) et
+  « boucles » (`boucles.py` : boucles à trous remplis contre les valeurs intermédiaires déduites de la sortie) ; seuls leurs verts sont
+  proposés, mais tous leurs candidats criblés comptent dans `essayes` et sont pris sur le budget de la recherche qui suit ; un gagnant
+  venu des seules sources neuves attend la recherche d'I2 (réserve). Chaque vert reçoit aussi les traits de texte du lot 4
+  (`departage_lot4.traits_texte` : indice littéral, instructions, signes, coût d'un corps). Sans ces options : le comportement du lot 3.
 - Ligne de commande (développement, MBPP train / validation) : `python -m code_sachable.concours collecter --cote train` (tous les verts
   des proposés, avec leurs traits et le verdict du juge strict de chaque classe) ; `… regles <fichier>` (chaque règle de départage relue
   sur les verts collectés).
