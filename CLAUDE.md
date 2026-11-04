@@ -713,8 +713,8 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    concours de MBPP train 72 → 111 justes (validation croisée) ; fumée validation sans vert 0 → 3 justes. **Passe de test du lot 4 lancée à
    11 h 35, ARRÊTÉE à 11 h 45 par l'utilisateur (« stop, commit et push, on arrête là »)** : aucun chiffre de test du lot 4.
    **État à l'arrêt (4 novembre, 11 h 45)** : meilleur système mesuré = lot 3, MBPP test 97 / 499 au juge strict (94 sans recopie),
-   HumanEval 11 / 70 ; aucun calcul ne tourne. **Push GitHub refusé depuis le 4 novembre au matin** (« Permission denied (publickey) » :
-   la clé `~/.ssh/id_ed25519` n'est pas lue depuis l'environnement de l'assistant) — les derniers commits sont locaux, à pousser à la main.
+   HumanEval 11 / 70 ; aucun calcul ne tourne. Push GitHub refusé par intermittence le 4 novembre au matin (« Permission denied (publickey) ») ;
+   rétabli à 11 h 50, tout est poussé.
    **À FAIRE, liste tenue par l'assistant (3 novembre)** : (1) C6, la boucle d'auto-amélioration (décidée, PLAN-CODE-CONTRAINTES), dès que
    C4c rend la main ; (2) installer dans le `.venv` le module takalaya D155–D175 (construit, non installé) à un point où rien ne lit les
    bases, puis pytest et banc 28 559 ; (3) brancher les lectures D160–D175 dans les tuteurs (rapport `2026-11-03-takalaya-lectures-tuteurs.md`
