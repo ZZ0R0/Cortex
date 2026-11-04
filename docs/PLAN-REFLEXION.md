@@ -2381,3 +2381,45 @@ Le million à 3 époques et le `g8m` sur le million (la courbe du volume monte e
 appris du calque : il faut des démonstrations avec un message, que les trous de P3 n'ont pas (le réseau de P3-b ne pointe jamais un nœud de genre
 inconnu, M3). 78 % des valeurs que le message écrit tombent dans un trou au squelette faux : sur les commits, le squelette reste le premier
 maillon. Et 89 % des valeurs neuves de Cortex sont hors de portée d'un trou (fonctions neuves entières).
+
+# 30. PLAN-INTELLIGENCE P3-d : la courbe du volume — époques, 2 M de trous, transfert aux commits (3–4 novembre 2026) `✅` fait · rapport `docs/rapports-agents/2026-11-03-plan-intelligence-p3d-volume.md`
+
+## 30.1 — De quoi on parle, sur un cas `✅`
+
+Le pilote de trous (§27, §29) refait un sous-arbre retiré d'une fonction. P3-c l'a entraîné sur 1 000 000 de trous, 2 époques : il fait 32,3 %
+d'arbres identiques au dev, et la courbe montait encore. Le jeu de P3 ne tire que 7 trous par fonction. Le **rang** d'un trou est sa place dans le
+tirage de sa fonction. Exemple : une fonction qui a 2 `return`, 4 appels et 30 noms donne aux rangs 1 à 3 un retour, un appel et un nom ; aux
+rangs 8 et suivants, presque seulement des noms.
+
+## 30.2 — Ce qui est construit `✅`
+
+- `trous/generer.py --rang-min 7 --train-seulement` : les trous de rang 8 à 30 des mêmes fonctions du train, écrits à part
+  (`poc/data/trous/rangs-8-plus/`, 2 612 845 trous). Le test `test_trous_p3d.py` vérifie trois choses : aucune fuite vers le dev ou le test,
+  le déterminisme, et que ce sont bien les rangs 8+ du même tirage.
+- `pilote/code_trous_volume.py` : le tirage au prorata des sortes du jeu de P3, puis les démonstrations par tâches de 5 000 trous (ouvriers bornés
+  à 6 Go de mémoire privée, reprise après arrêt), puis la scission en flux (pic 4,9 Go au lieu de 8 à 11).
+- `code_trous_reseau.py` : un modèle sauvé à chaque époque, et plusieurs préfixes de fichiers d'entraînement.
+
+## 30.3 — Les mesures `✅`
+
+- **Arbre identique dev / test** :
+  - 1 M × 2 époques : 32,3 / 27,3 ;
+  - 1 M × 4 : 33,6 / 28,7 ;
+  - 2 M × 2 : 33,5 / 28,5 (même nombre de pas que 1 M × 4 : le supplément vaut deux passes de plus) ;
+  - **2 M × 4 : 35,7 / 31,3** (squelette 57,2 / 54,9 ; forme juste pointée quand elle est proposée 65,9 / 63,5 %).
+
+  Pas de plateau : +1,7 point par doublement du calcul. À 4 époques, le million commence à être appris par cœur (décisions justes train 89,1 %
+  contre dev 88,5), le 2 M non (89,6 contre 89,4).
+- **Vrais commits** (le bon endroit donné, avec les règles du message M2 / M4 de §29) :
+  - Cortex : 172 → **185** valeurs neuves produites sur 6 941, trous entièrement produits 84 → 88 ;
+  - CommitPackFT ≤ 40 opérations : 86 → 107 sur 2 651 (le 1 M × 4 fait déjà 107), trous entièrement produits 56 → 64.
+
+## 30.4 — Ce qui reste `⬜`
+
+- Le volume est arrêté à 2 M (décision du coordinateur). Il reste trois pistes :
+  - 1 M × 8 époques, le témoin strict de la diversité à calcul égal ;
+  - de nouvelles fonctions plutôt que de nouveaux trous des mêmes fonctions : les paquets téléchargés non ingérés (2,6 M lignes), qui demandent
+    une base ajoutée sans renuméroter CommitPackFT ;
+  - plus de calcul sur le 2 M (6 ou 8 époques), puisque le 2 M n'est pas encore appris par cœur.
+- Sur les commits, le gain des trous (+3,4 points) se retrouve à peine (2,7 % des valeurs neuves de Cortex). La valeur neuve d'un commit est
+  surtout une chaîne ou un nom neuf, que le pilote ne sait pas écrire.

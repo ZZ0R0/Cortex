@@ -218,6 +218,19 @@ Chaque pas donne un chiffre avant tout code lourd. Les deux premiers ne dépende
   scindé, 2 époques : **arbre identique 32,3 / 27,3 % (cible ≥ 30 % au dev atteinte ; P3-b 27,9 / 23,5 ; 535 000 trous 29,2 / 24,7)**, squelette 53,5 /
   50,8, forme juste pointée quand elle est proposée 56,3 → 61,7 % au dev, feuilles de portée à l'oracle 68,0 → 71,9 %, aucun écart train / dev, la
   courbe monte encore ; vrais commits avec le message : Cortex **172** / 6 941 valeurs, 84 trous entièrement produits ; CommitPackFT **86** / 2 651, 56.
+  **P3-d, la courbe du volume, faite le 4 novembre** (`2026-11-03-plan-intelligence-p3d-volume.md`, `poc/pilote/code_trous_volume.py`,
+  `trous/generer.py --rang-min 7 --train-seulement`). Le travail :
+  - plus de trous : un supplément de 2 612 845 trous de rang 8 à 30, tirés des mêmes fonctions du train (aucune fuite, contrôle 10 000 / 10 000) ;
+    ses sortes sont déséquilibrées (53 % d'expressions, 1,4 % de retours), le tirage les entrelace au prorata du jeu de P3 ;
+  - le premier million supplémentaire est mis en démonstrations (2 M en tout) ;
+  - le `g2m` scindé est entraîné à 2 et 4 époques sur 1 M et 2 M.
+
+  **Arbre identique dev / test** : 1 M × 2 32,3 / 27,3 → 1 M × 4 33,6 / 28,7 = 2 M × 2 33,5 / 28,5 (même calcul : le supplément vaut deux passes
+  de plus) → **2 M × 4 35,7 / 31,3** (squelette 57,2 / 54,9 ; forme juste pointée 65,9 / 63,5 % ; feuilles de portée à l'oracle 75,6 %, copie
+  40,6) ; la courbe ne plafonne pas (+1,7 point par doublement du calcul). Le volume est arrêté à 2 M (décision du coordinateur : le gain vient du
+  calcul, et les rangs plus hauts n'ont plus que des sortes courantes) ; 1 M × 8, le témoin strict, n'est pas fait. **Vrais commits** (le bon
+  endroit donné, avec M2 / M4) : Cortex **185** / 6 941 valeurs, 88 trous entièrement produits ; CommitPackFT 107 / 2 651, 64 (les époques
+  aident, le volume n'ajoute rien de plus).
 - **P4 — hypothèse, tests, retour** `🔸` validé le 1ᵉʳ novembre, lancé : K versions par tâche, tests comme faits, rembobinage ; démonstrations de mutation et de
   réparation ; puis renforcement sur « tests verts ». Mesure : pytest vert sur les 84 commits de Cortex avec tests (plafond 54).
   **Volet environnement fait le 2 novembre** (`2026-11-01-plan-intelligence-p4-environnement.md`, `poc/reflexion/`, jeu `reflexion-v3`) :

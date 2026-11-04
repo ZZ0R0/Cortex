@@ -26,6 +26,151 @@ P3 s'arrête au rang 7 ; le dev et le test ne prennent que les rangs 1 à 3.
 rang 4 à 7) fait **32,3 % d'arbres identiques au dev, 27,3 % au test** (300 000 trous : 27,9 / 23,5 ; 535 000 : 29,2 / 24,7). Les décisions
 justes sont les mêmes au train et au dev (87,4 contre 87,8 %) : le réseau n'apprend pas par cœur ; la deuxième époque montait encore de 3 points.
 
+## 1. Plus de trous : le supplément des rangs 8 à 30
+
+### 1.1 Ce qui est construit, sur un cas
+
+Le tirage de P3 range les candidats d'une fonction sorte par sorte, puis prend au tour 1 le premier candidat de chaque sorte, au tour 2 le
+deuxième, etc. ; il ne dépend pas du nombre de trous tirés. Exemple : une fonction qui a 2 `return`, 4 appels et 30 noms donne aux rangs 1 à 3 un
+retour, un appel et une expression ; aux rangs 8 et suivants, il ne lui reste presque que des noms. **Le supplément** prend les trous de rang 8 à 30
+de ces mêmes fonctions, avec le même code du générateur :
+`trous.generer --k 30 --rang-min 7 --train-seulement --sortie data/trous/rangs-8-plus`. Il ne décrit que les rangs > 7 et ne lit que les fichiers
+du côté train. Le jeu de P3 (`poc/data/jeux/trous/`) n'est pas touché, et le générateur refuse d'y écrire un supplément.
+
+### 1.2 Les chiffres
+
+- **2 612 845 trous**, tous du côté train, en 634 s à 4 ouvriers (466 Mo) ; contrôle octet pour octet contre les bases : 10 000 / 10 000.
+- **Aucune fuite**, vérifié par `test_trous_p3d.py` sur le supplément écrit :
+  - tout fichier est autorisé et du côté train : ni talon, ni CommitPackFT de dev ou de test, ni Cortex ;
+  - aucun fichier n'a le texte d'un fichier de dev ou de test de P3 ;
+  - aucune fonction n'a le texte d'une fonction de dev ou de test ;
+  - les fonctions sont toutes des fonctions du train de P3 ;
+  - sur `json/decoder.py`, les rangs 8+ écrits sont exactement ceux du tirage complet, et deux exécutions donnent les mêmes octets.
+- **La limite : la répartition des sortes.** Supplément contre jeu de P3 :
+  - expression 53,5 % contre 24,2 ;
+  - retour 1,4 % contre 9,9 ;
+  - condition 4,9 % contre 12,0 ;
+  - taille moyenne 2,65 nœuds contre 3,55.
+
+  L'ordre du tirage de P3-d (`code_trous_volume.tirage_supplement`) range les trous par rang croissant dans chaque sorte, et entrelace les sortes
+  au prorata du jeu de P3. Les 100 000 premiers ont ainsi la répartition du train de P3 (à 0,1 point près). Mais les retours s'épuisent à la
+  tranche 3, et le second million supplémentaire n'aurait plus eu ni condition, ni retour, ni boucle.
+- Les autres sources possibles ne sont pas faites :
+  - les paquets téléchargés et non ingérés (transformers, sympy, keras, theano, twilio : 2,6 M lignes). Une nouvelle base `code-tiers-5` changerait
+    le numéro de base de CommitPackFT dans les ids globaux `base << 40 | id` de tous les trous déjà écrits ;
+  - les fonctions de moins de 3 instructions : le dev et le test n'en ont pas.
+
+### 1.3 Les démonstrations
+
+Le format compact de P3-b, puis la variante scindée, pour le premier million supplémentaire : tranches 0 à 9, **999 827 trous**, 2 404 381 pas
+compacts, 13 Go dans `poc/data/jeux/pilote/trous-p3d/`. Le dossier contient aussi des liens vers le million de P3-c, le dev et le test de P3-b, et
+le vocabulaire de P3-c. Durée : 30 à 55 min par tranche à 4 ouvriers, selon la charge de la machine. Les tranches 10 à 19 ne sont pas faites
+(décision du coordinateur, §2.3).
+
+## 2. La courbe : époques et volume
+
+### 2.1 Ce qu'on compare
+
+Tous les modèles ont le même réseau (`g2m` scindé, 1,97 M de paramètres), le même juge (boucle fermée de `code_trous_traits mesurer`, sans
+traits), et les mêmes 4 466 trous du dev et 4 988 du test. Les mesures suivent toutes le même ordre ; « pas » = une suite de décisions du pilote
+sur un calque (3,4 par trou en moyenne) :
+- **arbre identique** : le squelette et toutes les feuilles sont ceux du corrigé ;
+- **squelette juste** ;
+- **forme juste pointée** : la part des trous où le pilote pointe la forme juste quand elle est parmi les ≤ 28 proposées ;
+- **oracle** : l'arbre identique quand le squelette du corrigé est posé (les feuilles seules sont jouées) ;
+- **feuilles par origine à l'oracle** : la part des feuilles au bon texte selon d'où vient leur valeur. Exemple : une feuille « portée » est un nom
+  défini et visible au trou, comme `geohash` dans `geohash is not DEFAULT`.
+
+### 2.2 Les chiffres
+
+| trous d'entraînement × époques | pas vus | imitation : pas justes au dev | **arbre identique dev / test** | squelette dev / test | forme juste pointée dev / test | oracle dev / test |
+|---|---|---|---|---|---|---|
+| 1 M × 2 (P3-c) | 6,8 M | 59,8 % | 32,3 / 27,3 | 53,5 / 50,8 | 61,7 / 58,8 | 43,6 / 38,5 |
+| 1 M × 4, époque 3 | 10,2 M | 60,5 | 33,2 / 27,5 | 54,1 / 51,6 | 61,4 / 59,5 | 45,2 / 39,9 |
+| 1 M × 4 | 13,6 M | 61,4 | 33,6 / 28,7 | 54,9 / 52,4 | 62,6 / 60,8 | 46,2 / 40,6 |
+| 2 M × 2 | 13,6 M | 61,7 | 33,5 / 28,5 | 55,2 / 52,5 | 62,9 / 61,0 | 46,3 / 40,7 |
+| **2 M × 4** | 27,2 M | **64,2** | **35,7 / 31,3** | **57,2 / 54,9** | **65,9 / 63,5** | **48,3 / 43,1** |
+
+Les autres mesures, au dev :
+- **Feuilles justes par origine à l'oracle** (1 M × 2 → 1 M × 4 → 2 M × 4) : portée 71,9 → 73,6 → 75,6 % ; copie 35,5 → 38,7 → 40,6 ; import 33,9 →
+  36,9 → 38,7 ; littéral égal 20,0 → 21,2 → 24,8 ; nom nouveau 55,9 → 59,3 → 57,6 (59 feuilles).
+- **Par taille de trou**, squelette juste (1 M × 2 → 2 M × 4) : 1–3 nœuds 72,4 → 75,3 ; 4–6 nœuds 36,3 → 42,0 ; 7–12 nœuds 11,2 → 14,0. Arbre
+  identique : 49,7 → 53,1 ; 11,9 → 16,0 ; 2,5 → 4,0.
+- **La règle « premier candidat »** (prendre au pas 3 la feuille du premier candidat de copie) : 36,3 / 30,2. Le choix appris passe devant au test
+  (31,3), reste derrière au dev (35,7).
+- **Écart train / dev des décisions justes** (dernière époque) :
+  - 1 M × 4 : 89,1 contre 88,5 % — le premier écart en faveur du train, signe que le million commence à être appris par cœur ;
+  - 2 M × 4 : 89,6 contre 89,4.
+- **Reproductibilité** : la passe finale a remesuré le 1 M × 4 en témoin ; elle donne les mêmes chiffres que la mesure de 14 h 25, au dixième près
+  partout (la boucle fermée est déterministe).
+
+### 2.3 Ce que ça dit
+
+1. **Les époques paient** : à 1 M, passer de 2 à 4 époques donne +1,3 / +1,4 point d'arbre identique.
+2. **À calcul égal (13,6 M de pas), 2 M × 2 = 1 M × 4** (33,5 / 28,5 contre 33,6 / 28,7). Au premier ordre, le premier million supplémentaire
+   (rangs 8+ des mêmes fonctions) vaut deux passes de plus sur le premier million. Sur ce constat, le coordinateur a arrêté le volume à 2 M
+   (pas de tranches vers 3 M).
+3. **À calcul doublé, 2 M × 4 gagne encore +2,1 / +2,6 points** sur 1 M × 4 : 35,7 / 31,3. C'est le meilleur modèle de P3. Deux limites :
+   - 1 M × 8 n'a pas été entraîné : la comparaison stricte de la diversité à calcul égal reste ouverte ;
+   - mais le million commence à être appris par cœur à 4 époques (écart train / dev de 0,5 point), le 2 M pas encore (0,2). Le supplément sert
+     donc au moins à repousser l'apprentissage par cœur.
+4. **La courbe ne plafonne pas** : de 6,8 M à 27,2 M de pas vus, l'arbre identique au dev monte de 32,3 à 35,7, soit environ +1,7 point par
+   doublement du calcul. Le gain se répartit sur toutes les tailles de trou, et un peu plus sur les trous de 4 à 6 nœuds (squelette +5,7).
+
+## 3. Le transfert aux vrais commits
+
+**Le protocole** est celui de P3-c §1.2. Le bon endroit est donné : le sous-arbre qui porte une valeur neuve du commit devient un trou dans le
+fichier d'avant. **Une valeur neuve** est un texte écrit par le commit sur un nœud créé ou renommé. Une valeur est « produite » quand le squelette
+du trou est juste et que sa feuille a le bon texte. **M2 et M4** sont les règles du message de P3-c :
+- M2 : une feuille laissée vide reçoit un mot du message du commit ;
+- M4 : un nom renommé dans le message prend son nouveau nom.
+
+Les jeux de commits :
+- Cortex : 331 fichiers Python, 3 331 trous, 6 941 valeurs neuves en trou ;
+- CommitPackFT ≤ 40 opérations : 1 509 trous, 2 651 valeurs.
+
+| modèle | Cortex : valeurs produites, seul → + M2 / M4 | Cortex : trous entièrement produits | CommitPackFT : valeurs produites | CommitPackFT : trous entièrement produits |
+|---|---|---|---|---|
+| 1 M × 2 (P3-c) | 167 → 172 | 79 → 84 | 55 → 86 | 27 → 56 |
+| 1 M × 4 (témoin) | 160 → 165 | 73 → 78 | 69 → 107 | 32 → 65 |
+| **2 M × 4** | **179 → 185** | **82 → 88** | 73 → **107** | 34 → 64 |
+
+Par sorte de valeur (2 M × 4, pilote seul) :
+- Cortex : références 130, constantes 19 (`None`, `True`), nombres 11, définitions 8 ;
+- CommitPackFT : références 43, attributs 8, constantes 8.
+
+**Lecture.** Le meilleur modèle de trous gagne +13 valeurs et +4 trous entièrement produits sur Cortex par rapport à P3-c. Sur CommitPackFT,
+l'apport des époques (55 → 69 valeurs) est là, mais le volume n'ajoute rien de plus avec les règles du message : 107 = 107. Le transfert reste
+petit (185 / 6 941 = 2,7 % des valeurs neuves de Cortex en trou). Le gain sur les trous du corpus (+3,4 points) se retrouve à peine sur les
+commits. Raison : les valeurs neuves des commits sont surtout des chaînes et des noms neufs, que le pilote ne sait pas écrire (P3-b §4, P3-c §1.3).
+
+## 4. Non fait, et pourquoi
+
+1. **Les tranches 10 à 19, vers 3 M**, sont arrêtées (décision du coordinateur, 4 novembre 00 h 15) : le gain de 1 M à 2 M vient du calcul, et ces
+   tranches n'ont plus que les sortes courantes. La tranche 10 était lancée, rien n'en était écrit.
+2. **1 M × 8 époques**, le témoin strict de la diversité à calcul égal avec 2 M × 4 : non entraîné (~9 h de carte).
+3. **D'autres fichiers que ceux des bases de P2** : ni nouvelle base (risque sur les ids globaux, §1.2), ni fonctions de moins de 3 instructions.
+
+## 5. Fichiers, commandes
+
+- Le supplément : `cd poc && ./lancer.sh ../.venv/bin/python -m trous.generer --ouvriers 4 --k 30 --rang-min 7 --train-seulement --sortie
+  data/trous/rangs-8-plus` (634 s) ; le contrôle : `… --sortie data/trous/rangs-8-plus --verifier 10000`.
+- Les démonstrations :
+  - `… -m pilote.code_trous_volume demonstrations --tranche N --ouvriers 4`, par tâches de 5 000 trous, ouvriers bornés à 6 Go par
+    `RLIMIT_DATA`, reprise possible ;
+  - `… scinder --tranches N` (un seul processus) ;
+  - `… dossier` (les liens) ; `… tirage` (les rangs et les sortes par tranche).
+- L'entraînement : `… -m pilote.code_trous_reseau --taille g2m --train 'train-[a-l]s,train-p0[0-9]s' --epoques 4 --dossier
+  data/jeux/pilote/trous-p3d --dev devs --nom pilote-trous-p3d-g2m-2m-4e --sauver-chaque-epoque` (31 811 s).
+- Les mesures :
+  - `… -m pilote.code_trous_traits mesurer --modele … --cote dev|test --ouvriers 4 --sans-traits --nom pilote.trous-p3d-…` ;
+  - `… -m pilote.code_trous_message --source cortex|commitpackft --split dev,test --ouvriers 4 --modele … --nom pilote.trous-p3d-message.…`.
+- Les modèles (`poc/data/modeles/`) :
+  - `pilote-trous-p3d-g2m-2m-4e.pt` (le meilleur, et `-e1` à `-e4`) ;
+  - `pilote-trous-p3d-g2m-2m-e2.pt` (2 M × 2) ;
+  - `pilote-trous-p3d-g2m-1m-4e-e3.pt`, `-e4.pt` (1 M × 4).
+- Les mesures : `poc/data/mesures/pilote.trous-p3d-*`.
+
 ## Journal
 
 - 08 h 40 — lecture ; liens `poc/data`, `takalaya`, `.venv` posés dans l'arbre de travail.
@@ -88,3 +233,5 @@ justes sont les mêmes au train et au dev (87,4 contre 87,8 %) : le réseau n'ap
   Sur la carte, l'entraînement **2 M × 4 époques** continue (`pilote-trous-p3d-g2m-2m-4e`, lancé à 00 h 05) : c'est lui qui dit si la
   diversité des trous compte quand le calcul est égal (2 M × 4 contre 1 M × 4). Ensuite, une passe finale unique mesure ensemble les trous
   dev / test et le transfert aux commits, pour le meilleur modèle du 2 M × 4 et pour le témoin 1 M × 4.
+- 08 h 55 — 2 M × 4 époques fini (31 811 s ; imitation, pas justes au dev 55,3 → 57,7 → 61,8 → 64,2 %) ; 08 h 56 – 09 h 15 — la passe finale
+  (trous dev / test et commits, pour le 2 M × 4 et le témoin 1 M × 4) : §2.2 et §3.
