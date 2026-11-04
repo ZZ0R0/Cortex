@@ -378,11 +378,28 @@ def traits(tache: dict, proposes: list[dict], verts: list[int], comp: dict) -> l
     return out
 
 
-def departager_traits(tr: list[dict], regle: str = REGLE) -> int | None:
+def departager_traits(tr: list[dict], regle: str = REGLE, refus: bool = False) -> int | None:
     """L'indice (dans `tr`) du vert rendu par la règle (voir l'en-tête). `tr` dans l'ordre des proposés (compositions → effets → composés →
-    recherche)."""
+    recherche).
+    Lot 3 : `refus=True` retire d'abord les verts que `departage.est_refuse` refuse (batterie riche contredite sur une entrée cohérente,
+    exceptions sur les entrées cohérentes) ; s'il n'en reste aucun, None (« pas de solution »). `regle="appris"` (ou « appris:<nom> ») : le
+    score appris de `departage.py` au lieu de l'ordre fixe des critères ; avec `departage.SEUIL_REFUS` posé, un gagnant de probabilité plus
+    basse est refusé aussi (seulement si `refus`). Les règles d'avant sont inchangées quand `refus=False`."""
     if not tr:
         return None
+    if refus or regle.startswith("appris"):
+        from code_sachable import departage
+        garde = [k for k in range(len(tr)) if not (refus and departage.est_refuse(tr[k]))]
+        if not garde:
+            return None
+        sous = [tr[k] for k in garde]
+        if regle.startswith("appris"):
+            j, p = departage.choisir(sous, regle)
+            if j is None or (refus and departage.SEUIL_REFUS is not None and p < departage.SEUIL_REFUS):
+                return None
+            return garde[j]
+        j = departager_traits(sous, regle)
+        return None if j is None else garde[j]
     ind = list(range(len(tr)))
     if regle == "premier":
         return 0
@@ -456,10 +473,15 @@ def departager_traits(tr: list[dict], regle: str = REGLE) -> int | None:
     return min(meilleure, key=lambda k: (tr[k]["noeuds"], k))
 
 
-def departager(tache: dict, proposes: list[dict], verts: list[int], comp: dict, regle: str = REGLE) -> int | None:
-    """L'indice dans `proposes` du vert rendu (None sans vert)."""
+def departager(tache: dict, proposes: list[dict], verts: list[int], comp: dict, regle: str = REGLE, refus: bool = False,
+               bac=None, entrees: list | None = None) -> int | None:
+    """L'indice dans `proposes` du vert rendu (None sans vert). Les traits du lot 3 (`departage.traits_lot3`) sont calculés quand la règle
+    est apprise ou que `refus` est demandé (il faut alors `bac` et `entrees`)."""
     tr = traits(tache, proposes, verts, comp)
-    j = departager_traits(tr, regle)
+    if (refus or regle.startswith("appris")) and bac is not None:
+        from code_sachable.departage import traits_lot3
+        traits_lot3(tache, tr, comp, bac, [proposes[i]["programme"] for i in verts], entrees or [])
+    j = departager_traits(tr, regle, refus)
     return None if j is None else verts[j]
 
 
@@ -469,10 +491,21 @@ def est_vert(etat: str, typ: str) -> bool:
 
 
 def concourir(tache: dict, bac, k_compositions: int = 5, k_effets: int = 5, k_composes: int = 5, entrees: int = ENTREES,
-              regle: str = REGLE, solveur=None, garder_comp: bool = False, tolerer_tirees: bool = TOLERER_TIREES) -> dict:
-    """Le concours d'une tâche (voir l'en-tête et INTERFACE)."""
+              regle: str = REGLE, solveur=None, garder_comp: bool = False, tolerer_tirees: bool = TOLERER_TIREES,
+              exemples_a_part: bool = False, traits_lot3: bool = False, refus: bool = False) -> dict:
+    """Le concours d'une tâche (voir l'en-tête et INTERFACE).
+    Lot 3 : `exemples_a_part` — la tâche est lue par `exemples.vue_du_concours` (énoncé sans ses exemples, exemples ajoutés aux
+    assertions visibles : un littéral d'exemple n'est plus une constante de l'énoncé, ni pour les compositions ni pour les filtres) ;
+    `traits_lot3` — les traits de `departage.traits_lot3` (batterie riche, entrées cohérentes, invariance, accord) sont ajoutés à chaque
+    vert (forcé par une règle apprise ou par `refus`) ; `refus` — voir `departager_traits`. Sans gagnant parce que tous les verts sont
+    refusés : `refuses` = leur nombre."""
     from code_sachable.accord import entrees_sans_reference
     t0 = time.perf_counter()
+    if exemples_a_part:
+        from code_sachable.exemples import vue_du_concours
+        tache = vue_du_concours(tache)
+    if refus or regle.startswith("appris"):
+        traits_lot3 = True
     stats: Counter = Counter()
     proposes = rassembler(tache, bac, k_compositions, k_effets, k_composes, solveur, stats, tolerer_tirees)
     sortie = {"proposes": proposes, "verts": [], "classes": 0, "gagnant": None, "programme": None, "essayes": len(proposes),
@@ -487,13 +520,20 @@ def concourir(tache: dict, bac, k_compositions: int = 5, k_effets: int = 5, k_co
         ent = entrees_sans_reference(tache, entrees)
         comp = comportements_lot(tache, [proposes[i]["programme"] for i in verts], bac, ent)
         tr = traits(tache, proposes, verts, comp)
-        j = departager_traits(tr, regle)
+        if traits_lot3:
+            from code_sachable.departage import traits_lot3 as ajouter_traits_lot3
+            ajouter_traits_lot3(tache, tr, comp, bac, [proposes[i]["programme"] for i in verts], ent)
+        j = departager_traits(tr, regle, refus)
         sortie["details"] = tr
         sortie["classes"] = len({x["classe"] for x in tr})
-        sortie["gagnant"] = verts[j]
-        sortie["programme"] = proposes[verts[j]]["programme"]
+        if j is None:
+            sortie["refuses"] = len(verts)
+        else:
+            sortie["gagnant"] = verts[j]
+            sortie["programme"] = proposes[verts[j]]["programme"]
         if garder_comp:
             sortie["comp"] = comp
+            sortie["entrees"] = ent
     sortie["secondes"] = round(time.perf_counter() - t0, 2)
     return sortie
 
@@ -502,7 +542,7 @@ def concourir(tache: dict, bac, k_compositions: int = 5, k_effets: int = 5, k_co
 
 def solveur_concours(T, budget: int = 10_000, temps_max: float = 90.0, k_compositions: int = 5, k_effets: int = 5,
                      k_composes: int = 5, regle: str = REGLE, lignes: bool = False, entrees: int = ENTREES, differer: bool = True,
-                     **reglages_i2):
+                     exemples_a_part: bool = False, refus: bool = False, **reglages_i2):
     """Le solveur d'I5 (`lignes.solveur_i5` : la recherche d'I2, plus les gabarits de ligne si `lignes`) dont les programmes essayés AVANT
     la recherche sont ceux du concours. Sans accord : le gagnant est le seul proposé rendu à la recherche (elle l'essaie en premier et
     s'arrête) ; `essayes` est ramené au nombre de proposés essayés par le concours. Avec l'accord (`systeme.resoudre_avec_accord`, le bac
@@ -511,7 +551,11 @@ def solveur_concours(T, budget: int = 10_000, temps_max: float = 90.0, k_composi
     `differer` (sans l'accord) : un gagnant qui contredit la batterie d'I6 (au moins une violation sur les entrées tirées) n'est pas rendu
     tout de suite ; la recherche d'I2 tourne avec le budget restant (budget − proposés) et, si elle ne trouve aucun vert, le gagnant est
     rendu à la fin (`par` = « concours (réserve) »). Sur MBPP train (372 tâches, collecte du lot 2), 14 des 15 gagnants qui violent la
-    batterie sont faux au juge strict."""
+    batterie sont faux au juge strict.
+    Lot 3 : `regle` peut être « appris » (`departage.py`) ; `exemples_a_part` et `refus`, voir `concourir`. Avec `refus` et sans
+    l'accord, la recherche d'I2 qui suit le concours teste ses programmes derrière `departage.BacQuiRefuse` : un vert qu'il refuse lui est
+    rendu « rouge » et elle continue ; sans vert accepté, la tâche finit sans réponse (`refus` = la liste des raisons). Avec l'accord, les
+    mêmes options passent à `choisir_avec_accord` (par `self._options_concours`)."""
     from code_sachable.lignes import solveur_i5
     R = dict(reglages_i2)
     R.pop("effets", None)
@@ -522,8 +566,16 @@ def solveur_concours(T, budget: int = 10_000, temps_max: float = 90.0, k_composi
         def propositions_des_effets(self, tache: dict, bac) -> list[str]:
             from code_sachable.accord import BacQuiContinue
             avec_accord = isinstance(bac, BacQuiContinue)
-            c = concourir(tache, bac, k_compositions, k_effets, k_composes, entrees, regle, solveur=self)
+            interne = getattr(bac, "_refus_interne", None)
+            c = concourir(tache, interne if interne is not None else bac, k_compositions, k_effets, k_composes, entrees, regle,
+                          solveur=self, exemples_a_part=exemples_a_part, refus=refus)
             self._concours = c
+            if c.get("refuses"):
+                self.stats["concours : tous les verts refusés"] += 1
+            if interne is not None:
+                bac.actif = True                  # la recherche qui suit : ses verts passent par le refus
+                if c["gagnant"] is not None:
+                    bac.acceptes.add(c["proposes"][c["gagnant"]]["programme"])
             self.stats["proposés du concours"] += len(c["proposes"])
             self.stats["verts du concours"] += len(c["verts"])
             if avec_accord or c["gagnant"] is None:
@@ -541,13 +593,25 @@ def solveur_concours(T, budget: int = 10_000, temps_max: float = 90.0, k_composi
             self._concours = None
             self._reserve = None
             self._budget_total = self.budget
+            from code_sachable.accord import BacQuiContinue
+            enveloppe = None
+            if refus and not isinstance(bac, BacQuiContinue):
+                from code_sachable.departage import BacQuiRefuse
+                from code_sachable.exemples import vue_du_concours
+                enveloppe = BacQuiRefuse(bac, vue_du_concours(tache) if exemples_a_part else tache)
+                bac = enveloppe
             try:
                 r = super().resoudre(tache, bac, tests_filtre, tests_caches)
             finally:
                 self.budget = self._budget_total
+            if enveloppe is not None and enveloppe.refus:
+                r["refus"] = enveloppe.refus[:5]
+                self.stats["verts de la recherche refusés"] += len(enveloppe.refus)
             c = self._concours or {}
             n = len(c.get("proposes") or [])
             from code_sachable.accord import BacQuiContinue
+            if c.get("refuses"):
+                r.setdefault("refus", []).insert(0, f"concours : {c['refuses']} verts refusés")
             if self._reserve is not None:
                 # la recherche a tourné avec le budget restant ; sans vert, le gagnant en réserve est rendu
                 r["essayes"] = (r.get("essayes") or 0) + n
@@ -567,14 +631,25 @@ def solveur_concours(T, budget: int = 10_000, temps_max: float = 90.0, k_composi
                              "secondes": c.get("secondes"), "gagnant": c.get("gagnant")}
             return r
 
-    return SolveurConcours(T, "tuteurs", budget, temps_max)
+    m = SolveurConcours(T, "tuteurs", budget, temps_max)
+    m._options_concours = {"regle": regle, "refus": refus, "exemples_a_part": exemples_a_part}
+    return m
 
 
-def choisir_avec_accord(moteur, t: dict, verts: list[dict], bac, entrees: int = ENTREES, regle: str = REGLE) -> dict:
+def choisir_avec_accord(moteur, t: dict, verts: list[dict], bac, entrees: int = ENTREES, regle: str | None = None,
+                        refus: bool | None = None, exemples_a_part: bool | None = None) -> dict:
     """Avec l'accord : tous les verts (ceux du concours, relevés par le `BacQuiContinue` aux rangs 1…n, et ceux de la recherche)
     départagés par `departager` ; un vert de la recherche a la source « recherche ». Rend {budget: indice dans `verts`} pour chaque
     budget de `systeme.BUDGETS`, via une fonction `choisir(b)`."""
     from code_sachable.accord import entrees_sans_reference
+    o = getattr(moteur, "_options_concours", None) or {}
+    # lot 3 : les options du solveur du concours (règle, refus, exemples à part) ; avant le lot 3, toujours la règle par défaut
+    regle = regle if regle is not None else o.get("regle", REGLE)
+    refus = refus if refus is not None else bool(o.get("refus"))
+    exemples_a_part = exemples_a_part if exemples_a_part is not None else bool(o.get("exemples_a_part"))
+    if exemples_a_part:
+        from code_sachable.exemples import vue_du_concours
+        t = vue_du_concours(t)
     c = getattr(moteur, "_concours", None) or {}
     par_prog = {p["programme"]: p for p in c.get("proposes") or []}
     proposes = []
@@ -592,6 +667,9 @@ def choisir_avec_accord(moteur, t: dict, verts: list[dict], bac, entrees: int = 
     ent = entrees_sans_reference(t, entrees)
     comp = comportements_lot(t, [p["programme"] for p in proposes], bac, ent)
     tr = traits(t, proposes, list(range(len(proposes))), comp)
+    if refus or regle.startswith("appris"):
+        from code_sachable.departage import traits_lot3
+        traits_lot3(t, tr, comp, bac, [p["programme"] for p in proposes], ent)
     # l'ordre des sources : les proposés d'abord (dans leur ordre), puis la recherche
     ordre = sorted(range(len(tr)), key=lambda k: (SOURCES.index(proposes[k]["source"]), verts[k]["essayes"]))
 
@@ -599,8 +677,8 @@ def choisir_avec_accord(moteur, t: dict, verts: list[dict], bac, entrees: int = 
         ks = [k for k in ordre if verts[k]["essayes"] <= b]
         if not ks:
             return None
-        j = departager_traits([tr[k] for k in ks], regle)
-        return ks[j]
+        j = departager_traits([tr[k] for k in ks], regle, refus)
+        return None if j is None else ks[j]
 
     return {"choisir": choisir, "traits": tr, "comp": comp}
 

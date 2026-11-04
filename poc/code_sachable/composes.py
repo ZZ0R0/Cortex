@@ -70,6 +70,9 @@ CHEMIN_BASE = DONNEES / "composes.rkyv"
 # la même base SANS les références de MBPP train : pour régler le concours SUR MBPP train sans que le calque contienne la référence de
 # la tâche (fuite) ; `utiliser_base(CHEMIN_SANS_MBPP)` la rend active dans un processus
 CHEMIN_SANS_MBPP = DONNEES / "composes-sans-mbpp.rkyv"
+# lot 3 : la base SANS les fonctions de la fabrique d'I4 (ni celles du corpus de C4 qui ont le même code qu'une fonction de la fabrique) :
+# pour collecter le concours SUR les tâches de la fabrique sans que le calque contienne leur référence
+CHEMIN_SANS_FABRIQUE = RACINE_POC / "data" / "raisonnement" / "lot3" / "composes-sans-fabrique.rkyv"
 BASE_ACTIVE = [CHEMIN_BASE]
 
 
@@ -288,13 +291,51 @@ def _sources_d_entrainement():
                 yield "fabrique", t["id"], t["code"], t["entree"]
 
 
-def extraire(journal=print, sources: tuple = ("mbpp", "corpus", "fabrique")) -> dict:
-    """{texte: {"arite", "modules", "fonctions" (ensemble d'empreintes), "mots": Counter, "sources": Counter}} sur toutes les sources."""
+def cle_de_code(code: str, entree: str | None) -> str | None:
+    """Le texte de la fonction `entree` sans sa docstring (lot 3) : deux copies d'une même fonction (une dans le corpus de C4, une dans la
+    fabrique d'I4) ont la même clé."""
+    try:
+        arbre = ast.parse(code)
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return None
+    for f in ast.walk(arbre):
+        if isinstance(f, ast.FunctionDef) and (entree is None or f.name == entree):
+            corps = list(f.body)
+            if corps and isinstance(corps[0], ast.Expr) and isinstance(getattr(corps[0], "value", None), ast.Constant) \
+                    and isinstance(corps[0].value.value, str):
+                corps = corps[1:]
+            try:
+                return f.name + "|" + "\n".join(ast.unparse(st) for st in corps)
+            except Exception:  # noqa: BLE001
+                return None
+    return None
+
+
+def cles_de_la_fabrique() -> set[str]:
+    """Les clés (`cle_de_code`) de toutes les fonctions du corpus de la fabrique d'I4."""
+    out = set()
+    for ch in sorted(FABRIQUE.glob("taches-corpus-*.jsonl.gz")):
+        with gzip.open(ch, "rt", encoding="utf-8") as f:
+            for l in f:
+                t = json.loads(l)
+                k = cle_de_code(t["code"], t["entree"])
+                if k:
+                    out.add(k)
+    return out
+
+
+def extraire(journal=print, sources: tuple = ("mbpp", "corpus", "fabrique"), exclure: set | None = None) -> dict:
+    """{texte: {"arite", "modules", "fonctions" (ensemble d'empreintes), "mots": Counter, "sources": Counter}} sur toutes les sources.
+    `exclure` (lot 3) : les clés `cle_de_code` des fonctions à ne pas lire (None : aucune, le comportement du lot 2)."""
     from code_sachable.compositions import nombre_d_operations
     table: dict = {}
     n_f = Counter()
+    n_exclues = 0
     for source, ident, code, entree in _sources_d_entrainement():
         if source not in sources:
+            continue
+        if exclure and cle_de_code(code, entree) in exclure:
+            n_exclues += 1
             continue
         ordres_f: dict = {}
         gs = gabarits_d_une_fonction(code, entree, ordres_f)
@@ -313,14 +354,15 @@ def extraire(journal=print, sources: tuple = ("mbpp", "corpus", "fabrique")) -> 
     garde = {t: d for t, d in table.items() if len(d["fonctions"]) >= COMPTE_MIN or d["sources"].get("mbpp")}
     for t, d in garde.items():
         d["cout"] = nombre_d_operations(ast.parse(t, mode="eval"))
-    journal(f"fonctions lues {dict(n_f)} ; gabarits vus {len(table)}, gardés {len(garde)}")
+    journal(f"fonctions lues {dict(n_f)} ; exclues {n_exclues} ; gabarits vus {len(table)}, gardés {len(garde)}")
     return garde
 
 
-def construire(journal=print, chemin: Path = CHEMIN_BASE, sources: tuple = ("mbpp", "corpus", "fabrique")) -> dict:
+def construire(journal=print, chemin: Path = CHEMIN_BASE, sources: tuple = ("mbpp", "corpus", "fabrique"),
+               exclure: set | None = None) -> dict:
     """Extrait les gabarits et les range comme nœuds composés du calque `composés` (voir l'en-tête) ; écrit `composes.rkyv`."""
     import takalaya as tk
-    table = extraire(journal, sources)
+    table = extraire(journal, sources, exclure)
     m = tk.Takalaya("en", structure=0, stats=1, nature=2, derived=3)
     schema = m.declare_schema("schéma:composés")
     calque = m.create_calque(None, m.declare_type(schema, "composés"), "composés")
@@ -559,6 +601,8 @@ def main() -> None:
     sous = p.add_subparsers(dest="commande", required=True)
     cs = sous.add_parser("construire")
     cs.add_argument("--sans-mbpp", action="store_true", help="sans les références de MBPP train (base de réglage sur train)")
+    cs.add_argument("--sans-fabrique", action="store_true",
+                    help="lot 3 : sans les fonctions de la fabrique d'I4 ni leurs copies du corpus de C4 (collecte sur la fabrique)")
     e = sous.add_parser("essayer")
     e.add_argument("--ids", required=True)
     e.add_argument("--cote", default="validation")
@@ -566,6 +610,8 @@ def main() -> None:
     if a.commande == "construire":
         if a.sans_mbpp:
             construire(chemin=CHEMIN_SANS_MBPP, sources=("corpus", "fabrique"))
+        elif a.sans_fabrique:
+            construire(chemin=CHEMIN_SANS_FABRIQUE, sources=("mbpp", "corpus"), exclure=cles_de_la_fabrique())
         else:
             construire()
         return

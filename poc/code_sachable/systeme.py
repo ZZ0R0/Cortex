@@ -43,6 +43,19 @@ Les options (chacune branche une pièce ; elles se combinent) :
   d'I6, sorte attendue, littéral recopié, exceptions sur 200 entrées tirées, accord de sources distinctes, plus petite composition,
   fréquence du corpus pour l'énoncé) ; le gagnant est rendu, sinon la recherche d'I2 continue. Avec `--accord`, le même départage choisit
   parmi tous les verts (concours et recherche) au lieu de la règle d'I6.
+- Lot 3 (4 novembre 2026), avec `--concours` :
+  `--departage appris` (`departage.py`) : les classes de verts sont départagées par un score appris sur les classes de MBPP train et de
+  la fabrique d'I4 (poids dans `data/raisonnement/lot3/departage.json`) au lieu de l'ordre fixe « relecteur, coût, constantes, masse » ;
+  défaut : la règle du lot 2 (`concours.REGLE`), inchangée. Tout autre nom de `concours.REGLES` est accepté aussi.
+  `--exemples-a-part` (`exemples.py`) : le concours lit l'énoncé SANS ses exemples (`>>> f(5, 3)` / `7.5` de HumanEval 45) et les
+  exemples comme assertions visibles ; un littéral d'exemple n'est plus une constante de l'énoncé. Sans effet sur MBPP (énoncés sans
+  exemples).
+  `--refus` (`batterie_riche.py`) : un vert qui contredit la batterie riche sur une entrée cohérente avec l'énoncé, ou qui lève sur plus
+  de la moitié de ces entrées, n'est pas rendu (concours, recherche d'I2 et accord) ; sans autre vert, la tâche finit sans réponse
+  (« refusées » au bilan). `--seuil-refus P` : refuse aussi un gagnant du score appris de P(juste) < P.
+- `--base-composes <chemin>` (lot 3) : la base des composés lue par `--composes` (défaut `lot2/composes.rkyv` ; le contrôle de recopie
+  prend `lot2/composes-sans-mbpp.rkyv`). `--base-compositions <chemin | aucune>` (lot 3) : la table des compositions justes de MBPP train
+  d'I5 (`compositions.rkyv`) ; « aucune » = table vide (le contrôle de recopie : aucune connaissance tirée des références de MBPP train).
 Une pièce dont le module manque lève `PieceAbsente` avec son nom.
 
 Commandes (depuis `poc/`) :
@@ -134,7 +147,40 @@ class _AvecAppris:
 
 OPTIONS_DEFAUT = {"effets": 0, "lam_e": 2.0, "appris": False, "blocs": False, "lignes": False, "compositions": 0,
                   "accord": False, "verif_lignes": False, "reseau": None, "lam": 4.0, "lam_o": 4.0,
-                  "concours": False, "composes": 0, "ordre_effets": "i1"}
+                  "concours": False, "composes": 0, "ordre_effets": "i1",
+                  "departage": None, "exemples_a_part": False, "refus": False, "seuil_refus": None,
+                  "base_composes": None, "base_compositions": None}
+
+
+def poser_les_bases(o: dict) -> None:
+    """Lot 3 : les bases de connaissance choisies par option, posées dans CE processus (chaque ouvrier de `lancer` appelle `construire`).
+    `base_composes` : chemin d'une base de composés (`composes.utiliser_base`) ; `base_compositions` : chemin de la table des compositions
+    justes d'I5, ou « aucune » (table vide)."""
+    if o.get("base_composes"):
+        from code_sachable import composes
+        chemin = Path(o["base_composes"])
+        if not chemin.is_absolute():
+            chemin = RACINE_POC / chemin
+        if not chemin.exists():
+            raise PieceAbsente(f"base de composés absente : {chemin}")
+        composes.utiliser_base(chemin)
+        import code_sachable.concours as co
+        co._TABLE.clear()
+    if o.get("base_compositions"):
+        import code_sachable.compositions as cm
+        cm._CONNUES.clear()
+        if o["base_compositions"] == "aucune":
+            cm._CONNUES.append({})
+        else:
+            chemin = Path(o["base_compositions"])
+            if not chemin.is_absolute():
+                chemin = RACINE_POC / chemin
+            if not chemin.exists():
+                raise PieceAbsente(f"table des compositions absente : {chemin}")
+            cm.compositions_connues(chemin)
+    if o.get("seuil_refus") is not None:
+        from code_sachable import departage
+        departage.SEUIL_REFUS = float(o["seuil_refus"])
 
 
 def construire(options: dict, budget: int, temps: float):
@@ -143,6 +189,7 @@ def construire(options: dict, budget: int, temps: float):
     o = dict(OPTIONS_DEFAUT, **options)
     if o["reseau"]:
         return moteur_reseau(o, budget, temps)
+    poser_les_bases(o)
     from code_sachable.enonce import tuteurs_enonce
     T = tuteurs_enonce()
     reglages = {"lam": o["lam"], "lam_o": o["lam_o"]}
@@ -222,9 +269,23 @@ def moteur_concours(T, o: dict, budget: int, temps: float, reglages: dict):
         piece("composes")
     R = {k: v for k, v in reglages.items() if k not in ("effets",)}
 
+    lot3 = {}
+    if o.get("departage"):
+        if o["departage"] != "appris" and not o["departage"].startswith("appris:") and o["departage"] not in co.REGLES:
+            raise PieceAbsente(f"règle de départage inconnue : {o['departage']}")
+        lot3["regle"] = o["departage"]
+        if o["departage"].startswith("appris"):
+            from code_sachable import departage
+            if departage.charger(o["departage"].split(":", 1)[1] if ":" in o["departage"] else None) is None:
+                raise PieceAbsente(f"modèle du départage appris absent : {departage.MODELE}")
+    if o.get("exemples_a_part"):
+        lot3["exemples_a_part"] = True
+    if o.get("refus"):
+        lot3["refus"] = True
+
     def fabriquer():
         return co.solveur_concours(T, budget, temps, k_compositions=int(o["compositions"]), k_effets=int(o["effets"]),
-                                   k_composes=int(o["composes"]), lignes=bool(o["lignes"]), **R)
+                                   k_composes=int(o["composes"]), lignes=bool(o["lignes"]), **lot3, **R)
 
     return _sur_les_blocs(o, fabriquer)
 
@@ -356,6 +417,8 @@ def resoudre_avec_accord(moteur, t: dict, bac, budget: int, juges) -> dict:
     r["règle accord"] = regle
     final = r["par_budget"][max(r["par_budget"], key=int)] if r["par_budget"] else None
     r["resolu"] = final is not None
+    if final is None and (getattr(moteur, "_options_concours", None) or {}).get("refus"):
+        r["refus"] = ["accord : tous les verts refusés"]
     if final:
         r.update(programme=final["programme"], essayes=final["essayes"], juste_ancien=final["juste_ancien"])
         if "juste_strict" in final:
@@ -385,6 +448,16 @@ def nom_de_composition(options: dict) -> str:
         parts.append(f"composes{int(o['composes'])}")
     if o["ordre_effets"] != "i1":
         parts.append(f"ordre-{o['ordre_effets']}")
+    if o.get("departage"):
+        parts.append("departage-" + o["departage"].split(":", 1)[0])
+    if o.get("exemples_a_part"):
+        parts.append("exemples-a-part")
+    if o.get("refus"):
+        parts.append("refus" + (f"{o['seuil_refus']:g}" if o.get("seuil_refus") is not None else ""))
+    if o.get("base_composes"):
+        parts.append("composes-" + Path(o["base_composes"]).stem)
+    if o.get("base_compositions"):
+        parts.append("compositions-" + Path(o["base_compositions"]).stem)
     if o["reseau"]:
         parts.append("reseau-" + Path(o["reseau"]).stem)
     if (o["lam"], o["lam_o"]) != (4.0, 4.0):
@@ -495,6 +568,7 @@ def bilan(resultats: list[dict], n: int) -> dict:
             "emploie appris": sum(1 for r in verts if r.get("emploie_appris")),
             "vert par les effets": sum(1 for r in verts if (r.get("stats") or {}).get("vert par les effets")),
             "vert par le concours": sum(1 for r in verts if r.get("par") == "concours"),
+            "refusées (sans réponse, lot 3)": sum(1 for r in resultats if r.get("refus") and not r.get("resolu")),
             "justes strict": sorted(r["id"] for r in verts if r.get("juste_strict")),
             "verts": sorted(r["id"] for r in verts)})
 
@@ -576,6 +650,15 @@ def main() -> None:
     x.add_argument("--composes", type=int, default=0, help="lot 2 : k composés de takalaya proposés (avec --concours)")
     x.add_argument("--ordre-effets", default="i1", choices=("i1", "compositions"))
     x.add_argument("--compositions", type=int, default=0, help="I5 : k compositions d'effets essayées d'abord (après I1)")
+    x.add_argument("--departage", default=None, help="lot 3 : « appris » (score appris) ou un nom de concours.REGLES (avec --concours)")
+    x.add_argument("--exemples-a-part", dest="exemples_a_part", action="store_true",
+                   help="lot 3 : le concours lit les exemples de l'énoncé comme assertions, pas comme constantes de l'énoncé")
+    x.add_argument("--refus", action="store_true", help="lot 3 : refuser un vert qui contredit la batterie riche (avec --concours)")
+    x.add_argument("--seuil-refus", dest="seuil_refus", type=float, default=None,
+                   help="lot 3 : refuser aussi un gagnant du score appris de P(juste) plus basse")
+    x.add_argument("--base-composes", dest="base_composes", default=None, help="lot 3 : chemin de la base des composés")
+    x.add_argument("--base-compositions", dest="base_compositions", default=None,
+                   help="lot 3 : chemin de la table des compositions justes d'I5, ou « aucune »")
     x.add_argument("--reseau", default=None)
     y = sous.add_parser("bilan")
     y.add_argument("nom")
