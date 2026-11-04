@@ -690,6 +690,12 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    (pas un système : rien ne dit lequel croire). Ancien juge : compositions 94, B 97. HumanEval strict : base 6, compositions 9. **Meilleur
    système à coût égal : base + compositions d'effets, 75 / 499 au juge strict (15,0 %), contre 32 le matin du 3 novembre (solveur C3).**
    64 % des verts des compositions sont faux au juge strict ; l'accord d'I6 n'apporte que +1 à +2.
+   **Lot 2 (concours entre propositions : compositions, appels d'I1, composés de takalaya, départagés sans la référence) et sa passe unique
+   (4 novembre, 04 h 47 → 05 h 41 ; `2026-11-04-raisonnement-lot2.md`, `2026-11-04-passe-lot2.md`)** : **MBPP test au juge strict : témoin
+   (compositions) 76 → lot 2 94, + accord 96** ; contrôle de recopie (sans les composés de MBPP train) 94 = 94 → le gain ne vient pas de la
+   recopie ; ancien juge 113 / 115 ; HumanEval 9 → 7 (le réglage fait sur MBPP ne se transporte pas : un seul exemple dans la docstring). Gain
+   = sources ajoutées 73 → 91 + départage 91 → 94. **Meilleur système : 96 / 499 (19,2 %) avec l'accord, 94 sans pour moitié moins de calcul**
+   (3 novembre matin : 32).
    **À FAIRE, liste tenue par l'assistant (3 novembre)** : (1) C6, la boucle d'auto-amélioration (décidée, PLAN-CODE-CONTRAINTES), dès que
    C4c rend la main ; (2) installer dans le `.venv` le module takalaya D155–D175 (construit, non installé) à un point où rien ne lit les
    bases, puis pytest et banc 28 559 ; (3) brancher les lectures D160–D175 dans les tuteurs (rapport `2026-11-03-takalaya-lectures-tuteurs.md`
