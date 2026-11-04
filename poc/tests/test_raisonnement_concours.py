@@ -63,6 +63,18 @@ def test_raisonnement_concours_departage():
     # la fréquence du corpus pour l'énoncé départage deux classes de même coût et de mêmes sources
     tr = [v("x", ["compositions"], frequence=(0, 0)), v("y", ["compositions"], frequence=(1, 3))]
     assert departager_traits(tr, "concours") == 1
+    # la règle retenue (« relecteur_cout_masse ») : le relecteur d'abord (MBPP train 736, `bisect_left` pour « left insertion point »),
+    # puis la plus petite composition, puis la masse de la classe (deux écritures courtes d'un même comportement)
+    from code_sachable.concours import REGLE, relecteur
+    assert REGLE == "relecteur_cout_masse"
+    t = {"entree": "left_insertion", "parametres": ["a", "x"], "enonce": "Write a function to locate the left insertion point for a "
+         "specified value in sorted order."}
+    assert relecteur(t, "def left_insertion(a, x):\n    return bisect.bisect_left(a, x)\n") == 1
+    assert relecteur(t, "def left_insertion(a, x):\n    return bisect.bisect_right(a, x)\n") == 0
+    tr = [dict(v("d", ["effets"]), relecteur=0), dict(v("g", ["effets"]), relecteur=1)]
+    assert departager_traits(tr) == 1
+    tr = [v("a", ["compositions"], cout=3), v("b", ["compositions"], cout=2), v("c", ["compositions"], cout=2), v("c", ["composes"], cout=3)]
+    assert departager_traits(tr) == 2
 
 
 def test_raisonnement_concours_juge_entier_trop_grand():
@@ -112,3 +124,24 @@ def test_raisonnement_concours_dans_le_systeme(bac):
     r = m.resoudre(t, bac, t["tests"])
     assert r["resolu"] and r.get("par") == "concours" and "sum(test_tup)" in r["programme"]
     assert r["essayes"] == r["concours"]["proposes"]
+
+
+@pytest.mark.skipif(not (PRETS and BASE), reason="comptes et tâches non préparés")
+def test_raisonnement_concours_report(bac, monkeypatch):
+    """Le report : un gagnant du concours qui contredit la batterie passe après la recherche (budget restant) ; la recherche trouve
+    `sum(test_tup)` (MBPP 514) et le rend ; avec un budget épuisé par les proposés, le gagnant en réserve est rendu."""
+    import code_sachable.concours as co
+    from code_sachable.systeme import construire, taches
+    t = next(x for x in taches("mbpp-full", "validation") if x["id"] == "mbpp/514")
+    prog = f"def {t['entree']}(test_tup):\n    return max(test_tup) * 2\n"
+    faux = {"proposes": [{"corps": "    return max(test_tup) * 2\n", "programme": prog, "source": "compositions",
+                          "sources": ["compositions"], "rang": 1, "cout": 2}],
+            "verts": [0], "classes": 1, "gagnant": 0, "programme": prog, "essayes": 1, "secondes": 0.0,
+            "details": [{"rang_global": 0, "violations": 3}], "stats": {}}
+    monkeypatch.setattr(co, "concourir", lambda *a, **k: faux)
+    m = construire({"concours": True, "compositions": 5}, 200, 60.0)
+    r = m.resoudre(t, bac, t["tests"])
+    assert r["resolu"] and "sum(test_tup)" in r["programme"] and r["par"].startswith("recherche")
+    m = construire({"concours": True, "compositions": 5}, 1, 60.0)
+    r = m.resoudre(t, bac, t["tests"])
+    assert r["resolu"] and r["par"] == "concours (réserve)" and "max(test_tup) * 2" in r["programme"]

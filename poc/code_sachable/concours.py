@@ -27,18 +27,20 @@ Définitions, sur des cas réels.
   quelle liste est A dépend de l'ordre des paramètres : `array_nums2` lu d'abord donne le gabarit `[x for x in A if x in B]` avec
   A = 2ᵉ paramètre — la fréquence est comptée sur le gabarit ET l'ordre (`ordre` : A lu en premier = 1ᵉʳ paramètre ou non).
 
-**La règle de départage** (`departager`, réglée sur MBPP train et validation, voir le rapport du lot 2) — chaque critère n'écarte que s'il
-reste quelque chose :
+**La règle de départage retenue, « relecteur_cout_masse »** (`departager_traits`, réglée sur MBPP train — 372 tâches, sans les
+références de MBPP train dans les bases — et vérifiée sur MBPP validation, voir le rapport du lot 2) ; chaque filtre n'écarte que s'il reste
+quelque chose :
 1. le moins de violations de la batterie ;
 2. la sorte attendue (`accord.type_attendu_respecte`) ;
 3. pas de littéral recopié des tests ;
 4. le moins d'exceptions sur les entrées tirées (« ! ») — quand l'écart au meilleur est au moins `EXCEPTIONS_ECART` de la part des
    entrées (une exception de plus sur 200 ne compte pas : une entrée tirée peut être hors du domaine de la fonction) ;
-5. puis, entre les classes, l'ordre lexicographique de : nombre de SOURCES distinctes de la classe (deux mécanismes indépendants qui
-   rendent le même comportement : un accord qui ne vient pas des variantes d'écriture d'une même recherche, défaut relevé par I6) ; la
-   plus petite composition de la classe (nombre d'opérations, `compositions.nombre_d_operations`) ; la fréquence du corpus pour l'énoncé ;
-   le rang de la classe dans l'ordre des sources (compositions, puis effets, puis composés, puis recherche).
-Dans la classe : le programme le plus simple (le moins de nœuds), puis le premier.
+5. puis, entre les classes, l'ordre lexicographique de : le RELECTEUR (`relecteur` : mots des noms appelés que l'énoncé écrit,
+   `bisect_left` → « left ») ; la PLUS PETITE composition de la classe (nombre d'opérations, `compositions.nombre_d_operations`) ; la
+   MASSE de la classe (Σ 2^−coût de ses membres : un comportement que plusieurs expressions courtes distinctes écrivent) ; la fréquence
+   du corpus pour l'énoncé ; le rang de la classe dans l'ordre des sources (compositions, puis effets, puis composés, puis recherche).
+Dans la classe : le programme le plus simple (le moins de nœuds), puis le premier. Les autres règles de `REGLES` restent appelables
+(« concours » : sources distinctes d'abord, la première écrite ; « premier » : le premier vert dans l'ordre des sources).
 
 INTERFACE :
 - `concourir(tache, bac, k_compositions=5, k_effets=5, k_composes=5, entrees=200, regle=REGLE) -> dict` :
@@ -75,11 +77,11 @@ SOURCES = ("compositions", "effets", "composes", "recherche")
 ENTREES = 200
 TOLERER_TIREES = True        # les compositions gardent une expression qui échoue sur une entrée tirée (`compositions.__composer`, `tol`)
 EXCEPTIONS_ECART = 0.05
-REGLE = "concours"
+REGLE = "relecteur_cout_masse"
 REGLES = ("premier", "batterie", "concours", "concours_sans_sources", "concours_sans_exceptions", "concours_cout_d_abord",
           "concours_frequence_d_abord", "concours_sans_frequence", "relecteur_cout", "relecteur_sources_cout", "cout_relecteur",
           "masse", "relecteur_masse", "relecteur_cout_masse", "relecteur_cout_constantes", "relecteur_cout_constantes_masse",
-          "relecteur_cout_masse_exc1", "cout_relecteur_exc1")
+          "relecteur_cout_masse_exc1", "cout_relecteur_exc1", "relecteur_cout_masse_sansexc", "cout_relecteur_sansexc")
 
 
 def mots_d_un_identifiant(nom: str) -> list[str]:
@@ -152,9 +154,20 @@ def _expression_rendue(programme: str):
 
 
 def cout_d_un_programme(programme: str) -> int:
-    """Le nombre d'opérations de l'expression rendue (`return sorted(set(A))` → 2) ; 99 pour un corps qui n'est pas `return E`."""
+    """Le nombre d'opérations de l'expression rendue (`return sorted(set(A))` → 2) ; 99 pour un corps qui n'est pas `return E`. Un vert de
+    la recherche est d'abord ramené à sa forme réduite (I6, `accord.forme_reduite`) : `v2 = [v1 for v1 in b if v1 in a]` / `return v2`
+    → `return [v1 for v1 in b if v1 in a]`, coût 2."""
     from code_sachable.compositions import nombre_d_operations
     e = _expression_rendue(programme)
+    if e is None:
+        try:
+            from code_sachable.accord import forme_reduite
+            corps = forme_reduite(programme)
+            arbre = ast.parse(corps)
+            if len(arbre.body) == 1 and isinstance(arbre.body[0], ast.Return) and arbre.body[0].value is not None:
+                e = arbre.body[0].value
+        except Exception:  # noqa: BLE001
+            e = None
     return nombre_d_operations(e) if e is not None else 99
 
 
@@ -378,6 +391,11 @@ def departager_traits(tr: list[dict], regle: str = REGLE) -> int | None:
         g = [k for k in ind if f(k)]
         ind = g or ind
 
+    sans_exc = regle.endswith("_sansexc")
+    if sans_exc:
+        # variante : sans le filtre des exceptions (MBPP train 827 : `sum([x[C] for x in list1])`, juste, lève IndexError sur 34 % des
+        # entrées tirées où la colonne C n'existe pas — la référence aussi)
+        regle = regle[:-len("_sansexc")]
     exc_d_abord = regle.endswith("_exc1")
     if exc_d_abord:
         # variante : les exceptions sur les entrées tirées AVANT la batterie (MBPP train 948 : la classe juste a 22 violations d'une
@@ -391,7 +409,7 @@ def departager_traits(tr: list[dict], regle: str = REGLE) -> int | None:
     if regle == "batterie":
         return ind[0]
     filtre(lambda k: not tr[k]["magique"])
-    if regle != "concours_sans_exceptions" and not exc_d_abord:
+    if regle != "concours_sans_exceptions" and not exc_d_abord and not sans_exc:
         me = min(tr[k]["exceptions"] for k in ind)
         filtre(lambda k: tr[k]["exceptions"] < me + EXCEPTIONS_ECART)
     classes: dict = defaultdict(list)
@@ -482,12 +500,17 @@ def concourir(tache: dict, bac, k_compositions: int = 5, k_effets: int = 5, k_co
 # ═══════════════════════════════ 4. le solveur ═══════════════════════════════
 
 def solveur_concours(T, budget: int = 10_000, temps_max: float = 90.0, k_compositions: int = 5, k_effets: int = 5,
-                     k_composes: int = 5, regle: str = REGLE, lignes: bool = False, entrees: int = ENTREES, **reglages_i2):
+                     k_composes: int = 5, regle: str = REGLE, lignes: bool = False, entrees: int = ENTREES, differer: bool = True,
+                     **reglages_i2):
     """Le solveur d'I5 (`lignes.solveur_i5` : la recherche d'I2, plus les gabarits de ligne si `lignes`) dont les programmes essayés AVANT
     la recherche sont ceux du concours. Sans accord : le gagnant est le seul proposé rendu à la recherche (elle l'essaie en premier et
     s'arrête) ; `essayes` est ramené au nombre de proposés essayés par le concours. Avec l'accord (`systeme.resoudre_avec_accord`, le bac
     est un `BacQuiContinue`) : les verts du concours sont déjà relevés par ce bac, rien n'est rendu à la recherche, qui continue jusqu'au
-    budget ; le choix final se fait par `departager` sur tous les verts (`moteur._concours` garde les proposés de la tâche)."""
+    budget ; le choix final se fait par `departager` sur tous les verts (`moteur._concours` garde les proposés de la tâche).
+    `differer` (sans l'accord) : un gagnant qui contredit la batterie d'I6 (au moins une violation sur les entrées tirées) n'est pas rendu
+    tout de suite ; la recherche d'I2 tourne avec le budget restant (budget − proposés) et, si elle ne trouve aucun vert, le gagnant est
+    rendu à la fin (`par` = « concours (réserve) »). Sur MBPP train (372 tâches, collecte du lot 2), 14 des 15 gagnants qui violent la
+    batterie sont faux au juge strict."""
     from code_sachable.lignes import solveur_i5
     R = dict(reglages_i2)
     R.pop("effets", None)
@@ -504,15 +527,35 @@ def solveur_concours(T, budget: int = 10_000, temps_max: float = 90.0, k_composi
             self.stats["verts du concours"] += len(c["verts"])
             if avec_accord or c["gagnant"] is None:
                 return []
+            g = next((x for x in c["details"] if x["rang_global"] == c["gagnant"]), None)
+            if differer and g is not None and g["violations"] > 0:
+                # le gagnant contredit la batterie : la recherche d'abord, avec le budget restant ; le gagnant en réserve
+                self._reserve = c["gagnant"]
+                self.stats["concours : gagnant en réserve"] += 1
+                self.budget = max(0, self._budget_total - len(c["proposes"]))
+                return []
             return [c["proposes"][c["gagnant"]]["corps"]]
 
         def resoudre(self, tache: dict, bac, tests_filtre: list[str], tests_caches: list[str] | None = None) -> dict:
             self._concours = None
-            r = super().resoudre(tache, bac, tests_filtre, tests_caches)
+            self._reserve = None
+            self._budget_total = self.budget
+            try:
+                r = super().resoudre(tache, bac, tests_filtre, tests_caches)
+            finally:
+                self.budget = self._budget_total
             c = self._concours or {}
             n = len(c.get("proposes") or [])
             from code_sachable.accord import BacQuiContinue
-            if not isinstance(bac, BacQuiContinue) and n:
+            if self._reserve is not None:
+                # la recherche a tourné avec le budget restant ; sans vert, le gagnant en réserve est rendu
+                r["essayes"] = (r.get("essayes") or 0) + n
+                if not r.get("resolu"):
+                    p = c["proposes"][self._reserve]
+                    r.update(resolu=True, programme=p["programme"], par="concours (réserve)", source=p["source"], fin="réserve")
+                else:
+                    r["par"] = "recherche (gagnant du concours en réserve)"
+            elif not isinstance(bac, BacQuiContinue) and n:
                 if c.get("gagnant") is not None and r.get("resolu") and r.get("essayes") == 1:
                     r["essayes"] = n                      # le gagnant : tous les proposés ont été essayés pour le choisir
                     r["par"] = "concours"
@@ -694,7 +737,7 @@ def relire_regles(chemin: Path, sources: tuple = ("compositions", "effets", "com
 
 
 def combiner(chemin_concours: Path, chemin_recherche: Path, sources: tuple = ("compositions", "effets", "composes"),
-             k: dict | None = None, regle: str = REGLE, cote: str | None = None) -> dict:
+             k: dict | None = None, regle: str = REGLE, cote: str | None = None, differer: bool = False, budget: int = 1000) -> dict:
     """Le concours devant la recherche d'I2, RECOMPOSÉ sans relancer la recherche (comme `compositions.combiner`) : si le concours a un vert
     (sources et rangs ≤ k), le vert rendu est son gagnant, au rang = nombre de proposés essayés ; sinon c'est le premier vert de la
     recherche, au rang r + (nombre de proposés). Borne prudente : la recherche relancée sauterait les programmes déjà essayés. Rend les
@@ -724,6 +767,15 @@ def combiner(chemin_concours: Path, chemin_recherche: Path, sources: tuple = ("c
             if p["source"] in sources and (not k or p["rang"] <= k.get(p["source"], 0)):
                 tr.append(dict(x, sources=[s_ for s_ in p["sources"] if s_ in sources]))
         j = departager_traits(tr, regle) if tr else None
+        if j is not None and differer and tr[j]["violations"] > 0:
+            # le report : la recherche d'abord (budget restant), le gagnant si elle ne trouve rien
+            if r.get("resolu") and r["essayes"] + n <= budget:
+                out_l[r["id"]] = {"resolu": True, "essayes": r["essayes"] + n, "juste_strict": bool(r.get("juste_strict")),
+                                  "par": "recherche", "programme": r.get("programme")}
+            else:
+                out_l[r["id"]] = {"resolu": True, "essayes": budget, "juste_strict": bool(tr[j].get("juste_strict")),
+                                  "par": "concours", "programme": c["proposes"][tr[j]["rang_global"]]["programme"]}
+            continue
         if j is not None:
             out_l[r["id"]] = {"resolu": True, "essayes": n, "juste_strict": bool(tr[j].get("juste_strict")), "par": "concours",
                               "programme": c["proposes"][tr[j]["rang_global"]]["programme"]}
@@ -777,11 +829,12 @@ def main() -> None:
     cb.add_argument("--k", default="compositions=5,effets=5,composes=5")
     cb.add_argument("--regle", default=REGLE)
     cb.add_argument("--cote", default=None)
+    cb.add_argument("--differer", action="store_true")
     a = vars(p.parse_args())
     if a["commande"] == "combiner":
         k = {x.split("=")[0]: int(x.split("=")[1]) for x in a["k"].split(",")} if a["k"] else None
-        print(json.dumps(combiner(Path(a["concours"]), Path(a["recherche"]), tuple(a["sources"].split(",")), k, a["regle"], a["cote"]),
-                         ensure_ascii=False, indent=1))
+        print(json.dumps(combiner(Path(a["concours"]), Path(a["recherche"]), tuple(a["sources"].split(",")), k, a["regle"], a["cote"],
+                                  a["differer"]), ensure_ascii=False, indent=1))
         return
     if a["commande"] == "collecter":
         a["ids"] = a["ids"].split(",") if a["ids"] else None
