@@ -18,8 +18,14 @@ Définitions, sur des cas réels.
 - **Les traits d'une classe** : les 43 de `departage.NOMS` (lot 3) et `NOMS_LOT4` : « indice_litt » (le plus petit des membres),
   « src_corps », « src_boucles » (un membre vient de cette source), « instr » (le plus petit nombre d'instructions des membres, borné à
   12), « instr_rel » (instr − le plus petit de la tâche, borné à 6), « seule_source_neuve » (la classe ne vient QUE des sources neuves).
-- **Le modèle** : comme au lot 3 (logit conditionnel pour le choix, régression logistique pour P(juste)), traits gardés `GARDER`,
-  contraintes de signe `NEGATIFS` ; fichier `data/raisonnement/lot4/departage.json`.
+- **Les deux modèles** (fichier `data/raisonnement/lot4/departage.json`) : comme au lot 3 (logit conditionnel pour le choix,
+  régression logistique pour P(juste)), contraintes de signe `NEGATIFS`. « anciennes » : les 14 traits du lot 3 et l'indice littéral
+  (`GARDER_ANCIENNES`), appris sur les classes des sources du lot 3 seules ; « complet » : tous (`GARDER`), appris sur toutes les classes.
+- **La priorité** (règle « appris4 ») : s'il existe un vert des sources du lot 3, le modèle « anciennes » choisit parmi ceux-là seuls ;
+  sinon le modèle « complet » choisit parmi les verts des sources neuves. Pourquoi : en validation croisée sur MBPP train, un seul score
+  sur toutes les classes (« appris4-ensemble ») rend 108 justes contre 111 pour la priorité et 111 pour la règle du lot 2 ; les sources
+  neuves gagnent surtout là où rien d'autre n'est vert. Avec `--corps` ou `--boucles`, un gagnant venu des seules sources neuves attend
+  en plus la recherche d'I2 (`concours.solveur_concours`, réserve) : une tâche où le lot 3 trouvait un vert garde ce vert.
 - **Les données** : les collectes du lot 3 sur la fabrique (telle quelle et à un exemple) et les collectes du lot 4 sur MBPP train
   (telle quelle et à un exemple) avec les sources « corps » et « boucles » (`departage.py collecter --jeu mbpp-train --k-corps 300
   --k-boucles 12 --dossier lot4`) ; à défaut des collectes du lot 4, celles du lot 3 sur MBPP train.
@@ -28,7 +34,7 @@ INTERFACE :
 - `traits_texte(tache, programme) -> {"indice_litt", "instructions"}` (appelé par `concours.traits` pour chaque vert).
 - `caracteristiques(tr) -> (classes, X)` (X dans l'ordre de `NOMS4`).
 - `choisir(tr, regle="appris4") -> (indice | None, P(juste))` (appelé par `departage.choisir` quand la règle commence par « appris4 ») ;
-  « appris4:<chemin> » lit un autre fichier de poids.
+  « appris4-ensemble » : un seul score sur tous les verts ; « appris4:<chemin> » lit un autre fichier de poids.
 - `entrainer(l2=1.0, plis=5, ecrire=True)` : validation croisée par tâche, puis le modèle final ; `comparer()` : lot 3 contre lot 4 sur les
   mêmes plis.
 - Ligne de commande : `python -m code_sachable.departage_lot4 entrainer` ; `… cas` (les contributions sur des cas écrits à la main).
@@ -55,8 +61,9 @@ MODELE = DONNEES / "departage.json"
 NOMS_LOT4 = ("indice_litt", "src_corps", "src_boucles", "instr", "instr_rel", "seule_source_neuve")
 NOMS4 = tuple(d3.NOMS) + NOMS_LOT4
 # les 14 traits retenus au lot 3, et ceux du lot 4
-GARDER = ("viol_rel", "vriche>0", "magique", "cst_rel", "exc_rel", "relu_rel", "cout_rel", "masse_rel", "freq_connu", "litt_ex",
-          "accord_rel", "type_ecart_rel", "un_ex*litt_ex", "un_ex*cst") + NOMS_LOT4
+GARDER_ANCIENNES = ("viol_rel", "vriche>0", "magique", "cst_rel", "exc_rel", "relu_rel", "cout_rel", "masse_rel", "freq_connu", "litt_ex",
+                    "accord_rel", "type_ecart_rel", "un_ex*litt_ex", "un_ex*cst", "indice_litt")
+GARDER = GARDER_ANCIENNES + tuple(n for n in NOMS_LOT4 if n != "indice_litt")
 NEGATIFS = ("litt_ex", "un_ex*litt_ex", "indice_litt")
 SOURCES_NEUVES = ("corps", "boucles")
 
@@ -117,15 +124,31 @@ def signes_de_constantes(programme: str) -> int:
                and isinstance(n.operand, ast.Constant) and type(n.operand.value) in (int, float))
 
 
+def cout_d_un_corps(programme: str) -> int:
+    """Le coût d'un corps de plusieurs instructions, comparable à celui d'une expression : les opérations de toutes ses instructions
+    (`compositions.nombre_d_operations`) plus une par instruction au-delà de la première. Le coût du lot 2 vaut 99 pour tout corps qui
+    n'est pas `return E` (après réduction) : `acc = 0` / `for v in L:` / `acc += v * v` / `return acc` → 99 au lot 2, 1 + 3 = 4 ici."""
+    from code_sachable.compositions import nombre_d_operations
+    try:
+        arbre = ast.parse(programme)
+    except SyntaxError:
+        return 99
+    f = next((n for n in arbre.body if isinstance(n, ast.FunctionDef)), None)
+    if f is None:
+        return 99
+    corps = [st for st in f.body if not isinstance(st, (ast.Import, ast.ImportFrom))]
+    return nombre_d_operations(ast.Module(body=corps, type_ignores=[])) + max(0, nombre_d_instructions(programme) - 1)
+
+
 def traits_texte(tache: dict, programme: str) -> dict:
     return {"indice_litt": indice_litteral(tache.get("enonce", ""), programme), "instructions": nombre_d_instructions(programme),
-            "signes": signes_de_constantes(programme)}
+            "signes": signes_de_constantes(programme), "cout_corps": cout_d_un_corps(programme)}
 
 
 def completer(ligne: dict) -> dict:
     """Une ligne collectée sans les traits de texte du lot 4 : ils sont calculés sur le programme de chaque vert."""
     for x in ligne.get("details") or []:
-        if "indice_litt" not in x:
+        if "cout_corps" not in x:
             p = ligne["proposes"][x["rang_global"]]["programme"]
             x.update(traits_texte({"enonce": ligne.get("enonce") or ""}, p))
     return ligne
@@ -134,7 +157,7 @@ def completer(ligne: dict) -> dict:
 def caracteristiques(tr: list[dict]) -> tuple[list[list[int]], list[list[float]]]:
     """Les traits du lot 3 calculés avec le coût corrigé (un signe moins sur une constante n'est pas une opération : `x[-1]` coûte
     autant que `x[2]`), puis ceux du lot 4 (`NOMS_LOT4`)."""
-    tr = [dict(x, cout=max(0, x["cout"] - x.get("signes", 0)) if x["cout"] < 99 else x["cout"]) for x in tr]
+    tr = [dict(x, cout=max(0, x["cout"] - x.get("signes", 0)) if x["cout"] < 99 else min(x.get("cout_corps", 99), 99)) for x in tr]
     cl, X = d3.caracteristiques(tr)
     extra = []
     for ks in cl:
@@ -161,18 +184,31 @@ def charger(chemin: Path | str | None = None) -> dict | None:
     return _MODELES[str(chemin)]
 
 
+def _score(m: dict, tr: list[dict]) -> tuple[int, float]:
+    cl, X = caracteristiques(tr)
+    s, p = d3.scores(m, X)
+    i = max(range(len(cl)), key=lambda c: (s[c], -cl[c][0]))
+    return min(cl[i], key=lambda k: (tr[k]["noeuds"], k)), p[i]
+
+
 def choisir(tr: list[dict], regle: str = "appris4") -> tuple[int | None, float]:
-    """(indice dans `tr` du vert rendu, P(juste) de sa classe) ; sans modèle écrit : le score du lot 3."""
+    """(indice dans `tr` du vert rendu, P(juste) de sa classe).
+    « appris4 » (la PRIORITÉ) : s'il y a un vert des sources du lot 3 (compositions, effets, composés, recherche), le modèle « anciennes »
+    (les 14 traits du lot 3 et l'indice littéral, contrainte de signe, signe moins gratuit, appris sur les classes de ces sources seules)
+    choisit parmi eux seuls ; sinon le modèle « complet » (tous les traits, dont ceux des sources neuves) choisit parmi les verts des
+    sources neuves. « appris4-ensemble » : le modèle « complet » sur tous les verts. Sans modèle écrit : le score du lot 3.
+    « …:<chemin> » : un autre fichier de poids."""
     if not tr:
         return None, 0.0
     m = charger(regle.split(":", 1)[1] if ":" in regle else None)
     if m is None:
         return d3.choisir(tr, "appris")
-    cl, X = caracteristiques(tr)
-    s, p = d3.scores(m, X)
-    i = max(range(len(cl)), key=lambda c: (s[c], -cl[c][0]))
-    k = min(cl[i], key=lambda k: (tr[k]["noeuds"], k))
-    return k, p[i]
+    if not regle.split(":", 1)[0].endswith("-ensemble"):
+        vieux = [k for k, x in enumerate(tr) if not set(x["sources"]) <= set(SOURCES_NEUVES)]
+        if vieux:
+            k, p = _score(m["anciennes"], [tr[k] for k in vieux])
+            return vieux[k], p
+    return _score(m["complet"], tr)
 
 
 def ajuster(taches: list[dict], l2: float = 1.0, iterations: int = 600, garder: tuple = GARDER, negatifs: tuple = NEGATIFS) -> dict:
@@ -290,10 +326,11 @@ def evaluer(lignes: list[dict], modele_par_ligne, sans_neuves: bool = False) -> 
                 o["score du lot 3 (sources du lot 3)"] += bool(vieux[cl3[c3][0]]["juste_strict"])
         m = modele_par_ligne(i)
         if m is not None:
-            cl, X = caracteristiques(tr)
-            s, _ = d3.scores(m, X)
-            c = max(range(len(cl)), key=lambda c: (s[c], -cl[c][0]))
-            ja = bool(tr[cl[c][0]]["juste_strict"])
+            _MODELES["__pli__"] = m
+            k, _ = choisir(tr, "appris4:__pli__")
+            ja = bool(tr[k]["juste_strict"])
+            ke, _ = choisir(tr, "appris4-ensemble:__pli__")
+            o["score du lot 4, ensemble"] += bool(tr[ke]["juste_strict"])
             o["score du lot 4"] += ja
             o["score du lot 4 : faux"] += not ja
             jr = bool(tr[j]["juste_strict"])
@@ -304,13 +341,25 @@ def evaluer(lignes: list[dict], modele_par_ligne, sans_neuves: bool = False) -> 
 
 
 def entrainer(l2: float = 1.0, plis: int = 5, ecrire: bool = True, garder: tuple = GARDER, negatifs: tuple = NEGATIFS) -> dict:
+    """Les deux modèles (voir `choisir`) : « anciennes » sur les classes des sources du lot 3 seules, « complet » sur toutes ; validation
+    croisée par tâche (plis du lot 3), puis les modèles finaux, écrits dans `MODELE`."""
     lignes = lignes_d_entrainement()
     pli = d3._plis([r["id"] for r in lignes], plis)
-    exemples = [_exemple(d3.verts_retenus(r, _k_retenus(r))) for r in lignes]
-    modeles = [ajuster([e for e, p in zip(exemples, pli) if e is not None and p != f], l2=l2, garder=garder, negatifs=negatifs)
-               for f in range(plis)]
+    exemples, exemples_a = [], []
+    for r in lignes:
+        tr = d3.verts_retenus(r, _k_retenus(r))
+        exemples.append(_exemple(tr))
+        exemples_a.append(_exemple([x for x in tr if not set(x["sources"]) <= set(SOURCES_NEUVES)]))
+
+    def deux(f):
+        return {"anciennes": ajuster([e for e, p in zip(exemples_a, pli) if e is not None and p != f], l2=l2,
+                                     garder=GARDER_ANCIENNES, negatifs=negatifs),
+                "complet": ajuster([e for e, p in zip(exemples, pli) if e is not None and p != f], l2=l2, garder=garder,
+                                   negatifs=negatifs)}
+
+    modeles = [deux(f) for f in range(plis)]
     cv = evaluer(lignes, lambda i: modeles[pli[i]])
-    final = ajuster([e for e in exemples if e is not None], l2=l2, garder=garder, negatifs=negatifs)
+    final = deux(-1)
     final["validation croisée"] = cv
     final["collectes"] = sorted({r["_collecte"] for r in lignes})
     if ecrire:
@@ -339,8 +388,9 @@ def cas_272() -> dict:
     m4 = charger()
     if m4 is not None:
         cl, X = caracteristiques(tr)
-        out["lot 4"] = dict(zip(["x[2]", "x[-1]"], [round(v, 3) for v in d3.scores(m4, X)[0]]))
-        out["poids lot 4 (litt_ex, un_ex*litt_ex, indice_litt)"] = [round(m4["poids_choix"][NOMS4.index(n)], 3) for n in NEGATIFS]
+        a = m4["anciennes"]
+        out["lot 4"] = dict(zip(["x[2]", "x[-1]"], [round(v, 3) for v in d3.scores(a, X)[0]]))
+        out["poids lot 4 (litt_ex, un_ex*litt_ex, indice_litt)"] = [round(a["poids_choix"][NOMS4.index(n)], 3) for n in NEGATIFS]
     return out
 
 
@@ -357,7 +407,8 @@ def main() -> None:
     if a.commande == "entrainer":
         r = entrainer(l2=a.l2, ecrire=not a.sans_ecrire, negatifs=() if a.sans_contrainte else NEGATIFS)
         print(json.dumps({"validation croisée": r["validation croisée"],
-                          "poids": {n: round(w, 3) for n, w in zip(NOMS4, r["poids_choix"]) if w}}, ensure_ascii=False, indent=1))
+                          "poids": {nom: {n: round(w, 3) for n, w in zip(NOMS4, r[nom]["poids_choix"]) if w}
+                                    for nom in ("anciennes", "complet")}}, ensure_ascii=False, indent=1))
     else:
         print(json.dumps(cas_272(), ensure_ascii=False, indent=1))
 

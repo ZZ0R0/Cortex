@@ -127,3 +127,20 @@ def test_raisonnement_lot4_systeme_options():
     assert S.PIECES["corps"] == "code_sachable.corps" and S.PIECES["boucles"] == "code_sachable.boucles"
     from code_sachable import concours as co
     assert co.SOURCES.index("corps") < co.SOURCES.index("recherche")
+
+
+def test_raisonnement_lot4_priorite():
+    """« appris4 » : un vert des sources du lot 3 passe devant un vert des sources neuves ; sans lui, le vert des corps est rendu."""
+    from code_sachable import departage_lot4 as D
+    if D.charger() is None:
+        pytest.skip("modèle du lot 4 non écrit (`python -m code_sachable.departage_lot4 entrainer`)")
+    base = {"violations": 0, "type_ok": True, "magique": False, "exceptions": 0.0, "frequence": (0, 0, 0), "ordre": 1, "noeuds": 5,
+            "relecteur": 0, "vriches": 0, "exc_coh": 0.0, "coherentes": 10, "invariance": 0, "accord": 0.5, "n_tests": 3,
+            "type_ecart": 0.0, "instructions": 1, "signes": 0, "indice_litt": 0, "constantes": 0, "litt_exemple": 0, "cout_corps": 3}
+    a = dict(base, classe="a", sources=["compositions"], cout=2, rang_global=0)
+    b = dict(base, classe="b", sources=["corps"], cout=99, cout_corps=4, instructions=3, rang_global=1)
+    assert D.choisir([a, b])[0] == 0
+    assert D.choisir([b])[0] == 0
+    # le cas MBPP 272 de la passe du lot 3, écrit à la main : `x[-1]` passe devant `x[2]` avec le modèle du lot 4
+    c = D.cas_272()
+    assert c["lot 4"]["x[-1]"] > c["lot 4"]["x[2]"]

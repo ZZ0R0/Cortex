@@ -608,9 +608,21 @@ def solveur_concours(T, budget: int = 10_000, temps_max: float = 90.0, k_composi
                     bac.acceptes.add(c["proposes"][c["gagnant"]]["programme"])
             self.stats["proposés du concours"] += len(c["proposes"])
             self.stats["verts du concours"] += len(c["verts"])
+            if (k_corps or k_boucles) and not avec_accord and c["gagnant"] is None:
+                # lot 4 : les candidats criblés des corps et des boucles sont pris sur le budget de la recherche qui suit (sinon un vert
+                # de la recherche au rang 900 serait compté au rang 900 + 300 et sortirait du budget de 1 000)
+                self.budget = max(0, self._budget_total - c.get("essayes", len(c["proposes"])))
             if avec_accord or c["gagnant"] is None:
                 return []
             g = next((x for x in c["details"] if x["rang_global"] == c["gagnant"]), None)
+            if (k_corps or k_boucles) and g is not None and set(g["sources"]) <= {"corps", "boucles"}:
+                # lot 4 : un gagnant venu SEULEMENT des sources neuves (corps, boucles) attend la recherche d'I2, qui tourne avec le
+                # budget restant ; il n'est rendu que si elle ne trouve aucun vert (sur MBPP train, 25 tâches n'avaient de vert que par la
+                # recherche : 9 justes par elle, 7 par les sources neuves) — les tâches où le lot 3 avait un vert gardent son vert
+                self._reserve = c["gagnant"]
+                self.stats["concours : gagnant des sources neuves en réserve"] += 1
+                self.budget = max(0, self._budget_total - c.get("essayes", len(c["proposes"])))
+                return []
             if differer and g is not None and g["violations"] > 0:
                 # le gagnant contredit la batterie : la recherche d'abord, avec le budget restant ; le gagnant en réserve
                 self._reserve = c["gagnant"]

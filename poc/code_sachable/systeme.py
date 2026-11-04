@@ -56,6 +56,17 @@ Les options (chacune branche une pièce ; elles se combinent) :
 - `--base-composes <chemin>` (lot 3) : la base des composés lue par `--composes` (défaut `lot2/composes.rkyv` ; le contrôle de recopie
   prend `lot2/composes-sans-mbpp.rkyv`). `--base-compositions <chemin | aucune>` (lot 3) : la table des compositions justes de MBPP train
   d'I5 (`compositions.rkyv`) ; « aucune » = table vide (le contrôle de recopie : aucune connaissance tirée des références de MBPP train).
+- Lot 4 (4 novembre 2026), avec `--concours` :
+  `--corps K` (`corps.py`) : les corps ENTIERS des fonctions d'entraînement dont l'énoncé ressemble (calque `lot4/corps.rkyv`), adaptés
+  aux paramètres de la tâche, tels quels ou avec une feuille changée (opérateur, entier, méthode, natif), K candidats criblés sur les
+  assertions visibles ; leurs verts entrent au concours (source « corps »). MBPP train 682 (« multiply two lists using map and
+  lambda ») : le corps de 618 (« divide two lists… ») avec `/` → `*`. `--corps-sources corpus,fabrique` : sans les corps de MBPP train
+  (contrôle de recopie).
+  `--boucles K` (`boucles.py`) : des boucles à trous (« filtre », « ajout », « somme des tours », « recherche », « pli »…) dont chaque
+  trou est rempli contre les valeurs intermédiaires déduites de la sortie, tour par tour ; K verts gardés (source « boucles »).
+  `--departage appris4` (`departage_lot4.py`, poids `data/raisonnement/lot4/departage.json`) : le score du lot 3 avec la contrainte
+  de signe sur le littéral d'exemple, l'indice littéral, le signe moins d'une constante qui ne coûte plus une opération, et les traits
+  des sources neuves.
 Une pièce dont le module manque lève `PieceAbsente` avec son nom.
 
 Commandes (depuis `poc/`) :
@@ -286,10 +297,15 @@ def moteur_concours(T, o: dict, budget: int, temps: float, reglages: dict):
 
     lot3 = {}
     if o.get("departage"):
-        if o["departage"] != "appris" and not o["departage"].startswith("appris:") and o["departage"] not in co.REGLES:
+        if o["departage"] not in ("appris", "appris4") and not o["departage"].startswith(("appris:", "appris4:")) \
+                and o["departage"] not in co.REGLES:
             raise PieceAbsente(f"règle de départage inconnue : {o['departage']}")
         lot3["regle"] = o["departage"]
-        if o["departage"].startswith("appris"):
+        if o["departage"].startswith("appris4"):
+            from code_sachable import departage_lot4
+            if departage_lot4.charger(o["departage"].split(":", 1)[1] if ":" in o["departage"] else None) is None:
+                raise PieceAbsente(f"modèle du départage du lot 4 absent : {departage_lot4.MODELE}")
+        elif o["departage"].startswith("appris"):
             from code_sachable import departage
             if departage.charger(o["departage"].split(":", 1)[1] if ":" in o["departage"] else None) is None:
                 raise PieceAbsente(f"modèle du départage appris absent : {departage.MODELE}")
