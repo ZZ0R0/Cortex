@@ -701,6 +701,12 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    bruit ; MBPP 502 corrigé d'un écart de 0,01), + refus 96 avec verts faux 137 → 103 (35 sans réponse dont 34 étaient faux) ; contrôle de
    recopie 94. **HumanEval : 7 → 11 justes stricts (4 gagnées, 0 perdue), verts faux 30 → 21** — le transport hors de MBPP fonctionne.
    Défaut trouvé : le trait « littéral d'exemple » a un poids appris positif (MBPP 272 `x[2]` choisi contre `x[-1]`).
+   **P3-d fait (4 novembre ; `2026-11-03-plan-intelligence-p3d-volume.md`, PLAN-REFLEXION §30 ; modèle `pilote-trous-p3d-g2m-2m-4e.pt`)** :
+   2 612 845 trous neufs de rang 8 à 30 (côté train, sans fuite), 1 M de démonstrations en plus ; arbre identique dev / test : 1 M × 2 32,3 /
+   27,3 ; 1 M × 4 33,6 / 28,7 ; 2 M × 2 33,5 / 28,5 ; **2 M × 4 35,7 / 31,3** (squelette 57,2 / 54,9) — à calcul égal, le second million vaut
+   deux passes de plus sur le premier ; ~+1,7 point par doublement du calcul, pas de plateau ni de par cœur. Commits, bon endroit donné : Cortex
+   185 / 6 941 valeurs produites (P3-c 172), CommitPackFT 107 / 2 651 (86) — le transfert reste petit (chaînes et noms neufs). Restent : 1 M × 8
+   (diversité à calcul égal), de nouvelles fonctions (2,6 M lignes de paquets non ingérés).
    **À FAIRE, liste tenue par l'assistant (3 novembre)** : (1) C6, la boucle d'auto-amélioration (décidée, PLAN-CODE-CONTRAINTES), dès que
    C4c rend la main ; (2) installer dans le `.venv` le module takalaya D155–D175 (construit, non installé) à un point où rien ne lit les
    bases, puis pytest et banc 28 559 ; (3) brancher les lectures D160–D175 dans les tuteurs (rapport `2026-11-03-takalaya-lectures-tuteurs.md`
