@@ -5,9 +5,19 @@ Agent : assemblage (Opus). Code neuf : `poc/code_sachable/systeme.py` ; test : `
 (`recherche_valeurs.py`, `recherche_blocs.py`, `effets.py`, `abstractions.py`, `accord.py`, `compositions.py`, `lignes.py`, `boucle.py`,
 `juge_strict.py`) : `systeme.py` les importe.
 
-État : lanceur écrit, fumées faites ; **la passe unique de tests attend que toutes les pièces soient marquées « PRÊT POUR LA PASSE »**
-(changement de méthode décidé par l'utilisateur à 20 h 45 : d'abord tout concevoir, puis une seule passe de tests ; l'échéance de minuit
-est levée). Aucune mesure sur MBPP test n'a été lancée par ce pas.
+État : **fait** — lanceur, fumées, puis la passe unique de tests (décision de l'utilisateur à 20 h 45 : d'abord tout concevoir, puis une
+seule passe de tests ; l'échéance de minuit est levée), lancée à 23 h 11 quand la dernière pièce (C6) a été marquée « PRÊT POUR LA
+PASSE », finie le 4 novembre à 03 h 40.
+
+**Chiffres bruts** (les termes sont définis aux §0 à §4). MBPP test, 499 tâches, protocole A, 1 000 programmes et 90 s par tâche, juge
+strict de C4c, vert choisi par l'accord d'I6 (entre parenthèses : le premier vert de la même recherche, sans l'accord) :
+- base (recherche par les valeurs d'I2) : **48 (46)** ; ancien juge 55 (54) ; strict corrigé par la lecture 52 (50) ;
+- **meilleure pièce seule : les compositions d'effets d'I5, 75 (74)** ; ancien juge 94 (93) ; lecture 80 (78) ;
+- meilleure combinaison retenue sur la validation (B : I3 + suite d'I2 + gabarits de ligne d'I5 + compositions d'I5 + I7 + accord) :
+  **75 (75)** ; ancien juge 97 (95) ; lecture 80 (79) ; 2,4 fois le temps des compositions seules ;
+- les autres pièces seules ajoutées à la base : I1 59 (60), gabarits de ligne 50 (47), fonctions apprises d'I3 48 (46), suite d'I2 48
+  (46), I7 46 (44) ; le moteur à réseau de C6, sur le processeur : 29 ;
+- HumanEval (70 tâches à exemples), juge strict : base 6, compositions 9, combinaison B 9.
 
 ## 0. De quoi il s'agit
 
@@ -46,8 +56,7 @@ une liste de tâches dont la lecture humaine a corrigé le juge strict). Chaque 
 3. **`--blocs`** (suite d'I2, `recherche_blocs.py`) : un autre moteur, sous-classe du premier — les valeurs aussi à l'intérieur d'une
    boucle dont le corps est encore partiel (`v1 = []` / `for v2 in nums:` / `v1.append(v2 * v2)` → `v1` = `[1, 4, 9]` pour `nums = [1, 2,
    3]`), et la valeur d'un `return` dont il ne manque que des mots-clés (`return sorted(M, key=⟨?⟩)` exécuté comme `sorted(M)`).
-4. **`--lignes`, `--compositions K`** (I5, `lignes.py`, `compositions.py` ; non poussés à l'heure de ce rapport, branchés sur leur
-   interface documentée) : par le solveur d'I5 (`lignes.solveur_i5`). `--lignes` : au trou d'instruction, des **gabarits de ligne**
+4. **`--lignes`, `--compositions K`** (I5, `lignes.py`, `compositions.py`) : par le solveur d'I5 (`lignes.solveur_i5`). `--lignes` : au trou d'instruction, des **gabarits de ligne**
    (une instruction entière déjà vue dans les solutions d'entraînement, dont les choix de structure sont fixés et les noms laissés en
    trous : `for ⟨cible⟩ in range(1, ⟨nom⟩ + 1): ⟨nom⟩.append(⟨nom⟩)`) sont offerts à côté des formes. `--compositions K` : les K
    premières expressions de 1 à 3 opérations qui rendent les sorties attendues (MBPP 112 → `return (diameter + height) * 2`) sont
@@ -56,9 +65,11 @@ une liste de tâches dont la lecture humaine a corrigé le juge strict). Chaque 
    classe d'I5 se pose sur le moteur des blocs.
 5. **`--accord`** (I6, `accord.py`) : la recherche ne s'arrête plus au premier vert ; derrière l'enveloppe `BacQuiContinue` d'I6, chaque
    vert est relevé puis rendu « rouge » à la recherche, qui continue jusqu'au budget dans le même ordre. Les verts sont exécutés sur ~110
-   entrées tirées sans la référence ; ils sont groupés par comportement (mêmes sorties partout) ; le groupe retenu est celui qui a le plus
-   de variantes d'écriture distinctes, puis celui dont un programme emploie le plus de mots de l'énoncé, puis le plus tôt trouvé ; dans le
-   groupe, le programme le plus simple (règle `accord_formes_relecteur`, la règle par défaut d'I6). Le choix est refait à chaque budget
+   entrées tirées sans la référence. Règle par défaut d'I6 (« batterie », depuis 79f378b) : d'abord, seuls restent les verts qui
+   contredisent le moins une **batterie** d'assertions écrites par le système depuis l'énoncé et les trois tests (type de la sortie,
+   permutation, ordre croissant, sans doublon, minimum / maximum…) ; puis les verts sont groupés par comportement (mêmes sorties partout) ;
+   le groupe retenu est celui qui a le plus de variantes d'écriture distinctes, puis celui dont un programme emploie le plus de mots de
+   l'énoncé, puis le plus tôt trouvé ; dans le groupe, le programme le plus simple. Le choix est refait à chaque budget
    (10, 100, 1 000) parmi les verts trouvés jusque-là. Parce que l'ordre de la recherche est le même jusqu'au premier vert, **une mesure
    avec `--accord` donne aussi la colonne « premier vert » = la même composition sans l'accord** : la passe n'a pas à mesurer deux fois.
    Deux réglages de l'assemblage : (a) l'enveloppe d'I6 telle quelle gardait pour elle l'écriture `bac.delai = 0,2 s` de la recherche par
@@ -68,6 +79,9 @@ une liste de tâches dont la lecture humaine a corrigé le juge strict). Chaque 
    log p_tuteur + 1 · log p_réseau du marcheur) est un AUTRE moteur, qui n'exécute aucun début de programme ; rien d'I2 ne s'y pose, et
    `--effets`, `--blocs`, `--compositions`, `--accord` y sont refusés. Seul `--appris` s'y branche (par `boucle._environnement_et_tuteurs`).
    Le réseau tourne sur le processeur (consigne commune : pas de carte graphique ; C6 passait par la carte).
+7. **`--verif-lignes`** (I7, `verif_lignes.py`) : chaque ligne exécutée est notée aussi par l'accord entre la valeur qu'elle produit et
+   les propriétés qu'une ligne à cette place devrait produire (« même longueur que l'entrée », « liste »…, prédites par une table apprise
+   sur les valeurs ligne par ligne des références d'entraînement) ; posée par `verif_lignes.brancher`, en dernier, devant toute autre classe.
 
 Un `MemoryError` sur une tâche (C6 l'a vu vers la 260ᵉ tâche : les caches des tuteurs grossissent dans un même processus) vide les caches
 connus du moteur et refait la tâche une fois.
@@ -147,8 +161,11 @@ validation qui change ici).
   justes que la base (les gabarits de ligne en perdent 2 à 10 programmes, aucun à 100 et 1 000).
 - **L'accord d'I6 ne change aucun choix sur la validation** : sa colonne est égale à celle du premier vert sur les 7 lignes. Il coûte
   ~30 % de calcul (toutes les tâches vont jusqu'au budget).
-- Application de la règle fixée d'avance (§4) : aucune pièce n'est sous la base à 1 000 programmes, ni à 100 ; toutes entrent, l'accord
-  aussi (égal). Deux combinaisons sont mesurées sur la validation : A = toutes les pièces ; B = toutes sauf I1, parce que dans le solveur
+- **La règle de choix, écrite au rapport avant de voir ces chiffres** : une pièce entre dans la combinaison si, sur la validation, ses
+  justes stricts à 1 000 programmes ne sont pas sous ceux de la base, et à égalité si ses justes à 100 programmes ne le sont pas non plus ;
+  l'accord entre si sa colonne bat ou égale celle du premier vert. Avec 90 tâches et ~7 justes, un écart d'une tâche est du bruit : la
+  règle écarte seulement une pièce qui perd. Appliquée : aucune pièce n'est sous la base à 1 000 programmes, ni à 100 ; toutes entrent,
+  l'accord aussi (égal). Deux combinaisons sont mesurées sur la validation : A = toutes les pièces ; B = toutes sauf I1, parce que dans le solveur
   d'I5 les propositions d'I1 sont essayées AVANT les compositions et que la fumée « tout » a perdu MBPP 518 par là (§2).
 
 | combinaison (avec `--accord`) | verts à 10 / 100 / 1 000 | justes stricts à 10 / 100 / 1 000 | premier vert : justes stricts | ancien juge | s par tâche (médiane) |
@@ -169,27 +186,147 @@ validation qui change ici).
   strict (ceux de la base plus MBPP 567), le même chiffre que C6 sur la carte. Il est mesuré sur MBPP test (à part, 4 ouvriers, lancé à
   00 h 23) comme pièce seule ; ce n'est pas une option posée sur la base (autre moteur), il n'entre dans aucune combinaison.
 
-## 4. La passe unique : le plan
+## 4. La passe unique : MBPP test entier (499 tâches, protocole A, 1 000 programmes, 90 s par tâche)
 
-Ce qui la déclenche : toutes les pièces marquées « PRÊT POUR LA PASSE » dans leur rapport et poussées (I2 et sa suite : prêtes ; I5
-lignes et compositions — conception changée par l'utilisateur à 20 h 45 : gabarits et nœuds coopèrent, compositions par les nœuds composés
-de takalaya —, I6 accord, I7 vérification ligne par ligne (`verif_lignes.py`, option `--verif-lignes`, branchée par `verif_lignes.brancher`), C6
-marcheur réentraîné sur toutes les références connues ; état à 22 h 40 : I5, I6, I7 marqués prêts entre 21 h 40 et 22 h 05 et fumés, C6 en attente). Bornes communes : 1 000 programmes par tâche, 90 s par
-tâche, 2 ouvriers par mesure, deux mesures à la fois (4 processus de calcul), lancées seulement si `free -m` montre ≥ 16 Go disponibles
-(`paires.sh` dans le dossier de travail du pas).
+Heures : 00 h 23 → 03 h 20 (le 4 novembre). Neuf mesures, chacune à 4 ouvriers, trois ou quatre à la fois (16 processus de calcul au
+plus ; aux relevés, 23 à 31 Go de mémoire disponibles) : combinaison B, base et compositions lancées ensemble (00 h 27 – 00 h 29), puis I1, I7,
+gabarits de ligne, suite d'I2, I3 au fur et à mesure des places libres ; le moteur à réseau de C6 à part, 00 h 23 → 03 h 19. Aucune
+tâche de MBPP test n'a servi au réglage : le choix de B, et de toutes les options, est celui de la validation (§3).
 
-1. **Réglage sur MBPP validation (90 tâches)** : base, et chaque pièce seule ajoutée à la base (`--effets 5`, `--appris`, `--blocs`,
-   `--lignes`, `--compositions 5`, `--verif-lignes`), toutes avec `--accord` — chaque mesure donne ainsi la pièce sans l'accord (colonne « premier vert »)
-   et la pièce avec l'accord ; plus le moteur à réseau de C6 avec son dernier marcheur. **Règle de choix, fixée avant de voir les
-   chiffres** : une pièce entre dans la combinaison si, sur la validation, ses justes stricts à 1 000 programmes ne sont pas sous ceux de
-   la base ; à égalité, si ses justes stricts à 100 programmes ne le sont pas non plus. L'accord entre si sa colonne bat ou égale la
-   colonne « premier vert » de la même mesure. La validation n'a que 90 tâches et ~7 justes : un écart d'une tâche est du bruit, la règle
-   le dit — elle écarte seulement une pièce qui perd.
-2. **MBPP test entier (499 tâches, protocole A)**, dans la même passe et deux par deux : base (+ accord), chaque pièce seule ajoutée à la
-   base (+ accord), la meilleure combinaison (+ accord) ; juge strict, ancien juge, strict corrigé par la lecture.
-3. **HumanEval** (70 tâches à exemples) en contrôle : base et meilleure combinaison.
+Lecture de la ligne « + compositions » : 208 tâches ont un vert dans les 1 000 premiers programmes ; le vert choisi par l'accord est
+juste au juge strict pour 75 (70 dès les 10 premiers programmes) ; le premier vert, sans l'accord, l'est pour 74 ; la base a 48.
 
-Coût estimé (fumées : 10 à 15 s de calcul par tâche) : ~1 h 15 au mur par paire de mesures sur MBPP test, ~4 h pour les 7 mesures du
-point 2. Le moteur à réseau de C6 sur le processeur est ~5 fois plus lent (fumée : §2) : sur MBPP test, ~5 h à lui seul ; il n'est prévu
-que sur la validation, sauf décision contraire (son meilleur chiffre, mesuré par C6 sur MBPP test avant le changement de méthode : 35
-justes stricts à 1 000 programmes, sous la base, 46).
+| système (tous avec `--accord` sauf C6) | verts à 10 / 100 / 1 000 | justes stricts à 10 / 100 / 1 000 (accord) | premier vert : justes stricts | strict corrigé par la lecture (accord / premier) | ancien juge (accord / premier) | s par tâche (médiane) | calcul total (s) |
+|---|---|---|---|---|---|---|---|
+| base (I2) | 19 / 51 / 93 | 15 / 28 / **48** | 14 / 27 / 46 | 52 / 50 | 55 / 54 | 9,5 | 9 421 |
+| + `--effets 5` (I1) | 62 / 83 / 116 | 38 / 45 / **59** | 38 / 45 / 60 | 64 / 65 | 69 / 71 | 10,5 | 9 892 |
+| + `--appris` (I3) | 19 / 51 / 92 | 15 / 28 / **48** | 14 / 27 / 46 | 52 / 50 | 55 / 54 | 11,6 | 10 247 |
+| + `--blocs` (suite d'I2) | 20 / 50 / 93 | 15 / 27 / **48** | 14 / 26 / 46 | 52 / 50 | 55 / 54 | 11,5 | 11 801 |
+| + `--lignes` (I5) | 24 / 50 / 92 | 18 / 29 / **50** | 17 / 28 / 47 | 54 / 51 | 58 / 57 | 13,3 | 12 525 |
+| + `--compositions 5` (I5) | 184 / 194 / 208 | 70 / 73 / **75** | 72 / 74 / 74 | 80 / 78 | 94 / 93 | 12,0 | 10 466 |
+| + `--verif-lignes` (I7) | 19 / 53 / 89 | 15 / 30 / **46** | 14 / 29 / 44 | 50 / 48 | 53 / 52 | 12,6 | 14 579 |
+| **combinaison B** (I3 + blocs + lignes + compositions + I7) | 184 / 194 / 206 | 71 / 73 / **75** | 72 / 74 / 75 | 80 / 79 | 97 / 95 | 29,0 | 22 102 |
+| moteur à réseau de C6 (processeur, sans accord) | 15 / 38 / 57 | 9 / 22 / **29** | — | 34 | 35 | 90,4 | 41 797 |
+
+- **La base est reproduite** : premier vert 14 / 27 / 46 justes stricts à 10 / 100 / 1 000 programmes, les chiffres d'I2 (14 / 27 / 46,
+  mesurés à 10 000 programmes et lus à 1 000, autre jour, autre charge).
+- **Les compositions d'I5 font +27 justes stricts sur la base (48 → 75), +26 à l'ancien juge, +28 au strict corrigé par la lecture.**
+  31 tâches gagnées, 4 perdues (§5.2). Des 32 tâches que B gagne sur la base, 30 sont aussi gagnées par les compositions seules.
+- **La combinaison B n'ajoute rien aux compositions seules au juge strict** (75 = 75 ; 2 gagnées, MBPP 191 et 234, 2 perdues, MBPP 95 et
+  418), +3 à l'ancien juge, pour 2,1 fois le calcul (22 102 s contre 10 466). Le meilleur système mesuré est donc, à égalité, B ou les
+  compositions seules ; à coût égal, **les compositions seules**.
+- I1 seul : +11 (48 → 59). Ses 13 gains sont des appels de bibliothèque du premier programme (`math.degrees(radian)`, MBPP 214 ;
+  `heapq.nlargest(n, list1)`, MBPP 232 ; `collections.Counter(str1)`, MBPP 332 ; `statistics.mode(nums)`, MBPP 362). 14 justes d'I1 ne sont
+  pas dans ceux des compositions : la réunion des justes des compositions et d'I1 compte 89 tâches. Ce n'est PAS un système mesuré (il
+  faudrait savoir, sans la référence, lequel des deux croire) ; c'est ce que la combinaison A a perdu en essayant I1 d'abord sur la
+  validation (§3) — l'ordre « compositions d'abord, puis I1 » n'a pas été mesuré.
+- Gabarits de ligne : +2 (48 → 50 ; 3 gagnées dont MBPP 341 `v1 = sorted(s)` / `v2 = tuple(v1)` / `return v2`, 1 perdue, MBPP 171). I3 :
+  48 (MBPP 447 gagnée par `appris_91_list(3, nums)`, MBPP 230 perdue). Suite d'I2 : 48, les mêmes tâches que la base. I7 : 46 (−2 : MBPP 106
+  et 168, trouvées par la base aux 571ᵉ et 153ᵉ programmes, plus atteintes : la recherche est 33 % plus lente et range autrement).
+- **L'accord d'I6** : +2 sur la base (46 → 48 : MBPP 12 et 404, §5.1), +1 sur les compositions (74 → 75, mais par 8 gagnées et 7 perdues),
+  0 sur B, −1 sur I1 (60 → 59). Avec les compositions, les verts sont nombreux (208 tâches à vert, dont 133 où le vert rendu est faux) et le
+  critère « le groupe qui a le plus de variantes d'écriture » est trompé par les compositions qui écrivent un même comportement faux de
+  plusieurs façons : MBPP 232, le premier vert `return sorted(list1, reverse=True)[:n]` (juste) est remplacé par
+  `return (2 * sorted(list1, reverse=True))[:n]` (faux).
+- Les dégénérés (verts faux au juge strict) : base 45 sur 93 (48 %) ; compositions 133 sur 208 (64 %). Les compositions trouvent un vert
+  dès le premier programme pour 184 tâches, mais une expression de 1 à 3 opérations qui rend les trois sorties attendues est souvent
+  fausse ailleurs (MBPP 249, §5.2).
+- **Le moteur à réseau de C6 sur le processeur : 29** — 437 tâches sur 499 s'arrêtent sur la borne de 90 s avant les 1 000 programmes ;
+  C6 avait 35 sur la carte. Ce chiffre ne mesure pas le marcheur à budget égal ; il dit que, sans la carte, ce moteur n'est pas
+  utilisable à 90 s par tâche.
+- Erreur : MBPP 55 lève `OverflowError: int too large to convert to float` dans les compositions d'I5 (hors de leur garde) ; comptée non
+  résolue, dans les compositions et dans B.
+
+## 5. Deux cas concrets (MBPP test)
+
+### 5.1 Un succès : MBPP 108, trouvé au premier programme par les compositions
+
+« Write a function to merge multiple sorted inputs into a single sorted iterator using heap queue algorithm. »,
+`def merge_sorted_list(num1, num2, num3):`, assertion visible `merge_sorted_list([25, 24, 15, 4, 5, 29, 110], [19, 20, 11, 56, 25, 233,
+154], [24, 26, 54, 48]) == [4, 5, 11, 15, 19, 20, 24, 24, 25, 25, 26, 29, 48, 54, 56, 110, 154, 233]` ; référence : trier chaque liste,
+`heapq.merge`, `list(...)`. **La base** n'a aucun vert en 1 000 programmes : un corps de trois instructions avec `heapq.merge` est hors de
+sa portée, et aucun début de programme ne rapproche des trois sorties (une liste de 18 nombres triés). **Les compositions** partent des valeurs de départ (les trois listes) et
+exécutent des chaînes d'opérations sur les entrées des tests : deux concaténations puis `sorted`, trois opérations, rendent exactement les
+sorties attendues. Premier programme essayé :
+`return sorted(num1 + num3 + num2)`, vert, juste au juge strict (même valeur que la référence sur ~260 entrées tirées : trier la
+concaténation de trois listes donne la même liste que fusionner trois listes triées).
+
+L'accord aussi a un succès net, sur la base : MBPP 404 (« minimum de deux nombres », `def minimum(a, b):`, tests `minimum(1, 2) == 1`,
+`minimum(-5, -4) == -5` et une troisième). Le premier vert de la recherche est `return a + 0` (le premier argument est le plus petit
+dans les tests visibles) ; derrière l'enveloppe d'I6, la recherche continue et trouve `return min(a, b)` au 285ᵉ programme ; sur les entrées
+tirées, la batterie garde « minimum » (la sortie est l'un des arguments et n'est pas plus grande que l'autre) : `return a + 0` la contredit
+(il rend 7 pour `minimum(7, -3)`), et `return min(a, b)` est rendu, juste.
+
+### 5.2 Un échec : MBPP 249, un vert des compositions prend la place du juste de la base
+
+« Write a function to find the intersection of two arrays using lambda function. », `def intersection_array(array_nums1, array_nums2):`,
+assertions `intersection_array([1, 2, 3, 5, 7, 8, 9, 10], [1, 2, 4, 8, 9]) == [1, 2, 8, 9]` et deux autres ; référence
+`list(filter(lambda x: x in array_nums1, array_nums2))` — les éléments de la SECONDE liste, dans son ordre. **La base** trouve au 54ᵉ
+programme `v2 = [v1 for v1 in array_nums2 if v1 in array_nums1]` / `return v2`, juste. **Les compositions** essayent d'abord
+`return [x for x in array_nums1 if x in array_nums2]` (les éléments de la PREMIÈRE liste) : sur les trois tests, les deux listes sont
+triées et l'intersection a le même ordre des deux côtés, donc ce programme est vert ; sur les entrées tirées du juge strict où l'ordre
+des deux listes diffère, il rend un autre ordre : faux. Le premier vert arrête la recherche ; avec l'accord, la recherche continue jusqu'au
+budget, et l'accord garde ce programme. Ce qui le trancherait : l'énoncé ne le dit pas (« intersection of two arrays ») ; seule la référence le dit.
+Les 3 autres pertes des compositions sont de la même sorte (MBPP 101 `arr[k - (n + 1)]`, MBPP 118 `string.split()` contre
+`string.split(' ')`, MBPP 230 `char.join(str1.split())` contre `str1.replace(' ', char)`) : une expression courte, verte sur les trois
+tests, différente de la référence sur un cas que les tests n'ont pas.
+
+## 6. HumanEval en contrôle (70 tâches à exemples, mêmes bornes, 4 ouvriers ; 03 h 01 → 03 h 34)
+
+| système (avec `--accord`) | verts à 10 / 100 / 1 000 | justes stricts à 10 / 100 / 1 000 (accord) | premier vert : justes stricts | ancien juge (accord) | s par tâche (médiane) |
+|---|---|---|---|---|---|
+| base (I2) | 4 / 8 / 14 | 4 / 6 / **6** | 4 / 6 / 6 | 6 | 8,7 |
+| + `--compositions 5` | 28 / 30 / 32 | 9 / 9 / **9** | 8 / 8 / 8 | 13 | 10,5 |
+| combinaison B | 28 / 31 / 31 | 9 / 9 / **9** | 8 / 8 / 8 | 13 | 21,8 |
+
+Même sens que MBPP, sur un jeu que ni les tuteurs, ni les compositions, ni le choix de B n'ont vu : 6 → 9 au juge strict (HumanEval 27
+`return string.swapcase()`, HumanEval 42 `return [x + 1 for x in l]`, HumanEval 45 `return a / 2 * h`, tous au premier programme), 6 → 13 à
+l'ancien juge ; B = les compositions seules. L'accord y gagne HumanEval 28 (`return ''.join(strings)` au 2ᵉ programme, au lieu de
+`return ''.join(sorted(strings))`, faux). (I2 avait aussi 6 justes stricts sur HumanEval à 1 000 programmes.)
+
+## 7. La lecture
+
+1. **Une seule pièce change le chiffre : les compositions d'effets d'I5** (48 → 75 sur MBPP test, 6 → 9 sur HumanEval, 7 → 14 sur la
+   validation). Elles essaient d'abord, avant toute recherche, des expressions de 1 à 3 opérations calculées sur les entrées des tests :
+   une valeur, pas une fréquence. Le gain est au PREMIER programme (70 justes dès 10 programmes contre 15) : la recherche par les valeurs
+   ne trouve en plus que ce qu'elle trouvait déjà.
+2. **Les autres pièces, ajoutées seules à la base, déplacent 0 à 2 tâches** (I1 mis à part : +11, du même genre que les compositions — un
+   appel de bibliothèque essayé d'abord). Les gabarits de ligne, la suite d'I2, les fonctions apprises, la vérification ligne par ligne
+   agissent DANS la recherche ; leurs effets se compensent (une tâche gagnée, une perdue) ou se paient en temps (I7 : −2 parce que plus
+   lent).
+3. **La combinaison n'additionne pas** : B = compositions seules (75), pour 2,1 fois le calcul. Ce que B ajoute dans la recherche agit
+   sur les tâches que les compositions ne résolvent pas, et n'y résout presque rien de plus en 1 000 programmes et 90 s.
+4. **Le défaut qui reste est le choix du vert** : 64 % des verts des compositions sont faux au juge strict ; la réunion des justes des
+   compositions et d'I1 compterait 89 tâches, sans savoir lequel croire. L'accord d'I6 ne sépare pas assez : quand les verts sont
+   nombreux, le groupe « le plus écrit » n'est pas le bon (MBPP 232, MBPP 249). Le plafond n'est plus dans la recherche mais dans la
+   lecture de l'énoncé : ce qui distingue `sorted(list1, reverse=True)[:n]` de `(2 * sorted(list1, reverse=True))[:n]` est la
+   simplicité ; ce qui distingue l'intersection dans l'ordre de la première liste de celle de la seconde n'est nulle part dans la tâche.
+5. Le moteur à réseau de C6 n'a pas de place dans ce système sans la carte (29 sur le processeur, 437 tâches arrêtées sur le temps).
+
+## 8. Ce qui n'est pas entré, et pourquoi
+
+- **I1 dans la combinaison** : mesuré dans A sur la validation, il y fait perdre MBPP 518 (sa proposition `math.isqrt(num)`, fausse, est
+  essayée avant la composition juste) ; écarté de B. L'ordre inverse (compositions d'abord) demanderait de modifier `lignes.solveur_i5`
+  (non modifiable par ce pas) ou d'écrire l'ordre dans `systeme.py` : non fait.
+- **Le moteur à réseau de C6** : un autre moteur (il n'exécute aucun début de programme), rien d'I2 ne s'y pose ; mesuré seul.
+- Non mesurés sur MBPP test : la combinaison A, les réglages λ, la règle d'accord « premier » contre « batterie » autrement que par la
+  colonne « premier vert ». HumanEval : seulement base, compositions et B.
+- `emploie appris` (nombre de verts qui appellent une fonction apprise) n'est pas relevé quand l'accord est actif (le programme passe par
+  `resoudre_avec_accord`) : 0 dans les bilans, faux ; MBPP 447 en emploie une.
+
+## 9. À takalaya
+
+- Les compositions d'I5 se rangent comme nœuds composés (décision de l'utilisateur, point 3) : le gain mesuré ici (une expression entière
+  choisie en un pas, ses effets exécutés une fois) est l'argument pour que la table des compositions vive dans les bases `code-*.rkyv`
+  (formes D138, `form_place_values`) plutôt qu'en Python.
+- Le choix du vert a besoin de faits que la tâche ne donne pas : la fréquence d'un comportement dans le corpus (« l'intersection garde
+  l'ordre de la seconde liste » est-il plus fréquent ?) serait une lecture du calque des effets par comportement, pas par texte.
+
+## 10. Fichiers et commits
+
+- `poc/code_sachable/systeme.py` (le lanceur ; `construire`, `resoudre_avec_accord`, `moteur_i5`, `moteur_reseau`), test
+  `poc/tests/test_raisonnement_systeme.py` (2 verts).
+- Mesures : `poc/data/raisonnement/assemblage-minuit/` — `fumee-*` (20 tâches de validation), `val-*` (validation), `test-*` (MBPP test),
+  `he-*` (HumanEval) ; chaque `.jsonl` garde par tâche le vert choisi à 10 / 100 / 1 000 programmes (`par_budget`) et le premier vert
+  (`premier`), jugés.
+- Commits : 2ac9827, 5bdeb36, cdfd60d, 2a4c32f, 5b21ddf, d99908b, afa5835, 0564e4b, 1b3df5e, 5d28006, 5e9abbf, et celui de ce rapport.
