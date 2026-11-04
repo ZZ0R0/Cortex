@@ -66,7 +66,7 @@ def test_raisonnement_concours_departage():
     # la règle retenue (« relecteur_cout_masse ») : le relecteur d'abord (MBPP train 736, `bisect_left` pour « left insertion point »),
     # puis la plus petite composition, puis la masse de la classe (deux écritures courtes d'un même comportement)
     from code_sachable.concours import REGLE, relecteur
-    assert REGLE == "relecteur_cout_masse"
+    assert REGLE == "relecteur_cout_constantes_masse"
     t = {"entree": "left_insertion", "parametres": ["a", "x"], "enonce": "Write a function to locate the left insertion point for a "
          "specified value in sorted order."}
     assert relecteur(t, "def left_insertion(a, x):\n    return bisect.bisect_left(a, x)\n") == 1

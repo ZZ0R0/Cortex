@@ -27,7 +27,7 @@ Définitions, sur des cas réels.
   quelle liste est A dépend de l'ordre des paramètres : `array_nums2` lu d'abord donne le gabarit `[x for x in A if x in B]` avec
   A = 2ᵉ paramètre — la fréquence est comptée sur le gabarit ET l'ordre (`ordre` : A lu en premier = 1ᵉʳ paramètre ou non).
 
-**La règle de départage retenue, « relecteur_cout_masse »** (`departager_traits`, réglée sur MBPP train — 372 tâches, sans les
+**La règle de départage retenue, « relecteur_cout_constantes_masse »** (`departager_traits`, réglée sur MBPP train — 372 tâches, sans les
 références de MBPP train dans les bases — et vérifiée sur MBPP validation, voir le rapport du lot 2) ; chaque filtre n'écarte que s'il reste
 quelque chose :
 1. le moins de violations de la batterie ;
@@ -36,8 +36,9 @@ quelque chose :
 4. le moins d'exceptions sur les entrées tirées (« ! ») — quand l'écart au meilleur est au moins `EXCEPTIONS_ECART` de la part des
    entrées (une exception de plus sur 200 ne compte pas : une entrée tirée peut être hors du domaine de la fonction) ;
 5. puis, entre les classes, l'ordre lexicographique de : le RELECTEUR (`relecteur` : mots des noms appelés que l'énoncé écrit,
-   `bisect_left` → « left ») ; la PLUS PETITE composition de la classe (nombre d'opérations, `compositions.nombre_d_operations`) ; la
-   MASSE de la classe (Σ 2^−coût de ses membres : un comportement que plusieurs expressions courtes distinctes écrivent) ; la fréquence
+   `bisect_left` → « left ») ; la PLUS PETITE composition de la classe (nombre d'opérations, `compositions.nombre_d_operations`) ; le
+   moins de CONSTANTES qui ne viennent ni de l'énoncé ni de {0, 1} (`constantes_hors_enonce` : MBPP 518, `math.sqrt(max(num, 0))` avant
+   `math.sqrt(max(num, 2))`, faux) ; la MASSE de la classe (Σ 2^−coût de ses membres : un comportement que plusieurs expressions courtes distinctes écrivent) ; la fréquence
    du corpus pour l'énoncé ; le rang de la classe dans l'ordre des sources (compositions, puis effets, puis composés, puis recherche).
 Dans la classe : le programme le plus simple (le moins de nœuds), puis le premier. Les autres règles de `REGLES` restent appelables
 (« concours » : sources distinctes d'abord, la première écrite ; « premier » : le premier vert dans l'ordre des sources).
@@ -77,7 +78,7 @@ SOURCES = ("compositions", "effets", "composes", "recherche")
 ENTREES = 200
 TOLERER_TIREES = True        # les compositions gardent une expression qui échoue sur une entrée tirée (`compositions.__composer`, `tol`)
 EXCEPTIONS_ECART = 0.05
-REGLE = "relecteur_cout_masse"
+REGLE = "relecteur_cout_constantes_masse"
 REGLES = ("premier", "batterie", "concours", "concours_sans_sources", "concours_sans_exceptions", "concours_cout_d_abord",
           "concours_frequence_d_abord", "concours_sans_frequence", "relecteur_cout", "relecteur_sources_cout", "cout_relecteur",
           "masse", "relecteur_masse", "relecteur_cout_masse", "relecteur_cout_constantes", "relecteur_cout_constantes_masse",

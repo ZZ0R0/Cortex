@@ -65,7 +65,7 @@ RACINE_POC = Path(__file__).resolve().parent.parent
 if str(RACINE_POC) not in sys.path:
     sys.path.insert(0, str(RACINE_POC))
 
-MESURES = RACINE_POC / "data" / "raisonnement" / "assemblage-minuit"
+MESURES = RACINE_POC / "data" / "raisonnement" / "assemblage-minuit"   # `--dossier <nom>` : poc/data/raisonnement/<nom>/ (lot 2)
 BUDGETS = (10, 100, 1000, 10_000)
 
 # les modules des pièces de ce soir : option → module importé (rien n'est modifié dans ces modules)
@@ -566,6 +566,7 @@ def main() -> None:
     x.add_argument("--ouvriers", type=int, default=2)
     x.add_argument("--sortie", default=None)
     x.add_argument("--reprendre", action="store_true")
+    x.add_argument("--dossier", default=None, help="dossier de sortie sous poc/data/raisonnement/ (défaut : assemblage-minuit)")
     x.add_argument("--effets", type=int, default=0, help="I1 : propositions exactes essayées d'abord (filtrées)")
     x.add_argument("--lam-e", type=float, default=2.0)
     x.add_argument("--lam", type=float, default=4.0)
@@ -579,7 +580,11 @@ def main() -> None:
     y = sous.add_parser("bilan")
     y.add_argument("nom")
     y.add_argument("--taches", type=int, default=None)
+    y.add_argument("--dossier", default=None)
     a = vars(p.parse_args())
+    if a.get("dossier"):
+        global MESURES
+        MESURES = RACINE_POC / "data" / "raisonnement" / a.pop("dossier")
     if a["commande"] == "bilan":
         rs = lire(a["nom"])
         b = bilan(rs, a["taches"] or len(rs))
