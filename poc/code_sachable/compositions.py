@@ -485,9 +485,17 @@ def __kind(v):
     if t is dict: return "d"
     return "?"
 
-def __composer(V, T, X, K, F, tmax=6.0, cmax=3, caps=(0, 4000, 40000), k=20, bool_ok=True, nmid=0):
+__ERR = ("⊥erreur",)
+__TOL = [False]
+
+def __composer(V, T, X, K, F, tmax=6.0, cmax=3, caps=(0, 4000, 40000), k=20, bool_ok=True, nmid=0, tol=False):
     """V : entrées visibles (liste de tuples) ; T : sorties attendues ; X : entrées tirées (sans sortie) ; K : constantes (textes) ;
-    F : log-fréquences des opérations. Rend le nombre de propositions (lues ensuite par __res)."""
+    F : log-fréquences des opérations. Rend le nombre de propositions (lues ensuite par __res).
+    `tol` (lot 2) : une opération qui échoue (ou sort des bornes) sur une ENTRÉE TIRÉE ne retire plus l'expression : sa valeur y vaut
+    `__ERR` (et toute opération sur `__ERR` aussi) ; seules les entrées des assertions visibles doivent réussir. Sans `tol` (défaut,
+    la version de la passe du 4 novembre) : `[x ** n for x in nums]` (MBPP train 623) était retirée dès qu'une entrée tirée avait
+    n > 64 (`__pow` lève), et seules des écritures détournées (`[x ** n for x in tuple(nums)]`…) restaient."""
+    __TOL[0] = tol
     t0 = __t.perf_counter()
     nv = len(V)
     E = list(V) + list(X)
@@ -571,7 +579,17 @@ def __composer(V, T, X, K, F, tmax=6.0, cmax=3, caps=(0, 4000, 40000), k=20, boo
         vec = []
         try:
             if garder:
-                for v in a[3]:
+                for i, v in enumerate(a[3]):
+                    if __TOL[0] and i >= nv:
+                        if v is __ERR:
+                            vec.append(__ERR)
+                            continue
+                        try:
+                            r = f(v)
+                        except Exception:
+                            r = __ERR
+                        vec.append(r if __ok(r) else __ERR)
+                        continue
                     r = f(v)
                     if not __ok(r):
                         return
@@ -599,6 +617,16 @@ def __composer(V, T, X, K, F, tmax=6.0, cmax=3, caps=(0, 4000, 40000), k=20, boo
         try:
             if garder:
                 for i in range(ne):
+                    if __TOL[0] and i >= nv:
+                        if a[3][i] is __ERR or b[3][i] is __ERR:
+                            vec.append(__ERR)
+                            continue
+                        try:
+                            r = f(a[3][i], b[3][i])
+                        except Exception:
+                            r = __ERR
+                        vec.append(r if __ok(r) else __ERR)
+                        continue
                     r = f(a[3][i], b[3][i])
                     if not __ok(r):
                         return
@@ -641,6 +669,16 @@ def __composer(V, T, X, K, F, tmax=6.0, cmax=3, caps=(0, 4000, 40000), k=20, boo
                     try:
                         for i in range(ne if garder else nv):
                             cv = cst[3][i] if cst is not None else None
+                            if __TOL[0] and i >= nv:
+                                if it[3][i] is __ERR or cv is __ERR:
+                                    vec.append(__ERR)
+                                    continue
+                                try:
+                                    r = [f(x, cv) for x in it[3][i]] if fam == "map" else [x for x in it[3][i] if f(x, cv)]
+                                except Exception:
+                                    r = __ERR
+                                vec.append(r if __ok(r) else __ERR)
+                                continue
                             if fam == "map":
                                 r = [f(x, cv) for x in it[3][i]]
                             else:
@@ -778,10 +816,7 @@ def __composer(V, T, X, K, F, tmax=6.0, cmax=3, caps=(0, 4000, 40000), k=20, boo
         for i in range(nv, ne):
             env = {"ABCDEFGH"[j]: E[i][j] for j in range(npar)}
             env["math"] = __m
-            try:
-                vec.append(eval(x[4], env))
-            except Exception as er:
-                vec.append(("erreur", type(er).__name__))
+            vec.append(__eval_borne(x[4], env))
         c = __cle(vec) if ne > nv else None
         cles_tirees.append(c)
         classes[c] = classes.get(c, 0.0) + 2.0 ** -x[1]
@@ -805,6 +840,30 @@ def __composer(V, T, X, K, F, tmax=6.0, cmax=3, caps=(0, 4000, 40000), k=20, boo
     for x, c in list(zip(out, cles_tirees))[:k]:
         __SORTIE.append((x[4], x[1], round(-x[2], 3), x[0], x[5], round(classes[c], 4), len(classes)))
     return len(out)
+
+def __eval_borne(texte, env, dt=0.05):
+    """L'évaluation d'une proposition sur une entrée tirée, bornée en temps (50 ms, sans toucher à la borne de l'appel) et en taille
+    (`__ok`) : MBPP 55, `a * r * r ** (a + 2)` sur une entrée tirée à grands entiers rendait un entier de milliers de chiffres, puis
+    `OverflowError` dans le juge ; une valeur hors bornes ou trop lente vaut une erreur (lot 2, 4 novembre 2026)."""
+    import signal as __sig
+    reste = __sig.getitimer(__sig.ITIMER_REAL)[0]
+    if reste and reste <= dt:
+        dt = 0.0
+    t0 = __t.perf_counter()
+    if dt:
+        __sig.setitimer(__sig.ITIMER_REAL, dt)
+    try:
+        v = eval(texte, env)
+        r = v if __ok(v) else ("erreur", "hors bornes")
+    except BaseException as er:
+        if dt == 0.0 and type(er).__name__ == "Delai":
+            raise
+        r = ("erreur", type(er).__name__)
+    finally:
+        if dt:
+            ecoule = __t.perf_counter() - t0
+            __sig.setitimer(__sig.ITIMER_REAL, max(1e-3, reste - ecoule) if reste else 0)
+    return r
 
 def __res(i):
     return __SORTIE[i]
@@ -933,7 +992,8 @@ def constantes_de_l_enonce(enonce: str) -> list[str]:
 
 
 def composer(couples: list[tuple], k: int = 20, constantes: list | None = None, entrees_sup: list[tuple] | None = None, bac=None,
-             temps: float = TEMPS, cout_max: int = 3, bool_ok: bool = True, par_effets: int = 0) -> list[Composition]:
+             temps: float = TEMPS, cout_max: int = 3, bool_ok: bool = True, par_effets: int = 0,
+             tolerer_tirees: bool = False) -> list[Composition]:
     """Les expressions de 1 à `cout_max` (+ 1 par la rencontre au milieu) opérations qui rendent la sortie de chaque couple à partir de
     ses entrées. `couples` = [(entrées en tuple, sortie)] en valeurs Python ; `constantes` = textes de constantes en plus des fixes ;
     `entrees_sup` = entrées tirées sans sortie (pour séparer deux expressions égales par hasard sur les couples) ; `par_effets` = nombre
@@ -955,7 +1015,7 @@ def composer(couples: list[tuple], k: int = 20, constantes: list | None = None, 
     try:
         bac.delai = temps + 3
         appel = (f"__composer(*__ARGS, tmax={temps}, cmax={cout_max}, caps={CAP_NIVEAU!r}, k={3 * k}, bool_ok={bool_ok}, "
-                 f"nmid={par_effets})")
+                 f"nmid={par_effets}, tol={bool(tolerer_tirees)})")
         r = bac.appels(programme, [appel] + [f"__res({i})" for i in range(3 * k)] + [f"__mid({i})" for i in range(par_effets)],
                        delai_programme=5.0)
     finally:
@@ -1254,19 +1314,20 @@ def _parametres(tache: dict) -> list[str]:
 
 
 def propositions_de_retour(tache: dict, bac, k: int = 20, bool_ok: bool = False, temps: float = TEMPS, details: bool = False,
-                           classes_max: int | None = CLASSES_MAX, par_effets: int = PAR_EFFETS):
+                           classes_max: int | None = CLASSES_MAX, par_effets: int = PAR_EFFETS, tolerer_tirees: bool = False):
     """L'INTERFACE pour une recherche (I2, C6, l'assemblage) : les corps `return <composition>` à essayer pour une tâche, dans l'ordre,
     au plus k. `bool_ok=False` : rien quand toutes les sorties attendues sont des booléens (trois booléens ne choisissent pas une
     expression parmi des milliers : `A[1] == 2` passe `[1, 2, 3] → True`, `[1, 1, 2] → False`…). Exemple (MBPP 112) :
     `["    return (diameter + height) * 2\\n", …]`. `classes_max` (retenu sur MBPP validation : 20) : une proposition d'au moins
     2 opérations est retirée quand les propositions exactes de la tâche se partagent en plus de `classes_max` classes sur les entrées
     tirées et que sa propre classe pèse moins de `ACCORD_MIN` = 0,5 (beaucoup d'expressions différentes passent les trois couples :
-    `V // coins[10 % m]`, `(n * arr[1]) & 10`) ; None : aucun retrait. `par_effets` : nœuds du milieu du parcours à deux sauts (I1)."""
+    `V // coins[10 % m]`, `(n * arr[1]) & 10`) ; None : aucun retrait. `par_effets` : nœuds du milieu du parcours à deux sauts (I1).
+    `tolerer_tirees` (lot 2 ; défaut False = la passe du 4 novembre) : voir `__composer` (`tol`)."""
     q = question_de_la_tache(tache)
     if q is None or (not bool_ok and all(isinstance(s, bool) for _, s in q["couples"])):
         return ([], []) if details else []
     comps = composer(q["couples"], k=k, constantes=q["constantes"], entrees_sup=q["entrees_sup"], bac=bac, temps=temps,
-                     bool_ok=bool_ok, par_effets=par_effets)
+                     bool_ok=bool_ok, par_effets=par_effets, tolerer_tirees=tolerer_tirees)
     params = _parametres(tache)
     sortie, info = [], []
     for c in comps:

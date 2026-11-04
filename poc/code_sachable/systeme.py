@@ -36,6 +36,13 @@ Les options (chacune branche une pièce ; elles se combinent) :
   et les propriétés qu'une ligne à cette place devrait produire (prédicteur appris sur les traces des références d'entraînement) ;
   posé en dernier, devant toutes les autres classes.
 - `--reseau <modèle>` (C6) : un AUTRE moteur, la recherche à réseau de `boucle.RechercheBoucle` (`moteur_reseau`).
+- `--ordre-effets compositions` (lot 2, 4 novembre 2026) : avec `--compositions K --effets K`, les compositions sont essayées AVANT les
+  propositions d'I1 (défaut « i1 » : l'ordre de la passe du 4 novembre).
+- `--concours` (lot 2, `concours.py`) : les compositions (`--compositions K`), les propositions d'I1 (`--effets K`) et les composés de
+  takalaya (`--composes K`, `composes.py`) sont TOUS essayés avant la recherche, et leurs verts départagés sans la référence (batterie
+  d'I6, sorte attendue, littéral recopié, exceptions sur 200 entrées tirées, accord de sources distinctes, plus petite composition,
+  fréquence du corpus pour l'énoncé) ; le gagnant est rendu, sinon la recherche d'I2 continue. Avec `--accord`, le même départage choisit
+  parmi tous les verts (concours et recherche) au lieu de la règle d'I6.
 Une pièce dont le module manque lève `PieceAbsente` avec son nom.
 
 Commandes (depuis `poc/`) :
@@ -64,7 +71,8 @@ BUDGETS = (10, 100, 1000, 10_000)
 # les modules des pièces de ce soir : option → module importé (rien n'est modifié dans ces modules)
 PIECES = {"effets": "code_sachable.effets", "appris": "code_sachable.abstractions", "blocs": "code_sachable.recherche_blocs",
           "lignes": "code_sachable.lignes", "compositions": "code_sachable.compositions", "accord": "code_sachable.accord",
-          "reseau": "code_sachable.boucle", "verif_lignes": "code_sachable.verif_lignes"}
+          "reseau": "code_sachable.boucle", "verif_lignes": "code_sachable.verif_lignes", "concours": "code_sachable.concours",
+          "composes": "code_sachable.composes"}
 
 
 class PieceAbsente(RuntimeError):
@@ -125,7 +133,8 @@ class _AvecAppris:
 # ═══════════════════════════════ 2. la composition ═══════════════════════════════
 
 OPTIONS_DEFAUT = {"effets": 0, "lam_e": 2.0, "appris": False, "blocs": False, "lignes": False, "compositions": 0,
-                  "accord": False, "verif_lignes": False, "reseau": None, "lam": 4.0, "lam_o": 4.0}
+                  "accord": False, "verif_lignes": False, "reseau": None, "lam": 4.0, "lam_o": 4.0,
+                  "concours": False, "composes": 0, "ordre_effets": "i1"}
 
 
 def construire(options: dict, budget: int, temps: float):
@@ -152,7 +161,9 @@ def construire(options: dict, budget: int, temps: float):
         fonctions = {f.nom: f for f in T.fonctions}
         imports = sorted({i for f in T.fonctions for i in f.d["imports"]})
         setup = "".join(i + "\n" for i in imports) + "".join(f.d["source"] for f in T.fonctions)
-    if o["lignes"] or o["compositions"]:
+    if o["concours"]:
+        moteur = moteur_concours(T, o, budget, temps, reglages)
+    elif o["lignes"] or o["compositions"]:
         moteur = moteur_i5(T, o, budget, temps, reglages)
     elif o["blocs"]:
         moteur = piece("blocs").solveur_blocs(T, budget, temps, **reglages)
@@ -179,18 +190,43 @@ def moteur_i5(T, o: dict, budget: int, temps: float, reglages: dict):
     if o["compositions"]:
         piece("compositions")
     R = {k: v for k, v in reglages.items() if k not in ("effets",)}
-    if not o["blocs"]:
+
+    def fabriquer():
         return li.solveur_i5(T, budget, temps, lignes=bool(o["lignes"]), compositions=int(o["compositions"]),
-                             effets=int(o["effets"]), **R)
+                             effets=int(o["effets"]), ordre_effets=o["ordre_effets"], **R)
+
+    return _sur_les_blocs(o, fabriquer)
+
+
+def _sur_les_blocs(o: dict, fabriquer):
+    """`fabriquer()` (qui construit sa classe sur `recherche_valeurs.solveur_valeurs`) ; avec `--blocs`, ce nom est remplacé PENDANT
+    l'appel par `recherche_blocs.solveur_blocs`, puis rendu."""
+    if not o["blocs"]:
+        return fabriquer()
     import code_sachable.recherche_valeurs as rv
     sb = piece("blocs").solveur_blocs
     avant = rv.solveur_valeurs
     rv.solveur_valeurs = lambda T_, b_, t_, **r_: sb(T_, b_, t_, **r_)
     try:
-        return li.solveur_i5(T, budget, temps, lignes=bool(o["lignes"]), compositions=int(o["compositions"]),
-                             effets=int(o["effets"]), **R)
+        return fabriquer()
     finally:
         rv.solveur_valeurs = avant
+
+
+def moteur_concours(T, o: dict, budget: int, temps: float, reglages: dict):
+    """Le solveur du concours (lot 2, `concours.solveur_concours`) : le solveur d'I5 (gabarits de ligne si `--lignes`, sur les blocs si
+    `--blocs`) dont les programmes essayés avant la recherche sont les verts départagés des compositions (`--compositions K`), d'I1
+    (`--effets K`) et des composés de takalaya (`--composes K`)."""
+    co = piece("concours")
+    if o["composes"]:
+        piece("composes")
+    R = {k: v for k, v in reglages.items() if k not in ("effets",)}
+
+    def fabriquer():
+        return co.solveur_concours(T, budget, temps, k_compositions=int(o["compositions"]), k_effets=int(o["effets"]),
+                                   k_composes=int(o["composes"]), lignes=bool(o["lignes"]), **R)
+
+    return _sur_les_blocs(o, fabriquer)
 
 
 LAM_RESEAU = 1.0     # le réglage de C4 suite / C6 : score log p_tuteur + 1 · log p_réseau
@@ -201,7 +237,7 @@ def moteur_reseau(o: dict, budget: int, temps: float):
     les listes du tuteur de l'énoncé, score log p_tuteur + λ · log p_réseau, bornes de C3), avec le marcheur `o["reseau"]` (nom de
     `data/modeles/<nom>.pt`). Elle n'exécute aucun début de programme : rien de la recherche par les valeurs (I2) ne s'y pose ;
     `--appris` s'y branche par `boucle._environnement_et_tuteurs(appris=True)`. Les autres options sont refusées (`PieceAbsente`)."""
-    for k in ("effets", "blocs", "lignes", "compositions", "verif_lignes", "accord"):
+    for k in ("effets", "blocs", "lignes", "compositions", "verif_lignes", "accord", "concours", "composes"):
         if o[k]:
             raise PieceAbsente(f"« --{k} » ne se pose pas sur la recherche à réseau de C6 (autre moteur)")
     bo = piece("reseau")
@@ -279,18 +315,32 @@ def resoudre_avec_accord(moteur, t: dict, bac, budget: int, juges) -> dict:
         r["resolu"] = False
         return r
     t0 = time.perf_counter()
-    comp = comportements(t, [v["programme"] for v in verts], bac)
-    ch = Choix(t, verts, comp)
+    if getattr(moteur, "_concours", None) is not None:
+        # le concours du lot 2 : le même départage sur tous les verts (ceux du concours et ceux de la recherche)
+        from code_sachable.concours import choisir_avec_accord
+        choisir = choisir_avec_accord(moteur, t, verts, bac)["choisir"]
+        regle = "concours"
+    else:
+        comp = comportements(t, [v["programme"] for v in verts], bac)
+        ch = Choix(t, verts, comp)
+
+        def choisir(bb: int):
+            return ch.choisir(regle, bb)
     juges_faits: dict = {}
 
     def juger(i: int) -> dict:
         p = verts[i]["programme"]
         if p not in juges_faits:
             j = {"programme": p}
-            j["juste_ancien"] = juger_reponse(t, p, bac)["juste"]
-            if t["id"] in oracle:
-                js = juger_strict(t, p, bac, oracle[t["id"]])
-                j["verdict_strict"], j["juste_strict"] = js["verdict"], js["juste_strict"]
+            try:
+                j["juste_ancien"] = juger_reponse(t, p, bac)["juste"]
+                if t["id"] in oracle:
+                    js = juger_strict(t, p, bac, oracle[t["id"]])
+                    j["verdict_strict"], j["juste_strict"] = js["verdict"], js["juste_strict"]
+            except Exception as x:  # noqa: BLE001 — un juge qui lève (MBPP 55, OverflowError avant le lot 2) : compté faux, noté
+                j.setdefault("juste_ancien", False)
+                j["juste_strict"], j["verdict_strict"] = False, "erreur du juge"
+                j["erreur_juge"] = f"{type(x).__name__}: {x}"[:200]
             juges_faits[p] = j
         return dict(juges_faits[p], essayes=verts[i]["essayes"])
 
@@ -298,7 +348,7 @@ def resoudre_avec_accord(moteur, t: dict, bac, budget: int, juges) -> dict:
     for bb in BUDGETS:
         if bb > budget:
             break
-        i = ch.choisir(regle, bb)
+        i = choisir(bb)
         if i is not None:
             r["par_budget"][str(bb)] = juger(i)
     r["premier"] = juger(0)
@@ -310,6 +360,14 @@ def resoudre_avec_accord(moteur, t: dict, bac, budget: int, juges) -> dict:
         r.update(programme=final["programme"], essayes=final["essayes"], juste_ancien=final["juste_ancien"])
         if "juste_strict" in final:
             r["juste_strict"], r["verdict_strict"] = final["juste_strict"], final["verdict_strict"]
+        if hasattr(moteur, "_fonctions"):
+            # le compteur des fonctions apprises sous l'accord (lot 2) : `_AvecAppris.resoudre` ne le pose que sur le premier vert
+            # rendu ; sous l'accord, le vert rendu est choisi ici
+            emplois = sorted(nom for nom in moteur._fonctions if nom + "(" in final["programme"])
+            if emplois:
+                r["emploie_appris"] = emplois
+            else:
+                r.pop("emploie_appris", None)
     return r
 
 
@@ -318,11 +376,15 @@ def nom_de_composition(options: dict) -> str:
     parts = []
     if o["effets"]:
         parts.append(f"effets{o['effets']}" + (f"-lame{o['lam_e']:g}" if o["lam_e"] != 2.0 else ""))
-    for k in ("appris", "blocs", "lignes", "verif_lignes", "accord"):
+    for k in ("appris", "blocs", "lignes", "verif_lignes", "accord", "concours"):
         if o[k]:
             parts.append(k)
     if o["compositions"]:
         parts.append(f"compositions{int(o['compositions'])}")
+    if o["composes"]:
+        parts.append(f"composes{int(o['composes'])}")
+    if o["ordre_effets"] != "i1":
+        parts.append(f"ordre-{o['ordre_effets']}")
     if o["reseau"]:
         parts.append("reseau-" + Path(o["reseau"]).stem)
     if (o["lam"], o["lam_o"]) != (4.0, 4.0):
@@ -432,6 +494,7 @@ def bilan(resultats: list[dict], n: int) -> dict:
             "erreurs": sum(1 for r in resultats if "erreur" in r),
             "emploie appris": sum(1 for r in verts if r.get("emploie_appris")),
             "vert par les effets": sum(1 for r in verts if (r.get("stats") or {}).get("vert par les effets")),
+            "vert par le concours": sum(1 for r in verts if r.get("par") == "concours"),
             "justes strict": sorted(r["id"] for r in verts if r.get("juste_strict")),
             "verts": sorted(r["id"] for r in verts)})
 
@@ -507,8 +570,10 @@ def main() -> None:
     x.add_argument("--lam-e", type=float, default=2.0)
     x.add_argument("--lam", type=float, default=4.0)
     x.add_argument("--lam-o", type=float, default=4.0)
-    for k in ("appris", "blocs", "lignes", "verif_lignes", "accord"):
+    for k in ("appris", "blocs", "lignes", "verif_lignes", "accord", "concours"):
         x.add_argument("--" + k.replace("_", "-"), dest=k, action="store_true")
+    x.add_argument("--composes", type=int, default=0, help="lot 2 : k composés de takalaya proposés (avec --concours)")
+    x.add_argument("--ordre-effets", default="i1", choices=("i1", "compositions"))
     x.add_argument("--compositions", type=int, default=0, help="I5 : k compositions d'effets essayées d'abord (après I1)")
     x.add_argument("--reseau", default=None)
     y = sous.add_parser("bilan")

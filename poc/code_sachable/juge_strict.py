@@ -557,11 +557,16 @@ def egal(a, b, tolerance: float = 1e-6) -> bool:
     et les complexes, récursivement. Exemple : `egal((1.0, 0.1 + 0.2), (1, 0.3))` → True ; `egal([1, 2], (1, 2))` → False (comme `==`)."""
     if isinstance(a, (float, complex)) or isinstance(b, (float, complex)):
         if isinstance(a, (int, float, complex)) and isinstance(b, (int, float, complex)):
-            if isinstance(a, complex) or isinstance(b, complex):
-                return cmath.isclose(complex(a), complex(b), rel_tol=tolerance, abs_tol=1e-9)
-            if math.isinf(a) or math.isinf(b):
+            try:
+                if isinstance(a, complex) or isinstance(b, complex):
+                    return cmath.isclose(complex(a), complex(b), rel_tol=tolerance, abs_tol=1e-9)
+                if math.isinf(a) or math.isinf(b):
+                    return a == b
+                return math.isclose(a, b, rel_tol=tolerance, abs_tol=1e-9)
+            except OverflowError:
+                # un entier trop grand pour un flottant (MBPP 55 : `a * r * r ** (a + 2)` contre la référence en `math.pow`) :
+                # l'égalité exacte de Python, qui compare un entier et un flottant sans conversion (lot 2, 4 novembre 2026)
                 return a == b
-            return math.isclose(a, b, rel_tol=tolerance, abs_tol=1e-9)
         return False
     if isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)):
         if type(a) is not type(b) or len(a) != len(b):

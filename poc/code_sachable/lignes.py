@@ -307,7 +307,8 @@ def _accorde(entree: tuple, sorte: str, valeur) -> bool:
 
 
 def solveur_i5(T, budget: int = 10_000, temps_max: float = 90.0, lignes: bool = True, compositions: int = 0, effets: int = 0,
-               lam_l: float = 0.1, lignes_par_trou: int = 4, mu_l: float = 0.1, cooperation: bool = True, **reglages_i2):
+               lam_l: float = 0.1, lignes_par_trou: int = 4, mu_l: float = 0.1, cooperation: bool = True, ordre_effets: str = "i1",
+               **reglages_i2):
     """La recherche d'I2 (`recherche_valeurs.solveur_valeurs`, importée, non modifiée) où les gabarits de ligne et la construction
     nœud par nœud COOPÈRENT sur le même programme partiel, plus, avant la recherche, les compositions d'effets.
 
@@ -323,6 +324,9 @@ def solveur_i5(T, budget: int = 10_000, temps_max: float = 90.0, lignes: bool = 
     - **gabarit retenu** : il pose son entrée à ce trou, puis fixe ses entrées de structure suivantes (une seule option chacune) ; à ses
       trous, la liste ordinaire des tuteurs (noms visibles, littéraux) — ses valeurs se posent nœud par nœud.
     `cooperation=False` : seulement les gabarits au début d'une instruction (la version du 3 novembre 20 h 30).
+    `ordre_effets` (lot 2, 4 novembre 2026) : « i1 » (défaut, l'ordre de la passe du 4 novembre) = les propositions d'I1 puis les
+    compositions ; « compositions » = les compositions d'abord, puis I1 (sur la validation, MBPP 518 : `math.isqrt(num)` d'I1, vert et
+    faux, passait avant `math.sqrt(max(num, 0))` des compositions).
     Interface inchangée pour l'assemblage : `lignes`, `compositions`, `effets`, `lignes_par_trou`, `**reglages_i2`."""
     from dataclasses import dataclass as _dc, fields
 
@@ -490,7 +494,7 @@ def solveur_i5(T, budget: int = 10_000, temps_max: float = 90.0, lignes: bool = 
                 except Exception:  # noqa: BLE001 — une composition qui échoue n'arrête pas la recherche
                     self.stats["compositions en erreur"] += 1
                 self.stats["programmes des compositions"] += len(comp)
-            return i1 + comp
+            return comp + i1 if ordre_effets == "compositions" else i1 + comp
 
     return SolveurI5(T, "tuteurs", budget, temps_max)
 
