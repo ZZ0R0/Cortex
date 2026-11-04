@@ -745,8 +745,8 @@ def main() -> None:
     v.add_argument("--seuil-refus", type=float, default=None)
     a = vars(p.parse_args())
     if a["commande"] == "valider":
-        global SEUIL_REFUS
-        SEUIL_REFUS = a["seuil_refus"]
+        import code_sachable.departage as module      # lancé par `-m`, ce fichier est `__main__` : le seuil se pose sur le module importé
+        module.SEUIL_REFUS = a["seuil_refus"]
         print(json.dumps(valider(Path(a["concours"]), Path(a["recherche"])), ensure_ascii=False, indent=1))
         return
     if a["commande"] == "collecter":
