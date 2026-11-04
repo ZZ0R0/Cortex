@@ -171,7 +171,7 @@ NOMS = ("viol>0", "viol_rel", "vriche>0", "type_ok", "magique", "cst", "cst_rel"
         "relu_max", "cout", "cout_rel", "cout_min", "masse_rel", "log_membres", "n_sources", "src_compositions", "src_effets",
         "src_composes", "src_recherche", "freq_mots", "freq_connu", "freq_ordre", "ordre", "accord", "accord_rel", "invariance>0",
         "rang_rel", "litt_ex", "type_ecart", "type_ecart_rel", "un_ex*cst", "un_ex*litt_ex", "un_ex*cout_rel", "un_ex*relu_rel",
-        "un_ex*masse_rel", "un_ex*accord_rel")
+        "un_ex*masse_rel", "un_ex*accord_rel", "relu_rel*effets", "log_compte_corpus", "relu>0*effets")
 
 
 def classes_de(tr: list[dict]) -> list[list[int]]:
@@ -203,6 +203,7 @@ def caracteristiques(tr: list[dict]) -> tuple[list[list[int]], list[list[float]]
             "membres": len(xs),
             "sources": {s for x in xs for s in x["sources"]},
             "freq": max((tuple(x["frequence"]) + (0, 0, 0))[:3] for x in xs),
+            "compte": max((tuple(x["frequence"]) + (0, 0, 0))[1] for x in xs),
             "ordre": any(x.get("ordre", 1) for x in xs),
             "accord": max(x.get("accord", 1.0) for x in xs),
             "inv": min(x.get("invariance", 0) for x in xs),
@@ -239,7 +240,8 @@ def caracteristiques(tr: list[dict]) -> tuple[list[list[int]], list[list[float]]
             float("recherche" in x["sources"]), min(x["freq"][0], 5), float(x["freq"][1] > 0), float(x["freq"][2] > 0),
             float(x["ordre"]), x["accord"], accord_rel, float(x["inv"] > 0), x["rang"], litt, x["tecart"], x["tecart"] - mt,
             u * cst, u * litt, u * cout_rel,
-            u * relu_rel, u * masse_rel, u * accord_rel])
+            u * relu_rel, u * masse_rel, u * accord_rel, relu_rel * float("effets" in x["sources"]),
+            math.log1p(max(0, x["compte"])), float(x["relu"] > 0 and "effets" in x["sources"])])
     return cl, X
 
 
@@ -271,6 +273,34 @@ def scores(modele: dict, X: list[list[float]]) -> tuple[list[float], list[float]
     return s, p
 
 
+def filtres_du_lot2(tr: list[dict]) -> list[int]:
+    """Les indices des verts que les FILTRES de la règle du lot 2 gardent (chacun n'écarte que s'il reste un vert) : le moins de
+    violations de la batterie d'I6, la sorte attendue, pas de littéral recopié, les exceptions à moins de 5 points de la plus petite
+    part. Le score appris (avec `filtres`) ne départage que ces verts : il remplace l'ORDRE des critères entre classes, pas les filtres."""
+    from code_sachable.concours import EXCEPTIONS_ECART
+    ind = list(range(len(tr)))
+
+    def filtre(f):
+        nonlocal ind
+        g = [k for k in ind if f(k)]
+        ind = g or ind
+    m = min(tr[k]["violations"] for k in ind)
+    filtre(lambda k: tr[k]["violations"] == m)
+    filtre(lambda k: tr[k]["type_ok"])
+    filtre(lambda k: not tr[k]["magique"])
+    me = min(tr[k]["exceptions"] for k in ind)
+    filtre(lambda k: tr[k]["exceptions"] < me + EXCEPTIONS_ECART)
+    return ind
+
+
+def preparer(tr: list[dict], filtres: bool) -> tuple[list[int], list[list[int]], list[list[float]]]:
+    """(indices gardés dans `tr`, classes en indices de `tr`, traits des classes) — après les filtres du lot 2 si `filtres`."""
+    garde = filtres_du_lot2(tr) if filtres else list(range(len(tr)))
+    sous = [tr[k] for k in garde]
+    cl, X = caracteristiques(sous)
+    return garde, [[garde[k] for k in ks] for ks in cl], X
+
+
 def choisir(tr: list[dict], regle: str = "appris") -> tuple[int | None, float]:
     """(indice dans `tr` du vert rendu, P(juste) de sa classe) par le score appris ; sans modèle écrit, la règle du lot 2 (P = 1)."""
     if not tr:
@@ -280,7 +310,7 @@ def choisir(tr: list[dict], regle: str = "appris") -> tuple[int | None, float]:
     if m is None:
         from code_sachable.concours import REGLE, departager_traits
         return departager_traits(tr, REGLE), 1.0
-    cl, X = caracteristiques(tr)
+    _, cl, X = preparer(tr, bool(m.get("filtres")))
     s, p = scores(m, X)
     i = max(range(len(cl)), key=lambda c: (s[c], -cl[c][0]))
     k = min(cl[i], key=lambda k: (tr[k]["noeuds"], k))
@@ -543,10 +573,10 @@ def verts_retenus(ligne: dict, k: dict | None = K_DEFAUT) -> list[dict]:
     return out
 
 
-def exemple_d_entrainement(tr: list[dict]) -> dict | None:
+def exemple_d_entrainement(tr: list[dict], filtres: bool = False) -> dict | None:
     if not tr or any(x.get("juste_strict") is None for x in tr):
         return None
-    cl, X = caracteristiques(tr)
+    _, cl, X = preparer(tr, filtres)
     y = [int(bool(tr[ks[0]]["juste_strict"])) for ks in cl]
     return {"X": X, "y": y, "cl": cl}
 
@@ -560,6 +590,7 @@ def evaluer_regles(lignes: list[dict], modele_par_ligne, refus: bool = False) ->
     (`modele_par_ligne(i)` = le modèle à appliquer à la ligne i, celui du pli qui ne l'a pas vue) ; verts rendus faux de chacun."""
     from code_sachable.concours import REGLE, departager_traits
     out: dict = defaultdict(Counter)
+    gagnees: dict = defaultdict(lambda: {"gagnées": [], "perdues": []})
     for i, r in enumerate(lignes):
         tr = verts_retenus(r)
         if not tr or any(x.get("juste_strict") is None for x in tr):
@@ -573,11 +604,14 @@ def evaluer_regles(lignes: list[dict], modele_par_ligne, refus: bool = False) ->
         o["règle du lot 2 : faux"] += not tr[j]["juste_strict"]
         m = modele_par_ligne(i)
         if m is not None:
-            cl, X = caracteristiques(tr)
+            _, cl, X = preparer(tr, bool(m.get("filtres")))
             s, p = scores(m, X)
             c = max(range(len(cl)), key=lambda c: (s[c], -cl[c][0]))
             o["appris"] += bool(tr[cl[c][0]]["juste_strict"])
             o["appris : faux"] += not tr[cl[c][0]]["juste_strict"]
+            ja, jr_ = bool(tr[cl[c][0]]["juste_strict"]), bool(tr[j]["juste_strict"])
+            if ja != jr_:
+                gagnees[cle]["gagnées" if ja else "perdues"].append(r["id"])
         if refus:
             jr = departager_traits(tr, REGLE, refus=True)
             if jr is None:
@@ -586,7 +620,7 @@ def evaluer_regles(lignes: list[dict], modele_par_ligne, refus: bool = False) ->
             else:
                 o["règle + refus"] += bool(tr[jr]["juste_strict"])
                 o["règle + refus : faux"] += not tr[jr]["juste_strict"]
-    return {k: dict(v) for k, v in out.items()}
+    return {k: dict(v, **({"appris contre la règle": gagnees[k]} if k in gagnees else {})) for k, v in out.items()}
 
 
 def chemins_d_entrainement() -> list[Path]:
@@ -594,18 +628,19 @@ def chemins_d_entrainement() -> list[Path]:
                   and "sans-exemples-a-part" not in p.name)
 
 
-def entrainer(l2: float = 0.3, plis: int = 5, ecrire: bool = True, garder: tuple | None = None) -> dict:
+def entrainer(l2: float = 0.3, plis: int = 5, ecrire: bool = True, garder: tuple | None = None, filtres: bool = False) -> dict:
     """La validation croisée par tâche (plis par identifiant de tâche : une tâche et sa forme à un exemple sont dans le même pli) sur
     toutes les collectes d'entraînement, puis le modèle final sur tout, écrit dans `MODELE`."""
     lignes = [r for ch in chemins_d_entrainement() for r in lire_collecte(ch) if "erreur" not in r]
     groupes = [r["id"] for r in lignes]
     pli = _plis(groupes, plis)
-    exemples = [exemple_d_entrainement(verts_retenus(r)) for r in lignes]
+    exemples = [exemple_d_entrainement(verts_retenus(r), filtres) for r in lignes]
     modeles = []
     for f in range(plis):
-        modeles.append(ajuster([e for e, p in zip(exemples, pli) if e is not None and p != f], l2=l2, garder=garder))
+        modeles.append(dict(ajuster([e for e, p in zip(exemples, pli) if e is not None and p != f], l2=l2, garder=garder),
+                            filtres=filtres))
     cv = evaluer_regles(lignes, lambda i: modeles[pli[i]], refus=True)
-    final = ajuster([e for e in exemples if e is not None], l2=l2, garder=garder)
+    final = dict(ajuster([e for e in exemples if e is not None], l2=l2, garder=garder), filtres=filtres)
     final["validation croisée"] = cv
     final["collectes"] = [p.name for p in chemins_d_entrainement()]
     if ecrire:
@@ -703,6 +738,7 @@ def main() -> None:
     e.add_argument("--plis", type=int, default=5)
     e.add_argument("--sans-ecrire", action="store_true")
     e.add_argument("--garder", default=None, help="noms des traits employés, séparés par des virgules (défaut : tous)")
+    e.add_argument("--filtres", action="store_true", help="les filtres de la règle du lot 2 d'abord, le score entre les classes restantes")
     v = sous.add_parser("valider")
     v.add_argument("concours", help="collecte du concours sur MBPP validation (`collecter --jeu mbpp-validation`)")
     v.add_argument("--recherche", default=str(RECHERCHE_VALIDATION))
@@ -720,7 +756,7 @@ def main() -> None:
         print(s, f"{time.perf_counter() - t0:.0f} s")
         print(json.dumps(evaluer_regles(lire_collecte(s), lambda i: charger(), refus=True), ensure_ascii=False, indent=1))
     elif a["commande"] == "entrainer":
-        m = entrainer(a["l2"], a["plis"], not a["sans_ecrire"], tuple(a["garder"].split(",")) if a["garder"] else None)
+        m = entrainer(a["l2"], a["plis"], not a["sans_ecrire"], tuple(a["garder"].split(",")) if a["garder"] else None, a["filtres"])
         print(json.dumps({k: m[k] for k in ("validation croisée", "taches_choix", "classes", "collectes")}, ensure_ascii=False,
                          indent=1))
         print(json.dumps(dict(zip(m["noms"], [round(x, 3) for x in m["poids_choix"]])), ensure_ascii=False))
