@@ -683,6 +683,13 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    train presque rien que les références ne contenaient déjà ; le corpus fait baisser le choix guidé 53,9 → 52,1 % ; le gain d'I2 + I1 reste dans
    la recherche, il ne passe pas dans le réseau ; tête de valeur AUC 0,62 ; réseau retenu = la base `marcheur-code-c4b-enonce-anonyme`).
    Passe unique lancée vers 23 h 10 par l'agent d'assemblage.
+   **PASSE UNIQUE FAITE (3 novembre 23 h 11 → 4 novembre 03 h 34 ; `2026-11-03-assemblage-minuit.md` ; `poc/code_sachable/systeme.py`)** —
+   MBPP test (499 tâches, 1 000 programmes, juge strict, accord d'I6 actif) : **base I2 48 ; + compositions d'effets (I5) 75** (31 gagnées,
+   4 perdues, 70 justes dès 10 programmes) ; + I1 59 ; + lignes 50 ; + I3 48 ; + blocs 48 ; + I7 46 ; combinaison B (I3 + blocs + lignes +
+   compositions + I7) 75 pour 2,1 fois le calcul ; marcheur de C6 sur processeur 29 (borne de temps) ; réunion compositions ∪ I1 = 89 tâches
+   (pas un système : rien ne dit lequel croire). Ancien juge : compositions 94, B 97. HumanEval strict : base 6, compositions 9. **Meilleur
+   système à coût égal : base + compositions d'effets, 75 / 499 au juge strict (15,0 %), contre 32 le matin du 3 novembre (solveur C3).**
+   64 % des verts des compositions sont faux au juge strict ; l'accord d'I6 n'apporte que +1 à +2.
    **À FAIRE, liste tenue par l'assistant (3 novembre)** : (1) C6, la boucle d'auto-amélioration (décidée, PLAN-CODE-CONTRAINTES), dès que
    C4c rend la main ; (2) installer dans le `.venv` le module takalaya D155–D175 (construit, non installé) à un point où rien ne lit les
    bases, puis pytest et banc 28 559 ; (3) brancher les lectures D160–D175 dans les tuteurs (rapport `2026-11-03-takalaya-lectures-tuteurs.md`
