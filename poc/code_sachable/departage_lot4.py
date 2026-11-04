@@ -262,12 +262,18 @@ def ajuster(taches: list[dict], l2: float = 1.0, iterations: int = 600, garder: 
 
 # ═══════════════════════════════ 3. les données, l'entraînement, la comparaison ═══════════════════════════════
 
+PARTIEL = DONNEES / "concours-mbpp-train-un-exemple.partiel.jsonl.gz"
+
+
 def chemins_d_entrainement() -> list[Path]:
-    """Les collectes du lot 4 sur MBPP train si elles existent (sinon celles du lot 3), et celles du lot 3 sur la fabrique."""
+    """Les collectes du lot 4 sur MBPP train si elles existent (sinon celles du lot 3), et celles du lot 3 sur la fabrique ; plus
+    `PARTIEL` (une collecte du lot 4 arrêtée avant la fin : ses tâches remplacent celles du lot 3 pour le modèle « complet » seulement)."""
     lot3 = d3.DONNEES
     out = [lot3 / "concours-fabrique.jsonl.gz", lot3 / "concours-fabrique-un-exemple.jsonl.gz"]
     for nom in ("concours-mbpp-train.jsonl.gz", "concours-mbpp-train-un-exemple.jsonl.gz"):
         out.append(DONNEES / nom if (DONNEES / nom).exists() else lot3 / nom)
+    if not (DONNEES / "concours-mbpp-train-un-exemple.jsonl.gz").exists():
+        out.append(PARTIEL)
     return [p for p in out if p.exists()]
 
 
@@ -346,10 +352,13 @@ def entrainer(l2: float = 1.0, plis: int = 5, ecrire: bool = True, garder: tuple
     lignes = lignes_d_entrainement()
     pli = d3._plis([r["id"] for r in lignes], plis)
     exemples, exemples_a = [], []
+    partiel = {r["id"] for r in lignes if r["_collecte"].endswith(PARTIEL.name)}
     for r in lignes:
         tr = d3.verts_retenus(r, _k_retenus(r))
-        exemples.append(_exemple(tr))
-        exemples_a.append(_exemple([x for x in tr if not set(x["sources"]) <= set(SOURCES_NEUVES)]))
+        du_partiel = r["_collecte"].endswith(PARTIEL.name)
+        remplace = (not du_partiel and r["id"] in partiel and "un-exemple" in r["_collecte"])
+        exemples.append(None if remplace else _exemple(tr))
+        exemples_a.append(None if du_partiel else _exemple([x for x in tr if not set(x["sources"]) <= set(SOURCES_NEUVES)]))
 
     def deux(f):
         return {"anciennes": ajuster([e for e, p in zip(exemples_a, pli) if e is not None and p != f], l2=l2,
