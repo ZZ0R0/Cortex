@@ -707,6 +707,14 @@ Sorties : `poc/data/jeux/wikidata/`, `poc/data/jeux/wikidata-aligne/` ; PLAN §8
    deux passes de plus sur le premier ; ~+1,7 point par doublement du calcul, pas de plateau ni de par cœur. Commits, bon endroit donné : Cortex
    185 / 6 941 valeurs produites (P3-c 172), CommitPackFT 107 / 2 651 (86) — le transfert reste petit (chaînes et noms neufs). Restent : 1 M × 8
    (diversité à calcul égal), de nouvelles fonctions (2,6 M lignes de paquets non ingérés).
+   **Lot 4 (4 novembre ; `2026-11-04-raisonnement-lot4.md`)** : diagnostic des tâches sans aucun vert (train 185 / 372, validation 52 / 90 ;
+   surtout des expressions de quelques lignes, pas des boucles ; pour 152 le bon choix est offert mais au-delà du rang 20) ; corps entiers comme
+   nœuds composés (26 / 185 justes, mais 24 sont des recopies de MBPP train : 2 sans elles) ; boucles vérifiées tour par tour (9 / 185) ;
+   concours de MBPP train 72 → 111 justes (validation croisée) ; fumée validation sans vert 0 → 3 justes. **Passe de test du lot 4 lancée à
+   11 h 35, ARRÊTÉE à 11 h 45 par l'utilisateur (« stop, commit et push, on arrête là »)** : aucun chiffre de test du lot 4.
+   **État à l'arrêt (4 novembre, 11 h 45)** : meilleur système mesuré = lot 3, MBPP test 97 / 499 au juge strict (94 sans recopie),
+   HumanEval 11 / 70 ; aucun calcul ne tourne. **Push GitHub refusé depuis le 4 novembre au matin** (« Permission denied (publickey) » :
+   la clé `~/.ssh/id_ed25519` n'est pas lue depuis l'environnement de l'assistant) — les derniers commits sont locaux, à pousser à la main.
    **À FAIRE, liste tenue par l'assistant (3 novembre)** : (1) C6, la boucle d'auto-amélioration (décidée, PLAN-CODE-CONTRAINTES), dès que
    C4c rend la main ; (2) installer dans le `.venv` le module takalaya D155–D175 (construit, non installé) à un point où rien ne lit les
    bases, puis pytest et banc 28 559 ; (3) brancher les lectures D160–D175 dans les tuteurs (rapport `2026-11-03-takalaya-lectures-tuteurs.md`
