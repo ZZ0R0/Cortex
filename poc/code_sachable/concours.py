@@ -74,7 +74,7 @@ if str(RACINE_POC) not in sys.path:
     sys.path.insert(0, str(RACINE_POC))
 
 DONNEES = RACINE_POC / "data" / "raisonnement" / "lot2"
-SOURCES = ("compositions", "effets", "composes", "recherche")
+SOURCES = ("compositions", "effets", "composes", "corps", "boucles", "recherche")   # lot 4 : « corps », « boucles »
 ENTREES = 200
 TOLERER_TIREES = True        # les compositions gardent une expression qui échoue sur une entrée tirée (`compositions.__composer`, `tol`)
 EXCEPTIONS_ECART = 0.05
@@ -221,8 +221,13 @@ def proposes_des_effets(tache: dict, bac, k: int, solveur=None) -> list[str]:
 
 
 def rassembler(tache: dict, bac, k_compositions: int, k_effets: int, k_composes: int, solveur=None, stats=None,
-               tolerer_tirees: bool = TOLERER_TIREES) -> list[dict]:
-    """Les proposés des trois sources, dans l'ordre compositions → effets → composés, sans doublon (même programme normalisé)."""
+               tolerer_tirees: bool = TOLERER_TIREES, k_corps: int = 0, k_boucles: int = 0, exclure: set | None = None) -> list[dict]:
+    """Les proposés des trois sources, dans l'ordre compositions → effets → composés, sans doublon (même programme normalisé).
+    Lot 4 : `k_corps` (corps entiers des fonctions d'entraînement qui ressemblent, `corps.py`, k = candidats criblés) et `k_boucles`
+    (boucles à trous remplis contre des valeurs intermédiaires, `boucles.py`, k = verts gardés) ajoutent les sources « corps » et
+    « boucles » ; seuls leurs verts deviennent des proposés, et le nombre de candidats criblés est compté dans `stats` (« criblés corps »,
+    « criblés boucles ») pour le budget. `exclure` : identifiants (et textes de corps) à ne pas proposer (la tâche elle-même quand on
+    collecte sur les données d'entraînement)."""
     stats = stats if stats is not None else Counter()
     brut: list[tuple[str, str, int]] = []
     if k_compositions:
@@ -245,6 +250,24 @@ def rassembler(tache: dict, bac, k_compositions: int, k_effets: int, k_composes:
                 brut.append(("composes", c["corps"], i + 1))
         except Exception:  # noqa: BLE001
             stats["composés en erreur"] += 1
+    if k_corps:
+        try:
+            from code_sachable.corps import candidats_corps
+            cs, n = candidats_corps(tache, bac, k=k_corps, exclure=exclure)
+            stats["criblés corps"] += n
+            for i, c in enumerate(cs):
+                brut.append(("corps", c, i + 1))
+        except Exception:  # noqa: BLE001
+            stats["corps en erreur"] += 1
+    if k_boucles:
+        try:
+            from code_sachable.boucles import candidats_boucles
+            cs, n = candidats_boucles(tache, bac, k=k_boucles, exclure=exclure)
+            stats["criblés boucles"] += n
+            for i, c in enumerate(cs):
+                brut.append(("boucles", c, i + 1))
+        except Exception:  # noqa: BLE001
+            stats["boucles en erreur"] += 1
     out, vus = [], {}
     for source, corps, rang in brut:
         prog = _programme(tache, corps)
@@ -362,6 +385,7 @@ def traits(tache: dict, proposes: list[dict], verts: list[int], comp: dict) -> l
     """Par vert (dans l'ordre de `verts`) : violations de la batterie, sorte attendue, littéral recopié, part d'exceptions sur les entrées
     tirées, classe (comportement), fréquence du corpus pour l'énoncé, ordre des paramètres, nœuds."""
     from code_sachable.accord import batterie, noeuds, recopie_un_litteral, type_attendu_respecte, violations
+    from code_sachable.departage_lot4 import traits_texte
     props = batterie(tache)
     vio = violations(tache, comp, props)
     out = []
@@ -374,7 +398,8 @@ def traits(tache: dict, proposes: list[dict], verts: list[int], comp: dict) -> l
                     "classe": hash(tuple(cles)), "frequence": frequence_pour_l_enonce(tache, p["programme"]),
                     "ordre": ordre_des_parametres(tache, p["programme"]), "noeuds": noeuds(p["programme"]),
                     "sources": sorted(set(p["sources"])), "cout": p["cout"], "rang_global": i,
-                    "relecteur": relecteur(tache, p["programme"]), "constantes": constantes_hors_enonce(tache, p["programme"])})
+                    "relecteur": relecteur(tache, p["programme"]), "constantes": constantes_hors_enonce(tache, p["programme"]),
+                    **traits_texte(tache, p["programme"])})       # lot 4 : indice littéral, nombre d'instructions (`departage_lot4`)
     return out
 
 
@@ -492,7 +517,8 @@ def est_vert(etat: str, typ: str) -> bool:
 
 def concourir(tache: dict, bac, k_compositions: int = 5, k_effets: int = 5, k_composes: int = 5, entrees: int = ENTREES,
               regle: str = REGLE, solveur=None, garder_comp: bool = False, tolerer_tirees: bool = TOLERER_TIREES,
-              exemples_a_part: bool = False, traits_lot3: bool = False, refus: bool = False) -> dict:
+              exemples_a_part: bool = False, traits_lot3: bool = False, refus: bool = False, k_corps: int = 0, k_boucles: int = 0,
+              exclure: set | None = None) -> dict:
     """Le concours d'une tâche (voir l'en-tête et INTERFACE).
     Lot 3 : `exemples_a_part` — la tâche est lue par `exemples.vue_du_concours` (énoncé sans ses exemples, exemples ajoutés aux
     assertions visibles : un littéral d'exemple n'est plus une constante de l'énoncé, ni pour les compositions ni pour les filtres) ;
@@ -507,9 +533,13 @@ def concourir(tache: dict, bac, k_compositions: int = 5, k_effets: int = 5, k_co
     if refus or regle.startswith("appris"):
         traits_lot3 = True
     stats: Counter = Counter()
-    proposes = rassembler(tache, bac, k_compositions, k_effets, k_composes, solveur, stats, tolerer_tirees)
-    sortie = {"proposes": proposes, "verts": [], "classes": 0, "gagnant": None, "programme": None, "essayes": len(proposes),
-              "details": [], "stats": dict(stats)}
+    proposes = rassembler(tache, bac, k_compositions, k_effets, k_composes, solveur, stats, tolerer_tirees, k_corps, k_boucles,
+                          exclure)
+    # lot 4 : les candidats criblés par les sources « corps » et « boucles » comptent dans le budget (leurs verts sont déjà proposés)
+    cribles = stats.get("criblés corps", 0) + stats.get("criblés boucles", 0)
+    nouveaux = sum(1 for p in proposes if p["source"] in ("corps", "boucles"))
+    sortie = {"proposes": proposes, "verts": [], "classes": 0, "gagnant": None, "programme": None,
+              "essayes": len(proposes) + max(0, cribles - nouveaux), "details": [], "stats": dict(stats)}
     if not proposes:
         sortie["secondes"] = round(time.perf_counter() - t0, 2)
         return sortie
@@ -542,7 +572,7 @@ def concourir(tache: dict, bac, k_compositions: int = 5, k_effets: int = 5, k_co
 
 def solveur_concours(T, budget: int = 10_000, temps_max: float = 90.0, k_compositions: int = 5, k_effets: int = 5,
                      k_composes: int = 5, regle: str = REGLE, lignes: bool = False, entrees: int = ENTREES, differer: bool = True,
-                     exemples_a_part: bool = False, refus: bool = False, **reglages_i2):
+                     exemples_a_part: bool = False, refus: bool = False, k_corps: int = 0, k_boucles: int = 0, **reglages_i2):
     """Le solveur d'I5 (`lignes.solveur_i5` : la recherche d'I2, plus les gabarits de ligne si `lignes`) dont les programmes essayés AVANT
     la recherche sont ceux du concours. Sans accord : le gagnant est le seul proposé rendu à la recherche (elle l'essaie en premier et
     s'arrête) ; `essayes` est ramené au nombre de proposés essayés par le concours. Avec l'accord (`systeme.resoudre_avec_accord`, le bac
@@ -568,7 +598,7 @@ def solveur_concours(T, budget: int = 10_000, temps_max: float = 90.0, k_composi
             avec_accord = isinstance(bac, BacQuiContinue)
             interne = getattr(bac, "_refus_interne", None)
             c = concourir(tache, interne if interne is not None else bac, k_compositions, k_effets, k_composes, entrees, regle,
-                          solveur=self, exemples_a_part=exemples_a_part, refus=refus)
+                          solveur=self, exemples_a_part=exemples_a_part, refus=refus, k_corps=k_corps, k_boucles=k_boucles)
             self._concours = c
             if c.get("refuses"):
                 self.stats["concours : tous les verts refusés"] += 1
@@ -585,7 +615,7 @@ def solveur_concours(T, budget: int = 10_000, temps_max: float = 90.0, k_composi
                 # le gagnant contredit la batterie : la recherche d'abord, avec le budget restant ; le gagnant en réserve
                 self._reserve = c["gagnant"]
                 self.stats["concours : gagnant en réserve"] += 1
-                self.budget = max(0, self._budget_total - len(c["proposes"]))
+                self.budget = max(0, self._budget_total - c.get("essayes", len(c["proposes"])))
                 return []
             return [c["proposes"][c["gagnant"]]["corps"]]
 
@@ -608,7 +638,7 @@ def solveur_concours(T, budget: int = 10_000, temps_max: float = 90.0, k_composi
                 r["refus"] = enveloppe.refus[:5]
                 self.stats["verts de la recherche refusés"] += len(enveloppe.refus)
             c = self._concours or {}
-            n = len(c.get("proposes") or [])
+            n = c.get("essayes", len(c.get("proposes") or []))       # lot 4 : avec les candidats criblés des corps et des boucles
             from code_sachable.accord import BacQuiContinue
             if c.get("refuses"):
                 r.setdefault("refus", []).insert(0, f"concours : {c['refuses']} verts refusés")

@@ -305,6 +305,9 @@ def choisir(tr: list[dict], regle: str = "appris") -> tuple[int | None, float]:
     """(indice dans `tr` du vert rendu, P(juste) de sa classe) par le score appris ; sans modèle écrit, la règle du lot 2 (P = 1)."""
     if not tr:
         return None, 0.0
+    if regle.startswith("appris4"):
+        from code_sachable.departage_lot4 import choisir as choisir4      # lot 4 : traits et contraintes de signe en plus
+        return choisir4(tr, regle)
     chemin = regle.split(":", 1)[1] if ":" in regle else None
     m = charger(chemin)
     if m is None:
@@ -487,9 +490,18 @@ def _ouvrier(rang: int, ouvriers: int, a: dict, chemin: str) -> None:
                     continue
             ligne = {"id": t_juge["id"], "jeu": jeu, "un_exemple": bool(a.get("un_exemple")),
                      "exemples_a_part": not a.get("sans_exemples_a_part")}
+            # lot 4 : les sources « corps » et « boucles » (la tâche elle-même retirée ; pour la fabrique, aussi le texte de son corps,
+            # que le corpus court de C4 recopie sous un autre identifiant)
+            exclure = {t_juge["id"]}
+            if a.get("k_corps") and jeu == "fabrique":
+                from code_sachable.corps import corps_d_une_fonction
+                x = corps_d_une_fonction(t_juge.get("code") or "", t_juge["entree"])
+                if x:
+                    exclure.add(x[0])
             try:
                 c = concourir(t, bac, a["k_compositions"], a["k_effets"], a["k_composes"], 200, garder_comp=True,
-                              exemples_a_part=not a.get("sans_exemples_a_part"), traits_lot3=True)
+                              exemples_a_part=not a.get("sans_exemples_a_part"), traits_lot3=True,
+                              k_corps=int(a.get("k_corps") or 0), k_boucles=int(a.get("k_boucles") or 0), exclure=exclure)
             except Exception as x:  # noqa: BLE001
                 ligne["erreur"] = f"{type(x).__name__}: {x}"[:300]
                 f.write(json.dumps(ligne, ensure_ascii=False) + "\n")
@@ -527,6 +539,9 @@ def nom_de_collecte(a: dict) -> str:
 
 def collecter(a: dict) -> Path:
     import multiprocessing as mp
+    global DONNEES
+    if a.get("dossier"):                         # lot 4 : la collecte écrite ailleurs (`data/raisonnement/<dossier>/`)
+        DONNEES = RACINE_POC / "data" / "raisonnement" / a["dossier"]
     DONNEES.mkdir(parents=True, exist_ok=True)
     nom = nom_de_collecte(a)
     ctx = mp.get_context("spawn")
@@ -733,6 +748,9 @@ def main() -> None:
     c.add_argument("--k-composes", type=int, default=10)
     c.add_argument("--ouvriers", type=int, default=2)
     c.add_argument("--sortie", default=None)
+    c.add_argument("--k-corps", type=int, default=0, help="lot 4 : candidats criblés des corps entiers (source « corps »)")
+    c.add_argument("--k-boucles", type=int, default=0, help="lot 4 : boucles vertes gardées (source « boucles »)")
+    c.add_argument("--dossier", default=None, help="lot 4 : dossier de sortie sous data/raisonnement/ (défaut : lot3)")
     e = sous.add_parser("entrainer")
     e.add_argument("--l2", type=float, default=0.3)
     e.add_argument("--plis", type=int, default=5)

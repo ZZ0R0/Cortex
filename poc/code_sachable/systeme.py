@@ -85,7 +85,7 @@ BUDGETS = (10, 100, 1000, 10_000)
 PIECES = {"effets": "code_sachable.effets", "appris": "code_sachable.abstractions", "blocs": "code_sachable.recherche_blocs",
           "lignes": "code_sachable.lignes", "compositions": "code_sachable.compositions", "accord": "code_sachable.accord",
           "reseau": "code_sachable.boucle", "verif_lignes": "code_sachable.verif_lignes", "concours": "code_sachable.concours",
-          "composes": "code_sachable.composes"}
+          "composes": "code_sachable.composes", "corps": "code_sachable.corps", "boucles": "code_sachable.boucles"}
 
 
 class PieceAbsente(RuntimeError):
@@ -149,7 +149,8 @@ OPTIONS_DEFAUT = {"effets": 0, "lam_e": 2.0, "appris": False, "blocs": False, "l
                   "accord": False, "verif_lignes": False, "reseau": None, "lam": 4.0, "lam_o": 4.0,
                   "concours": False, "composes": 0, "ordre_effets": "i1",
                   "departage": None, "exemples_a_part": False, "refus": False, "seuil_refus": None,
-                  "base_composes": None, "base_compositions": None}
+                  "base_composes": None, "base_compositions": None,
+                  "corps": 0, "boucles": 0, "corps_sources": None}
 
 
 def poser_les_bases(o: dict) -> None:
@@ -178,6 +179,9 @@ def poser_les_bases(o: dict) -> None:
             if not chemin.exists():
                 raise PieceAbsente(f"table des compositions absente : {chemin}")
             cm.compositions_connues(chemin)
+    if o.get("corps_sources"):
+        from code_sachable import corps
+        corps.utiliser_sources(o["corps_sources"].split(","))
     if o.get("seuil_refus") is not None:
         from code_sachable import departage
         departage.SEUIL_REFUS = float(o["seuil_refus"])
@@ -267,6 +271,17 @@ def moteur_concours(T, o: dict, budget: int, temps: float, reglages: dict):
     co = piece("concours")
     if o["composes"]:
         piece("composes")
+    lot4 = {}
+    if o.get("corps"):
+        c = piece("corps")
+        if not c.BASE_ACTIVE[0].exists():
+            raise PieceAbsente(f"calque des corps absent : {c.BASE_ACTIVE[0]}")
+        lot4["k_corps"] = int(o["corps"])
+    if o.get("boucles"):
+        b = piece("boucles")
+        if not b.CHEMIN_BASE.exists():
+            raise PieceAbsente(f"calque des boucles absent : {b.CHEMIN_BASE}")
+        lot4["k_boucles"] = int(o["boucles"])
     R = {k: v for k, v in reglages.items() if k not in ("effets",)}
 
     lot3 = {}
@@ -285,7 +300,7 @@ def moteur_concours(T, o: dict, budget: int, temps: float, reglages: dict):
 
     def fabriquer():
         return co.solveur_concours(T, budget, temps, k_compositions=int(o["compositions"]), k_effets=int(o["effets"]),
-                                   k_composes=int(o["composes"]), lignes=bool(o["lignes"]), **lot3, **R)
+                                   k_composes=int(o["composes"]), lignes=bool(o["lignes"]), **lot3, **lot4, **R)
 
     return _sur_les_blocs(o, fabriquer)
 
@@ -298,7 +313,7 @@ def moteur_reseau(o: dict, budget: int, temps: float):
     les listes du tuteur de l'énoncé, score log p_tuteur + λ · log p_réseau, bornes de C3), avec le marcheur `o["reseau"]` (nom de
     `data/modeles/<nom>.pt`). Elle n'exécute aucun début de programme : rien de la recherche par les valeurs (I2) ne s'y pose ;
     `--appris` s'y branche par `boucle._environnement_et_tuteurs(appris=True)`. Les autres options sont refusées (`PieceAbsente`)."""
-    for k in ("effets", "blocs", "lignes", "compositions", "verif_lignes", "accord", "concours", "composes"):
+    for k in ("effets", "blocs", "lignes", "compositions", "verif_lignes", "accord", "concours", "composes", "corps", "boucles"):
         if o[k]:
             raise PieceAbsente(f"« --{k} » ne se pose pas sur la recherche à réseau de C6 (autre moteur)")
     bo = piece("reseau")
@@ -458,6 +473,12 @@ def nom_de_composition(options: dict) -> str:
         parts.append("composes-" + Path(o["base_composes"]).stem)
     if o.get("base_compositions"):
         parts.append("compositions-" + Path(o["base_compositions"]).stem)
+    if o.get("corps"):
+        parts.append(f"corps{int(o['corps'])}")
+    if o.get("boucles"):
+        parts.append(f"boucles{int(o['boucles'])}")
+    if o.get("corps_sources"):
+        parts.append("corps-sources-" + o["corps_sources"].replace(",", "-"))
     if o["reseau"]:
         parts.append("reseau-" + Path(o["reseau"]).stem)
     if (o["lam"], o["lam_o"]) != (4.0, 4.0):
@@ -659,6 +680,10 @@ def main() -> None:
     x.add_argument("--base-composes", dest="base_composes", default=None, help="lot 3 : chemin de la base des composés")
     x.add_argument("--base-compositions", dest="base_compositions", default=None,
                    help="lot 3 : chemin de la table des compositions justes d'I5, ou « aucune »")
+    x.add_argument("--corps", type=int, default=0, help="lot 4 : k candidats criblés des corps entiers qui ressemblent (avec --concours)")
+    x.add_argument("--boucles", type=int, default=0, help="lot 4 : k boucles vertes gardées (ossature à trous, avec --concours)")
+    x.add_argument("--corps-sources", dest="corps_sources", default=None,
+                   help="lot 4 : sources des corps proposés (« corpus,fabrique » = sans MBPP train, contrôle de recopie)")
     x.add_argument("--reseau", default=None)
     y = sous.add_parser("bilan")
     y.add_argument("nom")
